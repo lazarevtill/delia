@@ -3,12 +3,12 @@ import argparse
 import sys
 from pathlib import Path
 
-from delialib import docs, strings
+from delialib import config, docs, fixtures, notice, rules, strings
 
 ROOT = Path(__file__).resolve().parent.parent
 
 # Each check is a module in tools/delialib/ with check(root) -> list of error lines.
-CHECKS = [docs.check, strings.check]
+CHECKS = [docs.check, strings.check, rules.check, fixtures.check, notice.check, config.check]
 
 
 def _report(errors):
@@ -25,6 +25,7 @@ def main(argv=None, root=ROOT):
     cmd = commands.add_parser("outline", help="print the headings of a doc")
     cmd.add_argument("doc")
     commands.add_parser("strings", help="generate the typed string accessors from shared/strings/catalog.json")
+    commands.add_parser("notice", help="generate NOTICE.md from shared/config/ported.json and shared/config/models.json")
     commands.add_parser("check", help="run every check")
     args = parser.parse_args(argv)
 
@@ -41,6 +42,8 @@ def main(argv=None, root=ROOT):
         return 0
     if args.command == "strings":
         return _report(strings.write(root))
+    if args.command == "notice":
+        return _report(notice.write(root))
     return _report([error for check in CHECKS for error in check(root)])
 
 

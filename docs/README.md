@@ -13,7 +13,7 @@ Every doc in this repository, one line each: its title and what it covers.
 ## development
 
 - [Strings](development/strings.md) — Every text the apps show comes from the catalog `shared/strings/catalog.json`, in English and Russian, through the typed accessors that `python tools/delia.py strings` generates from it (generator: `tools/delialib/strings.py`).
-- [The delia.py tool](development/tools.md) — The commands of `tools/delia.py`, their exit codes and the rules of the docs check and the strings check. Code: `tools/delia.py`, `tools/delialib/`.
+- [The delia.py tool](development/tools.md) — The commands of `tools/delia.py`, their exit codes and the rules of every check: docs, strings, rules, fixtures, notice and config. Code: `tools/delia.py`, `tools/delialib/`.
 - [Writing docs](development/writing-docs.md) — How a doc is shaped, how a spec numbers its rules and when docs change, as enforced by `tools/delialib/docs.py`.
 
 ## brand
