@@ -1,0 +1,17 @@
+# Storage
+
+What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`.
+
+## Data folder
+
+On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](../platforms/windows.md)). It holds:
+
+- `setup-state.json`: the saved setup state ([Guided setup](../specs/setup.md)), written by `apps/windows/crates/delia-store/src/setup_state.rs`. A file that can't be read is renamed to `setup-state.json.bad`.
+- `notes/<id>/`: one folder per note, named by its id ([Note file](../specs/note.md), R5 and R8), managed by `apps/windows/crates/delia-store/src/notes.rs`:
+  - `note.json`: the note file.
+  - `mic.wav` and `system.wav`: the call's audio from the microphone and from the computer's sound. [Recording and transcription](../specs/recording.md) says when it is deleted.
+- `EBWebView\`: the WebView2 profile of the main window.
+
+## Writes
+
+`setup-state.json` and each `note.json` are written whole by `apps/windows/crates/delia-store/src/atomic.rs`: to a temp file in the same folder, flushed to disk, then renamed over the old file.

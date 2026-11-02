@@ -716,6 +716,7 @@ name = "delia-store"
 version = "0.1.0"
 dependencies = [
  "delia-core",
+ "serde",
  "serde_json",
  "windows-sys 0.61.2",
 ]

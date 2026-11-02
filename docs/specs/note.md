@@ -48,6 +48,10 @@ The pipeline's error codes are listed in [Recording and transcription](recording
   - a line's `speaker` is not a speaker id, or its `endMs` is before its `startMs`
   - `peakPermille` is above 1000, or a `q15` value is out of range
 - **R4** The Markdown export is exactly the algorithm below. Each JSON fixture in `shared/fixtures/note/export/` names a valid note and the labels, and the `.md` file it names is the expected output, byte for byte.
+- **R5** A note's folder name equals its `id`. A file whose `id` differs is not loaded.
+- **R6** A note file that can't be read is never changed, moved or deleted. It is not listed, and the Notes page says how many notes could not be opened.
+- **R7** Notes are listed newest first, by `startMs`.
+- **R8** A new note's id is its `startMs` in decimal. While a folder of that name exists, the number goes up by one.
 
 ## Markdown export
 
@@ -61,8 +65,11 @@ if lines is not empty:
   out += "\n## " + labels.transcript + "\n\n"
   out += (for each line: "**" + its speaker's name + "** (" + clock(line.startMs) + "): " + line.text) joined by "\n\n"
   out += "\n"
+out  = (each line of out, split at "\n", right-trimmed of whitespace) joined by "\n"
 clock(ms): s = ms div 1000; s >= 3600 ? "h:mm:ss" : "m:ss"   (75000 → "1:15", 3725000 → "1:02:05")
 ```
+
+No exported line ends in whitespace, even when a title, a label or a transcript line does. Whitespace here is any Unicode `White_Space` character.
 
 ## Settings and defaults
 
@@ -71,6 +78,7 @@ None yet.
 ## Failure and privacy
 
 - A file that breaks R3 is rejected, and one with a higher `schemaVersion` reports "made by a newer Delia" (R3).
+- A note folder whose `note.json` is missing, can't be read or holds another `id` is not listed and is left exactly as it is. It counts among the notes that could not be opened (R5, R6).
 
 ## Fixtures
 
@@ -89,4 +97,4 @@ Both apps' tests read every file in `shared/fixtures/note/`. `python tools/delia
 
 ## Code
 
-None yet.
+- Windows: the note types with their file spellings in `apps/windows/crates/delia-core/src/note.rs`, the Markdown export (R4) in `apps/windows/crates/delia-core/src/markdown.rs`, the note file reader and writer (R1 to R3) in `apps/windows/crates/delia-store/src/note_file.rs`, the note store (R5 to R8) in `apps/windows/crates/delia-store/src/notes.rs`, and the fixture test in `apps/windows/crates/delia-store/tests/note_fixtures.rs`.
