@@ -91,4 +91,4 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 
 ## Code
 
-None yet.
+- Windows: `apps/windows/crates/delia-core`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/windows/crates/delia-core/src/setup.rs`, R11 in `apps/windows/crates/delia-core/src/version.rs`, the fixture test in `apps/windows/crates/delia-core/tests/fixtures.rs`.
