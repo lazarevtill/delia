@@ -10,8 +10,12 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## architecture
 
-- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/crates/delia-core/Cargo.toml` and `apps/windows/crates/delia-store/Cargo.toml`, locked in `apps/windows/Cargo.lock`.
+- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml` and `apps/windows/package.json`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
 - [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/crates/delia-core`, `apps/windows/crates/delia-store`, `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
+
+## platforms
+
+- [Windows](platforms/windows.md) — The Windows app's identity, data folder, main window, tray icon and single instance, and how to build and run it. Code: `apps/windows/shell`, `apps/windows/ui`.
 
 ## operations
 
