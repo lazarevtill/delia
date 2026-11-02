@@ -1,0 +1,13 @@
+{
+  "rules": ["R11"],
+  "cases": [
+    {"actual": "10.0.22631", "min": "10.0.22000", "result": true},
+    {"actual": "10.0.9999", "min": "10.0.22000", "result": false},
+    {"actual": "15", "min": "15.0", "result": true},
+    {"actual": "15.0.1", "min": "15.1", "result": false},
+    {"actual": "26.0", "min": "15.0", "result": true},
+    {"actual": "abc", "min": "15.0", "result": null},
+    {"actual": "15.x", "min": "15.0", "result": null},
+    {"actual": "", "min": "15.0", "result": null}
+  ]
+}

@@ -1,0 +1,1 @@
+{"maxParallel": 3, "minFreeDiskBytes": 5000000000, "minVersions": {"windows": "10.0.22000", "macos": "15.0"}}

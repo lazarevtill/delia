@@ -1,0 +1,29 @@
+{
+  "rules": ["R9"],
+  "maxParallel": 3,
+  "steps": [
+    {"id": "a", "needsUser": false, "dependsOn": []},
+    {"id": "b", "needsUser": false, "dependsOn": []},
+    {"id": "c", "needsUser": false, "dependsOn": []}
+  ],
+  "saved": {"a": "done", "b": "skipped"},
+  "expectError": false,
+  "trace": [
+    {"event": {"type": "start"},
+     "effects": [{"type": "startStep", "id": "c"}],
+     "states": {"a": "done", "b": "skipped", "c": "running"}},
+    {"event": {"type": "finished", "id": "b"},
+     "effects": [],
+     "states": {"a": "done", "b": "skipped", "c": "running"}},
+    {"event": {"type": "retry", "id": "a"},
+     "effects": [],
+     "states": {"a": "done", "b": "skipped", "c": "running"}},
+    {"event": {"type": "userCompleted", "id": "c"},
+     "effects": [],
+     "states": {"a": "done", "b": "skipped", "c": "running"}},
+    {"event": {"type": "finished", "id": "z"},
+     "effects": [],
+     "states": {"a": "done", "b": "skipped", "c": "running"},
+     "complete": false}
+  ]
+}

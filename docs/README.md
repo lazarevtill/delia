@@ -2,6 +2,10 @@
 
 Every doc in this repository, one line each: its title and what it covers.
 
+## specs
+
+- [Guided setup](specs/setup.md) — The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json` and the fixtures in `shared/fixtures/setup/`.
+
 ## architecture
 
 - [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.

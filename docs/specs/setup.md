@@ -1,0 +1,92 @@
+# Guided setup
+
+The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json` and the fixtures in `shared/fixtures/setup/`.
+
+## What the user sees
+
+- The first launch opens the main window on the Setup page.
+- Every page stays usable; setup is never a modal.
+- Home shows "{done} of {total} done" until setup is complete.
+- Settings has a Setup section.
+
+## Steps
+
+Two steps are defined, `os-version` and `disk-space`, both automatic, with no dependencies.
+
+## Rules
+
+- **R1** On `start`, every automatic step whose dependencies are all done starts, up to `maxParallel` running at once, in definition order.
+- **R2** When a step becomes done, any step whose dependencies are now all done becomes eligible. Every free slot starts the next eligible automatic step in definition order.
+- **R3** A step that needs the user moves to `waitingForUser` (its card shows) once its dependencies are done. It uses no slot and never delays an automatic step. `userCompleted` makes it done.
+- **R4** `failed` keeps the step's reason and leaves its dependents pending. `retry` on a failed step makes it pending, and it starts when a slot is free.
+- **R5** `userSkipped` is accepted for a failed step or a waiting card. The step and all its transitive dependents become skipped.
+- **R6** `rerun` on a done or skipped step makes it and all its transitive dependents pending, then R1 and R2 apply.
+- **R7** On launch, done and skipped steps keep their saved state. Every other saved state, and every step with no saved state, becomes pending. Saved steps that are no longer defined are dropped.
+- **R8** Setup is complete when every step is done or skipped.
+- **R9** An event that names an unknown step, or is not valid in the step's current state, changes nothing and produces no effect.
+- **R10** Step definitions with an unknown dependency, a duplicate id or a cycle are rejected when the runner is created.
+- **R11** Versions compare as dotted numbers, with missing parts read as 0 (`15` = `15.0.0`). A version with a non-numeric part cannot be compared, and the check fails with `setup.fail.os-unknown`.
+- **R12** `disk-space` passes when the free bytes on the data folder's volume are at least `minFreeDiskBytes`. An error reading them fails the step with the OS error.
+- **R13 (manual)** The app is usable during setup. Setup is a page, never a modal, and the first launch opens on it.
+- **R14 (manual)** Settings → Setup lists every step with its state, Retry or Skip on a failed step, and Run again on a done or skipped step.
+
+## Settings and defaults
+
+`shared/config/setup.json`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `maxParallel` | 3 | How many automatic steps run at once (R1, R2). |
+| `minFreeDiskBytes` | 5000000000 | The free bytes `disk-space` needs (R12). |
+| `minVersions` | `windows` 10.0.22000, `macos` 15.0 | The lowest system version `os-version` accepts on each platform (R11). |
+
+## Failure and privacy
+
+- Setup makes no network calls.
+- A failed step shows its reason.
+
+## Fixtures
+
+Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture looks like this:
+
+```json
+{
+  "rules": ["R1", "R2"],
+  "maxParallel": 2,
+  "steps": [{"id": "a", "needsUser": false, "dependsOn": []}, {"id": "b", "needsUser": false, "dependsOn": ["a"]}],
+  "saved": {"a": "done"},
+  "expectError": false,
+  "trace": [
+    {"event": {"type": "start"},
+     "effects": [{"type": "startStep", "id": "b"}],
+     "states": {"a": "done", "b": "running"}}
+  ]
+}
+```
+
+- `rules` names the rules the fixture pins. `steps` are in definition order.
+- `saved` is the saved state the runner is created with (R7), or `null`.
+- Each trace entry is one event, the effects it produces, compared in order, and `states`: every step's state after the event. The last entry may hold `"complete": true` or `false` (R8).
+- When `expectError` is true, `trace` is empty and creating the runner must fail (R10).
+- Event types: `start`; `finished` (`id`); `failed` (`id`, `reason`); `userCompleted` (`id`); `userSkipped` (`id`); `retry` (`id`); `rerun` (`id`).
+- The one effect is `startStep` (`id`): the app starts that automatic step.
+- State names: `pending`, `running`, `waitingForUser`, `done`, `failed`, `skipped`. A state name carries no reason, so the fixtures do not pin a failure's text.
+
+`versions.json` holds the version comparisons of R11 instead: `{"rules": ["R11"], "cases": [{"actual", "min", "result"}]}`. `result` is `true` when `actual` is at least `min`, `false` when it is lower and `null` when the two cannot be compared.
+
+| File | Rules | What it pins |
+|---|---|---|
+| `parallel-start.json` | R1, R8 | 4 automatic steps with `maxParallel` 2: 2 start, then each `finished` starts the next in definition order; complete at the end. |
+| `dependencies.json` | R2 | `a`, defined first, depends on `b` and `c`; it starts only after both finish. |
+| `user-card.json` | R3 | With `maxParallel` 1, a card and an automatic step start together. Finishing the automatic step doesn't touch the card and shows the card that waited for it; `userCompleted` completes each card. |
+| `failure-retry.json` | R4 | A failed step keeps its dependent pending. `retry` while every slot is taken leaves it pending, and it starts on the next free slot. |
+| `skip-cascade.json` | R5, R8 | Skipping a failed step skips its transitive dependents, and a waiting card can be skipped; setup is complete. |
+| `rerun.json` | R6 | `rerun` of a done step resets its transitive dependents and starts it; a step that does not depend on it stays done. |
+| `restart-mid-step.json` | R7 | Saved `{a: done, b: running, c: failed, z: done}`, with `z` no longer defined: `a` stays done, `b` and `c` become pending and start, `z` is dropped. |
+| `ignores-stray-events.json` | R9 | `finished` for a skipped step, `retry` for a done step, `userCompleted` for an automatic step and an unknown id: each produces no effect and no change. |
+| `invalid-unknown-dependency.json`, `invalid-duplicate-id.json`, `invalid-cycle.json` | R10 | Creating the runner fails for an unknown dependency, a duplicate id and a cycle of two steps. |
+| `versions.json` | R11 | Numeric comparison, missing parts read as 0, and `null` for `abc`, `15.x` and an empty string. |
+
+## Code
+
+None yet.

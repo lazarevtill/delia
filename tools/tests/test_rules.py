@@ -99,6 +99,18 @@ class Rules(RulesTree):
         self.assertEqual(len(errors), 1, errors)
         self.assertTrue(errors[0].startswith("docs/specs/bom.md: "), errors)
 
+    def test_rules_of_fully_pending_area_are_not_required(self):
+        self.write("docs/specs/detection.md", SPEC)
+        self.write("shared/fixtures/detection/a.json", "{}\n")
+        self.write("shared/fixtures/pending.json", '{"detection": ["windows", "mac"]}\n')
+        self.assertEqual(rules.check(self.root), [])
+        self.write("apps/windows/tests/a.rs", "// spec: detection R9\n")
+        errors = rules.check(self.root)
+        self.assertEqual(len(errors), 1, errors)  # a tag is still checked
+        self.assertIn("R9", errors[0])
+        self.write("shared/fixtures/pending.json", '{"detection": ["mac"]}\n')
+        self.assertEqual(len(rules.check(self.root)), 3)  # pending on one platform: R1 and R2 need tags again
+
     def test_no_specs_and_no_apps_pass(self):
         self.assertEqual(rules.check(self.root), [])
 

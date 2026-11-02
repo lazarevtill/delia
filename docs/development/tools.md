@@ -67,7 +67,7 @@ The build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and 
 
 It reports:
 
-- A live rule that no tag names. A `(manual)` rule needs none.
+- A live rule that no tag names. A `(manual)` rule needs none, and neither does any rule of a spec whose fixture area is pending on every platform: the folder in `shared/fixtures` named like the spec's stem is listed for both `windows` and `mac` in `shared/fixtures/pending.json`.
 - A tag that names a spec that does not exist, a rule the spec does not have, or a retired rule.
 - A rule number that a spec uses twice.
 - A spec that cannot be read, on its own line. The tags that name it are then not checked.

@@ -1,0 +1,12 @@
+{
+  "rules": ["R10"],
+  "maxParallel": 3,
+  "steps": [
+    {"id": "a", "needsUser": false, "dependsOn": []},
+    {"id": "b", "needsUser": false, "dependsOn": []},
+    {"id": "a", "needsUser": true, "dependsOn": []}
+  ],
+  "saved": null,
+  "expectError": true,
+  "trace": []
+}

@@ -1,4 +1,4 @@
-"""The rules check: every live spec rule has a test that names it, and every tag in a test names a live rule."""
+"""The rules check: every live spec rule has a test that names it, unless the spec's fixture area is pending on every platform, and every tag in a test names a live rule."""
 import os
 import re
 from pathlib import Path
@@ -87,7 +87,12 @@ def check(root):
                         errors.append(f"{rel}:{line}: R{number} of {stem} is retired; a test names only a live rule")
                     else:
                         tagged.add((stem, number))
+    from . import fixtures  # here, not at the top: fixtures imports this module
+
+    pending, _ = fixtures._pending(root)  # the fixtures check reports a bad pending.json
     for stem, found in specs.items():
+        if set(fixtures.PLATFORMS) <= set(pending.get(stem, [])):
+            continue  # its fixture area is pending on every platform, so no suite can tag its rules yet
         for number, (status, n) in (found or {}).items():
             if status == "live" and (stem, number) not in tagged:
                 errors.append(f"docs/specs/{stem}.md:{n}: R{number} has no test that names it; add 'spec: {stem} R{number}' to a test, or mark the rule (manual)")
