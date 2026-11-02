@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "sample_rate_hz": 48000,
+  "channels": 1,
+  "tuning_a4_hz": 440,
+  "oscillator": {
+    "waveform": "sine",
+    "initial_phase_radians": 0
+  },
+  "envelope": {
+    "segments": [
+      "attack",
+      "decay",
+      "release"
+    ],
+    "sustain_ms": 0,
+    "decay_end_amplitude_ratio": 0.4,
+    "interpolation": "half_cosine",
+    "interpolation_formula": "v0 + (v1 - v0) * (1 - cos(pi * u)) / 2"
+  },
+  "mixing": {
+    "normalize": "complete_event_sample_peak",
+    "level_unit": "dBFS_peak",
+    "relative_gain_unit": "dB",
+    "effects": [],
+    "end_at_zero": true
+  },
+  "events": [
+    {
+      "id": "meeting_detected",
+      "label": "Meeting detected",
+      "length_ms": 355,
+      "peak_dbfs": -24,
+      "notes": [
+        {
+          "onset_ms": 0,
+          "note": "G4",
+          "frequency_hz": 392,
+          "waveform": "sine",
+          "attack_ms": 18,
+          "decay_ms": 42,
+          "release_ms": 100,
+          "duration_ms": 160,
+          "relative_gain_db": -1
+        },
+        {
+          "onset_ms": 175,
+          "note": "C5",
+          "frequency_hz": 523.25,
+          "waveform": "sine",
+          "attack_ms": 18,
+          "decay_ms": 50,
+          "release_ms": 112,
+          "duration_ms": 180,
+          "relative_gain_db": 0
+        }
+      ]
+    },
+    {
+      "id": "recording_started",
+      "label": "Recording started",
+      "length_ms": 180,
+      "peak_dbfs": -25,
+      "notes": [
+        {
+          "onset_ms": 0,
+          "note": "E4",
+          "frequency_hz": 329.63,
+          "waveform": "sine",
+          "attack_ms": 12,
+          "decay_ms": 38,
+          "release_ms": 130,
+          "duration_ms": 180,
+          "relative_gain_db": 0
+        }
+      ]
+    },
+    {
+      "id": "recording_stopped",
+      "label": "Recording stopped",
+      "length_ms": 210,
+      "peak_dbfs": -25,
+      "notes": [
+        {
+          "onset_ms": 0,
+          "note": "C4",
+          "frequency_hz": 261.63,
+          "waveform": "sine",
+          "attack_ms": 16,
+          "decay_ms": 44,
+          "release_ms": 150,
+          "duration_ms": 210,
+          "relative_gain_db": 0
+        }
+      ]
+    },
+    {
+      "id": "notes_ready",
+      "label": "Notes ready",
+      "length_ms": 540,
+      "peak_dbfs": -23,
+      "notes": [
+        {
+          "onset_ms": 0,
+          "note": "G4",
+          "frequency_hz": 392,
+          "waveform": "sine",
+          "attack_ms": 10,
+          "decay_ms": 30,
+          "release_ms": 90,
+          "duration_ms": 130,
+          "relative_gain_db": -2
+        },
+        {
+          "onset_ms": 140,
+          "note": "B4",
+          "frequency_hz": 493.88,
+          "waveform": "sine",
+          "attack_ms": 12,
+          "decay_ms": 38,
+          "release_ms": 90,
+          "duration_ms": 140,
+          "relative_gain_db": -3
+        },
+        {
+          "onset_ms": 290,
+          "note": "C5",
+          "frequency_hz": 523.25,
+          "waveform": "sine",
+          "attack_ms": 18,
+          "decay_ms": 62,
+          "release_ms": 170,
+          "duration_ms": 250,
+          "relative_gain_db": 0
+        }
+      ]
+    },
+    {
+      "id": "error",
+      "label": "Error",
+      "length_ms": 180,
+      "peak_dbfs": -23,
+      "notes": [
+        {
+          "onset_ms": 0,
+          "note": "A2",
+          "frequency_hz": 110,
+          "waveform": "sine",
+          "attack_ms": 6,
+          "decay_ms": 34,
+          "release_ms": 140,
+          "duration_ms": 180,
+          "relative_gain_db": 0
+        }
+      ]
+    },
+    {
+      "id": "meeting_heads_up",
+      "label": "Heads-up before a meeting",
+      "length_ms": 400,
+      "peak_dbfs": -29,
+      "notes": [
+        {
+          "onset_ms": 0,
+          "note": "D4",
+          "frequency_hz": 293.66,
+          "waveform": "sine",
+          "attack_ms": 35,
+          "decay_ms": 35,
+          "release_ms": 80,
+          "duration_ms": 150,
+          "relative_gain_db": -1
+        },
+        {
+          "onset_ms": 230,
+          "note": "D4",
+          "frequency_hz": 293.66,
+          "waveform": "sine",
+          "attack_ms": 35,
+          "decay_ms": 45,
+          "release_ms": 90,
+          "duration_ms": 170,
+          "relative_gain_db": 0
+        }
+      ]
+    }
+  ]
+}

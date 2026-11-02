@@ -1,0 +1,23 @@
+:root {
+  --delia-coral: #FF8575;
+  --delia-peach: #FFC49B;
+  --delia-eyes: #252530;
+}
+[data-theme="dark"] {
+  --delia-bg: #14141A;
+  --delia-surface: #1E1E26;
+  --delia-text: #F7F3EE;
+  --delia-muted: #A6A1B8;
+  --delia-recording: #FF4D5E;
+  --delia-success: #7ED6AD;
+  --delia-accent: #A6A1B8;
+}
+[data-theme="light"] {
+  --delia-bg: #F8F5F0;
+  --delia-surface: #FFFFFF;
+  --delia-text: #252530;
+  --delia-muted: #696377;
+  --delia-recording: #BF263B;
+  --delia-success: #23734F;
+  --delia-accent: #6B627D;
+}

@@ -1,0 +1,45 @@
+# Brand colours
+
+The colour tokens for dark and light mode, the mascot gradient and their checked contrast. Tokens: `shared/brand/tokens/delia-colours.json`, with the same values in `shared/brand/tokens/delia-colours.css` and `shared/brand/tokens/delia-colours.csv`.
+
+## Tokens
+
+| Token | Dark mode | Light mode |
+|---|---|---|
+| bg | `#14141A` | `#F8F5F0` |
+| surface | `#1E1E26` | `#FFFFFF` |
+| text | `#F7F3EE` | `#252530` |
+| muted | `#A6A1B8` | `#696377` |
+| recording | `#FF4D5E` | `#BF263B` |
+| success | `#7ED6AD` | `#23734F` |
+| accent | `#A6A1B8` | `#6B627D` |
+| coral | `#FF8575` | `#FF8575` |
+| peach | `#FFC49B` | `#FFC49B` |
+| eyes | `#252530` | `#252530` |
+
+- **Gradient:** coral at 0 % to peach at 100 %, diagonally from the top left to the bottom right.
+- **One ink:** a flat coral body, with the eyes as transparent cut-outs.
+- **CSS:** the brand colours are on `:root`; the mode colours are under `[data-theme="dark"]` and `[data-theme="light"]`.
+- The three token files hold the same values; change them together.
+
+## Text contrast
+
+The WCAG 2.2 AA threshold for normal text is 4.5:1. Every functional foreground passes against both the background and the surface of its own mode. The ratios come from linearized sRGB relative luminance, without rounding before the pass decision.
+
+| Mode / foreground | On background | On surface |
+|---|---:|---:|
+| dark / text | 16.61:1 | 14.98:1 |
+| dark / muted | 7.35:1 | 6.63:1 |
+| dark / recording | 5.66:1 | 5.10:1 |
+| dark / success | 10.58:1 | 9.54:1 |
+| dark / accent | 7.35:1 | 6.63:1 |
+| light / text | 13.93:1 | 15.15:1 |
+| light / muted | 5.29:1 | 5.75:1 |
+| light / recording | 5.43:1 | 5.91:1 |
+| light / success | 5.31:1 | 5.77:1 |
+| light / accent | 5.26:1 | 5.72:1 |
+
+- **Coral and peach are decorative on light backgrounds:** coral on the light background is 2.18:1 and peach 1.42:1. Use dark text on warm fills, and never use either brand stop as small light-mode text.
+- **The recording dot** is detached from the coral body, so its position and silhouette carry the state as well as its hue.
+
+Reference: [WCAG 2.2, contrast (minimum)](https://www.w3.org/TR/WCAG22/#contrast-minimum).

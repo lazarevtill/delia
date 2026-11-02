@@ -1,0 +1,87 @@
+{
+  "tokens": {
+    "dark": {
+      "bg": "#14141A",
+      "surface": "#1E1E26",
+      "text": "#F7F3EE",
+      "muted": "#A6A1B8",
+      "recording": "#FF4D5E",
+      "success": "#7ED6AD",
+      "accent": "#A6A1B8"
+    },
+    "light": {
+      "bg": "#F8F5F0",
+      "surface": "#FFFFFF",
+      "text": "#252530",
+      "muted": "#696377",
+      "recording": "#BF263B",
+      "success": "#23734F",
+      "accent": "#6B627D"
+    },
+    "brand": {
+      "coral": "#FF8575",
+      "peach": "#FFC49B",
+      "eyes": "#252530"
+    }
+  },
+  "ratios": {
+    "dark": {
+      "text": {
+        "bg": 16.6064,
+        "surface": 14.9812
+      },
+      "muted": {
+        "bg": 7.3481,
+        "surface": 6.629
+      },
+      "recording": {
+        "bg": 5.6565,
+        "surface": 5.103
+      },
+      "success": {
+        "bg": 10.5783,
+        "surface": 9.543
+      },
+      "accent": {
+        "bg": 7.3481,
+        "surface": 6.629
+      }
+    },
+    "light": {
+      "text": {
+        "bg": 13.9328,
+        "surface": 15.1518
+      },
+      "muted": {
+        "bg": 5.288,
+        "surface": 5.7506
+      },
+      "recording": {
+        "bg": 5.4309,
+        "surface": 5.9061
+      },
+      "success": {
+        "bg": 5.31,
+        "surface": 5.7745
+      },
+      "accent": {
+        "bg": 5.2641,
+        "surface": 5.7246
+      }
+    },
+    "brand": {
+      "coral": {
+        "dark-bg": 7.7433,
+        "dark-surface": 6.9855,
+        "light-bg": 2.1786,
+        "white": 2.3692
+      },
+      "peach": {
+        "dark-bg": 11.8992,
+        "dark-surface": 10.7347,
+        "light-bg": 1.4177,
+        "white": 1.5417
+      }
+    }
+  }
+}
