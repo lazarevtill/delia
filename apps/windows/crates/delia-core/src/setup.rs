@@ -114,10 +114,8 @@ impl SetupRunner {
         let skipped: Vec<usize> = (0..runner.steps.len())
             .filter(|&i| runner.steps[i].state == StepState::Skipped)
             .collect();
-        for i in skipped {
-            for j in runner.with_dependents(i) {
-                runner.steps[j].state = StepState::Skipped;
-            }
+        for j in runner.with_dependents(&skipped) {
+            runner.steps[j].state = StepState::Skipped;
         }
         Ok(runner)
     }
@@ -149,12 +147,21 @@ impl SetupRunner {
             (SetupEvent::Rerun(_), Done | Skipped) => Pending,
             _ => return Vec::new(),
         };
-        if matches!(event, SetupEvent::UserSkipped(_) | SetupEvent::Rerun(_)) {
-            for j in self.with_dependents(i) {
-                self.steps[j].state = to.clone();
-            }
-        } else {
-            self.steps[i].state = to;
+        let mut roots = vec![i];
+        if let SetupEvent::Rerun(_) = event {
+            // A skipped dependency would keep the rerun step pending forever, so it runs again too.
+            roots.extend(
+                self.dependencies(i)
+                    .into_iter()
+                    .filter(|&d| self.steps[d].state == Skipped),
+            );
+        }
+        let affected = match event {
+            SetupEvent::UserSkipped(_) | SetupEvent::Rerun(_) => self.with_dependents(&roots),
+            _ => roots,
+        };
+        for j in affected {
+            self.steps[j].state = to.clone();
         }
         self.schedule()
     }
@@ -206,10 +213,25 @@ impl SetupRunner {
         effects
     }
 
-    /// The step at `i` and every step that depends on it, directly or not.
-    fn with_dependents(&self, i: usize) -> Vec<usize> {
+    /// Every step the step at `i` depends on, directly or not.
+    fn dependencies(&self, i: usize) -> Vec<usize> {
+        let mut seen = vec![false; self.steps.len()];
+        let mut stack = self.steps[i].deps.clone();
+        while let Some(d) = stack.pop() {
+            if !seen[d] {
+                seen[d] = true;
+                stack.extend(&self.steps[d].deps);
+            }
+        }
+        (0..seen.len()).filter(|&d| seen[d]).collect()
+    }
+
+    /// The steps in `roots` and every step that depends on one of them, directly or not.
+    fn with_dependents(&self, roots: &[usize]) -> Vec<usize> {
         let mut hit = vec![false; self.steps.len()];
-        hit[i] = true;
+        for &i in roots {
+            hit[i] = true;
+        }
         let mut changed = true;
         while changed {
             changed = false;

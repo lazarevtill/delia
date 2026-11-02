@@ -20,7 +20,7 @@ Two steps are defined, `os-version` and `disk-space`, both automatic, with no de
 - **R3** A step that needs the user moves to `waitingForUser` (its card shows) once its dependencies are done. It uses no slot and never delays an automatic step. `userCompleted` makes it done.
 - **R4** `failed` keeps the step's reason and leaves its dependents pending; its freed slot starts the next eligible automatic step, as in R2. `retry` on a failed step makes it pending, and it starts when a slot is free.
 - **R5** `userSkipped` is accepted for a failed step or a waiting card. The step and all its transitive dependents become skipped.
-- **R6** `rerun` on a done or skipped step makes it and all its transitive dependents pending, then R1 and R2 apply.
+- **R6** `rerun` on a done or skipped step makes it, every skipped step it depends on (transitively), and all their transitive dependents pending; then R1–R3 apply.
 - **R7** On launch, done and skipped steps keep their saved state. Every other saved state, and every step with no saved state, becomes pending. Saved steps that are no longer defined are dropped. A step that depends, directly or transitively, on a skipped step becomes skipped too, as in R5.
 - **R8** Setup is complete when every step is done or skipped.
 - **R9** An event that names an unknown step, or is not valid in the step's current state, changes nothing and produces no effect.
@@ -92,6 +92,7 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 | `failure-frees-slot.json` | R4 | With `maxParallel` 1, a failure starts the next eligible step at once. `retry` leaves the failed step pending until that step finishes, then it starts before a later-defined step. |
 | `skip-cascade.json` | R5, R8 | Skipping a failed step skips its transitive dependents, and a waiting card can be skipped; setup is complete. |
 | `rerun.json` | R6 | `rerun` of a done step resets its transitive dependents and starts it; a step that does not depend on it stays done. |
+| `rerun-skipped-chain.json` | R6 | `a` fails and `userSkipped` skips `a` and its dependent `b`; `rerun` of `b` makes both pending and starts `a`, then `b` starts when `a` finishes; complete at the end. |
 | `restart-mid-step.json` | R7 | Saved `{a: done, b: running, c: failed, z: done}`, with `z` no longer defined: `a` stays done, `b` and `c` become pending and start, `z` is dropped. |
 | `restart-new-dependent-of-skipped.json` | R7 | Saved `{a: skipped}`, with `b`, which depends on `a`, newly defined: after `start`, `b` is skipped, nothing starts and setup is complete. |
 | `ignores-stray-events.json` | R9 | `finished` for a skipped step, `retry` for a done step, `userCompleted` for an automatic step and an unknown id: each produces no effect and no change. |

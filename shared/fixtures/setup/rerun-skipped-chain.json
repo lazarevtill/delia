@@ -1,0 +1,33 @@
+{
+  "rules": ["R6"],
+  "maxParallel": 3,
+  "steps": [
+    {"id": "a", "needsUser": false, "dependsOn": []},
+    {"id": "b", "needsUser": false, "dependsOn": ["a"]}
+  ],
+  "saved": null,
+  "expectError": false,
+  "trace": [
+    {"event": {"type": "start"},
+     "effects": [{"type": "startStep", "id": "a"}],
+     "states": {"a": "running", "b": "pending"}},
+    {"event": {"type": "failed", "id": "a", "reason": "The device is not ready."},
+     "effects": [],
+     "states": {"a": "failed", "b": "pending"},
+     "reasons": {"a": "The device is not ready."}},
+    {"event": {"type": "userSkipped", "id": "a"},
+     "effects": [],
+     "states": {"a": "skipped", "b": "skipped"},
+     "reasons": {}},
+    {"event": {"type": "rerun", "id": "b"},
+     "effects": [{"type": "startStep", "id": "a"}],
+     "states": {"a": "running", "b": "pending"}},
+    {"event": {"type": "finished", "id": "a"},
+     "effects": [{"type": "startStep", "id": "b"}],
+     "states": {"a": "done", "b": "running"}},
+    {"event": {"type": "finished", "id": "b"},
+     "effects": [],
+     "states": {"a": "done", "b": "done"},
+     "complete": true}
+  ]
+}
