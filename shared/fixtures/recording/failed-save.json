@@ -1,0 +1,22 @@
+{
+  "rules": ["R5", "R6"],
+  "status": "recording",
+  "start": {"type": "recording"},
+  "trace": [
+    {"event": {"type": "stop"},
+     "effects": [{"type": "markProcessing"}, {"type": "prepareAudio"}],
+     "stage": {"type": "preparing"}},
+    {"event": {"type": "audioPrepared", "silent": [[false]], "diarize": false},
+     "effects": [{"type": "decode", "source": 0, "chunk": 0}],
+     "stage": {"type": "transcribing", "source": 0, "chunk": 0}},
+    {"event": {"type": "chunkDone", "source": 0, "chunk": 0},
+     "effects": [{"type": "saveReady"}],
+     "stage": {"type": "saving"}},
+    {"event": {"type": "stepFailed", "code": "save-failed", "detail": "There is not enough space on the disk. (os error 112)"},
+     "effects": [{"type": "markFailed", "code": "save-failed", "detail": "There is not enough space on the disk. (os error 112)"}],
+     "stage": {"type": "failed"}},
+    {"event": {"type": "saved"},
+     "effects": [],
+     "stage": {"type": "failed"}}
+  ]
+}

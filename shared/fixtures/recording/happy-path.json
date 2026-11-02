@@ -1,0 +1,28 @@
+{
+  "rules": ["R1", "R2", "R4", "R5"],
+  "status": "recording",
+  "start": {"type": "recording"},
+  "trace": [
+    {"event": {"type": "stop"},
+     "effects": [{"type": "markProcessing"}, {"type": "prepareAudio"}],
+     "stage": {"type": "preparing"}},
+    {"event": {"type": "audioPrepared", "silent": [[false, false], [false]], "diarize": false},
+     "effects": [{"type": "decode", "source": 0, "chunk": 0}],
+     "stage": {"type": "transcribing", "source": 0, "chunk": 0}},
+    {"event": {"type": "chunkDone", "source": 0, "chunk": 0},
+     "effects": [{"type": "decode", "source": 0, "chunk": 1}],
+     "stage": {"type": "transcribing", "source": 0, "chunk": 1}},
+    {"event": {"type": "chunkDone", "source": 0, "chunk": 1},
+     "effects": [{"type": "decode", "source": 1, "chunk": 0}],
+     "stage": {"type": "transcribing", "source": 1, "chunk": 0}},
+    {"event": {"type": "chunkDone", "source": 1, "chunk": 0},
+     "effects": [{"type": "saveReady"}],
+     "stage": {"type": "saving"}},
+    {"event": {"type": "saved"},
+     "effects": [{"type": "deleteAudio"}],
+     "stage": {"type": "deletingAudio"}},
+    {"event": {"type": "audioDeleted"},
+     "effects": [],
+     "stage": {"type": "done"}}
+  ]
+}

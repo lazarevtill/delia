@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "id": "1762506000000",
+  "title": "Budget check",
+  "startMs": 1762506000000,
+  "startLocal": "2025-11-07 12:00",
+  "status": "ready",
+  "language": "auto",
+  "error": null,
+  "sources": [
+    {
+      "kind": "microphone",
+      "devices": [
+        "Microphone (Realtek(R) Audio)"
+      ],
+      "received": true,
+      "peakPermille": 500,
+      "warnings": []
+    },
+    {
+      "kind": "system",
+      "devices": [
+        "Speakers (Realtek(R) Audio)"
+      ],
+      "received": true,
+      "peakPermille": 600,
+      "warnings": [
+        "overrun"
+      ]
+    }
+  ],
+  "speakers": [
+    {
+      "id": "p2",
+      "name": "Person 2",
+      "color": 1,
+      "isMe": false,
+      "voicePrint": {
+        "model": "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2",
+        "q15": [
+          7474,
+          -2491,
+          9965,
+          2491,
+          -12456,
+          22421,
+          -4982,
+          14947
+        ]
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "speaker": "p2",
+      "startMs": 1000,
+      "endMs": 4000,
+      "text": "The numbers look fine."
+    }
+  ]
+}

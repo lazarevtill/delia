@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "1762419600000",
+  "title": "Тихий созвон",
+  "startMs": 1762419600000,
+  "endMs": 1762419620000,
+  "startLocal": "2025-11-06 12:00",
+  "status": "ready",
+  "language": "auto",
+  "error": null,
+  "sources": [
+    {
+      "kind": "microphone",
+      "devices": [
+        "Microphone (Realtek(R) Audio)"
+      ],
+      "received": true,
+      "peakPermille": 35,
+      "warnings": []
+    },
+    {
+      "kind": "system",
+      "devices": [
+        "Speakers (Realtek(R) Audio)"
+      ],
+      "received": false,
+      "peakPermille": 0,
+      "warnings": []
+    }
+  ],
+  "speakers": [
+    {
+      "id": "me",
+      "name": "Я",
+      "color": 0,
+      "isMe": true,
+      "voicePrint": null
+    }
+  ],
+  "lines": []
+}

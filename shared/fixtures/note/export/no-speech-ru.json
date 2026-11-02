@@ -1,0 +1,6 @@
+{
+  "rules": ["R4"],
+  "note": "valid/no-speech.json",
+  "labels": {"transcript": "Расшифровка", "minutes": "мин"},
+  "markdown": "export/no-speech-ru.md"
+}

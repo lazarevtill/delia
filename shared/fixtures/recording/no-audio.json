@@ -1,0 +1,13 @@
+{
+  "rules": ["R10"],
+  "status": "recording",
+  "start": {"type": "recording"},
+  "trace": [
+    {"event": {"type": "stop"},
+     "effects": [{"type": "markProcessing"}, {"type": "prepareAudio"}],
+     "stage": {"type": "preparing"}},
+    {"event": {"type": "audioPrepared", "silent": [], "diarize": false},
+     "effects": [{"type": "markFailed", "code": "audio-missing", "detail": ""}],
+     "stage": {"type": "failed"}}
+  ]
+}

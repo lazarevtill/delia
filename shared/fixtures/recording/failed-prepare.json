@@ -1,0 +1,13 @@
+{
+  "rules": ["R6"],
+  "status": "recording",
+  "start": {"type": "recording"},
+  "trace": [
+    {"event": {"type": "stop"},
+     "effects": [{"type": "markProcessing"}, {"type": "prepareAudio"}],
+     "stage": {"type": "preparing"}},
+    {"event": {"type": "stepFailed", "code": "model-missing", "detail": "the speech model is not installed"},
+     "effects": [{"type": "markFailed", "code": "model-missing", "detail": "the speech model is not installed"}],
+     "stage": {"type": "failed"}}
+  ]
+}

@@ -85,6 +85,7 @@ Each folder directly inside `shared/fixtures` is a fixture area. Both test suite
 - An area that a suite does not read, when its platform is not pending for that area.
 - A pending entry whose platform already reads the area: "remove from pending.json".
 - A pending entry for an area that has no folder.
+- A file in `shared/fixtures/note/valid/` with the suffix `.json` (compared exactly) that is not UTF-8 JSON, or whose bytes differ from its canonical form `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` ([note spec](../specs/note.md) R1).
 - A `pending.json` that cannot be read or is not an object that maps each area to a list of the strings `windows` and `mac`. The other rules do not run then.
 
 ## The notice check
