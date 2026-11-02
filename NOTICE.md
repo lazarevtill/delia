@@ -27,6 +27,8 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - `apps/windows/crates/delia-notes/src/runner.rs`: from Coucou `windows/src-tauri/src/notes/mod.rs@77cca6f`, license MIT
 - `apps/windows/crates/delia-notes/src/runner.rs`: from Coucou `windows/src-tauri/src/notes/storage.rs@77cca6f`, license MIT
 - `apps/windows/crates/delia-notes/src/runner.rs`: from Coucou `windows/src-tauri/src/notes/progress.rs@77cca6f`, license MIT
+- `apps/windows/shell/src/export.rs`: from Coucou `windows/src-tauri/src/notes/export.rs@77cca6f`, license MIT
+- `apps/windows/shell/src/notes.rs`: from Coucou `windows/src-tauri/src/notes/mod.rs@77cca6f`, license MIT
 
 ## Libraries
 

@@ -1,42 +1,308 @@
 {
-  "languages": ["en", "ru"],
+  "languages": [
+    "en",
+    "ru"
+  ],
   "strings": {
-    "app.name": { "en": "Delia", "ru": "Delia" },
-    "app.language": { "en": "en", "ru": "ru" },
-    "page.home": { "en": "Home", "ru": "Главная" },
-    "page.notes": { "en": "Notes", "ru": "Заметки" },
-    "page.settings": { "en": "Settings", "ru": "Настройки" },
-    "page.setup": { "en": "Setup", "ru": "Настройка" },
-    "setup.title": { "en": "Setting up Delia", "ru": "Настройка Delia" },
-    "setup.progress": { "en": "{0} of {1} done", "ru": "Готово {0} из {1}" },
-    "setup.step.os-version": { "en": "Checking the system version", "ru": "Проверка версии системы" },
-    "setup.step.disk-space": { "en": "Checking free disk space", "ru": "Проверка свободного места" },
-    "setup.step.model-parakeet": { "en": "Downloading the speech model", "ru": "Загрузка модели распознавания речи" },
-    "setup.step.mic-test": { "en": "Testing the microphone", "ru": "Проверка микрофона" },
-    "setup.step.system-audio-test": { "en": "Testing the computer's sound", "ru": "Проверка звука компьютера" },
-    "setup.state.pending": { "en": "Waiting", "ru": "Ожидает" },
-    "setup.state.running": { "en": "Running", "ru": "Выполняется" },
-    "setup.state.waiting-for-user": { "en": "Needs you", "ru": "Нужны вы" },
-    "setup.state.done": { "en": "Done", "ru": "Готово" },
-    "setup.state.failed": { "en": "Failed", "ru": "Ошибка" },
-    "setup.state.skipped": { "en": "Skipped", "ru": "Пропущено" },
-    "setup.action.retry": { "en": "Retry", "ru": "Повторить" },
-    "setup.action.skip": { "en": "Skip", "ru": "Пропустить" },
-    "setup.action.run-again": { "en": "Run again", "ru": "Запустить снова" },
-    "setup.fail.os": { "en": "Needs {0} {1} or later; this computer has {2}.", "ru": "Нужна {0} {1} или новее; на этом компьютере {2}." },
-    "setup.fail.os-unknown": { "en": "Could not read the system version: {0}", "ru": "Не удалось прочитать версию системы: {0}" },
-    "setup.fail.disk": { "en": "Needs {0} free on the data folder's disk; {1} is free.", "ru": "Нужно {0} свободного места на диске с папкой данных; свободно {1}." },
-    "setup.fail.download": { "en": "Download failed: {0}", "ru": "Загрузка не удалась: {0}" },
-    "setup.fail.checksum": { "en": "{0} did not match its checksum and was deleted.", "ru": "{0} не совпал с контрольной суммой и удалён." },
-    "setup.fail.redirect": { "en": "{0} redirected to {1}, which is not an allowed host.", "ru": "{0} перенаправил на {1}, этот адрес не разрешён." },
-    "setup.fail.mic": { "en": "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone.", "ru": "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон»." },
-    "setup.fail.mic-silent": { "en": "The microphone opened but sent no audio in {0} s.", "ru": "Микрофон открылся, но за {0} с не передал звук." },
-    "setup.fail.system-audio": { "en": "Delia can't capture the computer's sound: {0}", "ru": "Delia не может записать звук компьютера: {0}" },
-    "setup.fail.crashed": { "en": "The check stopped unexpectedly.", "ru": "Проверка неожиданно остановилась." },
-    "unit.gigabytes": { "en": "{0}.{1} GB", "ru": "{0},{1} ГБ" },
-    "notes.empty": { "en": "No notes yet", "ru": "Заметок пока нет" },
-    "tray.open": { "en": "Open Delia", "ru": "Открыть Delia" },
-    "tray.quit": { "en": "Quit Delia", "ru": "Выйти из Delia" },
-    "error.data-folder": { "en": "Delia can't create its data folder {0}: {1}", "ru": "Delia не может создать папку данных {0}: {1}" }
+    "app.name": {
+      "en": "Delia",
+      "ru": "Delia"
+    },
+    "app.language": {
+      "en": "en",
+      "ru": "ru"
+    },
+    "page.home": {
+      "en": "Home",
+      "ru": "Главная"
+    },
+    "page.notes": {
+      "en": "Notes",
+      "ru": "Заметки"
+    },
+    "page.settings": {
+      "en": "Settings",
+      "ru": "Настройки"
+    },
+    "page.setup": {
+      "en": "Setup",
+      "ru": "Настройка"
+    },
+    "setup.title": {
+      "en": "Setting up Delia",
+      "ru": "Настройка Delia"
+    },
+    "setup.progress": {
+      "en": "{0} of {1} done",
+      "ru": "Готово {0} из {1}"
+    },
+    "setup.step.os-version": {
+      "en": "Checking the system version",
+      "ru": "Проверка версии системы"
+    },
+    "setup.step.disk-space": {
+      "en": "Checking free disk space",
+      "ru": "Проверка свободного места"
+    },
+    "setup.step.model-parakeet": {
+      "en": "Downloading the speech model",
+      "ru": "Загрузка модели распознавания речи"
+    },
+    "setup.step.mic-test": {
+      "en": "Testing the microphone",
+      "ru": "Проверка микрофона"
+    },
+    "setup.step.system-audio-test": {
+      "en": "Testing the computer's sound",
+      "ru": "Проверка звука компьютера"
+    },
+    "setup.state.pending": {
+      "en": "Waiting",
+      "ru": "Ожидает"
+    },
+    "setup.state.running": {
+      "en": "Running",
+      "ru": "Выполняется"
+    },
+    "setup.state.waiting-for-user": {
+      "en": "Needs you",
+      "ru": "Нужны вы"
+    },
+    "setup.state.done": {
+      "en": "Done",
+      "ru": "Готово"
+    },
+    "setup.state.failed": {
+      "en": "Failed",
+      "ru": "Ошибка"
+    },
+    "setup.state.skipped": {
+      "en": "Skipped",
+      "ru": "Пропущено"
+    },
+    "setup.action.retry": {
+      "en": "Retry",
+      "ru": "Повторить"
+    },
+    "setup.action.skip": {
+      "en": "Skip",
+      "ru": "Пропустить"
+    },
+    "setup.action.run-again": {
+      "en": "Run again",
+      "ru": "Запустить снова"
+    },
+    "setup.fail.os": {
+      "en": "Needs {0} {1} or later; this computer has {2}.",
+      "ru": "Нужна {0} {1} или новее; на этом компьютере {2}."
+    },
+    "setup.fail.os-unknown": {
+      "en": "Could not read the system version: {0}",
+      "ru": "Не удалось прочитать версию системы: {0}"
+    },
+    "setup.fail.disk": {
+      "en": "Needs {0} free on the data folder's disk; {1} is free.",
+      "ru": "Нужно {0} свободного места на диске с папкой данных; свободно {1}."
+    },
+    "setup.fail.download": {
+      "en": "Download failed: {0}",
+      "ru": "Загрузка не удалась: {0}"
+    },
+    "setup.fail.checksum": {
+      "en": "{0} did not match its checksum and was deleted.",
+      "ru": "{0} не совпал с контрольной суммой и удалён."
+    },
+    "setup.fail.redirect": {
+      "en": "{0} redirected to {1}, which is not an allowed host.",
+      "ru": "{0} перенаправил на {1}, этот адрес не разрешён."
+    },
+    "setup.fail.mic": {
+      "en": "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone.",
+      "ru": "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон»."
+    },
+    "setup.fail.mic-silent": {
+      "en": "The microphone opened but sent no audio in {0} s.",
+      "ru": "Микрофон открылся, но за {0} с не передал звук."
+    },
+    "setup.fail.system-audio": {
+      "en": "Delia can't capture the computer's sound: {0}",
+      "ru": "Delia не может записать звук компьютера: {0}"
+    },
+    "setup.fail.crashed": {
+      "en": "The check stopped unexpectedly.",
+      "ru": "Проверка неожиданно остановилась."
+    },
+    "unit.gigabytes": {
+      "en": "{0}.{1} GB",
+      "ru": "{0},{1} ГБ"
+    },
+    "notes.empty": {
+      "en": "No notes yet",
+      "ru": "Заметок пока нет"
+    },
+    "tray.open": {
+      "en": "Open Delia",
+      "ru": "Открыть Delia"
+    },
+    "tray.quit": {
+      "en": "Quit Delia",
+      "ru": "Выйти из Delia"
+    },
+    "error.data-folder": {
+      "en": "Delia can't create its data folder {0}: {1}",
+      "ru": "Delia не может создать папку данных {0}: {1}"
+    },
+    "record.start": {
+      "en": "Record",
+      "ru": "Записать"
+    },
+    "record.stop": {
+      "en": "Stop",
+      "ru": "Остановить"
+    },
+    "record.source.microphone": {
+      "en": "Microphone",
+      "ru": "Микрофон"
+    },
+    "record.source.system": {
+      "en": "Computer sound",
+      "ru": "Звук компьютера"
+    },
+    "record.source.off": {
+      "en": "Not connected",
+      "ru": "Не подключено"
+    },
+    "record.needs-model": {
+      "en": "Recording turns on when the speech model has downloaded.",
+      "ru": "Запись станет доступна, когда загрузится модель распознавания."
+    },
+    "record.error.no-audio": {
+      "en": "Neither the microphone nor the computer's sound could be opened.",
+      "ru": "Не удалось открыть ни микрофон, ни звук компьютера."
+    },
+    "record.error.busy": {
+      "en": "A recording is already running.",
+      "ru": "Запись уже идёт."
+    },
+    "record.error.other": {
+      "en": "Recording could not start: {0}",
+      "ru": "Не удалось начать запись: {0}"
+    },
+    "notes.title.default": {
+      "en": "Call · {0}",
+      "ru": "Звонок · {0}"
+    },
+    "notes.speaker.me": {
+      "en": "Me",
+      "ru": "Я"
+    },
+    "notes.speaker.person": {
+      "en": "Person {0}",
+      "ru": "Участник {0}"
+    },
+    "notes.status.recording": {
+      "en": "Recording",
+      "ru": "Идёт запись"
+    },
+    "notes.status.processing": {
+      "en": "Transcribing",
+      "ru": "Расшифровка"
+    },
+    "notes.status.ready": {
+      "en": "Ready",
+      "ru": "Готово"
+    },
+    "notes.status.failed": {
+      "en": "Failed",
+      "ru": "Ошибка"
+    },
+    "notes.stage.microphone": {
+      "en": "Transcribing your microphone: {0} of {1}",
+      "ru": "Расшифровка микрофона: {0} из {1}"
+    },
+    "notes.stage.system": {
+      "en": "Transcribing the computer's sound: {0} of {1}",
+      "ru": "Расшифровка звука компьютера: {0} из {1}"
+    },
+    "notes.stage.saving": {
+      "en": "Saving",
+      "ru": "Сохранение"
+    },
+    "notes.action.retry": {
+      "en": "Retry",
+      "ru": "Повторить"
+    },
+    "notes.action.export": {
+      "en": "Export as Markdown",
+      "ru": "Экспорт в Markdown"
+    },
+    "notes.exported": {
+      "en": "Saved to {0}",
+      "ru": "Сохранено: {0}"
+    },
+    "notes.select": {
+      "en": "Select a note",
+      "ru": "Выберите заметку"
+    },
+    "notes.no-speech": {
+      "en": "No speech was heard.",
+      "ru": "Речь не распознана."
+    },
+    "notes.unreadable": {
+      "en": "{0} notes could not be opened. Their files were left untouched.",
+      "ru": "Не удалось открыть заметок: {0}. Их файлы не тронуты."
+    },
+    "notes.error.audio-missing": {
+      "en": "The recording of this call is gone.",
+      "ru": "Запись этого звонка пропала."
+    },
+    "notes.error.audio-unreadable": {
+      "en": "The recording could not be read: {0}",
+      "ru": "Не удалось прочитать запись: {0}"
+    },
+    "notes.error.model-missing": {
+      "en": "The speech model is not installed. Retry once setup has downloaded it.",
+      "ru": "Модель распознавания не установлена. Повторите, когда настройка её загрузит."
+    },
+    "notes.error.decode-failed": {
+      "en": "Transcription failed; the audio is kept for Retry. {0}",
+      "ru": "Расшифровка не удалась, запись сохранена для повтора. {0}"
+    },
+    "notes.error.diarize-failed": {
+      "en": "Telling the voices apart failed; the audio is kept for Retry. {0}",
+      "ru": "Не удалось разделить голоса, запись сохранена для повтора. {0}"
+    },
+    "notes.error.save-failed": {
+      "en": "The note could not be saved: {0}",
+      "ru": "Не удалось сохранить заметку: {0}"
+    },
+    "notes.warning.interrupted": {
+      "en": "{0}: the audio was interrupted; some may be missing.",
+      "ru": "{0}: звук прерывался, часть могла пропасть."
+    },
+    "notes.warning.disconnected": {
+      "en": "{0}: the device disconnected or changed.",
+      "ru": "{0}: устройство отключилось или сменилось."
+    },
+    "notes.warning.unavailable": {
+      "en": "{0} could not be opened and was not recorded.",
+      "ru": "{0}: не удалось открыть, не записано."
+    },
+    "notes.warning.overrun": {
+      "en": "{0}: recording fell behind; some audio was lost.",
+      "ru": "{0}: запись не успевала, часть звука потеряна."
+    },
+    "notes.warning.write-failed": {
+      "en": "{0}: the audio could not be written to disk.",
+      "ru": "{0}: не удалось записать звук на диск."
+    },
+    "export.transcript": {
+      "en": "Transcript",
+      "ru": "Расшифровка"
+    },
+    "export.minutes": {
+      "en": "min",
+      "ru": "мин"
+    }
   }
 }

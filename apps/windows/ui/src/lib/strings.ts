@@ -201,4 +201,194 @@ export const S = {
     const ru = "Delia не может создать папку данных {0}: {1}";
     return fill(pick(en, ru), [a0, a1]);
   },
+  recordStart(): string {
+    const en = "Record";
+    const ru = "Записать";
+    return pick(en, ru);
+  },
+  recordStop(): string {
+    const en = "Stop";
+    const ru = "Остановить";
+    return pick(en, ru);
+  },
+  recordSourceMicrophone(): string {
+    const en = "Microphone";
+    const ru = "Микрофон";
+    return pick(en, ru);
+  },
+  recordSourceSystem(): string {
+    const en = "Computer sound";
+    const ru = "Звук компьютера";
+    return pick(en, ru);
+  },
+  recordSourceOff(): string {
+    const en = "Not connected";
+    const ru = "Не подключено";
+    return pick(en, ru);
+  },
+  recordNeedsModel(): string {
+    const en = "Recording turns on when the speech model has downloaded.";
+    const ru = "Запись станет доступна, когда загрузится модель распознавания.";
+    return pick(en, ru);
+  },
+  recordErrorNoAudio(): string {
+    const en = "Neither the microphone nor the computer's sound could be opened.";
+    const ru = "Не удалось открыть ни микрофон, ни звук компьютера.";
+    return pick(en, ru);
+  },
+  recordErrorBusy(): string {
+    const en = "A recording is already running.";
+    const ru = "Запись уже идёт.";
+    return pick(en, ru);
+  },
+  recordErrorOther(a0: string): string {
+    const en = "Recording could not start: {0}";
+    const ru = "Не удалось начать запись: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesTitleDefault(a0: string): string {
+    const en = "Call · {0}";
+    const ru = "Звонок · {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesSpeakerMe(): string {
+    const en = "Me";
+    const ru = "Я";
+    return pick(en, ru);
+  },
+  notesSpeakerPerson(a0: string): string {
+    const en = "Person {0}";
+    const ru = "Участник {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesStatusRecording(): string {
+    const en = "Recording";
+    const ru = "Идёт запись";
+    return pick(en, ru);
+  },
+  notesStatusProcessing(): string {
+    const en = "Transcribing";
+    const ru = "Расшифровка";
+    return pick(en, ru);
+  },
+  notesStatusReady(): string {
+    const en = "Ready";
+    const ru = "Готово";
+    return pick(en, ru);
+  },
+  notesStatusFailed(): string {
+    const en = "Failed";
+    const ru = "Ошибка";
+    return pick(en, ru);
+  },
+  notesStageMicrophone(a0: string, a1: string): string {
+    const en = "Transcribing your microphone: {0} of {1}";
+    const ru = "Расшифровка микрофона: {0} из {1}";
+    return fill(pick(en, ru), [a0, a1]);
+  },
+  notesStageSystem(a0: string, a1: string): string {
+    const en = "Transcribing the computer's sound: {0} of {1}";
+    const ru = "Расшифровка звука компьютера: {0} из {1}";
+    return fill(pick(en, ru), [a0, a1]);
+  },
+  notesStageSaving(): string {
+    const en = "Saving";
+    const ru = "Сохранение";
+    return pick(en, ru);
+  },
+  notesActionRetry(): string {
+    const en = "Retry";
+    const ru = "Повторить";
+    return pick(en, ru);
+  },
+  notesActionExport(): string {
+    const en = "Export as Markdown";
+    const ru = "Экспорт в Markdown";
+    return pick(en, ru);
+  },
+  notesExported(a0: string): string {
+    const en = "Saved to {0}";
+    const ru = "Сохранено: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesSelect(): string {
+    const en = "Select a note";
+    const ru = "Выберите заметку";
+    return pick(en, ru);
+  },
+  notesNoSpeech(): string {
+    const en = "No speech was heard.";
+    const ru = "Речь не распознана.";
+    return pick(en, ru);
+  },
+  notesUnreadable(a0: string): string {
+    const en = "{0} notes could not be opened. Their files were left untouched.";
+    const ru = "Не удалось открыть заметок: {0}. Их файлы не тронуты.";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesErrorAudioMissing(): string {
+    const en = "The recording of this call is gone.";
+    const ru = "Запись этого звонка пропала.";
+    return pick(en, ru);
+  },
+  notesErrorAudioUnreadable(a0: string): string {
+    const en = "The recording could not be read: {0}";
+    const ru = "Не удалось прочитать запись: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesErrorModelMissing(): string {
+    const en = "The speech model is not installed. Retry once setup has downloaded it.";
+    const ru = "Модель распознавания не установлена. Повторите, когда настройка её загрузит.";
+    return pick(en, ru);
+  },
+  notesErrorDecodeFailed(a0: string): string {
+    const en = "Transcription failed; the audio is kept for Retry. {0}";
+    const ru = "Расшифровка не удалась, запись сохранена для повтора. {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesErrorDiarizeFailed(a0: string): string {
+    const en = "Telling the voices apart failed; the audio is kept for Retry. {0}";
+    const ru = "Не удалось разделить голоса, запись сохранена для повтора. {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesErrorSaveFailed(a0: string): string {
+    const en = "The note could not be saved: {0}";
+    const ru = "Не удалось сохранить заметку: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesWarningInterrupted(a0: string): string {
+    const en = "{0}: the audio was interrupted; some may be missing.";
+    const ru = "{0}: звук прерывался, часть могла пропасть.";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesWarningDisconnected(a0: string): string {
+    const en = "{0}: the device disconnected or changed.";
+    const ru = "{0}: устройство отключилось или сменилось.";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesWarningUnavailable(a0: string): string {
+    const en = "{0} could not be opened and was not recorded.";
+    const ru = "{0}: не удалось открыть, не записано.";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesWarningOverrun(a0: string): string {
+    const en = "{0}: recording fell behind; some audio was lost.";
+    const ru = "{0}: запись не успевала, часть звука потеряна.";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesWarningWriteFailed(a0: string): string {
+    const en = "{0}: the audio could not be written to disk.";
+    const ru = "{0}: не удалось записать звук на диск.";
+    return fill(pick(en, ru), [a0]);
+  },
+  exportTranscript(): string {
+    const en = "Transcript";
+    const ru = "Расшифровка";
+    return pick(en, ru);
+  },
+  exportMinutes(): string {
+    const en = "min";
+    const ru = "мин";
+    return pick(en, ru);
+  },
 };

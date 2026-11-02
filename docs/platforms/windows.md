@@ -87,3 +87,13 @@ A plain `cargo build` makes a `delia.exe` that loads the dev server instead of i
 Building `delia-speech`, which `cargo test --workspace --locked` does, needs `SHERPA_ONNX_ARCHIVE_DIR` to name a folder with the checked sherpa-onnx static archive: [Build](../operations/build.md) says how to set it up once.
 
 After a change to `shared/strings/catalog.json`, run `python tools/delia.py strings` from the repository root to regenerate the string accessors.
+
+### The UI run check
+
+`scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized. [Windows](../../docs/specs/recording.md) describes the full procedure around it: a temporary `LOCALAPPDATA` with a fixture note, a window check through UI Automation, then
+
+```
+node scripts/ui-check.mjs --port <port> --note <id> --line "<a line of the note>" --shot <png>
+
+Non-ASCII lines go through `--line-file <utf8 file>`, because Windows PowerShell 5.1 passes arguments in the system code page.
+```

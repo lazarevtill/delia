@@ -418,6 +418,13 @@ impl Notes {
         }
     }
 
+    /// Whether the engine for a language is installed: whether Record can start (R25).
+    pub fn engines_installed(&self, language: delia_core::note::Language) -> bool {
+        self.inner
+            .engines
+            .installed(delia_speech::EngineKind::for_language(language))
+    }
+
     pub fn status(&self) -> RecorderStatus {
         let slot = self.inner.recorder.lock().unwrap();
         match slot.as_ref() {

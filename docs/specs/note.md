@@ -52,6 +52,7 @@ The pipeline's error codes are listed in [Recording and transcription](recording
 - **R6** A note file that can't be read is never changed, moved or deleted. It is not listed, and the Notes page says how many notes could not be opened.
 - **R7** Notes are listed newest first, by `startMs`.
 - **R8** A new note's id is its `startMs` in decimal. While a folder of that name exists, the number goes up by one.
+- **R9** Export asks where to save with the Windows Save As dialog, which confirms before overwriting. Cancelling writes no file, and exporting never changes the stored note.
 
 ## Markdown export
 
@@ -98,3 +99,4 @@ Both apps' tests read every file in `shared/fixtures/note/`. `python tools/delia
 ## Code
 
 - Windows: the note types with their file spellings in `apps/windows/crates/delia-core/src/note.rs`, the Markdown export (R4) in `apps/windows/crates/delia-core/src/markdown.rs`, the note file reader and writer (R1 to R3) in `apps/windows/crates/delia-store/src/note_file.rs`, the note store (R5 to R8) in `apps/windows/crates/delia-store/src/notes.rs`, and the fixture test in `apps/windows/crates/delia-store/tests/note_fixtures.rs`.
+- Windows: the export command and the file name it offers (R9) in `apps/windows/shell/src/notes.rs`, and the Save As dialog on its own COM apartment in `apps/windows/shell/src/export.rs`.

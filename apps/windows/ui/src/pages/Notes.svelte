@@ -1,12 +1,250 @@
 <script lang="ts">
+  // The Notes page (recording R22 to R25, note R9): Record pinned at the top, the list newest first, and the
+  // detail of the selected note.
+  import { invoke } from "@tauri-apps/api/core";
+  import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
+  import {
+    clock,
+    errorLabel,
+    minutes,
+    noteWarnings,
+    progressLabel,
+    speakerName,
+    statusLabel,
+    warningLabel,
+  } from "../lib/notes.ts";
   import { S } from "../lib/strings.ts";
+  import RecordControl from "../components/RecordControl.svelte";
+
+  let {
+    status,
+    list,
+    detail = $bindable(),
+    progress,
+    onSelect,
+  }: {
+    status: StatusView;
+    list: { notes: NoteListItem[]; unreadable: number };
+    detail: NoteFile | null;
+    progress: ProgressView | null;
+    onSelect: (id: string) => void;
+  } = $props();
+
+  let pending = $state(false);
+  let error = $state<string | null>(null);
+  let exported = $state<string | null>(null);
+
+  async function retry(id: string) {
+    pending = true;
+    error = null;
+    try {
+      await invoke("notes_retry", { id });
+    } catch (e) {
+      error = String(e);
+    } finally {
+      pending = false;
+    }
+  }
+
+  async function exportNote(id: string) {
+    pending = true;
+    error = null;
+    exported = null;
+    try {
+      const path = await invoke<string | null>("notes_export", { id });
+      if (path !== null) {
+        exported = S.notesExported(path);
+      }
+    } catch (e) {
+      error = String(e);
+    } finally {
+      pending = false;
+    }
+  }
+
+  const detailProgress = $derived(
+    detail !== null && progress !== null && progress.id === detail.id && detail.status === "processing"
+      ? progress
+      : null,
+  );
 </script>
 
 <h1>{S.pageNotes()}</h1>
-<p class="empty">{S.notesEmpty()}</p>
+<RecordControl {status} bind:pending bind:error />
+
+<div class="columns">
+  <section class="list">
+    {#if list.notes.length === 0}
+      <p class="empty">{S.notesEmpty()}</p>
+    {/if}
+    {#each list.notes as note (note.id)}
+      <button
+        type="button"
+        class="note"
+        data-note-id={note.id}
+        aria-current={detail?.id === note.id ? "true" : undefined}
+        onclick={() => onSelect(note.id)}
+      >
+        <span class="title">{note.title}</span>
+        <span class="meta">
+          {note.startLocal} · {minutes(note.startMs, note.endMs)} {S.exportMinutes()} · {statusLabel(note.status)}
+        </span>
+      </button>
+    {/each}
+    {#if list.unreadable > 0}
+      <p class="unreadable">{S.notesUnreadable(String(list.unreadable))}</p>
+    {/if}
+  </section>
+
+  <section class="detail">
+    {#if detail === null}
+      <p class="empty">{S.notesSelect()}</p>
+    {:else}
+      <h2>{detail.title}</h2>
+      <p class="meta">
+        {detail.startLocal} · {minutes(detail.startMs, detail.endMs)} {S.exportMinutes()}
+      </p>
+      {#each noteWarnings(detail) as warning (warning.kind + warning.code)}
+        <p class="warning">{warningLabel(warning.kind, warning.code)}</p>
+      {/each}
+      {#if detail.error !== null}
+        <p class="error" role="alert">
+          {errorLabel(detail.error.code, detail.error.detail)}
+        </p>
+        {#if detail.status === "failed" && detail.error.code !== "audio-missing"}
+          <button type="button" onclick={() => retry(detail.id)} disabled={pending}>
+            {S.notesActionRetry()}
+          </button>
+        {/if}
+      {/if}
+      {#if detailProgress !== null}
+        <p class="progress">
+          {progressLabel(detailProgress.stage, detailProgress.doneMs, detailProgress.totalMs)}
+        </p>
+      {/if}
+      {#if detail.lines.length === 0 && detail.status === "ready"}
+        <p class="empty">{S.notesNoSpeech()}</p>
+      {:else}
+        <ul class="lines">
+          {#each detail.lines as line (line.id)}
+            <li>
+              <span class="speaker">{speakerName(detail, line.speaker)}</span>
+              <span class="time">({clock(line.startMs)})</span>
+              <span>{line.text}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if detail.status === "ready"}
+        <button type="button" class="export" onclick={() => exportNote(detail.id)} disabled={pending}>
+          {S.notesActionExport()}
+        </button>
+      {/if}
+      {#if exported !== null}
+        <p class="exported">{exported}</p>
+      {/if}
+    {/if}
+  </section>
+</div>
 
 <style>
+  .columns {
+    display: flex;
+    gap: 24px;
+    align-items: flex-start;
+  }
+  .list {
+    width: 300px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .note {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 12px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+  }
+  .note:hover {
+    background: var(--delia-surface);
+  }
+  .note[aria-current="true"] {
+    background: var(--delia-surface);
+  }
+  .note .title {
+    font-weight: 600;
+  }
+  .meta {
+    color: var(--delia-muted);
+    font-size: 13px;
+  }
+  .unreadable {
+    color: var(--delia-muted);
+  }
+  .detail {
+    flex: 1;
+    min-width: 0;
+  }
+  .detail h2 {
+    margin: 0 0 4px;
+  }
+  .warning {
+    color: var(--delia-muted);
+  }
+  .error {
+    color: var(--delia-coral);
+  }
+  .progress {
+    color: var(--delia-muted);
+    font-variant-numeric: tabular-nums;
+  }
   .empty {
+    color: var(--delia-muted);
+  }
+  .lines {
+    list-style: none;
+    margin: 16px 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .lines li {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+  }
+  .lines .speaker {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .lines .time {
+    color: var(--delia-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  button.export {
+    align-self: flex-start;
+    padding: 6px 14px;
+    border: none;
+    border-radius: 6px;
+    background: var(--delia-text);
+    color: var(--delia-bg);
+    font: 600 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .exported {
     color: var(--delia-muted);
   }
 </style>
