@@ -96,4 +96,4 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 
 ## Code
 
-None yet.
+- Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
