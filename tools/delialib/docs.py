@@ -1,0 +1,140 @@
+"""The docs check and the generated doc index (docs/README.md)."""
+import os
+import re
+from pathlib import Path
+from urllib.parse import unquote
+
+FOLDERS = ("specs", "architecture", "platforms", "operations", "development", "brand")
+INDEX_SCOPE = "Every doc in this repository, one line each: its title and what it covers."
+STALE = "docs/README.md is stale; run: python tools/delia.py docs --write"
+MODULE_GLOBS = ("apps/windows/crates/*", "apps/windows/shell", "apps/mac/Packages/*", "apps/mac/App")
+MODULE_DOC_FOLDERS = ("specs", "architecture")
+
+TITLE = re.compile(r"# (?=\S)")
+NOT_PLAIN = re.compile(r"\s*(#{1,6}(\s|$)|([-*+]|\d+[.)])(\s|$))")  # heading or list item
+FENCE = re.compile(r"\s*(```|~~~)")
+CODE = re.compile(r"`([^`]+)`")
+PATH = re.compile(r"(?:apps|shared|tools|docs|plans|\.github)/\S*\Z", re.IGNORECASE)  # a wrong-case prefix is a wrong path
+LINK = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+HEADING = re.compile(r"#{1,3} \S")
+
+
+def _lines(text):
+    """(number, line) for each line outside fenced code blocks."""
+    fenced = False
+    for n, line in enumerate(text.splitlines(), 1):
+        if FENCE.match(line):
+            fenced = not fenced
+        elif not fenced:
+            yield n, line
+
+
+def _head(text):
+    """(title or None, scope line) of a doc; the scope line is the first non-empty line after the title."""
+    lines = text.splitlines()
+    title = lines[0][2:].strip() if lines and TITLE.match(lines[0]) else None
+    scope = next((line.strip() for line in lines[1:] if line.strip()), "")
+    return title, scope
+
+
+def _exists(base, rel):
+    """Whether rel exists under base with exactly this case, as on Linux; Windows and macOS ignore case."""
+    here = Path(base)
+    for part in Path(rel).parts:
+        if part == "..":
+            here = here.parent
+            continue
+        try:
+            if part not in os.listdir(here):
+                return False
+        except OSError:  # not a folder, or unreadable
+            return False
+        here = here / part
+    return not Path(rel).anchor
+
+
+def _read(path):
+    return path.read_text(encoding="utf-8")
+
+
+def _docs(root):
+    """docs/**/*.md except the generated index."""
+    readme = root / "docs" / "README.md"
+    return [p for p in sorted((root / "docs").rglob("*.md")) if p != readme]
+
+
+def _modules(root):
+    return [p for pattern in MODULE_GLOBS for p in sorted(root.glob(pattern)) if p.is_dir()]
+
+
+def _named_in_docs(root):
+    """Every backticked span in the docs that may name a module."""
+    spans = set()
+    for folder in MODULE_DOC_FOLDERS:
+        for doc in sorted((root / "docs" / folder).rglob("*.md")):
+            for _, line in _lines(_read(doc)):
+                spans.update(CODE.findall(line))
+    return spans
+
+
+def _doc_errors(root, doc):
+    rel = doc.relative_to(root).as_posix()
+    text = _read(doc)
+    errors = []
+    title, scope = _head(text)
+    if title is None:
+        errors.append(f"{rel}:1: line 1 must be '# <Title>'")
+    elif not scope or NOT_PLAIN.match(scope):
+        errors.append(f"{rel}: no scope line; the first non-empty line after the title must be a plain sentence, not a heading or a list")
+    for n, line in _lines(text):
+        for span in CODE.findall(line):
+            if PATH.match(span) and not _exists(root, span):
+                errors.append(f"{rel}:{n}: `{span}` does not exist")
+        for target in LINK.findall(CODE.sub("", line)):
+            path = unquote(re.split(r"[#?]", target, maxsplit=1)[0])
+            if path and not SCHEME.match(target) and not _exists(doc.parent, path):
+                errors.append(f"{rel}:{n}: link {target} does not resolve")
+    return errors
+
+
+def check(root):
+    """Return the error lines for the docs; an empty list means the check passed."""
+    root = Path(root)
+    errors = []
+    for doc in _docs(root):
+        errors += _doc_errors(root, doc)
+    readme = root / "docs" / "README.md"
+    if not readme.is_file() or readme.read_bytes() != index(root).encode("utf-8"):
+        errors.append(STALE)
+    spans = _named_in_docs(root)
+    for module in _modules(root):
+        rel = module.relative_to(root).as_posix()
+        if not any(s.rstrip("/") == rel or s.startswith(rel + "/") or s == module.name for s in spans):
+            errors.append(f"module {rel} is not named in any doc under docs/specs/ or docs/architecture/")
+    return errors
+
+
+def index(root):
+    """The text of docs/README.md."""
+    root = Path(root)
+    out = ["# Delia docs", "", INDEX_SCOPE]
+    for folder in FOLDERS:
+        entries = []
+        for doc in sorted((root / "docs" / folder).glob("*.md"), key=lambda p: p.name):
+            title, scope = _head(_read(doc))
+            entries.append(f"- [{title or doc.stem}]({folder}/{doc.name}) — {scope}")
+        if entries:
+            out += ["", f"## {folder}", ""] + entries
+    return "\n".join(out) + "\n"
+
+
+def write_index(root):
+    path = Path(root) / "docs" / "README.md"
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(index(root))
+
+
+def outline(text):
+    """The #, ## and ### heading lines of a doc, in order."""
+    return [line.rstrip() for _, line in _lines(text) if HEADING.match(line)]

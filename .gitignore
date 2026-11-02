@@ -7,3 +7,4 @@ dist/
 DerivedData/
 apps/mac/Signing.xcconfig
 .DS_Store
+__pycache__/

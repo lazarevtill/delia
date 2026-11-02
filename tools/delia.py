@@ -1,0 +1,47 @@
+"""Delia's one check command: python tools/delia.py <command>. Standard library only."""
+import argparse
+import sys
+from pathlib import Path
+
+from delialib import docs
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# Each check is a module in tools/delialib/ with check(root) -> list of error lines.
+CHECKS = [docs.check]
+
+
+def _report(errors):
+    for error in errors:
+        print(error, file=sys.stderr)
+    return 1 if errors else 0
+
+
+def main(argv=None, root=ROOT):
+    parser = argparse.ArgumentParser(prog="delia.py", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    cmd = commands.add_parser("docs", help="check the docs and the generated index")
+    cmd.add_argument("--write", action="store_true", help="regenerate docs/README.md first")
+    cmd = commands.add_parser("outline", help="print the headings of a doc")
+    cmd.add_argument("doc")
+    commands.add_parser("check", help="run every check")
+    args = parser.parse_args(argv)
+
+    if args.command == "docs":
+        if args.write:
+            docs.write_index(root)
+        return _report(docs.check(root))
+    if args.command == "outline":
+        try:
+            text = Path(args.doc).read_text(encoding="utf-8")
+        except OSError as e:
+            return _report([f"{args.doc}: {e.strerror}"])
+        print("\n".join(docs.outline(text)))
+        return 0
+    return _report([error for check in CHECKS for error in check(root)])
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")  # headings and errors may hold non-ASCII text
+    sys.exit(main())
