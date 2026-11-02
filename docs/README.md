@@ -8,7 +8,8 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## architecture
 
-- [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
+- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml` and `apps/windows/crates/delia-core/Cargo.toml`, locked in `apps/windows/Cargo.lock`.
+- [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/crates/delia-core`, `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
 
 ## operations
 

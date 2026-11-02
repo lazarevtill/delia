@@ -21,10 +21,10 @@ Two steps are defined, `os-version` and `disk-space`, both automatic, with no de
 - **R4** `failed` keeps the step's reason and leaves its dependents pending; its freed slot starts the next eligible automatic step, as in R2. `retry` on a failed step makes it pending, and it starts when a slot is free.
 - **R5** `userSkipped` is accepted for a failed step or a waiting card. The step and all its transitive dependents become skipped.
 - **R6** `rerun` on a done or skipped step makes it and all its transitive dependents pending, then R1 and R2 apply.
-- **R7** On launch, done and skipped steps keep their saved state. Every other saved state, and every step with no saved state, becomes pending. Saved steps that are no longer defined are dropped.
+- **R7** On launch, done and skipped steps keep their saved state. Every other saved state, and every step with no saved state, becomes pending. Saved steps that are no longer defined are dropped. A step that depends, directly or transitively, on a skipped step becomes skipped too, as in R5.
 - **R8** Setup is complete when every step is done or skipped.
 - **R9** An event that names an unknown step, or is not valid in the step's current state, changes nothing and produces no effect.
-- **R10** Step definitions with an unknown dependency, a duplicate id or a cycle are rejected when the runner is created.
+- **R10** Step definitions with an unknown dependency, a duplicate id or a cycle are rejected when the runner is created. A maxParallel below 1 is rejected too.
 - **R11** Versions compare as dotted numbers, with missing parts read as 0 (`15` = `15.0.0`). A version with a non-numeric part cannot be compared, and the check fails with `setup.fail.os-unknown`.
 - **R12** `disk-space` passes when the free bytes on the data folder's volume are at least `minFreeDiskBytes`. An error reading them fails the step with the OS error.
 - **R13 (manual)** The app is usable during setup. Setup is a page, never a modal, and the first launch opens on it.
@@ -85,10 +85,11 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 | `skip-cascade.json` | R5, R8 | Skipping a failed step skips its transitive dependents, and a waiting card can be skipped; setup is complete. |
 | `rerun.json` | R6 | `rerun` of a done step resets its transitive dependents and starts it; a step that does not depend on it stays done. |
 | `restart-mid-step.json` | R7 | Saved `{a: done, b: running, c: failed, z: done}`, with `z` no longer defined: `a` stays done, `b` and `c` become pending and start, `z` is dropped. |
+| `restart-new-dependent-of-skipped.json` | R7 | Saved `{a: skipped}`, with `b`, which depends on `a`, newly defined: after `start`, `b` is skipped, nothing starts and setup is complete. |
 | `ignores-stray-events.json` | R9 | `finished` for a skipped step, `retry` for a done step, `userCompleted` for an automatic step and an unknown id: each produces no effect and no change. |
-| `invalid-unknown-dependency.json`, `invalid-duplicate-id.json`, `invalid-cycle.json` | R10 | Creating the runner fails for an unknown dependency, a duplicate id and a cycle of two steps. |
+| `invalid-unknown-dependency.json`, `invalid-duplicate-id.json`, `invalid-cycle.json`, `invalid-max-parallel.json` | R10 | Creating the runner fails for an unknown dependency, a duplicate id, a cycle of two steps and a `maxParallel` of 0. |
 | `versions.json` | R11 | Numeric comparison, missing parts read as 0, and `null` for `abc`, `15.x` and an empty string. |
 
 ## Code
 
-None yet.
+- Windows: `apps/windows/crates/delia-core`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/windows/crates/delia-core/src/setup.rs`, R11 in `apps/windows/crates/delia-core/src/version.rs`, the fixture test in `apps/windows/crates/delia-core/tests/fixtures.rs`.
