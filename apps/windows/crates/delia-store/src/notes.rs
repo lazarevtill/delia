@@ -73,9 +73,13 @@ impl NoteStore {
         listing
     }
 
-    /// Writes the note into its folder, which `create` made.
+    /// Writes the note into its folder, which `create` made. A note the reader would reject (R3) is refused with
+    /// `InvalidData` and nothing is written: audio is deleted once a save succeeds, so the file must read back.
     pub fn save(&self, note: &Note) -> io::Result<()> {
-        write_atomic(&self.folder(&note.id)?.join(FILE), &write_note(note))
+        let path = self.folder(&note.id)?.join(FILE);
+        let bytes = write_note(note);
+        parse_note(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.0))?;
+        write_atomic(&path, &bytes)
     }
 
     pub fn audio_path(&self, id: &str, kind: SourceKind) -> PathBuf {
@@ -125,8 +129,11 @@ mod tests {
     use super::{Listing, NoteStore};
     use crate::note_file::write_note;
     use crate::{DataDir, tests::TempDir};
-    use delia_core::note::{Language, Note, NoteStatus, SourceKind};
+    use delia_core::note::{
+        Language, Line, Note, NoteStatus, SourceInfo, SourceKind, Speaker, VoicePrint,
+    };
     use std::fs;
+    use std::io;
 
     fn note(id: &str, start_ms: i64) -> Note {
         Note {
@@ -156,6 +163,62 @@ mod tests {
 
     fn ids(listing: &Listing) -> Vec<&str> {
         listing.notes.iter().map(|n| n.id.as_str()).collect()
+    }
+
+    // spec: note R3
+    #[test]
+    fn a_note_the_reader_would_reject_is_not_saved() {
+        let tmp = TempDir::new("notes-save-invalid");
+        let store = store_with(&tmp, &[]);
+        let id = store.create(1).unwrap();
+        let folder = tmp.path().join("notes").join(&id);
+        let mut good = note(&id, 1);
+        good.sources = vec![SourceInfo {
+            kind: SourceKind::Microphone,
+            devices: vec![],
+            received: true,
+            peak_permille: 1000,
+            warnings: vec![],
+        }];
+        good.speakers = vec![Speaker {
+            id: "me".to_string(),
+            name: "Me".to_string(),
+            color: 0,
+            is_me: true,
+            voice_print: Some(VoicePrint {
+                model: "m".to_string(),
+                q15: vec![-32767, 32767],
+            }),
+        }];
+        good.lines = vec![Line {
+            id: "l1".to_string(),
+            speaker: "me".to_string(),
+            start_ms: 5,
+            end_ms: 5,
+            text: "Hi".to_string(),
+        }];
+
+        let breaks: [fn(&mut Note); 4] = [
+            |n| n.sources[0].peak_permille = 1001,
+            |n| n.speakers[0].voice_print.as_mut().unwrap().q15[0] = i16::MIN,
+            |n| n.lines[0].speaker = "p9".to_string(),
+            |n| n.lines[0].end_ms = 4,
+        ];
+        for (i, break_it) in breaks.iter().enumerate() {
+            let mut bad = good.clone();
+            break_it(&mut bad);
+            let e = store.save(&bad).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidData, "case {i}: {e}");
+            assert_eq!(fs::read_dir(&folder).unwrap().count(), 0, "case {i}: wrote");
+        }
+
+        store.save(&good).unwrap();
+        let saved = fs::read(folder.join("note.json")).unwrap();
+        let mut bad = good.clone();
+        bad.lines[0].end_ms = 4;
+        assert!(store.save(&bad).is_err());
+        assert_eq!(fs::read(folder.join("note.json")).unwrap(), saved);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
     }
 
     // spec: note R5
