@@ -1,9 +1,11 @@
-"""NOTICE.md, generated from the license header, shared/config/ported.json and shared/config/models.json."""
+"""NOTICE.md, generated from the license header, shared/config/ported.json, shared/config/libraries.json
+and shared/config/models.json."""
 import json
 from pathlib import Path
 
 NOTICE = "NOTICE.md"
 PORTED = "shared/config/ported.json"
+LIBRARIES = "shared/config/libraries.json"
 MODELS = "shared/config/models.json"
 REGENERATE = "run: python tools/delia.py notice"
 
@@ -15,6 +17,7 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 
 # entry fields and their JSON types
 PORTED_FIELDS = {"path": str, "from": str, "license": str}
+LIBRARY_FIELDS = {"name": str, "version": str, "license": str, "url": str}
 MODEL_FIELDS = {"name": str, "url": str, "sha256": str, "size": int, "license": str, "allowedRedirectHosts": list}
 WHAT = {str: "a string", int: "an integer", list: "a list of strings"}
 
@@ -41,6 +44,16 @@ def _load(root, rel, fields):
     return data, errors
 
 
+def _library(l):
+    return "\n".join([
+        f"### {l['name']} {l['version']}",
+        "",
+        f"- URL: {l['url']}",
+        f"- License: {l['license']}",
+        f"- Linked statically into Delia's binaries",
+    ])
+
+
 def _model(m):
     hosts = ", ".join(m["allowedRedirectHosts"]) or "none"
     return "\n".join([
@@ -58,11 +71,13 @@ def render(root):
     """(text of NOTICE.md or None, error lines)."""
     root = Path(root)
     ported, errors = _load(root, PORTED, PORTED_FIELDS)
-    models, more = _load(root, MODELS, MODEL_FIELDS)
-    if errors or more:
-        return None, errors + more
+    libraries, more = _load(root, LIBRARIES, LIBRARY_FIELDS)
+    models, rest = _load(root, MODELS, MODEL_FIELDS)
+    if errors or more or rest:
+        return None, errors + more + rest
     code = "\n".join(f"- `{p['path']}`: from Coucou `{p['from']}`, license {p['license']}" for p in ported)
-    parts = [HEADER, "## Ported code", code or "Nothing is ported yet.", "## Models"]
+    libraries = "\n\n".join(_library(l) for l in libraries)
+    parts = [HEADER, "## Ported code", code or "Nothing is ported yet.", "## Libraries", libraries or "No library is listed yet.", "## Models"]
     parts += [_model(m) for m in models] or ["No model is listed yet."]
     return "\n\n".join(parts) + "\n", []
 
@@ -70,8 +85,8 @@ def render(root):
 def check(root):
     """Return the error lines for NOTICE.md; an empty list means the check passed."""
     root = Path(root)
-    if not (root / PORTED).exists() and not (root / MODELS).exists():
-        return [f"{NOTICE} is generated but {PORTED} and {MODELS} are missing"] if (root / NOTICE).exists() else []
+    if not any((root / rel).exists() for rel in (PORTED, LIBRARIES, MODELS)):
+        return [f"{NOTICE} is generated but no manifest is there"] if (root / NOTICE).exists() else []
     text, errors = render(root)
     if errors:
         return errors

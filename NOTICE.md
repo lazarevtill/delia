@@ -20,6 +20,20 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - `apps/windows/crates/delia-speech/src/engine.rs`: from Coucou `windows/src-tauri/src/speech/mod.rs@77cca6f`, license MIT
 - `apps/windows/crates/delia-speech/src/words.rs`: from Coucou `windows/src-tauri/src/speech/mod.rs@77cca6f`, license MIT
 
+## Libraries
+
+### sherpa-onnx 2.0.1
+
+- URL: https://github.com/k2-fsa/sherpa-onnx
+- License: Apache-2.0
+- Linked statically into Delia's binaries
+
+### onnxruntime 1.28.2
+
+- URL: https://github.com/microsoft/onnxruntime
+- License: MIT
+- Linked statically into Delia's binaries
+
 ## Models
 
 ### parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx

@@ -21,6 +21,7 @@ MODEL = {
     "allowedRedirectHosts": ["cdn.example.org", "files.example.org"],
 }
 PORTED = {"path": "apps/windows/crates/core/src/detect.rs", "from": "src/detect.rs", "license": "MIT"}
+LIBRARY = {"name": "sherpa-onnx", "version": "2.0.1", "license": "Apache-2.0", "url": "https://github.com/k2-fsa/sherpa-onnx"}
 
 
 class NoticeTree(unittest.TestCase):
@@ -35,8 +36,9 @@ class NoticeTree(unittest.TestCase):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
 
-    def manifests(self, ported=(), models=()):
+    def manifests(self, ported=(), libraries=(), models=()):
         self.write(notice.PORTED, json.dumps(list(ported), ensure_ascii=False) + "\n")
+        self.write(notice.LIBRARIES, json.dumps(list(libraries), ensure_ascii=False) + "\n")
         self.write(notice.MODELS, json.dumps(list(models), ensure_ascii=False) + "\n")
 
     def run_cli(self, *argv):
@@ -53,21 +55,22 @@ class Notice(NoticeTree):
         data = (self.root / notice.NOTICE).read_bytes()
         text = data.decode("utf-8")
         self.assertTrue(data.endswith(b"\n") and not data.endswith(b"\n\n") and b"\r" not in data)
-        for part in ("MIT", "LICENSE", "Louis Raillé", "Anatoly Lazarev", "Nothing is ported yet.", "No model is listed yet."):
+        for part in ("MIT", "LICENSE", "Louis Raillé", "Anatoly Lazarev", "Nothing is ported yet.", "No library is listed yet.", "No model is listed yet."):
             self.assertIn(part, text)
         self.assertLess(text.index("Louis Raillé"), text.index("Anatoly Lazarev"))
         self.assertEqual(notice.check(self.root), [])
 
-        self.manifests([PORTED], [MODEL])
+        self.manifests([PORTED], [LIBRARY], [MODEL])
         errors = notice.check(self.root)
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("stale", errors[0])
         self.assertEqual(notice.write(self.root), [])
         self.assertEqual(notice.check(self.root), [])
         text = (self.root / notice.NOTICE).read_text(encoding="utf-8")
-        for part in (PORTED["path"], PORTED["from"], MODEL["name"], MODEL["url"], MODEL["sha256"], "123456", MODEL["license"], "cdn.example.org, files.example.org"):
+        for part in (PORTED["path"], PORTED["from"], LIBRARY["name"], LIBRARY["version"], LIBRARY["url"], LIBRARY["license"], "Linked statically", MODEL["name"], MODEL["url"], MODEL["sha256"], "123456", MODEL["license"], "cdn.example.org, files.example.org"):
             self.assertIn(part, text)
         self.assertNotIn("Nothing is ported yet.", text)
+        self.assertNotIn("No library is listed yet.", text)
         self.assertNotIn("No model is listed yet.", text)
 
     def test_hand_edits_crlf_and_a_missing_file_are_reported(self):
@@ -86,11 +89,21 @@ class Notice(NoticeTree):
 
     def test_bad_manifests_are_error_lines_and_write_nothing(self):
         bad = {"path": "x"}
-        for ported, models in (("{", "[]"), ("{}", "[]"), (json.dumps([bad]), "[]"), ("[]", json.dumps([dict(MODEL, size="big")])), ("[]", json.dumps([dict(MODEL, allowedRedirectHosts="a")])), ("[]", json.dumps([dict(MODEL, extra=1)]))):
+        cases = (
+            ("{", "[]", "[]"),
+            ("{}", "[]", "[]"),
+            (json.dumps([bad]), "[]", "[]"),
+            ("[]", json.dumps([dict(LIBRARY, version=2)]), "[]"),
+            ("[]", "[]", json.dumps([dict(MODEL, size="big")])),
+            ("[]", "[]", json.dumps([dict(MODEL, allowedRedirectHosts="a")])),
+            ("[]", "[]", json.dumps([dict(MODEL, extra=1)])),
+        )
+        for ported, libraries, models in cases:
             self.write(notice.PORTED, ported)
+            self.write(notice.LIBRARIES, libraries)
             self.write(notice.MODELS, models)
             errors = notice.write(self.root)
-            self.assertEqual(len(errors), 1, (ported, models, errors))
+            self.assertEqual(len(errors), 1, (ported, libraries, models, errors))
             self.assertEqual(notice.check(self.root), errors)
             self.assertFalse((self.root / notice.NOTICE).exists())
 
@@ -98,19 +111,25 @@ class Notice(NoticeTree):
         self.assertEqual(notice.check(self.root), [])
         self.write(notice.PORTED, "[]\n")
         errors = notice.check(self.root)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(errors[0].startswith(notice.LIBRARIES + ": "), errors)
+        self.assertTrue(errors[1].startswith(notice.MODELS + ": "), errors)
+        self.write(notice.LIBRARIES, "[]\n")
+        errors = notice.check(self.root)
         self.assertEqual(len(errors), 1, errors)
         self.assertTrue(errors[0].startswith(notice.MODELS + ": "), errors)
+        self.write(notice.MODELS, "[]\n")
         self.write(notice.NOTICE, "x\n")
         (self.root / notice.PORTED).unlink()
         self.assertEqual(len(notice.check(self.root)), 1)
 
     def test_notice_command_writes_and_check_runs_the_notice_check(self):
-        self.manifests([PORTED])
+        self.manifests([PORTED], [LIBRARY])
         self.write("docs/README.md", docs.index(self.root))
         code, out, err = self.run_cli("notice")
         self.assertEqual((code, out, err), (0, "", ""))
         self.assertEqual(self.run_cli("check"), (0, "", ""))
-        self.manifests([PORTED], [MODEL])
+        self.manifests([PORTED], [LIBRARY], [MODEL])
         code, out, err = self.run_cli("check")
         self.assertEqual((code, out), (1, ""))
         self.assertEqual(err.splitlines(), notice.check(self.root))

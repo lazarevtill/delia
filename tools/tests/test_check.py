@@ -62,6 +62,7 @@ class CheckCommand(unittest.TestCase):
         self.write("apps/windows/shell/src/lib.rs", "fn f() { s::app_name(); }\n#[cfg(test)]\n// spec: x R1\n")
         self.write(fixtures.PENDING, "{}\n")
         self.write(notice.PORTED, "[]\n")
+        self.write(notice.LIBRARIES, "[]\n")
         self.write(notice.MODELS, "[]\n")
         self.write(config.APP, json.dumps({"identifier": "cloud.lazarev.delia", "displayName": "Delia", "repo": "lazarevtill/delia"}))
         self.write(config.TAURI, json.dumps({"identifier": "cloud.lazarev.delia", "productName": "Delia"}))
