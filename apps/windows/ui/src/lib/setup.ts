@@ -11,7 +11,21 @@ export interface StepView {
   needsUser: boolean;
 }
 
+/** The payload of the shell's `setup-changed` event: every step, and a number that starts at 1 and grows with each change. */
+export interface SetupChanged {
+  seq: number;
+  steps: StepView[];
+}
+
 export type Action = "retry" | "skip" | "runAgain";
+
+/**
+ * The step list to show. Events can arrive out of order, so the higher `seq` wins. The answer of `setup_view()`
+ * goes in as seq 0, so it is shown only until the first event arrives.
+ */
+export function newest(shown: SetupChanged | null, incoming: SetupChanged): SetupChanged {
+  return shown !== null && shown.seq >= incoming.seq ? shown : incoming;
+}
 
 export function progress(steps: StepView[]): { done: number; total: number; complete: boolean } {
   const done = steps.filter((s) => s.state === "done" || s.state === "skipped").length;

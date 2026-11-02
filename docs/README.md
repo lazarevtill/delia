@@ -10,7 +10,7 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## architecture
 
-- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml` and `apps/windows/package.json`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
+- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `.github/workflows/shared.yml`, `.github/workflows/windows.yml` and `.github/workflows/mac.yml`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
 - [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/crates/delia-core`, `apps/windows/crates/delia-store`, `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
 - [Storage](architecture/storage.md) — What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`.
 
@@ -20,6 +20,8 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## operations
 
+- [Build](operations/build.md) — How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `tools/delia.py`.
+- [CI](operations/ci.md) — What GitHub Actions runs, on which runner and when, and why the Mac build runs only on `main` and by hand. Code: `.github/workflows/shared.yml`, `.github/workflows/windows.yml`, `.github/workflows/mac.yml`.
 - [Google Calendar access](operations/google-calendar-access.md) — How to get the Google Workspace approval that Delia's calendar features need, on Windows and on the Mac. No code reads a calendar yet; the calendar features can't connect until IT approves.
 
 ## development

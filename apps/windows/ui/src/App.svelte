@@ -3,7 +3,8 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
-  import type { Action, StepView } from "./lib/setup.ts";
+  import { newest } from "./lib/setup.ts";
+  import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
   import { S } from "./lib/strings.ts";
   import Home from "./pages/Home.svelte";
   import Notes from "./pages/Notes.svelte";
@@ -21,21 +22,27 @@
   }
 
   let page = $state(pageFromHash());
-  let steps = $state<StepView[]>([]);
+  let shown = $state<SetupChanged | null>(null);
+  const steps = $derived(shown?.steps ?? []);
 
   onMount(() => {
     const onHash = () => (page = pageFromHash());
     window.addEventListener("hashchange", onHash);
-    const unlisten = listen<StepView[]>("setup-changed", (event) => (steps = event.payload));
-    invoke<StepView[]>("setup_view").then((view) => (steps = view));
+    // The window shows the steps only from setup-changed. It listens before asking for the current list, so
+    // no change is missed, and that answer only fills in until the first event arrives.
+    const listening = listen<SetupChanged>("setup-changed", (event) => (shown = newest(shown, event.payload)));
+    listening
+      .then(() => invoke<StepView[]>("setup_view"))
+      .then((view) => (shown = newest(shown, { seq: 0, steps: view })));
     return () => {
       window.removeEventListener("hashchange", onHash);
-      unlisten.then((stop) => stop());
+      listening.then((stop) => stop());
     };
   });
 
-  async function onAction(action: Action, id: string) {
-    steps = await invoke<StepView[]>(COMMAND[action], { id });
+  // The new list arrives as a setup-changed event; the command's own answer is not shown.
+  function onAction(action: Action, id: string) {
+    void invoke(COMMAND[action], { id });
   }
 </script>
 

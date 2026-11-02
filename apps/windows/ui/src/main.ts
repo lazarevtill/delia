@@ -11,5 +11,6 @@ const applyTheme = () => {
 applyTheme();
 dark.addEventListener("change", applyTheme);
 
+document.documentElement.lang = S.appLanguage();
 document.title = S.appName();
 mount(App, { target: document.body });

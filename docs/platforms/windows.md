@@ -22,7 +22,7 @@ The Windows app's identity, data folder, main window, tray icon and single insta
 - Closing the window hides it; Delia keeps running in the tray. Quit is in the tray menu.
 - A sidebar leads to Home, Notes, Settings and Setup, and every page works during setup. The page is the URL hash: the window opens on `#setup` while setup is not complete.
 - Colours come from the brand tokens, `shared/brand/tokens/delia-colours.css`, built into the front end. The `data-theme` attribute on `<html>` follows the system's light or dark mode, also when it changes while Delia runs.
-- Texts are in the system UI language ([Strings](../development/strings.md)).
+- Texts are in the system UI language ([Strings](../development/strings.md)), and `lang` on `<html>` names it.
 
 ## The tray icon
 
@@ -40,8 +40,8 @@ Only one Delia runs at a time. A second launch exits with code 0, and the runnin
 
 - Each automatic step runs on its own background thread. The state is saved to `setup-state.json` after every event.
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
-- `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down.
-- The window talks to the setup through these commands; each returns every step, and every change also sends the event `setup-changed` with them.
+- `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
+- The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
 
 | Command | What it does |
 |---|---|
@@ -51,7 +51,9 @@ Only one Delia runs at a time. A second launch exits with code 0, and the runnin
 | `setup_rerun(id)` | Runs a done or skipped step again (R6). |
 | `setup_card_done(id)` | Completes a waiting card (R3). |
 
-A step is `{"id", "state", "reason", "needsUser"}`, with the state names of the fixtures and the reason only on a failed step.
+A step is `{"id", "state", "reason", "needsUser"}`, with the state names of the fixtures and the reason only on a failed step. The event `setup-changed` carries `{"seq", "steps"}`: every step, and a number that starts at 1 and grows with each change.
+
+The window shows the steps only from `setup-changed`, because events and command answers can arrive out of order. It keeps the list with the highest `seq`. At startup it listens first, then calls `setup_view()`, whose answer is shown only until the first event arrives. It never shows a command's own answer.
 
 ## Build and run
 

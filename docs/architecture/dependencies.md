@@ -1,6 +1,6 @@
 # Dependencies
 
-Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml` and `apps/windows/package.json`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
+Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `.github/workflows/shared.yml`, `.github/workflows/windows.yml` and `.github/workflows/mac.yml`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
 
 | Name | Pinned version | Why | Checked |
 |---|---|---|---|
@@ -20,3 +20,8 @@ Every pinned toolchain and dependency, why it is needed and when it was checked 
 | svelte-check | 4.7.8 | Type-checks the front end and its tests. | 2026-11-02 |
 | typescript | 6.0.3 | The type checker that svelte-check runs. TypeScript 7.0.2 is newer, but svelte-check 4.7.8 supports TypeScript 5 and 6 only; 6.0.3 is the latest 6. | 2026-11-02 |
 | @types/node | 26.6.6 | Types for `node:test` and `node:assert` in the front-end tests, matching Node 26. | 2026-11-02 |
+| actions/checkout | v7.0.1 | Checks the repository out in every workflow. Pinned by commit SHA in `.github/workflows/shared.yml`, `.github/workflows/windows.yml` and `.github/workflows/mac.yml`. | 2026-11-02 |
+| actions/setup-node | v7.1.0 | Installs the Node version of `apps/windows/.nvmrc` in `.github/workflows/windows.yml`. Pinned by commit SHA. | 2026-11-02 |
+| actions/setup-python | v7.1.0 | Installs Python for `tools/delia.py` and its tests in `.github/workflows/shared.yml`. Pinned by commit SHA. | 2026-11-02 |
+| Python (CI) | 3.9.25 and 3.15.2 | Run `tools/delia.py` and its tests in `.github/workflows/shared.yml`, one job each. 3.9.25 is the last 3.9 release, the floor set by the system `python3` of macOS; it runs on `ubuntu-24.04`, because setup-python has no 3.9 build for `ubuntu-latest` (Ubuntu 26.04). 3.15.2 is the latest stable release and runs on `ubuntu-latest`. The tool needs 3.9 or later. | 2026-11-02 |
+| XcodeGen | 2.46.0 | Generates the Xcode project of the Mac app in `.github/workflows/mac.yml`. Installed from the release zip `xcodegen.zip`, whose sha256 the workflow checks. | 2026-11-02 |

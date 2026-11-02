@@ -7,8 +7,9 @@ use delia_core::version::version_at_least;
 use delia_store::{DataDir, free_bytes, load_setup_state, save_setup_state};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 
@@ -44,8 +45,19 @@ pub struct StepView {
     needs_user: bool,
 }
 
+/// The payload of `setup-changed`: every step, and the event's number, which starts at 1 and grows with each
+/// change. Events can reach the window out of order; the window keeps the list with the highest number.
+#[derive(Clone, Serialize)]
+struct SetupChanged<'a> {
+    seq: u64,
+    steps: &'a [StepView],
+}
+
 pub struct Setup {
     runner: Mutex<SetupRunner>,
+    /// The number of the last `setup-changed` event. It only grows while `runner` is locked, so the numbers
+    /// follow the order of the changes.
+    sent: AtomicU64,
     dir: DataDir,
 }
 
@@ -55,12 +67,17 @@ impl Setup {
         let runner = SetupRunner::new(defs(), CONFIG.max_parallel, &load_setup_state(&dir))?;
         Ok(Setup {
             runner: Mutex::new(runner),
+            sent: AtomicU64::new(0),
             dir,
         })
     }
 
     pub fn is_complete(&self) -> bool {
         self.lock().is_complete()
+    }
+
+    fn view(&self) -> Vec<StepView> {
+        view(&self.lock().states())
     }
 
     /// Applies one event, saves the state, sends `setup-changed`, and starts each step the runner asks for
@@ -73,7 +90,8 @@ impl Setup {
             eprintln!("could not save the setup state: {e}");
         }
         let view = view(&states);
-        if let Err(e) = app.emit("setup-changed", &view) {
+        let seq = self.sent.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Err(e) = app.emit("setup-changed", SetupChanged { seq, steps: &view }) {
             eprintln!("could not send setup-changed: {e}");
         }
         for SetupEffect::StartStep(id) in effects {
@@ -184,37 +202,46 @@ fn check_disk(free: u64, min: u64) -> Result<(), String> {
 
 /// Decimal gigabytes to one decimal, rounded down, so a shortfall never reads as enough.
 fn gb(bytes: u64) -> String {
-    format!("{}.{} GB", bytes / 1_000_000_000, bytes / 100_000_000 % 10)
+    s::unit_gigabytes(
+        &(bytes / 1_000_000_000).to_string(),
+        &(bytes / 100_000_000 % 10).to_string(),
+    )
 }
 
-#[tauri::command]
-pub fn setup_view(setup: State<'_, Setup>) -> Vec<StepView> {
-    view(&setup.lock().states())
+// The commands run off the main thread (`async`): they wait for the lock, and a change saves the state to disk.
+
+#[tauri::command(async)]
+pub fn setup_view(app: AppHandle) -> Vec<StepView> {
+    app.state::<Setup>().view()
 }
 
-#[tauri::command]
-pub fn setup_retry(app: AppHandle, setup: State<'_, Setup>, id: String) -> Vec<StepView> {
-    setup.apply(&app, SetupEvent::Retry(id))
+#[tauri::command(async)]
+pub fn setup_retry(app: AppHandle, id: String) -> Vec<StepView> {
+    app.state::<Setup>().apply(&app, SetupEvent::Retry(id))
 }
 
-#[tauri::command]
-pub fn setup_skip(app: AppHandle, setup: State<'_, Setup>, id: String) -> Vec<StepView> {
-    setup.apply(&app, SetupEvent::UserSkipped(id))
+#[tauri::command(async)]
+pub fn setup_skip(app: AppHandle, id: String) -> Vec<StepView> {
+    app.state::<Setup>()
+        .apply(&app, SetupEvent::UserSkipped(id))
 }
 
-#[tauri::command]
-pub fn setup_rerun(app: AppHandle, setup: State<'_, Setup>, id: String) -> Vec<StepView> {
-    setup.apply(&app, SetupEvent::Rerun(id))
+#[tauri::command(async)]
+pub fn setup_rerun(app: AppHandle, id: String) -> Vec<StepView> {
+    app.state::<Setup>().apply(&app, SetupEvent::Rerun(id))
 }
 
-#[tauri::command]
-pub fn setup_card_done(app: AppHandle, setup: State<'_, Setup>, id: String) -> Vec<StepView> {
-    setup.apply(&app, SetupEvent::UserCompleted(id))
+#[tauri::command(async)]
+pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
+    app.state::<Setup>()
+        .apply(&app, SetupEvent::UserCompleted(id))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, check_disk, check_os, defs, gb, run_step, view, windows_version};
+    use super::{
+        CONFIG, SetupChanged, check_disk, check_os, defs, gb, run_step, view, windows_version,
+    };
     use crate::strings::s;
     use delia_core::setup::{SetupRunner, StepState};
     use serde_json::json;
@@ -247,17 +274,20 @@ mod tests {
         assert_eq!(check_disk(5_000_000_000, 5_000_000_000), Ok(()));
         assert_eq!(
             check_disk(4_999_999_999, 5_000_000_000),
-            Err(s::setup_fail_disk("5.0 GB", "4.9 GB"))
+            Err(s::setup_fail_disk(
+                &s::unit_gigabytes("5", "0"),
+                &s::unit_gigabytes("4", "9")
+            ))
         );
-        assert_eq!(gb(123_456_789_012), "123.4 GB");
-        assert_eq!(gb(0), "0.0 GB");
+        assert_eq!(gb(123_456_789_012), s::unit_gigabytes("123", "4"));
+        assert_eq!(gb(0), s::unit_gigabytes("0", "0"));
         let missing =
             std::env::temp_dir().join(format!("delia-shell-{}-missing", std::process::id()));
         assert!(run_step("disk-space", &missing).is_err());
     }
 
     #[test]
-    fn view_uses_the_fixture_state_names() {
+    fn setup_changed_carries_its_number_and_the_fixture_state_names() {
         let states = [
             (
                 "os-version".to_string(),
@@ -265,12 +295,17 @@ mod tests {
             ),
             ("disk-space".to_string(), StepState::WaitingForUser),
         ];
+        let steps = view(&states);
         assert_eq!(
-            serde_json::to_value(view(&states)).unwrap(),
-            json!([
+            serde_json::to_value(SetupChanged {
+                seq: 3,
+                steps: &steps
+            })
+            .unwrap(),
+            json!({"seq": 3, "steps": [
                 {"id": "os-version", "state": "failed", "reason": "why", "needsUser": false},
                 {"id": "disk-space", "state": "waitingForUser", "reason": null, "needsUser": false},
-            ])
+            ]})
         );
     }
 }

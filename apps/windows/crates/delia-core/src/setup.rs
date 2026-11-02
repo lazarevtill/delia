@@ -111,12 +111,7 @@ impl SetupRunner {
             started: false,
         };
         // A step defined after the user skipped one it depends on is skipped too.
-        let skipped: Vec<usize> = (0..runner.steps.len())
-            .filter(|&i| runner.steps[i].state == StepState::Skipped)
-            .collect();
-        for j in runner.with_dependents(&skipped) {
-            runner.steps[j].state = StepState::Skipped;
-        }
+        runner.skip_dependents_of_skipped();
         Ok(runner)
     }
 
@@ -162,6 +157,11 @@ impl SetupRunner {
         };
         for j in affected {
             self.steps[j].state = to.clone();
+        }
+        if let SetupEvent::Rerun(_) = event {
+            // Outside the reset steps every dependent of a skipped step is already skipped,
+            // so this re-skips only a reset step that still waits on another skipped one.
+            self.skip_dependents_of_skipped();
         }
         self.schedule()
     }
@@ -211,6 +211,17 @@ impl SetupRunner {
             }
         }
         effects
+    }
+
+    /// R5 to R7: every step that depends, directly or not, on a skipped step becomes skipped,
+    /// so a pending step never waits on a skipped one.
+    fn skip_dependents_of_skipped(&mut self) {
+        let skipped: Vec<usize> = (0..self.steps.len())
+            .filter(|&i| self.steps[i].state == StepState::Skipped)
+            .collect();
+        for j in self.with_dependents(&skipped) {
+            self.steps[j].state = StepState::Skipped;
+        }
     }
 
     /// Every step the step at `i` depends on, directly or not.
