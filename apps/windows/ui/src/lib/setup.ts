@@ -1,0 +1,73 @@
+// The guided setup as the UI shows it (docs/specs/setup.md): the shell's StepView, progress (R8) and the actions of R14.
+import { S } from "./strings.ts";
+
+export type StepState = "pending" | "running" | "waitingForUser" | "done" | "failed" | "skipped";
+
+/** One step as the shell's setup commands and the `setup-changed` event send it. */
+export interface StepView {
+  id: string;
+  state: StepState;
+  reason: string | null;
+  needsUser: boolean;
+}
+
+export type Action = "retry" | "skip" | "runAgain";
+
+export function progress(steps: StepView[]): { done: number; total: number; complete: boolean } {
+  const done = steps.filter((s) => s.state === "done" || s.state === "skipped").length;
+  return { done, total: steps.length, complete: done === steps.length };
+}
+
+export function actions(step: StepView): Action[] {
+  switch (step.state) {
+    case "failed":
+      return ["retry", "skip"];
+    case "waitingForUser":
+      return ["skip"];
+    case "done":
+    case "skipped":
+      return ["runAgain"];
+    default:
+      return [];
+  }
+}
+
+/** The step's name; every step the shell defines has a case here. */
+export function stepName(id: string): string {
+  switch (id) {
+    case "os-version":
+      return S.setupStepOsVersion();
+    case "disk-space":
+      return S.setupStepDiskSpace();
+    default:
+      return id;
+  }
+}
+
+export function stateLabel(state: StepState): string {
+  switch (state) {
+    case "pending":
+      return S.setupStatePending();
+    case "running":
+      return S.setupStateRunning();
+    case "waitingForUser":
+      return S.setupStateWaitingForUser();
+    case "done":
+      return S.setupStateDone();
+    case "failed":
+      return S.setupStateFailed();
+    case "skipped":
+      return S.setupStateSkipped();
+  }
+}
+
+export function actionLabel(action: Action): string {
+  switch (action) {
+    case "retry":
+      return S.setupActionRetry();
+    case "skip":
+      return S.setupActionSkip();
+    case "runAgain":
+      return S.setupActionRunAgain();
+  }
+}

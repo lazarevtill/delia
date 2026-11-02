@@ -102,3 +102,5 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 
 - Windows: `apps/windows/crates/delia-core`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/windows/crates/delia-core/src/setup.rs`, R11 in `apps/windows/crates/delia-core/src/version.rs`, the fixture test in `apps/windows/crates/delia-core/tests/fixtures.rs`.
 - Windows: `apps/windows/crates/delia-store`: the saved state in `apps/windows/crates/delia-store/src/setup_state.rs` and the free space of R12 in `apps/windows/crates/delia-store/src/disk.rs`.
+- Windows: `apps/windows/shell`: the step list, what each step does, saving after every event and the setup commands in `apps/windows/shell/src/setup.rs`; opening the first launch on the Setup page (R13) in `apps/windows/shell/src/lib.rs`.
+- Windows: `apps/windows/ui`: progress (R8), the actions of R14 and the step and state names in `apps/windows/ui/src/lib/setup.ts`, tested by `apps/windows/ui/tests/setup.test.ts`; the Setup page `apps/windows/ui/src/pages/Setup.svelte`, the Setup section of `apps/windows/ui/src/pages/Settings.svelte` and the step list both show, `apps/windows/ui/src/lib/StepList.svelte`.
