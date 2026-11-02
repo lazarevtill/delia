@@ -187,20 +187,7 @@ Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, 
     - `peakPermille` is above 1000, or a `q15` value is out of range
   - **R4** The Markdown export is exactly the algorithm below. Each JSON fixture in `shared/fixtures/note/export/` names a valid note and the labels, and the `.md` file it names is the expected output, byte for byte.
 
-**Markdown export,** exact:
-
-```text
-out  = "# " + title + "\n\n"
-min  = max(1, (((endMs ?? startMs) - startMs) + 30000) div 60000)
-out += "_" + startLocal + " · " + min + " " + labels.minutes + "_"
-if speakers is not empty: out += "  \n_" + (speaker names joined by ", ") + "_"
-out += "\n"
-if lines is not empty:
-  out += "\n## " + labels.transcript + "\n\n"
-  out += (for each line: "**" + its speaker's name + "** (" + clock(line.startMs) + "): " + line.text) joined by "\n\n"
-  out += "\n"
-clock(ms): s = ms div 1000; s >= 3600 ? "h:mm:ss" : "m:ss"   (75000 → "1:15", 3725000 → "1:02:05")
-```
+**Markdown export:** exactly the algorithm in `docs/specs/note.md` (R4) as committed. No exported line ends in whitespace: the speakers line follows the date line after a blank line, not a two-space break.
 
 **Note fixtures:**
 - `valid/recording.json`: status recording, `endMs` null, two sources with no devices, `received` false, peak 0 and no warnings; no speakers, no lines.
