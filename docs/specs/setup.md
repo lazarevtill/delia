@@ -11,7 +11,10 @@ The Setup page and the step runner behind it: the steps, the rules both apps imp
 
 ## Steps
 
-Two steps are defined, `os-version` and `disk-space`, both automatic, with no dependencies.
+Three steps are defined, all automatic:
+
+- `os-version` and `disk-space`, with no dependencies.
+- `model-parakeet`, which depends on `disk-space`. It runs `install_set` for `parakeet-tdt-0.6b-v3-int8` ([Model downloads](models.md)), and shows how far it is in percent while it runs.
 
 ## Rules
 
@@ -29,6 +32,7 @@ Two steps are defined, `os-version` and `disk-space`, both automatic, with no de
 - **R12** `disk-space` passes when the free bytes on the data folder's volume are at least `minFreeDiskBytes`. An error reading them fails the step with the OS error.
 - **R13 (manual)** The app is usable during setup. Setup is a page, never a modal, and the first launch opens on it.
 - **R14 (manual)** Settings → Setup lists every step with its state, Retry or Skip on a failed step, and Run again on a done or skipped step.
+- **R15** At launch, a model step saved as done whose set is not installed is run again (`rerun`).
 
 ## Settings and defaults
 
@@ -39,6 +43,7 @@ Two steps are defined, `os-version` and `disk-space`, both automatic, with no de
 | `maxParallel` | 3 | How many automatic steps run at once (R1, R2). |
 | `minFreeDiskBytes` | 5000000000 | The free bytes `disk-space` needs (R12). |
 | `minVersions` | `windows` 10.0.22000, `macos` 15.0 | The lowest system version `os-version` accepts on each platform (R11). |
+| `progressIntervalMs` | 250 | The shortest time between two progress reports of a running step. |
 
 ## Saved state
 
@@ -50,7 +55,7 @@ The data folder holds `setup-state.json`: `{"version": 1, "steps": {"<id>": "don
 
 ## Failure and privacy
 
-- Setup makes no network calls.
+- Setup downloads only the pinned models, through `delia-net` ([Model downloads](models.md)).
 - A failed step shows its reason.
 
 ## Fixtures
@@ -104,5 +109,5 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 
 - Windows: `apps/windows/crates/delia-core`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/windows/crates/delia-core/src/setup.rs`, R11 in `apps/windows/crates/delia-core/src/version.rs`, the fixture test in `apps/windows/crates/delia-core/tests/fixtures.rs`.
 - Windows: `apps/windows/crates/delia-store`: the saved state in `apps/windows/crates/delia-store/src/setup_state.rs` and the free space of R12 in `apps/windows/crates/delia-store/src/disk.rs`.
-- Windows: `apps/windows/shell`: the step list, what each step does, saving after every event and the setup commands in `apps/windows/shell/src/setup.rs`; opening the first launch on the Setup page (R13) in `apps/windows/shell/src/lib.rs`.
+- Windows: `apps/windows/shell`: the step list, what each step does, the launch re-check of R15, saving after every event and the setup commands in `apps/windows/shell/src/setup.rs`; opening the first launch on the Setup page (R13) in `apps/windows/shell/src/lib.rs`.
 - Windows: `apps/windows/ui`: progress (R8), the actions of R14 and the step and state names in `apps/windows/ui/src/lib/setup.ts`, tested by `apps/windows/ui/tests/setup.test.ts`; the Setup page `apps/windows/ui/src/pages/Setup.svelte`, the Setup section of `apps/windows/ui/src/pages/Settings.svelte` and the step list both show, `apps/windows/ui/src/lib/StepList.svelte`.

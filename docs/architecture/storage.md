@@ -1,6 +1,6 @@
 # Storage
 
-What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`.
+What the data folder holds and which code writes each file: `apps/windows/crates/delia-store` and `apps/windows/crates/delia-net`.
 
 ## Data folder
 
@@ -10,8 +10,11 @@ On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](.
 - `notes/<id>/`: one folder per note, named by its id ([Note file](../specs/note.md), R5 and R8), managed by `apps/windows/crates/delia-store/src/notes.rs`:
   - `note.json`: the note file.
   - `mic.wav` and `system.wav`: the call's audio from the microphone and from the computer's sound. [Recording and transcription](../specs/recording.md) says when it is deleted.
+- `models/<set>/`: the files of each model set in `shared/config/models.json`, downloaded by `apps/windows/crates/delia-net/src/download.rs` ([Model downloads](../specs/models.md)). A file being downloaded is `<file>.part` until its size and sha256 match.
 - `EBWebView\`: the WebView2 profile of the main window.
 
 ## Writes
 
 `setup-state.json` and each `note.json` are written whole by `apps/windows/crates/delia-store/src/atomic.rs`: to a temp file in the same folder, flushed to disk, then renamed over the old file.
+
+A model file is written to `<file>.part` and flushed to disk, then renamed into place only when its size and sha256 match.

@@ -13,7 +13,7 @@ The Windows app's identity, data folder, main window, tray icon and single insta
 
 - The data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\`, found through the `LOCALAPPDATA` environment variable and created at startup. It is never under the roaming `%APPDATA%`.
 - If it cannot be created, a native error dialog names the folder and the OS error, and Delia exits with code 1.
-- It holds `setup-state.json` ([Guided setup](../specs/setup.md)) and `EBWebView\`, the WebView2 profile. Tauri finds the folder for the profile through the Windows known folder for local app data, not through `LOCALAPPDATA`.
+- It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `models\` ([Model downloads](../specs/models.md)) and `EBWebView\`, the WebView2 profile. Tauri finds the folder for the profile through the Windows known folder for local app data, not through `LOCALAPPDATA`.
 
 ## The main window
 
@@ -40,6 +40,7 @@ Only one Delia runs at a time. A second launch exits with code 0, and the runnin
 
 - Each automatic step runs on its own background thread. The state is saved to `setup-state.json` after every event.
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
+- `model-parakeet` downloads its set through `delia-net` into `models\<set>\` and reports its progress at most every `progressIntervalMs`, each report a `setup-changed` event.
 - `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
 - The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
 
@@ -51,7 +52,7 @@ Only one Delia runs at a time. A second launch exits with code 0, and the runnin
 | `setup_rerun(id)` | Runs a done or skipped step again (R6). |
 | `setup_card_done(id)` | Completes a waiting card (R3). |
 
-A step is `{"id", "state", "reason", "needsUser"}`, with the state names of the fixtures and the reason only on a failed step. The event `setup-changed` carries `{"seq", "steps"}`: every step, and a number that starts at 1 and grows with each change.
+A step is `{"id", "state", "reason", "needsUser", "progress"}`, with the state names of the fixtures, the reason only on a failed step and the progress, from 0 to 1, only on a running step that reports it. The event `setup-changed` carries `{"seq", "steps"}`: every step, and a number that starts at 1 and grows with each change.
 
 The window shows the steps only from `setup-changed`, because events and command answers can arrive out of order. It keeps the list with the highest `seq`. At startup it listens first, then calls `setup_view()`, whose answer is shown only until the first event arrives. It never shows a command's own answer.
 

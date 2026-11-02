@@ -4,15 +4,17 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## specs
 
+- [Model downloads](specs/models.md) — Which model files Delia downloads and how it checks them: the manifest `shared/config/models.json`, the client settings in `shared/config/net.json` and the code in `apps/windows/crates/delia-net`.
 - [Note file](specs/note.md) — The note file `notes/<id>/note.json` and its Markdown export: the schema, the rules both apps implement, and the fixtures in `shared/fixtures/note/`.
 - [Recording and transcription](specs/recording.md) — Recording a call and turning it into a saved transcript: what the user sees, the pipeline state machine both apps implement, and its fixtures in `shared/fixtures/recording/`.
 - [Guided setup](specs/setup.md) — The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json`, the saved state in `setup-state.json` and the fixtures in `shared/fixtures/setup/`.
 
 ## architecture
 
-- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `.github/workflows/shared.yml`, `.github/workflows/windows.yml` and `.github/workflows/mac.yml`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
-- [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/crates/delia-core`, `apps/windows/crates/delia-store`, `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
-- [Storage](architecture/storage.md) — What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`.
+- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-net/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `.github/workflows/shared.yml`, `.github/workflows/windows.yml` and `.github/workflows/mac.yml`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
+- [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/crates/delia-core`, `apps/windows/crates/delia-net`, `apps/windows/crates/delia-store`, `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
+- [Privacy and network](architecture/privacy.md) — Every host Delia contacts and what each one receives. Only `apps/windows/crates/delia-net` goes on the network.
+- [Storage](architecture/storage.md) — What the data folder holds and which code writes each file: `apps/windows/crates/delia-store` and `apps/windows/crates/delia-net`.
 
 ## platforms
 

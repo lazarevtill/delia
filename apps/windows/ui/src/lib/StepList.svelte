@@ -12,6 +12,9 @@
       <div class="row">
         <span class="name">{stepName(step.id)}</span>
         <span class="state" class:done={step.state === "done"}>{stateLabel(step.state)}</span>
+        {#if step.state === "running" && step.progress !== null}
+          <span class="state">{Math.round(step.progress * 100)} %</span>
+        {/if}
         {#each actions(step) as action (action)}
           <button onclick={() => onAction(action, step.id)}>{actionLabel(action)}</button>
         {/each}

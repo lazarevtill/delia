@@ -66,6 +66,11 @@ export const S = {
     const ru = "Проверка свободного места";
     return pick(en, ru);
   },
+  setupStepModelParakeet(): string {
+    const en = "Downloading the speech model";
+    const ru = "Загрузка модели распознавания речи";
+    return pick(en, ru);
+  },
   setupStatePending(): string {
     const en = "Waiting";
     const ru = "Ожидает";
@@ -124,6 +129,21 @@ export const S = {
   setupFailDisk(a0: string, a1: string): string {
     const en = "Needs {0} free on the data folder's disk; {1} is free.";
     const ru = "Нужно {0} свободного места на диске с папкой данных; свободно {1}.";
+    return fill(pick(en, ru), [a0, a1]);
+  },
+  setupFailDownload(a0: string): string {
+    const en = "Download failed: {0}";
+    const ru = "Загрузка не удалась: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  setupFailChecksum(a0: string): string {
+    const en = "{0} did not match its checksum and was deleted.";
+    const ru = "{0} не совпал с контрольной суммой и удалён.";
+    return fill(pick(en, ru), [a0]);
+  },
+  setupFailRedirect(a0: string, a1: string): string {
+    const en = "{0} redirected to {1}, which is not an allowed host.";
+    const ru = "{0} перенаправил на {1}, этот адрес не разрешён.";
     return fill(pick(en, ru), [a0, a1]);
   },
   unitGigabytes(a0: string, a1: string): string {

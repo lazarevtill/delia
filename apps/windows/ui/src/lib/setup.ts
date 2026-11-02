@@ -9,6 +9,8 @@ export interface StepView {
   state: StepState;
   reason: string | null;
   needsUser: boolean;
+  /** The share done, from 0 to 1, of a running step that reports it. */
+  progress: number | null;
 }
 
 /** The payload of the shell's `setup-changed` event: every step, and a number that starts at 1 and grows with each change. */
@@ -53,6 +55,8 @@ export function stepName(id: string): string {
       return S.setupStepOsVersion();
     case "disk-space":
       return S.setupStepDiskSpace();
+    case "model-parakeet":
+      return S.setupStepModelParakeet();
     default:
       return id;
   }

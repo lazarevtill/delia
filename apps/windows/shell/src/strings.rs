@@ -108,6 +108,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn setup_step_model_parakeet() -> String {
+        let en = "Downloading the speech model";
+        let ru = "Загрузка модели распознавания речи";
+        pick(en, ru).to_string()
+    }
+
     pub fn setup_state_pending() -> String {
         let en = "Waiting";
         let ru = "Ожидает";
@@ -177,6 +183,24 @@ pub mod s {
     pub fn setup_fail_disk(a0: &str, a1: &str) -> String {
         let en = "Needs {0} free on the data folder's disk; {1} is free.";
         let ru = "Нужно {0} свободного места на диске с папкой данных; свободно {1}.";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn setup_fail_download(a0: &str) -> String {
+        let en = "Download failed: {0}";
+        let ru = "Загрузка не удалась: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn setup_fail_checksum(a0: &str) -> String {
+        let en = "{0} did not match its checksum and was deleted.";
+        let ru = "{0} не совпал с контрольной суммой и удалён.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn setup_fail_redirect(a0: &str, a1: &str) -> String {
+        let en = "{0} redirected to {1}, which is not an allowed host.";
+        let ru = "{0} перенаправил на {1}, этот адрес не разрешён.";
         fill(pick(en, ru), &[a0, a1])
     }
 
