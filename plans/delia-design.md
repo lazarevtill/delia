@@ -275,7 +275,7 @@ Each subsection becomes one spec. "From" names the Coucou code to port: the fork
   - A one-click prompt: "Meeting detected · {event or app}".
   - Opt-in automatic recording for native apps only; browsers only ever prompt.
   - Only recordings that detection started stop by themselves.
-- The real process names, and whether muting releases the microphone, come from the live probe in `hw-tests`.
+- Process names come from the live probe: Google Meet in Brave showed up as the process `brave` holding the microphone. Whether muting releases the microphone is not yet known.
 - **From:** meetings plan W4 and M2 (`meetings/mod.rs` on `till/meetings`).
 
 ### 7.4 My notes and the summary
@@ -311,7 +311,10 @@ Each subsection becomes one spec. "From" names the Coucou code to port: the fork
   - Only vectors are stored, never audio.
   - Each vector records its model.
   - Settings has Forget and Forget all.
-- Feasibility on real voices comes from `hw-tests` (B4).
+- Matching (hw-tests B4, clean read speech, so a best case):
+  - A remembered voice is a print averaged over several turns; single turns are never compared with each other, since same-speaker and different-speaker pairs overlap.
+  - Turns shorter than about 1.5 s are never labelled automatically.
+  - Coucou's diarizer setting (cosine distance 0.7, complete linkage) is too loose to reuse as is: 23 % of different-speaker pairs pass it.
 - **From:** meetings plan G5 and G6.
 
 ### 7.7 Slack (later)
@@ -339,8 +342,10 @@ Off for now. There is no Slack code, setting or network access. A real integrati
   - **Phase 4:** automatic language identification with Whisper tiny (103 MB).
     - It runs once per recording on the first 7 s or more of speech, and again after a long silence. It is not run per chunk.
     - A short or third-language result goes to Parakeet.
-- **Audio chunks** are cut per engine: Parakeet on the NPU 15 s, GigaAM 20–25 s.
-  - GigaAM at 15 s is untested, and the plain rnnt variant lost words at 15 s. `hw-tests` B1 measures it.
+- **Audio chunks** are cut per engine: Parakeet on the NPU 15 s, GigaAM 20 s.
+  - From Rust, GigaAM gives exactly the Python spike's text at 15, 20, 25 and 28 s, with FLEURS-ru WER 4.05–4.10 % (hw-tests B1).
+  - 15 s is safe but adds joins: one word was lost in the 10-minute file, and joins break sentences in the punctuated text. 20 s has the same speed with few joins.
+  - With automatic language identification (Phase 4), the chunk that straddles a language switch goes whole to one engine. 15 s chunks keep that to a few seconds; 28 s chunks sent up to 41 s of English to GigaAM (hw-tests B2). Phase 4 decides the chunk size with that in mind.
 - **Known limits, stated in the spec:**
   - English terms inside Russian speech come out as nonsense.
   - The punctuation and number style changes where the engine switches.
@@ -356,7 +361,7 @@ Off for now. There is no Slack code, setting or network access. A real integrati
   - The gain is CPU time, not wall time: 136–177 CPU-seconds per 10-minute file on the CPU, against 3–4 on the NPU.
 - On any failure, that recording falls back to the CPU.
 - The mel features stay on the CPU (`npu-spike.md`).
-- Whether the OpenVINO Rust binding loads this runtime is measured in `hw-tests` B3.
+- The Rust binding `openvino` =0.11.1 loads this runtime from a folder at run time, and its encoder output is bit-identical to Python's on the NPU, GPU and CPU. A full Rust pipeline (encoder on the NPU or GPU, the rest on the CPU) reproduced the spike's text exactly (hw-tests B3).
 
 ### 7.9 Delia's presence
 - **Mac:** a notch panel and a menu-bar icon.
