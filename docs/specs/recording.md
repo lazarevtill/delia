@@ -33,15 +33,37 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 - **R10** `audioPrepared` with no source emits `markFailed` with `audio-missing`.
 - **R11** A note's saved status sets the starting stage. Recording and processing start at recording, so `stop` resumes them; ready starts at done; failed starts at failed.
 - **R12** An event that is not valid in the current stage changes nothing and emits nothing. This covers any event in done, `stop` outside recording, `retry` outside failed, `audioPrepared` outside preparing, `chunkDone` for a chunk other than the one in progress, and `diarized`, `saved` or `audioDeleted` in any other stage.
+- **R13** Each source is written to its own 16 kHz mono 16-bit WAV in the note's folder (`mic.wav`, `system.wav`), on one timeline that starts when recording starts. A gap is filled with digital silence: a device that starts late or reconnects, or a loopback with nothing playing. Audio that arrives more than `alignToleranceMs` early, over audio already written, is dropped.
+- **R14** A WAV cut short by a crash is read up to the end of its data.
+- **R15 (manual)** The microphone is Windows' default communications capture device, else the default capture device. The computer's sound is the loopback of the default communications playback device, else of the default playback device.
+- **R16** A source whose device failed, disappeared or changed is reopened on the current device, at most once per `reopenAfterMs`, while the other source keeps recording.
+- **R17** Capture problems become warnings on their source:
+  - a WASAPI discontinuity is `interrupted`
+  - a device error or change is `disconnected`
+  - a full writer queue is `overrun`
+  - a failed disk write is `write-failed`
+
+  Each warning is kept once, and at most `maxWarningsPerSource` per source.
 
 ## Settings and defaults
 
-None yet.
+`shared/config/recording.json`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `monitorIntervalMs` | 1000 | How often a recording checks its sources' devices (R16) and reports their levels. A level with no audio for this long shows as 0. |
+| `reopenAfterMs` | 2000 | The shortest time between two attempts to reopen a source (R16). |
+| `deviceAnswerMs` | 5000 | How long opening a device may take before it counts as failed. |
+| `writerQueue` | 256 | How many packets of audio wait for the WAV writer; one more is dropped as `overrun` (R17). |
+| `alignToleranceMs` | 20 | How far a packet may land from the end of what is written before a gap is filled with silence or early audio is dropped (R13). |
+| `maxWarningsPerSource` | 16 | The most warnings a source keeps (R17). |
+| `probeSeconds` | 2 | How long setup's device tests listen ([Guided setup](setup.md) R16). |
 
 ## Failure and privacy
 
 - A failed step keeps the audio for Retry.
 - Audio never leaves the computer.
+- A source that loses its device keeps its place on the timeline: the gap until it is reopened is silence (R13, R16), and the other source records on.
 
 ## Fixtures
 
@@ -97,3 +119,4 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 ## Code
 
 - Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
+- Windows: `apps/windows/crates/delia-audio`: the WAV timeline (R13), device recovery (R16) and the queue and write warnings (R17) in `apps/windows/crates/delia-audio/src/track.rs`, the WAV files (R14) in `apps/windows/crates/delia-audio/src/wav.rs`, the default devices (R15) in `apps/windows/crates/delia-audio/src/device.rs`, the stream and its warnings (R17) in `apps/windows/crates/delia-audio/src/capture.rs`, and the 16 kHz resampler in `apps/windows/crates/delia-audio/src/resample.rs`.

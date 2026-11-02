@@ -1,0 +1,146 @@
+// Spec: docs/specs/recording.md
+// Ported from Coucou windows/src-tauri/src/speech/audio.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
+//! The 16 kHz mono 16-bit WAV files a recording is kept in until its note is saved (R13, R14).
+
+use crate::SAMPLE_RATE;
+use std::fs::File;
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::Path;
+
+/// A 16 kHz mono 16-bit WAV written as the samples come in.
+pub struct WavWriter {
+    out: BufWriter<File>,
+    samples: u32,
+}
+
+impl WavWriter {
+    pub fn create(path: &Path) -> io::Result<WavWriter> {
+        let mut out = BufWriter::new(File::create(path)?);
+        write_header(&mut out, 0)?;
+        Ok(WavWriter { out, samples: 0 })
+    }
+
+    pub fn write(&mut self, samples: &[f32]) -> io::Result<()> {
+        for &s in samples {
+            let v = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
+            self.out.write_all(&v.to_le_bytes())?;
+        }
+        let too_long = || io::Error::other("recording too long");
+        self.samples = u32::try_from(samples.len())
+            .ok()
+            .and_then(|n| self.samples.checked_add(n))
+            .filter(|n| *n <= (u32::MAX - 36) / 2)
+            .ok_or_else(too_long)?;
+        Ok(())
+    }
+
+    /// Writes the sizes into the header and closes the file.
+    pub fn finish(mut self) -> io::Result<()> {
+        self.out.flush()?;
+        let mut file = self.out.into_inner().map_err(|e| e.into_error())?;
+        file.seek(SeekFrom::Start(0))?;
+        write_header(&mut file, self.samples)?;
+        file.flush()
+    }
+}
+
+fn write_header(out: &mut impl Write, samples: u32) -> io::Result<()> {
+    let data = samples.saturating_mul(2);
+    out.write_all(b"RIFF")?;
+    out.write_all(&36u32.saturating_add(data).to_le_bytes())?;
+    out.write_all(b"WAVEfmt ")?;
+    out.write_all(&16u32.to_le_bytes())?;
+    out.write_all(&1u16.to_le_bytes())?; // PCM
+    out.write_all(&1u16.to_le_bytes())?; // mono
+    out.write_all(&SAMPLE_RATE.to_le_bytes())?;
+    out.write_all(&(SAMPLE_RATE * 2).to_le_bytes())?;
+    out.write_all(&2u16.to_le_bytes())?;
+    out.write_all(&16u16.to_le_bytes())?;
+    out.write_all(b"data")?;
+    out.write_all(&data.to_le_bytes())
+}
+
+/// Reads a WAV written by `WavWriter`. A file cut short by a crash is read to the end of its data, whatever the
+/// header says (R14). Decoded as it is read, so a long call never holds its bytes and its samples at once.
+pub fn read_wav(path: &Path) -> io::Result<Vec<f32>> {
+    let file = File::open(path)?;
+    let size = file.metadata()?.len() as usize;
+    let mut file = BufReader::new(file);
+    let mut header = [0u8; 44];
+    if size >= 44 {
+        file.read_exact(&mut header)?;
+    }
+    if size < 44 || &header[0..4] != b"RIFF" {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a WAV file"));
+    }
+    // Sized up front: growing the vector would briefly need half again as much.
+    let mut samples = Vec::with_capacity((size - 44) / 2);
+    let mut pair = [0u8; 2];
+    loop {
+        match file.read_exact(&mut pair) {
+            Ok(()) => samples.push(i16::from_le_bytes(pair) as f32 / 32768.0),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(samples),
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn temp_path(name: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    std::env::temp_dir().join(format!(
+        "delia-audio-{}-{}-{name}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WavWriter, read_wav, temp_path};
+    use std::io::{ErrorKind, Write};
+
+    #[test]
+    fn a_wav_reads_back_what_was_written() {
+        let path = temp_path("back.wav");
+        let mut w = WavWriter::create(&path).unwrap();
+        w.write(&[0.0, 0.5, -0.5, 1.0]).unwrap();
+        w.finish().unwrap();
+        let back = read_wav(&path).unwrap();
+        assert_eq!(back.len(), 4);
+        assert!((back[1] - 0.5).abs() < 1e-3 && (back[2] + 0.5).abs() < 1e-3);
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[..4], b"RIFF");
+        assert_eq!(
+            u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]),
+            16_000
+        );
+        assert_eq!(
+            u32::from_le_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]),
+            8
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R14
+    #[test]
+    fn a_wav_cut_short_by_a_crash_reads_to_the_end_of_the_file() {
+        let path = temp_path("crash.wav");
+        let mut w = WavWriter::create(&path).unwrap();
+        w.write(&[0.25; 3]).unwrap();
+        drop(w); // never finished: the header still says no data
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(&[0x7f]).unwrap(); // half a sample
+        drop(file);
+        let back = read_wav(&path).unwrap();
+        assert_eq!(back.len(), 3);
+        assert!(back.iter().all(|s| (s - 0.25).abs() < 1e-3));
+        std::fs::write(&path, b"RIFF").unwrap();
+        assert_eq!(read_wav(&path).unwrap_err().kind(), ErrorKind::InvalidData);
+        std::fs::remove_file(path).unwrap();
+    }
+}

@@ -98,6 +98,18 @@ enum S {
         return pick(en, ru)
     }
 
+    static func setupStepMicTest() -> String {
+        let en = "Testing the microphone"
+        let ru = "Проверка микрофона"
+        return pick(en, ru)
+    }
+
+    static func setupStepSystemAudioTest() -> String {
+        let en = "Testing the computer's sound"
+        let ru = "Проверка звука компьютера"
+        return pick(en, ru)
+    }
+
     static func setupStatePending() -> String {
         let en = "Waiting"
         let ru = "Ожидает"
@@ -186,6 +198,24 @@ enum S {
         let en = "{0} redirected to {1}, which is not an allowed host."
         let ru = "{0} перенаправил на {1}, этот адрес не разрешён."
         return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func setupFailMic(_ a0: String) -> String {
+        let en = "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone."
+        let ru = "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон»."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func setupFailMicSilent(_ a0: String) -> String {
+        let en = "The microphone opened but sent no audio in {0} s."
+        let ru = "Микрофон открылся, но за {0} с не передал звук."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func setupFailSystemAudio(_ a0: String) -> String {
+        let en = "Delia can't capture the computer's sound: {0}"
+        let ru = "Delia не может записать звук компьютера: {0}"
+        return fill(pick(en, ru), [a0])
     }
 
     static func unitGigabytes(_ a0: String, _ a1: String) -> String {

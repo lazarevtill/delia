@@ -1,6 +1,6 @@
 # Windows
 
-The Windows app's identity, data folder, main window, tray icon and single instance, and how to build and run it. Code: `apps/windows/shell`, `apps/windows/ui`.
+The Windows app's identity, data folder, main window, tray icon, single instance and audio devices, and how to build and run it. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`.
 
 ## Identity
 
@@ -41,6 +41,7 @@ Only one Delia runs at a time. A second launch exits with code 0, and the runnin
 - Each automatic step runs on its own background thread. The state is saved to `setup-state.json` after every event.
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
 - `model-parakeet` downloads its set through `delia-net` into `models\<set>\` and reports its progress at most every `progressIntervalMs`, each report a `setup-changed` event.
+- `mic-test` and `system-audio-test` open their device, as below, for `probeSeconds` and keep only whether audio arrived and how loud it was.
 - `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
 - The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
 
@@ -55,6 +56,16 @@ Only one Delia runs at a time. A second launch exits with code 0, and the runnin
 A step is `{"id", "state", "reason", "needsUser", "progress"}`, with the state names of the fixtures, the reason only on a failed step and the progress, from 0 to 1, only on a running step that reports it. The event `setup-changed` carries `{"seq", "steps"}`: every step, and a number that starts at 1 and grows with each change.
 
 The window shows the steps only from `setup-changed`, because events and command answers can arrive out of order. It keeps the list with the highest `seq`. At startup it listens first, then calls `setup_view()`, whose answer is shown only until the first event arrives. It never shows a command's own answer.
+
+## Audio devices
+
+- Delia records through WASAPI in shared mode, with cpal, in each device's own format, and turns it into 16 kHz mono.
+- The microphone is the default communications capture device, else the default capture device. The computer's sound is the loopback of the default communications playback device, else of the default playback device ([Recording and transcription](../specs/recording.md) R15). There is no device picker.
+- The loopback hears the playback mix before the master volume. Whether it still hears it while the output is muted or at zero volume is not verified.
+- While nothing plays, the loopback delivers no audio at all. The recording's timeline fills that time with silence (R13), and `system-audio-test` passes once the loopback opens.
+- WASAPI flags the first packet of every stream as a discontinuity. It is not an `interrupted` warning, because nothing came before it. A loopback that starts delivering again after nothing played reports a discontinuity too, and that one is kept as `interrupted`.
+- While recording, each source's device is checked every `monitorIntervalMs`. A stream error, a device that is gone or a default that moved reopens the source on the current default (R16).
+- The microphone needs Windows Settings → Privacy & security → Microphone: "Microphone access" and "Let desktop apps access your microphone" on. With either off, the microphone does not open, and `mic-test` fails with `setup.fail.mic`, which names that page; Retry works once access is on. The computer's sound needs no permission.
 
 ## Build and run
 

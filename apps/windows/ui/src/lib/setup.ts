@@ -57,6 +57,10 @@ export function stepName(id: string): string {
       return S.setupStepDiskSpace();
     case "model-parakeet":
       return S.setupStepModelParakeet();
+    case "mic-test":
+      return S.setupStepMicTest();
+    case "system-audio-test":
+      return S.setupStepSystemAudioTest();
     default:
       return id;
   }

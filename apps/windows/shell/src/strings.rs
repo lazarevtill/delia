@@ -114,6 +114,18 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn setup_step_mic_test() -> String {
+        let en = "Testing the microphone";
+        let ru = "Проверка микрофона";
+        pick(en, ru).to_string()
+    }
+
+    pub fn setup_step_system_audio_test() -> String {
+        let en = "Testing the computer's sound";
+        let ru = "Проверка звука компьютера";
+        pick(en, ru).to_string()
+    }
+
     pub fn setup_state_pending() -> String {
         let en = "Waiting";
         let ru = "Ожидает";
@@ -202,6 +214,24 @@ pub mod s {
         let en = "{0} redirected to {1}, which is not an allowed host.";
         let ru = "{0} перенаправил на {1}, этот адрес не разрешён.";
         fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn setup_fail_mic(a0: &str) -> String {
+        let en = "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone.";
+        let ru = "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn setup_fail_mic_silent(a0: &str) -> String {
+        let en = "The microphone opened but sent no audio in {0} s.";
+        let ru = "Микрофон открылся, но за {0} с не передал звук.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn setup_fail_system_audio(a0: &str) -> String {
+        let en = "Delia can't capture the computer's sound: {0}";
+        let ru = "Delia не может записать звук компьютера: {0}";
+        fill(pick(en, ru), &[a0])
     }
 
     pub fn unit_gigabytes(a0: &str, a1: &str) -> String {

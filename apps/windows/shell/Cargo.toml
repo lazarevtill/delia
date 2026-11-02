@@ -12,6 +12,7 @@ name = "delia_lib"
 tauri-build = { version = "=2.7.4", features = [] }
 
 [dependencies]
+delia-audio = { path = "../crates/delia-audio" }
 delia-core = { path = "../crates/delia-core" }
 delia-net = { path = "../crates/delia-net" }
 delia-store = { path = "../crates/delia-store" }

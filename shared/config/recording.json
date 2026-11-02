@@ -1,0 +1,1 @@
+{"monitorIntervalMs": 1000, "reopenAfterMs": 2000, "deviceAnswerMs": 5000, "writerQueue": 256, "alignToleranceMs": 20, "maxWarningsPerSource": 16, "probeSeconds": 2}

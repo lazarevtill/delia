@@ -71,6 +71,16 @@ export const S = {
     const ru = "Загрузка модели распознавания речи";
     return pick(en, ru);
   },
+  setupStepMicTest(): string {
+    const en = "Testing the microphone";
+    const ru = "Проверка микрофона";
+    return pick(en, ru);
+  },
+  setupStepSystemAudioTest(): string {
+    const en = "Testing the computer's sound";
+    const ru = "Проверка звука компьютера";
+    return pick(en, ru);
+  },
   setupStatePending(): string {
     const en = "Waiting";
     const ru = "Ожидает";
@@ -145,6 +155,21 @@ export const S = {
     const en = "{0} redirected to {1}, which is not an allowed host.";
     const ru = "{0} перенаправил на {1}, этот адрес не разрешён.";
     return fill(pick(en, ru), [a0, a1]);
+  },
+  setupFailMic(a0: string): string {
+    const en = "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone.";
+    const ru = "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
+    return fill(pick(en, ru), [a0]);
+  },
+  setupFailMicSilent(a0: string): string {
+    const en = "The microphone opened but sent no audio in {0} s.";
+    const ru = "Микрофон открылся, но за {0} с не передал звук.";
+    return fill(pick(en, ru), [a0]);
+  },
+  setupFailSystemAudio(a0: string): string {
+    const en = "Delia can't capture the computer's sound: {0}";
+    const ru = "Delia не может записать звук компьютера: {0}";
+    return fill(pick(en, ru), [a0]);
   },
   unitGigabytes(a0: string, a1: string): string {
     const en = "{0}.{1} GB";

@@ -2,6 +2,7 @@
 //! Tauri commands. `delia_core::setup::SetupRunner` decides which step starts; this file runs it and reports back.
 
 use crate::strings::s;
+use delia_audio::{Probe, Source, probe};
 use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, enough_disk};
 use delia_core::version::version_at_least;
 use delia_net::{Http, NetError, install_set, set_installed};
@@ -22,6 +23,8 @@ const STEPS: &[(&str, bool, &[&str])] = &[
     ("os-version", false, &[]),
     ("disk-space", false, &[]),
     ("model-parakeet", false, &["disk-space"]),
+    ("mic-test", false, &[]),
+    ("system-audio-test", false, &[]),
 ];
 
 /// The model set of `shared/config/models.json` a step installs.
@@ -243,7 +246,29 @@ fn run_step(id: &str, data_dir: &Path, progress: &mut dyn FnMut(f64)) -> Result<
             free_bytes(data_dir).map_err(|e| e.to_string())?,
             CONFIG.min_free_disk_bytes,
         ),
+        "mic-test" => test_device(Source::Microphone),
+        "system-audio-test" => test_device(Source::System),
         _ => unreachable!("{id} is not in STEPS"),
+    }
+}
+
+/// R16: opens the source for `probeSeconds` on this step's thread, keeping no audio.
+fn test_device(source: Source) -> Result<(), String> {
+    let result = probe(source, delia_audio::config().probe_seconds);
+    probe_reason(source, &result).map_or(Ok(()), Err)
+}
+
+/// R16: why a device test failed. The microphone must open and send audio; the loopback must only open, because it
+/// sends nothing while nothing plays.
+fn probe_reason(source: Source, result: &Result<Probe, String>) -> Option<String> {
+    match (source, result) {
+        // The text adds its own full stop after the cause.
+        (Source::Microphone, Err(cause)) => Some(s::setup_fail_mic(cause.trim_end_matches('.'))),
+        (Source::Microphone, Ok(probe)) if !probe.received => Some(s::setup_fail_mic_silent(
+            &delia_audio::config().probe_seconds.to_string(),
+        )),
+        (Source::System, Err(cause)) => Some(s::setup_fail_system_audio(cause)),
+        _ => None,
     }
 }
 
@@ -345,10 +370,11 @@ pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CONFIG, STEPS, SetupChanged, check_disk, check_os, defs, gb, model_set, run_step,
-        steps_to_rerun, view, windows_version,
+        CONFIG, STEPS, SetupChanged, check_disk, check_os, defs, gb, model_set, probe_reason,
+        run_step, steps_to_rerun, view, windows_version,
     };
     use crate::strings::s;
+    use delia_audio::{Probe, Source};
     use delia_core::setup::{SetupRunner, StepState};
     use serde_json::json;
     use std::collections::BTreeMap;
@@ -428,6 +454,40 @@ mod tests {
                 {"id": "model-parakeet", "state": "running", "reason": null, "needsUser": false, "progress": 0.25},
             ]})
         );
+    }
+
+    // spec: setup R16
+    #[test]
+    fn probe_verdict_names_the_failure() {
+        let heard = |received| {
+            Ok(Probe {
+                device: "Headset".into(),
+                received,
+                peak: if received { 0.2 } else { 0.0 },
+            })
+        };
+        let denied = Err("Access is denied. (0x80070005)".to_string());
+        assert_eq!(
+            probe_reason(Source::Microphone, &denied),
+            Some(s::setup_fail_mic("Access is denied. (0x80070005)"))
+        );
+        assert_eq!(
+            probe_reason(Source::Microphone, &Err("No device.".into())),
+            Some(s::setup_fail_mic("No device"))
+        );
+        let seconds = delia_audio::config().probe_seconds.to_string();
+        assert_eq!(
+            probe_reason(Source::Microphone, &heard(false)),
+            Some(s::setup_fail_mic_silent(&seconds))
+        );
+        assert_eq!(probe_reason(Source::Microphone, &heard(true)), None);
+        assert_eq!(
+            probe_reason(Source::System, &denied),
+            Some(s::setup_fail_system_audio("Access is denied. (0x80070005)"))
+        );
+        // A loopback with nothing playing sends nothing: opening is enough.
+        assert_eq!(probe_reason(Source::System, &heard(false)), None);
+        assert_eq!(probe_reason(Source::System, &heard(true)), None);
     }
 
     // spec: setup R15
