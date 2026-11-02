@@ -38,14 +38,14 @@ def _canonical_notes(root):
         rel = f"{NOTE_VALID}/{path.name}"
         try:
             data = path.read_bytes()
-            canonical = json.dumps(json.loads(data.decode("utf-8")), indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+            canonical = (json.dumps(json.loads(data.decode("utf-8")), indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
         except OSError as e:
             errors.append(f"{rel}: {e.strerror or e}")
             continue
-        except (ValueError, RecursionError) as e:  # not UTF-8, not JSON, or NaN
+        except (ValueError, RecursionError) as e:  # not UTF-8, not JSON, NaN, or a lone surrogate such as "\ud800"
             errors.append(f"{rel}: not UTF-8 JSON: {e}")
             continue
-        if canonical.encode("utf-8") != data:
+        if canonical != data:
             errors.append(f'{rel}: not in canonical form; write json.dumps(value, indent=2, ensure_ascii=False) + "\\n" (docs/specs/note.md R1)')
     return errors
 

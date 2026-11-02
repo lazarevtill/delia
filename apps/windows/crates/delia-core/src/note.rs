@@ -34,16 +34,18 @@ pub enum ErrorCode {
     DecodeFailed,
     DiarizeFailed,
     SaveFailed,
+    DeleteFailed,
 }
 
 impl ErrorCode {
-    const ALL: [ErrorCode; 6] = [
+    const ALL: [ErrorCode; 7] = [
         Self::AudioMissing,
         Self::AudioUnreadable,
         Self::ModelMissing,
         Self::DecodeFailed,
         Self::DiarizeFailed,
         Self::SaveFailed,
+        Self::DeleteFailed,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -54,6 +56,7 @@ impl ErrorCode {
             Self::DecodeFailed => "decode-failed",
             Self::DiarizeFailed => "diarize-failed",
             Self::SaveFailed => "save-failed",
+            Self::DeleteFailed => "delete-failed",
         }
     }
 

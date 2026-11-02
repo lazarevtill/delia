@@ -2,6 +2,10 @@
 
 The note file `notes/<id>/note.json` and its Markdown export: the schema, the rules both apps implement, and the fixtures in `shared/fixtures/note/`.
 
+## What the user sees
+
+None yet.
+
 ## Schema
 
 Keys appear in exactly this order. All of them are required, and integers are the only numbers.
@@ -51,7 +55,7 @@ The pipeline's error codes are listed in [Recording and transcription](recording
 out  = "# " + title + "\n\n"
 min  = max(1, (((endMs ?? startMs) - startMs) + 30000) div 60000)
 out += "_" + startLocal + " · " + min + " " + labels.minutes + "_"
-if speakers is not empty: out += "  \n_" + (speaker names joined by ", ") + "_"
+if speakers is not empty: out += "\n\n_" + (speaker names joined by ", ") + "_"
 out += "\n"
 if lines is not empty:
   out += "\n## " + labels.transcript + "\n\n"
@@ -60,9 +64,17 @@ if lines is not empty:
 clock(ms): s = ms div 1000; s >= 3600 ? "h:mm:ss" : "m:ss"   (75000 → "1:15", 3725000 → "1:02:05")
 ```
 
+## Settings and defaults
+
+None yet.
+
+## Failure and privacy
+
+- A file that breaks R3 is rejected, and one with a higher `schemaVersion` reports "made by a newer Delia" (R3).
+
 ## Fixtures
 
-Both apps' tests read every file in `shared/fixtures/note/`, and `python tools/delia.py check` fails when a file in `shared/fixtures/note/valid/` is not in canonical form (R1).
+Both apps' tests read every file in `shared/fixtures/note/`. `python tools/delia.py check` checks only the formatting part of R1, on the `.json` files in `shared/fixtures/note/valid/`: each must be byte-identical to `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` of its own content. It checks neither the key order nor the schema.
 
 - `valid/` (R1, R2):
   - `recording.json`: status recording, `endMs` null, two sources with no devices, `received` false, peak 0 and no warnings; no speakers, no lines.
@@ -71,9 +83,9 @@ Both apps' tests read every file in `shared/fixtures/note/`, and `python tools/d
   - `russian-prints.json`: language `ru`, and speakers `p2` and `p3` with a `voicePrint` of eight integers.
   - `no-speech.json`: ready, speakers `[me]`, lines `[]`.
 - `invalid/` (R3), one fault each in an otherwise valid note: `not-json.json` (truncated), `newer-version.json` (`schemaVersion` 2), `missing-key.json` (no `language`), `missing-nullable-key.json` (no `endMs`: a nullable key must still be present), `unknown-key.json` (an extra `"titleEdited": false`), `float-time.json` (a line `startMs` of 1.5), `bad-status.json` (`"done"`), `bad-warning.json` (`"loud"`), `unknown-speaker.json` (a line spoken by `p9`), `line-ends-before-start.json`, `bad-id.json` (`"../evil"`), `bad-q15.json` (40000), `bad-peak.json` (1001).
-- `export/` (R4): each JSON file is `{"rules": ["R4"], "note": "valid/ready-call.json", "labels": {"transcript": "Transcript", "minutes": "min"}, "markdown": "export/ready-call.md"}`, with paths relative to `shared/fixtures/note/`.
-  - `ready-call.json`: English labels and a transcript section.
-  - `no-speech-ru.json`: labels `{"transcript": "Расшифровка", "minutes": "мин"}`; the output has no transcript section.
+- `export/` (R4): each JSON file names a valid note, the labels and the expected Markdown file, with paths relative to `shared/fixtures/note/`.
+  - `ready-call.json`: `{"rules": ["R4"], "note": "valid/ready-call.json", "labels": {"transcript": "Transcript", "minutes": "min"}, "markdown": "export/ready-call.md"}`; the output has a transcript section.
+  - `no-speech-ru.json`: `valid/no-speech.json` with labels `{"transcript": "Расшифровка", "minutes": "мин"}` and `export/no-speech-ru.md`; the output has no transcript section.
 
 ## Code
 

@@ -1,6 +1,7 @@
 # Release planning
 
-_2025-11-02 11:00 · 63 min_  
+_2025-11-02 11:00 · 63 min_
+
 _Me, Person 2, Person 3_
 
 ## Transcript

@@ -15,7 +15,7 @@
     {"event": {"type": "saved"},
      "effects": [{"type": "deleteAudio"}],
      "stage": {"type": "deletingAudio"}},
-    {"event": {"type": "stepFailed", "code": "save-failed", "detail": "The process cannot access the file because it is being used by another process. (os error 32)"},
+    {"event": {"type": "stepFailed", "code": "delete-failed", "detail": "The process cannot access the file because it is being used by another process. (os error 32)"},
      "effects": [],
      "stage": {"type": "done"}}
   ]

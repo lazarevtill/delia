@@ -73,7 +73,7 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
   - `{"type": "decode", "source": 0, "chunk": 0}`
   - `{"type": "markFailed", "code": "…", "detail": "…"}`
 - Stages: `recording`, `preparing`, `{"type": "transcribing", "source": 0, "chunk": 0}`, `diarizing`, `saving`, `deletingAudio`, `done`, `failed`.
-- Error codes: `audio-missing`, `audio-unreadable`, `model-missing`, `decode-failed`, `diarize-failed`, `save-failed`.
+- Error codes: `audio-missing`, `audio-unreadable`, `model-missing`, `decode-failed`, `diarize-failed`, `save-failed`, `delete-failed`.
 
 `start-stages.json` holds the starting stages of R11 instead: `{"rules": ["R11"], "cases": [{"status": "processing", "stage": {"type": "recording"}}]}`.
 
@@ -88,7 +88,7 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 | `failed-diarize.json` | R6 | `diarize-failed` while diarizing → `markFailed` |
 | `failed-save.json` | R5 R6 | `save-failed` while saving → `markFailed`; a later `saved` emits nothing |
 | `failed-prepare.json` | R6 | `model-missing` while preparing → `markFailed` |
-| `delete-fails.json` | R8 | `stepFailed` while deleting audio → done, no effect |
+| `delete-fails.json` | R8 | `stepFailed delete-failed` while deleting audio → done, no effect |
 | `retry.json` | R9 R11 | status failed starts at failed; `retry` → `markProcessing`, `prepareAudio`; a full run to done |
 | `no-audio.json` | R10 | `audioPrepared` `[]` → `markFailed audio-missing`, with an empty `detail` |
 | `start-stages.json` | R11 | recording → recording, processing → recording, ready → done, failed → failed |

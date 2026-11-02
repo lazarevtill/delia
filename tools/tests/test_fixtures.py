@@ -95,7 +95,8 @@ class Fixtures(FixturesTree):
         self.write(PENDING, '{"note": ["windows", "mac"]}\n')
         path = self.root / "shared/fixtures/note/valid/b.json"
         path.parent.mkdir(parents=True)
-        for data in (b"{", b"\xff{}\n", b"\xef\xbb\xbf{}\n", b'{\n  "a": NaN\n}\n'):  # NaN is not JSON, though Python round-trips it
+        # NaN is not JSON, though Python round-trips it; a lone surrogate parses but has no UTF-8 form
+        for data in (b"{", b"\xff{}\n", b"\xef\xbb\xbf{}\n", b'{\n  "a": NaN\n}\n', b'{\n  "a": "\\ud800"\n}\n'):
             path.write_bytes(data)
             errors = fixtures.check(self.root)
             self.assertEqual(len(errors), 1, (data, errors))
