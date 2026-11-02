@@ -19,13 +19,15 @@ Run every command from the repository root. The tool uses only the Python standa
 | Code | Meaning |
 |---|---|
 | 0 | Every check passed, or `outline` printed the headings. |
-| 1 | A check failed, or `outline` could not read the doc. Each error is one line on stderr. |
+| 1 | A check failed, or `outline` could not read the doc (missing, not UTF-8, or with a BOM). Each error is one line on stderr. |
 | 2 | Wrong usage: an unknown command or a missing argument. The usage text is on stderr. |
 
 ## The docs check
 
-It reads every `.md` file under `docs/` except `docs/README.md`. Each error names the file and, where it has one, the line.
+It reads every `.md` file under `docs/` except `docs/README.md`. The extension is compared exactly, so `NOTES.MD` is not a doc. Each error names the file and, where it has one, the line.
 
+- Every doc sits directly inside one of the six folders listed under The index, because the index lists no other doc.
+- Every doc is UTF-8 without a BOM. A doc that is not is reported on its own line and skipped by the other rules.
 - Line 1 is `# <Title>`.
 - The first non-empty line after the title is the scope line: a plain sentence, not a heading and not a list item.
 - Every relative Markdown link and image resolves, from the folder of the doc that holds it. Letter case must match the file name exactly, because Linux is case-sensitive. A `#fragment` or `?query` is ignored. Links with a scheme (`https:`, `mailto:`) and links to a heading in the same doc are not checked.

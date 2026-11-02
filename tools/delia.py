@@ -34,9 +34,9 @@ def main(argv=None, root=ROOT):
         return _report(docs.check(root))
     if args.command == "outline":
         try:
-            text = Path(args.doc).read_text(encoding="utf-8")
-        except OSError as e:
-            return _report([f"{args.doc}: {e.strerror}"])
+            text = docs.read(args.doc)
+        except (OSError, ValueError) as e:
+            return _report([f"{args.doc}: {getattr(e, 'strerror', None) or e}"])
         print("\n".join(docs.outline(text)))
         return 0
     if args.command == "strings":

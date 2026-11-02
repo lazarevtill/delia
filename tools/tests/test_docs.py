@@ -26,6 +26,11 @@ class DocsTree(unittest.TestCase):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
 
+    def write_bytes(self, rel, data):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
     def errors(self):
         """Check the tree with an up-to-date index, so only the doc rules can fail."""
         self.write("docs/README.md", docs.index(self.root))
@@ -86,6 +91,32 @@ class DocChecks(DocsTree):
         self.assertIn("Shared/Brand/x", errors[0])
         self.assertIn("shared/Brand/x", errors[1])
         self.assertIn("Y.md", errors[2])
+
+    def test_doc_outside_index_folders_is_reported(self):
+        scope = "# T\n\nScope.\n"
+        self.write("docs/specs/ok.md", scope)
+        self.write("docs/x.md", scope)
+        self.write("docs/misc/y.md", scope)
+        self.write("docs/specs/sub/z.md", scope)
+        errors = self.errors()
+        self.assertEqual(len(errors), 3, errors)  # docs/README.md is the one exception
+        for error, name in zip(errors, ("docs/misc/y.md", "docs/specs/sub/z.md", "docs/x.md")):
+            self.assertTrue(error.startswith(name + ": "), errors)
+
+    def test_bom_and_non_utf8_docs_are_reported(self):
+        self.write_bytes("docs/specs/bom.md", b"\xef\xbb\xbf# T\n\nScope.\n")
+        self.write_bytes("docs/specs/latin.md", b"# T\n\nCaf\xe9.\n")
+        errors = self.errors()  # index() must not fail on them either
+        self.assertEqual(len(errors), 2, errors)
+        self.assertEqual(errors[0], "docs/specs/bom.md: starts with a UTF-8 BOM; save it without one")
+        self.assertEqual(errors[1], "docs/specs/latin.md: is not valid UTF-8; save it as UTF-8")
+
+    def test_md_extension_is_matched_in_lower_case_only(self):
+        # Windows globs *.md case-insensitively; Linux does not.
+        self.write("docs/specs/ok.md", "# T\n\nScope.\n")
+        self.write("docs/specs/NO.MD", "no title\n")
+        self.assertEqual(self.errors(), [])
+        self.assertNotIn("NO", docs.index(self.root))
 
     def test_code_spans_and_fences_are_not_checked(self):
         self.write(
@@ -187,6 +218,17 @@ class Outline(DocsTree):
         code, out, err = self.run_cli("outline", str(self.root / "nope.md"))
         self.assertEqual((code, out), (1, ""))
         self.assertIn("nope.md", err)
+
+    def test_outline_of_an_unreadable_doc_fails(self):
+        self.write_bytes("docs/bom.md", b"\xef\xbb\xbf# T\n")
+        self.write_bytes("docs/latin.md", b"# Caf\xe9\n")
+        (self.root / "docs" / "dir").mkdir()
+        for name, why in (("bom.md", "BOM"), ("latin.md", "UTF-8"), ("dir", "")):
+            code, out, err = self.run_cli("outline", str(self.root / "docs" / name))
+            self.assertEqual((code, out), (1, ""), name)
+            self.assertEqual(len(err.splitlines()), 1, err)
+            self.assertIn(name + ": ", err)
+            self.assertIn(why, err)
 
 
 class Check(DocsTree):

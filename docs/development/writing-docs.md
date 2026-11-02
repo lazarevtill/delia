@@ -15,6 +15,8 @@ Each folder of `docs/` holds one kind of doc:
 - `development`: setup, the tools, testing, writing docs, strings, porting.
 - `brand`: identity, colours, motion and sounds of the mascot, icons and wordmarks.
 
+A doc sits directly inside one of these folders, has the extension `.md` in lower case and is saved as UTF-8 without a BOM. The check reports any other doc.
+
 ## The shape of every doc
 
 - `# Title`, then one line saying what the doc covers, with its code paths. That line is the scope line: a plain sentence, and it is the doc's line in `docs/README.md`.

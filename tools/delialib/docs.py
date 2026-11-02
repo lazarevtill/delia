@@ -1,4 +1,5 @@
 """The docs check and the generated doc index (docs/README.md)."""
+import codecs
 import os
 import re
 from pathlib import Path
@@ -54,14 +55,30 @@ def _exists(base, rel):
     return not Path(rel).anchor
 
 
-def _read(path):
-    return path.read_text(encoding="utf-8")
+def read(path):
+    """The text of a doc. Raises ValueError, with a message that names no file, for a BOM or for invalid UTF-8."""
+    data = Path(path).read_bytes()
+    if data.startswith(codecs.BOM_UTF8):
+        raise ValueError("starts with a UTF-8 BOM; save it without one")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("is not valid UTF-8; save it as UTF-8") from None
+
+
+def _md_files(folder, deep=True):
+    """The .md files in folder, and below it if deep, in name order.
+
+    The suffix is compared exactly: a *.md glob also finds X.MD on Windows, but not on Linux.
+    """
+    paths = folder.rglob("*") if deep else folder.glob("*")
+    return sorted((p for p in paths if p.suffix == ".md" and p.is_file()), key=lambda p: p.as_posix())
 
 
 def _docs(root):
     """docs/**/*.md except the generated index."""
     readme = root / "docs" / "README.md"
-    return [p for p in sorted((root / "docs").rglob("*.md")) if p != readme]
+    return [p for p in _md_files(root / "docs") if p != readme]
 
 
 def _modules(root):
@@ -72,16 +89,26 @@ def _named_in_docs(root):
     """Every backticked span in the docs that may name a module."""
     spans = set()
     for folder in MODULE_DOC_FOLDERS:
-        for doc in sorted((root / "docs" / folder).rglob("*.md")):
-            for _, line in _lines(_read(doc)):
+        for doc in _md_files(root / "docs" / folder):
+            try:
+                text = read(doc)
+            except ValueError:  # the doc check reports it
+                continue
+            for _, line in _lines(text):
                 spans.update(CODE.findall(line))
     return spans
 
 
 def _doc_errors(root, doc):
     rel = doc.relative_to(root).as_posix()
-    text = _read(doc)
     errors = []
+    folder = doc.relative_to(root / "docs").parts
+    if len(folder) != 2 or folder[0] not in FOLDERS:
+        errors.append(f"{rel}: not in the index; a doc must sit directly inside docs/<folder>, where <folder> is one of {', '.join(FOLDERS)}")
+    try:
+        text = read(doc)
+    except ValueError as e:
+        return errors + [f"{rel}: {e}"]
     title, scope = _head(text)
     if title is None:
         errors.append(f"{rel}:1: line 1 must be '# <Title>'")
@@ -121,8 +148,11 @@ def index(root):
     out = ["# Delia docs", "", INDEX_SCOPE]
     for folder in FOLDERS:
         entries = []
-        for doc in sorted((root / "docs" / folder).glob("*.md"), key=lambda p: p.name):
-            title, scope = _head(_read(doc))
+        for doc in _md_files(root / "docs" / folder, deep=False):
+            try:
+                title, scope = _head(read(doc))
+            except ValueError:  # the doc check reports it
+                title, scope = None, ""
             entries.append(f"- [{title or doc.stem}]({folder}/{doc.name}) — {scope}")
         if entries:
             out += ["", f"## {folder}", ""] + entries
