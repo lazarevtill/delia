@@ -88,6 +88,8 @@ impl Http {
             .proxy(proxy)
             .max_redirects(0)
             .http_status_as_error(false)
+            // The host lookup is a phase of its own in ureq, before connecting; it gets the same bound.
+            .timeout_resolve(Some(Duration::from_secs(CONFIG.connect_timeout_seconds)))
             .timeout_connect(Some(Duration::from_secs(CONFIG.connect_timeout_seconds)))
             .timeout_per_read(Some(Duration::from_secs(CONFIG.read_timeout_seconds)))
             .user_agent(format!(
@@ -296,6 +298,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     /// A fresh folder under the system temp dir, removed on drop.
     struct TempDir(PathBuf);
@@ -424,6 +427,19 @@ mod tests {
         assert!(host_allowed("hf.co", &hf()));
         assert!(host_allowed("US.AWS.cdn.hf.co", &hf()));
         assert!(!host_allowed("huggingface.co.evil.example", &hf()));
+    }
+
+    #[test]
+    fn the_product_client_bounds_the_lookup_the_connection_and_each_read() {
+        let timeouts = Http::new().agent.config().timeouts();
+        let connect = Some(Duration::from_secs(CONFIG.connect_timeout_seconds));
+        assert_eq!(
+            timeouts.resolve, connect,
+            "a hanging DNS lookup must not stall a download"
+        );
+        assert_eq!(timeouts.connect, connect);
+        let read = Duration::from_secs(CONFIG.read_timeout_seconds);
+        assert_eq!(Http::new().agent.config().timeout_per_read(), Some(read));
     }
 
     #[test]
