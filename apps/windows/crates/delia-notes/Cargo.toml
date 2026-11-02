@@ -10,3 +10,7 @@ delia-core = { path = "../delia-core" }
 delia-net = { path = "../delia-net" }
 delia-speech = { path = "../delia-speech" }
 delia-store = { path = "../delia-store" }
+
+# The tests only: the loopback proof plays the English reference through the default playback device.
+[dev-dependencies]
+cpal = "=0.18.2"

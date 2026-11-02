@@ -1,0 +1,206 @@
+// spec: recording R27
+// The end-to-end proof of the phase: the English reference, played aloud through the default playback device
+// while Delia records, comes back through capture, the pipeline and the saved note. No person and no desktop
+// input; the test plays audio only.
+
+use delia_audio::{SAMPLE_RATE, Source, default_device, read_wav};
+use delia_core::text::{normalized_words, word_distance};
+use delia_notes::{Labels, Notes, SpeechEngines};
+use delia_speech::{EngineKind, Recognizer, transcribe};
+use delia_store::notes::NoteStore;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// Plays `samples` (16 kHz mono) on the default playback device, at the device's own rate with linear
+/// interpolation, and blocks until the last sample has played. The volume is not touched.
+fn play(reference: &[f32]) -> Result<(), String> {
+    use cpal::traits::{DeviceTrait, StreamTrait};
+    // The stream's callbacks must own what they play.
+    let samples: std::sync::Arc<Vec<f32>> = std::sync::Arc::new(reference.to_vec());
+    let device = default_device(Source::System).ok_or("no default playback device")?;
+    let config = device
+        .default_output_config()
+        .map_err(|e| format!("the playback device did not answer: {e}"))?;
+    let rate = f64::from(config.sample_rate());
+    let channels = config.channels().max(1) as usize;
+    let step = f64::from(SAMPLE_RATE) / rate;
+    let mut played = 0usize; // output frames written
+    let frames = (samples.len() as f64 / step).ceil() as usize + 1;
+    let seconds = samples.len() / SAMPLE_RATE as usize;
+    let (done, finished) = mpsc::channel::<()>();
+    let mut give = move |buffer: &mut [f32], _info: &cpal::OutputCallbackInfo| {
+        for frame in buffer.chunks_mut(channels) {
+            let at = played as f64 * step;
+            let i = at.floor() as usize;
+            let mix = if i + 1 < samples.len() {
+                let frac = ((at - i as f64) as f32).clamp(0.0, 1.0);
+                samples[i] * (1.0 - frac) + samples[i + 1] * frac
+            } else {
+                *samples.last().unwrap_or(&0.0)
+            };
+            for channel in frame {
+                *channel = mix;
+            }
+            played += 1;
+        }
+        if played >= frames {
+            let _ = done.send(());
+        }
+    };
+    let stream = match config.sample_format() {
+        cpal::SampleFormat::F32 => device
+            .build_output_stream(
+                config.into(),
+                move |buffer: &mut [f32], info| give(buffer, info),
+                |e| panic!("the playback stream failed: {e}"),
+                None,
+            )
+            .map_err(|e| e.to_string())?,
+        cpal::SampleFormat::I16 => {
+            let mut sink = give;
+            device
+                .build_output_stream(
+                    config.into(),
+                    move |buffer: &mut [i16], info| {
+                        let mut as_floats = vec![0.0; buffer.len()];
+                        sink(&mut as_floats, info);
+                        for (slot, sample) in buffer.iter_mut().zip(as_floats) {
+                            *slot = (sample * 32767.0).round().clamp(-32768.0, 32767.0) as i16;
+                        }
+                    },
+                    |e| panic!("the playback stream failed: {e}"),
+                    None,
+                )
+                .map_err(|e| e.to_string())?
+        }
+        other => return Err(format!("unsupported playback format {other}")),
+    };
+    stream.play().map_err(|e| e.to_string())?;
+    let timeout = Duration::from_secs(seconds as u64 + 10);
+    finished
+        .recv_timeout(timeout)
+        .map_err(|_| "the playback did not finish in time".to_string())?;
+    drop(stream);
+    Ok(())
+}
+
+#[test]
+#[ignore = "hardware: plays the English reference aloud through the default playback device and records the microphone and the computer's sound; DELIA_HW_TESTS=1"]
+fn a_played_recording_comes_back_as_a_transcript() {
+    assert!(
+        std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
+        "a_played_recording_comes_back_as_a_transcript plays about 47 s of speech aloud: set DELIA_HW_TESTS=1 to run it"
+    );
+    let models: PathBuf = std::env::var_os("DELIA_MODELS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            delia_store::DataDir::system()
+                .expect("the data folder")
+                .root()
+                .join("models")
+        });
+    let kind = EngineKind::Parakeet;
+    assert!(
+        delia_net_probe(&models),
+        "{} is not installed in {}: run Delia's setup first",
+        kind.set(),
+        models.display()
+    );
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../shared/fixtures/speech");
+    let samples = read_wav(&fixtures.join("librispeech-6930-75918.wav")).unwrap();
+    let reference = normalized_words(
+        &std::fs::read_to_string(fixtures.join("librispeech-6930-75918.txt")).unwrap(),
+    );
+
+    // The file itself.
+    let recognizer = Recognizer::load(&models, kind).unwrap_or_else(|e| panic!("{e:?}"));
+    let direct = transcribe(&recognizer, &samples, kind).expect("every chunk decodes");
+    let direct_text: String = direct
+        .iter()
+        .map(|w| w.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let direct_words = normalized_words(&direct_text);
+    let wer_direct = word_distance(&reference, &direct_words) as f64 / reference.len() as f64;
+    assert!(wer_direct <= 0.06, "the file itself scored {wer_direct:.2}");
+
+    // Record while the reference plays on the speakers.
+    let temp = std::env::temp_dir().join(format!("delia-hw-loopback-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    let store = NoteStore::at(temp.clone()).unwrap();
+    let notes = Notes::open(
+        store,
+        std::sync::Arc::new(SpeechEngines {
+            models_dir: models.clone(),
+        }),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+        },
+        std::sync::Arc::new(|_| ()),
+    );
+    let started = Instant::now();
+    let id = notes
+        .start(
+            "hw loopback".into(),
+            "2026-11-02 00:00".into(),
+            delia_core::note::Language::Auto,
+        )
+        .unwrap_or_else(|e| panic!("recording did not start: {e:?}"));
+    std::thread::sleep(Duration::from_secs(1));
+    play(&samples).expect("the reference played");
+    std::thread::sleep(Duration::from_millis(1500));
+    notes.stop().unwrap();
+    assert!(
+        notes.wait_idle(Duration::from_secs(180)),
+        "the pipeline finished within 180 s"
+    );
+    let ran_for = started.elapsed();
+
+    let note = notes.get(&id).expect("the note").clone();
+    assert_eq!(note.status.as_str(), "ready", "{note:?}");
+    assert!(note.error.is_none(), "{:?}", note.error);
+    for name in ["mic.wav", "system.wav"] {
+        assert!(!temp.join(&id).join(name).exists(), "{name} is deleted");
+    }
+    let system = note
+        .sources
+        .iter()
+        .find(|s| s.kind.as_str() == "system")
+        .expect("the system source");
+    assert!(
+        system.received && system.peak_permille >= 10,
+        "the computer's sound came back below 1 % peak ({} permille): playback muted, or loopback on another device than playback",
+        system.peak_permille
+    );
+
+    let loop_text: String = note
+        .lines
+        .iter()
+        .filter(|line| line.speaker != "me")
+        .map(|line| line.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let loop_words = normalized_words(&loop_text);
+    let wer_loop = word_distance(&reference, &loop_words) as f64 / reference.len() as f64;
+    println!("direct transcript: {direct_text}");
+    println!("loop transcript:   {loop_text}");
+    println!(
+        "WER direct {:.2} %, loop {:.2} % of {} reference words; the run took {:.1} s",
+        wer_direct * 100.0,
+        wer_loop * 100.0,
+        reference.len(),
+        ran_for.as_secs_f64()
+    );
+    assert!(
+        wer_loop <= wer_direct + 0.03,
+        "the loop scored {wer_loop:.2} against {wer_direct:.2} on the file"
+    );
+    let _ = std::fs::remove_dir_all(temp);
+}
+
+/// `delia_net::set_installed`, through the only crate allowed on the network's manifest.
+fn delia_net_probe(models: &Path) -> bool {
+    delia_net::set_installed(models, EngineKind::Parakeet.set())
+}

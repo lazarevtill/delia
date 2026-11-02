@@ -947,6 +947,7 @@ dependencies = [
 name = "delia-notes"
 version = "0.1.0"
 dependencies = [
+ "cpal",
  "delia-audio",
  "delia-core",
  "delia-net",
