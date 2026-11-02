@@ -1,6 +1,6 @@
 # Guided setup
 
-The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json` and the fixtures in `shared/fixtures/setup/`.
+The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json`, the saved state in `setup-state.json` and the fixtures in `shared/fixtures/setup/`.
 
 ## What the user sees
 
@@ -39,6 +39,14 @@ Two steps are defined, `os-version` and `disk-space`, both automatic, with no de
 | `maxParallel` | 3 | How many automatic steps run at once (R1, R2). |
 | `minFreeDiskBytes` | 5000000000 | The free bytes `disk-space` needs (R12). |
 | `minVersions` | `windows` 10.0.22000, `macos` 15.0 | The lowest system version `os-version` accepts on each platform (R11). |
+
+## Saved state
+
+The data folder holds `setup-state.json`: `{"version": 1, "steps": {"<id>": "done" | "skipped"}}`.
+
+- After every event the app saves the steps that are done or skipped, and no other state.
+- A missing file starts setup fresh.
+- A file that cannot be read or is invalid, including any version other than 1, is moved aside to `setup-state.json.bad` (replacing an earlier one), and setup starts fresh (R7).
 
 ## Failure and privacy
 
@@ -93,3 +101,4 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 ## Code
 
 - Windows: `apps/windows/crates/delia-core`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/windows/crates/delia-core/src/setup.rs`, R11 in `apps/windows/crates/delia-core/src/version.rs`, the fixture test in `apps/windows/crates/delia-core/tests/fixtures.rs`.
+- Windows: `apps/windows/crates/delia-store`: the saved state in `apps/windows/crates/delia-store/src/setup_state.rs` and the free space of R12 in `apps/windows/crates/delia-store/src/disk.rs`.

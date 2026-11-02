@@ -4,12 +4,12 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## specs
 
-- [Guided setup](specs/setup.md) — The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json` and the fixtures in `shared/fixtures/setup/`.
+- [Guided setup](specs/setup.md) — The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json`, the saved state in `setup-state.json` and the fixtures in `shared/fixtures/setup/`.
 
 ## architecture
 
-- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml` and `apps/windows/crates/delia-core/Cargo.toml`, locked in `apps/windows/Cargo.lock`.
-- [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/crates/delia-core`, `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
+- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/crates/delia-core/Cargo.toml` and `apps/windows/crates/delia-store/Cargo.toml`, locked in `apps/windows/Cargo.lock`.
+- [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/crates/delia-core`, `apps/windows/crates/delia-store`, `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
 
 ## operations
 
