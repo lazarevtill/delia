@@ -18,7 +18,7 @@ Two steps are defined, `os-version` and `disk-space`, both automatic, with no de
 - **R1** On `start`, every automatic step whose dependencies are all done starts, up to `maxParallel` running at once, in definition order.
 - **R2** When a step becomes done, any step whose dependencies are now all done becomes eligible. Every free slot starts the next eligible automatic step in definition order.
 - **R3** A step that needs the user moves to `waitingForUser` (its card shows) once its dependencies are done. It uses no slot and never delays an automatic step. `userCompleted` makes it done.
-- **R4** `failed` keeps the step's reason and leaves its dependents pending. `retry` on a failed step makes it pending, and it starts when a slot is free.
+- **R4** `failed` keeps the step's reason and leaves its dependents pending; its freed slot starts the next eligible automatic step, as in R2. `retry` on a failed step makes it pending, and it starts when a slot is free.
 - **R5** `userSkipped` is accepted for a failed step or a waiting card. The step and all its transitive dependents become skipped.
 - **R6** `rerun` on a done or skipped step makes it and all its transitive dependents pending, then R1 and R2 apply.
 - **R7** On launch, done and skipped steps keep their saved state. Every other saved state, and every step with no saved state, becomes pending. Saved steps that are no longer defined are dropped.
@@ -70,7 +70,8 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 - When `expectError` is true, `trace` is empty and creating the runner must fail (R10).
 - Event types: `start`; `finished` (`id`); `failed` (`id`, `reason`); `userCompleted` (`id`); `userSkipped` (`id`); `retry` (`id`); `rerun` (`id`).
 - The one effect is `startStep` (`id`): the app starts that automatic step.
-- State names: `pending`, `running`, `waitingForUser`, `done`, `failed`, `skipped`. A state name carries no reason, so the fixtures do not pin a failure's text.
+- State names: `pending`, `running`, `waitingForUser`, `done`, `failed`, `skipped`.
+- An entry may hold `reasons`, `{"<id>": "<text>"}`: the reason of every step that is failed after the event, and of no other step (R4). An entry without `reasons` does not check them.
 
 `versions.json` holds the version comparisons of R11 instead: `{"rules": ["R11"], "cases": [{"actual", "min", "result"}]}`. `result` is `true` when `actual` is at least `min`, `false` when it is lower and `null` when the two cannot be compared.
 
@@ -79,7 +80,8 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 | `parallel-start.json` | R1, R8 | 4 automatic steps with `maxParallel` 2: 2 start, then each `finished` starts the next in definition order; complete at the end. |
 | `dependencies.json` | R2 | `a`, defined first, depends on `b` and `c`; it starts only after both finish. |
 | `user-card.json` | R3 | With `maxParallel` 1, a card and an automatic step start together. Finishing the automatic step doesn't touch the card and shows the card that waited for it; `userCompleted` completes each card. |
-| `failure-retry.json` | R4 | A failed step keeps its dependent pending. `retry` while every slot is taken leaves it pending, and it starts on the next free slot. |
+| `failure-retry.json` | R4 | A failed step keeps its reason across later events and its dependent pending. `retry` while every slot is taken leaves it pending, and it starts on the next free slot. |
+| `failure-frees-slot.json` | R4 | With `maxParallel` 1, a failure starts the next eligible step at once. `retry` leaves the failed step pending until that step finishes, then it starts before a later-defined step. |
 | `skip-cascade.json` | R5, R8 | Skipping a failed step skips its transitive dependents, and a waiting card can be skipped; setup is complete. |
 | `rerun.json` | R6 | `rerun` of a done step resets its transitive dependents and starts it; a step that does not depend on it stays done. |
 | `restart-mid-step.json` | R7 | Saved `{a: done, b: running, c: failed, z: done}`, with `z` no longer defined: `a` stays done, `b` and `c` become pending and start, `z` is dropped. |
