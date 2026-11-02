@@ -31,6 +31,7 @@ mod tests {
     use super::free_bytes;
     use crate::{DataDir, tests::TempDir};
 
+    // spec: setup R12
     #[test]
     fn free_bytes_of_data_folder_is_positive() {
         let tmp = TempDir::new("disk");
@@ -38,6 +39,7 @@ mod tests {
         assert!(free_bytes(dir.root()).unwrap() > 0);
     }
 
+    // spec: setup R12
     #[test]
     fn free_bytes_of_a_missing_path_is_an_error() {
         let tmp = TempDir::new("disk-missing");

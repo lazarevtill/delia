@@ -78,9 +78,11 @@ def check(root):
     path = root / NOTICE
     if not path.is_file():
         return [f"{NOTICE} is missing; {REGENERATE}"]
-    if path.read_bytes() != text.encode("utf-8"):  # bytes, so CRLF is stale too
-        return [f"{NOTICE} is stale; {REGENERATE}"]
-    return []
+    try:
+        stale = path.read_bytes() != text.encode("utf-8")  # bytes, so CRLF is stale too
+    except OSError as e:
+        return [f"{NOTICE}: {e.strerror or e}"]
+    return [f"{NOTICE} is stale; {REGENERATE}"] if stale else []
 
 
 def write(root):
@@ -88,6 +90,9 @@ def write(root):
     text, errors = render(root)
     if errors:
         return errors
-    with open(Path(root) / NOTICE, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    try:
+        with open(Path(root) / NOTICE, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    except OSError as e:
+        return [f"{NOTICE}: {e.strerror or e}"]
     return []

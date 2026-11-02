@@ -171,6 +171,11 @@ export const S = {
     const ru = "Delia не может записать звук компьютера: {0}";
     return fill(pick(en, ru), [a0]);
   },
+  setupFailCrashed(): string {
+    const en = "The check stopped unexpectedly.";
+    const ru = "Проверка неожиданно остановилась.";
+    return pick(en, ru);
+  },
   unitGigabytes(a0: string, a1: string): string {
     const en = "{0}.{1} GB";
     const ru = "{0},{1} ГБ";

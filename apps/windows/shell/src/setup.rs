@@ -9,6 +9,7 @@ use delia_net::{Http, NetError, install_set, set_installed};
 use delia_store::{DataDir, free_bytes, load_setup_state, save_setup_state};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -114,7 +115,7 @@ impl Setup {
     }
 
     /// Applies one event, saves the state, sends `setup-changed`, and starts each step the runner asks for
-    /// on its own thread, which reports back with `Finished` or `Failed`.
+    /// on its own thread, which reports back with `Finished` or `Failed`, also when the step panics.
     pub fn apply(&self, app: &AppHandle, event: SetupEvent) -> Vec<StepView> {
         let mut runner = self.lock();
         let effects = runner.handle(event);
@@ -132,13 +133,11 @@ impl Setup {
             let app = app.clone();
             std::thread::spawn(move || {
                 let setup = app.state::<Setup>();
-                let result = run_step(&id, setup.dir.root(), &mut |share| {
-                    setup.report(&app, &id, share)
+                let event = run_caught(id, |id| {
+                    run_step(id, setup.dir.root(), &mut |share| {
+                        setup.report(&app, id, share)
+                    })
                 });
-                let event = match result {
-                    Ok(()) => SetupEvent::Finished(id),
-                    Err(reason) => SetupEvent::Failed(id, reason),
-                };
                 setup.apply(&app, event);
             });
         }
@@ -232,6 +231,17 @@ fn steps_to_rerun(
 
 fn models_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("models")
+}
+
+/// Runs one step body and returns the event that reports it back. A panic fails the step with
+/// `setup.fail.crashed`, so the step never stays `running` with its slot taken.
+fn run_caught(id: String, body: impl FnOnce(&str) -> Result<(), String>) -> SetupEvent {
+    // AssertUnwindSafe: after a panic only `id` is used, and it is never mutated.
+    match panic::catch_unwind(AssertUnwindSafe(|| body(&id))) {
+        Ok(Ok(())) => SetupEvent::Finished(id),
+        Ok(Err(reason)) => SetupEvent::Failed(id, reason),
+        Err(_) => SetupEvent::Failed(id, s::setup_fail_crashed()),
+    }
 }
 
 /// Runs one automatic step; the error is the reason the step shows. A step that reports progress passes the share
@@ -371,11 +381,11 @@ pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
 mod tests {
     use super::{
         CONFIG, STEPS, SetupChanged, check_disk, check_os, defs, gb, model_set, probe_reason,
-        run_step, steps_to_rerun, view, windows_version,
+        run_caught, run_step, steps_to_rerun, view, windows_version,
     };
     use crate::strings::s;
     use delia_audio::{Probe, Source};
-    use delia_core::setup::{SetupRunner, StepState};
+    use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState};
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -424,6 +434,36 @@ mod tests {
         let missing =
             std::env::temp_dir().join(format!("delia-shell-{}-missing", std::process::id()));
         assert!(run_step("disk-space", &missing, &mut |_| {}).is_err());
+    }
+
+    // spec: setup R4
+    #[test]
+    fn a_step_that_panics_fails_with_a_reason_and_frees_its_slot() {
+        let step = |id: &str| StepDef {
+            id: id.to_string(),
+            needs_user: false,
+            depends_on: Vec::new(),
+        };
+        let mut runner = SetupRunner::new(vec![step("a"), step("b")], 1, &BTreeMap::new()).unwrap();
+        assert_eq!(
+            runner.handle(SetupEvent::Start),
+            [SetupEffect::StartStep("a".to_string())]
+        );
+        let event = run_caught("a".to_string(), |_| panic!("a step body that panics"));
+        assert_eq!(
+            runner.handle(event),
+            [SetupEffect::StartStep("b".to_string())]
+        );
+        assert_eq!(
+            runner.states()[0].1,
+            StepState::Failed(s::setup_fail_crashed())
+        );
+        let event = run_caught("b".to_string(), |id| Err(format!("{id} failed")));
+        assert!(runner.handle(event).is_empty());
+        assert_eq!(
+            runner.states()[1].1,
+            StepState::Failed("b failed".to_string())
+        );
     }
 
     #[test]

@@ -593,6 +593,15 @@ pub fn free_bytes(path: &std::path::Path) -> std::io::Result<u64>;
 - [ ] **Step 2: Push, and check that `shared.yml` and `windows.yml` pass on `phase-0`.** Run `gh run list --branch phase-0 --limit 5`, then `gh run view <id>`. Both must show `completed success`.
 - [ ] **Step 3: Commit (with the docs) and push.** Message: `Add CI for the shared checks and both apps`.
 
+### Before Tasks 10–12: what changed while the Windows side was built
+
+`docs/specs/setup.md` and the fixtures are the authority; where this plan's Tasks 10–12 differ, they win. The changes the Mac side must mirror:
+- **Rules:** R4 (a failed step's freed slot starts the next eligible step), R6 (a rerun also resets skipped prerequisites, re-skips steps that still depend on a skipped step, and is refused while any step it would reset is running), R7 (an unreadable saved state counts as none; dependents of a skipped step are skipped at load), R10 (`maxParallel` below 1 is rejected). R12 is pinned in Rust by a pure `enough_disk(free, min)` test; give `DeliaCore` the same function and test.
+- **Fixtures:** 18 files now. A trace step may carry `"reasons": {"<id>": "<text>"}` for every failed step. The Rust replay is strict, and the Swift one must be too: unknown keys on events and effects are rejected, every `versions.json` case needs `result`, `versions.json` must be seen, and an empty trace fails.
+- **Strings:** accessors are functions (`S.trayOpen()`). New keys: `unit.gigabytes`, `app.language`, `setup.fail.crashed`. `shared/strings/pending-usage.json` stays until Phase 1's UI uses every key, so Task 12 doesn't delete it.
+- **CI:** `mac.yml`'s gate is a step that writes an output, and the five later steps check it with `if:`. Task 12 deletes the gate step and all five `if:` lines.
+- **Saved state:** `docs/specs/setup.md` "Saved state" describes the file, including the `.bad` rule for any version other than 1.
+
 ### Task 10 [Mac]: `DeliaCore` in Swift, on the same fixtures
 
 **Files:**

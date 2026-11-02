@@ -32,6 +32,7 @@
     "setup.fail.mic": { "en": "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone.", "ru": "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон»." },
     "setup.fail.mic-silent": { "en": "The microphone opened but sent no audio in {0} s.", "ru": "Микрофон открылся, но за {0} с не передал звук." },
     "setup.fail.system-audio": { "en": "Delia can't capture the computer's sound: {0}", "ru": "Delia не может записать звук компьютера: {0}" },
+    "setup.fail.crashed": { "en": "The check stopped unexpectedly.", "ru": "Проверка неожиданно остановилась." },
     "unit.gigabytes": { "en": "{0}.{1} GB", "ru": "{0},{1} ГБ" },
     "notes.empty": { "en": "No notes yet", "ru": "Заметок пока нет" },
     "tray.open": { "en": "Open Delia", "ru": "Открыть Delia" },

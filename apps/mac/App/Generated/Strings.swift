@@ -218,6 +218,12 @@ enum S {
         return fill(pick(en, ru), [a0])
     }
 
+    static func setupFailCrashed() -> String {
+        let en = "The check stopped unexpectedly."
+        let ru = "Проверка неожиданно остановилась."
+        return pick(en, ru)
+    }
+
     static func unitGigabytes(_ a0: String, _ a1: String) -> String {
         let en = "{0}.{1} GB"
         let ru = "{0},{1} ГБ"

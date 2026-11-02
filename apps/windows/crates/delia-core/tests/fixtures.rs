@@ -39,10 +39,11 @@ struct Entry {
     reasons: Option<BTreeMap<String, String>>,
 }
 
+/// `Start` is a struct variant because serde ignores extra keys on a unit variant of a tagged enum.
 #[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum Event {
-    Start,
+    Start {},
     Finished { id: String },
     Failed { id: String, reason: String },
     UserCompleted { id: String },
@@ -52,7 +53,7 @@ enum Event {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum Effect {
     StartStep { id: String },
 }
@@ -70,6 +71,8 @@ struct Versions {
 struct Case {
     actual: String,
     min: String,
+    /// Required, and `null` when the two cannot be compared.
+    #[serde(deserialize_with = "Option::deserialize")]
     result: Option<bool>,
 }
 
@@ -98,7 +101,7 @@ fn name(state: &StepState) -> &'static str {
 
 fn event(event: Event) -> SetupEvent {
     match event {
-        Event::Start => SetupEvent::Start,
+        Event::Start {} => SetupEvent::Start,
         Event::Finished { id } => SetupEvent::Finished(id),
         Event::Failed { id, reason } => SetupEvent::Failed(id, reason),
         Event::UserCompleted { id } => SetupEvent::UserCompleted(id),
@@ -136,6 +139,10 @@ fn replay(file: &str, text: &str) {
         );
         return;
     }
+    assert!(
+        !fixture.trace.is_empty(),
+        "{file}: a runner fixture has at least one trace entry"
+    );
     let mut runner = created.unwrap_or_else(|e| panic!("{file}: {e}"));
     let order: Vec<String> = runner.states().into_iter().map(|(id, _)| id).collect();
     assert_eq!(order, ids, "{file}: states() is in definition order");
@@ -186,16 +193,47 @@ fn versions(text: &str) {
 fn every_setup_fixture() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../shared/fixtures/setup");
     let mut count = 0;
+    let mut saw_versions = false;
     for path in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
         let path = path.unwrap().path();
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
         if file == "versions.json" {
             versions(&text);
+            saw_versions = true;
         } else {
             replay(&file, &text);
         }
         count += 1;
     }
     assert!(count > 0, "no fixture in {}", dir.display());
+    assert!(saw_versions, "no versions.json in {}", dir.display());
+}
+
+#[test]
+fn the_fixture_format_rejects_what_it_does_not_define() {
+    for text in [
+        r#"{"type": "start", "id": "a"}"#,
+        r#"{"type": "finished", "id": "a", "reason": "x"}"#,
+    ] {
+        assert!(serde_json::from_str::<Event>(text).is_err(), "event {text}");
+    }
+    let effect = r#"{"type": "startStep", "id": "a", "x": 1}"#;
+    assert!(
+        serde_json::from_str::<Effect>(effect).is_err(),
+        "effect {effect}"
+    );
+    let case = r#"{"actual": "1", "min": "1"}"#;
+    assert!(
+        serde_json::from_str::<Case>(case).is_err(),
+        "a case needs result"
+    );
+    assert!(serde_json::from_str::<Case>(r#"{"actual": "", "min": "1", "result": null}"#).is_ok());
+    let empty = r#"{"rules": [], "maxParallel": 1, "steps": [], "saved": null, "expectError": false, "trace": []}"#;
+    let panic = std::panic::catch_unwind(|| replay("empty.json", empty)).unwrap_err();
+    let message = panic.downcast_ref::<String>().map(String::as_str);
+    assert!(
+        message.is_some_and(|m| m.contains("at least one trace entry")),
+        "a runner fixture needs a trace, but the replay said {message:?}"
+    );
 }

@@ -92,7 +92,7 @@ def _named_in_docs(root):
         for doc in _md_files(root / "docs" / folder):
             try:
                 text = read(doc)
-            except ValueError:  # the doc check reports it
+            except (OSError, ValueError):  # the doc check reports it
                 continue
             for _, line in _lines(text):
                 spans.update(CODE.findall(line))
@@ -107,8 +107,8 @@ def _doc_errors(root, doc):
         errors.append(f"{rel}: not in the index; a doc must sit directly inside docs/<folder>, where <folder> is one of {', '.join(FOLDERS)}")
     try:
         text = read(doc)
-    except ValueError as e:
-        return errors + [f"{rel}: {e}"]
+    except (OSError, ValueError) as e:
+        return errors + [f"{rel}: {getattr(e, 'strerror', None) or e}"]
     title, scope = _head(text)
     if title is None:
         errors.append(f"{rel}:1: line 1 must be '# <Title>'")
@@ -132,8 +132,11 @@ def check(root):
     for doc in _docs(root):
         errors += _doc_errors(root, doc)
     readme = root / "docs" / "README.md"
-    if not readme.is_file() or readme.read_bytes() != index(root).encode("utf-8"):
-        errors.append(STALE)
+    try:
+        if not readme.is_file() or readme.read_bytes() != index(root).encode("utf-8"):
+            errors.append(STALE)
+    except OSError as e:
+        errors.append(f"docs/README.md: {e.strerror or e}")
     spans = _named_in_docs(root)
     for module in _modules(root):
         rel = module.relative_to(root).as_posix()
@@ -151,7 +154,7 @@ def index(root):
         for doc in _md_files(root / "docs" / folder, deep=False):
             try:
                 title, scope = _head(read(doc))
-            except ValueError:  # the doc check reports it
+            except (OSError, ValueError):  # the doc check reports it
                 title, scope = None, ""
             entries.append(f"- [{title or doc.stem}]({folder}/{doc.name}) — {scope}")
         if entries:
@@ -160,9 +163,13 @@ def index(root):
 
 
 def write_index(root):
-    path = Path(root) / "docs" / "README.md"
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(index(root))
+    """Write docs/README.md; return an error line if it cannot be written."""
+    try:
+        with open(Path(root) / "docs" / "README.md", "w", encoding="utf-8", newline="\n") as f:
+            f.write(index(root))
+    except OSError as e:
+        return [f"docs/README.md: {e.strerror or e}"]
+    return []
 
 
 def outline(text):
