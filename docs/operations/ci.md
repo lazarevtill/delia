@@ -6,13 +6,13 @@ What GitHub Actions runs, on which runner and when, and why the Mac build runs o
 
 | Workflow | Runs on | Runner |
 |---|---|---|
-| `.github/workflows/shared.yml` | Every push and every pull request. | `ubuntu-latest` |
+| `.github/workflows/shared.yml` | Every push and every pull request. | `ubuntu-24.04` and `ubuntu-latest` |
 | `.github/workflows/windows.yml` | A push or pull request that changes `apps/windows/`, `shared/` or the workflow file. | `windows-latest` |
 | `.github/workflows/mac.yml` | A push to `main` that changes `apps/mac/`, `shared/` or the workflow file, and a manual run. | `macos-15` |
 
 ### Shared
 
-Two jobs, one on Python 3.9.25 and one on 3.15.2. 3.9 is the floor, because the system `python3` of macOS is 3.9; 3.15.2 is the latest stable. Each job runs the two checks that need nothing else:
+Two jobs, one on Python 3.9.25 and one on 3.15.2. 3.9 is the floor, because the system `python3` of macOS is 3.9; 3.15.2 is the latest stable. The 3.15.2 job runs on `ubuntu-latest`. The 3.9.25 job runs on `ubuntu-24.04`, because `ubuntu-latest` is Ubuntu 26.04 and setup-python has no Python 3.9 build for it. Each job runs the two checks that need nothing else:
 
 1. `python -m unittest discover -s tools/tests`
 2. `python tools/delia.py check`
@@ -31,12 +31,12 @@ The last step builds the front end and a debug `delia.exe`, so a broken Tauri co
 
 ### Mac
 
+A gate step runs first. It looks for the Mac project spec, `project.yml`, in `apps/mac/`. While the file is missing, the gate logs that there is nothing to build and every step below is skipped, so the run still succeeds. Once the file exists, the steps run in this order:
+
 1. Test the two Swift packages, DeliaCore and DeliaKit, with `swift test --package-path`.
 2. Install XcodeGen from its release zip. The job downloads the zip of the version in the workflow's `env` and checks its sha256 before it unpacks it.
 3. Generate the Xcode project with `xcodegen --spec`.
 4. Build the `Delia` scheme in the Debug configuration with `xcodebuild`, with code signing off.
-
-The first step looks for the Mac project spec, `project.yml`, in `apps/mac/`. While it is missing, the step logs that there is nothing to build and the other steps are skipped, so the run still succeeds.
 
 ## Why the Mac build is limited
 
