@@ -1013,7 +1013,8 @@ This is the slice's proof. It runs without any person, only when asked, and call
   - `shared/config/models.json` (the GigaAM rows), `NOTICE.md`
   - `shared/config/speech.json`: `engines.gigaam = {"set": "gigaam-v3-e2e-rnnt", "maxChunkSeconds": 20}`
   - `apps/windows/crates/delia-speech/src/engine.rs`
-  - `apps/windows/crates/delia-notes/src/{lib.rs, runner.rs}` (`set_language`)
+  - `apps/windows/crates/delia-notes/src/{lib.rs, runner.rs}` (`set_language`, the Auto routing of R29)
+  - `shared/config/speech.json`: `"auto": {"detectSeconds": 20, "cyrillicShare": 0.6}`
   - `apps/windows/shell/src/{setup.rs, notes.rs, lib.rs}`: the step `model-gigaam`; the commands `settings_get`, `settings_set_meeting_language(language)` and `notes_set_language(id, language)`; `notes_start` uses the setting; `can_record`
   - `apps/windows/ui/src/pages/{Settings,Notes}.svelte`, `apps/windows/ui/src/components/RecordControl.svelte`, the step-name map
   - `shared/strings/catalog.json` and the generated files
@@ -1061,7 +1062,7 @@ And the **Known limits** section (from design §7.8): GigaAM can't transcribe En
 
 Added to `docs/specs/recording.md`:
 - **R28** The meeting language is a setting, Auto by default, kept in `settings.json`. An unreadable settings file is moved aside to `settings.json.bad`, and the defaults apply.
-- **R29** Auto transcribes with Parakeet and Russian with GigaAM, for both sources. A note takes the setting when it starts recording. Its language can be changed while it is recording or failed, and the next run uses the new one.
+- **R29** Auto transcribes with Parakeet first; when at least `autoCyrillicShare` of the letters of its first `autoDetectSeconds` of microphone speech are Cyrillic and GigaAM is installed, the run starts over with GigaAM. Russian transcribes with GigaAM. Both sources use the same engine. A note takes the setting when it starts recording. Its language can be changed while it is recording or failed, and the next run uses the new one.
 - **R30** Record is available only when the engine for the current meeting language is installed. Otherwise it shows why (`record.needs-model` or `record.needs-gigaam`).
 
 **The Russian reference:**
@@ -1089,6 +1090,8 @@ Added to `docs/specs/recording.md`:
   - `engine.rs`:
     - `language_picks_the_engine` (`spec: speech R8`): Auto → Parakeet with 28 s chunks; Russian → GigaAm with 20 s chunks and its own file names
     - `missing_gigaam_is_model_missing` (`spec: speech R6`)
+  - `runner.rs`:
+    - `auto_routes_russian_speech_to_gigaam` (`spec: recording R29`): with Auto, a microphone whose first stretch Parakeet reads as mostly Cyrillic re-plans the chunks for GigaAM and decodes again; Latin speech and a missing GigaAM stay on Parakeet
   - `settings.rs`: `settings_default_save_reload_and_bad_file_moved_aside` (`spec: recording R28`)
   - `tests/runner.rs`:
     - `russian_without_gigaam_fails_with_model_missing_and_keeps_audio` (`spec: recording R29`)
@@ -1101,6 +1104,39 @@ Added to `docs/specs/recording.md`:
   - Run the app once with the real `LOCALAPPDATA`, so setup downloads GigaAM.
   - Then run `$env:DELIA_HW_TESTS=1; cargo test -p delia-speech --locked -- --ignored --nocapture gigaam_reads_the_russian_reference` and quote its output.
 - [ ] **Step 7: Commit and push.** Message: `Transcribe Russian meetings with GigaAM, chosen by the meeting-language setting`.
+
+### Task 11b: Re-transcription, and how long the audio is kept (owner, added 2026-11-02)
+
+The owner asked: after a note is finished, it can be transcribed again with the other engine, and audio is kept only up to a budget — "keep only some amount of audio on the device". This changes the design's promise that a ready note's audio is always deleted (design 2 and 6.3): the design is amended in this task to *kept under a local budget, for re-transcription, never leaving the computer*.
+
+**Files:**
+- Modify:
+  - `apps/windows/crates/delia-notes/src/{lib.rs, runner.rs}`: the runner keeps a ready note's WAVs while all kept audio stays under the budget; `retranscribe(id, language)`; the sweep at open and after each save, oldest first
+  - `shared/config/recording.json`: `"audioRetentionBytes": 2147483648` (2 GB)
+  - `apps/windows/shell/src/notes.rs`: the command `notes_retranscribe(id, language)`; `notes_get` and the detail carry `audioKept`
+  - `apps/windows/ui/src/pages/Notes.svelte`, `shared/strings/catalog.json` and the generated files
+  - `docs/specs/recording.md` (R31, R32, and R6/R22's "deleted once saved" reworded), `docs/specs/note.md` (`audioKept`), `docs/architecture/{privacy,storage}.md`, `plans/delia-design.md` (the amended promise)
+  - `shared/fixtures/note/valid/ready-call.json` and the note fixtures: `audioKept` is not a note-file field; the store answers it from the folder, so no schema change
+
+**Interfaces:**
+```rust
+// delia_notes::Notes
+pub fn retranscribe(&self, id: &str, language: Language) -> Result<(), String>; // ready + WAVs present; runs the pipeline with that engine
+pub fn audio_kept(&self, id: &str) -> bool;                                    // the WAVs are still in the folder
+// the runner's DeleteAudio step: keep the WAVs when the total kept stays under audioRetentionBytes, else delete the note's own audio, oldest first until under
+```
+
+**Rules added to `docs/specs/recording.md`,** exact copy:
+- **R31** A finished note's audio is kept on the computer, never beyond `audioRetentionBytes` of kept audio in total. At launch and after each save, the oldest notes' audio is deleted until the total is under the budget. Audio never leaves the computer.
+- **R32** A ready note whose audio is still kept can be transcribed again with the engine for a chosen language: its lines and speakers are replaced, its warnings stay, and the run follows every rule of a first transcription.
+
+**Strings:** `notes.action.retranscribe` (Re-transcribe / Переписать), `notes.retranscribe.auto` (Auto (Parakeet) / Авто (Parakeet)), `notes.retranscribe.ru` (Russian (GigaAM) / Русский (GigaAM)).
+
+- [ ] **Step 1: Write the failing tests** in `tests/runner.rs`: `a_ready_note_keeps_its_audio_under_the_budget` (R31, small `audioRetentionBytes` via config override → audio deleted), `retranscribe_replaces_the_lines_with_the_other_engine` (R32, FakeEngines distinguishing the engine it got), `audio_past_the_budget_is_swept_oldest_first` (R31).
+- [ ] **Step 2: Run them; they fail.**
+- [ ] **Step 3: Implement** the keep-under-budget DeleteAudio, the sweep, `retranscribe`, the command, the UI action and the docs.
+- [ ] **Step 4: Run them; they pass,** then run every check.
+- [ ] **Step 5: Commit and push.** Message: `Keep a finished note's audio under a budget, and let it be transcribed again`.
 
 ### Task 12: Diarization and voice prints
 
