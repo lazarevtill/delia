@@ -2,13 +2,18 @@
 
 Every doc in this repository, one line each: its title and what it covers.
 
+## architecture
+
+- [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
+
 ## operations
 
 - [Google Calendar access](operations/google-calendar-access.md) — How to get the Google Workspace approval that Delia's calendar features need, on Windows and on the Mac. No code reads a calendar yet; the calendar features can't connect until IT approves.
 
 ## development
 
-- [The delia.py tool](development/tools.md) — The commands of `tools/delia.py`, their exit codes and the rules of the docs check. Code: `tools/delia.py`, `tools/delialib/`.
+- [Strings](development/strings.md) — Every text the apps show comes from the catalog `shared/strings/catalog.json`, in English and Russian, through the typed accessors that `python tools/delia.py strings` generates from it (generator: `tools/delialib/strings.py`).
+- [The delia.py tool](development/tools.md) — The commands of `tools/delia.py`, their exit codes and the rules of the docs check and the strings check. Code: `tools/delia.py`, `tools/delialib/`.
 - [Writing docs](development/writing-docs.md) — How a doc is shaped, how a spec numbers its rules and when docs change, as enforced by `tools/delialib/docs.py`.
 
 ## brand

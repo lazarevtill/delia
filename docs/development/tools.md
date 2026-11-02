@@ -1,6 +1,6 @@
 # The delia.py tool
 
-The commands of `tools/delia.py`, their exit codes and the rules of the docs check. Code: `tools/delia.py`, `tools/delialib/`.
+The commands of `tools/delia.py`, their exit codes and the rules of the docs check and the strings check. Code: `tools/delia.py`, `tools/delialib/`.
 
 Run every command from the repository root. The tool uses only the Python standard library and needs Python 3.9 or later. It runs on Windows and on the Mac.
 
@@ -11,6 +11,7 @@ Run every command from the repository root. The tool uses only the Python standa
 | `python tools/delia.py check` | Runs every check. This is the one command to run before a commit. |
 | `python tools/delia.py docs` | Runs the docs check alone. |
 | `python tools/delia.py docs --write` | Regenerates `docs/README.md`, then runs the docs check. |
+| `python tools/delia.py strings` | Writes the three generated string files from `shared/strings/catalog.json`. If the catalog has errors, it prints them and writes nothing. See [Strings](strings.md). |
 | `python tools/delia.py outline <doc>` | Prints the `#`, `##` and `###` headings of one doc, in order, so a reader can pick a section without opening the file. |
 
 ## Exit codes
@@ -32,6 +33,21 @@ It reads every `.md` file under `docs/` except `docs/README.md`. Each error name
 - Fenced code blocks are skipped, and the text inside inline code is not read as a link.
 - `docs/README.md` equals what `docs --write` generates, byte for byte: LF line endings and a trailing newline.
 - Every module is named in at least one doc in the `specs` or `architecture` folder of `docs/`. The modules are each folder in apps/windows/crates, apps/windows/shell, each folder in apps/mac/Packages and apps/mac/App. A doc names a module with a backticked path to the module or to a file inside it, or with the module's folder name alone in backticks.
+
+## The strings check
+
+It reads `shared/strings/catalog.json` and the three generated files named in [Strings](strings.md). Each error is one line that names the key or the file. It reports:
+
+- A catalog that cannot be read, is not valid JSON, repeats a key, or does not declare `"languages": ["en", "ru"]` and a `"strings"` object.
+- A key that is not lowercase dotted words, or whose accessor name is reserved or is also another key's.
+- A key with a missing or empty text in a language, or an unknown language.
+- A text with a control character, a brace that is not a placeholder, or placeholders that skip a number.
+- A key whose placeholders differ between the two languages.
+- A generated file that is missing, or that differs from what the generator writes. The comparison is by bytes, so a file with CRLF line endings is stale.
+- A key that no source file under apps/ uses: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` do not count. This rule is skipped while `shared/strings/pending-usage.json` exists.
+- A generated file when `shared/strings/catalog.json` is missing. With neither the catalog nor a generated file, the check passes.
+
+After the catalog errors, the other rules do not run; fix the catalog first.
 
 ## The index
 
