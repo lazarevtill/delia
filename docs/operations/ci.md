@@ -12,7 +12,7 @@ What GitHub Actions runs, on which runner and when, and why the Mac build runs o
 
 ### Shared
 
-Python 3.12, then the two checks that need nothing else:
+Two jobs, one on Python 3.9.25 and one on 3.15.2. 3.9 is the floor, because the system `python3` of macOS is 3.9; 3.15.2 is the latest stable. Each job runs the two checks that need nothing else:
 
 1. `python -m unittest discover -s tools/tests`
 2. `python tools/delia.py check`
