@@ -54,6 +54,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn app_language() -> String {
+        let en = "en";
+        let ru = "ru";
+        pick(en, ru).to_string()
+    }
+
     pub fn page_home() -> String {
         let en = "Home";
         let ru = "Главная";
@@ -171,6 +177,12 @@ pub mod s {
     pub fn setup_fail_disk(a0: &str, a1: &str) -> String {
         let en = "Needs {0} free on the data folder's disk; {1} is free.";
         let ru = "Нужно {0} свободного места на диске с папкой данных; свободно {1}.";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn unit_gigabytes(a0: &str, a1: &str) -> String {
+        let en = "{0}.{1} GB";
+        let ru = "{0},{1} ГБ";
         fill(pick(en, ru), &[a0, a1])
     }
 

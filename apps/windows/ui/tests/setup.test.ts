@@ -1,7 +1,7 @@
 // spec: setup R8
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actions, progress } from "../src/lib/setup.ts";
+import { actions, newest, progress } from "../src/lib/setup.ts";
 import type { StepState, StepView } from "../src/lib/setup.ts";
 
 const ALL: StepState[] = ["pending", "running", "waitingForUser", "done", "failed", "skipped"];
@@ -34,4 +34,15 @@ test("actions offer retry and skip on a failure, skip on a card and run again on
   for (const state of ALL) {
     assert.deepEqual(actions(step("a", state)), expected[state], state);
   }
+});
+
+test("the step list with the higher number wins, and setup_view() only fills in before the first event", () => {
+  const view = { seq: 0, steps: [step("a", "pending")] };
+  const running = { seq: 1, steps: [step("a", "running")] };
+  const done = { seq: 2, steps: [step("a", "done")] };
+  assert.equal(newest(null, view), view);
+  assert.equal(newest(view, running), running);
+  assert.equal(newest(running, done), done);
+  assert.equal(newest(done, running), done, "an older event that arrives late is ignored");
+  assert.equal(newest(running, view), running, "setup_view() never replaces an event");
 });

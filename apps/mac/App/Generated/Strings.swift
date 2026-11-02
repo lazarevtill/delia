@@ -38,6 +38,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func appLanguage() -> String {
+        let en = "en"
+        let ru = "ru"
+        return pick(en, ru)
+    }
+
     static func pageHome() -> String {
         let en = "Home"
         let ru = "Главная"
@@ -155,6 +161,12 @@ enum S {
     static func setupFailDisk(_ a0: String, _ a1: String) -> String {
         let en = "Needs {0} free on the data folder's disk; {1} is free."
         let ru = "Нужно {0} свободного места на диске с папкой данных; свободно {1}."
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func unitGigabytes(_ a0: String, _ a1: String) -> String {
+        let en = "{0}.{1} GB"
+        let ru = "{0},{1} ГБ"
         return fill(pick(en, ru), [a0, a1])
     }
 

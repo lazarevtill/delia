@@ -21,6 +21,11 @@ export const S = {
     const ru = "Delia";
     return pick(en, ru);
   },
+  appLanguage(): string {
+    const en = "en";
+    const ru = "ru";
+    return pick(en, ru);
+  },
   pageHome(): string {
     const en = "Home";
     const ru = "Главная";
@@ -119,6 +124,11 @@ export const S = {
   setupFailDisk(a0: string, a1: string): string {
     const en = "Needs {0} free on the data folder's disk; {1} is free.";
     const ru = "Нужно {0} свободного места на диске с папкой данных; свободно {1}.";
+    return fill(pick(en, ru), [a0, a1]);
+  },
+  unitGigabytes(a0: string, a1: string): string {
+    const en = "{0}.{1} GB";
+    const ru = "{0},{1} ГБ";
     return fill(pick(en, ru), [a0, a1]);
   },
   notesEmpty(): string {
