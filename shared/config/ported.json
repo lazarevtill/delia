@@ -73,5 +73,35 @@
     "path": "apps/windows/crates/delia-core/src/transcript.rs",
     "from": "windows/src-tauri/src/notes/builder.rs@77cca6f",
     "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/engines.rs",
+    "from": "windows/src-tauri/src/speech/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/lib.rs",
+    "from": "windows/src-tauri/src/notes/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/recorder.rs",
+    "from": "windows/src-tauri/src/notes/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/runner.rs",
+    "from": "windows/src-tauri/src/notes/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/runner.rs",
+    "from": "windows/src-tauri/src/notes/storage.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/runner.rs",
+    "from": "windows/src-tauri/src/notes/progress.rs@77cca6f",
+    "license": "MIT"
   }
 ]

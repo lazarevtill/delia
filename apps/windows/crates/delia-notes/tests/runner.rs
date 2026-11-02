@@ -1,0 +1,364 @@
+// Spec: docs/specs/recording.md
+// The runner and the recorder over a real note store: launch resumes unfinished notes (R22), warnings survive
+// (R23), silence still saves (R24), and failures keep the audio for Retry (R6, R7, R9).
+
+use delia_audio::{SAMPLE_RATE, WavWriter};
+use delia_core::note::{
+    CaptureWarning, ErrorCode, Language, Line, Note, NoteStatus, SourceInfo, SourceKind, Speaker,
+};
+use delia_core::transcript::TimedWord;
+use delia_notes::{Decoder, Engines, Labels, Notes};
+use delia_speech::EngineKind;
+use delia_store::notes::NoteStore;
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// A decoder that returns one word `w<offset ms>` per chunk, and can fail on its n-th call.
+struct FakeDecoder {
+    fail_on: Option<usize>,
+    calls: Cell<usize>,
+}
+
+impl Decoder for FakeDecoder {
+    fn decode(&self, chunk: &[f32], offset_seconds: f64) -> Option<Vec<TimedWord>> {
+        self.calls.set(self.calls.get() + 1);
+        if Some(self.calls.get()) == self.fail_on {
+            return None;
+        }
+        let ms = (offset_seconds * 1000.0) as u64;
+        Some(vec![TimedWord {
+            text: format!("w{ms}"),
+            start: offset_seconds,
+            end: offset_seconds + chunk.len() as f64 / f64::from(SAMPLE_RATE),
+        }])
+    }
+}
+
+/// Engines that need no model: installed on demand, the next decoder failing on its n-th call once, and a
+/// closure run before the decoder is built.
+struct FakeEngines {
+    installed: AtomicBool,
+    fail_next: Mutex<Option<usize>>,
+    before: Mutex<Option<Box<dyn Fn() + Send>>>,
+}
+
+impl FakeEngines {
+    fn new() -> Arc<FakeEngines> {
+        Self::with_installed(true)
+    }
+
+    fn with_installed(installed: bool) -> Arc<FakeEngines> {
+        Arc::new(FakeEngines {
+            installed: AtomicBool::new(installed),
+            fail_next: Mutex::new(None),
+            before: Mutex::new(None),
+        })
+    }
+}
+
+impl Engines for FakeEngines {
+    fn installed(&self, _kind: EngineKind) -> bool {
+        self.installed.load(Ordering::Relaxed)
+    }
+
+    fn decoder(&self, _kind: EngineKind) -> Result<Box<dyn Decoder>, String> {
+        if let Some(before) = self.before.lock().unwrap().take() {
+            before();
+        }
+        let fail_on = self.fail_next.lock().unwrap().take();
+        Ok(Box::new(FakeDecoder {
+            fail_on,
+            calls: Cell::new(0),
+        }))
+    }
+}
+
+fn temp_store(name: &str) -> (PathBuf, NoteStore) {
+    let root = std::env::temp_dir().join(format!("delia-notes-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = NoteStore::at(root.clone()).unwrap();
+    (root, store)
+}
+
+fn write_wav(path: &Path, seconds: f64, sample: f32) {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let mut writer = WavWriter::create(path).unwrap();
+    let count = (seconds * f64::from(SAMPLE_RATE)) as usize;
+    writer.write(&vec![sample; count]).unwrap();
+    writer.finish().unwrap();
+}
+
+fn me_speaker() -> Speaker {
+    Speaker {
+        id: "me".into(),
+        name: "Me".into(),
+        color: 0,
+        is_me: true,
+        voice_print: None,
+    }
+}
+
+fn note(id: &str, status: NoteStatus) -> Note {
+    Note {
+        id: id.to_string(),
+        title: format!("Call {id}"),
+        start_ms: id.parse().unwrap_or(1_000),
+        end_ms: None,
+        start_local: "2026-11-02 10:00".into(),
+        status,
+        language: Language::Auto,
+        error: None,
+        sources: vec![SourceInfo {
+            kind: SourceKind::Microphone,
+            devices: vec!["Microphone".into()],
+            received: true,
+            peak_permille: 10,
+            warnings: Vec::new(),
+        }],
+        speakers: Vec::new(),
+        lines: Vec::new(),
+    }
+}
+
+fn open(store: NoteStore, engines: Arc<FakeEngines>) -> Notes {
+    Notes::open(
+        store,
+        engines,
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+        },
+        Arc::new(|_| ()),
+    )
+}
+
+const IDLE: Duration = Duration::from_secs(30);
+
+// spec: recording R22
+#[test]
+fn launch_resumes_unfinished_notes_and_sweeps_ready_audio() {
+    let (root, store) = temp_store("resume");
+    // Unfinished, no end time, with a 2 s microphone WAV: it becomes ready, its end is start + 2000.
+    let unfinished = store.create(1000).unwrap();
+    let mut processing = note(&unfinished, NoteStatus::Processing);
+    processing.sources = vec![SourceInfo {
+        kind: SourceKind::Microphone,
+        devices: vec!["Microphone".into()],
+        received: true,
+        peak_permille: 10,
+        warnings: Vec::new(),
+    }];
+    store.save(&processing).unwrap();
+    write_wav(
+        &store.audio_path(&unfinished, SourceKind::Microphone),
+        2.0,
+        0.1,
+    );
+    // Ready, with audio a crash left behind: swept.
+    let ready = store.create(2000).unwrap();
+    let mut done = note(&ready, NoteStatus::Ready);
+    done.speakers = vec![me_speaker()];
+    done.lines = vec![Line {
+        id: "l1".into(),
+        speaker: "me".into(),
+        start_ms: 0,
+        end_ms: 500,
+        text: "ready already".into(),
+    }];
+    store.save(&done).unwrap();
+    write_wav(&store.audio_path(&ready, SourceKind::Microphone), 1.0, 0.1);
+    // Failed: untouched, audio kept for Retry.
+    let failed = store.create(3000).unwrap();
+    store.save(&note(&failed, NoteStatus::Failed)).unwrap();
+    write_wav(&store.audio_path(&failed, SourceKind::Microphone), 1.0, 0.1);
+
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE), "the runner finished");
+
+    let resumed = notes.get(&unfinished).unwrap();
+    assert_eq!(resumed.status, NoteStatus::Ready, "{resumed:?}");
+    assert_eq!(resumed.end_ms, Some(1000 + 2000));
+    assert!(!root.join(&unfinished).join("mic.wav").exists());
+    assert_eq!(notes.get(&ready).unwrap().lines[0].text, "ready already");
+    assert!(!root.join(&ready).join("mic.wav").exists());
+    let kept = notes.get(&failed).unwrap();
+    assert_eq!(kept.status, NoteStatus::Failed);
+    assert!(root.join(&failed).join("mic.wav").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R23
+#[test]
+fn final_note_keeps_capture_warnings() {
+    let (root, store) = temp_store("warnings");
+    let id = store.create(1000).unwrap();
+    let mut recording = note(&id, NoteStatus::Recording);
+    recording.sources = vec![
+        SourceInfo {
+            kind: SourceKind::Microphone,
+            devices: vec!["Microphone".into()],
+            received: true,
+            peak_permille: 10,
+            warnings: Vec::new(),
+        },
+        SourceInfo {
+            kind: SourceKind::System,
+            devices: vec!["Speakers".into()],
+            received: true,
+            peak_permille: 8,
+            warnings: vec![CaptureWarning::Interrupted],
+        },
+    ];
+    store.save(&recording).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert_eq!(
+        done.sources[1].warnings,
+        vec![CaptureWarning::Interrupted],
+        "the warning survives the run and the audio sweep"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R24
+#[test]
+fn no_words_give_a_ready_note_with_no_lines() {
+    let (root, store) = temp_store("silent");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 2.0, 0.0);
+    write_wav(&store.audio_path(&id, SourceKind::System), 2.0, 0.0);
+
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert_eq!(done.speakers.len(), 1);
+    assert!(done.speakers[0].is_me);
+    assert!(done.lines.is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R7 R9
+#[test]
+fn a_failed_chunk_fails_the_run_and_retry_finishes_it() {
+    let (root, store) = temp_store("retry");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // 60 s: three chunks. The first decoder fails on its second call.
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 60.0, 0.1);
+    let engines = FakeEngines::new();
+    *engines.fail_next.lock().unwrap() = Some(2);
+
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    let failed = notes.get(&id).unwrap();
+    assert_eq!(failed.status, NoteStatus::Failed);
+    assert_eq!(
+        failed.error.as_ref().map(|e| e.code),
+        Some(ErrorCode::DecodeFailed)
+    );
+    assert!(root.join(&id).join("mic.wav").exists(), "the audio is kept");
+
+    notes.retry(&id).unwrap();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert!(
+        done.lines.iter().any(|l| l.text.contains("w0")),
+        "{:?}",
+        done.lines
+    );
+    assert!(!root.join(&id).join("mic.wav").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R6
+#[test]
+fn failed_save_keeps_audio_and_previous_lines() {
+    let (root, store) = temp_store("save-failed");
+    let id = store.create(1000).unwrap();
+    let mut processing = note(&id, NoteStatus::Processing);
+    processing.speakers = vec![me_speaker()];
+    processing.lines = vec![Line {
+        id: "l1".into(),
+        speaker: "me".into(),
+        start_ms: 0,
+        end_ms: 400,
+        text: "the earlier lines".into(),
+    }];
+    store.save(&processing).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    write_wav(&store.audio_path(&id, SourceKind::System), 1.0, 0.1);
+    let engines = FakeEngines::new();
+    let note_json = root.join(&id).join("note.json");
+    *engines.before.lock().unwrap() = Some(Box::new(move || {
+        // The save of the ready note cannot write: its file became a folder.
+        let _ = std::fs::remove_file(&note_json);
+        std::fs::create_dir(&note_json).unwrap();
+    }));
+
+    let notes = open(store, engines);
+    assert!(notes.wait_idle(IDLE));
+    let failed = notes.get(&id).unwrap();
+    assert_eq!(failed.status, NoteStatus::Failed);
+    assert_eq!(
+        failed.error.as_ref().map(|e| e.code),
+        Some(ErrorCode::SaveFailed)
+    );
+    assert_eq!(failed.lines[0].text, "the earlier lines");
+    assert!(root.join(&id).join("mic.wav").exists());
+    assert!(root.join(&id).join("system.wav").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R6
+#[test]
+fn missing_model_fails_with_model_missing_and_keeps_audio() {
+    let (root, store) = temp_store("no-model");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let engines = FakeEngines::with_installed(false);
+
+    let notes = open(store, engines);
+    assert!(notes.wait_idle(IDLE));
+    let failed = notes.get(&id).unwrap();
+    assert_eq!(failed.status, NoteStatus::Failed);
+    assert_eq!(
+        failed.error.as_ref().map(|e| e.code),
+        Some(ErrorCode::ModelMissing)
+    );
+    assert!(root.join(&id).join("mic.wav").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// R25 through the public start path: with no device at all, nothing is saved.
+// (Delia's recorder opens real devices; start_outcome itself is pinned in recorder.rs.)
+#[test]
+fn retry_of_a_missing_note_or_a_ready_note_is_refused() {
+    let (root, store) = temp_store("retry-refused");
+    let id = store.create(1000).unwrap();
+    let mut ready = note(&id, NoteStatus::Ready);
+    ready.end_ms = Some(2000);
+    store.save(&ready).unwrap();
+    drop(store);
+
+    let notes = open(NoteStore::at(root.clone()).unwrap(), FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    assert!(notes.retry(&id).is_err(), "a ready note cannot be retried");
+    assert!(
+        notes.retry("999999").is_err(),
+        "a missing note cannot be retried"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}

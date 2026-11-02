@@ -9,6 +9,8 @@ mod words;
 use serde::Deserialize;
 use std::sync::LazyLock;
 
+use delia_core::transcript::BuildParams;
+
 pub use chunks::{Chunk, plan_chunks, split_for_model};
 pub use engine::{EngineKind, Recognizer, SpeechError, threads, transcribe};
 pub use words::words_from_tokens;
@@ -24,6 +26,7 @@ struct Config {
     min_decode_seconds: f64,
     cut: Cut,
     engines: Engines,
+    transcript: TranscriptCfg,
 }
 
 #[derive(Deserialize)]
@@ -45,6 +48,18 @@ struct Engine {
     max_chunk_seconds: f64,
 }
 
+/// The transcript settings of the same file, for the builder in `delia-core` (recording R18 to R21).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TranscriptCfg {
+    pause_seconds: f64,
+    max_line_seconds: f64,
+    assign_within_seconds: f64,
+    echo_margin_seconds: f64,
+    echo_margin_one_word_seconds: f64,
+    echo_share: f64,
+}
+
 static CONFIG: LazyLock<Config> = LazyLock::new(|| {
     serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -55,6 +70,19 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
 
 fn config() -> &'static Config {
     &CONFIG
+}
+
+/// `transcript` of `shared/config/speech.json` as the builder's parameters.
+pub fn transcript_params() -> BuildParams {
+    let t = &config().transcript;
+    BuildParams {
+        pause_s: t.pause_seconds,
+        max_line_s: t.max_line_seconds,
+        assign_within_s: t.assign_within_seconds,
+        echo_margin_s: t.echo_margin_seconds,
+        echo_margin_one_word_s: t.echo_margin_one_word_seconds,
+        echo_share: t.echo_share,
+    }
 }
 
 /// A sample count as seconds.

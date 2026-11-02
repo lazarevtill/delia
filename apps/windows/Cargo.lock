@@ -942,6 +942,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "delia-notes"
+version = "0.1.0"
+dependencies = [
+ "delia-audio",
+ "delia-core",
+ "delia-net",
+ "delia-speech",
+ "delia-store",
+]
+
+[[package]]
 name = "delia-speech"
 version = "0.1.0"
 dependencies = [

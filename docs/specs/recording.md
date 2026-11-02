@@ -51,6 +51,11 @@ The pipeline is a state machine: the stage and an event give the next stage and 
   - For a line of two words or more: at least `echoShare` of its words appear in system lines overlapping it within `echoMarginSeconds`.
   - For a single word: that word appears in a system line overlapping it within `echoMarginOneWordSeconds`.
 - **R21** Lines are in time order, with ids `l1`, `l2`, …. Me comes first among the speakers, when Me has lines or there is no system audio. The others follow as "Person 2", "Person 3", … in the order they first speak, with colours 0, 1, 2, … (as [the note file](note.md) fixes them: `me` 0, `p2` 1, `p3` 2).
+- **R22** At launch, every note saved as recording or processing is run from `stop`, so a call cut short by a crash or a quit still gets its transcript. A missing end time becomes the start plus its longest recording. Audio left in the folder of a ready note is deleted. A failed note keeps its audio and waits for Retry.
+- **R23** The warnings recorded during the call stay in the note, after processing and after its audio is deleted.
+- **R24** A recording in which no word was heard is saved ready, with Me as its only speaker and no lines.
+- **R25** Recording starts only when the engine for the note's language is installed and at least one source opens. A source that can't be opened gets the warning `unavailable`, and the other one records alone. When neither opens, nothing is saved, and Record says so.
+- **R26 (manual)** A recording starts only from the user's click on Record. No code path in the app starts one on its own.
 
 ## Settings and defaults
 
@@ -129,4 +134,5 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 ## Code
 
 - Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the transcript builder (R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
+- Windows: `apps/windows/crates/delia-notes`: the recorder (R22, R25, R26) in `apps/windows/crates/delia-notes/src/recorder.rs` and `src/lib.rs`, the runner (R2 to R9, R22 to R24) in `src/runner.rs`, the engines behind a trait in `src/engines.rs`, and the runner tests in `apps/windows/crates/delia-notes/tests/runner.rs`.
 - Windows: `apps/windows/crates/delia-audio`: the WAV timeline (R13), device recovery (R16) and the queue and write warnings (R17) in `apps/windows/crates/delia-audio/src/track.rs`, the WAV files (R14) in `apps/windows/crates/delia-audio/src/wav.rs`, the default devices (R15) in `apps/windows/crates/delia-audio/src/device.rs`, the stream and its warnings (R17) in `apps/windows/crates/delia-audio/src/capture.rs`, and the 16 kHz resampler in `apps/windows/crates/delia-audio/src/resample.rs`.
