@@ -1,0 +1,90 @@
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
+
+from delialib import fixtures, rules  # noqa: E402
+
+RUST = "apps/windows/crates/core/tests/note.rs"
+SWIFT = "apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/NoteTests.swift"
+READS = 'let dir = "shared/fixtures/note/valid"\n'
+PENDING = "shared/fixtures/pending.json"
+
+
+class FixturesTree(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.write("shared/fixtures/note/valid.json", "{}\n")
+
+    def write(self, rel, text=""):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+
+
+class Fixtures(FixturesTree):
+    def test_fixture_area_needs_both_suites_unless_pending(self):
+        errors = fixtures.check(self.root)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(all(e.startswith("shared/fixtures/note: ") for e in errors), errors)
+        self.write(RUST, READS)
+        errors = fixtures.check(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("mac", errors[0])
+        self.write(PENDING, '{"note": ["mac"]}\n')
+        self.assertEqual(fixtures.check(self.root), [])
+        self.write(SWIFT, READS)
+        self.write(PENDING, "{}\n")
+        self.assertEqual(fixtures.check(self.root), [])
+
+    def test_stale_pending_entry_is_reported(self):
+        self.write(RUST, READS)
+        self.write(SWIFT, READS)
+        self.write(PENDING, '{"note": ["mac"]}\n')
+        errors = fixtures.check(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith(PENDING + ": "), errors)
+        self.assertIn("remove from pending.json", errors[0])
+
+    def test_a_reference_must_be_in_a_test_file_of_that_platform(self):
+        self.write("apps/windows/shell/src/lib.rs", READS)  # not a test file
+        self.write(SWIFT, READS)
+        self.write("apps/windows/crates/core/tests/note.swift", READS)  # a Swift file does not count for Windows
+        self.write("apps/mac/Packages/DeliaCore/Tests/x.rs", READS)  # nor a Rust file for the Mac
+        errors = fixtures.check(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("windows", errors[0])
+
+    def test_an_area_name_is_not_matched_inside_a_longer_name(self):
+        self.write(RUST, 'let a = "fixtures/note-v2";\nlet b = "fixtures/notes";\n')
+        self.write(SWIFT, 'let a = "fixtures/note";\n')
+        errors = fixtures.check(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("windows", errors[0])
+
+    def test_pending_json_problems_are_error_lines(self):
+        self.write(RUST, READS)
+        self.write(SWIFT, READS)
+        for text in ("{", "[]", '[{"a": 1}]', '{"note": "mac"}', '{"note": ["linux"]}', '{"note": [["mac"]]}', '{"note": [{"a": 1}]}', '{"note": [1]}', '{"gone": ["mac"]}'):
+            self.write(PENDING, text)
+            errors = fixtures.check(self.root)
+            self.assertEqual(len(errors), 1, (text, errors))
+            self.assertTrue(errors[0].startswith(PENDING + ": "), errors)
+            rules.check(self.root)  # it reads the same file and must not raise either
+
+    def test_no_fixture_areas_pass(self):
+        shutil.rmtree(self.root / "shared")
+        self.assertEqual(fixtures.check(self.root), [])
+        self.write(PENDING, "{}\n")
+        self.assertEqual(fixtures.check(self.root), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,6 +12,12 @@ Start at [docs/README.md](docs/README.md): every doc, one line each. The design 
 ## Commands
 
 - Every check: `python tools/delia.py check`
+- Regenerate the string accessors after editing `shared/strings/catalog.json`: `python tools/delia.py strings`
+- Windows, from `apps/windows/` ([Windows](docs/platforms/windows.md)):
+  - front-end tests: `npm test`
+  - type check: `npx svelte-check`
+  - Rust tests: `cargo test --workspace --locked`
+  - debug build of `target\debug\delia.exe`: `npm run tauri build -- --debug --no-bundle`
 
 ## Rules
 

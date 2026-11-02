@@ -1,0 +1,35 @@
+# Delia docs
+
+Every doc in this repository, one line each: its title and what it covers.
+
+## specs
+
+- [Guided setup](specs/setup.md) — The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json`, the saved state in `setup-state.json` and the fixtures in `shared/fixtures/setup/`.
+
+## architecture
+
+- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `.github/workflows/shared.yml`, `.github/workflows/windows.yml` and `.github/workflows/mac.yml`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
+- [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/crates/delia-core`, `apps/windows/crates/delia-store`, `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
+
+## platforms
+
+- [Windows](platforms/windows.md) — The Windows app's identity, data folder, main window, tray icon and single instance, and how to build and run it. Code: `apps/windows/shell`, `apps/windows/ui`.
+
+## operations
+
+- [Build](operations/build.md) — How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `tools/delia.py`.
+- [CI](operations/ci.md) — What GitHub Actions runs, on which runner and when, and why the Mac build runs only on `main` and by hand. Code: `.github/workflows/shared.yml`, `.github/workflows/windows.yml`, `.github/workflows/mac.yml`.
+- [Google Calendar access](operations/google-calendar-access.md) — How to get the Google Workspace approval that Delia's calendar features need, on Windows and on the Mac. No code reads a calendar yet; the calendar features can't connect until IT approves.
+
+## development
+
+- [Strings](development/strings.md) — Every text the apps show comes from the catalog `shared/strings/catalog.json`, in English and Russian, through the typed accessors that `python tools/delia.py strings` generates from it (generator: `tools/delialib/strings.py`).
+- [The delia.py tool](development/tools.md) — The commands of `tools/delia.py`, their exit codes and the rules of every check: docs, strings, rules, fixtures, notice and config. Code: `tools/delia.py`, `tools/delialib/`.
+- [Writing docs](development/writing-docs.md) — How a doc is shaped, how a spec numbers its rules and when docs change, as enforced by `tools/delialib/docs.py`.
+
+## brand
+
+- [Brand colours](brand/colours.md) — The colour tokens for dark and light mode, the mascot gradient and their checked contrast. Tokens: `shared/brand/tokens/delia-colours.json`, with the same values in `shared/brand/tokens/delia-colours.css` and `shared/brand/tokens/delia-colours.csv`.
+- [Brand identity](brand/identity.md) — Delia's look: the mascot, the app and tray icons and the wordmarks, where each asset lives and how to use it at small sizes. Assets: `shared/brand/mascot/`, `shared/brand/icons/`, `shared/brand/tray/`, `shared/brand/wordmarks/`.
+- [Mascot motion](brand/motion.md) — How Delia moves in each state: the timings, the limits at small sizes and the reduced-motion behaviour. References: `shared/brand/mascot/`.
+- [Sounds](brand/sounds.md) — The six UI sound cues and exactly how each one is synthesized. Parameters: `shared/brand/tokens/delia-sounds.json`. No sound file is rendered yet.

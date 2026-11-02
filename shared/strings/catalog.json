@@ -1,0 +1,33 @@
+{
+  "languages": ["en", "ru"],
+  "strings": {
+    "app.name": { "en": "Delia", "ru": "Delia" },
+    "app.language": { "en": "en", "ru": "ru" },
+    "page.home": { "en": "Home", "ru": "Главная" },
+    "page.notes": { "en": "Notes", "ru": "Заметки" },
+    "page.settings": { "en": "Settings", "ru": "Настройки" },
+    "page.setup": { "en": "Setup", "ru": "Настройка" },
+    "setup.title": { "en": "Setting up Delia", "ru": "Настройка Delia" },
+    "setup.progress": { "en": "{0} of {1} done", "ru": "Готово {0} из {1}" },
+    "setup.step.os-version": { "en": "Checking the system version", "ru": "Проверка версии системы" },
+    "setup.step.disk-space": { "en": "Checking free disk space", "ru": "Проверка свободного места" },
+    "setup.state.pending": { "en": "Waiting", "ru": "Ожидает" },
+    "setup.state.running": { "en": "Running", "ru": "Выполняется" },
+    "setup.state.waiting-for-user": { "en": "Needs you", "ru": "Нужны вы" },
+    "setup.state.done": { "en": "Done", "ru": "Готово" },
+    "setup.state.failed": { "en": "Failed", "ru": "Ошибка" },
+    "setup.state.skipped": { "en": "Skipped", "ru": "Пропущено" },
+    "setup.action.retry": { "en": "Retry", "ru": "Повторить" },
+    "setup.action.skip": { "en": "Skip", "ru": "Пропустить" },
+    "setup.action.run-again": { "en": "Run again", "ru": "Запустить снова" },
+    "setup.fail.os": { "en": "Needs {0} {1} or later; this computer has {2}.", "ru": "Нужна {0} {1} или новее; на этом компьютере {2}." },
+    "setup.fail.os-unknown": { "en": "Could not read the system version: {0}", "ru": "Не удалось прочитать версию системы: {0}" },
+    "setup.fail.disk": { "en": "Needs {0} free on the data folder's disk; {1} is free.", "ru": "Нужно {0} свободного места на диске с папкой данных; свободно {1}." },
+    "setup.fail.crashed": { "en": "The check stopped unexpectedly.", "ru": "Проверка неожиданно остановилась." },
+    "unit.gigabytes": { "en": "{0}.{1} GB", "ru": "{0},{1} ГБ" },
+    "notes.empty": { "en": "No notes yet", "ru": "Заметок пока нет" },
+    "tray.open": { "en": "Open Delia", "ru": "Открыть Delia" },
+    "tray.quit": { "en": "Quit Delia", "ru": "Выйти из Delia" },
+    "error.data-folder": { "en": "Delia can't create its data folder {0}: {1}", "ru": "Delia не может создать папку данных {0}: {1}" }
+  }
+}

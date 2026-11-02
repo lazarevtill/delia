@@ -1,0 +1,75 @@
+# Windows
+
+The Windows app's identity, data folder, main window, tray icon and single instance, and how to build and run it. Code: `apps/windows/shell`, `apps/windows/ui`.
+
+## Identity
+
+- The identifier is `cloud.lazarev.delia` and the product name `Delia`, from `shared/config/app.json`. `apps/windows/shell/tauri.conf.json` repeats both, and `python tools/delia.py check` compares them.
+- The program is `delia.exe`, built from the package `delia` in `apps/windows/shell`.
+- The app icon is `shared/brand/icons/windows/Delia.ico`, listed under `bundle.icon` in `tauri.conf.json`. The build puts it into `delia.exe`, and it is the icon of the window and the taskbar button.
+- Delia needs Windows 11, build 22000 or later. The `os-version` setup step checks it against `minVersions.windows` in `shared/config/setup.json`.
+
+## Data folder
+
+- The data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\`, found through the `LOCALAPPDATA` environment variable and created at startup. It is never under the roaming `%APPDATA%`.
+- If it cannot be created, a native error dialog names the folder and the OS error, and Delia exits with code 1.
+- It holds `setup-state.json` ([Guided setup](../specs/setup.md)) and `EBWebView\`, the WebView2 profile. Tauri finds the folder for the profile through the Windows known folder for local app data, not through `LOCALAPPDATA`.
+
+## The main window
+
+- There is one window, `main`. Its size comes from `tauri.conf.json`, and it is created hidden at startup.
+- At launch, if setup is not complete, the window is shown on the Setup page. Otherwise it stays hidden, and only the tray icon shows.
+- Closing the window hides it; Delia keeps running in the tray. Quit is in the tray menu.
+- A sidebar leads to Home, Notes, Settings and Setup, and every page works during setup. The page is the URL hash: the window opens on `#setup` while setup is not complete.
+- Colours come from the brand tokens, `shared/brand/tokens/delia-colours.css`, built into the front end. The `data-theme` attribute on `<html>` follows the system's light or dark mode, also when it changes while Delia runs.
+- Texts are in the system UI language ([Strings](../development/strings.md)), and `lang` on `<html>` names it.
+
+## The tray icon
+
+- The icon is the brand's solid tray art, `delia-tray-solid-<size>.png` from `shared/brand/tray/`, built into `delia.exe` at 16, 20, 24, 32, 40, 48 and 64 px.
+- The size follows the primary monitor's scale: 100 % is 16 px, 125 % 20, 150 % 24, 200 % 32, 250 % 40, 300 % 48 and 400 % 64. Between two scales the larger size is used; below 100 % it is 16 px and above 400 % 64 px.
+- The art is black. When `SystemUsesLightTheme` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` is 0 or missing, the taskbar is dark and the icon's colours are inverted to white.
+- The scale and the theme are read at startup; a change shows after Delia restarts.
+- A left click opens the window. The menu has Open Delia and Quit Delia.
+
+## Single instance
+
+Only one Delia runs at a time. A second launch exits with code 0, and the running Delia shows, restores and focuses its window.
+
+## Setup on Windows
+
+- Each automatic step runs on its own background thread. The state is saved to `setup-state.json` after every event.
+- A step that panics fails with the reason `setup.fail.crashed`, "The check stopped unexpectedly.", and its slot is freed (R4).
+- `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
+- `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
+- The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
+
+| Command | What it does |
+|---|---|
+| `setup_view()` | Returns the steps. |
+| `setup_retry(id)` | Retries a failed step (R4). |
+| `setup_skip(id)` | Skips a failed step or a waiting card (R5). |
+| `setup_rerun(id)` | Runs a done or skipped step again (R6). |
+| `setup_card_done(id)` | Completes a waiting card (R3). |
+
+A step is `{"id", "state", "reason", "needsUser"}`, with the state names of the fixtures and the reason only on a failed step. The event `setup-changed` carries `{"seq", "steps"}`: every step, and a number that starts at 1 and grows with each change.
+
+The window shows the steps only from `setup-changed`, because events and command answers can arrive out of order. It keeps the list with the highest `seq`. At startup it listens first, then calls `setup_view()`, whose answer is shown only until the first event arrives. It never shows a command's own answer.
+
+## Build and run
+
+Run these from `apps/windows/`. Node comes from `apps/windows/.nvmrc` and Rust from `apps/windows/rust-toolchain.toml`.
+
+| Command | What it does |
+|---|---|
+| `npm ci` | Installs the npm packages pinned in `apps/windows/package-lock.json`. |
+| `npm test` | Runs the front-end tests with `node --test`. |
+| `npx svelte-check` | Type-checks the front end and its tests. |
+| `npm run build` | Builds the front end into `dist` in `apps/windows/`. |
+| `cargo test --workspace --locked` | Runs the Rust tests of every crate and the shell. |
+| `npm run tauri build -- --debug --no-bundle` | Builds the front end and `target\debug\delia.exe` with the front end inside. |
+| `npm run tauri dev` | Runs Delia against the Vite dev server on port 5173. |
+
+A plain `cargo build` makes a `delia.exe` that loads the dev server instead of its own front end; build with `npm run tauri build` to run it on its own.
+
+After a change to `shared/strings/catalog.json`, run `python tools/delia.py strings` from the repository root to regenerate the string accessors.

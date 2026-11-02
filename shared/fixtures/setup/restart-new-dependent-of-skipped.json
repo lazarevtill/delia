@@ -1,0 +1,16 @@
+{
+  "rules": ["R7"],
+  "maxParallel": 3,
+  "steps": [
+    {"id": "a", "needsUser": false, "dependsOn": []},
+    {"id": "b", "needsUser": false, "dependsOn": ["a"]}
+  ],
+  "saved": {"a": "skipped"},
+  "expectError": false,
+  "trace": [
+    {"event": {"type": "start"},
+     "effects": [],
+     "states": {"a": "skipped", "b": "skipped"},
+     "complete": true}
+  ]
+}

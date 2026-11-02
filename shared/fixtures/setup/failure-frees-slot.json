@@ -1,0 +1,34 @@
+{
+  "rules": ["R4"],
+  "maxParallel": 1,
+  "steps": [
+    {"id": "a", "needsUser": false, "dependsOn": []},
+    {"id": "b", "needsUser": false, "dependsOn": []},
+    {"id": "c", "needsUser": false, "dependsOn": []}
+  ],
+  "saved": null,
+  "expectError": false,
+  "trace": [
+    {"event": {"type": "start"},
+     "effects": [{"type": "startStep", "id": "a"}],
+     "states": {"a": "running", "b": "pending", "c": "pending"}},
+    {"event": {"type": "failed", "id": "a", "reason": "Access is denied."},
+     "effects": [{"type": "startStep", "id": "b"}],
+     "states": {"a": "failed", "b": "running", "c": "pending"},
+     "reasons": {"a": "Access is denied."}},
+    {"event": {"type": "retry", "id": "a"},
+     "effects": [],
+     "states": {"a": "pending", "b": "running", "c": "pending"},
+     "reasons": {}},
+    {"event": {"type": "finished", "id": "b"},
+     "effects": [{"type": "startStep", "id": "a"}],
+     "states": {"a": "running", "b": "done", "c": "pending"}},
+    {"event": {"type": "finished", "id": "a"},
+     "effects": [{"type": "startStep", "id": "c"}],
+     "states": {"a": "done", "b": "done", "c": "running"}},
+    {"event": {"type": "finished", "id": "c"},
+     "effects": [],
+     "states": {"a": "done", "b": "done", "c": "done"},
+     "complete": true}
+  ]
+}

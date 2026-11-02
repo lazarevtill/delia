@@ -1,0 +1,121 @@
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
+
+import delia  # noqa: E402
+from delialib import docs, notice  # noqa: E402
+
+MODEL = {
+    "name": "Parakeet",
+    "url": "https://example.org/parakeet.onnx",
+    "sha256": "ab" * 32,
+    "size": 123456,
+    "license": "CC-BY-4.0",
+    "allowedRedirectHosts": ["cdn.example.org", "files.example.org"],
+}
+PORTED = {"path": "apps/windows/crates/core/src/detect.rs", "from": "src/detect.rs", "license": "MIT"}
+
+
+class NoticeTree(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+
+    def manifests(self, ported=(), models=()):
+        self.write(notice.PORTED, json.dumps(list(ported), ensure_ascii=False) + "\n")
+        self.write(notice.MODELS, json.dumps(list(models), ensure_ascii=False) + "\n")
+
+    def run_cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = delia.main(list(argv), root=self.root)
+        return code, out.getvalue(), err.getvalue()
+
+
+class Notice(NoticeTree):
+    def test_notice_is_generated_and_checked(self):
+        self.manifests()
+        self.assertEqual(notice.write(self.root), [])
+        data = (self.root / notice.NOTICE).read_bytes()
+        text = data.decode("utf-8")
+        self.assertTrue(data.endswith(b"\n") and not data.endswith(b"\n\n") and b"\r" not in data)
+        for part in ("MIT", "LICENSE", "Louis Raillé", "Anatoly Lazarev", "Nothing is ported yet.", "No model is listed yet."):
+            self.assertIn(part, text)
+        self.assertLess(text.index("Louis Raillé"), text.index("Anatoly Lazarev"))
+        self.assertEqual(notice.check(self.root), [])
+
+        self.manifests([PORTED], [MODEL])
+        errors = notice.check(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("stale", errors[0])
+        self.assertEqual(notice.write(self.root), [])
+        self.assertEqual(notice.check(self.root), [])
+        text = (self.root / notice.NOTICE).read_text(encoding="utf-8")
+        for part in (PORTED["path"], PORTED["from"], MODEL["name"], MODEL["url"], MODEL["sha256"], "123456", MODEL["license"], "cdn.example.org, files.example.org"):
+            self.assertIn(part, text)
+        self.assertNotIn("Nothing is ported yet.", text)
+        self.assertNotIn("No model is listed yet.", text)
+
+    def test_hand_edits_crlf_and_a_missing_file_are_reported(self):
+        self.manifests()
+        notice.write(self.root)
+        path = self.root / notice.NOTICE
+        good = path.read_bytes()
+        path.write_bytes(good.replace(b"\n", b"\r\n"))
+        self.assertEqual(len(notice.check(self.root)), 1)
+        path.write_bytes(good + b"x\n")
+        self.assertEqual(len(notice.check(self.root)), 1)
+        path.unlink()
+        errors = notice.check(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("missing", errors[0])
+
+    def test_bad_manifests_are_error_lines_and_write_nothing(self):
+        bad = {"path": "x"}
+        for ported, models in (("{", "[]"), ("{}", "[]"), (json.dumps([bad]), "[]"), ("[]", json.dumps([dict(MODEL, size="big")])), ("[]", json.dumps([dict(MODEL, allowedRedirectHosts="a")])), ("[]", json.dumps([dict(MODEL, extra=1)]))):
+            self.write(notice.PORTED, ported)
+            self.write(notice.MODELS, models)
+            errors = notice.write(self.root)
+            self.assertEqual(len(errors), 1, (ported, models, errors))
+            self.assertEqual(notice.check(self.root), errors)
+            self.assertFalse((self.root / notice.NOTICE).exists())
+
+    def test_a_missing_manifest_is_reported_but_a_bare_tree_passes(self):
+        self.assertEqual(notice.check(self.root), [])
+        self.write(notice.PORTED, "[]\n")
+        errors = notice.check(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith(notice.MODELS + ": "), errors)
+        self.write(notice.NOTICE, "x\n")
+        (self.root / notice.PORTED).unlink()
+        self.assertEqual(len(notice.check(self.root)), 1)
+
+    def test_notice_command_writes_and_check_runs_the_notice_check(self):
+        self.manifests([PORTED])
+        self.write("docs/README.md", docs.index(self.root))
+        code, out, err = self.run_cli("notice")
+        self.assertEqual((code, out, err), (0, "", ""))
+        self.assertEqual(self.run_cli("check"), (0, "", ""))
+        self.manifests([PORTED], [MODEL])
+        code, out, err = self.run_cli("check")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err.splitlines(), notice.check(self.root))
+        self.assertIn(notice.NOTICE, err)
+
+
+if __name__ == "__main__":
+    unittest.main()

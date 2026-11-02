@@ -1,0 +1,52 @@
+"""Delia's one check command: python tools/delia.py <command>. Standard library only."""
+import argparse
+import sys
+from pathlib import Path
+
+from delialib import config, docs, fixtures, notice, rules, strings
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# Each check is a module in tools/delialib/ with check(root) -> list of error lines.
+CHECKS = [docs.check, strings.check, rules.check, fixtures.check, notice.check, config.check]
+
+
+def _report(errors):
+    for error in errors:
+        print(error, file=sys.stderr)
+    return 1 if errors else 0
+
+
+def main(argv=None, root=ROOT):
+    parser = argparse.ArgumentParser(prog="delia.py", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    cmd = commands.add_parser("docs", help="check the docs and the generated index")
+    cmd.add_argument("--write", action="store_true", help="regenerate docs/README.md first")
+    cmd = commands.add_parser("outline", help="print the headings of a doc")
+    cmd.add_argument("doc")
+    commands.add_parser("strings", help="generate the typed string accessors from shared/strings/catalog.json")
+    commands.add_parser("notice", help="generate NOTICE.md from shared/config/ported.json and shared/config/models.json")
+    commands.add_parser("check", help="run every check")
+    args = parser.parse_args(argv)
+
+    if args.command == "docs":
+        errors = docs.write_index(root) if args.write else []
+        return _report(errors or docs.check(root))
+    if args.command == "outline":
+        try:
+            text = docs.read(args.doc)
+        except (OSError, ValueError) as e:
+            return _report([f"{args.doc}: {getattr(e, 'strerror', None) or e}"])
+        print("\n".join(docs.outline(text)))
+        return 0
+    if args.command == "strings":
+        return _report(strings.write(root))
+    if args.command == "notice":
+        return _report(notice.write(root))
+    return _report([error for check in CHECKS for error in check(root)])
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")  # headings and errors may hold non-ASCII text
+    sys.exit(main())

@@ -1,0 +1,30 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Delia",
+  "identifier": "cloud.lazarev.delia",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "visible": false,
+        "width": 960,
+        "height": 640,
+        "minWidth": 640,
+        "minHeight": 440
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "icon": ["../../../shared/brand/icons/windows/Delia.ico"]
+  }
+}

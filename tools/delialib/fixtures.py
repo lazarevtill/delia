@@ -1,0 +1,49 @@
+"""The fixtures check: both test suites read every shared fixture area, unless pending.json says a platform is still to come."""
+import json
+import re
+from pathlib import Path
+
+from . import rules
+
+FIXTURES = "shared/fixtures"
+PENDING = FIXTURES + "/pending.json"
+# platform -> (apps folder, test-file suffix, suite name)
+PLATFORMS = {"windows": ("apps/windows/", ".rs", "Rust"), "mac": ("apps/mac/", ".swift", "Swift")}
+
+
+def _pending(root):
+    """({area: [platform, …]}, error lines) from shared/fixtures/pending.json; a missing file means nothing is pending."""
+    path = root / PENDING
+    if not path.exists():
+        return {}, []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as e:
+        return {}, [f"{PENDING}: {e.strerror or e}"]
+    except ValueError as e:
+        return {}, [f"{PENDING}: {e}"]
+    if not (isinstance(data, dict) and all(isinstance(v, list) and all(isinstance(p, str) and p in PLATFORMS for p in v) for v in data.values())):
+        return {}, [f'{PENDING}: must map each area to a list of platforms, for example {{"note": ["mac"]}}; platforms are {", ".join(PLATFORMS)}']
+    return data, []
+
+
+def check(root):
+    """Return the error lines for the fixture areas; an empty list means the check passed."""
+    root = Path(root)
+    pending, errors = _pending(root)
+    if errors:
+        return errors
+    base = root / FIXTURES
+    areas = sorted(p.name for p in base.iterdir() if p.is_dir()) if base.is_dir() else []
+    errors += [f"{PENDING}: {area} has no folder {FIXTURES}/{area}; remove from pending.json" for area in pending if area not in areas]
+    tests, errors_read = rules.test_files(root)
+    errors += errors_read
+    for area in areas:
+        reference = re.compile(r"(?<![\w-])fixtures/" + re.escape(area) + r"(?![\w-])")
+        for platform, (folder, suffix, suite) in PLATFORMS.items():
+            reads = any(rel.startswith(folder) and rel.endswith(suffix) and reference.search(text) for rel, text in tests)
+            if reads and platform in pending.get(area, []):
+                errors.append(f"{PENDING}: {area} is listed for {platform} but a {suite} test under {folder} already reads fixtures/{area}; remove from pending.json")
+            elif not reads and platform not in pending.get(area, []):
+                errors.append(f"{FIXTURES}/{area}: no {suite} test under {folder} reads fixtures/{area}; add one, or list {platform} for it in pending.json")
+    return errors

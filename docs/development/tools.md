@@ -1,0 +1,120 @@
+# The delia.py tool
+
+The commands of `tools/delia.py`, their exit codes and the rules of every check: docs, strings, rules, fixtures, notice and config. Code: `tools/delia.py`, `tools/delialib/`.
+
+Run every command from the repository root. The tool uses only the Python standard library and needs Python 3.9 or later. It runs on Windows and on the Mac.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `python tools/delia.py check` | Runs every check. This is the one command to run before a commit. |
+| `python tools/delia.py docs` | Runs the docs check alone. |
+| `python tools/delia.py docs --write` | Regenerates `docs/README.md`, then runs the docs check. |
+| `python tools/delia.py strings` | Writes the three generated string files from `shared/strings/catalog.json`. If the catalog has errors, it prints them and writes nothing. See [Strings](strings.md). |
+| `python tools/delia.py notice` | Writes `NOTICE.md` from the license header, `shared/config/ported.json` and `shared/config/models.json`. If a manifest has errors, it prints them and writes nothing. |
+| `python tools/delia.py outline <doc>` | Prints the `#`, `##` and `###` headings of one doc, in order, so a reader can pick a section without opening the file. |
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Every check passed, or `outline` printed the headings. |
+| 1 | A check failed, or `outline` could not read the doc (missing, not UTF-8, or with a BOM). Each error is one line on stderr. |
+| 2 | Wrong usage: an unknown command or a missing argument. The usage text is on stderr. |
+
+A file that a command cannot read or write, for example one that is locked or that it has no permission for, is one error line that names the file, and the exit code is 1.
+
+## The docs check
+
+It reads every `.md` file under `docs/` except `docs/README.md`. The extension is compared exactly, so `NOTES.MD` is not a doc. Each error names the file and, where it has one, the line.
+
+- Every doc sits directly inside one of the six folders listed under The index, because the index lists no other doc.
+- Every doc is UTF-8 without a BOM. A doc that is not is reported on its own line and skipped by the other rules.
+- Line 1 is `# <Title>`.
+- The first non-empty line after the title is the scope line: a plain sentence, not a heading and not a list item.
+- Every relative Markdown link and image resolves, from the folder of the doc that holds it. Letter case must match the file name exactly, because Linux is case-sensitive. A `#fragment` or `?query` is ignored. Links with a scheme (`https:`, `mailto:`) and links to a heading in the same doc are not checked.
+- Every backticked path that starts with apps/, shared/, tools/, docs/, plans/ or .github/ (in any letter case) exists with exactly that case. Only text with no space in it counts as a path; a command such as `python tools/delia.py check` is not read as one. A path is literal: wildcards and placeholders are reported as missing.
+- Fenced code blocks are skipped, and the text inside inline code is not read as a link.
+- `docs/README.md` equals what `docs --write` generates, byte for byte: LF line endings and a trailing newline.
+- Every module is named in at least one doc in the `specs` or `architecture` folder of `docs/`. The modules are each folder in apps/windows/crates, apps/windows/shell, each folder in apps/mac/Packages and apps/mac/App. A doc names a module with a backticked path to the module or to a file inside it, or with the module's folder name alone in backticks.
+
+## The strings check
+
+It reads `shared/strings/catalog.json` and the three generated files named in [Strings](strings.md). Each error is one line that names the key or the file. It reports:
+
+- A catalog that cannot be read, is not valid JSON, repeats a key, or does not declare `"languages": ["en", "ru"]` and a `"strings"` object.
+- A key that is not lowercase dotted words, or whose accessor name is reserved or is also another key's.
+- A key with a missing or empty text in a language, or an unknown language.
+- A text with a control character, a brace that is not a placeholder, or placeholders that skip a number.
+- A key whose placeholders differ between the two languages.
+- A generated file that is missing, or that differs from what the generator writes. The comparison is by bytes, so a file with CRLF line endings is stale.
+- A key that no source file under apps/ uses: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` do not count. This rule is skipped while `shared/strings/pending-usage.json` exists.
+- A generated file when `shared/strings/catalog.json` is missing. With neither the catalog nor a generated file, the check passes.
+
+After the catalog errors, the other rules do not run; fix the catalog first.
+
+## The rules check
+
+It ties each rule of a spec to the tests that pin it. The specs are the `.md` files directly inside the `specs` folder of `docs/`; the file name without `.md` is the spec's stem.
+
+A rule is an unindented list item in the spec's `## Rules` section that starts `- **R<n>**`, for example `- **R3** A call ends the recording.` It is live unless a marker stands right after its label: `- **R3** (manual) …` or, inside the bold, `- **R3 (retired)** …`. The word `(manual)` or `(retired)` anywhere else in the text marks nothing. Indented sub-bullets, prose, and everything under other headings or inside fenced code blocks are not read as rules.
+
+A test names rules with a tag, `spec: <stem> R<n>`, optionally followed by more rule numbers separated by spaces: `spec: detection R3 R4`. A tag is read in these files under apps/:
+
+- any file whose path, relative to the repository root, contains `test` or `Tests`;
+- any `.rs` file that holds `#[cfg(test)]`.
+
+The build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` are skipped. A file that cannot be read is an error line. Bytes that are not UTF-8 are ignored, because tags are ASCII.
+
+It reports:
+
+- A live rule that no tag names. A `(manual)` rule needs none, and neither does any rule of a spec whose fixture area is pending on every platform: the folder in `shared/fixtures` named like the spec's stem is listed for both `windows` and `mac` in `shared/fixtures/pending.json`.
+- A tag that names a spec that does not exist, a rule the spec does not have, or a retired rule.
+- A rule number that a spec uses twice.
+- An unindented list item in `## Rules` that is not in the rule form, such as `- R1 …`, `1. **R1** …`, `-  **R1** …` or `- **R1a** …`: "not a rule; write '- **R<n>** …'".
+- A heading that starts with `## Rules` but is not exactly `## Rules`, such as `## Rules and limits`. The items under it are not read.
+- A spec that cannot be read, on its own line. The tags that name it are then not checked.
+
+A spec with no `## Rules` section has no rules to check.
+
+## The fixtures check
+
+Each folder directly inside `shared/fixtures` is a fixture area. Both test suites must read every area: at least one Rust test file under `apps/windows` and at least one Swift test file under `apps/mac` must contain the string `fixtures/<area>`. A test file is one the rules check reads, with the suffix `.rs` or `.swift`. The area name must end there: `fixtures/note-v2` does not read `note`.
+
+`shared/fixtures/pending.json` lists, per area, the platforms whose suite does not read it yet: `{"note": ["mac"]}`. The platforms are `windows` and `mac`. The file may be missing; that means nothing is pending. It reports:
+
+- An area that a suite does not read, when its platform is not pending for that area.
+- A pending entry whose platform already reads the area: "remove from pending.json".
+- A pending entry for an area that has no folder.
+- A `pending.json` that cannot be read or is not an object that maps each area to a list of the strings `windows` and `mac`. The other rules do not run then.
+
+## The notice check
+
+`NOTICE.md` is generated by `python tools/delia.py notice` and compared byte for byte, so CRLF line endings or a hand edit make it stale. It holds a fixed header that names Delia's MIT license (see `LICENSE`), a Ported code section and a Models section. A section with no entries says so: "Nothing is ported yet." and "No model is listed yet."
+
+The two manifests are JSON lists in `shared/config/`:
+
+- `ported.json`: `[{"path", "from", "license"}]`. `path` is the file in Delia and `from` is its source in Coucou.
+- `models.json`: `[{"name", "url", "sha256", "size", "license", "allowedRedirectHosts"}]`. `size` is an integer in bytes and `allowedRedirectHosts` is a list of host names.
+
+An entry must have exactly these fields, each of its type; anything else is an error line, and `notice` writes nothing. A missing manifest is an error, except in a tree that has neither manifest nor `NOTICE.md`.
+
+## The config check
+
+The app identity lives in `shared/config/app.json`: `identifier`, `displayName` and `repo`, each a non-empty string. The check compares it with the files of the two apps:
+
+- The `tauri.conf.json` of the Windows shell: `identifier` equals `identifier` and `productName` equals `displayName`.
+- The `project.yml` of the Mac app: every `PRODUCT_BUNDLE_IDENTIFIER:` line equals `identifier`, with or without quotes around the value, and there is at least one. The value stands on the same line as the key.
+
+A file that does not exist yet is skipped, and so is `app.json` while neither of them exists. A file that cannot be read or parsed is an error line.
+
+## The index
+
+`docs/README.md` is generated; never edit it by hand. It holds one section per folder of `docs/`, in this order: `specs`, `architecture`, `platforms`, `operations`, `development`, `brand`. A folder with no docs has no section. Each doc is one line, `- [Title](folder/file.md) — scope line`, in file-name order. Only the `.md` files directly inside those folders are listed.
+
+## Adding a check
+
+A check is a module in `tools/delialib/` with `check(root: Path) -> list[str]`, which returns one error line per problem and an empty list when it passes. Add it to `CHECKS` in `tools/delia.py` and `check` runs it. `tools/delia.py` only parses arguments and dispatches; the rules live in the modules.
+
+Each module has its tests in `tools/tests/`, which build a temporary repository tree. Run them with `python -m unittest discover -s tools/tests -v`.

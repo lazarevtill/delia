@@ -1,0 +1,17 @@
+{
+  "rules": ["R7"],
+  "maxParallel": 2,
+  "steps": [
+    {"id": "a", "needsUser": false, "dependsOn": []},
+    {"id": "b", "needsUser": false, "dependsOn": ["a"]},
+    {"id": "c", "needsUser": false, "dependsOn": []}
+  ],
+  "saved": {"a": "done", "b": "running", "c": "failed", "z": "done"},
+  "expectError": false,
+  "trace": [
+    {"event": {"type": "start"},
+     "effects": [{"type": "startStep", "id": "b"}, {"type": "startStep", "id": "c"}],
+     "states": {"a": "done", "b": "running", "c": "running"},
+     "complete": false}
+  ]
+}

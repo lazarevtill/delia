@@ -1,0 +1,45 @@
+name: Windows
+
+on:
+  push:
+    paths:
+      - apps/windows/**
+      - shared/**
+      - .github/workflows/windows.yml
+  pull_request:
+    paths:
+      - apps/windows/**
+      - shared/**
+      - .github/workflows/windows.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: apps/windows/.nvmrc
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          rustc --version
+      - run: npm ci
+      - run: npm test
+      - run: npx svelte-check
+      - run: cargo test --workspace --locked
+      - run: npm run tauri build -- --debug --no-bundle

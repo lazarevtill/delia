@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/delia-core", "crates/delia-store", "shell"]
+resolver = "3"
