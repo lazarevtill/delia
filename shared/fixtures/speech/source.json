@@ -1,0 +1,10 @@
+{
+  "librispeech-6930-75918.wav": {
+    "dataset": "openslr/librispeech_asr",
+    "config": "clean",
+    "split": "test",
+    "utterances": ["6930-75918-0000", "6930-75918-0001", "6930-75918-0002", "6930-75918-0003"],
+    "license": "CC-BY-4.0",
+    "attribution": "LibriSpeech ASR corpus, Panayotov et al., openslr.org/12"
+  }
+}

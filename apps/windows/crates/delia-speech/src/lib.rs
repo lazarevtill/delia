@@ -1,0 +1,68 @@
+// Spec: docs/specs/speech.md
+//! The Windows `speech` module (design 6.2, 7.8): Parakeet TDT 0.6B v3 on the CPU through sherpa-onnx, the audio cut
+//! into the chunks a model takes at once, and the words with their times on the recording's timeline.
+
+mod chunks;
+mod engine;
+mod words;
+
+use serde::Deserialize;
+use std::sync::LazyLock;
+
+pub use chunks::{Chunk, plan_chunks, split_for_model};
+pub use engine::{EngineKind, Recognizer, SpeechError, threads, transcribe};
+pub use words::words_from_tokens;
+
+/// The rate every model takes: 16 kHz mono.
+const SAMPLE_RATE: u32 = 16_000;
+
+/// `shared/config/speech.json`, described in docs/specs/speech.md.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Config {
+    threads: i32,
+    min_decode_seconds: f64,
+    cut: Cut,
+    engines: Engines,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Cut {
+    quiet_window_seconds: f64,
+    search_seconds: f64,
+}
+
+#[derive(Deserialize)]
+struct Engines {
+    parakeet: Engine,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Engine {
+    set: String,
+    max_chunk_seconds: f64,
+}
+
+static CONFIG: LazyLock<Config> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../../shared/config/speech.json"
+    )))
+    .expect("shared/config/speech.json is valid; every test reads it")
+});
+
+fn config() -> &'static Config {
+    &CONFIG
+}
+
+/// A sample count as seconds.
+fn seconds(samples: usize) -> f64 {
+    samples as f64 / f64::from(SAMPLE_RATE)
+}
+
+/// Seconds as a whole number of samples, rounded down.
+fn samples(seconds: f64) -> usize {
+    (seconds * f64::from(SAMPLE_RATE)) as usize
+}

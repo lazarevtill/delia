@@ -19,6 +19,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The static archive sherpa-onnx links; its version is the crate's pin in apps/windows/crates/delia-speech/Cargo.toml.
+env:
+  SHERPA_ONNX_VERSION: 2.0.1
+  SHERPA_ONNX_ARCHIVE_SHA256: 23e7b986b197eda0bbc47ff3d7d5c87afd6ef2b9077214ba26b0f1ec52ef0e66
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -41,5 +46,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx svelte-check
+      - name: Fetch the sherpa-onnx static archive and check its sha256
+        run: |
+          set -euo pipefail
+          name="sherpa-onnx-v${SHERPA_ONNX_VERSION}-win-x64-static-MT-Release-lib.tar.bz2"
+          mkdir -p "$RUNNER_TEMP/sherpa"
+          cd "$RUNNER_TEMP/sherpa"
+          curl -fsSL -o "$name" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_ONNX_VERSION}/$name"
+          echo "${SHERPA_ONNX_ARCHIVE_SHA256}  $name" | sha256sum -c -
+          echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP/sherpa" >> "$GITHUB_ENV"
       - run: cargo test --workspace --locked
       - run: npm run tauri build -- --debug --no-bundle

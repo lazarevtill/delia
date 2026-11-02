@@ -8,11 +8,12 @@ Every doc in this repository, one line each: its title and what it covers.
 - [Note file](specs/note.md) — The note file `notes/<id>/note.json` and its Markdown export: the schema, the rules both apps implement, and the fixtures in `shared/fixtures/note/`.
 - [Recording and transcription](specs/recording.md) — Recording a call and turning it into a saved transcript: what the user sees, the pipeline state machine both apps implement, and its fixtures in `shared/fixtures/recording/`.
 - [Guided setup](specs/setup.md) — The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json`, the saved state in `setup-state.json` and the fixtures in `shared/fixtures/setup/`.
+- [Speech to text](specs/speech.md) — How a recording becomes words with their times on the computer: the engine, the chunks, the word times and the English reference in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`.
 
 ## architecture
 
-- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-audio/Cargo.toml`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-net/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `.github/workflows/shared.yml`, `.github/workflows/windows.yml` and `.github/workflows/mac.yml`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
-- [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/crates/delia-audio`, `apps/windows/crates/delia-core`, `apps/windows/crates/delia-net`, `apps/windows/crates/delia-store`, `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
+- [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-audio/Cargo.toml`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-net/Cargo.toml`, `apps/windows/crates/delia-speech/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `.github/workflows/shared.yml`, `.github/workflows/windows.yml` and `.github/workflows/mac.yml`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
+- [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/crates/delia-audio`, `apps/windows/crates/delia-core`, `apps/windows/crates/delia-net`, `apps/windows/crates/delia-speech`, `apps/windows/crates/delia-store`, `apps/windows/shell` with `apps/windows/ui`, and `apps/mac/App`.
 - [Privacy and network](architecture/privacy.md) — Every host Delia contacts and what each one receives. Only `apps/windows/crates/delia-net` goes on the network.
 - [Storage](architecture/storage.md) — What the data folder holds and which code writes each file: `apps/windows/crates/delia-store` and `apps/windows/crates/delia-net`.
 
@@ -28,7 +29,7 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## development
 
-- [Hardware tests](development/hardware-tests.md) — Every opt-in test that needs real devices: what it plays and records, its variables and how to run it. Code: `apps/windows/crates/delia-audio/src/track.rs`.
+- [Hardware tests](development/hardware-tests.md) — Every opt-in test that needs real devices or the downloaded models: what it plays, records or reads, its variables and how to run it. Code: `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`.
 - [Strings](development/strings.md) — Every text the apps show comes from the catalog `shared/strings/catalog.json`, in English and Russian, through the typed accessors that `python tools/delia.py strings` generates from it (generator: `tools/delialib/strings.py`).
 - [The delia.py tool](development/tools.md) — The commands of `tools/delia.py`, their exit codes and the rules of every check: docs, strings, rules, fixtures, notice and config. Code: `tools/delia.py`, `tools/delialib/`.
 - [Writing docs](development/writing-docs.md) — How a doc is shaped, how a spec numbers its rules and when docs change, as enforced by `tools/delialib/docs.py`.

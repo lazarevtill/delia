@@ -59,6 +59,8 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 | `maxWarningsPerSource` | 16 | The most warnings a source keeps (R17). |
 | `probeSeconds` | 2 | How long setup's device tests listen ([Guided setup](setup.md) R16). |
 
+The speech settings, from the chunk length to the threads, are in `shared/config/speech.json`: [Speech to text](speech.md).
+
 ## Failure and privacy
 
 - A failed step keeps the audio for Retry.

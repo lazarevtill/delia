@@ -4,4 +4,6 @@ pub mod markdown;
 pub mod note;
 pub mod pipeline;
 pub mod setup;
+pub mod text;
+pub mod transcript;
 pub mod version;

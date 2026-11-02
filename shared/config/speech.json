@@ -1,0 +1,1 @@
+{"threads": 4, "minDecodeSeconds": 0.25, "cut": {"quietWindowSeconds": 0.1, "searchSeconds": 8}, "engines": {"parakeet": {"set": "parakeet-tdt-0.6b-v3-int8", "maxChunkSeconds": 28}}}

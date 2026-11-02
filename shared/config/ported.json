@@ -43,5 +43,25 @@
     "path": "apps/windows/crates/delia-audio/src/wav.rs",
     "from": "windows/src-tauri/src/speech/audio.rs@77cca6f",
     "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-speech/src/chunks.rs",
+    "from": "windows/src-tauri/src/speech/audio.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-speech/src/chunks.rs",
+    "from": "windows/src-tauri/src/speech/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-speech/src/engine.rs",
+    "from": "windows/src-tauri/src/speech/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-speech/src/words.rs",
+    "from": "windows/src-tauri/src/speech/mod.rs@77cca6f",
+    "license": "MIT"
   }
 ]
