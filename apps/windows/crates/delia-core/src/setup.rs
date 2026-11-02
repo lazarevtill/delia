@@ -50,12 +50,17 @@ pub struct SetupRunner {
 }
 
 impl SetupRunner {
-    /// Checks the step graph (R10) and restores the saved states (R7).
+    /// Checks `max_parallel` and the step graph (R10) and restores the saved states (R7).
     pub fn new(
         steps: Vec<StepDef>,
         max_parallel: usize,
         saved: &BTreeMap<String, StepState>,
     ) -> Result<SetupRunner, String> {
+        if max_parallel < 1 {
+            return Err(format!(
+                "maxParallel is {max_parallel}; it must be at least 1"
+            ));
+        }
         let index = |id: &str| steps.iter().position(|s| s.id == id);
         for (i, step) in steps.iter().enumerate() {
             if index(&step.id) != Some(i) {
@@ -100,11 +105,21 @@ impl SetupRunner {
                 }
             })
             .collect();
-        Ok(SetupRunner {
+        let mut runner = SetupRunner {
             steps,
             max_parallel,
             started: false,
-        })
+        };
+        // A step defined after the user skipped one it depends on is skipped too.
+        let skipped: Vec<usize> = (0..runner.steps.len())
+            .filter(|&i| runner.steps[i].state == StepState::Skipped)
+            .collect();
+        for i in skipped {
+            for j in runner.with_dependents(i) {
+                runner.steps[j].state = StepState::Skipped;
+            }
+        }
+        Ok(runner)
     }
 
     /// Applies one event and returns the steps the app must start (R1 to R6, R9).
