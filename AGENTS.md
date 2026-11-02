@@ -1,0 +1,43 @@
+# Delia
+
+Delia is a desktop meeting notetaker for Windows and Mac. It records a call (microphone plus system audio), transcribes it on the device, names it from the calendar and builds the summary around the user's own notes. No bot joins the meeting, and audio never leaves the computer.
+
+Start at [docs/README.md](docs/README.md): every doc, one line each. The design and the phase plans are in [plans/](plans/README.md).
+
+## Hosts
+
+- **Windows:** the owner's Windows 11 PC builds, runs and tests `apps/windows`.
+- **Mac:** a Claude Code session on the owner's Mac builds, runs and tests `apps/mac`.
+
+## Commands
+
+- Every check: `python tools/delia.py check`
+
+## Rules
+
+- **Identity:** `cloud.lazarev.delia`, display name `Delia`. These are the only lazarev.cloud strings allowed in the repo; nothing else about the owner's infrastructure goes in.
+- **Platforms:** Windows 11 (build 22000 or later); macOS 15.0 or later.
+- **Data folder:** Windows `%LOCALAPPDATA%\cloud.lazarev.delia\`, never `%APPDATA%`; Mac `~/Library/Application Support/cloud.lazarev.delia/`.
+- **Versions:** every dependency, toolchain and GitHub Action is the latest stable release, checked against upstream and pinned exactly: Cargo `=x.y.z`, npm without `^` or `~`, Actions by full commit SHA with the version in a comment. Each one is listed in `docs/architecture/dependencies.md` with why it is needed and when it was checked.
+- **Nothing hardcoded:** identity, repo coordinates, URLs, limits and timings live in `shared/config/`. Apps read shared data at build time or from their own bundle, never from a path on the user's machine.
+- **Strings:** only through `shared/strings/catalog.json` (English and Russian), with literal keys and the generated typed accessors.
+- **Secrets:** only in the OS store (Keychain, Credential Manager). Never in code, commands, files, logs, errors or fixtures.
+- **Docs:** current state only; git keeps the history. Each doc is `# Title` plus one scope line naming its code paths. A behaviour change and its docs land in the same commit. `docs/README.md` is generated.
+- **Tests:** pure rules run the shared fixtures in `shared/fixtures/`. Tests name the rules they pin (`spec: <spec> R<n>`). A bug fix starts with a failing test. Hardware tests are opt-in and marked.
+- **Commits:** small, with a plain imperative subject and no trailers. Never `--no-verify`, never force-push.
+- **Line endings:** LF on every text file (`.gitattributes`); generators write LF.
+- **Desktop input:** never send keyboard or mouse input to the desktop, on any host.
+- **No skills:** repo knowledge lives in `docs/` and `tools/`, so every harness and every person sees the same thing.
+
+## Anti-goals
+
+Delia fails, even if it works, when any of these happens:
+- **Data leaves the computer** beyond this list:
+  - the summary request, only to the AI provider the user chose: transcript, the user's notes, title, attendees and agenda
+  - calendar reads, model downloads and the update check, which carry no call content
+  - with the local MCP server turned on by the user, what a connected client sends to its own provider
+- **Telemetry** or analytics of any kind.
+- **Idle CPU** beyond two background tasks: the detection poll while detection is on, and the calendar refresh while a calendar is connected.
+- **Acting without a click,** except opt-in automatic recording for native meeting apps.
+- **Editing another program's files.**
+- **An automatic speaker label** shown as a verified identity.

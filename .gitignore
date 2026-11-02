@@ -1,0 +1,9 @@
+_prive/
+target/
+node_modules/
+dist/
+*.xcodeproj/
+.build/
+DerivedData/
+apps/mac/Signing.xcconfig
+.DS_Store
