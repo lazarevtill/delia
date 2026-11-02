@@ -26,6 +26,11 @@
   },
   {
     "path": "apps/windows/crates/delia-audio/src/track.rs",
+    "from": "windows/src-tauri/src/speech/audio.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-audio/src/track.rs",
     "from": "windows/src-tauri/src/notes/mod.rs@77cca6f",
     "license": "MIT"
   },

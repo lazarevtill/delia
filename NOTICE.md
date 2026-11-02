@@ -11,6 +11,7 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - `apps/windows/crates/delia-audio/src/device.rs`: from Coucou `windows/src-tauri/src/speech/audio.rs@77cca6f`, license MIT
 - `apps/windows/crates/delia-audio/src/probe.rs`: from Coucou `windows/src-tauri/src/speech/monitor.rs@77cca6f`, license MIT
 - `apps/windows/crates/delia-audio/src/resample.rs`: from Coucou `windows/src-tauri/src/speech/audio.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-audio/src/track.rs`: from Coucou `windows/src-tauri/src/speech/audio.rs@77cca6f`, license MIT
 - `apps/windows/crates/delia-audio/src/track.rs`: from Coucou `windows/src-tauri/src/notes/mod.rs@77cca6f`, license MIT
 - `apps/windows/crates/delia-audio/src/track.rs`: from Coucou `windows/src-tauri/src/notes/track.rs@77cca6f`, license MIT
 - `apps/windows/crates/delia-audio/src/track.rs`: from Coucou `windows/src-tauri/src/speech/source.rs@77cca6f`, license MIT

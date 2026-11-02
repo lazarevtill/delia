@@ -2,6 +2,7 @@
 // Ported from Coucou windows/src-tauri/src/notes/track.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
 // Ported from Coucou windows/src-tauri/src/notes/mod.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
 // Ported from Coucou windows/src-tauri/src/speech/source.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
+// Ported from Coucou windows/src-tauri/src/speech/audio.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
 //! One recording source: its device, reopened when it fails or changes (R16), and its WAV on the recording's
 //! timeline (R13), written by a thread of its own. The audio callback only queues samples for that thread.
 
@@ -234,12 +235,16 @@ impl Track {
         }
     }
 
-    /// Closes the device, waits for the queue to drain and finishes the WAV. Calling it again only reports.
+    /// Closes the device, waits for the queue to drain, pads the WAV to the stop and finishes it. Calling it
+    /// again only reports.
     pub fn stop(&mut self) -> TrackStatus {
         self.capture = None;
         self.connected = false;
         if let Some(writer) = self.writer.take() {
-            // Queued after everything the closed capture delivered; blocks only while the queue drains.
+            // R13: an empty packet at the stop pads the WAV to the stop time, so the file covers the whole call
+            // and not only to its last packet. Queued after everything the closed capture delivered; blocks only
+            // while the queue drains.
+            let _ = self.queue.send(Some((self.origin.elapsed(), Vec::new())));
             let _ = self.queue.send(None);
             let _ = writer.join();
         }
@@ -283,6 +288,9 @@ fn spawn_writer(
                 if let Err(e) = channel.push_at(&chunk, at) {
                     channel.writer = None;
                     failed(e);
+                }
+                if chunk.is_empty() {
+                    continue; // the pad marker of `stop`, not audio
                 }
                 let (level, peak) = levels(&chunk);
                 let mut m = lock(&meter);
@@ -362,6 +370,29 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+    // spec: recording R13
+    #[test]
+    fn stop_pads_the_wav_to_the_stop_time() {
+        let path = temp_path("pad-to-stop.wav");
+        let mut channel = Channel::new(&path).unwrap();
+        channel
+            .push_at(&[0.5; 1600], Duration::from_millis(100))
+            .unwrap();
+        // What `stop` sends: an empty packet at the stop time.
+        channel.push_at(&[], Duration::from_secs(2)).unwrap();
+        channel.close().unwrap();
+        let samples = read_wav(&path).unwrap();
+        assert_eq!(
+            samples.len(),
+            32_000,
+            "padded to the stop, not to the packet"
+        );
+        assert!(samples[..1600].iter().all(|v| *v == 0.0));
+        assert!(samples[1600..3200].iter().all(|v| (*v - 0.5).abs() < 0.001));
+        assert!(samples[3200..].iter().all(|v| *v == 0.0));
+        std::fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn stop_returns_while_an_orphaned_capture_thread_still_holds_a_sender() {
         let path = temp_path("orphan.wav");
@@ -378,13 +409,15 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .expect("Track::stop waited for the orphaned sender");
         assert!(status.received && !status.connected);
+        let samples = read_wav(&path).unwrap();
+        assert!(samples.len() >= 160, "{}", samples.len());
+        assert!(samples[..160].iter().all(|v| (*v - 0.5).abs() < 0.001));
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(
             &bytes[40..44],
-            &320u32.to_le_bytes(),
+            &((samples.len() * 2) as u32).to_le_bytes(),
             "the WAV was finished"
         );
-        assert_eq!(read_wav(&path).unwrap().len(), 160);
         drop(orphan);
         std::fs::remove_file(path).unwrap();
     }

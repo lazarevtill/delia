@@ -9,7 +9,7 @@ use crate::{Resampler, Source, config, lock};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use delia_core::note::CaptureWarning;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -24,20 +24,22 @@ pub(crate) fn warn(warnings: &mut Vec<CaptureWarning>, warning: CaptureWarning, 
     }
 }
 
-/// R17: a WASAPI discontinuity (cpal's `Xrun`) is `interrupted`, and the stream keeps delivering. Any other stream
-/// error is `disconnected` and ends the stream, which R16 then reopens; the error is returned. `delivered` says
-/// whether the stream has handed over a packet yet.
+/// R17: a WASAPI discontinuity (cpal's `Xrun`) is `interrupted`, and the stream keeps delivering. Before the
+/// stream's first packet it is nothing, and on the computer's sound after `loopbackIdleMs` with no packet the
+/// loopback was idle — WASAPI loopback delivers no packet while nothing plays — so nothing is missing either.
+/// Any other stream error is `disconnected` and ends the stream, which R16 then reopens; the error is returned.
+/// `quiet` is how long before the error the stream's last packet came, or `None` before the first packet.
 fn stream_problem(
     warnings: &mut Vec<CaptureWarning>,
     error: &cpal::Error,
-    delivered: bool,
+    source: Source,
+    quiet: Option<Duration>,
     max: usize,
 ) -> Option<String> {
     if error.kind() == cpal::ErrorKind::Xrun {
-        // WASAPI flags the first packet after a start, which cpal reports before handing it over: nothing came
-        // before it, so nothing is missing. Later, WASAPI goes on after a discontinuity, and reopening would only
-        // make another gap.
-        if delivered {
+        let idle = source == Source::System
+            && quiet.is_some_and(|gap| gap >= Duration::from_millis(config().loopback_idle_ms));
+        if quiet.is_some() && !idle {
             warn(warnings, CaptureWarning::Interrupted, max);
         }
         None
@@ -45,6 +47,17 @@ fn stream_problem(
         warn(warnings, CaptureWarning::Disconnected, max);
         Some(error.to_string())
     }
+}
+
+/// Nanoseconds on the timeline's `origin` clock, which `Instant` shares.
+fn on_clock(origin: Instant) -> u64 {
+    origin.elapsed().as_nanos() as u64
+}
+
+/// R17: how long before now the stream's last packet came, or `None` before the first packet.
+fn quiet_since(last_packet: &AtomicU64, origin: Instant) -> Option<Duration> {
+    let last = last_packet.load(Ordering::Relaxed);
+    (last != 0).then(|| Duration::from_nanos(on_clock(origin).saturating_sub(last)))
 }
 
 /// The RMS and the peak of some samples, each from 0 to 1.
@@ -157,18 +170,19 @@ fn build_stream(
     let mut resampler = Resampler::new(supported.sample_rate());
     let config: cpal::StreamConfig = supported.into();
     let max = crate::config().max_warnings_per_source;
-    let delivered = Arc::new(AtomicBool::new(false));
-    let packet = Arc::clone(&delivered);
+    // Nanoseconds on the `origin` clock of the last packet the stream handed over; 0 before the first.
+    let last_packet = Arc::new(AtomicU64::new(0));
+    let packet_time = Arc::clone(&last_packet);
     // No file I/O on the audio thread: problems become warnings, and samples only go to the sink.
     let on_error = move |e: cpal::Error| {
-        let delivered = delivered.load(Ordering::Relaxed);
-        if let Some(message) = stream_problem(&mut lock(&warnings), &e, delivered, max) {
+        let quiet = quiet_since(&last_packet, origin);
+        if let Some(message) = stream_problem(&mut lock(&warnings), &e, source, quiet, max) {
             lock(&error).get_or_insert(message);
         }
     };
     let (mut mono, mut out) = (Vec::new(), Vec::new());
     let push = move |data: &[f32], info: &cpal::InputCallbackInfo| {
-        packet.store(true, Ordering::Relaxed);
+        packet_time.store(on_clock(origin), Ordering::Relaxed);
         let stamp = info.timestamp();
         let at = origin
             .elapsed()
@@ -222,11 +236,13 @@ where
 #[cfg(test)]
 mod tests {
     use super::{levels, stream_problem, warn};
+    use crate::Source::{Microphone, System};
     use crate::config;
     use cpal::ErrorKind;
     use delia_core::note::CaptureWarning::{
         Disconnected, Interrupted, Overrun, Unavailable, WriteFailed,
     };
+    use std::time::Duration;
 
     // spec: recording R17
     #[test]
@@ -234,20 +250,24 @@ mod tests {
         let max = config().max_warnings_per_source;
         let mut warnings = Vec::new();
         let xrun = ErrorKind::Xrun.into();
-        // The discontinuity WASAPI flags on a stream's first packet loses nothing.
-        assert_eq!(stream_problem(&mut warnings, &xrun, false, max), None);
-        assert!(warnings.is_empty());
+        let flowing = Some(Duration::from_millis(10));
         // A discontinuity does not end a working stream.
-        assert_eq!(stream_problem(&mut warnings, &xrun, true, max), None);
-        assert_eq!(stream_problem(&mut warnings, &xrun, true, max), None);
+        assert_eq!(
+            stream_problem(&mut warnings, &xrun, Microphone, flowing, max),
+            None
+        );
+        assert_eq!(
+            stream_problem(&mut warnings, &xrun, Microphone, flowing, max),
+            None
+        );
         assert_eq!(warnings, [Interrupted]);
         let gone = cpal::Error::with_message(ErrorKind::DeviceNotAvailable, "unplugged");
         assert_eq!(
-            stream_problem(&mut warnings, &gone, true, max),
+            stream_problem(&mut warnings, &gone, Microphone, flowing, max),
             Some("unplugged".to_string())
         );
         let rerouted = ErrorKind::StreamInvalidated.into();
-        assert!(stream_problem(&mut warnings, &rerouted, false, max).is_some());
+        assert!(stream_problem(&mut warnings, &rerouted, System, None, max).is_some());
         assert_eq!(warnings, [Interrupted, Disconnected]);
         // 40 problems of every kind: each kind is kept once.
         let every = [Interrupted, Disconnected, Unavailable, Overrun, WriteFailed];
@@ -261,6 +281,34 @@ mod tests {
             warn(&mut capped, every[i % every.len()], 2);
         }
         assert_eq!(capped, [Interrupted, Disconnected]);
+    }
+
+    // spec: recording R17
+    #[test]
+    fn a_discontinuity_after_no_packets_loses_nothing() {
+        let max = config().max_warnings_per_source;
+        let idle = Duration::from_millis(config().loopback_idle_ms);
+        let xrun: cpal::Error = ErrorKind::Xrun.into();
+        let warned = |source, quiet| {
+            let mut warnings = Vec::new();
+            assert_eq!(
+                stream_problem(&mut warnings, &xrun, source, quiet, max),
+                None
+            );
+            !warnings.is_empty()
+        };
+        // Before a stream's first packet, on either source.
+        assert!(!warned(Microphone, None));
+        assert!(!warned(System, None));
+        // A loopback that sent nothing for `loopbackIdleMs` or more was idle, not interrupted: 1.2 s of nothing
+        // playing, as measured, or exactly the idle time.
+        assert!(!warned(System, Some(Duration::from_millis(1200))));
+        assert!(!warned(System, Some(idle)));
+        // While packets flow, every 10 ms or a little late, a discontinuity is lost audio.
+        assert!(warned(System, Some(Duration::from_millis(10))));
+        assert!(warned(System, Some(idle - Duration::from_millis(1))));
+        // A microphone never goes idle: a gap before a discontinuity is lost audio too.
+        assert!(warned(Microphone, Some(Duration::from_millis(1200))));
     }
 
     #[test]

@@ -33,12 +33,12 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 - **R10** `audioPrepared` with no source emits `markFailed` with `audio-missing`.
 - **R11** A note's saved status sets the starting stage. Recording and processing start at recording, so `stop` resumes them; ready starts at done; failed starts at failed.
 - **R12** An event that is not valid in the current stage changes nothing and emits nothing. This covers any event in done, `stop` outside recording, `retry` outside failed, `audioPrepared` outside preparing, `chunkDone` for a chunk other than the one in progress, and `diarized`, `saved` or `audioDeleted` in any other stage.
-- **R13** Each source is written to its own 16 kHz mono 16-bit WAV in the note's folder (`mic.wav`, `system.wav`), on one timeline that starts when recording starts. A gap is filled with digital silence: a device that starts late or reconnects, or a loopback with nothing playing. Audio that arrives more than `alignToleranceMs` early, over audio already written, is dropped.
+- **R13** Each source is written to its own 16 kHz mono 16-bit WAV in the note's folder (`mic.wav`, `system.wav`), on one timeline that starts when recording starts. A gap is filled with digital silence: a device that starts late or reconnects, or a loopback with nothing playing. Audio that arrives more than `alignToleranceMs` early, over audio already written, is dropped. On Stop, each WAV is padded with digital silence to the stop, so it covers the whole call and not only to its last packet.
 - **R14** A WAV cut short by a crash is read up to the end of its data.
 - **R15 (manual)** The microphone is Windows' default communications capture device, else the default capture device. The computer's sound is the loopback of the default communications playback device, else of the default playback device.
 - **R16** A source whose device failed, disappeared or changed is reopened on the current device, at most once per `reopenAfterMs`, while the other source keeps recording.
 - **R17** Capture problems become warnings on their source:
-  - a WASAPI discontinuity is `interrupted`
+  - a WASAPI discontinuity is `interrupted`, unless no packet had come yet, or it is the computer's sound after `loopbackIdleMs` or more with no packet: a loopback delivers nothing while nothing plays, so the discontinuity lost no audio
   - a device error or change is `disconnected`
   - a full writer queue is `overrun`
   - a failed disk write is `write-failed`
@@ -56,6 +56,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 | `deviceAnswerMs` | 5000 | How long opening a device may take before it counts as failed. |
 | `writerQueue` | 256 | How many packets of audio wait for the WAV writer; one more is dropped as `overrun` (R17). |
 | `alignToleranceMs` | 20 | How far a packet may land from the end of what is written before a gap is filled with silence or early audio is dropped (R13). |
+| `loopbackIdleMs` | 100 | How long the computer's sound may deliver no packet before a discontinuity counts as idle rather than `interrupted` (R17). |
 | `maxWarningsPerSource` | 16 | The most warnings a source keeps (R17). |
 | `probeSeconds` | 2 | How long setup's device tests listen ([Guided setup](setup.md) R16). |
 

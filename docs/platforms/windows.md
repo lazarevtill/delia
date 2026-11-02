@@ -64,9 +64,9 @@ The window shows the steps only from `setup-changed`, because events and command
 - The microphone is the default communications capture device, else the default capture device. The computer's sound is the loopback of the default communications playback device, else of the default playback device ([Recording and transcription](../specs/recording.md) R15). There is no device picker.
 - The loopback hears the playback mix before the master volume. Whether it still hears it while the output is muted or at zero volume is not verified.
 - While nothing plays, the loopback delivers no audio at all. The recording's timeline fills that time with silence (R13), and `system-audio-test` passes once the loopback opens.
-- WASAPI flags the first packet of every stream as a discontinuity. It is not an `interrupted` warning, because nothing came before it. A loopback that starts delivering again after nothing played reports a discontinuity too, and that one is kept as `interrupted`.
+- WASAPI flags the first packet of every stream as a discontinuity. It is not an `interrupted` warning, because nothing came before it. A loopback that starts delivering again after `loopbackIdleMs` or more with no packet was idle — nothing was playing — so its discontinuity is not a warning either; a discontinuity while packets were flowing stays `interrupted`.
 - While recording, each source's device is checked every `monitorIntervalMs`. A stream error, a device that is gone or a default that moved reopens the source on the current default (R16).
-- The microphone needs Windows Settings → Privacy & security → Microphone: "Microphone access" and "Let desktop apps access your microphone" on. With either off, the microphone does not open, and `mic-test` fails with `setup.fail.mic`, which names that page; Retry works once access is on. The computer's sound needs no permission.
+- The microphone needs Windows Settings → Privacy & security → Microphone: "Microphone access" and "Let desktop apps access your microphone" on. With either off, the microphone is expected not to open — that path is not verified on real hardware — and `mic-test` then fails with `setup.fail.mic`, which names that page; Retry works once access is on. The computer's sound needs no permission.
 
 ## Build and run
 

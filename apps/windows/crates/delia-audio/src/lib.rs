@@ -48,6 +48,7 @@ pub struct Config {
     pub device_answer_ms: u64,
     pub writer_queue: usize,
     pub align_tolerance_ms: u64,
+    pub loopback_idle_ms: u64,
     pub max_warnings_per_source: usize,
     pub probe_seconds: f64,
 }
