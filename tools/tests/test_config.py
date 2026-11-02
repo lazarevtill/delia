@@ -53,7 +53,7 @@ class Config(ConfigTree):
         self.assertIn("productName", errors[0])
 
     def test_mac_bundle_identifier_is_checked_in_each_line(self):
-        for line, bad in (("PRODUCT_BUNDLE_IDENTIFIER: cloud.example", 1), ('PRODUCT_BUNDLE_IDENTIFIER: "cloud.lazarev.delia"', 0), ("OTHER: x", 1)):
+        for line, bad in (("PRODUCT_BUNDLE_IDENTIFIER: cloud.example", 1), ('PRODUCT_BUNDLE_IDENTIFIER: "cloud.lazarev.delia"', 0), ("OTHER: x", 1), ("PRODUCT_BUNDLE_IDENTIFIER:\n  cloud.lazarev.delia", 1), ("PRODUCT_BUNDLE_IDENTIFIER:", 1), ("PRODUCT_BUNDLE_IDENTIFIER: cloud.lazarev.delia\r", 0)):
             self.write(PROJECT, f"settings:\n  {line}\n")
             errors = config.check(self.root)
             self.assertEqual(len(errors), bad, (line, errors))

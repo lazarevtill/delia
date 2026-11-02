@@ -56,7 +56,7 @@ After the catalog errors, the other rules do not run; fix the catalog first.
 
 It ties each rule of a spec to the tests that pin it. The specs are the `.md` files directly inside the `specs` folder of `docs/`; the file name without `.md` is the spec's stem.
 
-A rule is a list item in the spec's `## Rules` section that starts `- **R<n>**` or `- **R<n> (retired)**`, for example `- **R3** A call ends the recording.` Items inside fenced code blocks, and rules under other headings, are not read. A rule is live unless its first line holds `(retired)` or `(manual)`.
+A rule is an unindented list item in the spec's `## Rules` section that starts `- **R<n>**`, for example `- **R3** A call ends the recording.` It is live unless a marker stands right after its label: `- **R3** (manual) …` or, inside the bold, `- **R3 (retired)** …`. The word `(manual)` or `(retired)` anywhere else in the text marks nothing. Indented sub-bullets, prose, and everything under other headings or inside fenced code blocks are not read as rules.
 
 A test names rules with a tag, `spec: <stem> R<n>`, optionally followed by more rule numbers separated by spaces: `spec: detection R3 R4`. A tag is read in these files under apps/:
 
@@ -70,6 +70,8 @@ It reports:
 - A live rule that no tag names. A `(manual)` rule needs none, and neither does any rule of a spec whose fixture area is pending on every platform: the folder in `shared/fixtures` named like the spec's stem is listed for both `windows` and `mac` in `shared/fixtures/pending.json`.
 - A tag that names a spec that does not exist, a rule the spec does not have, or a retired rule.
 - A rule number that a spec uses twice.
+- An unindented list item in `## Rules` that is not in the rule form, such as `- R1 …`, `1. **R1** …`, `-  **R1** …` or `- **R1a** …`: "not a rule; write '- **R<n>** …'".
+- A heading that starts with `## Rules` but is not exactly `## Rules`, such as `## Rules and limits`. The items under it are not read.
 - A spec that cannot be read, on its own line. The tags that name it are then not checked.
 
 A spec with no `## Rules` section has no rules to check.
@@ -83,7 +85,7 @@ Each folder directly inside `shared/fixtures` is a fixture area. Both test suite
 - An area that a suite does not read, when its platform is not pending for that area.
 - A pending entry whose platform already reads the area: "remove from pending.json".
 - A pending entry for an area that has no folder.
-- A `pending.json` that cannot be read or is not an object that maps each area to a list of platforms. The other rules do not run then.
+- A `pending.json` that cannot be read or is not an object that maps each area to a list of the strings `windows` and `mac`. The other rules do not run then.
 
 ## The notice check
 
@@ -101,7 +103,7 @@ An entry must have exactly these fields, each of its type; anything else is an e
 The app identity lives in `shared/config/app.json`: `identifier`, `displayName` and `repo`, each a non-empty string. The check compares it with the files of the two apps:
 
 - The `tauri.conf.json` of the Windows shell: `identifier` equals `identifier` and `productName` equals `displayName`.
-- The `project.yml` of the Mac app: every `PRODUCT_BUNDLE_IDENTIFIER:` line equals `identifier`, with or without quotes around the value, and there is at least one.
+- The `project.yml` of the Mac app: every `PRODUCT_BUNDLE_IDENTIFIER:` line equals `identifier`, with or without quotes around the value, and there is at least one. The value stands on the same line as the key.
 
 A file that does not exist yet is skipped, and so is `app.json` while neither of them exists. A file that cannot be read or parsed is an error line.
 

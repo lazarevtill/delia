@@ -30,7 +30,7 @@ A doc sits directly inside one of these folders, has the extension `.md` in lowe
 A spec is one file per feature in the `specs` folder, with these sections:
 
 - What the user sees.
-- Rules, numbered `R1` to `Rn`. Each rule is testable.
+- Rules, numbered `R1` to `Rn`. Each rule is testable, and is an unindented list item `- **R<n>** …` under the heading `## Rules`; a marker goes right after the label: `- **R3** (manual) …` or `- **R3 (retired)** …`.
 - Settings and defaults, pointing at the files in `shared/`.
 - Failure and privacy behaviour.
 - Fixtures.

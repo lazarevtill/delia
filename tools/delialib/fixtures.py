@@ -22,7 +22,7 @@ def _pending(root):
         return {}, [f"{PENDING}: {e.strerror or e}"]
     except ValueError as e:
         return {}, [f"{PENDING}: {e}"]
-    if not (isinstance(data, dict) and all(isinstance(v, list) and all(p in PLATFORMS for p in v) for v in data.values())):
+    if not (isinstance(data, dict) and all(isinstance(v, list) and all(isinstance(p, str) and p in PLATFORMS for p in v) for v in data.values())):
         return {}, [f'{PENDING}: must map each area to a list of platforms, for example {{"note": ["mac"]}}; platforms are {", ".join(PLATFORMS)}']
     return data, []
 

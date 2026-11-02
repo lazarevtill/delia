@@ -44,9 +44,35 @@ class Rules(RulesTree):
         self.assertIn("R2", errors[1])
 
     def test_retired_and_manual_rules_need_no_tag(self):
-        self.write("docs/specs/detection.md", SPEC + "- **R3 (retired)** Gone.\n- **R4** Looks right. (manual)\n- **R5** (retired) Gone too.\n")
+        self.write("docs/specs/detection.md", SPEC + "- **R3 (retired)** Gone.\n- **R4** (manual) Looks right.\n- **R5** (retired) Gone too.\n- **R6 (manual)** Looks right too.\n")
         self.write("apps/mac/Tests/DeliaCoreTests/DetectTests.swift", "// spec: detection R1 R2\n")
         self.assertEqual(rules.check(self.root), [])
+
+    def test_a_marker_in_the_text_of_a_rule_does_not_mark_it(self):
+        self.write("docs/specs/detection.md", SPEC + "- **R3** The (manual) mode and a (retired) one are described here. (manual)\n- **R4**(manual) No space after the label.\n")
+        self.write("apps/mac/Tests/A.swift", "// spec: detection R1 R2\n")
+        errors = rules.check(self.root)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertIn("R3", errors[0])
+        self.assertIn("R4", errors[1])
+
+    def test_malformed_items_in_the_rules_section_are_reported(self):
+        head = "# D\n\nScope.\n\n## Rules\n\n"
+        for item in ("- R1 Plain.", "1. **R1** Numbered.", "-  **R1** Two spaces.", "- **R1a** Suffix.", "* Plain bullet.", "+ **R1** Plus.", "- **R1.** Dot."):
+            self.write("docs/specs/x.md", head + item + "\n")
+            errors = rules.check(self.root)
+            self.assertEqual(errors, ["docs/specs/x.md:7: not a rule; write '- **R<n>** …'"], item)
+
+    def test_sub_bullets_prose_and_other_sections_are_not_malformed_rules(self):
+        self.write("docs/specs/x.md", "# D\n\nScope.\n\n## Rules\n\nSome prose.\n\n- **R1** A.\n  - a detail\n    1. a numbered detail\n\n| a | b |\n|---|---|\n\n### Sub\n\n- **R2** B.\n\n## Settings\n\n- plain bullet\n1. numbered\n")
+        self.write("apps/windows/tests/a.rs", "// spec: x R1 R2\n")
+        self.assertEqual(rules.check(self.root), [])
+
+    def test_a_heading_that_starts_with_rules_but_is_not_exactly_it_is_reported(self):
+        for heading in ("## Rules and limits", "## Rulesets", "## Rules:"):
+            self.write("docs/specs/x.md", f"# D\n\nScope.\n\n{heading}\n\n- **R1** A.\n")
+            errors = rules.check(self.root)
+            self.assertEqual(errors, ["docs/specs/x.md:5: the rules heading must be exactly '## Rules'"], heading)
 
     def test_tag_naming_a_retired_rule_or_an_unknown_spec_is_reported(self):
         self.write("docs/specs/detection.md", SPEC + "- **R3 (retired)** Gone.\n")

@@ -7,7 +7,7 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
-from delialib import fixtures  # noqa: E402
+from delialib import fixtures, rules  # noqa: E402
 
 RUST = "apps/windows/crates/core/tests/note.rs"
 SWIFT = "apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/NoteTests.swift"
@@ -72,11 +72,12 @@ class Fixtures(FixturesTree):
     def test_pending_json_problems_are_error_lines(self):
         self.write(RUST, READS)
         self.write(SWIFT, READS)
-        for text in ("{", "[]", '{"note": "mac"}', '{"note": ["linux"]}', '{"gone": ["mac"]}'):
+        for text in ("{", "[]", '[{"a": 1}]', '{"note": "mac"}', '{"note": ["linux"]}', '{"note": [["mac"]]}', '{"note": [{"a": 1}]}', '{"note": [1]}', '{"gone": ["mac"]}'):
             self.write(PENDING, text)
             errors = fixtures.check(self.root)
             self.assertEqual(len(errors), 1, (text, errors))
             self.assertTrue(errors[0].startswith(PENDING + ": "), errors)
+            rules.check(self.root)  # it reads the same file and must not raise either
 
     def test_no_fixture_areas_pass(self):
         shutil.rmtree(self.root / "shared")

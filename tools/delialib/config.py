@@ -6,7 +6,7 @@ from pathlib import Path
 APP = "shared/config/app.json"
 TAURI = "apps/windows/shell/tauri.conf.json"
 PROJECT = "apps/mac/project.yml"
-BUNDLE_ID = re.compile(r"^\s*PRODUCT_BUNDLE_IDENTIFIER:\s*(.*?)\s*$", re.MULTILINE)
+BUNDLE_ID = re.compile(r"^[ \t]*PRODUCT_BUNDLE_IDENTIFIER:[ \t]*(.*?)[ \t\r]*$", re.MULTILINE)  # no \s: it would cross lines
 
 
 def _json(root, rel):
