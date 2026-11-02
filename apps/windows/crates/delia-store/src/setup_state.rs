@@ -141,6 +141,7 @@ mod tests {
         }
     }
 
+    // spec: setup R7
     #[test]
     fn unreadable_state_is_moved_aside() {
         let tmp = TempDir::new("state-binary");

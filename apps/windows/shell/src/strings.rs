@@ -180,6 +180,12 @@ pub mod s {
         fill(pick(en, ru), &[a0, a1])
     }
 
+    pub fn setup_fail_crashed() -> String {
+        let en = "The check stopped unexpectedly.";
+        let ru = "Проверка неожиданно остановилась.";
+        pick(en, ru).to_string()
+    }
+
     pub fn unit_gigabytes(a0: &str, a1: &str) -> String {
         let en = "{0}.{1} GB";
         let ru = "{0},{1} ГБ";

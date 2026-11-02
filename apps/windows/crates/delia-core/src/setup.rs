@@ -155,6 +155,12 @@ impl SetupRunner {
             SetupEvent::UserSkipped(_) | SetupEvent::Rerun(_) => self.with_dependents(&roots),
             _ => roots,
         };
+        if matches!(event, SetupEvent::Rerun(_))
+            && affected.iter().any(|&j| self.steps[j].state == Running)
+        {
+            // R6: resetting a running step would start it a second time while it still runs.
+            return Vec::new();
+        }
         for j in affected {
             self.steps[j].state = to.clone();
         }

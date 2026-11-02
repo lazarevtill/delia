@@ -126,6 +126,11 @@ export const S = {
     const ru = "Нужно {0} свободного места на диске с папкой данных; свободно {1}.";
     return fill(pick(en, ru), [a0, a1]);
   },
+  setupFailCrashed(): string {
+    const en = "The check stopped unexpectedly.";
+    const ru = "Проверка неожиданно остановилась.";
+    return pick(en, ru);
+  },
   unitGigabytes(a0: string, a1: string): string {
     const en = "{0}.{1} GB";
     const ru = "{0},{1} ГБ";

@@ -30,9 +30,8 @@ def main(argv=None, root=ROOT):
     args = parser.parse_args(argv)
 
     if args.command == "docs":
-        if args.write:
-            docs.write_index(root)
-        return _report(docs.check(root))
+        errors = docs.write_index(root) if args.write else []
+        return _report(errors or docs.check(root))
     if args.command == "outline":
         try:
             text = docs.read(args.doc)

@@ -39,6 +39,7 @@ Only one Delia runs at a time. A second launch exits with code 0, and the runnin
 ## Setup on Windows
 
 - Each automatic step runs on its own background thread. The state is saved to `setup-state.json` after every event.
+- A step that panics fails with the reason `setup.fail.crashed`, "The check stopped unexpectedly.", and its slot is freed (R4).
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
 - `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
 - The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.

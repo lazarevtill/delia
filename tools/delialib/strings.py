@@ -93,7 +93,7 @@ def _load(root):
     try:
         catalog = json.loads((root / CATALOG).read_text(encoding="utf-8"), object_pairs_hook=_no_duplicates)
     except OSError as e:
-        return None, [f"{CATALOG}: {e.strerror}"]
+        return None, [f"{CATALOG}: {e.strerror or e}"]
     except ValueError as e:  # bad JSON, a duplicate key, or bad UTF-8
         return None, [f"{CATALOG}: {e}"]
     return catalog, _problems(catalog)
@@ -256,22 +256,28 @@ def _render(catalog):
 
 
 def _sources(root):
-    """(TypeScript, Svelte and Swift text, Rust text) of the source files under apps/ that are not generated."""
-    shared, rust = [], []
+    """(TypeScript, Svelte and Swift text, Rust text, error lines) of the source files under apps/ that are not generated."""
+    shared, rust, errors = [], [], []
     for folder, dirs, files in os.walk(root / "apps"):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for name in files:
             path = Path(folder, name)
-            if path.relative_to(root).as_posix() in GENERATED:
+            rel = path.relative_to(root).as_posix()
+            if rel in GENERATED:
                 continue
             bucket = shared if path.suffix in (".ts", ".svelte", ".swift") else rust if path.suffix == ".rs" else None
             if bucket is not None:
-                bucket.append(path.read_text(encoding="utf-8", errors="replace"))
-    return "\n".join(shared), "\n".join(rust)
+                try:
+                    bucket.append(path.read_text(encoding="utf-8", errors="replace"))
+                except OSError as e:
+                    errors.append(f"{rel}: {e.strerror or e}")
+    return "\n".join(shared), "\n".join(rust), errors
 
 
 def _unused(root, catalog):
-    shared, rust = _sources(root)
+    shared, rust, errors = _sources(root)
+    if errors:
+        return errors  # a key used only in an unreadable file would look unused
     return [
         f"{key}: no source file under apps/ uses S.{camel(key)} or s::{snake(key)}("
         for key in catalog["strings"]
@@ -289,10 +295,13 @@ def check(root):
         return errors
     for rel, text in _render(catalog).items():
         path = root / rel
-        if not path.is_file():
-            errors.append(f"{rel} is missing; {REGENERATE}")
-        elif path.read_bytes() != text.encode("utf-8"):  # bytes, so CRLF is stale too
-            errors.append(f"{rel} is stale; {REGENERATE}")
+        try:
+            if not path.is_file():
+                errors.append(f"{rel} is missing; {REGENERATE}")
+            elif path.read_bytes() != text.encode("utf-8"):  # bytes, so CRLF is stale too
+                errors.append(f"{rel} is stale; {REGENERATE}")
+        except OSError as e:
+            errors.append(f"{rel}: {e.strerror or e}")
     if not (root / PENDING).exists():
         errors += _unused(root, catalog)
     return errors
@@ -306,7 +315,10 @@ def write(root):
         return errors
     for rel, text in _render(catalog).items():
         path = root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        except OSError as e:
+            return [f"{rel}: {e.strerror or e}"]
     return []
