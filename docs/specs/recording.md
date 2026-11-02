@@ -45,6 +45,13 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 
   Each warning is kept once, and at most `maxWarningsPerSource` per source.
 
+- **R18** Consecutive words of one speaker make one line while each starts less than `pauseSeconds` after the previous one ends, and the line stays under `maxLineSeconds`.
+- **R19** Microphone words are the user's, Me. A word from the computer's sound goes to the voice whose turn contains its midpoint, else to the nearest turn within `assignWithinSeconds`, else to one voice shared by the others.
+- **R20** A microphone line is echo, and is dropped, when the computer's sound has the same words at the same time:
+  - For a line of two words or more: at least `echoShare` of its words appear in system lines overlapping it within `echoMarginSeconds`.
+  - For a single word: that word appears in a system line overlapping it within `echoMarginOneWordSeconds`.
+- **R21** Lines are in time order, with ids `l1`, `l2`, …. Me comes first among the speakers, when Me has lines or there is no system audio. The others follow as "Person 2", "Person 3", … in the order they first speak, with colours 0, 1, 2, … (as [the note file](note.md) fixes them: `me` 0, `p2` 1, `p3` 2).
+
 ## Settings and defaults
 
 `shared/config/recording.json`:
@@ -60,7 +67,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 | `maxWarningsPerSource` | 16 | The most warnings a source keeps (R17). |
 | `probeSeconds` | 2 | How long setup's device tests listen ([Guided setup](setup.md) R16). |
 
-The speech settings, from the chunk length to the threads, are in `shared/config/speech.json`: [Speech to text](speech.md).
+The speech settings, from the chunk length to the threads and the transcript build, are in `shared/config/speech.json`: [Speech to text](speech.md).
 
 ## Failure and privacy
 
@@ -121,5 +128,5 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 
 ## Code
 
-- Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
+- Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the transcript builder (R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
 - Windows: `apps/windows/crates/delia-audio`: the WAV timeline (R13), device recovery (R16) and the queue and write warnings (R17) in `apps/windows/crates/delia-audio/src/track.rs`, the WAV files (R14) in `apps/windows/crates/delia-audio/src/wav.rs`, the default devices (R15) in `apps/windows/crates/delia-audio/src/device.rs`, the stream and its warnings (R17) in `apps/windows/crates/delia-audio/src/capture.rs`, and the 16 kHz resampler in `apps/windows/crates/delia-audio/src/resample.rs`.

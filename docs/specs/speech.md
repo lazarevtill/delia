@@ -33,6 +33,12 @@ How a recording becomes words with their times on the computer: the engine, the 
 | `cut.searchSeconds` | 8 | How far before the chunk limit the cut is looked for (R2). |
 | `engines.parakeet.set` | `parakeet-tdt-0.6b-v3-int8` | The model set in `shared/config/models.json`. |
 | `engines.parakeet.maxChunkSeconds` | 28 | The longest chunk Parakeet takes at once (R2). |
+| `transcript.pauseSeconds` | 1.4 | Words of one speaker further apart than this start a new line ([Recording and transcription](recording.md) R18). |
+| `transcript.maxLineSeconds` | 40 | A line never gets longer than this ([Recording and transcription](recording.md) R18). |
+| `transcript.assignWithinSeconds` | 2.0 | How far a word of the computer's sound may sit from the nearest turn and still join it ([Recording and transcription](recording.md) R19). |
+| `transcript.echoMarginSeconds` | 1.5 | How far a system line may sit from a microphone line of two words or more and still prove it echo ([Recording and transcription](recording.md) R20). |
+| `transcript.echoMarginOneWordSeconds` | 0.8 | The same for a single-word microphone line ([Recording and transcription](recording.md) R20). |
+| `transcript.echoShare` | 0.6 | The share of a line's words the computer's sound must repeat for it to be echo ([Recording and transcription](recording.md) R20). |
 
 The recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with the set's `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`.
 
@@ -56,4 +62,4 @@ R7 allows 7 word errors in 126, about twice the 2.65 % Parakeet scored on LibriS
 ## Code
 
 - Windows: `apps/windows/crates/delia-speech`: the engines, the recognizer and the transcription of a recording (R1, R3, R4, R6) in `apps/windows/crates/delia-speech/src/engine.rs`, the chunks (R2 to R4) in `apps/windows/crates/delia-speech/src/chunks.rs`, the words (R5) in `apps/windows/crates/delia-speech/src/words.rs`, and the C runtime its binaries link in `apps/windows/crates/delia-speech/build.rs` ([Build](../operations/build.md)).
-- Windows: `apps/windows/crates/delia-core`: the timed word in `apps/windows/crates/delia-core/src/transcript.rs`, and the normalized words and the word distance (R7) in `apps/windows/crates/delia-core/src/text.rs`.
+- Windows: `apps/windows/crates/delia-core`: the timed word and the transcript builder ([Recording and transcription](recording.md) R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, and the normalized words and the word distance (R7) in `apps/windows/crates/delia-core/src/text.rs`.

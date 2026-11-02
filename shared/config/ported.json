@@ -68,5 +68,10 @@
     "path": "apps/windows/crates/delia-speech/src/words.rs",
     "from": "windows/src-tauri/src/speech/mod.rs@77cca6f",
     "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-core/src/transcript.rs",
+    "from": "windows/src-tauri/src/notes/builder.rs@77cca6f",
+    "license": "MIT"
   }
 ]

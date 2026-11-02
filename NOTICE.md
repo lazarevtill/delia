@@ -20,6 +20,7 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - `apps/windows/crates/delia-speech/src/chunks.rs`: from Coucou `windows/src-tauri/src/speech/mod.rs@77cca6f`, license MIT
 - `apps/windows/crates/delia-speech/src/engine.rs`: from Coucou `windows/src-tauri/src/speech/mod.rs@77cca6f`, license MIT
 - `apps/windows/crates/delia-speech/src/words.rs`: from Coucou `windows/src-tauri/src/speech/mod.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-core/src/transcript.rs`: from Coucou `windows/src-tauri/src/notes/builder.rs@77cca6f`, license MIT
 
 ## Libraries
 
