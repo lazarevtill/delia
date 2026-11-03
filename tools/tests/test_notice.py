@@ -18,6 +18,7 @@ MODEL = {
     "sha256": "ab" * 32,
     "size": 123456,
     "license": "CC-BY-4.0",
+    "origin": "parakeet-tdt-0.6b-v3 by NVIDIA, https://example.org/nvidia/parakeet",
     "allowedRedirectHosts": ["cdn.example.org", "files.example.org"],
 }
 PORTED = {"path": "apps/windows/crates/core/src/detect.rs", "from": "src/detect.rs", "license": "MIT"}
@@ -67,7 +68,7 @@ class Notice(NoticeTree):
         self.assertEqual(notice.write(self.root), [])
         self.assertEqual(notice.check(self.root), [])
         text = (self.root / notice.NOTICE).read_text(encoding="utf-8")
-        for part in (PORTED["path"], PORTED["from"], LIBRARY["name"], LIBRARY["version"], LIBRARY["url"], LIBRARY["license"], "Linked statically", MODEL["name"], MODEL["url"], MODEL["sha256"], "123456", MODEL["license"], "cdn.example.org, files.example.org"):
+        for part in (PORTED["path"], PORTED["from"], LIBRARY["name"], LIBRARY["version"], LIBRARY["url"], LIBRARY["license"], "Linked statically", MODEL["name"], MODEL["url"], MODEL["sha256"], "123456", MODEL["license"], "cdn.example.org, files.example.org", "Original model: " + MODEL["origin"]):
             self.assertIn(part, text)
         self.assertNotIn("Nothing is ported yet.", text)
         self.assertNotIn("No library is listed yet.", text)
@@ -97,6 +98,7 @@ class Notice(NoticeTree):
             ("[]", "[]", json.dumps([dict(MODEL, size="big")])),
             ("[]", "[]", json.dumps([dict(MODEL, allowedRedirectHosts="a")])),
             ("[]", "[]", json.dumps([dict(MODEL, extra=1)])),
+            ("[]", "[]", json.dumps([{k: v for k, v in MODEL.items() if k != "origin"}])),
         )
         for ported, libraries, models in cases:
             self.write(notice.PORTED, ported)

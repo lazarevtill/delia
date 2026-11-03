@@ -394,6 +394,7 @@ mod tests {
             sha256: sha256.to_string(),
             size,
             license: "MIT".to_string(),
+            origin: "a test model".to_string(),
             allowed_redirect_hosts: vec!["127.0.0.1".to_string()],
         }
     }
