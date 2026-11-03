@@ -2,8 +2,10 @@
 
 type Lang = "en" | "ru";
 
+// The shell names its own language before the page runs, so the window and the shell always agree.
 function lang(): Lang {
-  return navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
+  const shell = (globalThis as { deliaLanguage?: string }).deliaLanguage;
+  return (shell ?? navigator.language).toLowerCase().startsWith("ru") ? "ru" : "en";
 }
 
 function pick(en: string, ru: string): string {

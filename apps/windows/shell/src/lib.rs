@@ -98,8 +98,13 @@ fn main_window(app: &App, show: bool) -> tauri::Result<()> {
     if show {
         config.url = WebviewUrl::App("index.html#setup".into());
     }
+    // The page words itself in the shell's language (docs/development/strings.md), not the WebView's own.
     WebviewWindowBuilder::from_config(app, &config)?
         .title(s::app_name())
+        .initialization_script(format!(
+            "globalThis.deliaLanguage = {};",
+            serde_json::Value::from(s::app_language())
+        ))
         .build()?;
     Ok(())
 }
