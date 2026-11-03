@@ -36,7 +36,7 @@ Which model files Delia downloads and how it checks them: the manifest `shared/c
 
 | Key | Default | Meaning |
 |---|---|---|
-| `connectTimeoutSeconds` | 20 | How long opening a connection may take. |
+| `connectTimeoutSeconds` | 20 | How long looking up the host's address may take, and then, separately, how long opening the connection may take. |
 | `readTimeoutSeconds` | 60 | How long one read may wait for data. A slow download goes on as long as data keeps arriving. |
 | `maxRedirects` | 2 | The most redirects one file follows (R2). |
 | `userAgent` | Delia | Sent as `Delia/<version>`. |
