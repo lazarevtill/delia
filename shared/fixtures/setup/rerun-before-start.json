@@ -1,0 +1,32 @@
+{
+  "rules": ["R1", "R6", "R9", "R15"],
+  "maxParallel": 2,
+  "steps": [
+    {"id": "a", "needsUser": false, "dependsOn": []},
+    {"id": "b", "needsUser": false, "dependsOn": ["a"]},
+    {"id": "c", "needsUser": true, "dependsOn": []}
+  ],
+  "saved": {"a": "done", "b": "done"},
+  "expectError": false,
+  "trace": [
+    {"event": {"type": "userCompleted", "id": "c"},
+     "effects": [],
+     "states": {"a": "done", "b": "done", "c": "pending"}},
+    {"event": {"type": "rerun", "id": "b"},
+     "effects": [],
+     "states": {"a": "done", "b": "pending", "c": "pending"}},
+    {"event": {"type": "start"},
+     "effects": [{"type": "startStep", "id": "b"}],
+     "states": {"a": "done", "b": "running", "c": "waitingForUser"}},
+    {"event": {"type": "start"},
+     "effects": [],
+     "states": {"a": "done", "b": "running", "c": "waitingForUser"}},
+    {"event": {"type": "finished", "id": "b"},
+     "effects": [],
+     "states": {"a": "done", "b": "done", "c": "waitingForUser"}},
+    {"event": {"type": "userCompleted", "id": "c"},
+     "effects": [],
+     "states": {"a": "done", "b": "done", "c": "done"},
+     "complete": true}
+  ]
+}

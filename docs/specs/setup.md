@@ -19,7 +19,7 @@ Six steps are defined, all automatic:
 
 ## Rules
 
-- **R1** On `start`, every automatic step whose dependencies are all done starts, up to `maxParallel` running at once, in definition order.
+- **R1** On `start`, every automatic step whose dependencies are all done starts, up to `maxParallel` running at once, in definition order. Before `start`, an event changes states by its rule but starts no step and shows no card; what it makes eligible starts on `start`. A second `start` changes nothing and produces no effect.
 - **R2** When a step becomes done, any step whose dependencies are now all done becomes eligible. Every free slot starts the next eligible automatic step in definition order.
 - **R3** A step that needs the user moves to `waitingForUser` (its card shows) once its dependencies are done. It uses no slot and never delays an automatic step. `userCompleted` makes it done.
 - **R4** `failed` keeps the step's reason and leaves its dependents pending; its freed slot starts the next eligible automatic step, as in R2. `retry` on a failed step makes it pending, and it starts when a slot is free.
@@ -33,7 +33,7 @@ Six steps are defined, all automatic:
 - **R12** `disk-space` passes when the free bytes on the data folder's volume are at least `minFreeDiskBytes`. An error reading them fails the step with the OS error.
 - **R13 (manual)** The app is usable during setup. Setup is a page, never a modal, and the first launch opens on it.
 - **R14 (manual)** Settings → Setup lists every step with its state, Retry or Skip on a failed step, and Run again on a done or skipped step.
-- **R15** At launch, a model step saved as done whose set is not installed is run again (`rerun`).
+- **R15** At launch, a model step saved as done whose set is not installed is run again (`rerun`), before `start` (R1).
 - **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds`. `system-audio-test` passes when the loopback opens. Neither keeps any audio. A failure names its cause.
 
 ## Settings and defaults
@@ -106,6 +106,7 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 | `rerun-skipped-chain.json` | R6 | `a` fails and `userSkipped` skips `a` and its dependent `b`; `rerun` of `b` makes both pending and starts `a`, then `b` starts when `a` finishes; complete at the end. |
 | `rerun-while-dependent-runs.json` | R6 | Saved `{a: done}`; `b` depends on `a` and starts. `rerun` of `a` while `b` runs changes nothing; after `b` finishes, `rerun` of `a` starts `a` and makes `b` pending. |
 | `rerun-with-other-skipped-dependency.json` | R6 | `y` depends on `a` and `s`; after `s` is skipped, `rerun` of `a` starts `a` and leaves `y` skipped, because `s` still is; complete when `a` finishes. |
+| `rerun-before-start.json` | R1, R6, R9, R15 | Saved `{a: done, b: done}`, with `b` depending on `a`, and a card `c`. Before `start`, `userCompleted` of `c` changes nothing, and `rerun` of `b` makes it pending but starts nothing. `start` starts `b` and shows `c`; a second `start` changes nothing; complete at the end. |
 | `restart-mid-step.json` | R7 | Saved `{a: done, b: running, c: failed, z: done}`, with `z` no longer defined: `a` stays done, `b` and `c` become pending and start, `z` is dropped. |
 | `restart-new-dependent-of-skipped.json` | R7 | Saved `{a: skipped}`, with `b`, which depends on `a`, newly defined: after `start`, `b` is skipped, nothing starts and setup is complete. |
 | `ignores-stray-events.json` | R9 | `finished` for a skipped step, `retry` for a done step, `userCompleted` for an automatic step and an unknown id: each produces no effect and no change. |
