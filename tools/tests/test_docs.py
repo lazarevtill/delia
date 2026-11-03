@@ -88,6 +88,15 @@ class DocChecks(DocsTree):
         )
         self.assertEqual(self.errors(), [])
 
+    def test_a_table_header_without_a_leading_pipe_is_not_a_scope_line(self):
+        for table in ("a | b\n--- | ---", "a | b |\n:-|-:", "a |\n--- |"):
+            self.write("docs/specs/x.md", f"# X\n\n{table}\n\nScope.\n")
+            errors = self.errors()
+            self.assertEqual(len(errors), 1, (table, errors))
+            self.assertTrue(errors[0].startswith("docs/specs/x.md: no scope line; "), (table, errors))
+        self.write("docs/specs/x.md", "# X\n\nA scope line with a | in it\ngoes on in prose.\n")
+        self.assertEqual(self.errors(), [])
+
     def test_reference_link_definitions_are_checked(self):
         self.write("docs/specs/y.md", "# Y\n\nScope.\n")
         self.write("docs/specs/img.png", "")
