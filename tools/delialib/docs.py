@@ -12,7 +12,8 @@ MODULE_GLOBS = ("apps/windows/crates/*", "apps/windows/shell", "apps/mac/Package
 MODULE_DOC_FOLDERS = ("specs", "architecture")
 
 TITLE = re.compile(r"# (?=\S)")
-NOT_PLAIN = re.compile(r"\s*(#{1,6}(\s|$)|([-*+]|\d+[.)])(\s|$))")  # heading or list item
+# a heading, list item, table row, quote, HTML, code fence or thematic break (---): not a plain paragraph line
+NOT_PLAIN = re.compile(r"\s*(?:#{1,6}(?:\s|$)|(?:[-*+]|\d+[.)])(?:\s|$)|[|><]|```|~~~|(?P<rule>[-*_])(?:\s*(?P=rule)){2,}\s*$)")
 FENCE = re.compile(r"\s*(`{3,}(?=[^`]*$)|~{3,})")  # a backtick fence's info string holds no backtick
 CODE = re.compile(r"`([^`]+)`")
 PATH = re.compile(r"(?:apps|shared|tools|docs|plans|\.github)/\S*\Z", re.IGNORECASE)  # a wrong-case prefix is a wrong path
@@ -128,7 +129,7 @@ def _doc_errors(root, doc):
     if title is None:
         errors.append(f"{rel}:1: line 1 must be '# <Title>'")
     elif not scope or NOT_PLAIN.match(scope):
-        errors.append(f"{rel}: no scope line; the first non-empty line after the title must be a plain sentence, not a heading or a list")
+        errors.append(f"{rel}: no scope line; the first non-empty line after the title must be a plain sentence, not a heading, list, table, quote, HTML, code fence or rule")
     lines, unclosed = _fenced(text)
     if unclosed:
         errors.append(f"{rel}:{unclosed}: this code fence is never closed, so the rest of the doc is not checked")

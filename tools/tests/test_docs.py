@@ -60,6 +60,16 @@ class DocChecks(DocsTree):
         self.assertTrue(errors[1].startswith("docs/specs/b.md"), errors)
         self.assertTrue(errors[2].startswith("docs/specs/c.md"), errors)
 
+    def test_only_a_plain_paragraph_line_is_a_scope_line(self):
+        for block in ("| a | b |\n|---|---|", "> A quote.", "---", "***", "_ _ _", "```text\ncode\n```", "~~~\ncode\n~~~", "<!-- a comment -->", "<div>"):
+            self.write("docs/specs/x.md", f"# X\n\n{block}\n\nScope.\n")
+            errors = self.errors()
+            self.assertEqual(len(errors), 1, (block, errors))
+            self.assertTrue(errors[0].startswith("docs/specs/x.md: no scope line; "), (block, errors))
+        for scope in ("Scope with a | pipe and a > sign.", "**Bold** words start it.", "__init__.py starts it."):
+            self.write("docs/specs/x.md", f"# X\n\n{scope}\n")
+            self.assertEqual(self.errors(), [], scope)
+
     def test_broken_link_and_missing_path_are_reported(self):
         self.write("docs/specs/x.md", "# X\n\nScope.\n\n[a](nope.md)\n\n`apps/none/x`\n")
         errors = self.errors()
