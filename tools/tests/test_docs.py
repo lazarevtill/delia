@@ -126,6 +126,24 @@ class DocChecks(DocsTree):
         )
         self.assertEqual(self.errors(), [])
 
+    def test_a_fence_closes_only_with_its_own_marker(self):
+        self.write(
+            "docs/specs/x.md",
+            "# X\n\nScope.\n\n"
+            "```\n~~~\n```python\n[a](in.md)\n```\n\n"  # neither ~~~ nor an info string closes ```
+            "````\n```\n[b](in.md)\n````\n\n"  # a shorter fence does not close a longer one
+            "~~~\n```\n~~~~\n\n"  # a longer one does
+            "```a``` is code in a line, not a fence.\n\n"
+            "[c](out.md)\n",
+        )
+        errors = self.errors()
+        self.assertEqual(errors, ["docs/specs/x.md:22: link out.md does not resolve"])
+
+    def test_an_unclosed_fence_is_reported(self):
+        self.write("docs/specs/x.md", "# X\n\nScope.\n\n```\ncode\n```\n\n~~~~\nmore code\n~~~\n\n[a](nope.md)\n")
+        errors = self.errors()
+        self.assertEqual(errors, ["docs/specs/x.md:9: this code fence is never closed, so the rest of the doc is not checked"])
+
 
 class Index(DocsTree):
     def test_index_is_generated_and_checked(self):

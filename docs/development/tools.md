@@ -35,7 +35,7 @@ It reads every `.md` file under `docs/` except `docs/README.md`. The extension i
 - The first non-empty line after the title is the scope line: a plain sentence, not a heading and not a list item.
 - Every relative Markdown link and image resolves, from the folder of the doc that holds it. Letter case must match the file name exactly, because Linux is case-sensitive. A `#fragment` or `?query` is ignored. Links with a scheme (`https:`, `mailto:`) and links to a heading in the same doc are not checked.
 - Every backticked path that starts with apps/, shared/, tools/, docs/, plans/ or .github/ (in any letter case) exists with exactly that case. Only text with no space in it counts as a path; a command such as `python tools/delia.py check` is not read as one. A path is literal: wildcards and placeholders are reported as missing.
-- Fenced code blocks are skipped, and the text inside inline code is not read as a link.
+- Fenced code blocks are skipped, and the text inside inline code is not read as a link. As in CommonMark, a fence closes only with a line of the same character, backtick or tilde, at least as many of them as opened it, and nothing else. A fence that is never closed is an error on the line that opens it, and the rest of the doc is not checked.
 - `docs/README.md` equals what `docs --write` generates, byte for byte: LF line endings and a trailing newline.
 - Every module is named in at least one doc in the `specs` or `architecture` folder of `docs/`. The modules are each folder in apps/windows/crates, apps/windows/shell, each folder in apps/mac/Packages and apps/mac/App. A doc names a module with a backticked path to the module or to a file inside it, or with the module's folder name alone in backticks.
 

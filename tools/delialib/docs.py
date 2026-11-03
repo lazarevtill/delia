@@ -13,7 +13,7 @@ MODULE_DOC_FOLDERS = ("specs", "architecture")
 
 TITLE = re.compile(r"# (?=\S)")
 NOT_PLAIN = re.compile(r"\s*(#{1,6}(\s|$)|([-*+]|\d+[.)])(\s|$))")  # heading or list item
-FENCE = re.compile(r"\s*(```|~~~)")
+FENCE = re.compile(r"\s*(`{3,}(?=[^`]*$)|~{3,})")  # a backtick fence's info string holds no backtick
 CODE = re.compile(r"`([^`]+)`")
 PATH = re.compile(r"(?:apps|shared|tools|docs|plans|\.github)/\S*\Z", re.IGNORECASE)  # a wrong-case prefix is a wrong path
 LINK = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
@@ -21,14 +21,26 @@ SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 HEADING = re.compile(r"#{1,3} \S")
 
 
+def _fenced(text):
+    """([(number, line) outside fenced code blocks], number of the line that opens a fence never closed, or None).
+
+    As in CommonMark, a fence closes only with the same character, at least as many of them, and nothing after.
+    """
+    outside, fence, opened = [], None, None
+    for n, line in enumerate(text.splitlines(), 1):
+        m = FENCE.match(line)
+        if fence is None and m:
+            fence, opened = m.group(1), n
+        elif fence is None:
+            outside.append((n, line))
+        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line[m.end():].strip():
+            fence = None
+    return outside, (opened if fence else None)
+
+
 def _lines(text):
     """(number, line) for each line outside fenced code blocks."""
-    fenced = False
-    for n, line in enumerate(text.splitlines(), 1):
-        if FENCE.match(line):
-            fenced = not fenced
-        elif not fenced:
-            yield n, line
+    return _fenced(text)[0]
 
 
 def _head(text):
@@ -114,7 +126,10 @@ def _doc_errors(root, doc):
         errors.append(f"{rel}:1: line 1 must be '# <Title>'")
     elif not scope or NOT_PLAIN.match(scope):
         errors.append(f"{rel}: no scope line; the first non-empty line after the title must be a plain sentence, not a heading or a list")
-    for n, line in _lines(text):
+    lines, unclosed = _fenced(text)
+    if unclosed:
+        errors.append(f"{rel}:{unclosed}: this code fence is never closed, so the rest of the doc is not checked")
+    for n, line in lines:
         for span in CODE.findall(line):
             if PATH.match(span) and not _exists(root, span):
                 errors.append(f"{rel}:{n}: `{span}` does not exist")
