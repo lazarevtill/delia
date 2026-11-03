@@ -346,28 +346,21 @@ fn keep_or_sweep(inner: &Inner) -> std::io::Result<()> {
 /// R5, R6: the completed note is saved before its audio is released; memory takes the ready note only after the
 /// save succeeds, so a failed save keeps the audio and the earlier lines.
 fn save_ready(inner: &Inner, id: &str, words: &[Vec<TimedWord>; 2]) -> Option<Ev> {
-    let Some(mut note) = inner.note(id) else {
-        return Some(Ev::StepFailed {
-            code: ErrorCode::SaveFailed,
-            detail: "the note is gone".into(),
-        });
-    };
     let labels = &inner.labels;
     let params = transcript_params();
     let person = |n: usize| labels.person.replace("{0}", &n.to_string());
     let transcript = build(&words[0], &words[1], &[], &params, &labels.me, &person);
-    note.status = NoteStatus::Ready;
-    note.error = None;
-    note.speakers = transcript.speakers;
-    note.lines = transcript.lines;
-    match inner.store.save(&note) {
-        Ok(()) => {
-            inner.commit(note);
-            Some(Ev::Saved)
-        }
-        Err(e) => Some(Ev::StepFailed {
+    let saved = inner.update_saved(id, |note| {
+        note.status = NoteStatus::Ready;
+        note.error = None;
+        note.speakers = transcript.speakers;
+        note.lines = transcript.lines;
+    });
+    match saved {
+        Ok(()) => Some(Ev::Saved),
+        Err(detail) => Some(Ev::StepFailed {
             code: ErrorCode::SaveFailed,
-            detail: e.to_string(),
+            detail,
         }),
     }
 }

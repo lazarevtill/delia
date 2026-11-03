@@ -106,19 +106,38 @@ impl Inner {
             .cloned()
     }
 
-    /// Changes the note in memory, saves it and tells the app. A failed save is logged; memory keeps the change.
-    fn commit(&self, changed: Note) {
-        let id = changed.id.clone();
-        if let Err(e) = self.store.save(&changed) {
+    /// Changes the note under the list lock, so two writers never undo each other's fields, then saves it and
+    /// tells the app. `change` answers whether it changed anything; nothing is saved when it did not. A failed save
+    /// is logged and memory keeps the change.
+    fn update(&self, id: &str, change: impl FnOnce(&mut Note) -> bool) {
+        let mut notes = self.notes.lock().unwrap();
+        let Some(note) = notes.iter_mut().find(|n| n.id == id) else {
+            return;
+        };
+        if !change(note) {
+            return;
+        }
+        if let Err(e) = self.store.save(note) {
             eprintln!("could not save note {id}: {e}");
         }
-        let mut notes = self.notes.lock().unwrap();
-        match notes.iter_mut().find(|n| n.id == id) {
-            Some(note) => *note = changed,
-            None => notes.push(changed),
-        }
         drop(notes);
-        (self.emit)(NotesEvent::Changed(id));
+        (self.emit)(NotesEvent::Changed(id.to_string()));
+    }
+
+    /// R6: like `update`, but the changed note is saved before memory takes it: a failed save keeps the note as it
+    /// was and answers why.
+    fn update_saved(&self, id: &str, change: impl FnOnce(&mut Note)) -> Result<(), String> {
+        let mut notes = self.notes.lock().unwrap();
+        let Some(note) = notes.iter_mut().find(|n| n.id == id) else {
+            return Err("the note is gone".into());
+        };
+        let mut changed = note.clone();
+        change(&mut changed);
+        self.store.save(&changed).map_err(|e| e.to_string())?;
+        *note = changed;
+        drop(notes);
+        (self.emit)(NotesEvent::Changed(id.to_string()));
+        Ok(())
     }
 
     /// R32: whether the note's audio is still in its folder.
@@ -129,14 +148,12 @@ impl Inner {
     }
 
     fn set_status(&self, id: &str, status: NoteStatus, error: Option<NoteError>) {
-        if let Some(mut note) = self
-            .note(id)
-            .filter(|n| n.status != status || n.error != error)
-        {
+        self.update(id, |note| {
+            let changed = note.status != status || note.error != error;
             note.status = status;
             note.error = error;
-            self.commit(note);
-        }
+            changed
+        });
     }
 
     fn set_failed(&self, id: &str, code: ErrorCode, detail: &str) {
@@ -151,10 +168,11 @@ impl Inner {
     }
 
     fn set_end(&self, id: &str, end_ms: i64) {
-        if let Some(mut note) = self.note(id).filter(|n| n.end_ms != Some(end_ms)) {
+        self.update(id, |note| {
+            let changed = note.end_ms != Some(end_ms);
             note.end_ms = Some(end_ms);
-            self.commit(note);
-        }
+            changed
+        });
     }
 
     /// R2: the progress of one chunk just decoded, kept for `progress` and told to the app.
@@ -402,16 +420,17 @@ impl Notes {
                             (live.recorder.statuses(), live.recorder.elapsed_ms())
                         };
                         // R23: new warnings land in the note and are saved with it.
-                        if let Some(mut note) = inner.note(&id) {
+                        inner.update(&id, |note| {
                             let fresh: Vec<&Vec<CaptureWarning>> =
                                 statuses.iter().map(|s| &s.warnings).collect();
                             let old: Vec<&Vec<CaptureWarning>> =
                                 note.sources.iter().map(|s| &s.warnings).collect();
-                            if fresh != old {
-                                note.sources = statuses.iter().map(|s| s.info()).collect();
-                                inner.commit(note);
+                            if fresh == old {
+                                return false;
                             }
-                        }
+                            note.sources = statuses.iter().map(|s| s.info()).collect();
+                            true
+                        });
                         (inner.emit)(NotesEvent::Recorder(RecorderStatus {
                             recording: Some(id.clone()),
                             elapsed_ms,
@@ -444,11 +463,11 @@ impl Notes {
         let statuses = live.recorder.stop_tracks();
         let id = live.recorder.id.clone();
         let end_ms = delia_store::now_ms();
-        if let Some(mut note) = self.inner.note(&id) {
+        self.inner.update(&id, |note| {
             note.end_ms = Some(end_ms);
             note.sources = statuses.iter().map(|s| s.info()).collect();
-            self.inner.commit(note);
-        }
+            true
+        });
         self.inner.queue(runner::Job::Stop(id));
         (self.inner.emit)(NotesEvent::Recorder(RecorderStatus::default()));
         Ok(())
@@ -460,18 +479,18 @@ impl Notes {
         id: &str,
         language: delia_core::note::Language,
     ) -> Result<(), ActionError> {
-        let mut notes = self.inner.notes.lock().unwrap();
-        match notes.iter_mut().find(|n| n.id == id) {
-            Some(note) if matches!(note.status, NoteStatus::Recording | NoteStatus::Failed) => {
-                note.language = language;
-                let changed = note.clone();
-                drop(notes);
-                self.inner.commit(changed);
-                Ok(())
+        let mut outcome = Err(ActionError::NoNote);
+        self.inner.update(id, |note| {
+            if !matches!(note.status, NoteStatus::Recording | NoteStatus::Failed) {
+                outcome = Err(ActionError::Changed);
+                return false;
             }
-            Some(_) => Err(ActionError::Changed),
-            None => Err(ActionError::NoNote),
-        }
+            outcome = Ok(());
+            let changed = note.language != language;
+            note.language = language;
+            changed
+        });
+        outcome
     }
 
     /// R32: whether the note's audio is still in its folder, ready for another engine.
