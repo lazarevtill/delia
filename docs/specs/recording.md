@@ -131,6 +131,7 @@ Two files pin pure rules outside the state machine. These two and `start-stages.
 |---|---|---|
 | `happy-path.json` | R1 R2 R4 R5 | recording; `stop`; `audioPrepared` `[[false, false], [false]]`, no diarize; decodes 0/0, 0/1, 1/0; `saveReady`; `saved` → `deleteAudio`; `audioDeleted` → done |
 | `silence.json` | R3 | `[[false, true, false], [true, true], []]`: decodes 0/0 then 0/2, then `saveReady` |
+| `muted-start.json` | R2 R3 | `[[true, false], [false]]` (the microphone starts muted): `audioPrepared` emits decode 0/1, then decode 1/0, then `saveReady` |
 | `all-silent.json` | R3 R4 | `[[true], [true]]`: `audioPrepared` emits `saveReady` at once |
 | `one-source.json` | R2 | `[[false]]` (one WAV missing): decode 0/0, then `saveReady` |
 | `diarize.json` | R4 | `diarize: true`: the last `chunkDone` emits `diarize`, `diarized` emits `saveReady` |
