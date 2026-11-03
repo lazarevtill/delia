@@ -78,7 +78,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 | `loopbackIdleMs` | 100 | How long the computer's sound may deliver no packet before a discontinuity counts as idle rather than `interrupted` (R17). |
 | `maxWarningsPerSource` | 16 | The most warnings a source keeps (R17). |
 | `probeSeconds` | 2 | How long setup's device tests listen ([Guided setup](setup.md) R16). |
-| `audioRetentionBytes` | 2147483648 | The most kept audio of finished notes on the computer (R31); above it the oldest is swept. | How long setup's device tests listen ([Guided setup](setup.md) R16). |
+| `audioRetentionBytes` | 2147483648 | The most kept audio of finished notes on the computer (R31); above it the oldest is swept. |
 
 The speech settings, from the chunk length to the threads and the transcript build, are in `shared/config/speech.json`: [Speech to text](speech.md).
 

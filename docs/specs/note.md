@@ -4,7 +4,11 @@ The note file `notes/<id>/note.json` and its Markdown export: the schema, the ru
 
 ## What the user sees
 
-None yet.
+- The Notes page lists the notes newest first, each with its title, local start time, length in minutes and status (R7).
+- When some notes could not be opened, the page says how many, below the list (R6).
+- A selected note shows its title, start time and length, its warnings, its progress while it is transcribed, and its transcript: each line with its speaker and time. A ready note in which no word was heard says so.
+- A note with an error shows it. A failed note has Retry, unless its error is `audio-missing`.
+- A ready note has Export as Markdown (R4, R9), and, while its audio is kept, Re-transcribe with a choice of Auto or Russian ([Recording and transcription](recording.md) R32).
 
 ## Schema
 
@@ -47,6 +51,8 @@ The pipeline's error codes are listed in [Recording and transcription](recording
   - `id` doesn't match its pattern
   - a line's `speaker` is not a speaker id, or its `endMs` is before its `startMs`
   - `peakPermille` is above 1000, or a `q15` value is out of range
+
+  Saving a note that would be rejected is refused: nothing is written, and a note file already on disk stays as it was.
 - **R4** The Markdown export is exactly the algorithm below. Each JSON fixture in `shared/fixtures/note/export/` names a valid note and the labels, and the `.md` file it names is the expected output, byte for byte.
 - **R5** A note's folder name equals its `id`. A file whose `id` differs is not loaded.
 - **R6** A note file that can't be read is never changed, moved or deleted. It is not listed, and the Notes page says how many notes could not be opened.
@@ -98,5 +104,5 @@ Both apps' tests read every file in `shared/fixtures/note/`. `python tools/delia
 
 ## Code
 
-- Windows: the note types with their file spellings in `apps/windows/crates/delia-core/src/note.rs`, the Markdown export (R4) in `apps/windows/crates/delia-core/src/markdown.rs`, the note file reader and writer (R1 to R3) in `apps/windows/crates/delia-store/src/note_file.rs`, the note store (R5 to R8) in `apps/windows/crates/delia-store/src/notes.rs`, and the fixture test in `apps/windows/crates/delia-store/tests/note_fixtures.rs`.
+- Windows: the note types with their file spellings in `apps/windows/crates/delia-core/src/note.rs`, the Markdown export (R4) in `apps/windows/crates/delia-core/src/markdown.rs`, the note file reader and writer (R1 to R3) in `apps/windows/crates/delia-store/src/note_file.rs`, the note store (the refused save of R3, R5 to R8) in `apps/windows/crates/delia-store/src/notes.rs`, and the fixture test in `apps/windows/crates/delia-store/tests/note_fixtures.rs`.
 - Windows: the export command and the file name it offers (R9) in `apps/windows/shell/src/notes.rs`, and the Save As dialog on its own COM apartment in `apps/windows/shell/src/export.rs`.
