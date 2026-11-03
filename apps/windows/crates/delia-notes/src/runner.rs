@@ -150,9 +150,10 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
                     }
                     step
                 }
+                // Telling the voices apart is not part of this phase; `prepare` never asks for it.
                 Fx::Diarize => Some(Ev::StepFailed {
                     code: ErrorCode::DiarizeFailed,
-                    detail: "telling the voices apart is not part of this phase".into(),
+                    detail: String::new(),
                 }),
                 Fx::SaveReady => {
                     let total_ms = plan.totals_ms.first().copied().unwrap_or(0);
@@ -304,9 +305,13 @@ fn decode(
     plan: &Plan,
     state: &mut RunState,
 ) -> Option<Ev> {
-    let missing = || Ev::StepFailed {
-        code: ErrorCode::DecodeFailed,
-        detail: format!("chunk {chunk} of source {source} is not in the plan"),
+    // A detail is only what the OS said: the window words the error from its code, in the user's language.
+    let missing = || {
+        eprintln!("chunk {chunk} of source {source} is not in the plan");
+        Ev::StepFailed {
+            code: ErrorCode::DecodeFailed,
+            detail: String::new(),
+        }
     };
     let (Some(list), Some(&source_kind)) = (plan.chunks.get(source), plan.kinds.get(source)) else {
         return Some(missing());
@@ -329,10 +334,10 @@ fn decode(
     ) {
         Ok(audio) if audio.len() == part.len => audio,
         Ok(_) => {
-            // The WAV changed between prepare and decode.
+            eprintln!("chunk {chunk} of source {source} is past the end of its WAV");
             return Some(Ev::StepFailed {
                 code: ErrorCode::AudioUnreadable,
-                detail: format!("chunk {chunk} of source {source} is past the end of its WAV"),
+                detail: String::new(),
             });
         }
         Err(e) => {
@@ -349,7 +354,7 @@ fn decode(
                 eprintln!("could not create the decoder: {reason}");
                 return Some(Ev::StepFailed {
                     code: ErrorCode::DecodeFailed,
-                    detail: reason,
+                    detail: String::new(),
                 });
             }
         }

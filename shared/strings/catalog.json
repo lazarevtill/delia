@@ -257,8 +257,8 @@
       "ru": "Запись этого звонка пропала."
     },
     "notes.error.audio-unreadable": {
-      "en": "The recording could not be read: {0}",
-      "ru": "Не удалось прочитать запись: {0}"
+      "en": "The recording could not be read. {0}",
+      "ru": "Не удалось прочитать запись. {0}"
     },
     "notes.error.model-missing": {
       "en": "The speech model is not installed. Retry once setup has downloaded it.",

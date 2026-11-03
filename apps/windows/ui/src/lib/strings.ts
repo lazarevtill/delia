@@ -334,8 +334,8 @@ export const S = {
     return pick(en, ru);
   },
   notesErrorAudioUnreadable(a0: string): string {
-    const en = "The recording could not be read: {0}";
-    const ru = "Не удалось прочитать запись: {0}";
+    const en = "The recording could not be read. {0}";
+    const ru = "Не удалось прочитать запись. {0}";
     return fill(pick(en, ru), [a0]);
   },
   notesErrorModelMissing(): string {

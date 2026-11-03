@@ -427,8 +427,8 @@ pub mod s {
     }
 
     pub fn notes_error_audio_unreadable(a0: &str) -> String {
-        let en = "The recording could not be read: {0}";
-        let ru = "Не удалось прочитать запись: {0}";
+        let en = "The recording could not be read. {0}";
+        let ru = "Не удалось прочитать запись. {0}";
         fill(pick(en, ru), &[a0])
     }
 

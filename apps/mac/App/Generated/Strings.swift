@@ -411,8 +411,8 @@ enum S {
     }
 
     static func notesErrorAudioUnreadable(_ a0: String) -> String {
-        let en = "The recording could not be read: {0}"
-        let ru = "Не удалось прочитать запись: {0}"
+        let en = "The recording could not be read. {0}"
+        let ru = "Не удалось прочитать запись. {0}"
         return fill(pick(en, ru), [a0])
     }
 

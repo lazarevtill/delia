@@ -762,6 +762,30 @@ fn a_wav_unreadable_at_decode_fails_with_audio_unreadable() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[test]
+fn a_wav_that_shrank_before_decoding_fails_with_no_english_detail() {
+    let (root, store) = temp_store("shrank-at-decode");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    let mic = store.audio_path(&id, SourceKind::Microphone);
+    write_wav(&mic, 40.0, 0.1); // two chunks
+    let engines = FakeEngines::new();
+    let path = mic.clone();
+    *engines.before.lock().unwrap() = Some(Box::new(move || {
+        // After prepare planned it and the first chunk was read, the WAV loses everything but its header.
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(44).unwrap();
+    }));
+
+    let notes = open(store, engines);
+    assert!(notes.wait_idle(IDLE));
+    let error = notes.get(&id).unwrap().error.unwrap();
+    assert_eq!(error.code, ErrorCode::AudioUnreadable);
+    // The window words the error from its code; a detail is only what the OS said.
+    assert_eq!(error.detail, "");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R32
 #[test]
 fn retranscribe_of_a_note_whose_audio_was_swept_meanwhile_leaves_it_ready() {
