@@ -66,7 +66,7 @@ pub fn run() {
             let complete = setup.is_complete();
             app.manage(setup);
             // The notes open after the setup state: their runner then finds the models setup reports installed.
-            app.manage(notes::open(app.handle(), models, store, &notes_dir));
+            app.manage(notes::open(app.handle(), models, store, notes_dir));
             main_window(app, !complete)?;
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())

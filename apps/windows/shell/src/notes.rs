@@ -12,6 +12,7 @@ use delia_notes::{
     ActionError, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError,
 };
 use delia_speech::EngineKind;
+use delia_store::DataDir;
 use delia_store::note_file::write_note;
 use delia_store::notes::NoteStore;
 use delia_store::settings::{Settings, load_settings, save_settings};
@@ -26,16 +27,16 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub struct NotesState {
     pub(crate) notes: Arc<Notes>,
     settings: Mutex<Settings>,
-    data_dir: PathBuf,
+    data_dir: DataDir,
 }
 
 /// Opens the notes of the running app: the store under the data folder, Delia's engines on its models, and the
 /// speaker names from the strings. Every event the runner and the recorder report reaches the window.
 pub fn open(
     app: &AppHandle,
-    models_dir: std::path::PathBuf,
+    models_dir: PathBuf,
     store: NoteStore,
-    data_dir: &delia_store::DataDir,
+    data_dir: DataDir,
 ) -> NotesState {
     let handle = app.clone();
     let emit = Arc::new(move |event: NotesEvent| match event {
@@ -49,7 +50,7 @@ pub fn open(
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
         }
     });
-    let settings = load_settings(data_dir);
+    let settings = load_settings(&data_dir);
     let notes = Arc::new(Notes::open(
         store,
         Arc::new(SpeechEngines { models_dir }),
@@ -63,7 +64,7 @@ pub fn open(
     NotesState {
         notes,
         settings: Mutex::new(settings),
-        data_dir: data_dir.root().to_path_buf(),
+        data_dir,
     }
 }
 
@@ -312,10 +313,22 @@ pub fn settings_set_meeting_language(
 ) -> Result<(), String> {
     let language = parse_language(&language)?;
     let mut settings = state.settings.lock().unwrap();
-    settings.meeting_language = language;
-    let dir = delia_store::DataDir::at(state.data_dir.clone())
-        .map_err(|e| s::settings_error_save(&e.to_string()))?;
-    save_settings(&dir, &settings).map_err(|e| s::settings_error_save(&e.to_string()))
+    set_meeting_language(&mut settings, &state.data_dir, language)
+        .map_err(|e| s::settings_error_save(&e.to_string()))
+}
+
+/// R28: the settings with the new language are saved first and only then taken, so a failed save leaves the
+/// language that the next launch reads.
+fn set_meeting_language(
+    settings: &mut Settings,
+    dir: &DataDir,
+    language: Language,
+) -> std::io::Result<()> {
+    let mut changed = settings.clone();
+    changed.meeting_language = language;
+    save_settings(dir, &changed)?;
+    *settings = changed;
+    Ok(())
 }
 
 /// R29: a note's language, while it is recording or failed.
@@ -439,10 +452,15 @@ pub fn notes_status(app: AppHandle, state: State<NotesState>) -> StatusView {
 
 #[cfg(test)]
 mod tests {
-    use super::{Changed, SourceView, StatusView, can_record, export_file_name, progress_view};
+    use super::{
+        Changed, SourceView, StatusView, can_record, export_file_name, progress_view,
+        set_meeting_language,
+    };
     use delia_core::note::Language;
     use delia_notes::{Progress, ProgressStage};
     use delia_speech::EngineKind;
+    use delia_store::DataDir;
+    use delia_store::settings::{Settings, load_settings};
 
     // The three events the window listens to keep the shapes its code reads (ui/src/lib/note-file.ts).
     #[test]
@@ -504,6 +522,31 @@ mod tests {
             Ok(()),
             "Stop stays available"
         );
+    }
+
+    // spec: recording R28
+    #[test]
+    fn a_language_that_could_not_be_saved_is_not_taken() {
+        let root =
+            std::env::temp_dir().join(format!("delia-shell-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = DataDir::at(root.clone()).unwrap();
+        let mut settings = Settings::default();
+
+        set_meeting_language(&mut settings, &dir, Language::Russian).unwrap();
+        assert_eq!(settings.meeting_language, Language::Russian);
+        assert_eq!(load_settings(&dir), settings);
+
+        // A folder in the file's place: the save fails.
+        std::fs::remove_file(root.join("settings.json")).unwrap();
+        std::fs::create_dir(root.join("settings.json")).unwrap();
+        assert!(set_meeting_language(&mut settings, &dir, Language::Auto).is_err());
+        assert_eq!(
+            settings.meeting_language,
+            Language::Russian,
+            "memory keeps the saved choice"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
