@@ -494,6 +494,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func setupStepModelDiarizer() -> String {
+        let en = "Downloading the voice separation model"
+        let ru = "Загрузка модели разделения голосов"
+        return pick(en, ru)
+    }
+
     static func settingsMeetingLanguage() -> String {
         let en = "Meeting language"
         let ru = "Язык встреч"

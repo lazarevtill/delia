@@ -24,5 +24,18 @@
     ],
     "license": "CC-BY-4.0",
     "attribution": "FLEURS corpus, Google, huggingface.co/datasets/google/fleurs"
+  },
+  "two-voices.wav": {
+    "dataset": "openslr/librispeech_asr",
+    "config": "clean",
+    "split": "test",
+    "utterances": [
+      "6930-75918-0004",
+      "1320-122617-0001",
+      "6930-75918-0005",
+      "1320-122617-0002"
+    ],
+    "license": "CC-BY-4.0",
+    "attribution": "LibriSpeech ASR corpus, Panayotov et al., openslr.org/12"
   }
 }

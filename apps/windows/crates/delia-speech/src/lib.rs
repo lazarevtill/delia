@@ -3,6 +3,7 @@
 //! into the chunks a model takes at once, and the words with their times on the recording's timeline.
 
 mod chunks;
+mod diarize;
 mod engine;
 mod words;
 
@@ -12,6 +13,10 @@ use std::sync::LazyLock;
 use delia_core::transcript::BuildParams;
 
 pub use chunks::{Chunk, plan_chunks, plan_chunks_from};
+pub use diarize::{
+    diarize, diarizer_installed, diarizer_set, embedding_model, fragment_params, speaker_words,
+    turn_prints,
+};
 pub use engine::{EngineKind, Recognizer, SpeechError, transcribe};
 use words::words_from_tokens;
 
@@ -28,6 +33,23 @@ struct Config {
     engines: Engines,
     transcript: TranscriptCfg,
     auto: AutoCfg,
+    diarizer: DiarizerCfg,
+}
+
+/// `diarizer` of the same file: the voices of a call (recording R33, voice-prints R1 R2).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DiarizerCfg {
+    set: String,
+    cluster_distance: f32,
+    min_seconds: f64,
+    min_print_seconds: f64,
+    print_max_seconds: f64,
+    call_words: usize,
+    room_words: usize,
+    fragment_longest_seconds: f64,
+    fragment_total_seconds: f64,
+    fragment_share: f64,
 }
 
 #[derive(Deserialize)]

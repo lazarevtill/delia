@@ -510,6 +510,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn setup_step_model_diarizer() -> String {
+        let en = "Downloading the voice separation model";
+        let ru = "Загрузка модели разделения голосов";
+        pick(en, ru).to_string()
+    }
+
     pub fn settings_meeting_language() -> String {
         let en = "Meeting language";
         let ru = "Язык встреч";

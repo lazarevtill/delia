@@ -312,6 +312,10 @@
       "en": "Downloading the Russian speech model",
       "ru": "Загрузка модели для русской речи"
     },
+    "setup.step.model-diarizer": {
+      "en": "Downloading the voice separation model",
+      "ru": "Загрузка модели разделения голосов"
+    },
     "settings.meeting-language": {
       "en": "Meeting language",
       "ru": "Язык встреч"

@@ -9,7 +9,7 @@ Every doc in this repository, one line each: its title and what it covers.
 - [Recording and transcription](specs/recording.md) — Recording a call and turning it into a saved transcript: what the user sees, the pipeline state machine both apps implement, and its fixtures in `shared/fixtures/recording/`.
 - [Guided setup](specs/setup.md) — The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json`, the saved state in `setup-state.json` and the fixtures in `shared/fixtures/setup/`.
 - [Speech to text](specs/speech.md) — How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`.
-- [Voice prints](specs/voice-prints.md) — How the voices of a call are merged, and the voice print each speaker keeps: the rules in `apps/windows/crates/delia-core/src/voice.rs`, the settings in `shared/config/speech.json` and the fixtures in `shared/fixtures/voice-prints/`.
+- [Voice prints](specs/voice-prints.md) — How the voices of a call are told apart and merged, and the voice print each speaker keeps: the rules in `apps/windows/crates/delia-core/src/voice.rs`, the diarizer and the prints in `apps/windows/crates/delia-speech/src/diarize.rs`, the settings in `shared/config/speech.json` and the fixtures in `shared/fixtures/voice-prints/`.
 
 ## architecture
 
@@ -30,7 +30,7 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## development
 
-- [Hardware tests](development/hardware-tests.md) — Every opt-in test that needs real devices, the downloaded models or the network: what it plays, records or reads, its variables and how to run it. Code: `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`, `apps/windows/crates/delia-notes/tests/hw_loopback.rs`, `apps/windows/crates/delia-net/src/download.rs`.
+- [Hardware tests](development/hardware-tests.md) — Every opt-in test that needs real devices, the downloaded models or the network: what it plays, records or reads, its variables and how to run it. Code: `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`, `apps/windows/crates/delia-speech/src/diarize.rs`, `apps/windows/crates/delia-notes/tests/hw_loopback.rs`, `apps/windows/crates/delia-net/src/download.rs`.
 - [Strings](development/strings.md) — Every text the apps show comes from the catalog `shared/strings/catalog.json`, in English and Russian, through the typed accessors that `python tools/delia.py strings` generates from it (generator: `tools/delialib/strings.py`).
 - [The delia.py tool](development/tools.md) — The commands of `tools/delia.py`, their exit codes and the rules of every check: docs, strings, rules, fixtures, notice and config. Code: `tools/delia.py`, `tools/delialib/`.
 - [Writing docs](development/writing-docs.md) — How a doc is shaped, how a spec numbers its rules and when docs change, as enforced by `tools/delialib/docs.py`.

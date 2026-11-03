@@ -49,6 +49,11 @@ GigaAM can't transcribe English, which comes out as Latin-script nonsense. Engli
 | `transcript.echoMarginSeconds` | 1.5 | How far a system line may sit from a microphone line of two words or more and still prove it echo ([Recording and transcription](recording.md) R20). |
 | `transcript.echoMarginOneWordSeconds` | 0.8 | The same for a single-word microphone line ([Recording and transcription](recording.md) R20). |
 | `transcript.echoShare` | 0.6 | The share of a line's words the computer's sound must repeat for it to be echo ([Recording and transcription](recording.md) R20). |
+| `diarizer.set` | `diarizer-pyannote3-campplus` | The diarizer's model set in `shared/config/models.json`: pyannote's segmentation and the CAM++ speaker embedding. |
+| `diarizer.clusterDistance` | 0.6 | How far apart two turns' embeddings may be and still be one voice, the diarizer's clustering threshold, with the number of voices left open. |
+| `diarizer.minSeconds` | 2 | A recording shorter than this is not diarized. |
+| `diarizer.callWords`, `diarizer.roomWords` | 5, 20 | When a call is diarized from the computer's sound or from the microphone ([Recording and transcription](recording.md)). |
+| `diarizer.minPrintSeconds`, `diarizer.printMaxSeconds`, `diarizer.fragmentLongestSeconds`, `diarizer.fragmentTotalSeconds`, `diarizer.fragmentShare` | 1.5, 10, 3, 20, 0.1 | The voice prints and the fragment merge ([Voice prints](voice-prints.md)). |
 
 The recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with the set's encoder, decoder, joiner and tokens: for Parakeet `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`; for GigaAM `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx` and `tokens.txt`.
 
@@ -67,6 +72,7 @@ The recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with th
 - `librispeech-6930-75918.wav`: the LibriSpeech test-clean utterances `6930-75918-0000` to `-0003`, in that order, each followed by 0.3 s of digital silence. 16 kHz mono PCM16, 47.27 s.
 - `librispeech-6930-75918.txt`: their four reference transcripts joined by one space, as LibriSpeech writes them: 126 words.
 - `fleurs-ru.txt`: the four Russian reference transcripts joined by one space, as FLEURS writes them.
+- `two-voices.wav`: two readers in turn, the LibriSpeech test-clean utterances `6930-75918-0004`, `1320-122617-0001`, `6930-75918-0005` and `1320-122617-0002`, in that order, each followed by 0.3 s of digital silence. 16 kHz mono PCM16, 53.07 s, CC-BY-4.0. `two-voices.json` holds the true turns: `{"turns": [{"speaker", "utterance", "startMs", "endMs"}]}`, the speaker being the LibriSpeech reader. The hardware test `diarizer_tells_two_voices_apart` reads it ([Voice prints](voice-prints.md)).
 - `source.json`: for each WAV, by file name, where it comes from: `{"dataset", "config", "split", "utterances", "license", "attribution"}`. The LibriSpeech clips are CC-BY-4.0.
 
 R7 allows 7 word errors in 126, about twice the 2.65 % Parakeet scored on LibriSpeech test-clean in the NPU spike (design 7.8). The hardware test `parakeet_reads_the_reference` reads the reference ([Hardware tests](../development/hardware-tests.md)).

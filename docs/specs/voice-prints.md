@@ -1,6 +1,6 @@
 # Voice prints
 
-How the voices of a call are merged, and the voice print each speaker keeps: the rules in `apps/windows/crates/delia-core/src/voice.rs`, the settings in `shared/config/speech.json` and the fixtures in `shared/fixtures/voice-prints/`.
+How the voices of a call are told apart and merged, and the voice print each speaker keeps: the rules in `apps/windows/crates/delia-core/src/voice.rs`, the diarizer and the prints in `apps/windows/crates/delia-speech/src/diarize.rs`, the settings in `shared/config/speech.json` and the fixtures in `shared/fixtures/voice-prints/`.
 
 ## What the user sees
 
@@ -55,3 +55,4 @@ The diarizer's own settings, and when a call is diarized, are in [Recording and 
 ## Code
 
 - Windows: `apps/windows/crates/delia-core`: the rules (R2 to R5) in `apps/windows/crates/delia-core/src/voice.rs`, the fixture test in `apps/windows/crates/delia-core/tests/voice_print_fixtures.rs`.
+- Windows: `apps/windows/crates/delia-speech`: the diarizer and the prints (R1) in `apps/windows/crates/delia-speech/src/diarize.rs`, with the hardware test `diarizer_tells_two_voices_apart` on `shared/fixtures/speech/two-voices.wav` ([Hardware tests](../development/hardware-tests.md)).

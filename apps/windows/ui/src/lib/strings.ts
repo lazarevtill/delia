@@ -403,6 +403,11 @@ export const S = {
     const ru = "Загрузка модели для русской речи";
     return pick(en, ru);
   },
+  setupStepModelDiarizer(): string {
+    const en = "Downloading the voice separation model";
+    const ru = "Загрузка модели разделения голосов";
+    return pick(en, ru);
+  },
   settingsMeetingLanguage(): string {
     const en = "Meeting language";
     const ru = "Язык встреч";
