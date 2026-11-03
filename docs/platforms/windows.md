@@ -116,10 +116,11 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 ### The UI run check
 
-`scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized. [Windows](../../docs/specs/recording.md) describes the full procedure around it: a temporary `LOCALAPPDATA` with a fixture note, a window check through UI Automation, then
+`scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized. The whole check, from `apps/windows/` after `npm run tauri build -- --debug --no-bundle`:
 
-```
-node scripts/ui-check.mjs --port <port> --note <id> --line "<a line of the note>" --shot <png>
-
-Non-ASCII lines go through `--line-file <utf8 file>`, because Windows PowerShell 5.1 passes arguments in the system code page.
-```
+1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with every step done or skipped, so nothing downloads and no device opens.
+2. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` and start `target\debug\delia.exe`. Setup is complete, so it stays in the tray.
+3. Start it a second time: the second copy hands over to the first, which shows its window, and exits.
+4. Find the window through UI Automation by the first copy's process id; its name is `Delia`.
+5. Run `node scripts/ui-check.mjs --port <port> --note 1762070400000 --line "Ставим релиз на пятницу." --shot <png>`, then stop the first copy by its process id. Non-ASCII lines go through `--line-file <utf8 file>`, whose first line is the one waited for, because Windows PowerShell 5.1 passes arguments in the system code page.
+6. `delia.log` is in the data folder, empty when nothing failed.
