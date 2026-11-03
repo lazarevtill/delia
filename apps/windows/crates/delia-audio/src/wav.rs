@@ -14,9 +14,12 @@ pub struct WavWriter {
 }
 
 impl WavWriter {
+    /// A new WAV at `path` whose header is on the disk at once, so a kill before the first samples leaves an empty
+    /// recording that reads back, not a file too short to be a WAV (R14).
     pub fn create(path: &Path) -> io::Result<WavWriter> {
         let mut out = BufWriter::new(File::create(path)?);
         write_header(&mut out, 0)?;
+        out.flush()?;
         Ok(WavWriter { out, samples: 0 })
     }
 
@@ -184,6 +187,18 @@ mod tests {
         std::fs::write(&path, b"RIFF").unwrap();
         assert_eq!(read_wav(&path).unwrap_err().kind(), ErrorKind::InvalidData);
         std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R14
+    #[test]
+    fn a_wav_killed_right_after_it_was_created_reads_as_empty() {
+        let path = temp_path("killed-at-create.wav");
+        let writer = WavWriter::create(&path).unwrap();
+        // A kill runs no destructor: nothing still buffered reaches the disk.
+        std::mem::forget(writer);
+        assert_eq!(read_wav(&path).unwrap(), Vec::<f32>::new());
+        assert_eq!(wav_len(&path).unwrap(), 0);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
