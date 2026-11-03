@@ -5,6 +5,7 @@
     "sha256": "acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247",
     "size": 652184281,
     "license": "CC-BY-4.0",
+    "origin": "parakeet-tdt-0.6b-v3 by NVIDIA, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, converted to ONNX and quantized to int8 for sherpa-onnx",
     "allowedRedirectHosts": [
       "huggingface.co",
       "*.hf.co"
@@ -16,6 +17,7 @@
     "sha256": "179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e",
     "size": 11845275,
     "license": "CC-BY-4.0",
+    "origin": "parakeet-tdt-0.6b-v3 by NVIDIA, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, converted to ONNX and quantized to int8 for sherpa-onnx",
     "allowedRedirectHosts": [
       "huggingface.co",
       "*.hf.co"
@@ -27,6 +29,7 @@
     "sha256": "3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3",
     "size": 6355277,
     "license": "CC-BY-4.0",
+    "origin": "parakeet-tdt-0.6b-v3 by NVIDIA, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, converted to ONNX and quantized to int8 for sherpa-onnx",
     "allowedRedirectHosts": [
       "huggingface.co",
       "*.hf.co"
@@ -38,6 +41,7 @@
     "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
     "size": 93939,
     "license": "CC-BY-4.0",
+    "origin": "parakeet-tdt-0.6b-v3 by NVIDIA, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, converted to ONNX and quantized to int8 for sherpa-onnx",
     "allowedRedirectHosts": [
       "huggingface.co",
       "*.hf.co"
@@ -49,6 +53,7 @@
     "sha256": "369f35a71bf288d3b8e0391fabd8dba5f2314088d440bca474056b7b4b6e66bf",
     "size": 224570820,
     "license": "MIT",
+    "origin": "GigaAM v3 by the GigaChat Team, Copyright (c) 2024 GigaChat Team, https://github.com/salute-developers/GigaAM, converted to ONNX for sherpa-onnx",
     "allowedRedirectHosts": [
       "huggingface.co",
       "*.hf.co"
@@ -60,6 +65,7 @@
     "sha256": "38fc7475443ea2a26f63211ca350f73ac50fff824ab7a3876ee2bd610c53bbc4",
     "size": 4600132,
     "license": "MIT",
+    "origin": "GigaAM v3 by the GigaChat Team, Copyright (c) 2024 GigaChat Team, https://github.com/salute-developers/GigaAM, converted to ONNX for sherpa-onnx",
     "allowedRedirectHosts": [
       "huggingface.co",
       "*.hf.co"
@@ -71,6 +77,7 @@
     "sha256": "602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c",
     "size": 2712896,
     "license": "MIT",
+    "origin": "GigaAM v3 by the GigaChat Team, Copyright (c) 2024 GigaChat Team, https://github.com/salute-developers/GigaAM, converted to ONNX for sherpa-onnx",
     "allowedRedirectHosts": [
       "huggingface.co",
       "*.hf.co"
@@ -82,6 +89,7 @@
     "sha256": "39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7",
     "size": 13354,
     "license": "MIT",
+    "origin": "GigaAM v3 by the GigaChat Team, Copyright (c) 2024 GigaChat Team, https://github.com/salute-developers/GigaAM, converted to ONNX for sherpa-onnx",
     "allowedRedirectHosts": [
       "huggingface.co",
       "*.hf.co"

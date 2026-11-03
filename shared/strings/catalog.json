@@ -124,6 +124,10 @@
       "en": "The microphone opened but sent no audio in {0} s.",
       "ru": "Микрофон открылся, но за {0} с не передал звук."
     },
+    "setup.fail.mic-muted": {
+      "en": "The microphone sends only silence, so it may be muted. Check its mute switch, then Windows Settings → System → Sound → Input.",
+      "ru": "Микрофон передаёт только тишину — возможно, он выключен. Проверьте кнопку отключения микрофона, затем «Параметры Windows» → «Система» → «Звук» → «Ввод»."
+    },
     "setup.fail.system-audio": {
       "en": "Delia can't capture the computer's sound: {0}",
       "ru": "Delia не может записать звук компьютера: {0}"

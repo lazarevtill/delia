@@ -15,6 +15,8 @@ pub struct ModelFile {
     pub sha256: String,
     pub size: u64,
     pub license: String,
+    /// The original model, its authors and how this file was made from it, as `NOTICE.md` credits it.
+    pub origin: String,
     pub allowed_redirect_hosts: Vec<String>,
 }
 

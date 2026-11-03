@@ -25,7 +25,7 @@ Six steps are defined, all automatic:
 - **R4** `failed` keeps the step's reason and leaves its dependents pending; its freed slot starts the next eligible automatic step, as in R2. `retry` on a failed step makes it pending, and it starts when a slot is free.
 - **R5** `userSkipped` is accepted for a failed step or a waiting card. The step and all its transitive dependents become skipped.
 - **R6** `rerun` on a done or skipped step makes it, every skipped step it depends on (transitively), and all their transitive dependents pending; then R1–R3 apply. Any step reset this way that still depends, directly or transitively, on a skipped step becomes skipped again, as in R5. While any step it would reset is running, `rerun` is refused: it changes nothing and produces no effect, as in R9.
-- **R7** On launch, done and skipped steps keep their saved state. A saved state that another program holds for a moment is waited for first ([Storage](../architecture/storage.md)); one that still cannot be read counts as no saved state. Every other saved state, and every step with no saved state, becomes pending. Saved steps that are no longer defined are dropped. A step that depends, directly or transitively, on a skipped step becomes skipped too, as in R5.
+- **R7** On launch, done and skipped steps keep their saved state. A saved state that another program holds for a moment is waited for first ([Storage](../architecture/storage.md)); one that still cannot be read counts as no saved state for that launch, which then does not save the state, so the file keeps its steps for the next launch. Every other saved state, and every step with no saved state, becomes pending. Saved steps that are no longer defined are dropped. A step that depends, directly or transitively, on a skipped step becomes skipped too, as in R5.
 - **R8** Setup is complete when every step is done or skipped.
 - **R9** An event that names an unknown step, or is not valid in the step's current state, changes nothing and produces no effect.
 - **R10** Step definitions with an unknown dependency, a duplicate id or a cycle are rejected when the runner is created. A maxParallel below 1 is rejected too.
@@ -34,7 +34,7 @@ Six steps are defined, all automatic:
 - **R13 (manual)** The app is usable during setup. Setup is a page, never a modal, and the first launch opens on it.
 - **R14 (manual)** Settings → Setup lists every step with its state, Retry or Skip on a failed step, and Run again on a done or skipped step.
 - **R15** At launch, a model step saved as done whose set is not installed is run again (`rerun`), before `start` (R1).
-- **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds`. `system-audio-test` passes when the loopback opens. Neither keeps any audio. A failure names its cause.
+- **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds` that is not all exact digital silence, which a muted microphone sends (`setup.fail.mic-muted`). `system-audio-test` passes when the loopback opens. Neither keeps any audio. A failure names its cause.
 
 ## Settings and defaults
 

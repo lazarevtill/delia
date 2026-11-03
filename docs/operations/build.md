@@ -19,7 +19,7 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 The Windows PC builds `apps/windows`. It needs Windows 11, the Visual Studio C++ build tools, and rustup and Node. Node is the version in `apps/windows/.nvmrc`. Rust is the version in `apps/windows/rust-toolchain.toml`: run `rustup toolchain install` in `apps/windows` once, and rustup installs it.
 
-From `apps/windows`, every check of the repository and the app, in CI's order, stopping at the first that fails:
+From `apps/windows`, every check of the repository and the app, in CI's order, stopping at the first that fails. It also fails when a crate of the workspace passed no test, so deleting a crate's tests can't leave the run green; `scripts/test-counts.mjs` reads that from the `cargo test` output, and `npm test` tests it. On the Python side, `unittest` of Python 3.12 or later exits with 5 when no test ran.
 
 ```
 node scripts/check-all.mjs
