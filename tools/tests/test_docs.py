@@ -78,6 +78,29 @@ class DocChecks(DocsTree):
         )
         self.assertEqual(self.errors(), [])
 
+    def test_reference_link_definitions_are_checked(self):
+        self.write("docs/specs/y.md", "# Y\n\nScope.\n")
+        self.write("docs/specs/img.png", "")
+        self.write(
+            "docs/specs/x.md",
+            "# X\n\nScope.\n\nSee [the spec][r], [y][], ![i][img] and [web].\n\n"
+            "[r]: nope.md\n"
+            "[y]: y.md#top \"Y\"\n"
+            "[img]: <img.png> 'image'\n"
+            "[web]: https://example.com/nope\n"
+            "   [deep]: nope2.md (title)\n"
+            "[^1]: A footnote is not a link.\n"
+            "[Environment]::SetEnvironmentVariable(\"X\", $dir, \"User\")\n",
+        )
+        errors = self.errors()
+        self.assertEqual(errors, ["docs/specs/x.md:7: link nope.md does not resolve", "docs/specs/x.md:11: link nope2.md does not resolve"])
+
+    def test_link_targets_may_hold_balanced_parentheses(self):
+        self.write("docs/specs/a_(b).md", "# A\n\nScope.\n")
+        self.write("docs/specs/x.md", "# X\n\nScope.\n\n[a](a_(b).md) and [c](c_(d).md#top \"C\")\n\n[r]: a_(b).md\n")
+        errors = self.errors()
+        self.assertEqual(errors, ["docs/specs/x.md:5: link c_(d).md#top does not resolve"])
+
     def test_wrong_case_path_is_reported(self):
         # Windows and macOS find these; a Linux runner does not.
         self.write("shared/brand/x")

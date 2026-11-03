@@ -16,7 +16,10 @@ NOT_PLAIN = re.compile(r"\s*(#{1,6}(\s|$)|([-*+]|\d+[.)])(\s|$))")  # heading or
 FENCE = re.compile(r"\s*(`{3,}(?=[^`]*$)|~{3,})")  # a backtick fence's info string holds no backtick
 CODE = re.compile(r"`([^`]+)`")
 PATH = re.compile(r"(?:apps|shared|tools|docs|plans|\.github)/\S*\Z", re.IGNORECASE)  # a wrong-case prefix is a wrong path
-LINK = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+DEST = r"<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?"  # a link target; it may hold one level of balanced parentheses: a_(b).md
+LINK_TITLE = r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?"
+LINK = re.compile(r"!?\[[^\]]*\]\(\s*" + DEST + LINK_TITLE + r"\s*\)")
+DEFINITION = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:\s*" + DEST + LINK_TITLE + r"\s*$")  # [ref]: target; [^1]: is a footnote
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 HEADING = re.compile(r"#{1,3} \S")
 
@@ -133,7 +136,7 @@ def _doc_errors(root, doc):
         for span in CODE.findall(line):
             if PATH.match(span) and not _exists(root, span):
                 errors.append(f"{rel}:{n}: `{span}` does not exist")
-        for target in LINK.findall(CODE.sub("", line)):
+        for target in LINK.findall(CODE.sub("", line)) + DEFINITION.findall(line):
             path = unquote(re.split(r"[#?]", target, maxsplit=1)[0])
             if path and not SCHEME.match(target) and not _exists(doc.parent, path):
                 errors.append(f"{rel}:{n}: link {target} does not resolve")
