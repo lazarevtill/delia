@@ -54,13 +54,14 @@ impl WavWriter {
         Ok(())
     }
 
-    /// Writes the sizes into the header and closes the file.
+    /// Writes the sizes into the header and closes the file, on the disk and not only in the OS cache, so a power
+    /// cut right after Stop keeps the call's end.
     pub fn finish(mut self) -> io::Result<()> {
         self.out.flush()?;
         let mut file = self.out.into_inner().map_err(|e| e.into_error())?;
         file.seek(SeekFrom::Start(0))?;
         write_header(&mut file, self.samples)?;
-        file.flush()
+        file.sync_all()
     }
 }
 
