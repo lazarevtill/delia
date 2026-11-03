@@ -138,6 +138,7 @@ fn a_played_recording_comes_back_as_a_transcript() {
             me: "Me".into(),
             person: "Person {0}".into(),
         },
+        delia_audio::audio_retention_bytes(),
         std::sync::Arc::new(|_| ()),
     );
     let started = Instant::now();

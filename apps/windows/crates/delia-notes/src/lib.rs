@@ -83,6 +83,8 @@ struct Inner {
     store: NoteStore,
     engines: Arc<dyn Engines>,
     labels: Labels,
+    /// R31: the most kept audio of finished notes, in bytes.
+    retention_bytes: u64,
     emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     notes: Mutex<Vec<Note>>,
     recorder: Mutex<Option<Live>>,
@@ -199,36 +201,46 @@ impl Inner {
     }
 }
 
-/// R31: keeps the finished notes' audio while the total stays under the budget, sweeping the oldest notes' audio
-/// until it does. The app calls this with the budget of `shared/config/recording.json` and every note it holds.
+/// R31: keeps the finished notes' audio while its total stays under the budget, sweeping the oldest notes' audio
+/// until it does. Audio of notes still recording, processing or failed is not counted and never swept. A file that
+/// can't be deleted is skipped and the sweep goes on; the first such error, naming its note, is returned (R8).
 pub fn sweep_audio(
     store: &NoteStore,
     notes: &[delia_core::note::Note],
     budget: u64,
 ) -> std::io::Result<()> {
-    let mut total = 0u64;
-    let size = |id: &str, kind: SourceKind| {
-        std::fs::metadata(store.audio_path(id, kind))
-            .map(|m| m.len())
-            .unwrap_or(0)
+    let size = |id: &str| {
+        [SourceKind::Microphone, SourceKind::System]
+            .iter()
+            .map(|kind| {
+                std::fs::metadata(store.audio_path(id, *kind))
+                    .map(|m| m.len())
+                    .unwrap_or(0)
+            })
+            .sum::<u64>()
     };
-    for note in notes {
-        total += size(&note.id, SourceKind::Microphone) + size(&note.id, SourceKind::System);
-    }
     let mut ready: Vec<&delia_core::note::Note> = notes
         .iter()
-        .filter(|n| n.status == delia_core::note::NoteStatus::Ready)
+        .filter(|n| n.status == NoteStatus::Ready)
         .collect();
     ready.sort_by_key(|n| n.start_ms);
+    let mut total: u64 = ready.iter().map(|n| size(&n.id)).sum();
+    let mut first_error = None;
     for note in ready {
         if total <= budget {
             break;
         }
-        let freed = size(&note.id, SourceKind::Microphone) + size(&note.id, SourceKind::System);
-        store.delete_audio(&note.id)?;
-        total = total.saturating_sub(freed);
+        let before = size(&note.id);
+        if let Err(e) = store.delete_audio(&note.id) {
+            eprintln!("could not sweep the audio of note {}: {e}", note.id);
+            first_error.get_or_insert(std::io::Error::new(
+                e.kind(),
+                format!("note {}: {e}", note.id),
+            ));
+        }
+        total = total.saturating_sub(before - size(&note.id).min(before));
     }
-    Ok(())
+    first_error.map_or(Ok(()), Err)
 }
 
 /// The notes of one app: the recorder, the list and the runner.
@@ -237,12 +249,13 @@ pub struct Notes {
 }
 
 impl Notes {
-    /// Loads the list, sweeps the audio of ready notes, and runs every note that was still recording or processing
-    /// again from stop (R22).
+    /// Loads the list, sweeps the audio of ready notes over the budget (R31), and runs every note that was still
+    /// recording or processing again from stop (R22).
     pub fn open(
         store: NoteStore,
         engines: Arc<dyn Engines>,
         labels: Labels,
+        retention_bytes: u64,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     ) -> Notes {
         let (jobs, inbox) = mpsc::channel::<runner::Job>();
@@ -250,6 +263,7 @@ impl Notes {
             store,
             engines,
             labels,
+            retention_bytes,
             emit,
             notes: Mutex::new(Vec::new()),
             recorder: Mutex::new(None),
@@ -282,6 +296,10 @@ impl Notes {
                 }
                 NoteStatus::Failed => kept.push(note), // keeps its audio for Retry
             }
+        }
+        // R22, R31: audio left over the budget, by a failed sweep or a smaller budget, goes at launch.
+        if let Err(e) = sweep_audio(&inner.store, &kept, inner.retention_bytes) {
+            eprintln!("could not sweep kept audio at launch: {e}");
         }
         *inner.notes.lock().unwrap() = kept;
         for id in queued {

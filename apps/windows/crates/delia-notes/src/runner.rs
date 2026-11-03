@@ -159,7 +159,7 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
                     Ok(()) => Some(Ev::AudioDeleted),
                     Err(e) => {
                         // R8: the note is saved; a failed delete keeps the audio and changes nothing.
-                        eprintln!("could not delete the audio of note {id}: {e}");
+                        eprintln!("could not sweep kept audio after saving note {id}: {e}");
                         Some(Ev::StepFailed {
                             code: ErrorCode::DeleteFailed,
                             detail: e.to_string(),
@@ -348,7 +348,7 @@ fn decode(
 /// A failed sweep keeps the audio and changes nothing (R8).
 fn keep_or_sweep(inner: &Inner) -> std::io::Result<()> {
     let notes = inner.notes.lock().unwrap().clone();
-    crate::sweep_audio(&inner.store, &notes, delia_audio::audio_retention_bytes())
+    crate::sweep_audio(&inner.store, &notes, inner.retention_bytes)
 }
 
 /// R5, R6: the completed note is saved before its audio is released; memory takes the ready note only after the

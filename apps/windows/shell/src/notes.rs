@@ -56,6 +56,7 @@ pub fn open(
             me: s::notes_speaker_me(),
             person: s::notes_speaker_person("{0}"),
         },
+        delia_audio::audio_retention_bytes(),
         emit,
     ));
     NotesState {

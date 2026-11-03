@@ -144,6 +144,10 @@ fn note(id: &str, status: NoteStatus) -> Note {
 }
 
 fn open(store: NoteStore, engines: Arc<FakeEngines>) -> Notes {
+    open_with_budget(store, engines, u64::MAX)
+}
+
+fn open_with_budget(store: NoteStore, engines: Arc<FakeEngines>, retention_bytes: u64) -> Notes {
     Notes::open(
         store,
         engines,
@@ -151,6 +155,7 @@ fn open(store: NoteStore, engines: Arc<FakeEngines>) -> Notes {
             me: "Me".into(),
             person: "Person {0}".into(),
         },
+        retention_bytes,
         Arc::new(|_| ()),
     )
 }
@@ -159,7 +164,7 @@ const IDLE: Duration = Duration::from_secs(30);
 
 // spec: recording R22
 #[test]
-fn launch_resumes_unfinished_notes_and_sweeps_ready_audio() {
+fn launch_resumes_unfinished_notes_and_keeps_audio_under_the_budget() {
     let (root, store) = temp_store("resume");
     // Unfinished, no end time, with a 2 s microphone WAV: it becomes ready, its end is start + 2000.
     let unfinished = store.create(1000).unwrap();
@@ -177,7 +182,7 @@ fn launch_resumes_unfinished_notes_and_sweeps_ready_audio() {
         2.0,
         0.1,
     );
-    // Ready, with audio a crash left behind: swept.
+    // Ready, with its audio kept: under the budget it stays.
     let ready = store.create(2000).unwrap();
     let mut done = note(&ready, NoteStatus::Ready);
     done.speakers = vec![me_speaker()];
@@ -774,5 +779,91 @@ fn retranscribe_routes_by_the_chosen_language_and_the_note_takes_it() {
     assert!(notes.wait_idle(IDLE));
     assert_eq!(*engines.seen.lock().unwrap(), ["parakeet", "gigaam"]);
     assert_eq!(notes.get(&id).unwrap().language, Language::Auto);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R22 R31
+#[test]
+fn launch_sweeps_ready_audio_over_the_budget_and_keeps_failed_audio() {
+    let (root, store) = temp_store("launch-sweep");
+    let ready = store.create(1000).unwrap();
+    let mut done = note(&ready, NoteStatus::Ready);
+    done.end_ms = Some(2000);
+    done.speakers = vec![me_speaker()];
+    store.save(&done).unwrap();
+    write_wav(&store.audio_path(&ready, SourceKind::Microphone), 1.0, 0.1);
+    let failed = store.create(3000).unwrap();
+    store.save(&note(&failed, NoteStatus::Failed)).unwrap();
+    write_wav(&store.audio_path(&failed, SourceKind::Microphone), 1.0, 0.1);
+
+    let notes = open_with_budget(store, FakeEngines::new(), 1);
+    assert!(notes.wait_idle(IDLE));
+    assert!(
+        !root.join(&ready).join("mic.wav").exists(),
+        "a ready note's audio over the budget is swept at launch"
+    );
+    assert!(!notes.audio_kept(&ready));
+    assert!(
+        root.join(&failed).join("mic.wav").exists(),
+        "a failed note keeps its audio for Retry"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R31
+#[test]
+fn the_budget_counts_only_finished_notes_audio() {
+    let (root, store) = temp_store("budget-ready-only");
+    let ready = store.create(1000).unwrap();
+    let mut done = note(&ready, NoteStatus::Ready);
+    done.end_ms = Some(2000);
+    store.save(&done).unwrap();
+    let ready_mic = store.audio_path(&ready, SourceKind::Microphone);
+    write_wav(&ready_mic, 1.0, 0.1);
+    let failed = store.create(3000).unwrap();
+    store.save(&note(&failed, NoteStatus::Failed)).unwrap();
+    write_wav(&store.audio_path(&failed, SourceKind::Microphone), 5.0, 0.1);
+    let budget = std::fs::metadata(&ready_mic).unwrap().len();
+
+    let listing = store.list();
+    delia_notes::sweep_audio(&store, &listing.notes, budget).unwrap();
+    assert!(
+        ready_mic.exists(),
+        "the ready note's audio fits the budget; the failed note's is not counted"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R8 R31
+#[test]
+fn a_sweep_goes_on_past_a_file_it_cannot_delete() {
+    let (root, store) = temp_store("sweep-past-error");
+    let old = store.create(1000).unwrap();
+    let mut first = note(&old, NoteStatus::Ready);
+    first.end_ms = Some(2000);
+    store.save(&first).unwrap();
+    // The oldest note's WAV can't be deleted: it is a folder.
+    std::fs::create_dir_all(store.audio_path(&old, SourceKind::Microphone)).unwrap();
+    write_wav(&store.audio_path(&old, SourceKind::System), 1.0, 0.1);
+    let new = store.create(5000).unwrap();
+    let mut second = note(&new, NoteStatus::Ready);
+    second.end_ms = Some(6000);
+    store.save(&second).unwrap();
+    write_wav(&store.audio_path(&new, SourceKind::Microphone), 1.0, 0.1);
+
+    let listing = store.list();
+    let error = delia_notes::sweep_audio(&store, &listing.notes, 1).unwrap_err();
+    assert!(
+        error.to_string().contains(&old),
+        "the error names the note: {error}"
+    );
+    assert!(
+        !root.join(&old).join("system.wav").exists(),
+        "the note's other file is still deleted"
+    );
+    assert!(
+        !root.join(&new).join("mic.wav").exists(),
+        "the next note is still swept"
+    );
     let _ = std::fs::remove_dir_all(root);
 }

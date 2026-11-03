@@ -93,10 +93,14 @@ impl NoteStore {
     /// Deletes both audio files; one that is already gone is fine.
     pub fn delete_audio(&self, id: &str) -> io::Result<()> {
         self.folder(id)?;
+        let mut outcome = Ok(());
         for kind in [SourceKind::Microphone, SourceKind::System] {
-            missing_ok(fs::remove_file(self.audio_path(id, kind)))?;
+            // One file that can't go does not keep the other.
+            if let Err(e) = missing_ok(fs::remove_file(self.audio_path(id, kind))) {
+                outcome = outcome.and(Err(e));
+            }
         }
-        Ok(())
+        outcome
     }
 
     /// Deletes the note's whole folder, as when a recording can't start; a folder that is already gone is fine.
