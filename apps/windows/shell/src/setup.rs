@@ -29,11 +29,12 @@ const STEPS: &[(&str, bool, &[&str])] = &[
     ("system-audio-test", false, &[]),
 ];
 
-/// The model set of `shared/config/models.json` a step installs.
+/// The model set a step installs: the set each engine names in `shared/config/speech.json`, so setup installs the set
+/// that Record and the runner look for.
 fn model_set(id: &str) -> Option<&'static str> {
     match id {
-        "model-parakeet" => Some("parakeet-tdt-0.6b-v3-int8"),
-        "model-gigaam" => Some("gigaam-v3-e2e-rnnt"),
+        "model-parakeet" => Some(delia_speech::EngineKind::Parakeet.set()),
+        "model-gigaam" => Some(delia_speech::EngineKind::GigaAm.set()),
         _ => None,
     }
 }
