@@ -61,7 +61,11 @@
   // Record's availability follows the models and the meeting language, so it is asked again after a setup change,
   // a note change and a language change (recording R30).
   function refreshStatus() {
-    void invoke<StatusView>("notes_status").then((view) => (status = newerStatus(status, view)));
+    void invoke<StatusView>("notes_status").then((view) => {
+      status = newerStatus(status, view);
+      // A note resumed at launch reports progress before this page listens: the answer fills in until an event.
+      progress ??= view.progress;
+    });
   }
 
   function selectNote(id: string) {
