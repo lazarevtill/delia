@@ -593,4 +593,22 @@ pub mod s {
         let ru = "Что-то пошло не так: {0}";
         fill(pick(en, ru), &[a0])
     }
+
+    pub fn notes_meta(a0: &str, a1: &str) -> String {
+        let en = "{0} · {1} min";
+        let ru = "{0} · {1} мин";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn notes_meta_status(a0: &str, a1: &str, a2: &str) -> String {
+        let en = "{0} · {1} min · {2}";
+        let ru = "{0} · {1} мин · {2}";
+        fill(pick(en, ru), &[a0, a1, a2])
+    }
+
+    pub fn nav_label() -> String {
+        let en = "Pages";
+        let ru = "Разделы";
+        pick(en, ru).to_string()
+    }
 }

@@ -6,7 +6,8 @@
   import { onMount } from "svelte";
   import { newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
-  import type { NoteFile, NoteListItem, ProgressView, StatusView } from "./lib/note-file.ts";
+  import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
+  import { newerStatus } from "./lib/notes.ts";
   import { S } from "./lib/strings.ts";
   import Home from "./pages/Home.svelte";
   import Notes from "./pages/Notes.svelte";
@@ -27,6 +28,7 @@
   const steps = $derived(shown?.steps ?? []);
 
   let status = $state<StatusView>({
+    seq: 0,
     recording: null,
     elapsedMs: 0,
     canRecord: false,
@@ -46,6 +48,12 @@
     detail = await invoke<NoteFile | null>("notes_get", { id });
   }
 
+  // Record's availability follows the models and the meeting language, so it is asked again after a setup change,
+  // a note change and a language change (recording R30).
+  function refreshStatus() {
+    void invoke<StatusView>("notes_status").then((view) => (status = newerStatus(status, view)));
+  }
+
   function selectNote(id: string) {
     void openDetail(id);
   }
@@ -56,16 +64,19 @@
     // Every listener is up before its first ask, so no change is missed; the asks only fill in until the
     // first event arrives.
     const unlistens = [
-      listen<SetupChanged>("setup-changed", (event) => (shown = newest(shown, event.payload))),
-      listen<string>("notes-changed", (event) => {
+      listen<SetupChanged>("setup-changed", (event) => {
+        shown = newest(shown, event.payload);
+        refreshStatus();
+      }),
+      listen<NotesChanged>("notes-changed", (event) => {
         void reloadList();
-        if (detail?.id === event.payload) {
-          void openDetail(event.payload);
+        if (detail?.id === event.payload.id) {
+          void openDetail(event.payload.id);
         }
-        void invoke<StatusView>("notes_status").then((view) => (status = view));
+        refreshStatus();
       }),
       listen<ProgressView>("notes-progress", (event) => (progress = event.payload)),
-      listen<StatusView>("recorder-status", (event) => (status = event.payload)),
+      listen<StatusView>("recorder-status", (event) => (status = newerStatus(status, event.payload))),
     ];
     void Promise.all(unlistens).then(() => {
       void invoke<StepView[]>("setup_view").then((view) => {
@@ -74,7 +85,7 @@
         }
       });
       void reloadList();
-      void invoke<StatusView>("notes_status").then((view) => (status = view));
+      refreshStatus();
     });
     return () => {
       window.removeEventListener("hashchange", onHash);
@@ -90,7 +101,7 @@
   }
 </script>
 
-<nav>
+<nav aria-label={S.navLabel()}>
   <p class="app">{S.appName()}</p>
   <a href="#home" data-page="home" aria-current={page === "home" ? "page" : undefined}>{S.pageHome()}</a>
   <a href="#notes" data-page="notes" aria-current={page === "notes" ? "page" : undefined}>{S.pageNotes()}</a>
@@ -104,7 +115,7 @@
   {:else if page === "notes"}
     <Notes {status} {list} bind:detail {progress} onSelect={selectNote} />
   {:else if page === "settings"}
-    <Settings {steps} {onAction} />
+    <Settings {steps} {onAction} onLanguageChanged={refreshStatus} />
   {:else}
     <Setup {steps} {onAction} />
   {/if}

@@ -29,7 +29,6 @@ pub(crate) enum Job {
 pub enum ProgressStage {
     Microphone,
     System,
-    Speakers,
     Saving,
 }
 

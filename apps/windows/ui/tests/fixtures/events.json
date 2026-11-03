@@ -1,0 +1,28 @@
+{
+  "notes-changed": {
+    "id": "1762070400000"
+  },
+  "notes-progress": {
+    "id": "1762070400000",
+    "stage": "microphone",
+    "doneMs": 28000,
+    "totalMs": 60000
+  },
+  "recorder-status": {
+    "seq": 7,
+    "recording": "1762070400000",
+    "elapsedMs": 61000,
+    "canRecord": true,
+    "needs": null,
+    "sources": [
+      {
+        "kind": "microphone",
+        "connected": true,
+        "device": "Microphone Array",
+        "level": 120,
+        "warnings": ["interrupted"]
+      }
+    ],
+    "progress": null
+  }
+}

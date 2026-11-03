@@ -18,6 +18,7 @@ use delia_store::settings::{Settings, load_settings, save_settings};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -66,7 +67,11 @@ pub fn open(
     }
 }
 
-/// The payload of `notes-changed`.
+/// Numbers each status the window is sent, by event or by answer, so it keeps the newest whichever arrives last.
+static NEXT_STATUS: AtomicU64 = AtomicU64::new(1);
+
+/// The payload of `notes-changed`. Its shape, and those of the other two events, are pinned by
+/// `ui/tests/fixtures/events.json`, which the page's tests read too.
 #[derive(Serialize)]
 struct Changed<'a> {
     id: &'a str,
@@ -117,6 +122,7 @@ struct ProgressView {
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusView {
+    seq: u64,
     recording: Option<String>,
     elapsed_ms: u64,
     can_record: bool,
@@ -132,7 +138,6 @@ fn progress_view(progress: &Progress) -> ProgressView {
         stage: match progress.stage {
             delia_notes::ProgressStage::Microphone => "microphone".into(),
             delia_notes::ProgressStage::System => "system".into(),
-            delia_notes::ProgressStage::Speakers => "speakers".into(),
             delia_notes::ProgressStage::Saving => "saving".into(),
         },
         done_ms: progress.done_ms,
@@ -153,6 +158,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
         Err(kind) => (false, Some(needs_text(kind))),
     };
     StatusView {
+        seq: NEXT_STATUS.fetch_add(1, Ordering::Relaxed),
         recording: status.recording.clone(),
         elapsed_ms: status.elapsed_ms,
         can_record,
@@ -433,9 +439,51 @@ pub fn notes_status(app: AppHandle, state: State<NotesState>) -> StatusView {
 
 #[cfg(test)]
 mod tests {
-    use super::{can_record, export_file_name};
+    use super::{Changed, SourceView, StatusView, can_record, export_file_name, progress_view};
     use delia_core::note::Language;
+    use delia_notes::{Progress, ProgressStage};
     use delia_speech::EngineKind;
+
+    // The three events the window listens to keep the shapes its code reads (ui/src/lib/note-file.ts).
+    #[test]
+    fn events_keep_the_shapes_the_window_reads() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../ui/tests/fixtures/events.json")).unwrap();
+        let id = "1762070400000";
+        assert_eq!(
+            serde_json::to_value(Changed { id }).unwrap(),
+            fixture["notes-changed"]
+        );
+        let progress = progress_view(&Progress {
+            id: id.into(),
+            stage: ProgressStage::Microphone,
+            done_ms: 28000,
+            total_ms: 60000,
+        });
+        assert_eq!(
+            serde_json::to_value(progress).unwrap(),
+            fixture["notes-progress"]
+        );
+        let status = StatusView {
+            seq: 7,
+            recording: Some(id.into()),
+            elapsed_ms: 61000,
+            can_record: true,
+            needs: None,
+            sources: vec![SourceView {
+                kind: "microphone".into(),
+                connected: true,
+                device: "Microphone Array".into(),
+                level: 120,
+                warnings: vec!["interrupted".into()],
+            }],
+            progress: None,
+        };
+        assert_eq!(
+            serde_json::to_value(status).unwrap(),
+            fixture["recorder-status"]
+        );
+    }
 
     // spec: recording R30
     #[test]

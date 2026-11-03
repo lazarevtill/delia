@@ -367,6 +367,18 @@
     "error.unexpected": {
       "en": "Something went wrong: {0}",
       "ru": "Что-то пошло не так: {0}"
+    },
+    "notes.meta": {
+      "en": "{0} · {1} min",
+      "ru": "{0} · {1} мин"
+    },
+    "notes.meta.status": {
+      "en": "{0} · {1} min · {2}",
+      "ru": "{0} · {1} мин · {2}"
+    },
+    "nav.label": {
+      "en": "Pages",
+      "ru": "Разделы"
     }
   }
 }

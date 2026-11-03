@@ -15,6 +15,9 @@
   const recording = $derived(status.recording !== null);
 
   async function toggle() {
+    if (pending) {
+      return; // aria-disabled, not disabled: the button keeps keyboard focus while the action runs
+    }
     pending = true;
     error = null;
     try {
@@ -36,7 +39,8 @@
     type="button"
     class="record"
     onclick={toggle}
-    disabled={pending || (!recording && !status.canRecord)}
+    disabled={!recording && !status.canRecord}
+    aria-disabled={pending}
     data-recording={recording ? "true" : undefined}
   >
     {recording ? S.recordStop() : S.recordStart()}
@@ -51,7 +55,15 @@
     {#each status.sources as source (source.kind)}
       <p class="source" data-source={source.kind}>
         <span class="name">{sourceLabel(source.kind)}</span>
-        <span class="bar" data-level={source.level}>
+        <span
+          class="bar"
+          data-level={source.level}
+          role="meter"
+          aria-label={sourceLabel(source.kind)}
+          aria-valuemin={0}
+          aria-valuemax={1000}
+          aria-valuenow={source.level}
+        >
           <span class="fill" style="width: {Math.min(100, source.level / 10)}%"></span>
         </span>
         <span class="state">{source.connected ? source.device : S.recordSourceOff()}</span>
@@ -90,7 +102,8 @@
     background: var(--delia-text);
     color: var(--delia-bg);
   }
-  button.record:disabled {
+  button.record:disabled,
+  button.record[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
   }

@@ -471,4 +471,19 @@ export const S = {
     const ru = "Что-то пошло не так: {0}";
     return fill(pick(en, ru), [a0]);
   },
+  notesMeta(a0: string, a1: string): string {
+    const en = "{0} · {1} min";
+    const ru = "{0} · {1} мин";
+    return fill(pick(en, ru), [a0, a1]);
+  },
+  notesMetaStatus(a0: string, a1: string, a2: string): string {
+    const en = "{0} · {1} min · {2}";
+    const ru = "{0} · {1} мин · {2}";
+    return fill(pick(en, ru), [a0, a1, a2]);
+  },
+  navLabel(): string {
+    const en = "Pages";
+    const ru = "Разделы";
+    return pick(en, ru);
+  },
 };

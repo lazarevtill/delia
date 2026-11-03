@@ -577,4 +577,22 @@ enum S {
         let ru = "Что-то пошло не так: {0}"
         return fill(pick(en, ru), [a0])
     }
+
+    static func notesMeta(_ a0: String, _ a1: String) -> String {
+        let en = "{0} · {1} min"
+        let ru = "{0} · {1} мин"
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func notesMetaStatus(_ a0: String, _ a1: String, _ a2: String) -> String {
+        let en = "{0} · {1} min · {2}"
+        let ru = "{0} · {1} мин · {2}"
+        return fill(pick(en, ru), [a0, a1, a2])
+    }
+
+    static func navLabel() -> String {
+        let en = "Pages"
+        let ru = "Разделы"
+        return pick(en, ru)
+    }
 }
