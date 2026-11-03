@@ -131,6 +131,32 @@ mod tests {
 
     // spec: setup R7
     #[test]
+    fn a_state_another_program_holds_for_a_moment_is_still_read() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = TempDir::new("state-held");
+        let dir = data_dir(&tmp);
+        save_setup_state(&dir, &[("a".to_string(), StepState::Skipped)]).unwrap();
+        // A backup tool opens the file without sharing it, and lets go a moment later.
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.root().join("setup-state.json"))
+            .unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            drop(held);
+        });
+        let loaded = load_setup_state(&dir);
+        release.join().unwrap();
+        assert_eq!(
+            loaded.get("a"),
+            Some(&StepState::Skipped),
+            "the skipped step survives"
+        );
+    }
+
+    // spec: setup R7
+    #[test]
     fn unreadable_state_is_moved_aside() {
         let tmp = TempDir::new("state-binary");
         let dir = data_dir(&tmp);

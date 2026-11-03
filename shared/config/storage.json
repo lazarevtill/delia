@@ -1,4 +1,4 @@
 {
-  "renameAttempts": 10,
-  "renameRetryMs": 50
+  "heldAttempts": 10,
+  "heldRetryMs": 50
 }

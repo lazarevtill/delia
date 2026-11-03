@@ -1,21 +1,21 @@
 //! The data folder's small JSON files, `setup-state.json` and `settings.json`: one way to read them and one rule for
 //! a bad file (setup R7, recording R28).
 
-use crate::atomic::write_atomic;
+use crate::atomic::{retrying, write_atomic};
 use serde::Serialize;
 use std::fs;
 use std::io;
 use std::path::Path;
 
-/// What the file at `path` gives through `parse`. `None` when it is missing, can't be read now, or is not valid. A
-/// file that was read but is not valid is renamed to `<name>.bad`, replacing an earlier one, so the defaults apply
-/// and the next save starts fresh. A file that can't be read now, as while another program holds it, is left
-/// where it is.
+/// What the file at `path` gives through `parse`. `None` when it is missing, can't be read, or is not valid. A file
+/// that was read but is not valid is renamed to `<name>.bad`, replacing an earlier one, so the defaults apply and the
+/// next save starts fresh. A file another program holds for a moment is waited out like a write's rename; one that
+/// still can't be read is left where it is.
 pub(crate) fn read_or_set_aside<T>(
     path: &Path,
     parse: impl FnOnce(&[u8]) -> Option<T>,
 ) -> Option<T> {
-    let bytes = fs::read(path).ok()?;
+    let bytes = retrying(|| fs::read(path)).ok()?;
     let parsed = parse(&bytes);
     if parsed.is_none() {
         let mut bad = path.as_os_str().to_os_string();

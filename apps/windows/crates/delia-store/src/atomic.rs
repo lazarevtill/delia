@@ -12,8 +12,8 @@ use std::time::Duration;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Config {
-    rename_attempts: u32,
-    rename_retry_ms: u64,
+    held_attempts: u32,
+    held_retry_ms: u64,
 }
 
 static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -52,15 +52,20 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     written
 }
 
-/// Renames `from` over `to`, waiting out another program that holds `to` for a moment, as a virus scanner, an
-/// indexer or a backup tool does: `renameAttempts` tries, `renameRetryMs` apart.
+/// Renames `from` over `to`, waiting out another program that holds `to` for a moment.
 fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
+    retrying(|| fs::rename(from, to))
+}
+
+/// Runs `op` on a file, waiting out another program that holds it for a moment, as a virus scanner, an indexer or a
+/// backup tool does: `heldAttempts` tries, `heldRetryMs` apart.
+pub(crate) fn retrying<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut attempt = 1;
     loop {
-        match fs::rename(from, to) {
-            Ok(()) => return Ok(()),
-            Err(e) if attempt < CONFIG.rename_attempts && held(&e) => {
-                std::thread::sleep(Duration::from_millis(CONFIG.rename_retry_ms));
+        match op() {
+            Ok(value) => return Ok(value),
+            Err(e) if attempt < CONFIG.held_attempts && held(&e) => {
+                std::thread::sleep(Duration::from_millis(CONFIG.held_retry_ms));
                 attempt += 1;
             }
             Err(e) => return Err(e),
@@ -106,7 +111,7 @@ mod tests {
 
     #[test]
     fn the_storage_config_parses() {
-        assert!(super::CONFIG.rename_attempts >= 1);
+        assert!(super::CONFIG.held_attempts >= 1);
     }
     use crate::tests::TempDir;
 

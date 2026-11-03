@@ -17,11 +17,11 @@ On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](.
 
 ## Writes
 
-`setup-state.json`, `settings.json` and each `note.json` are written whole by `apps/windows/crates/delia-store/src/atomic.rs`: to a temp file `<name>.<pid>.<n>.tmp` in the same folder, flushed to disk, then renamed over the old file. When another program holds the old file for a moment, as a virus scanner, an indexer or a backup tool does, the rename is tried again, `renameAttempts` times in all, `renameRetryMs` apart. Delia runs once at a time, so at launch the temp files a killed write left behind are removed from the data folder and from each note's folder.
+`setup-state.json`, `settings.json` and each `note.json` are written whole by `apps/windows/crates/delia-store/src/atomic.rs`: to a temp file `<name>.<pid>.<n>.tmp` in the same folder, flushed to disk, then renamed over the old file. When another program holds the old file for a moment, as a virus scanner, an indexer or a backup tool does, the rename is tried again, `heldAttempts` times in all, `heldRetryMs` apart; reading `setup-state.json` or `settings.json` at launch waits out such a program the same way. Delia runs once at a time, so at launch the temp files a killed write left behind are removed from the data folder and from each note's folder.
 
 | Key in `shared/config/storage.json` | Value | Meaning |
 |---|---|---|
-| `renameAttempts` | 10 | How many times a whole-file write tries to rename its temp file over a file another program holds. |
-| `renameRetryMs` | 50 | How long it waits between two tries. |
+| `heldAttempts` | 10 | How many times a whole-file write tries to rename its temp file over a file another program holds, and a read of `setup-state.json` or `settings.json` tries to read it. |
+| `heldRetryMs` | 50 | How long it waits between two tries. |
 
 A model file is written to `<file>.part` and flushed to disk, then renamed into place only when its size and sha256 match.
