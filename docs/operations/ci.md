@@ -23,7 +23,7 @@ Node comes from `apps/windows/.nvmrc` through `actions/setup-node`, and Rust, wi
 
 1. Restore this month's Rust build cache (below).
 2. Download the sherpa-onnx static archive of the version in the workflow's `env` into `$RUNNER_TEMP/sherpa`, check its sha256 and set `SHERPA_ONNX_ARCHIVE_DIR` to that folder, so the crate's build script never downloads it unchecked ([Build](build.md)).
-3. `node scripts/check-all.mjs`, the same command as a local run: the shared checks, `npm ci`, `npm test`, `npx svelte-check`, `cargo fmt --check`, clippy with warnings as errors, `cargo test --workspace --locked` and the debug build of `delia.exe`, stopping at the first that fails.
+3. `node scripts/check-all.mjs`, the same command as a local run: the shared checks, `npm ci`, `npm test`, `npx svelte-check`, `cargo fmt --check`, clippy with warnings as errors, `cargo test --workspace --locked`, which must pass at least one test in every crate, and the debug build of `delia.exe`, stopping at the first that fails.
 
 The debug build makes a broken Tauri configuration or icon fail the run.
 
