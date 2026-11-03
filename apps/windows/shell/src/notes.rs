@@ -445,9 +445,18 @@ pub async fn notes_export(
     .map_err(join_error)?
 }
 
-#[tauri::command(async)]
-pub fn notes_status(app: AppHandle, state: State<NotesState>) -> StatusView {
-    status_view(&app, &state.notes.status())
+/// The recorder's lock is held while a source reopens, up to `deviceAnswerMs` per source, so the status is read on a
+/// blocking thread and not on an async worker.
+#[tauri::command]
+pub async fn notes_status(
+    app: AppHandle,
+    state: State<'_, NotesState>,
+) -> Result<StatusView, String> {
+    let notes = Arc::clone(&state.notes);
+    let status = tauri::async_runtime::spawn_blocking(move || notes.status())
+        .await
+        .map_err(join_error)?;
+    Ok(status_view(&app, &status))
 }
 
 #[cfg(test)]
