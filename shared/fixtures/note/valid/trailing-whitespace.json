@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "1762167600000",
+  "title": "Launch review 🚀  ",
+  "startMs": 1762167600000,
+  "endMs": 1762167690000,
+  "startLocal": "2025-11-03 12:00",
+  "status": "ready",
+  "language": "auto",
+  "error": null,
+  "sources": [
+    {
+      "kind": "microphone",
+      "devices": [
+        "Microphone (Realtek(R) Audio)"
+      ],
+      "received": true,
+      "peakPermille": 380,
+      "warnings": []
+    }
+  ],
+  "speakers": [
+    {
+      "id": "me",
+      "name": "Me",
+      "color": 0,
+      "isMe": true,
+      "voicePrint": null
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "speaker": "me",
+      "startMs": 1500,
+      "endMs": 4000,
+      "text": "Ship it on Friday 🎉  "
+    }
+  ]
+}

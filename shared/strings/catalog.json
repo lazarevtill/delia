@@ -257,8 +257,8 @@
       "ru": "Запись этого звонка пропала."
     },
     "notes.error.audio-unreadable": {
-      "en": "The recording could not be read: {0}",
-      "ru": "Не удалось прочитать запись: {0}"
+      "en": "The recording could not be read. {0}",
+      "ru": "Не удалось прочитать запись. {0}"
     },
     "notes.error.model-missing": {
       "en": "The speech model is not installed. Retry once setup has downloaded it.",
@@ -273,8 +273,8 @@
       "ru": "Не удалось разделить голоса, запись сохранена для повтора. {0}"
     },
     "notes.error.save-failed": {
-      "en": "The note could not be saved: {0}",
-      "ru": "Не удалось сохранить заметку: {0}"
+      "en": "The note could not be saved. {0}",
+      "ru": "Не удалось сохранить заметку. {0}"
     },
     "notes.warning.interrupted": {
       "en": "{0}: the audio was interrupted; some may be missing.",
@@ -343,6 +343,70 @@
     "notes.retranscribe.ru": {
       "en": "Russian (GigaAM)",
       "ru": "Русский (GigaAM)"
+    },
+    "notes.error.gone": {
+      "en": "This note is no longer there.",
+      "ru": "Этой заметки больше нет."
+    },
+    "notes.error.changed": {
+      "en": "This note changed in the meantime. Try again.",
+      "ru": "Заметка за это время изменилась. Попробуйте ещё раз."
+    },
+    "notes.error.export": {
+      "en": "The note could not be exported: {0}",
+      "ru": "Не удалось экспортировать заметку: {0}"
+    },
+    "record.error.not-recording": {
+      "en": "No recording is running.",
+      "ru": "Запись не идёт."
+    },
+    "settings.error.save": {
+      "en": "The setting could not be saved: {0}",
+      "ru": "Не удалось сохранить настройку: {0}"
+    },
+    "error.unexpected": {
+      "en": "Something went wrong: {0}",
+      "ru": "Что-то пошло не так: {0}"
+    },
+    "notes.meta": {
+      "en": "{0} · {1} min",
+      "ru": "{0} · {1} мин"
+    },
+    "notes.meta.status": {
+      "en": "{0} · {1} min · {2}",
+      "ru": "{0} · {1} мин · {2}"
+    },
+    "nav.label": {
+      "en": "Pages",
+      "ru": "Разделы"
+    },
+    "audio.cause.no-device": {
+      "en": "no device is connected",
+      "ru": "устройство не подключено"
+    },
+    "audio.cause.no-answer": {
+      "en": "the device did not answer in {0} ms",
+      "ru": "устройство не ответило за {0} мс"
+    },
+    "audio.cause.format": {
+      "en": "the device's sample format {0} is not supported",
+      "ru": "формат звука устройства {0} не поддерживается"
+    },
+    "download.error.status": {
+      "en": "the server answered HTTP {0}",
+      "ru": "сервер ответил HTTP {0}"
+    },
+    "download.error.redirects": {
+      "en": "more than {0} redirects",
+      "ru": "больше {0} перенаправлений"
+    },
+    "download.error.too-long": {
+      "en": "{0} is larger than the manifest says",
+      "ru": "{0} больше, чем указано в манифесте"
+    },
+    "unit.percent": {
+      "en": "{0} %",
+      "ru": "{0} %"
     }
   }
 }

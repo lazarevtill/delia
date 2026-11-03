@@ -37,7 +37,7 @@ A key becomes one function. Dots and hyphens are word breaks: `tray.open` is `tr
 
 The language is the system UI language, read at each call: Russian when it starts with `ru`, otherwise English.
 
-- TypeScript reads `navigator.language`.
+- TypeScript takes the shell's language, which the shell sets as `globalThis.deliaLanguage` before the page runs, so the page and the shell always agree; without it, as in the tests, `navigator.language`.
 - Swift reads `Locale.preferredLanguages.first`.
 - Rust calls `GetUserDefaultUILanguage` and takes Russian when the primary language id is `0x19`.
 

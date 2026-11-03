@@ -69,6 +69,29 @@ class Fixtures(FixturesTree):
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("windows", errors[0])
 
+    def test_a_comment_does_not_read_an_area(self):
+        self.write(SWIFT, READS)
+        for text in (
+            "// shared/fixtures/note comes later\n",
+            "//! Reads every fixture in `shared/fixtures/note/`.\n",
+            '/* let dir = "shared/fixtures/note"; */\n',
+            'let url = "https://example.com"; // "shared/fixtures/note"\n',
+        ):
+            self.write(RUST, text)
+            errors = fixtures.check(self.root)
+            self.assertEqual(len(errors), 1, (text, errors))
+            self.assertIn("windows", errors[0])
+
+    def test_a_string_literal_reads_an_area(self):
+        self.write(SWIFT, READS)
+        for text in (
+            'let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../shared/fixtures/note");\n',
+            "let q = '\"'; let p = r#\"{\"dir\": \"shared/fixtures/note\"}\"#; // a \"comment\n",
+            'let s = "a \\" quote, // not a comment"; let p = "shared/fixtures/note";\n',
+        ):
+            self.write(RUST, text)
+            self.assertEqual(fixtures.check(self.root), [], text)
+
     def test_pending_json_problems_are_error_lines(self):
         self.write(RUST, READS)
         self.write(SWIFT, READS)

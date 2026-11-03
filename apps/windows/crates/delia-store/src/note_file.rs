@@ -104,8 +104,9 @@ pub fn parse_note(bytes: &[u8]) -> Result<Note, NoteFormatError> {
             )));
         }
     }
+    // From the bytes, not `value`: a `Value` keeps only the last of two equal keys, and serde rejects a repeat.
     let file: NoteJson =
-        serde_json::from_value(value).map_err(|e| NoteFormatError(e.to_string()))?;
+        serde_json::from_slice(bytes).map_err(|e| NoteFormatError(e.to_string()))?;
     from_json(file)
 }
 
@@ -138,10 +139,18 @@ fn from_json(file: NoteJson) -> Result<Note, NoteFormatError> {
     }
     let error = match file.error {
         None => None,
-        Some(e) => Some(NoteError {
-            code: spelled(&e.code, ErrorCode::parse, "error code")?,
-            detail: e.detail,
-        }),
+        Some(e) => match spelled(&e.code, ErrorCode::parse, "error code")? {
+            // Recording R8: a failed audio delete leaves the note ready, so no note stores this code.
+            ErrorCode::DeleteFailed => {
+                return Err(NoteFormatError(
+                    "error code \"delete-failed\" is never stored in a note".to_string(),
+                ));
+            }
+            code => Some(NoteError {
+                code,
+                detail: e.detail,
+            }),
+        },
     };
     let mut sources = Vec::new();
     for s in file.sources {
@@ -330,5 +339,14 @@ mod tests {
         let missing = text.replace("\"schemaVersion\": 1,", "");
         assert!(parse_note(missing.as_bytes()).is_err());
         assert!(parse_note(b"[]").is_err());
+    }
+
+    // spec: note R3
+    #[test]
+    fn a_repeated_key_is_rejected_at_any_level() {
+        let text = String::from_utf8(write_note(&with_print(vec![1]))).unwrap();
+        let nested = text.replace("\"model\": \"m\",", "\"model\": \"m\", \"model\": \"n\",");
+        let e = parse_note(nested.as_bytes()).unwrap_err().to_string();
+        assert!(e.contains("duplicate field `model`"), "{e}");
     }
 }

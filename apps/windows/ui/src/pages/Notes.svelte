@@ -32,14 +32,19 @@
 
   let pending = $state(false);
   let error = $state<string | null>(null);
-  let exported = $state<string | null>(null);
+  /** Where the last export was saved, shown only with the note it was made from. */
+  let exported = $state<{ id: string; text: string } | null>(null);
   let retranscribeLanguage = $state("auto");
 
-  async function retranscribe(id: string, language: string) {
+  // One action at a time. Buttons are aria-disabled while one runs, not disabled, so keyboard focus stays on them.
+  async function act(action: () => Promise<void>) {
+    if (pending) {
+      return;
+    }
     pending = true;
     error = null;
     try {
-      await invoke("notes_retranscribe", { id, language });
+      await action();
     } catch (e) {
       error = String(e);
     } finally {
@@ -47,32 +52,38 @@
     }
   }
 
-  async function retry(id: string) {
-    pending = true;
-    error = null;
-    try {
-      await invoke("notes_retry", { id });
-    } catch (e) {
-      error = String(e);
-    } finally {
-      pending = false;
-    }
+  function retranscribe(id: string, language: string) {
+    void act(() => invoke("notes_retranscribe", { id, language }));
   }
 
-  async function exportNote(id: string) {
-    pending = true;
-    error = null;
-    exported = null;
-    try {
+  function retry(id: string) {
+    void act(() => invoke("notes_retry", { id }));
+  }
+
+  // R29: a recording or failed note's language can change; the next run uses it. A change that is refused, or made
+  // while another action runs, puts the select back on the note's language.
+  function setLanguage(id: string, select: HTMLSelectElement, current: string) {
+    if (pending) {
+      select.value = current;
+      return;
+    }
+    void act(async () => {
+      try {
+        await invoke("notes_set_language", { id, language: select.value });
+      } catch (e) {
+        select.value = current;
+        throw e;
+      }
+    });
+  }
+
+  function exportNote(id: string) {
+    void act(async () => {
       const path = await invoke<string | null>("notes_export", { id });
       if (path !== null) {
-        exported = S.notesExported(path);
+        exported = { id, text: S.notesExported(path) };
       }
-    } catch (e) {
-      error = String(e);
-    } finally {
-      pending = false;
-    }
+    });
   }
 
   const detailProgress = $derived(
@@ -100,7 +111,7 @@
       >
         <span class="title">{note.title}</span>
         <span class="meta">
-          {note.startLocal} · {minutes(note.startMs, note.endMs)} {S.exportMinutes()} · {statusLabel(note.status)}
+          {S.notesMetaStatus(note.startLocal, String(minutes(note.startMs, note.endMs)), statusLabel(note.status))}
         </span>
       </button>
     {/each}
@@ -114,9 +125,20 @@
       <p class="empty">{S.notesSelect()}</p>
     {:else}
       <h2>{detail.title}</h2>
-      <p class="meta">
-        {detail.startLocal} · {minutes(detail.startMs, detail.endMs)} {S.exportMinutes()}
-      </p>
+      <p class="meta">{S.notesMeta(detail.startLocal, String(minutes(detail.startMs, detail.endMs)))}</p>
+      {#if detail.status === "recording" || detail.status === "failed"}
+        <label class="language">
+          {S.notesLanguage()}
+          <select
+            value={detail.language}
+            onchange={(event) => setLanguage(detail.id, event.currentTarget, detail.language)}
+            aria-disabled={pending}
+          >
+            <option value="auto">{S.notesRetranscribeAuto()}</option>
+            <option value="ru">{S.notesRetranscribeRu()}</option>
+          </select>
+        </label>
+      {/if}
       {#each noteWarnings(detail) as warning (warning.kind + warning.code)}
         <p class="warning">{warningLabel(warning.kind, warning.code)}</p>
       {/each}
@@ -125,7 +147,7 @@
           {errorLabel(detail.error.code, detail.error.detail)}
         </p>
         {#if detail.status === "failed" && detail.error.code !== "audio-missing"}
-          <button type="button" onclick={() => retry(detail.id)} disabled={pending}>
+          <button type="button" onclick={() => retry(detail.id)} aria-disabled={pending}>
             {S.notesActionRetry()}
           </button>
         {/if}
@@ -149,13 +171,13 @@
         </ul>
       {/if}
       {#if detail.status === "ready"}
-        <button type="button" class="export" onclick={() => exportNote(detail.id)} disabled={pending}>
+        <button type="button" class="export" onclick={() => exportNote(detail.id)} aria-disabled={pending}>
           {S.notesActionExport()}
         </button>
       {/if}
       {#if detail.status === "ready" && list.notes.find((n) => n.id === detail.id)?.audioKept}
         <div class="retranscribe">
-          <button type="button" onclick={() => retranscribe(detail.id, retranscribeLanguage)} disabled={pending}>
+          <button type="button" onclick={() => retranscribe(detail.id, retranscribeLanguage)} aria-disabled={pending}>
             {S.notesActionRetranscribe()}
           </button>
           <select aria-label={S.notesLanguage()} bind:value={retranscribeLanguage}>
@@ -164,8 +186,8 @@
           </select>
         </div>
       {/if}
-      {#if exported !== null}
-        <p class="exported">{exported}</p>
+      {#if exported !== null && exported.id === detail.id}
+        <p class="exported" role="status">{exported.text}</p>
       {/if}
     {/if}
   </section>

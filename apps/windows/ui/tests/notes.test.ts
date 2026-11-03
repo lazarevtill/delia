@@ -3,8 +3,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { clock, minutes, noteWarnings, percent, speakerName } from "../src/lib/notes.ts";
-import type { NoteFile } from "../src/lib/note-file.ts";
+import {
+  clock,
+  errorLabel,
+  latest,
+  minutes,
+  newerStatus,
+  noteWarnings,
+  progressLabel,
+  speakerName,
+  statusLabel,
+  warningLabel,
+} from "../src/lib/notes.ts";
+import type { NoteFile, NotesChanged, ProgressView, StatusView } from "../src/lib/note-file.ts";
+import { S } from "../src/lib/strings.ts";
+import events from "./fixtures/events.json" with { type: "json" };
 
 function fixture(): NoteFile {
   const path = new URL("../../../../shared/fixtures/note/valid/ready-call.json", import.meta.url);
@@ -24,11 +37,48 @@ test("minutes count a short call as one and round up", () => {
   assert.equal(minutes(start, start + 90000), 2);
 });
 
-test("percent is floored, 0 without a total, at most 100", () => {
-  assert.equal(percent(5000, 0), 0);
-  assert.equal(percent(30000, 0), 0);
-  assert.equal(percent(1, 3), 33);
-  assert.equal(percent(150, 100), 100);
+// The shell's Rust test serializes each event into this same fixture, so a shape the window does not read fails
+// one side or the other: here at type-check time, there at `cargo test`.
+const changed: NotesChanged = events["notes-changed"];
+const progressEvent = events["notes-progress"] as ProgressView;
+const recorderStatus = events["recorder-status"] as StatusView;
+
+test("the events carry what the window reads", () => {
+  assert.equal(changed.id, "1762070400000");
+  assert.equal(progressLabel(progressEvent.stage, progressEvent.doneMs, progressEvent.totalMs), S.notesStageMicrophone("0:28", "1:00"));
+  assert.equal(recorderStatus.sources[0].level, 120);
+});
+
+test("newerStatus keeps the status with the larger seq, whichever arrives last", () => {
+  const older = { ...recorderStatus, seq: 3, recording: null };
+  assert.equal(newerStatus(recorderStatus, older), recorderStatus);
+  assert.equal(newerStatus(older, recorderStatus), recorderStatus);
+});
+
+test("latest keeps only the answer to the newest ask, whichever arrives last", async () => {
+  const ask = latest<string>();
+  let answerFirst: (value: string) => void = () => {};
+  const first = ask(() => new Promise((resolve) => (answerFirst = resolve)));
+  const second = ask(async () => "ready");
+  assert.equal(await second, "ready");
+  answerFirst("processing");
+  assert.equal(await first, undefined, "an older answer that lands last is dropped");
+  assert.equal(await ask(async () => "next"), "next");
+});
+
+test("every status, warning and error code of the note file has its own label", () => {
+  const statuses = ["recording", "processing", "ready", "failed"].map(statusLabel);
+  assert.equal(new Set(statuses).size, 4);
+  const warnings = ["interrupted", "disconnected", "unavailable", "overrun", "write-failed"].map((code) =>
+    warningLabel("microphone", code),
+  );
+  assert.equal(new Set(warnings).size, 5);
+  const errors = ["audio-missing", "audio-unreadable", "model-missing", "decode-failed", "diarize-failed", "save-failed"].map(
+    (code) => errorLabel(code, "x"),
+  );
+  assert.equal(new Set(errors).size, 6);
+  assert.equal(errorLabel("from-a-newer-app", ""), S.errorUnexpected("from-a-newer-app"), "an unknown code is shown as it is");
+  assert.equal(statusLabel("from-a-newer-app"), "from-a-newer-app");
 });
 
 test("noteWarnings lists a note's warnings in source order", () => {

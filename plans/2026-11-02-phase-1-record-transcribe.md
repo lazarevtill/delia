@@ -19,6 +19,8 @@
 - Branch `phase-1` starts from `phase-0` while phase 0's last tasks finish; `phase-0` is merged forward into it after each of them. Push after every task. The pull request is `phase-1` → `main`, after `phase-0` is merged.
 - Coucou reference code: the checkout `coucou-meetings`, branch `till/meetings` at `77cca6f`. "From" lines name paths inside it.
 
+**Status:** Tasks 1–11b are done. Tasks 12–14 are open.
+
 ## Global Constraints
 
 Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, versions, nothing hardcoded, strings, secrets, docs, tests, commits, line endings, desktop input, brand). In addition:
@@ -36,7 +38,7 @@ Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, 
 - **Dependencies:** cpal, `windows`, ureq, sha2 and `serde`/`serde_json` (outside `delia-core`) are allowed. Each is the latest stable at task time (crates.io API `max_stable_version` and the GitHub release), pinned `=x.y.z`, with a row in `docs/architecture/dependencies.md`. On 2026-11-02 they were cpal 0.18.2, ureq 3.5.0, sha2 0.11.1, windows 0.62.2, serde 1.0.229, serde_json 1.0.154, sherpa-onnx 2.0.1; check them again. No other new dependency.
 - **Shared config:** each crate reads its `shared/config/*.json` with `include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../shared/config/<file>.json"))`, parsed once (`OnceLock`). Pure functions in `delia-core` take these values as parameters.
 - **Network:** only model downloads, only through `delia-net`, only to the pinned URLs and their allowed redirect hosts. No call content ever goes out. `docs/architecture/privacy.md` lists every destination.
-- **Audio** stays on the computer, in the note's folder, and is deleted once the ready note is saved (design §6.3).
+- **Audio** stays on the computer, in the note's folder. Once the ready note is saved, it is kept for re-transcription under a local budget (`audioRetentionBytes`, `docs/specs/recording.md` R31), and the oldest is swept beyond it (design §6.3).
 - **No action without a click:** a recording starts only from the Record button (the `notes_start` command). Tests call the library directly; nothing in the product starts a recording on its own.
 - **Hardware tests:** `#[ignore = "hardware: …"]`, and each one panics with a clear message unless `DELIA_HW_TESTS=1`. They find the models in `DELIA_MODELS_DIR`, defaulting to `%LOCALAPPDATA%\cloud.lazarev.delia\models`, and fail (never pass) with "run Delia's setup first" when a model is missing.
 - **The sherpa-onnx static archive** reaches the build through `SHERPA_ONNX_ARCHIVE_DIR`: a folder holding `sherpa-onnx-v2.0.1-win-x64-static-MT-Release-lib.tar.bz2` (122,863,596 bytes, sha256 `23e7b986b197eda0bbc47ff3d7d5c87afd6ef2b9077214ba26b0f1ec52ef0e66`). CI downloads it from the k2-fsa GitHub release and checks the sha256; on the dev PC, `docs/operations/build.md` says how.
@@ -54,7 +56,7 @@ Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, 
    - **Expected:** Record is disabled with `record.needs-gigaam`. A Russian note whose run starts without GigaAM fails with `model-missing`, keeps its audio, and Retry works after the download.
    - **Pinned by:** Task 11, `russian_without_gigaam_fails_with_model_missing_and_keeps_audio` and the shell test `can_record_needs_the_engine_of_the_chosen_language`.
 4. **A headset is unplugged mid-call.**
-   - **Expected:** the other source keeps recording. The lost source reopens on the device that is now the default, and the gap is digital silence on the call's timeline. `disconnected` stays in the note after processing and after the audio is deleted.
+   - **Expected:** the other source keeps recording. The lost source reopens on the device that is now the default, and the gap is digital silence on the call's timeline. `disconnected` stays in the note after processing and after its audio is swept by the retention budget.
    - **Pinned by:** Task 5, `recovery_follows_failures_and_device_changes` and `delayed_sources_and_reconnections_preserve_the_call_timeline`; Task 8, `final_note_keeps_capture_warnings`.
 5. **A note file written by a newer Delia, or edited by hand.**
    - **Expected:** it is not listed and never rewritten, moved or deleted, and the Notes page says how many notes could not be opened.
@@ -81,8 +83,8 @@ Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, 
 - **Produces:** the fixture formats below. Tasks 2 and 3 read them, and so will the Mac.
 
 **`docs/specs/recording.md`:**
-- **What the user sees:** Record on Home and Notes. While recording: the elapsed time, both sources with their level, and any warning. After Stop, the note shows "Transcribing" with its progress, then the transcript. A failed note shows why, with Retry. The audio is deleted once the note is saved.
-- **Pipeline order:** final transcript (microphone, then the computer's sound) → speakers and voice prints → note saved → audio deleted.
+- **What the user sees:** Record on Home and Notes. While recording: the elapsed time, both sources with their level, and any warning. After Stop, the note shows "Transcribing" with its progress, then the transcript. A failed note shows why, with Retry. The audio is kept under the retention budget (recording R31) for Re-transcribe.
+- **Pipeline order:** final transcript (microphone, then the computer's sound) → speakers and voice prints → note saved → audio kept or swept by the retention budget.
 - **Settings:** `shared/config/recording.json`, `shared/config/speech.json`. They don't exist yet, so this line is added by the tasks that create them.
 - **Failure and privacy:** a failed step keeps the audio for Retry, and audio never leaves the computer.
 - **Fixtures:** `shared/fixtures/recording/`.
@@ -127,7 +129,7 @@ Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, 
   - `{"type": "decode", "source": 0, "chunk": 0}`
   - `{"type": "markFailed", "code": "…", "detail": "…"}`
 - **Stages:** `recording`, `preparing`, `{"type": "transcribing", "source": 0, "chunk": 0}`, `diarizing`, `saving`, `deletingAudio`, `done`, `failed`.
-- **Error codes:** `audio-missing`, `audio-unreadable`, `model-missing`, `decode-failed`, `diarize-failed`, `save-failed`.
+- **Error codes:** `audio-missing`, `audio-unreadable`, `model-missing`, `decode-failed`, `diarize-failed`, `save-failed`, `delete-failed`.
 - **How fixtures are read:** effects are compared in order, and `stage` is the stage after the event. `start-stages.json` instead holds `"cases": [{"status": "processing", "stage": {"type": "recording"}}]`.
 
 | File | Rules | What it pins |
@@ -241,7 +243,7 @@ Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteStatus { Recording, Processing, Ready, Failed }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ErrorCode { AudioMissing, AudioUnreadable, ModelMissing, DecodeFailed, DiarizeFailed, SaveFailed }
+pub enum ErrorCode { AudioMissing, AudioUnreadable, ModelMissing, DecodeFailed, DiarizeFailed, SaveFailed, DeleteFailed }
 // each has: pub fn as_str(self) -> &'static str; pub fn parse(s: &str) -> Option<Self>  (the fixture spellings)
 
 // delia_core::pipeline
@@ -1329,7 +1331,7 @@ Last and separable: the slice works without it. It is in design §7.1 ("with a l
 - **Spec coverage:**
   - §7.1 pipeline order and the five guarantees:
     - failed step keeps audio: recording R6, R8, Tasks 2 and 8
-    - saved before audio deleted: R5, Tasks 2 and 8
+    - saved before audio is released: R5, Tasks 2 and 8
     - lost-audio warnings stay: R17, R23, Tasks 5 and 8, plus note fixture `ready-call.json`
     - exact digital silence skipped: R3, speech R3
     - a failed chunk fails the run: R7
@@ -1345,7 +1347,7 @@ Last and separable: the slice works without it. It is in design §7.1 ("with a l
   - §6.2: the modules core, audio, speech, store, net, notes and shell + ui, all in the crate graph. `calendar` and `ai` are not phase 1.
   - §6.3:
     - `%LOCALAPPDATA%` data folder and `notes/<id>/note.json`: Task 3
-    - audio deleted after save: R5
+    - audio kept or swept after save: R5, R31
     - model downloads with allowed hosts and sha256: Task 4
   - §7.6:
     - prints per turn before deletion, averaged prints only, no print-based label under 1.5 s: Task 12

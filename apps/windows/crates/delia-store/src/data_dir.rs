@@ -31,7 +31,10 @@ impl DataDir {
                 "shared/config/app.json has no identifier",
             )
         })?;
-        DataDir::at(PathBuf::from(base).join(identifier))
+        let dir = DataDir::at(PathBuf::from(base).join(identifier))?;
+        // The temp files of a settings or setup-state write cut short by a kill.
+        crate::remove_stale_temps(dir.root());
+        Ok(dir)
     }
 
     /// A data folder at `root`, created. For tests.

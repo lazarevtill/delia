@@ -2,6 +2,8 @@ name: Shared
 
 on:
   push:
+    branches:
+      - main
   pull_request:
 
 permissions:

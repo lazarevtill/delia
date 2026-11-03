@@ -1,5 +1,6 @@
 """The docs check and the generated doc index (docs/README.md)."""
 import codecs
+import itertools
 import os
 import re
 from pathlib import Path
@@ -12,31 +13,48 @@ MODULE_GLOBS = ("apps/windows/crates/*", "apps/windows/shell", "apps/mac/Package
 MODULE_DOC_FOLDERS = ("specs", "architecture")
 
 TITLE = re.compile(r"# (?=\S)")
-NOT_PLAIN = re.compile(r"\s*(#{1,6}(\s|$)|([-*+]|\d+[.)])(\s|$))")  # heading or list item
-FENCE = re.compile(r"\s*(```|~~~)")
+# a heading, list item, table row, quote, HTML, code fence or thematic break (---): not a plain paragraph line
+NOT_PLAIN = re.compile(r"\s*(?:#{1,6}(?:\s|$)|(?:[-*+]|\d+[.)])(?:\s|$)|[|><]|```|~~~|(?P<rule>[-*_])(?:\s*(?P=rule)){2,}\s*$)")
+DELIMITER_ROW = re.compile(r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")  # the "--- | :-:" row under a table's header row
+FENCE = re.compile(r"\s*(`{3,}(?=[^`]*$)|~{3,})")  # a backtick fence's info string holds no backtick
 CODE = re.compile(r"`([^`]+)`")
 PATH = re.compile(r"(?:apps|shared|tools|docs|plans|\.github)/\S*\Z", re.IGNORECASE)  # a wrong-case prefix is a wrong path
-LINK = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+DEST = r"<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?"  # a link target; it may hold one level of balanced parentheses: a_(b).md
+LINK_TITLE = r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?"
+LINK = re.compile(r"!?\[[^\]]*\]\(\s*" + DEST + LINK_TITLE + r"\s*\)")
+DEFINITION = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:\s*" + DEST + LINK_TITLE + r"\s*$")  # [ref]: target; [^1]: is a footnote
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 HEADING = re.compile(r"#{1,3} \S")
 
 
+def _fenced(text):
+    """([(number, line) outside fenced code blocks], number of the line that opens a fence never closed, or None).
+
+    As in CommonMark, a fence closes only with the same character, at least as many of them, and nothing after.
+    """
+    outside, fence, opened = [], None, None
+    for n, line in enumerate(text.splitlines(), 1):
+        m = FENCE.match(line)
+        if fence is None and m:
+            fence, opened = m.group(1), n
+        elif fence is None:
+            outside.append((n, line))
+        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line[m.end():].strip():
+            fence = None
+    return outside, (opened if fence else None)
+
+
 def _lines(text):
     """(number, line) for each line outside fenced code blocks."""
-    fenced = False
-    for n, line in enumerate(text.splitlines(), 1):
-        if FENCE.match(line):
-            fenced = not fenced
-        elif not fenced:
-            yield n, line
+    return _fenced(text)[0]
 
 
 def _head(text):
-    """(title or None, scope line) of a doc; the scope line is the first non-empty line after the title."""
+    """(title or None, scope line, the line after it) of a doc; the scope line is the first non-empty line after the title."""
     lines = text.splitlines()
     title = lines[0][2:].strip() if lines and TITLE.match(lines[0]) else None
-    scope = next((line.strip() for line in lines[1:] if line.strip()), "")
-    return title, scope
+    rest = list(itertools.dropwhile(lambda line: not line.strip(), lines[1:])) + ["", ""]
+    return title, rest[0].strip(), rest[1]
 
 
 def _exists(base, rel):
@@ -109,16 +127,19 @@ def _doc_errors(root, doc):
         text = read(doc)
     except (OSError, ValueError) as e:
         return errors + [f"{rel}: {getattr(e, 'strerror', None) or e}"]
-    title, scope = _head(text)
+    title, scope, after = _head(text)
     if title is None:
         errors.append(f"{rel}:1: line 1 must be '# <Title>'")
-    elif not scope or NOT_PLAIN.match(scope):
-        errors.append(f"{rel}: no scope line; the first non-empty line after the title must be a plain sentence, not a heading or a list")
-    for n, line in _lines(text):
+    elif not scope or NOT_PLAIN.match(scope) or ("|" in scope and DELIMITER_ROW.match(after)):
+        errors.append(f"{rel}: no scope line; the first non-empty line after the title must be a plain sentence, not a heading, list, table, quote, HTML, code fence or rule")
+    lines, unclosed = _fenced(text)
+    if unclosed:
+        errors.append(f"{rel}:{unclosed}: this code fence is never closed, so the rest of the doc is not checked")
+    for n, line in lines:
         for span in CODE.findall(line):
             if PATH.match(span) and not _exists(root, span):
                 errors.append(f"{rel}:{n}: `{span}` does not exist")
-        for target in LINK.findall(CODE.sub("", line)):
+        for target in LINK.findall(CODE.sub("", line)) + DEFINITION.findall(line):
             path = unquote(re.split(r"[#?]", target, maxsplit=1)[0])
             if path and not SCHEME.match(target) and not _exists(doc.parent, path):
                 errors.append(f"{rel}:{n}: link {target} does not resolve")
@@ -153,7 +174,7 @@ def index(root):
         entries = []
         for doc in _md_files(root / "docs" / folder, deep=False):
             try:
-                title, scope = _head(read(doc))
+                title, scope, _ = _head(read(doc))
             except (OSError, ValueError):  # the doc check reports it
                 title, scope = None, ""
             entries.append(f"- [{title or doc.stem}]({folder}/{doc.name}) — {scope}")

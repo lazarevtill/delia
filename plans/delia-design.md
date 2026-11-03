@@ -65,7 +65,9 @@ Anti-goals: Delia fails even if it works when any of these happens.
   - Any OpenAI-compatible endpoint: LiteLLM, a self-hosted llama.cpp server, Ollama, LM Studio and so on.
   - On the Mac also Apple Intelligence.
   - No CLI-based engines.
+- **Speech languages:** Delia works best in English, Russian and Spanish, and well in the others.
 - **Russian:** "best possible" speech-to-text, which means GigaAM (§7.8).
+- **Spanish:** a Spanish-specific model comes later; which one is still open (§11).
 - **NPU on Windows** through OpenVINO, accepted by a tolerance rule (§7.8).
 - **Interface languages:** English and Russian until the first release.
 
@@ -236,11 +238,11 @@ Each subsection becomes one spec. "From" names the Coucou code to port: the fork
   1. final transcript
   2. diarization and voice prints
   3. note saved and synced
-  4. audio deleted
+  4. audio kept under the retention budget (§6.3), the oldest swept
   5. summary
 - Guarantees, kept from Coucou and pinned by the pipeline fixtures:
   - A failed step keeps the audio for retry.
-  - The note is saved and synced before any audio is deleted.
+  - The note is saved and synced before any audio is swept.
   - Lost-audio warnings stay in the note.
   - Exact digital silence is skipped.
   - A failed chunk fails the run; it never saves a partial transcript as complete.
@@ -306,7 +308,7 @@ Each subsection becomes one spec. "From" names the Coucou code to port: the fork
 - **From:** meetings plan G3 and G4.
 
 ### 7.6 Voice prints and voice memory
-- Each speaker turn gets a voice print before the audio is deleted (§7.1): FluidAudio on the Mac, sherpa `SpeakerEmbeddingExtractor` on Windows.
+- Each speaker turn gets a voice print during the pipeline run (§7.1): FluidAudio on the Mac, sherpa `SpeakerEmbeddingExtractor` on Windows.
 - Optional, off by default: remembered voices.
   - Only vectors are stored, never audio.
   - Each vector records its model.
@@ -346,6 +348,7 @@ Off for now. There is no Slack code, setting or network access. A real integrati
   - From Rust, GigaAM gives exactly the Python spike's text at 15, 20, 25 and 28 s, with FLEURS-ru WER 4.05–4.10 % (hw-tests B1).
   - 15 s is safe but adds joins: one word was lost in the 10-minute file, and joins break sentences in the punctuated text. 20 s has the same speed with few joins.
   - With automatic language identification (Phase 4), the chunk that straddles a language switch goes whole to one engine. 15 s chunks keep that to a few seconds; 28 s chunks sent up to 41 s of English to GigaAM (hw-tests B2). Phase 4 decides the chunk size with that in mind.
+- **Spanish:** no engine of its own yet; Parakeet v3 transcribes it. A Spanish-specific model is an open question (§11).
 - **Known limits, stated in the spec:**
   - English terms inside Russian speech come out as nonsense.
   - The punctuation and number style changes where the engine switches.
@@ -480,6 +483,7 @@ Each phase becomes its own plan and ends with something the owner can run.
 
 ## 11. Open questions for the owner
 
+- **The Spanish model,** to be discussed: which Spanish-specific engine makes Spanish as good as English and Russian (§3), and in which phase. Until then Spanish is transcribed by Parakeet v3, the multilingual default, through Auto (§7.8).
 - **The brand's licence,** before the repo goes public (Phase 8): MIT with the code, or reserved apart from it, as Coucou does for its artwork.
 
 ## 12. Calls made for the owner (check these)

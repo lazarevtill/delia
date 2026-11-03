@@ -2,8 +2,10 @@
 
 type Lang = "en" | "ru";
 
+// The shell names its own language before the page runs, so the window and the shell always agree.
 function lang(): Lang {
-  return navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
+  const shell = (globalThis as { deliaLanguage?: string }).deliaLanguage;
+  return (shell ?? navigator.language).toLowerCase().startsWith("ru") ? "ru" : "en";
 }
 
 function pick(en: string, ru: string): string {
@@ -332,8 +334,8 @@ export const S = {
     return pick(en, ru);
   },
   notesErrorAudioUnreadable(a0: string): string {
-    const en = "The recording could not be read: {0}";
-    const ru = "Не удалось прочитать запись: {0}";
+    const en = "The recording could not be read. {0}";
+    const ru = "Не удалось прочитать запись. {0}";
     return fill(pick(en, ru), [a0]);
   },
   notesErrorModelMissing(): string {
@@ -352,8 +354,8 @@ export const S = {
     return fill(pick(en, ru), [a0]);
   },
   notesErrorSaveFailed(a0: string): string {
-    const en = "The note could not be saved: {0}";
-    const ru = "Не удалось сохранить заметку: {0}";
+    const en = "The note could not be saved. {0}";
+    const ru = "Не удалось сохранить заметку. {0}";
     return fill(pick(en, ru), [a0]);
   },
   notesWarningInterrupted(a0: string): string {
@@ -440,5 +442,85 @@ export const S = {
     const en = "Russian (GigaAM)";
     const ru = "Русский (GigaAM)";
     return pick(en, ru);
+  },
+  notesErrorGone(): string {
+    const en = "This note is no longer there.";
+    const ru = "Этой заметки больше нет.";
+    return pick(en, ru);
+  },
+  notesErrorChanged(): string {
+    const en = "This note changed in the meantime. Try again.";
+    const ru = "Заметка за это время изменилась. Попробуйте ещё раз.";
+    return pick(en, ru);
+  },
+  notesErrorExport(a0: string): string {
+    const en = "The note could not be exported: {0}";
+    const ru = "Не удалось экспортировать заметку: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  recordErrorNotRecording(): string {
+    const en = "No recording is running.";
+    const ru = "Запись не идёт.";
+    return pick(en, ru);
+  },
+  settingsErrorSave(a0: string): string {
+    const en = "The setting could not be saved: {0}";
+    const ru = "Не удалось сохранить настройку: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  errorUnexpected(a0: string): string {
+    const en = "Something went wrong: {0}";
+    const ru = "Что-то пошло не так: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  notesMeta(a0: string, a1: string): string {
+    const en = "{0} · {1} min";
+    const ru = "{0} · {1} мин";
+    return fill(pick(en, ru), [a0, a1]);
+  },
+  notesMetaStatus(a0: string, a1: string, a2: string): string {
+    const en = "{0} · {1} min · {2}";
+    const ru = "{0} · {1} мин · {2}";
+    return fill(pick(en, ru), [a0, a1, a2]);
+  },
+  navLabel(): string {
+    const en = "Pages";
+    const ru = "Разделы";
+    return pick(en, ru);
+  },
+  audioCauseNoDevice(): string {
+    const en = "no device is connected";
+    const ru = "устройство не подключено";
+    return pick(en, ru);
+  },
+  audioCauseNoAnswer(a0: string): string {
+    const en = "the device did not answer in {0} ms";
+    const ru = "устройство не ответило за {0} мс";
+    return fill(pick(en, ru), [a0]);
+  },
+  audioCauseFormat(a0: string): string {
+    const en = "the device's sample format {0} is not supported";
+    const ru = "формат звука устройства {0} не поддерживается";
+    return fill(pick(en, ru), [a0]);
+  },
+  downloadErrorStatus(a0: string): string {
+    const en = "the server answered HTTP {0}";
+    const ru = "сервер ответил HTTP {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  downloadErrorRedirects(a0: string): string {
+    const en = "more than {0} redirects";
+    const ru = "больше {0} перенаправлений";
+    return fill(pick(en, ru), [a0]);
+  },
+  downloadErrorTooLong(a0: string): string {
+    const en = "{0} is larger than the manifest says";
+    const ru = "{0} больше, чем указано в манифесте";
+    return fill(pick(en, ru), [a0]);
+  },
+  unitPercent(a0: string): string {
+    const en = "{0} %";
+    const ru = "{0} %";
+    return fill(pick(en, ru), [a0]);
   },
 };

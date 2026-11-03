@@ -11,9 +11,9 @@ use std::sync::LazyLock;
 
 use delia_core::transcript::BuildParams;
 
-pub use chunks::{Chunk, plan_chunks, split_for_model};
-pub use engine::{EngineKind, Recognizer, SpeechError, threads, transcribe};
-pub use words::words_from_tokens;
+pub use chunks::{Chunk, plan_chunks, plan_chunks_from};
+pub use engine::{EngineKind, Recognizer, SpeechError, transcribe};
+use words::words_from_tokens;
 
 /// The rate every model takes: 16 kHz mono.
 const SAMPLE_RATE: u32 = 16_000;

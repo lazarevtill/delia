@@ -13,13 +13,13 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 
 - The data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\`, found through the `LOCALAPPDATA` environment variable and created at startup. It is never under the roaming `%APPDATA%`.
 - If it cannot be created, a native error dialog names the folder and the OS error, and Delia exits with code 1.
-- It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `models\` ([Model downloads](../specs/models.md)) and `EBWebView\`, the WebView2 profile. Tauri finds the folder for the profile through the Windows known folder for local app data, not through `LOCALAPPDATA`.
+- It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `settings.json`, `notes\` ([Note file](../specs/note.md)), `models\` ([Model downloads](../specs/models.md)), `delia.log`, `delia.previous.log` and `EBWebView\`, the WebView2 profile ([Storage](../architecture/storage.md)). A tray app has no console, so error lines go to `delia.log`, created anew at each launch; the log of the launch before is kept as `delia.previous.log`, so a restart after a crash keeps its lines. Tauri finds the folder for the profile through the Windows known folder for local app data, not through `LOCALAPPDATA`.
 
 ## The main window
 
 - There is one window, `main`. Its size comes from `tauri.conf.json`, and it is created hidden at startup.
 - At launch, if setup is not complete, the window is shown on the Setup page. Otherwise it stays hidden, and only the tray icon shows.
-- Closing the window hides it; Delia keeps running in the tray. Quit is in the tray menu.
+- Closing the window hides it; Delia keeps running in the tray. Quit is in the tray menu. Quit during a call stops the recording as Stop does, and its transcript runs at the next launch ([Recording and transcription](../specs/recording.md) R22).
 - A sidebar leads to Home, Notes, Settings and Setup, and every page works during setup. The page is the URL hash: the window opens on `#setup` while setup is not complete.
 - Colours come from the brand tokens, `shared/brand/tokens/delia-colours.css`, built into the front end. The `data-theme` attribute on `<html>` follows the system's light or dark mode, also when it changes while Delia runs.
 - Texts are in the system UI language ([Strings](../development/strings.md)), and `lang` on `<html>` names it.
@@ -34,14 +34,14 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 
 ## Single instance
 
-Only one Delia runs at a time. A second launch exits with code 0, and the running Delia shows, restores and focuses its window.
+Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window.
 
 ## Setup on Windows
 
 - Each automatic step runs on its own background thread. The state is saved to `setup-state.json` after every event.
 - A step that panics fails with the reason `setup.fail.crashed`, "The check stopped unexpectedly.", and its slot is freed (R4).
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
-- `model-parakeet` downloads its set through `delia-net` into `models\<set>\` and reports its progress at most every `progressIntervalMs`, each report a `setup-changed` event.
+- `model-parakeet` and `model-gigaam` each download their set through `delia-net` into `models\<set>\` and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event.
 - `mic-test` and `system-audio-test` open their device, as below, for `probeSeconds` and keep only whether audio arrived and how loud it was.
 - `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
 - The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
@@ -57,6 +57,32 @@ Only one Delia runs at a time. A second launch exits with code 0, and the runnin
 A step is `{"id", "state", "reason", "needsUser", "progress"}`, with the state names of the fixtures, the reason only on a failed step and the progress, from 0 to 1, only on a running step that reports it. The event `setup-changed` carries `{"seq", "steps"}`: every step, and a number that starts at 1 and grows with each change.
 
 The window shows the steps only from `setup-changed`, because events and command answers can arrive out of order. It keeps the list with the highest `seq`. At startup it listens first, then calls `setup_view()`, whose answer is shown only until the first event arrives. It never shows a command's own answer.
+
+## Notes commands and events
+
+The window talks to the recorder, the notes and the settings through these commands, in `apps/windows/shell/src/notes.rs`. Every one runs off the main thread. A refused or failed command answers with a sentence in the UI language, which the window shows as it is.
+
+| Command | What it does |
+|---|---|
+| `notes_list()` | Returns `{"notes", "unreadable"}`: every note newest first as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept"}`, and how many note files could not be opened at launch. |
+| `notes_get(id)` | Returns the note file as it is stored ([Note file](../specs/note.md)), or `null`. |
+| `notes_status()` | Returns the recorder's status, the same shape as `recorder-status`. |
+| `notes_start()` | Starts a recording in the meeting language and returns the new note's id ([Recording and transcription](../specs/recording.md) R25, R30). |
+| `notes_stop()` | Stops the recording and hands the note to the runner. |
+| `notes_retry(id)` | Runs a failed note again. |
+| `notes_retranscribe(id, language)` | Transcribes a ready note again with the engine of `auto` or `ru` (R32). |
+| `notes_set_language(id, language)` | Changes a recording or failed note's language (R29); refused with the words of R30 when that language's engine is not installed. |
+| `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
+| `settings_get()` | Returns the meeting language, `auto` or `ru`. |
+| `settings_set_meeting_language(language)` | Saves the meeting language (R28). |
+
+| Event | Payload |
+|---|---|
+| `notes-changed` | `{"id"}`: a note changed in memory and on disk, or its audio was swept by the retention budget (R31). |
+| `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system` or `saving` (R2). Auto's detection reports the microphone's progress too; when it switches to GigaAM (R29), the progress starts over. |
+| `recorder-status` | `{"seq", "recording", "elapsedMs", "canRecord", "needs", "sources", "progress"}`: the recording's id or `null`, whether Record is available and, if not, why (R30), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
+
+`ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`, and asks `notes_status()` again after a setup change, a note change and a language change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.
 
 ## Audio devices
 
@@ -90,10 +116,11 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 ### The UI run check
 
-`scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized. [Windows](../../docs/specs/recording.md) describes the full procedure around it: a temporary `LOCALAPPDATA` with a fixture note, a window check through UI Automation, then
+`scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized. The whole check, from `apps/windows/` after `npm run tauri build -- --debug --no-bundle`:
 
-```
-node scripts/ui-check.mjs --port <port> --note <id> --line "<a line of the note>" --shot <png>
-
-Non-ASCII lines go through `--line-file <utf8 file>`, because Windows PowerShell 5.1 passes arguments in the system code page.
-```
+1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with every step done or skipped, so nothing downloads and no device opens.
+2. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` and start `target\debug\delia.exe`. Setup is complete, so it stays in the tray.
+3. Start it a second time: the second copy hands over to the first, which shows its window, and exits.
+4. Find the window through UI Automation by the first copy's process id; its name is `Delia`.
+5. Run `node scripts/ui-check.mjs --port <port> --note 1762070400000 --line "Ставим релиз на пятницу." --shot <png>`, then stop the first copy by its process id. Non-ASCII lines go through `--line-file <utf8 file>`, whose first line is the one waited for, because Windows PowerShell 5.1 passes arguments in the system code page.
+6. `delia.log` is in the data folder, empty when nothing failed.

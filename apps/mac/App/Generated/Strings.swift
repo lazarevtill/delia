@@ -411,8 +411,8 @@ enum S {
     }
 
     static func notesErrorAudioUnreadable(_ a0: String) -> String {
-        let en = "The recording could not be read: {0}"
-        let ru = "Не удалось прочитать запись: {0}"
+        let en = "The recording could not be read. {0}"
+        let ru = "Не удалось прочитать запись. {0}"
         return fill(pick(en, ru), [a0])
     }
 
@@ -435,8 +435,8 @@ enum S {
     }
 
     static func notesErrorSaveFailed(_ a0: String) -> String {
-        let en = "The note could not be saved: {0}"
-        let ru = "Не удалось сохранить заметку: {0}"
+        let en = "The note could not be saved. {0}"
+        let ru = "Не удалось сохранить заметку. {0}"
         return fill(pick(en, ru), [a0])
     }
 
@@ -540,5 +540,101 @@ enum S {
         let en = "Russian (GigaAM)"
         let ru = "Русский (GigaAM)"
         return pick(en, ru)
+    }
+
+    static func notesErrorGone() -> String {
+        let en = "This note is no longer there."
+        let ru = "Этой заметки больше нет."
+        return pick(en, ru)
+    }
+
+    static func notesErrorChanged() -> String {
+        let en = "This note changed in the meantime. Try again."
+        let ru = "Заметка за это время изменилась. Попробуйте ещё раз."
+        return pick(en, ru)
+    }
+
+    static func notesErrorExport(_ a0: String) -> String {
+        let en = "The note could not be exported: {0}"
+        let ru = "Не удалось экспортировать заметку: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func recordErrorNotRecording() -> String {
+        let en = "No recording is running."
+        let ru = "Запись не идёт."
+        return pick(en, ru)
+    }
+
+    static func settingsErrorSave(_ a0: String) -> String {
+        let en = "The setting could not be saved: {0}"
+        let ru = "Не удалось сохранить настройку: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func errorUnexpected(_ a0: String) -> String {
+        let en = "Something went wrong: {0}"
+        let ru = "Что-то пошло не так: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesMeta(_ a0: String, _ a1: String) -> String {
+        let en = "{0} · {1} min"
+        let ru = "{0} · {1} мин"
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func notesMetaStatus(_ a0: String, _ a1: String, _ a2: String) -> String {
+        let en = "{0} · {1} min · {2}"
+        let ru = "{0} · {1} мин · {2}"
+        return fill(pick(en, ru), [a0, a1, a2])
+    }
+
+    static func navLabel() -> String {
+        let en = "Pages"
+        let ru = "Разделы"
+        return pick(en, ru)
+    }
+
+    static func audioCauseNoDevice() -> String {
+        let en = "no device is connected"
+        let ru = "устройство не подключено"
+        return pick(en, ru)
+    }
+
+    static func audioCauseNoAnswer(_ a0: String) -> String {
+        let en = "the device did not answer in {0} ms"
+        let ru = "устройство не ответило за {0} мс"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func audioCauseFormat(_ a0: String) -> String {
+        let en = "the device's sample format {0} is not supported"
+        let ru = "формат звука устройства {0} не поддерживается"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func downloadErrorStatus(_ a0: String) -> String {
+        let en = "the server answered HTTP {0}"
+        let ru = "сервер ответил HTTP {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func downloadErrorRedirects(_ a0: String) -> String {
+        let en = "more than {0} redirects"
+        let ru = "больше {0} перенаправлений"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func downloadErrorTooLong(_ a0: String) -> String {
+        let en = "{0} is larger than the manifest says"
+        let ru = "{0} больше, чем указано в манифесте"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func unitPercent(_ a0: String) -> String {
+        let en = "{0} %"
+        let ru = "{0} %"
+        return fill(pick(en, ru), [a0])
     }
 }

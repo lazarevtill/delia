@@ -14,11 +14,12 @@ use delia_core::note::SourceKind;
 use serde::Deserialize;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+pub use capture::OpenError;
 pub use device::default_device;
 pub use probe::{Probe, probe};
 pub use resample::Resampler;
 pub use track::{Track, TrackStatus};
-pub use wav::{WavWriter, read_wav};
+pub use wav::{WavWriter, read_wav, read_wav_range, wav_len};
 
 /// The rate of every sample this crate hands out or writes.
 pub const SAMPLE_RATE: u32 = 16_000;
@@ -48,6 +49,7 @@ pub struct Config {
     pub device_answer_ms: u64,
     pub writer_queue: usize,
     pub align_tolerance_ms: u64,
+    pub max_capture_latency_ms: u64,
     pub loopback_idle_ms: u64,
     pub max_warnings_per_source: usize,
     pub probe_seconds: f64,

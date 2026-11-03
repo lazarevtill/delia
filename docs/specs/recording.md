@@ -6,7 +6,7 @@ Recording a call and turning it into a saved transcript: what the user sees, the
 
 - Record on Home and Notes.
 - While recording: the elapsed time, both sources with their level, and any warning.
-- After Stop, the note shows "Transcribing" with its progress, then the transcript.
+- After Stop, the note shows "Transcribing" at once, even while it waits behind another note, then its progress and the transcript.
 - A failed note shows why, with Retry.
 - The audio is kept on the computer for re-transcription, under the retention budget (R31), and never leaves it.
 
@@ -24,7 +24,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 - **R1** `stop` on a recording note emits `markProcessing` then `prepareAudio`, and the stage becomes preparing.
 - **R2** `audioPrepared` lists each recorded source, the microphone first, then the computer's sound, each as its chunks in time order. Chunks are decoded one at a time in that order. Each `chunkDone` for the chunk in progress emits the `decode` of the next chunk.
 - **R3** A chunk of exact digital silence (every sample 0.0) is never decoded. A source whose chunks are all silent, or that has no chunk, emits no `decode`.
-- **R4** After the last chunk, `diarize` is emitted when `audioPrepared` said `diarize: true`, otherwise `saveReady`. `diarized` emits `saveReady`.
+- **R4** After the last chunk, `diarize` is emitted when `audioPrepared` said `diarize: true`, otherwise `saveReady`. When no chunk is decoded (R3), `audioPrepared` itself emits that `diarize` or `saveReady`, so a silent recording is diarized too when `diarize` is true. `diarized` emits `saveReady`.
 - **R5** Only `saved` emits `deleteAudio`, that is, once the ready note with its final transcript is on disk.
 - **R6** `stepFailed` while preparing, transcribing, diarizing or saving emits `markFailed` with the event's code and detail, and the stage becomes failed. Nothing after it runs: no later `decode`, `diarize`, `saveReady` or `deleteAudio`. The audio stays on disk.
 - **R7** A failed chunk fails the whole run (R6). A transcript is never saved as complete when one of its chunks failed.
@@ -34,14 +34,14 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 - **R11** A note's saved status sets the starting stage. Recording and processing start at recording, so `stop` resumes them; ready starts at done; failed starts at failed.
 - **R12** An event that is not valid in the current stage changes nothing and emits nothing. This covers any event in done, `stop` outside recording, `retry` outside failed, `audioPrepared` outside preparing, `chunkDone` for a chunk other than the one in progress, and `diarized`, `saved` or `audioDeleted` in any other stage.
 - **R13** Each source is written to its own 16 kHz mono 16-bit WAV in the note's folder (`mic.wav`, `system.wav`), on one timeline that starts when recording starts. A gap is filled with digital silence: a device that starts late or reconnects, or a loopback with nothing playing. Audio that arrives more than `alignToleranceMs` early, over audio already written, is dropped. On Stop, each WAV is padded with digital silence to the stop, so it covers the whole call and not only to its last packet.
-- **R14** A WAV cut short by a crash is read up to the end of its data.
+- **R14** A WAV cut short by a crash is read up to the end of its data. Its header is on the disk from the moment it is created, so a crash before the first samples leaves an empty recording.
 - **R15 (manual)** The microphone is Windows' default communications capture device, else the default capture device. The computer's sound is the loopback of the default communications playback device, else of the default playback device.
 - **R16** A source whose device failed, disappeared or changed is reopened on the current device, at most once per `reopenAfterMs`, while the other source keeps recording.
 - **R17** Capture problems become warnings on their source:
   - a WASAPI discontinuity is `interrupted`, unless no packet had come yet, or it is the computer's sound after `loopbackIdleMs` or more with no packet: a loopback delivers nothing while nothing plays, so the discontinuity lost no audio
   - a device error or change is `disconnected`
   - a full writer queue is `overrun`
-  - a failed disk write is `write-failed`
+  - a failed disk write is `write-failed`; the source keeps recording once the disk takes writes again, and the audio lost meanwhile reads as silence on the timeline (R13)
 
   Each warning is kept once, and at most `maxWarningsPerSource` per source.
 
@@ -51,17 +51,17 @@ The pipeline is a state machine: the stage and an event give the next stage and 
   - For a line of two words or more: at least `echoShare` of its words appear in system lines overlapping it within `echoMarginSeconds`.
   - For a single word: that word appears in a system line overlapping it within `echoMarginOneWordSeconds`.
 - **R21** Lines are in time order, with ids `l1`, `l2`, …. Me comes first among the speakers, when Me has lines or there is no system audio. The others follow as "Person 2", "Person 3", … in the order they first speak, with colours 0, 1, 2, … (as [the note file](note.md) fixes them: `me` 0, `p2` 1, `p3` 2).
-- **R22** At launch, every note saved as recording or processing is run from `stop`, so a call cut short by a crash or a quit still gets its transcript. A missing end time becomes the start plus its longest recording. Audio left in the folder of a ready note is swept by the retention budget (R31). A failed note keeps its audio and waits for Retry.
+- **R22** At launch, every note saved as recording or processing is run from `stop`, so a call cut short by a crash or a quit still gets its transcript; one saved as recording is saved as processing before it waits its turn. A missing end time becomes the start plus its longest recording. Audio left in the folder of a ready note is swept by the retention budget (R31). A failed note keeps its audio and waits for Retry.
 - **R23** The warnings recorded during the call stay in the note, after processing and after its audio is swept (R31).
 - **R24** A recording in which no word was heard is saved ready, with Me as its only speaker and no lines.
-- **R25** Recording starts only when the engine for the note's language is installed and at least one source opens. A source that can't be opened gets the warning `unavailable`, and the other one records alone. When neither opens, nothing is saved, and Record says so.
+- **R25** Recording starts only when the engine for the note's language is installed and at least one source opens. A source that can't be opened gets the warning `unavailable`, and the other one records alone. When neither opens, nothing is saved, and Record says so. The note is saved as recording before its devices open, so a crash while they open leaves a note R22 resumes, never a folder without its note file.
 - **R26 (manual)** A recording starts only from the user's click on Record. No code path in the app starts one on its own.
-- **R27** The English reference, played through the default playback device while Delia records, comes back through capture, the pipeline and the saved note. Its word error rate on the computer's-sound lines is at most 3 points above Parakeet's on the file itself, and its audio is swept afterwards (R31).
-- **R28** The meeting language is a setting, Auto by default, kept in `settings.json`. An unreadable settings file is moved aside to `settings.json.bad`, and the defaults apply.
-- **R29** Auto transcribes with Parakeet first; when at least `autoCyrillicShare` of the letters of its first `autoDetectSeconds` of microphone speech are Cyrillic and GigaAM is installed, the run starts over with GigaAM. Russian transcribes with GigaAM. Both sources use the same engine. A note takes the setting when it starts recording. Its language can be changed while it is recording or failed, and the next run uses the new one.
+- **R27** The English reference, played through the default playback device while Delia records, comes back through capture, the pipeline and the saved note. Its word error rate on the computer's-sound lines is at most 3 points above Parakeet's on the file itself, and the note keeps its audio afterwards (R31).
+- **R28** The meeting language is a setting, Auto by default, kept in `settings.json`. A settings file that is not valid is moved aside to `settings.json.bad`, replacing an earlier one; one that another program holds at launch is waited for (storage `heldAttempts`, `heldRetryMs`), and left where it is if it is still held. Either way the defaults apply. A change is saved before it is taken: one that can't be saved is refused with `settings.error.save`, and the setting stays as it was.
+- **R29** Auto transcribes with Parakeet first; when at least `autoCyrillicShare` of the letters of its first `autoDetectSeconds` of microphone speech, counted from the first word it hears, are Cyrillic and GigaAM is installed, the run starts over with GigaAM; when it stays on Parakeet, the chunks the detection read are not decoded again. A quiet start with no words does not count. Russian transcribes with GigaAM. Both sources use the same engine. A note takes the setting when it starts recording. Its language can be changed while it is recording or failed, to a language whose engine is installed (otherwise the change is refused with the words of R30), and the next run uses the new one.
 - **R30** Record is available only when the engine for the current meeting language is installed. Otherwise it shows why (`record.needs-model` or `record.needs-gigaam`).
-- **R31** A finished note's audio is kept on the computer, never beyond `audioRetentionBytes` of kept audio in total. At launch and after each save, the oldest notes' audio is deleted until the total is under the budget. Audio never leaves the computer.
-- **R32** A ready note whose audio is still kept can be transcribed again with the engine for a chosen language: its lines and speakers are replaced, its warnings stay, and the run follows every rule of a first transcription.
+- **R31** A finished note's audio is kept on the computer, never beyond `audioRetentionBytes` of kept audio of ready notes in total; the audio of a note still recording, processing or failed is not counted and never deleted by the budget. At launch and after each save, the oldest ready notes' audio is deleted until the total is under the budget; after a save, the list hears of each note whose audio went, so it no longer offers Re-transcribe (R32). A file that can't be deleted is left and the sweep goes on with the next note (R8). Audio never leaves the computer.
+- **R32** A ready note whose audio is still kept can be transcribed again with the engine for a chosen language: its lines and speakers are replaced, its warnings stay, the note takes the chosen language, and the run follows every rule of a first transcription, Auto's detection included (R29). Re-transcribing with an engine that is not installed is refused with the words of R30, and the note stays as it is. When the run's turn comes and the note's audio is gone or the note is no longer ready, nothing runs and the note stays as it is.
 
 ## Settings and defaults
 
@@ -74,10 +74,11 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 | `deviceAnswerMs` | 5000 | How long opening a device may take before it counts as failed. |
 | `writerQueue` | 256 | How many packets of audio wait for the WAV writer; one more is dropped as `overrun` (R17). |
 | `alignToleranceMs` | 20 | How far a packet may land from the end of what is written before a gap is filled with silence or early audio is dropped (R13). |
+| `maxCaptureLatencyMs` | 1000 | The longest a device may report between capturing a packet and handing it over; a longer one is a bad timestamp, and the packet lands when it arrives (R13). |
 | `loopbackIdleMs` | 100 | How long the computer's sound may deliver no packet before a discontinuity counts as idle rather than `interrupted` (R17). |
 | `maxWarningsPerSource` | 16 | The most warnings a source keeps (R17). |
 | `probeSeconds` | 2 | How long setup's device tests listen ([Guided setup](setup.md) R16). |
-| `audioRetentionBytes` | 2147483648 | The most kept audio of finished notes on the computer (R31); above it the oldest is swept. | How long setup's device tests listen ([Guided setup](setup.md) R16). |
+| `audioRetentionBytes` | 2147483648 | The most kept audio of finished notes on the computer (R31); above it the oldest is swept. |
 
 The speech settings, from the chunk length to the threads and the transcript build, are in `shared/config/speech.json`: [Speech to text](speech.md).
 
@@ -105,7 +106,7 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 ```
 
 - `rules` names the rules the fixture pins. `status` is the note's saved status, and `start` the stage the pipeline starts at (R11).
-- Each trace entry is one event, the effects it emits, compared in order, and `stage`: the stage after the event.
+- Each trace entry is one event, the effects it emits, compared in order, and `stage`: the stage after the event. A trace has at least one entry.
 - Events:
   - `{"type": "stop"}`, `{"type": "retry"}`
   - `{"type": "audioPrepared", "silent": [[false, true], [false]], "diarize": false}`: one list per source, one flag per chunk, true for exact digital silence
@@ -121,11 +122,18 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 
 `start-stages.json` holds the starting stages of R11 instead: `{"rules": ["R11"], "cases": [{"status": "processing", "stage": {"type": "recording"}}]}`.
 
+Two files pin pure rules outside the state machine. These two and `start-stages.json` must exist, each with at least one case; a replay that misses one fails:
+
+- `retention.json` (R31): `{"rules": ["R31"], "cases": [{"name": "…", "budget": 50, "notes": [{"id": "a", "startMs": 1, "status": "ready", "bytes": 40, "stuck": false}], "swept": ["a"]}]}`. The sweep is replayed with every delete succeeding: while the ready notes' bytes are over `budget`, the oldest ready note that still has audio and is not `stuck` (its delete failed) goes, ties in id order; `swept` lists them in order.
+- `auto-language.json` (R29): `{"rules": ["R29"], "detectSeconds": 20, "cyrillicShare": 0.6, "cases": [{"name": "…", "words": [{"text": "…", "start": 0, "end": 0.5}], "enough": false, "russian": true}]}`. `enough`: the words span `detectSeconds`, from the first word's start to the last word's end. `russian`: at least `cyrillicShare` of the letters of the words starting within `detectSeconds` of the first word are Cyrillic (U+0400 to U+04FF); no letters is not Russian.
+
 | File | Rules | What it pins |
 |---|---|---|
 | `happy-path.json` | R1 R2 R4 R5 | recording; `stop`; `audioPrepared` `[[false, false], [false]]`, no diarize; decodes 0/0, 0/1, 1/0; `saveReady`; `saved` → `deleteAudio`; `audioDeleted` → done |
 | `silence.json` | R3 | `[[false, true, false], [true, true], []]`: decodes 0/0 then 0/2, then `saveReady` |
+| `muted-start.json` | R2 R3 | `[[true, false], [false]]` (the microphone starts muted): `audioPrepared` emits decode 0/1, then decode 1/0, then `saveReady` |
 | `all-silent.json` | R3 R4 | `[[true], [true]]`: `audioPrepared` emits `saveReady` at once |
+| `all-silent-diarize.json` | R3 R4 | `[[true], [true]]` with `diarize: true`: `audioPrepared` emits `diarize` at once, `diarized` emits `saveReady` |
 | `one-source.json` | R2 | `[[false]]` (one WAV missing): decode 0/0, then `saveReady` |
 | `diarize.json` | R4 | `diarize: true`: the last `chunkDone` emits `diarize`, `diarized` emits `saveReady` |
 | `failed-chunk.json` | R6 R7 | `stepFailed decode-failed` on 0/1 → `markFailed`; then `chunkDone 0/2`, `saved`, `audioDeleted` emit nothing |
@@ -140,7 +148,7 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 
 ## Code
 
-- Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the transcript builder (R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
+- Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the transcript builder (R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, Auto's decision (R29) in `apps/windows/crates/delia-core/src/language.rs`, the retention sweep's order (R31) in `apps/windows/crates/delia-core/src/retention.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
 - Windows: `apps/windows/crates/delia-notes`: the recorder (R22, R25, R26) in `apps/windows/crates/delia-notes/src/recorder.rs` and `src/lib.rs`, the runner (R2 to R9, R22 to R24) in `src/runner.rs`, the engines behind a trait in `src/engines.rs`, and the runner tests in `apps/windows/crates/delia-notes/tests/runner.rs`.
 - Windows: the commands and the events of `apps/windows/shell/src/notes.rs` (R22 to R25), and the Record control, the Notes list and detail of `apps/windows/ui/src/components/RecordControl.svelte` and `apps/windows/ui/src/pages/Notes.svelte` with their helpers in `apps/windows/ui/src/lib/notes.ts` (R26: the only start is the Record click), and the end-to-end loopback proof (R27) in `apps/windows/crates/delia-notes/tests/hw_loopback.rs`.
 - Windows: `apps/windows/crates/delia-audio`: the WAV timeline (R13), device recovery (R16) and the queue and write warnings (R17) in `apps/windows/crates/delia-audio/src/track.rs`, the WAV files (R14) in `apps/windows/crates/delia-audio/src/wav.rs`, the default devices (R15) in `apps/windows/crates/delia-audio/src/device.rs`, the stream and its warnings (R17) in `apps/windows/crates/delia-audio/src/capture.rs`, and the 16 kHz resampler in `apps/windows/crates/delia-audio/src/resample.rs`.

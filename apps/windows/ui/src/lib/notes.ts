@@ -1,6 +1,6 @@
 // What the Notes page shows of a note and the recorder (docs/specs/recording.md, docs/specs/note.md), and the
 // shapes the shell's commands and events send.
-import type { NoteFile } from "./note-file.ts";
+import type { NoteFile, StatusView } from "./note-file.ts";
 import { S } from "./strings.ts";
 
 /** 75 → "1:15", 3725 → "1:02:05". */
@@ -18,12 +18,22 @@ export function minutes(startMs: number, endMs: number | null): number {
   return Math.max(1, Math.trunc((end - startMs + 30_000) / 60_000));
 }
 
-/** The share of the transcription done, floored, 0 to 100. */
-export function percent(doneMs: number, totalMs: number): number {
-  if (totalMs <= 0) {
-    return 0;
-  }
-  return Math.min(100, Math.floor((doneMs / totalMs) * 100));
+/** The newer of two recorder statuses: events and command answers can arrive in either order. */
+export function newerStatus(current: StatusView, incoming: StatusView): StatusView {
+  return current.seq > incoming.seq ? current : incoming;
+}
+
+/**
+ * Asks of one kind whose answers can arrive in any order: each ask gives its answer only while no newer ask was made,
+ * and `undefined` once one was, so an older answer that lands last never replaces a newer one.
+ */
+export function latest<T>(): (ask: () => Promise<T>) => Promise<T | undefined> {
+  let asked = 0;
+  return async (ask) => {
+    const mine = ++asked;
+    const answer = await ask();
+    return mine === asked ? answer : undefined;
+  };
 }
 
 /** A note's warnings in source order: microphone first, then the computer's sound. */
@@ -48,8 +58,10 @@ export function statusLabel(status: string): string {
       return S.notesStatusProcessing();
     case "ready":
       return S.notesStatusReady();
-    default:
+    case "failed":
       return S.notesStatusFailed();
+    default:
+      return status;
   }
 }
 
@@ -70,8 +82,10 @@ export function warningLabel(kind: string, code: string): string {
       return S.notesWarningUnavailable(source);
     case "overrun":
       return S.notesWarningOverrun(source);
-    default:
+    case "write-failed":
       return S.notesWarningWriteFailed(source);
+    default:
+      return `${source}: ${code}`;
   }
 }
 
@@ -88,8 +102,10 @@ export function errorLabel(code: string, detail: string): string {
       return S.notesErrorDecodeFailed(detail);
     case "diarize-failed":
       return S.notesErrorDiarizeFailed(detail);
-    default:
+    case "save-failed":
       return S.notesErrorSaveFailed(detail);
+    default:
+      return S.errorUnexpected(code);
   }
 }
 

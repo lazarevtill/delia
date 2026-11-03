@@ -74,16 +74,23 @@ export interface SourceStatusView {
   warnings: string[];
 }
 
-/** The progress of a note being transcribed. */
+/** The payload of `notes-changed`: the note that changed. */
+export interface NotesChanged {
+  id: string;
+}
+
+/** The progress of a note being transcribed, as `notes-progress` sends it. */
 export interface ProgressView {
   id: string;
-  stage: "microphone" | "system" | "speakers" | "saving";
+  stage: "microphone" | "system" | "saving";
   doneMs: number;
   totalMs: number;
 }
 
-/** The recorder and the runner as `recorder-status` sends them. */
+/** The recorder and the runner as `recorder-status` and `notes_status` send them. `seq` grows with each one, so
+ * the newest wins whichever arrives last. */
 export interface StatusView {
+  seq: number;
   recording: string | null;
   elapsedMs: number;
   canRecord: boolean;

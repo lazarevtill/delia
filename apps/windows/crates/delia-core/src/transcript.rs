@@ -176,11 +176,13 @@ pub fn build(
     );
     let their_lines = lines(&assign(others, turns, params.assign_within_s), params);
     let mut all = removing_echo(&my_lines, &their_lines, params);
+    // R21: Me is listed for lines that survived echo removal, not for lines that were the others heard again.
+    let me_has_lines = !all.is_empty();
     all.extend(their_lines);
     all.sort_by(|a, b| a.start.total_cmp(&b.start));
 
     let mut speakers: Vec<Speaker> = Vec::new();
-    if !my_lines.is_empty() || others.is_empty() {
+    if me_has_lines || others.is_empty() {
         speakers.push(Speaker {
             id: ME.into(),
             name: me_name.into(),
@@ -397,6 +399,24 @@ mod tests {
                 ("Y".to_string(), "p3".to_string())
             ]
         );
+    }
+
+    // spec: recording R20 R21
+    #[test]
+    fn me_is_not_a_speaker_when_every_microphone_line_was_echo() {
+        // The user only listens on laptop speakers: the microphone hears the others and nothing else.
+        let mine = [w("salut", 2.05, 2.45)];
+        let others = [w("salut", 2.0, 2.4)];
+        let transcript = build(&mine, &others, &[], &params(), "Me", &person);
+        assert_eq!(
+            transcript
+                .speakers
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Person 2"]
+        );
+        assert!(transcript.lines.iter().all(|l| l.speaker == "p2"));
     }
 
     // spec: recording R21

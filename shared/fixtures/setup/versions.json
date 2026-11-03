@@ -8,6 +8,10 @@
     {"actual": "26.0", "min": "15.0", "result": true},
     {"actual": "abc", "min": "15.0", "result": null},
     {"actual": "15.x", "min": "15.0", "result": null},
-    {"actual": "", "min": "15.0", "result": null}
+    {"actual": "", "min": "15.0", "result": null},
+    {"actual": "+15", "min": "15.0", "result": null},
+    {"actual": "15.", "min": "15.0", "result": null},
+    {"actual": "18446744073709551615", "min": "15.0", "result": true},
+    {"actual": "18446744073709551616", "min": "15.0", "result": null}
   ]
 }

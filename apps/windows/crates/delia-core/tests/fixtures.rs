@@ -1,5 +1,5 @@
 //! Replays every shared fixture in `shared/fixtures/setup/` (docs/specs/setup.md, section Fixtures).
-// spec: setup R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11
+// spec: setup R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R15
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

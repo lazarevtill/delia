@@ -8,31 +8,35 @@ use crate::export;
 use crate::strings::s;
 use delia_core::markdown::MarkdownLabels;
 use delia_core::note::{Language, Note};
-use delia_notes::{Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError};
+use delia_notes::{
+    ActionError, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError,
+};
 use delia_speech::EngineKind;
+use delia_store::DataDir;
 use delia_store::note_file::write_note;
 use delia_store::notes::NoteStore;
 use delia_store::settings::{Settings, load_settings, save_settings};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The note commands hold the Notes of one app, and its settings.
 pub struct NotesState {
-    notes: Arc<Notes>,
+    pub(crate) notes: Arc<Notes>,
     settings: Mutex<Settings>,
-    data_dir: PathBuf,
+    data_dir: DataDir,
 }
 
 /// Opens the notes of the running app: the store under the data folder, Delia's engines on its models, and the
 /// speaker names from the strings. Every event the runner and the recorder report reaches the window.
 pub fn open(
     app: &AppHandle,
-    models_dir: std::path::PathBuf,
+    models_dir: PathBuf,
     store: NoteStore,
-    data_dir: &delia_store::DataDir,
+    data_dir: DataDir,
 ) -> NotesState {
     let handle = app.clone();
     let emit = Arc::new(move |event: NotesEvent| match event {
@@ -46,7 +50,7 @@ pub fn open(
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
         }
     });
-    let settings = load_settings(data_dir);
+    let settings = load_settings(&data_dir);
     let notes = Arc::new(Notes::open(
         store,
         Arc::new(SpeechEngines { models_dir }),
@@ -54,16 +58,21 @@ pub fn open(
             me: s::notes_speaker_me(),
             person: s::notes_speaker_person("{0}"),
         },
+        delia_audio::audio_retention_bytes(),
         emit,
     ));
     NotesState {
         notes,
         settings: Mutex::new(settings),
-        data_dir: data_dir.root().to_path_buf(),
+        data_dir,
     }
 }
 
-/// The payload of `notes-changed`.
+/// Numbers each status the window is sent, by event or by answer, so it keeps the newest whichever arrives last.
+static NEXT_STATUS: AtomicU64 = AtomicU64::new(1);
+
+/// The payload of `notes-changed`. Its shape, and those of the other two events, are pinned by
+/// `ui/tests/fixtures/events.json`, which the page's tests read too.
 #[derive(Serialize)]
 struct Changed<'a> {
     id: &'a str,
@@ -114,6 +123,7 @@ struct ProgressView {
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusView {
+    seq: u64,
     recording: Option<String>,
     elapsed_ms: u64,
     can_record: bool,
@@ -129,7 +139,6 @@ fn progress_view(progress: &Progress) -> ProgressView {
         stage: match progress.stage {
             delia_notes::ProgressStage::Microphone => "microphone".into(),
             delia_notes::ProgressStage::System => "system".into(),
-            delia_notes::ProgressStage::Speakers => "speakers".into(),
             delia_notes::ProgressStage::Saving => "saving".into(),
         },
         done_ms: progress.done_ms,
@@ -147,10 +156,10 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     let refusal = can_record(language, status.recording.is_some(), installed);
     let (can_record, needs) = match refusal {
         Ok(()) => (true, None),
-        Err("record.needs-gigaam") => (false, Some(s::record_needs_gigaam())),
-        Err(_) => (false, Some(s::record_needs_model())),
+        Err(kind) => (false, Some(needs_text(kind))),
     };
     StatusView {
+        seq: NEXT_STATUS.fetch_add(1, Ordering::Relaxed),
         recording: status.recording.clone(),
         elapsed_ms: status.elapsed_ms,
         can_record,
@@ -234,34 +243,58 @@ pub fn export_file_name(title: &str) -> String {
     format!("{name}.md")
 }
 
+/// A language the window sent: `auto` or `ru`.
+fn parse_language(text: &str) -> Result<Language, String> {
+    Language::parse(text).ok_or_else(|| s::error_unexpected(text))
+}
+
+/// What the window says when a note action is refused.
+fn action_error(error: ActionError) -> String {
+    match error {
+        ActionError::NoNote => s::notes_error_gone(),
+        ActionError::NotRecording => s::record_error_not_recording(),
+        ActionError::Changed => s::notes_error_changed(),
+        ActionError::ModelMissing(kind) => needs_text(kind),
+    }
+}
+
+/// R30: what Record or Re-transcribe says when the engine of the chosen language is not installed.
+fn needs_text(kind: EngineKind) -> String {
+    match kind {
+        EngineKind::Parakeet => s::record_needs_model(),
+        EngineKind::GigaAm => s::record_needs_gigaam(),
+    }
+}
+
+/// A command whose blocking work could not finish: its thread was lost.
+fn join_error(error: impl std::fmt::Display) -> String {
+    s::error_unexpected(&error.to_string())
+}
+
 /// What Record says when a start fails, in the order the errors are checked (R25).
 fn start_error(error: StartError) -> String {
     match error {
         StartError::AlreadyRecording => s::record_error_busy(),
-        StartError::ModelMissing => s::record_needs_model(),
+        StartError::ModelMissing(kind) => needs_text(kind),
         StartError::NoAudio => s::record_error_no_audio(),
         StartError::Io(reason) => s::record_error_other(&reason),
     }
 }
 
-/// R30: Record needs the engine of the chosen language; the error names the string key.
+/// R30: Record needs the engine of the chosen language; the error is the engine that is missing.
 fn can_record(
     language: Language,
     recording: bool,
     installed: impl Fn(EngineKind) -> bool,
-) -> Result<(), &'static str> {
-    if recording {
+) -> Result<(), EngineKind> {
+    let kind = EngineKind::for_language(language);
+    if recording || installed(kind) {
         return Ok(()); // Stop stays available
     }
-    let kind = EngineKind::for_language(language);
-    match (kind, installed(kind)) {
-        (EngineKind::Parakeet, false) => Err("record.needs-model"),
-        (EngineKind::GigaAm, false) => Err("record.needs-gigaam"),
-        (_, true) => Ok(()),
-    }
+    Err(kind)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn settings_get(state: State<NotesState>) -> String {
     state
         .settings
@@ -273,20 +306,29 @@ pub fn settings_get(state: State<NotesState>) -> String {
 }
 
 /// R28: writes the meeting language; the next recording takes it (R29).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn settings_set_meeting_language(
     state: State<NotesState>,
     language: String,
 ) -> Result<(), String> {
-    let language = match language.as_str() {
-        "auto" => Language::Auto,
-        "ru" => Language::Russian,
-        other => return Err(format!("unknown language {other}")),
-    };
+    let language = parse_language(&language)?;
     let mut settings = state.settings.lock().unwrap();
-    settings.meeting_language = language;
-    let dir = delia_store::DataDir::at(state.data_dir.clone()).map_err(|e| e.to_string())?;
-    save_settings(&dir, &settings).map_err(|e| e.to_string())
+    set_meeting_language(&mut settings, &state.data_dir, language)
+        .map_err(|e| s::settings_error_save(&e.to_string()))
+}
+
+/// R28: the settings with the new language are saved first and only then taken, so a failed save leaves the
+/// language that the next launch reads.
+fn set_meeting_language(
+    settings: &mut Settings,
+    dir: &DataDir,
+    language: Language,
+) -> std::io::Result<()> {
+    let mut changed = settings.clone();
+    changed.meeting_language = language;
+    save_settings(dir, &changed)?;
+    *settings = changed;
+    Ok(())
 }
 
 /// R29: a note's language, while it is recording or failed.
@@ -296,18 +338,16 @@ pub async fn notes_set_language(
     id: String,
     language: String,
 ) -> Result<(), String> {
-    let language = match language.as_str() {
-        "auto" => Language::Auto,
-        "ru" => Language::Russian,
-        other => return Err(format!("unknown language {other}")),
-    };
+    let language = parse_language(&language)?;
     let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || notes.set_language(&id, language))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        notes.set_language(&id, language).map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn notes_list(state: State<NotesState>) -> ListAnswer {
     let (notes, unreadable) = state.notes.list();
     ListAnswer {
@@ -320,7 +360,7 @@ pub fn notes_list(state: State<NotesState>) -> ListAnswer {
 }
 
 /// The note file as it is stored, verbatim.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn notes_get(state: State<NotesState>, id: String) -> Option<Value> {
     state
         .notes
@@ -338,23 +378,23 @@ pub async fn notes_start(state: State<'_, NotesState>) -> Result<String, String>
         notes.start(title, stamp, language).map_err(start_error)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(join_error)?
 }
 
 #[tauri::command]
 pub async fn notes_stop(state: State<'_, NotesState>) -> Result<(), String> {
     let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || notes.stop())
+    tauri::async_runtime::spawn_blocking(move || notes.stop().map_err(action_error))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(join_error)?
 }
 
 #[tauri::command]
 pub async fn notes_retry(state: State<'_, NotesState>, id: String) -> Result<(), String> {
     let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || notes.retry(&id))
+    tauri::async_runtime::spawn_blocking(move || notes.retry(&id).map_err(action_error))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(join_error)?
 }
 
 /// R32: transcribes a ready note again with the engine of the chosen language.
@@ -364,15 +404,13 @@ pub async fn notes_retranscribe(
     id: String,
     language: String,
 ) -> Result<(), String> {
-    let language = match language.as_str() {
-        "auto" => Language::Auto,
-        "ru" => Language::Russian,
-        other => return Err(format!("unknown language {other}")),
-    };
+    let language = parse_language(&language)?;
     let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || notes.retranscribe(&id, language))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        notes.retranscribe(&id, language).map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
 }
 
 /// The Markdown export (note R9): ask where with the Save As dialog, which confirms before overwriting; cancelling
@@ -391,7 +429,7 @@ pub async fn notes_export(
         .unwrap_or(0);
     tauri::async_runtime::spawn_blocking(move || {
         let Some(note) = notes.get(&id) else {
-            return Err("no note with that id".into());
+            return Err(s::notes_error_gone());
         };
         let labels = MarkdownLabels {
             transcript: &s::export_transcript(),
@@ -399,23 +437,80 @@ pub async fn notes_export(
         };
         let text = delia_core::markdown::markdown(&note, &labels);
         let name = export_file_name(&note.title);
-        let chosen = export::choose_path(owner, &name, &s::notes_action_export())?;
-        export::write_selected(chosen, &text)
+        let chosen = export::choose_path(owner, &name, &s::notes_action_export())
+            .map_err(|e| s::notes_error_export(&e))?;
+        export::write_selected(chosen, &text).map_err(|e| s::notes_error_export(&e))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(join_error)?
 }
 
+/// The recorder's lock is held while a source reopens, up to `deviceAnswerMs` per source, so the status is read on a
+/// blocking thread and not on an async worker.
 #[tauri::command]
-pub fn notes_status(app: AppHandle, state: State<NotesState>) -> StatusView {
-    status_view(&app, &state.notes.status())
+pub async fn notes_status(
+    app: AppHandle,
+    state: State<'_, NotesState>,
+) -> Result<StatusView, String> {
+    let notes = Arc::clone(&state.notes);
+    let status = tauri::async_runtime::spawn_blocking(move || notes.status())
+        .await
+        .map_err(join_error)?;
+    Ok(status_view(&app, &status))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{can_record, export_file_name};
+    use super::{
+        Changed, SourceView, StatusView, can_record, export_file_name, progress_view,
+        set_meeting_language,
+    };
     use delia_core::note::Language;
+    use delia_notes::{Progress, ProgressStage};
     use delia_speech::EngineKind;
+    use delia_store::DataDir;
+    use delia_store::settings::{Settings, load_settings};
+
+    // The three events the window listens to keep the shapes its code reads (ui/src/lib/note-file.ts).
+    #[test]
+    fn events_keep_the_shapes_the_window_reads() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../ui/tests/fixtures/events.json")).unwrap();
+        let id = "1762070400000";
+        assert_eq!(
+            serde_json::to_value(Changed { id }).unwrap(),
+            fixture["notes-changed"]
+        );
+        let progress = progress_view(&Progress {
+            id: id.into(),
+            stage: ProgressStage::Microphone,
+            done_ms: 28000,
+            total_ms: 60000,
+        });
+        assert_eq!(
+            serde_json::to_value(progress).unwrap(),
+            fixture["notes-progress"]
+        );
+        let status = StatusView {
+            seq: 7,
+            recording: Some(id.into()),
+            elapsed_ms: 61000,
+            can_record: true,
+            needs: None,
+            sources: vec![SourceView {
+                kind: "microphone".into(),
+                connected: true,
+                device: "Microphone Array".into(),
+                level: 120,
+                warnings: vec!["interrupted".into()],
+            }],
+            progress: None,
+        };
+        assert_eq!(
+            serde_json::to_value(status).unwrap(),
+            fixture["recorder-status"]
+        );
+    }
 
     // spec: recording R30
     #[test]
@@ -424,11 +519,11 @@ mod tests {
         let all = |_: EngineKind| true;
         assert_eq!(
             can_record(Language::Auto, false, none),
-            Err("record.needs-model")
+            Err(EngineKind::Parakeet)
         );
         assert_eq!(
             can_record(Language::Russian, false, none),
-            Err("record.needs-gigaam")
+            Err(EngineKind::GigaAm)
         );
         assert_eq!(can_record(Language::Russian, false, all), Ok(()));
         assert_eq!(
@@ -436,6 +531,31 @@ mod tests {
             Ok(()),
             "Stop stays available"
         );
+    }
+
+    // spec: recording R28
+    #[test]
+    fn a_language_that_could_not_be_saved_is_not_taken() {
+        let root =
+            std::env::temp_dir().join(format!("delia-shell-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = DataDir::at(root.clone()).unwrap();
+        let mut settings = Settings::default();
+
+        set_meeting_language(&mut settings, &dir, Language::Russian).unwrap();
+        assert_eq!(settings.meeting_language, Language::Russian);
+        assert_eq!(load_settings(&dir), settings);
+
+        // A folder in the file's place: the save fails.
+        std::fs::remove_file(root.join("settings.json")).unwrap();
+        std::fs::create_dir(root.join("settings.json")).unwrap();
+        assert!(set_meeting_language(&mut settings, &dir, Language::Auto).is_err());
+        assert_eq!(
+            settings.meeting_language,
+            Language::Russian,
+            "memory keeps the saved choice"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

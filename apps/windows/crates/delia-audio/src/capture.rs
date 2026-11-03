@@ -91,11 +91,11 @@ impl Capture {
         origin: Instant,
         warnings: Warnings,
         sink: impl FnMut(&[f32], Duration) + Send + 'static,
-    ) -> Result<Capture, String> {
+    ) -> Result<Capture, OpenError> {
         let (id, name) = (device_id(&device), device_name(&device));
         let error = Arc::new(Mutex::new(None));
         let stream_error = error.clone();
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), OpenError>>();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("delia-audio".into())
@@ -109,14 +109,14 @@ impl Capture {
                         }
                     };
                 if let Err(e) = stream.play() {
-                    let _ = ready_tx.send(Err(e.to_string()));
+                    let _ = ready_tx.send(Err(OpenError::Device(e.to_string())));
                     return;
                 }
                 let _ = ready_tx.send(Ok(()));
                 let _ = stop_rx.recv();
                 drop(stream);
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| OpenError::Device(e.to_string()))?;
         let answer = config().device_answer_ms;
         match ready_rx.recv_timeout(Duration::from_millis(answer)) {
             Ok(Ok(())) => Ok(Capture {
@@ -127,7 +127,7 @@ impl Capture {
                 name,
             }),
             Ok(Err(e)) => Err(e),
-            Err(_) => Err(format!("the audio device did not answer in {answer} ms")),
+            Err(_) => Err(OpenError::NoAnswer(answer)),
         }
     }
 
@@ -151,6 +151,30 @@ impl Drop for Capture {
     }
 }
 
+/// Why a device did not open. The app words it in the user's language; the log prints it in English.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OpenError {
+    /// No device of the kind is connected.
+    NoDevice,
+    /// The driver did not answer within `deviceAnswerMs`, in milliseconds.
+    NoAnswer(u64),
+    /// The device's sample format is not one Delia reads.
+    Format(String),
+    /// What the device or Windows said, as it said it.
+    Device(String),
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OpenError::NoDevice => f.write_str("no device is connected"),
+            OpenError::NoAnswer(ms) => write!(f, "the audio device did not answer in {ms} ms"),
+            OpenError::Format(format) => write!(f, "unsupported sample format {format}"),
+            OpenError::Device(text) => f.write_str(text),
+        }
+    }
+}
+
 fn build_stream(
     source: Source,
     device: &cpal::Device,
@@ -158,13 +182,13 @@ fn build_stream(
     warnings: Warnings,
     error: Arc<Mutex<Option<String>>>,
     mut sink: impl FnMut(&[f32], Duration) + Send + 'static,
-) -> Result<cpal::Stream, String> {
+) -> Result<cpal::Stream, OpenError> {
     let supported = match source {
         Source::Microphone => device.default_input_config(),
         // A playback device opened as an input is its loopback, in the playback format.
         Source::System => device.default_output_config(),
     }
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| OpenError::Device(e.to_string()))?;
     let channels = supported.channels().max(1) as usize;
     let format = supported.sample_format();
     let mut resampler = Resampler::new(supported.sample_rate());
@@ -184,9 +208,11 @@ fn build_stream(
     let push = move |data: &[f32], info: &cpal::InputCallbackInfo| {
         packet_time.store(on_clock(origin), Ordering::Relaxed);
         let stamp = info.timestamp();
-        let at = origin
-            .elapsed()
-            .saturating_sub(stamp.callback.duration_since(stamp.capture));
+        let at = packet_at(
+            origin.elapsed(),
+            stamp.callback.duration_since(stamp.capture),
+            Duration::from_millis(crate::config().max_capture_latency_ms),
+        );
         mono.clear();
         mono.extend(
             data.chunks_exact(channels)
@@ -204,9 +230,20 @@ fn build_stream(
         SampleFormat::I24 => stream::<cpal::I24>(device, config, push, on_error),
         SampleFormat::I32 => stream::<i32>(device, config, push, on_error),
         SampleFormat::U16 => stream::<u16>(device, config, push, on_error),
-        other => return Err(format!("unsupported sample format {other}")),
+        other => return Err(OpenError::Format(other.to_string())),
     }
-    .map_err(|e| e.to_string())
+    .map_err(|e| OpenError::Device(e.to_string()))
+}
+
+/// R13: where a packet lands on the timeline: now, less how long ago the device captured it. A latency beyond
+/// `maxCaptureLatencyMs` is a driver's bad timestamp, not a real delay, and the packet lands now: taken at its word,
+/// it would put every packet at the start of the call, where it is dropped as early.
+fn packet_at(elapsed: Duration, latency: Duration, max_latency: Duration) -> Duration {
+    if latency > max_latency {
+        elapsed
+    } else {
+        elapsed.saturating_sub(latency)
+    }
 }
 
 /// An input stream that hands `push` its samples as f32, whatever the device's format.
@@ -235,6 +272,22 @@ where
 
 #[cfg(test)]
 mod tests {
+    // spec: recording R13
+    #[test]
+    fn a_driver_timestamp_far_in_the_past_lands_the_packet_now() {
+        let max = Duration::from_millis(1000);
+        let now = Duration::from_secs(60);
+        assert_eq!(
+            super::packet_at(now, Duration::from_millis(30), max),
+            now - Duration::from_millis(30)
+        );
+        assert_eq!(
+            super::packet_at(now, Duration::from_secs(3_600_000), max),
+            now,
+            "a capture time of zero on the performance counter"
+        );
+    }
+
     use super::{levels, stream_problem, warn};
     use crate::Source::{Microphone, System};
     use crate::config;

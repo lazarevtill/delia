@@ -5,12 +5,13 @@
 pub(crate) mod atomic;
 mod data_dir;
 mod disk;
+mod json_file;
 pub mod note_file;
 pub mod notes;
 pub mod settings;
 mod setup_state;
 
-pub use atomic::write_atomic;
+pub use atomic::{remove_stale_temps, write_atomic};
 pub use data_dir::DataDir;
 pub use disk::free_bytes;
 pub use setup_state::{load_setup_state, save_setup_state};

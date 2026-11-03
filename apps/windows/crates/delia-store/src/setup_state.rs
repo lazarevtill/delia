@@ -1,25 +1,20 @@
 //! The saved setup state, `setup-state.json` in the data folder (docs/specs/setup.md, R7).
 //! `{"version": 1, "steps": {"<id>": "done" | "skipped"}}`: only done and skipped steps are saved.
 
-use crate::{DataDir, write_atomic};
+use crate::DataDir;
+use crate::json_file::{read_or_set_aside, write_json};
 use delia_core::setup::StepState;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
 
 const FILE: &str = "setup-state.json";
 const VERSION: i32 = 1;
 
-/// A missing file is an empty map. A file that cannot be read or is not valid is moved to `setup-state.json.bad`
-/// (replacing an earlier one), and setup starts fresh.
+/// A missing file, or one another program holds, is an empty map. A file that is not valid is moved to
+/// `setup-state.json.bad` (replacing an earlier one), and setup starts fresh.
 pub fn load_setup_state(dir: &DataDir) -> BTreeMap<String, StepState> {
-    let path = dir.root().join(FILE);
-    match std::fs::read_to_string(&path) {
-        Ok(text) => parse(&text).unwrap_or_else(|| set_aside(&path)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
-        Err(_) => set_aside(&path),
-    }
+    read_or_set_aside(&dir.root().join(FILE), parse).unwrap_or_default()
 }
 
 /// Saves the done and skipped steps; every other state is left out.
@@ -32,13 +27,14 @@ pub fn save_setup_state(dir: &DataDir, states: &[(String, StepState)]) -> io::Re
             _ => None,
         })
         .collect();
-    let mut text = serde_json::to_string_pretty(&json!({ "version": VERSION, "steps": steps }))?;
-    text.push('\n');
-    write_atomic(&dir.root().join(FILE), text.as_bytes())
+    write_json(
+        &dir.root().join(FILE),
+        &json!({ "version": VERSION, "steps": steps }),
+    )
 }
 
-fn parse(text: &str) -> Option<BTreeMap<String, StepState>> {
-    let file: Value = serde_json::from_str(text).ok()?;
+fn parse(bytes: &[u8]) -> Option<BTreeMap<String, StepState>> {
+    let file: Value = serde_json::from_slice(bytes).ok()?;
     if file["version"] != VERSION {
         return None;
     }
@@ -51,14 +47,6 @@ fn parse(text: &str) -> Option<BTreeMap<String, StepState>> {
             _ => None,
         })
         .collect()
-}
-
-/// Renames the state file to `<name>.bad`. If even that fails, the next save overwrites the file anyway.
-fn set_aside(path: &Path) -> BTreeMap<String, StepState> {
-    let mut bad = path.as_os_str().to_os_string();
-    bad.push(".bad");
-    let _ = std::fs::rename(path, bad);
-    BTreeMap::new()
 }
 
 #[cfg(test)]
@@ -139,6 +127,32 @@ mod tests {
             assert!(load_setup_state(&dir).is_empty(), "{text}");
             assert!(dir.root().join("setup-state.json.bad").exists(), "{text}");
         }
+    }
+
+    // spec: setup R7
+    #[test]
+    fn a_state_another_program_holds_for_a_moment_is_still_read() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = TempDir::new("state-held");
+        let dir = data_dir(&tmp);
+        save_setup_state(&dir, &[("a".to_string(), StepState::Skipped)]).unwrap();
+        // A backup tool opens the file without sharing it, and lets go a moment later.
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.root().join("setup-state.json"))
+            .unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            drop(held);
+        });
+        let loaded = load_setup_state(&dir);
+        release.join().unwrap();
+        assert_eq!(
+            loaded.get("a"),
+            Some(&StepState::Skipped),
+            "the skipped step survives"
+        );
     }
 
     // spec: setup R7

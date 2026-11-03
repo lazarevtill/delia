@@ -23,7 +23,7 @@ Run every command from the repository root. The tool uses only the Python standa
 | 1 | A check failed, or `outline` could not read the doc (missing, not UTF-8, or with a BOM). Each error is one line on stderr. |
 | 2 | Wrong usage: an unknown command or a missing argument. The usage text is on stderr. |
 
-A file that a command cannot read or write, for example one that is locked or that it has no permission for, is one error line that names the file, and the exit code is 1.
+A file that a command cannot read or write, for example one that is locked or that it has no permission for, is one error line that names the file, and the exit code is 1. `check` prints an error line once, even when several checks report it, as they do for a file that more than one of them reads.
 
 ## The docs check
 
@@ -32,10 +32,10 @@ It reads every `.md` file under `docs/` except `docs/README.md`. The extension i
 - Every doc sits directly inside one of the six folders listed under The index, because the index lists no other doc.
 - Every doc is UTF-8 without a BOM. A doc that is not is reported on its own line and skipped by the other rules.
 - Line 1 is `# <Title>`.
-- The first non-empty line after the title is the scope line: a plain sentence, not a heading and not a list item.
-- Every relative Markdown link and image resolves, from the folder of the doc that holds it. Letter case must match the file name exactly, because Linux is case-sensitive. A `#fragment` or `?query` is ignored. Links with a scheme (`https:`, `mailto:`) and links to a heading in the same doc are not checked.
+- The first non-empty line after the title is the scope line: a plain paragraph line. A heading, a list item, a table row (a line that starts with `|`, or a line with a `|` whose next line is a `--- | ---` row), a quote (`>`), HTML or an HTML comment (`<`), a code fence or a horizontal rule (`---`, `***`, `___`) is not one.
+- Every relative Markdown link and image resolves, from the folder of the doc that holds it. This covers inline links, `[text](target)`, and the target of each reference definition, `[ref]: target`; a footnote, `[^1]: …`, is not a link. A target may hold balanced parentheses, as in `a_(b).md`. Letter case must match the file name exactly, because Linux is case-sensitive. A `#fragment` or `?query` is ignored. Links with a scheme (`https:`, `mailto:`) and links to a heading in the same doc are not checked.
 - Every backticked path that starts with apps/, shared/, tools/, docs/, plans/ or .github/ (in any letter case) exists with exactly that case. Only text with no space in it counts as a path; a command such as `python tools/delia.py check` is not read as one. A path is literal: wildcards and placeholders are reported as missing.
-- Fenced code blocks are skipped, and the text inside inline code is not read as a link.
+- Fenced code blocks are skipped, and the text inside inline code is not read as a link. As in CommonMark, a fence closes only with a line of the same character, backtick or tilde, at least as many of them as opened it, and nothing else. A fence that is never closed is an error on the line that opens it, and the rest of the doc is not checked.
 - `docs/README.md` equals what `docs --write` generates, byte for byte: LF line endings and a trailing newline.
 - Every module is named in at least one doc in the `specs` or `architecture` folder of `docs/`. The modules are each folder in apps/windows/crates, apps/windows/shell, each folder in apps/mac/Packages and apps/mac/App. A doc names a module with a backticked path to the module or to a file inside it, or with the module's folder name alone in backticks.
 
@@ -62,7 +62,7 @@ A rule is an unindented list item in the spec's `## Rules` section that starts `
 
 A test names rules with a tag, `spec: <stem> R<n>`, optionally followed by more rule numbers separated by spaces: `spec: detection R3 R4`. A tag is read in these files under apps/:
 
-- any file whose path, relative to the repository root, contains `test` or `Tests`;
+- any file inside a folder named `tests` or `Tests`, at any depth: the Cargo integration tests in `crates/<crate>/tests/`, the front-end tests in `ui/tests/` and the Swift package tests in `Tests/`. A word such as `latest` in a path does not make a test file;
 - any `.rs` file that holds `#[cfg(test)]`.
 
 The build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` are skipped. A file that cannot be read is an error line. Bytes that are not UTF-8 are ignored, because tags are ASCII.
@@ -73,14 +73,15 @@ It reports:
 - A tag that names a spec that does not exist, a rule the spec does not have, or a retired rule.
 - A rule number that a spec uses twice.
 - An unindented list item in `## Rules` that is not in the rule form, such as `- R1 …`, `1. **R1** …`, `-  **R1** …` or `- **R1a** …`: "not a rule; write '- **R<n>** …'".
-- A heading that starts with `## Rules` but is not exactly `## Rules`, such as `## Rules and limits`. The items under it are not read.
+- An indented list item in `## Rules` that starts like a rule, such as a `- **R5** …` indented under R4: "an indented rule is not read".
+- A heading at any level, indented or not, whose text starts with `rules` in any letter case but that is not exactly `## Rules`, such as `## Rules and limits`, `## rules`, `### Rules` or `## Rules` indented by a space. It does not start the rules section, so the items under it are not read. The title on line 1 and a heading inside `## Rules` are not reported.
 - A spec that cannot be read, on its own line. The tags that name it are then not checked.
 
 A spec with no `## Rules` section has no rules to check.
 
 ## The fixtures check
 
-Each folder directly inside `shared/fixtures` is a fixture area. Both test suites must read every area: at least one Rust test file under `apps/windows` and at least one Swift test file under `apps/mac` must contain the string `fixtures/<area>`. A test file is one the rules check reads, with the suffix `.rs` or `.swift`. The area name must end there: `fixtures/note-v2` does not read `note`.
+Each folder directly inside `shared/fixtures` is a fixture area. Both test suites must read every area: at least one Rust test file under `apps/windows` and at least one Swift test file under `apps/mac` must hold `fixtures/<area>` inside a string literal, such as `"../../../../shared/fixtures/note"` or a Rust raw string `r#"…"#`. A mention in a comment does not count. A test file is one the rules check reads, with the suffix `.rs` or `.swift`. The area name must end there: `fixtures/note-v2` does not read `note`.
 
 `shared/fixtures/pending.json` lists, per area, the platforms whose suite does not read it yet: `{"note": ["mac"]}`. The platforms are `windows` and `mac`. The file may be missing; that means nothing is pending. It reports:
 

@@ -87,12 +87,13 @@ pub fn choose_path(owner: isize, name: &str, title: &str) -> Result<Option<PathB
     receive.recv().map_err(|e| e.to_string())?
 }
 
-/// Writes the chosen file; a cancellation writes nothing and returns `None`.
+/// Writes the chosen file whole, so a write that fails leaves a file it was replacing as it was; a cancellation
+/// writes nothing and returns `None`.
 pub fn write_selected(selected: Option<PathBuf>, content: &str) -> Result<Option<String>, String> {
     let Some(path) = selected else {
         return Ok(None);
     };
-    std::fs::write(&path, content).map_err(|e| e.to_string())?;
+    delia_store::write_atomic(&path, content.as_bytes()).map_err(|e| e.to_string())?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -131,6 +132,19 @@ mod tests {
             Some(path.to_string_lossy().into_owned())
         );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // Overwriting, after the dialog confirmed it, replaces the whole file and leaves nothing beside it.
+        write_selected(
+            Some(path.clone()),
+            "# Short
+",
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "# Short
+"
+        );
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         assert!(write_selected(Some(dir.join("missing").join("call.md")), text).is_err());
         std::fs::remove_dir_all(&dir).unwrap();

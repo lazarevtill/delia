@@ -60,6 +60,16 @@ class DocChecks(DocsTree):
         self.assertTrue(errors[1].startswith("docs/specs/b.md"), errors)
         self.assertTrue(errors[2].startswith("docs/specs/c.md"), errors)
 
+    def test_only_a_plain_paragraph_line_is_a_scope_line(self):
+        for block in ("| a | b |\n|---|---|", "> A quote.", "---", "***", "_ _ _", "```text\ncode\n```", "~~~\ncode\n~~~", "<!-- a comment -->", "<div>"):
+            self.write("docs/specs/x.md", f"# X\n\n{block}\n\nScope.\n")
+            errors = self.errors()
+            self.assertEqual(len(errors), 1, (block, errors))
+            self.assertTrue(errors[0].startswith("docs/specs/x.md: no scope line; "), (block, errors))
+        for scope in ("Scope with a | pipe and a > sign.", "**Bold** words start it.", "__init__.py starts it."):
+            self.write("docs/specs/x.md", f"# X\n\n{scope}\n")
+            self.assertEqual(self.errors(), [], scope)
+
     def test_broken_link_and_missing_path_are_reported(self):
         self.write("docs/specs/x.md", "# X\n\nScope.\n\n[a](nope.md)\n\n`apps/none/x`\n")
         errors = self.errors()
@@ -77,6 +87,38 @@ class DocChecks(DocsTree):
             "[y](y.md#top) ![i](img.png) [web](https://example.com/nope) [here](#x) [up](../specs/y.md)\n",
         )
         self.assertEqual(self.errors(), [])
+
+    def test_a_table_header_without_a_leading_pipe_is_not_a_scope_line(self):
+        for table in ("a | b\n--- | ---", "a | b |\n:-|-:", "a |\n--- |"):
+            self.write("docs/specs/x.md", f"# X\n\n{table}\n\nScope.\n")
+            errors = self.errors()
+            self.assertEqual(len(errors), 1, (table, errors))
+            self.assertTrue(errors[0].startswith("docs/specs/x.md: no scope line; "), (table, errors))
+        self.write("docs/specs/x.md", "# X\n\nA scope line with a | in it\ngoes on in prose.\n")
+        self.assertEqual(self.errors(), [])
+
+    def test_reference_link_definitions_are_checked(self):
+        self.write("docs/specs/y.md", "# Y\n\nScope.\n")
+        self.write("docs/specs/img.png", "")
+        self.write(
+            "docs/specs/x.md",
+            "# X\n\nScope.\n\nSee [the spec][r], [y][], ![i][img] and [web].\n\n"
+            "[r]: nope.md\n"
+            "[y]: y.md#top \"Y\"\n"
+            "[img]: <img.png> 'image'\n"
+            "[web]: https://example.com/nope\n"
+            "   [deep]: nope2.md (title)\n"
+            "[^1]: A footnote is not a link.\n"
+            "[Environment]::SetEnvironmentVariable(\"X\", $dir, \"User\")\n",
+        )
+        errors = self.errors()
+        self.assertEqual(errors, ["docs/specs/x.md:7: link nope.md does not resolve", "docs/specs/x.md:11: link nope2.md does not resolve"])
+
+    def test_link_targets_may_hold_balanced_parentheses(self):
+        self.write("docs/specs/a_(b).md", "# A\n\nScope.\n")
+        self.write("docs/specs/x.md", "# X\n\nScope.\n\n[a](a_(b).md) and [c](c_(d).md#top \"C\")\n\n[r]: a_(b).md\n")
+        errors = self.errors()
+        self.assertEqual(errors, ["docs/specs/x.md:5: link c_(d).md#top does not resolve"])
 
     def test_wrong_case_path_is_reported(self):
         # Windows and macOS find these; a Linux runner does not.
@@ -125,6 +167,24 @@ class DocChecks(DocsTree):
             "```\n[b](nope.md) `apps/none/x`\n```\n",
         )
         self.assertEqual(self.errors(), [])
+
+    def test_a_fence_closes_only_with_its_own_marker(self):
+        self.write(
+            "docs/specs/x.md",
+            "# X\n\nScope.\n\n"
+            "```\n~~~\n```python\n[a](in.md)\n```\n\n"  # neither ~~~ nor an info string closes ```
+            "````\n```\n[b](in.md)\n````\n\n"  # a shorter fence does not close a longer one
+            "~~~\n```\n~~~~\n\n"  # a longer one does
+            "```a``` is code in a line, not a fence.\n\n"
+            "[c](out.md)\n",
+        )
+        errors = self.errors()
+        self.assertEqual(errors, ["docs/specs/x.md:22: link out.md does not resolve"])
+
+    def test_an_unclosed_fence_is_reported(self):
+        self.write("docs/specs/x.md", "# X\n\nScope.\n\n```\ncode\n```\n\n~~~~\nmore code\n~~~\n\n[a](nope.md)\n")
+        errors = self.errors()
+        self.assertEqual(errors, ["docs/specs/x.md:9: this code fence is never closed, so the rest of the doc is not checked"])
 
 
 class Index(DocsTree):

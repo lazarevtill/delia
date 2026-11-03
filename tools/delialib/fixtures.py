@@ -10,6 +10,15 @@ PENDING = FIXTURES + "/pending.json"
 NOTE_VALID = FIXTURES + "/note/valid"
 # platform -> (apps folder, test-file suffix, suite name)
 PLATFORMS = {"windows": ("apps/windows/", ".rs", "Rust"), "mac": ("apps/mac/", ".swift", "Swift")}
+# A Rust raw string r#"…"#, a string "…" with its escapes, a char literal such as '"', or a comment. Scanning from the left
+# keeps a // inside a string from starting a comment, and a quote inside a comment from opening a string.
+# shortcut: nested block comments and Swift raw or multi-line strings are scanned in their plain form; upgrade if a test trips on one.
+TOKEN = re.compile(r"""r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\.|[^\\'\n])'|//[^\n]*|/\*[\s\S]*?\*/""")
+
+
+def _literals(text):
+    """The string literals of a Rust or Swift file, one per line, without its comments."""
+    return "\n".join(m.group(0) for m in TOKEN.finditer(text) if not m.group(0).startswith("/"))
 
 
 def _pending(root):
@@ -61,10 +70,11 @@ def check(root):
     errors += [f"{PENDING}: {area} has no folder {FIXTURES}/{area}; remove from pending.json" for area in pending if area not in areas]
     tests, errors_read = rules.test_files(root)
     errors += errors_read
+    literals = [(rel, _literals(text)) for rel, text in tests]
     for area in areas:
         reference = re.compile(r"(?<![\w-])fixtures/" + re.escape(area) + r"(?![\w-])")
         for platform, (folder, suffix, suite) in PLATFORMS.items():
-            reads = any(rel.startswith(folder) and rel.endswith(suffix) and reference.search(text) for rel, text in tests)
+            reads = any(rel.startswith(folder) and rel.endswith(suffix) and reference.search(text) for rel, text in literals)
             if reads and platform in pending.get(area, []):
                 errors.append(f"{PENDING}: {area} is listed for {platform} but a {suite} test under {folder} already reads fixtures/{area}; remove from pending.json")
             elif not reads and platform not in pending.get(area, []):

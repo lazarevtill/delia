@@ -1,12 +1,12 @@
 # Speech to text
 
-How a recording becomes words with their times on the computer: the engine, the chunks, the word times and the English reference in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`.
+How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`.
 
 ## What the user sees
 
-- Nothing to set up beyond guided setup, which downloads the model ([Model downloads](models.md)).
+- Nothing to set up beyond guided setup, which downloads the models ([Model downloads](models.md)).
 - After Stop, each source of the recording is transcribed on the computer, and the note shows its progress ([Recording and transcription](recording.md)).
-- Every recording is transcribed by Parakeet TDT 0.6B v3, which knows 25 European languages, English and Russian among them.
+- A recording is transcribed by Parakeet TDT 0.6B v3, which knows 25 European languages, English and Russian among them, or by GigaAM v3 e2e_rnnt when the meeting language is Russian, or when it is Auto, GigaAM is installed and Parakeet writes the first microphone speech mostly in Cyrillic ([Recording and transcription](recording.md) R29).
 - A note whose model is missing fails with `model-missing`, and Retry works once setup has downloaded it.
 
 ## Rules
@@ -50,7 +50,7 @@ GigaAM can't transcribe English, which comes out as Latin-script nonsense. Engli
 | `transcript.echoMarginOneWordSeconds` | 0.8 | The same for a single-word microphone line ([Recording and transcription](recording.md) R20). |
 | `transcript.echoShare` | 0.6 | The share of a line's words the computer's sound must repeat for it to be echo ([Recording and transcription](recording.md) R20). |
 
-The recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with the set's `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`.
+The recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with the set's encoder, decoder, joiner and tokens: for Parakeet `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`; for GigaAM `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx` and `tokens.txt`.
 
 ## Failure and privacy
 
@@ -61,7 +61,7 @@ The recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with th
 
 ## Fixtures
 
-`shared/fixtures/speech/` holds the English reference:
+`shared/fixtures/speech/` holds the English and the Russian reference:
 
 - `fleurs-ru.wav`: the FLEURS ru_ru test clips `1799`, `1697`, `1693` and `1694`, in that order, each followed by 0.3 s of digital silence. 16 kHz mono PCM16, 39.84 s, 60 words, CC-BY-4.0.
 - `librispeech-6930-75918.wav`: the LibriSpeech test-clean utterances `6930-75918-0000` to `-0003`, in that order, each followed by 0.3 s of digital silence. 16 kHz mono PCM16, 47.27 s.

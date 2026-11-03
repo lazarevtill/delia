@@ -11,29 +11,29 @@ The Setup page and the step runner behind it: the steps, the rules both apps imp
 
 ## Steps
 
-Five steps are defined, all automatic:
+Six steps are defined, all automatic:
 
 - `os-version` and `disk-space`, with no dependencies.
-- `model-parakeet`, which depends on `disk-space`. It runs `install_set` for `parakeet-tdt-0.6b-v3-int8` ([Model downloads](models.md)), and shows how far it is in percent while it runs.
+- `model-parakeet` and `model-gigaam`, which depend on `disk-space`. Each runs `install_set` for the set its engine names in `shared/config/speech.json` ([Speech to text](speech.md)): `parakeet-tdt-0.6b-v3-int8` and `gigaam-v3-e2e-rnnt` ([Model downloads](models.md)). Each shows how far it is in percent while it runs.
 - `mic-test` and `system-audio-test`, with no dependencies. Each opens the device a recording would use ([Recording and transcription](recording.md) R15) for `probeSeconds` (R16).
 
 ## Rules
 
-- **R1** On `start`, every automatic step whose dependencies are all done starts, up to `maxParallel` running at once, in definition order.
+- **R1** On `start`, every automatic step whose dependencies are all done starts, up to `maxParallel` running at once, in definition order. Before `start`, an event changes states by its rule but starts no step and shows no card; what it makes eligible starts on `start`. A second `start` changes nothing and produces no effect.
 - **R2** When a step becomes done, any step whose dependencies are now all done becomes eligible. Every free slot starts the next eligible automatic step in definition order.
 - **R3** A step that needs the user moves to `waitingForUser` (its card shows) once its dependencies are done. It uses no slot and never delays an automatic step. `userCompleted` makes it done.
 - **R4** `failed` keeps the step's reason and leaves its dependents pending; its freed slot starts the next eligible automatic step, as in R2. `retry` on a failed step makes it pending, and it starts when a slot is free.
 - **R5** `userSkipped` is accepted for a failed step or a waiting card. The step and all its transitive dependents become skipped.
 - **R6** `rerun` on a done or skipped step makes it, every skipped step it depends on (transitively), and all their transitive dependents pending; then R1–R3 apply. Any step reset this way that still depends, directly or transitively, on a skipped step becomes skipped again, as in R5. While any step it would reset is running, `rerun` is refused: it changes nothing and produces no effect, as in R9.
-- **R7** On launch, done and skipped steps keep their saved state. A saved state that cannot be read counts as no saved state. Every other saved state, and every step with no saved state, becomes pending. Saved steps that are no longer defined are dropped. A step that depends, directly or transitively, on a skipped step becomes skipped too, as in R5.
+- **R7** On launch, done and skipped steps keep their saved state. A saved state that another program holds for a moment is waited for first ([Storage](../architecture/storage.md)); one that still cannot be read counts as no saved state. Every other saved state, and every step with no saved state, becomes pending. Saved steps that are no longer defined are dropped. A step that depends, directly or transitively, on a skipped step becomes skipped too, as in R5.
 - **R8** Setup is complete when every step is done or skipped.
 - **R9** An event that names an unknown step, or is not valid in the step's current state, changes nothing and produces no effect.
 - **R10** Step definitions with an unknown dependency, a duplicate id or a cycle are rejected when the runner is created. A maxParallel below 1 is rejected too.
-- **R11** Versions compare as dotted numbers, with missing parts read as 0 (`15` = `15.0.0`). A version with a non-numeric part cannot be compared, and the check fails with `setup.fail.os-unknown`.
+- **R11** Versions compare as dotted numbers, with missing parts read as 0 (`15` = `15.0.0`). Each part is ASCII digits only, at most 18446744073709551615 (2^64 − 1). A version with any other part, such as a letter, a sign or an empty part, cannot be compared, and the check fails with `setup.fail.os-unknown`.
 - **R12** `disk-space` passes when the free bytes on the data folder's volume are at least `minFreeDiskBytes`. An error reading them fails the step with the OS error.
 - **R13 (manual)** The app is usable during setup. Setup is a page, never a modal, and the first launch opens on it.
 - **R14 (manual)** Settings → Setup lists every step with its state, Retry or Skip on a failed step, and Run again on a done or skipped step.
-- **R15** At launch, a model step saved as done whose set is not installed is run again (`rerun`).
+- **R15** At launch, a model step saved as done whose set is not installed is run again (`rerun`), before `start` (R1).
 - **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds`. `system-audio-test` passes when the loopback opens. Neither keeps any audio. A failure names its cause.
 
 ## Settings and defaults
@@ -106,11 +106,12 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 | `rerun-skipped-chain.json` | R6 | `a` fails and `userSkipped` skips `a` and its dependent `b`; `rerun` of `b` makes both pending and starts `a`, then `b` starts when `a` finishes; complete at the end. |
 | `rerun-while-dependent-runs.json` | R6 | Saved `{a: done}`; `b` depends on `a` and starts. `rerun` of `a` while `b` runs changes nothing; after `b` finishes, `rerun` of `a` starts `a` and makes `b` pending. |
 | `rerun-with-other-skipped-dependency.json` | R6 | `y` depends on `a` and `s`; after `s` is skipped, `rerun` of `a` starts `a` and leaves `y` skipped, because `s` still is; complete when `a` finishes. |
+| `rerun-before-start.json` | R1, R6, R9, R15 | Saved `{a: done, b: done}`, with `b` depending on `a`, and a card `c`. Before `start`, `userCompleted` of `c` changes nothing, and `rerun` of `b` makes it pending but starts nothing. `start` starts `b` and shows `c`; a second `start` changes nothing; complete at the end. |
 | `restart-mid-step.json` | R7 | Saved `{a: done, b: running, c: failed, z: done}`, with `z` no longer defined: `a` stays done, `b` and `c` become pending and start, `z` is dropped. |
 | `restart-new-dependent-of-skipped.json` | R7 | Saved `{a: skipped}`, with `b`, which depends on `a`, newly defined: after `start`, `b` is skipped, nothing starts and setup is complete. |
 | `ignores-stray-events.json` | R9 | `finished` for a skipped step, `retry` for a done step, `userCompleted` for an automatic step and an unknown id: each produces no effect and no change. |
 | `invalid-unknown-dependency.json`, `invalid-duplicate-id.json`, `invalid-cycle.json`, `invalid-max-parallel.json` | R10 | Creating the runner fails for an unknown dependency, a duplicate id, a cycle of two steps and a `maxParallel` of 0. |
-| `versions.json` | R11 | Numeric comparison, missing parts read as 0, and `null` for `abc`, `15.x` and an empty string. |
+| `versions.json` | R11 | Numeric comparison, missing parts read as 0, a part of 2^64 − 1, and `null` for `abc`, `15.x`, an empty string, `+15`, `15.` and a part of 2^64. |
 
 ## Code
 

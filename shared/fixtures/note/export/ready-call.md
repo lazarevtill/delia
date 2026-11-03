@@ -10,6 +10,6 @@ _Me, Person 2, Person 3_
 
 **Me** (1:21): The "beta" build is in C:\delia now.
 
-**Person 3** (10:00): Paste it as name	value then.
+**Person 3** (10:00): Paste it as name	value then.
 
 **Me** (1:02:05): Thanks, everyone.

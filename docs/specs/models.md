@@ -19,11 +19,12 @@ Which model files Delia downloads and how it checks them: the manifest `shared/c
 | Set | Files | Bytes | License | Installed by |
 |---|---|---|---|---|
 | `parakeet-tdt-0.6b-v3-int8` | `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt` | 670478772 | CC-BY-4.0, from the card of `nvidia/parakeet-tdt-0.6b-v3` | the setup step `model-parakeet` |
+| `gigaam-v3-e2e-rnnt` | `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx`, `tokens.txt` | 231897202 | MIT | the setup step `model-gigaam` |
 
 ## Rules
 
 - **R1** A model file is fetched only from its pinned `https` URL in `shared/config/models.json`.
-- **R2** Delia follows a redirect only to an `https` URL whose host is listed in the file's `allowedRedirectHosts`. An entry `*.example.com` matches `example.com` and any host ending in `.example.com`. A relative `Location` keeps the current host. At most `maxRedirects` redirects are followed.
+- **R2** Delia follows a redirect only to an `https` URL whose host is listed in the file's `allowedRedirectHosts`. An entry `*.example.com` matches `example.com` and any host ending in `.example.com`. A `Location` that is a path starting with one `/` keeps the current host; any other relative `Location` is refused. At most `maxRedirects` redirects are followed.
 - **R3** The body is written to `<file>.part` and never read past the manifest size. The file is accepted only when its size and sha256 both match. Otherwise the `.part` is deleted and the step fails.
 - **R4** An accepted file is put in place by renaming its `.part`. A file already present with its manifest size is not downloaded again.
 - **R5** A `.part` left by an earlier attempt is discarded, and the file is downloaded from the start.
@@ -35,21 +36,21 @@ Which model files Delia downloads and how it checks them: the manifest `shared/c
 
 | Key | Default | Meaning |
 |---|---|---|
-| `connectTimeoutSeconds` | 20 | How long opening a connection may take. |
+| `connectTimeoutSeconds` | 20 | How long looking up the host's address may take, and then, separately, how long opening the connection may take. |
 | `readTimeoutSeconds` | 60 | How long one read may wait for data. A slow download goes on as long as data keeps arriving. |
 | `maxRedirects` | 2 | The most redirects one file follows (R2). |
-| `userAgent` | Delia | Sent as `Delia/<version>`. |
+| `userAgent` | Delia | Sent as `Delia/<version>`, with the app's version from `apps/windows/Cargo.toml`. |
 
 ## Failure and privacy
 
-- A body whose `Content-Length` is over the manifest size is refused before any of it is read (R3). Without that header, reading stops at the manifest size and the sha256 decides.
+- A body whose `Content-Length` is over the manifest size is refused before any of it is read (R3). Without that header, reading stops one byte past the manifest size, and a body that reaches it is refused the same way.
 - A failed file fails its setup step with a reason: `setup.fail.checksum` for a size or sha256 mismatch (R3), `setup.fail.redirect` for a refused redirect (R2), and `setup.fail.download` with the error for anything else: an HTTP status other than 200, too many redirects, a body over the manifest size, a network or a disk error.
 - TLS is checked against the Mozilla root certificates built into Delia, not the Windows certificate store. A network that inspects TLS with its own root certificate makes every download fail.
 - Delia sends a plain GET with its User-Agent, and nothing about the user or their calls. [Privacy](../architecture/privacy.md) lists every host a download reaches.
 
 ## Fixtures
 
-There are no shared fixtures. The Windows tests in `apps/windows/crates/delia-net/src/download.rs` pin R1 to R6 against a loopback HTTP server.
+`shared/fixtures/models/redirects.json` pins R2 for both apps: `allowedRedirectHosts`, then `hops`, each `{"from", "location", "to"}` with `to` the URL followed or `null` for a refused redirect, and `hosts`, each `{"host", "allowed"}` for the host rule alone. The Windows tests in `apps/windows/crates/delia-net/src/download.rs` replay it and pin R1 to R6 against a loopback HTTP server.
 
 ## Code
 
