@@ -5,6 +5,7 @@
 pub(crate) mod atomic;
 mod data_dir;
 mod disk;
+mod json_file;
 pub mod note_file;
 pub mod notes;
 pub mod settings;

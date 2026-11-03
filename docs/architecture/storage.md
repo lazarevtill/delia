@@ -6,8 +6,8 @@ What the data folder holds and which code writes each file: `apps/windows/crates
 
 On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](../platforms/windows.md)). It holds:
 
-- `setup-state.json`: the saved setup state ([Guided setup](../specs/setup.md)), written by `apps/windows/crates/delia-store/src/setup_state.rs`. A file that can't be read is renamed to `setup-state.json.bad`.
-- `settings.json`: the user settings (the meeting language, recording R28), written by `apps/windows/crates/delia-store/src/settings.rs` through the shell commands.
+- `setup-state.json`: the saved setup state ([Guided setup](../specs/setup.md)), written by `apps/windows/crates/delia-store/src/setup_state.rs`. A file that is not valid is renamed to `setup-state.json.bad`, replacing an earlier one; one that another program holds is left where it is.
+- `settings.json`: the user settings (the meeting language, recording R28), written by `apps/windows/crates/delia-store/src/settings.rs` through the shell commands, with the same rule for a file that is not valid (`settings.json.bad`).
 - `delia.log`: Delia's error lines from this launch, created anew at each launch by `apps/windows/shell/src/lib.rs`. They hold note ids, device names and OS errors, never call content.
 - `notes/<id>/`: one folder per note, named by its id ([Note file](../specs/note.md), R5 and R8), managed by `apps/windows/crates/delia-store/src/notes.rs`:
   - `note.json`: the note file.
