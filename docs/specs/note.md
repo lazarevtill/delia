@@ -60,7 +60,7 @@ The pipeline's error codes are listed in [Recording and transcription](recording
 - **R6** A note file that can't be read is never changed, moved or deleted. It is not listed, and the Notes page says how many notes could not be opened.
 - **R7** Notes are listed newest first, by `startMs`; two notes with the same `startMs` list the later id first (R8 gives it the larger number).
 - **R8** A new note's id is its `startMs` in decimal. While a folder of that name exists, the number goes up by one.
-- **R9** Export asks where to save with the Windows Save As dialog, which confirms before overwriting. The file is written whole: a write that fails leaves a file it was replacing as it was. Cancelling writes no file, and exporting never changes the stored note.
+- **R9** Export asks where to save with the Windows Save As dialog, which confirms before overwriting. The file is written whole, through a temp file `<name>.<pid>.<n>.tmp` beside it: a write that fails leaves a file it was replacing as it was, and a kill during the write can leave the temp file there, as Delia never clears the user's folders. Cancelling writes no file, and exporting never changes the stored note.
 
 ## Markdown export
 

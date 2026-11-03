@@ -79,7 +79,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | Event | Payload |
 |---|---|
 | `notes-changed` | `{"id"}`: a note changed in memory and on disk, or its audio was swept by the retention budget (R31). |
-| `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system` or `saving` (R2). |
+| `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system` or `saving` (R2). Auto's detection reports the microphone's progress too; when it switches to GigaAM (R29), the progress starts over. |
 | `recorder-status` | `{"seq", "recording", "elapsedMs", "canRecord", "needs", "sources", "progress"}`: the recording's id or `null`, whether Record is available and, if not, why (R30), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
 
 `ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`, and asks `notes_status()` again after a setup change, a note change and a language change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.

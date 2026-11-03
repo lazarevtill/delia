@@ -54,7 +54,7 @@ pub struct Progress {
 
 /// The audio plan of one run: each source that has a WAV, with its chunks and length. A source's position in the
 /// plan is not its kind: with the microphone's WAV gone, the computer's sound is source 0. While Auto may still
-/// switch to GigaAM, its chunks are planned too, from the same read.
+/// switch to GigaAM, its chunks are planned too, in a second pass over the file.
 #[derive(Default)]
 struct Plan {
     kinds: Vec<SourceKind>,
