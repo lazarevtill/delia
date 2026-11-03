@@ -106,7 +106,7 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 ```
 
 - `rules` names the rules the fixture pins. `status` is the note's saved status, and `start` the stage the pipeline starts at (R11).
-- Each trace entry is one event, the effects it emits, compared in order, and `stage`: the stage after the event.
+- Each trace entry is one event, the effects it emits, compared in order, and `stage`: the stage after the event. A trace has at least one entry.
 - Events:
   - `{"type": "stop"}`, `{"type": "retry"}`
   - `{"type": "audioPrepared", "silent": [[false, true], [false]], "diarize": false}`: one list per source, one flag per chunk, true for exact digital silence
@@ -122,7 +122,7 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 
 `start-stages.json` holds the starting stages of R11 instead: `{"rules": ["R11"], "cases": [{"status": "processing", "stage": {"type": "recording"}}]}`.
 
-Two files pin pure rules outside the state machine:
+Two files pin pure rules outside the state machine. These two and `start-stages.json` must exist, each with at least one case; a replay that misses one fails:
 
 - `retention.json` (R31): `{"rules": ["R31"], "cases": [{"name": "…", "budget": 50, "notes": [{"id": "a", "startMs": 1, "status": "ready", "bytes": 40, "stuck": false}], "swept": ["a"]}]}`. The sweep is replayed with every delete succeeding: while the ready notes' bytes are over `budget`, the oldest ready note that still has audio and is not `stuck` (its delete failed) goes, ties in id order; `swept` lists them in order.
 - `auto-language.json` (R29): `{"rules": ["R29"], "detectSeconds": 20, "cyrillicShare": 0.6, "cases": [{"name": "…", "words": [{"text": "…", "start": 0, "end": 0.5}], "enough": false, "russian": true}]}`. `enough`: the words span `detectSeconds`, from the first word's start to the last word's end. `russian`: at least `cyrillicShare` of the letters of the words starting within `detectSeconds` of the first word are Cyrillic (U+0400 to U+04FF); no letters is not Russian.

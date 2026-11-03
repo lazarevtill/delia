@@ -147,6 +147,7 @@ fn effect(effect: Effect) -> PipelineEffect {
 fn replay(file: &str, text: &str) {
     let fixture: TraceFixture =
         serde_json::from_str(text).unwrap_or_else(|e| panic!("{file}: {e}"));
+    assert!(!fixture.trace.is_empty(), "{file}: no trace entry");
     let mut pipeline = Pipeline::new(status(&fixture.status));
     assert_eq!(pipeline.stage(), &stage(fixture.start), "{file}: start");
     for (i, entry) in fixture.trace.into_iter().enumerate() {
@@ -164,6 +165,7 @@ fn replay(file: &str, text: &str) {
 fn start_stages(text: &str) {
     let fixture: StartStages =
         serde_json::from_str(text).unwrap_or_else(|e| panic!("start-stages.json: {e}"));
+    assert!(!fixture.cases.is_empty(), "start-stages.json: no cases");
     for case in fixture.cases {
         assert_eq!(
             Pipeline::new(status(&case.status)).stage(),
@@ -181,23 +183,56 @@ fn recording_fixtures() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../../../shared/fixtures/recording"
     ));
-    let mut count = 0;
+    let mut traces = 0;
+    let mut seen = Vec::new();
     for path in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
         let path = path.unwrap().path();
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
-        if file == "start-stages.json" {
-            start_stages(&text);
-        } else if file == "retention.json" {
-            retention(&text);
-        } else if file == "auto-language.json" {
-            auto_language(&text);
-        } else {
-            replay(&file, &text);
+        match file.as_str() {
+            "start-stages.json" => start_stages(&text),
+            "retention.json" => retention(&text),
+            "auto-language.json" => auto_language(&text),
+            _ => {
+                replay(&file, &text);
+                traces += 1;
+            }
         }
-        count += 1;
+        seen.push(file);
     }
-    assert!(count > 0, "no fixture in {}", dir.display());
+    assert!(traces > 0, "no trace fixture in {}", dir.display());
+    for file in ["start-stages.json", "retention.json", "auto-language.json"] {
+        assert!(
+            seen.iter().any(|f| f == file),
+            "no {file} in {}",
+            dir.display()
+        );
+    }
+}
+
+/// The text a replay panicked with, or `None` when it did not panic.
+fn panic_text(run: impl FnOnce() + std::panic::UnwindSafe) -> Option<String> {
+    let panic = std::panic::catch_unwind(run).err()?;
+    panic
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+}
+
+#[test]
+fn a_fixture_with_nothing_to_replay_fails() {
+    let trace =
+        r#"{"rules": [], "status": "recording", "start": {"type": "recording"}, "trace": []}"#;
+    let message = panic_text(|| replay("empty.json", trace));
+    assert!(
+        message.as_ref().is_some_and(|m| m.contains("no trace")),
+        "an empty trace must fail, but the replay said {message:?}"
+    );
+    let message = panic_text(|| start_stages(r#"{"rules": [], "cases": []}"#));
+    assert!(
+        message.as_ref().is_some_and(|m| m.contains("no cases")),
+        "empty cases must fail, but the replay said {message:?}"
+    );
 }
 
 #[derive(Deserialize)]
