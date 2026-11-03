@@ -168,6 +168,11 @@ export const S = {
     const ru = "Микрофон открылся, но за {0} с не передал звук.";
     return fill(pick(en, ru), [a0]);
   },
+  setupFailMicMuted(): string {
+    const en = "The microphone sends only silence, so it may be muted. Check its mute switch, then Windows Settings → System → Sound → Input.";
+    const ru = "Микрофон передаёт только тишину — возможно, он выключен. Проверьте кнопку отключения микрофона, затем «Параметры Windows» → «Система» → «Звук» → «Ввод».";
+    return pick(en, ru);
+  },
   setupFailSystemAudio(a0: string): string {
     const en = "Delia can't capture the computer's sound: {0}";
     const ru = "Delia не может записать звук компьютера: {0}";

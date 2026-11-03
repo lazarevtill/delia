@@ -34,7 +34,7 @@ Six steps are defined, all automatic:
 - **R13 (manual)** The app is usable during setup. Setup is a page, never a modal, and the first launch opens on it.
 - **R14 (manual)** Settings → Setup lists every step with its state, Retry or Skip on a failed step, and Run again on a done or skipped step.
 - **R15** At launch, a model step saved as done whose set is not installed is run again (`rerun`), before `start` (R1).
-- **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds`. `system-audio-test` passes when the loopback opens. Neither keeps any audio. A failure names its cause.
+- **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds` that is not all exact digital silence, which a muted microphone sends (`setup.fail.mic-muted`). `system-audio-test` passes when the loopback opens. Neither keeps any audio. A failure names its cause.
 
 ## Settings and defaults
 

@@ -283,8 +283,8 @@ fn test_device(source: Source) -> Result<(), String> {
     probe_reason(source, &result).map_or(Ok(()), Err)
 }
 
-/// R16: why a device test failed. The microphone must open and send audio; the loopback must only open, because it
-/// sends nothing while nothing plays.
+/// R16: why a device test failed. The microphone must open and send audio that is not all exact digital silence, which
+/// a muted microphone sends; the loopback must only open, because it sends nothing while nothing plays.
 fn probe_reason(source: Source, result: &Result<Probe, OpenError>) -> Option<String> {
     match (source, result) {
         // The text adds its own full stop after the cause.
@@ -294,6 +294,7 @@ fn probe_reason(source: Source, result: &Result<Probe, OpenError>) -> Option<Str
         (Source::Microphone, Ok(probe)) if !probe.received => Some(s::setup_fail_mic_silent(
             &delia_audio::config().probe_seconds.to_string(),
         )),
+        (Source::Microphone, Ok(probe)) if probe.peak == 0.0 => Some(s::setup_fail_mic_muted()),
         (Source::System, Err(e)) => Some(s::setup_fail_system_audio(&open_cause(e))),
         _ => None,
     }
@@ -564,6 +565,17 @@ mod tests {
             Some(s::setup_fail_mic_silent(&seconds))
         );
         assert_eq!(probe_reason(Source::Microphone, &heard(true)), None);
+        // Packets of exact digital silence: a microphone muted by its switch or its driver.
+        let muted = Ok(Probe {
+            device: "Microphone".to_string(),
+            received: true,
+            peak: 0.0,
+        });
+        assert_eq!(
+            probe_reason(Source::Microphone, &muted),
+            Some(s::setup_fail_mic_muted())
+        );
+        assert_eq!(probe_reason(Source::System, &muted), None);
         assert_eq!(
             probe_reason(Source::System, &denied),
             Some(s::setup_fail_system_audio("Access is denied. (0x80070005)"))

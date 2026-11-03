@@ -212,6 +212,12 @@ enum S {
         return fill(pick(en, ru), [a0])
     }
 
+    static func setupFailMicMuted() -> String {
+        let en = "The microphone sends only silence, so it may be muted. Check its mute switch, then Windows Settings → System → Sound → Input."
+        let ru = "Микрофон передаёт только тишину — возможно, он выключен. Проверьте кнопку отключения микрофона, затем «Параметры Windows» → «Система» → «Звук» → «Ввод»."
+        return pick(en, ru)
+    }
+
     static func setupFailSystemAudio(_ a0: String) -> String {
         let en = "Delia can't capture the computer's sound: {0}"
         let ru = "Delia не может записать звук компьютера: {0}"

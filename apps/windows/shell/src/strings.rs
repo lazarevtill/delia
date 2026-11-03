@@ -228,6 +228,12 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn setup_fail_mic_muted() -> String {
+        let en = "The microphone sends only silence, so it may be muted. Check its mute switch, then Windows Settings → System → Sound → Input.";
+        let ru = "Микрофон передаёт только тишину — возможно, он выключен. Проверьте кнопку отключения микрофона, затем «Параметры Windows» → «Система» → «Звук» → «Ввод».";
+        pick(en, ru).to_string()
+    }
+
     pub fn setup_fail_system_audio(a0: &str) -> String {
         let en = "Delia can't capture the computer's sound: {0}";
         let ru = "Delia не может записать звук компьютера: {0}";
