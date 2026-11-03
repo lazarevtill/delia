@@ -255,6 +255,15 @@ pub fn sweep_audio(
     first_error.map_or(Ok(()), Err)
 }
 
+/// R25: the note's sources when at least one opened; the one that did not records alone and carries `unavailable`.
+/// With neither open, the recording is `NoAudio` and nothing is kept.
+fn opened_sources(statuses: &[TrackStatus]) -> Result<Vec<SourceInfo>, StartError> {
+    if !statuses.iter().any(|status| status.connected) {
+        return Err(StartError::NoAudio);
+    }
+    Ok(statuses.iter().map(TrackStatus::info).collect())
+}
+
 /// What Stop pins on its note: the end time, the final sources, and `processing`, so the note no longer says it is
 /// recording while it waits for the runner (R11: processing resumes from stop like recording).
 fn pin_stop(note: &mut Note, end_ms: i64, sources: Vec<SourceInfo>) -> bool {
@@ -411,15 +420,14 @@ impl Notes {
                 return Err(StartError::Io(e.to_string()));
             }
         };
-        // R25: a source that did not open records alone and its track carries `unavailable`; with neither open,
-        // nothing is kept.
-        let statuses = recorder.statuses();
-        if !statuses.iter().any(|s| s.connected) {
-            recorder.stop_tracks();
-            let _ = self.inner.store.delete(&id);
-            return Err(StartError::NoAudio);
-        }
-        note.sources = statuses.iter().map(|status| status.info()).collect();
+        note.sources = match opened_sources(&recorder.statuses()) {
+            Ok(sources) => sources,
+            Err(e) => {
+                recorder.stop_tracks();
+                let _ = self.inner.store.delete(&id);
+                return Err(e);
+            }
+        };
         if let Err(e) = self.inner.store.save(&note) {
             recorder.stop_tracks();
             let _ = self.inner.store.delete(&id);
@@ -630,8 +638,44 @@ impl Notes {
 
 #[cfg(test)]
 mod tests {
-    use super::pin_stop;
-    use delia_core::note::{Language, Note, NoteStatus};
+    use super::{StartError, opened_sources, pin_stop};
+    use delia_audio::TrackStatus;
+    use delia_core::note::{CaptureWarning, Language, Note, NoteStatus, SourceKind};
+
+    fn track(kind: SourceKind, connected: bool) -> TrackStatus {
+        TrackStatus {
+            kind,
+            connected,
+            device: String::new(),
+            devices: Vec::new(),
+            level: 0.0,
+            received: false,
+            peak_seen: 0.0,
+            warnings: if connected {
+                Vec::new()
+            } else {
+                vec![CaptureWarning::Unavailable]
+            },
+        }
+    }
+
+    // spec: recording R25
+    #[test]
+    fn a_recording_needs_one_source_open_and_keeps_the_other_as_unavailable() {
+        let neither = [
+            track(SourceKind::Microphone, false),
+            track(SourceKind::System, false),
+        ];
+        assert_eq!(opened_sources(&neither), Err(StartError::NoAudio));
+        let mic_only = [
+            track(SourceKind::Microphone, true),
+            track(SourceKind::System, false),
+        ];
+        let sources = opened_sources(&mic_only).unwrap();
+        assert_eq!(sources.len(), 2);
+        assert!(sources[0].warnings.is_empty());
+        assert_eq!(sources[1].warnings, [CaptureWarning::Unavailable]);
+    }
 
     // spec: recording R11
     #[test]
