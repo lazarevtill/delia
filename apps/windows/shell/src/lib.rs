@@ -1,6 +1,8 @@
 //! The Windows app shell (design 6.2, 7.9, 7.11): startup, the main window, the tray and the guided setup.
 //! Tauri commands only parse input, call a module and return.
 
+mod export;
+mod notes;
 mod setup;
 pub mod strings;
 mod tray;
@@ -27,6 +29,17 @@ pub fn run() {
             setup::setup_skip,
             setup::setup_rerun,
             setup::setup_card_done,
+            notes::notes_list,
+            notes::notes_get,
+            notes::notes_start,
+            notes::notes_stop,
+            notes::notes_retry,
+            notes::notes_export,
+            notes::notes_status,
+            notes::settings_get,
+            notes::settings_set_meeting_language,
+            notes::notes_set_language,
+            notes::notes_retranscribe,
         ])
         .on_window_event(|window, event| {
             // Closing the window only hides it; Delia stays in the tray.
@@ -37,9 +50,14 @@ pub fn run() {
         })
         .setup(move |app| {
             tray::create(app)?;
+            let store = delia_store::notes::NoteStore::open(&dir)?;
+            let models = dir.root().join("models");
+            let notes_dir = delia_store::DataDir::at(dir.root().to_path_buf())?;
             let setup = Setup::new(dir)?;
             let complete = setup.is_complete();
             app.manage(setup);
+            // The notes open after the setup state: their runner then finds the models setup reports installed.
+            app.manage(notes::open(app.handle(), models, store, &notes_dir));
             main_window(app, !complete)?;
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())

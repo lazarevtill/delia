@@ -108,6 +108,24 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn setup_step_model_parakeet() -> String {
+        let en = "Downloading the speech model";
+        let ru = "Загрузка модели распознавания речи";
+        pick(en, ru).to_string()
+    }
+
+    pub fn setup_step_mic_test() -> String {
+        let en = "Testing the microphone";
+        let ru = "Проверка микрофона";
+        pick(en, ru).to_string()
+    }
+
+    pub fn setup_step_system_audio_test() -> String {
+        let en = "Testing the computer's sound";
+        let ru = "Проверка звука компьютера";
+        pick(en, ru).to_string()
+    }
+
     pub fn setup_state_pending() -> String {
         let en = "Waiting";
         let ru = "Ожидает";
@@ -180,6 +198,42 @@ pub mod s {
         fill(pick(en, ru), &[a0, a1])
     }
 
+    pub fn setup_fail_download(a0: &str) -> String {
+        let en = "Download failed: {0}";
+        let ru = "Загрузка не удалась: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn setup_fail_checksum(a0: &str) -> String {
+        let en = "{0} did not match its checksum and was deleted.";
+        let ru = "{0} не совпал с контрольной суммой и удалён.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn setup_fail_redirect(a0: &str, a1: &str) -> String {
+        let en = "{0} redirected to {1}, which is not an allowed host.";
+        let ru = "{0} перенаправил на {1}, этот адрес не разрешён.";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn setup_fail_mic(a0: &str) -> String {
+        let en = "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone.";
+        let ru = "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn setup_fail_mic_silent(a0: &str) -> String {
+        let en = "The microphone opened but sent no audio in {0} s.";
+        let ru = "Микрофон открылся, но за {0} с не передал звук.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn setup_fail_system_audio(a0: &str) -> String {
+        let en = "Delia can't capture the computer's sound: {0}";
+        let ru = "Delia не может записать звук компьютера: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
     pub fn setup_fail_crashed() -> String {
         let en = "The check stopped unexpectedly.";
         let ru = "Проверка неожиданно остановилась.";
@@ -214,5 +268,293 @@ pub mod s {
         let en = "Delia can't create its data folder {0}: {1}";
         let ru = "Delia не может создать папку данных {0}: {1}";
         fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn record_start() -> String {
+        let en = "Record";
+        let ru = "Записать";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_stop() -> String {
+        let en = "Stop";
+        let ru = "Остановить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_source_microphone() -> String {
+        let en = "Microphone";
+        let ru = "Микрофон";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_source_system() -> String {
+        let en = "Computer sound";
+        let ru = "Звук компьютера";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_source_off() -> String {
+        let en = "Not connected";
+        let ru = "Не подключено";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_needs_model() -> String {
+        let en = "Recording turns on when the speech model has downloaded.";
+        let ru = "Запись станет доступна, когда загрузится модель распознавания.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_error_no_audio() -> String {
+        let en = "Neither the microphone nor the computer's sound could be opened.";
+        let ru = "Не удалось открыть ни микрофон, ни звук компьютера.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_error_busy() -> String {
+        let en = "A recording is already running.";
+        let ru = "Запись уже идёт.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_error_other(a0: &str) -> String {
+        let en = "Recording could not start: {0}";
+        let ru = "Не удалось начать запись: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_title_default(a0: &str) -> String {
+        let en = "Call · {0}";
+        let ru = "Звонок · {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_speaker_me() -> String {
+        let en = "Me";
+        let ru = "Я";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_speaker_person(a0: &str) -> String {
+        let en = "Person {0}";
+        let ru = "Участник {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_status_recording() -> String {
+        let en = "Recording";
+        let ru = "Идёт запись";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_status_processing() -> String {
+        let en = "Transcribing";
+        let ru = "Расшифровка";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_status_ready() -> String {
+        let en = "Ready";
+        let ru = "Готово";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_status_failed() -> String {
+        let en = "Failed";
+        let ru = "Ошибка";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_stage_microphone(a0: &str, a1: &str) -> String {
+        let en = "Transcribing your microphone: {0} of {1}";
+        let ru = "Расшифровка микрофона: {0} из {1}";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn notes_stage_system(a0: &str, a1: &str) -> String {
+        let en = "Transcribing the computer's sound: {0} of {1}";
+        let ru = "Расшифровка звука компьютера: {0} из {1}";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn notes_stage_saving() -> String {
+        let en = "Saving";
+        let ru = "Сохранение";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_action_retry() -> String {
+        let en = "Retry";
+        let ru = "Повторить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_action_export() -> String {
+        let en = "Export as Markdown";
+        let ru = "Экспорт в Markdown";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_exported(a0: &str) -> String {
+        let en = "Saved to {0}";
+        let ru = "Сохранено: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_select() -> String {
+        let en = "Select a note";
+        let ru = "Выберите заметку";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_no_speech() -> String {
+        let en = "No speech was heard.";
+        let ru = "Речь не распознана.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_unreadable(a0: &str) -> String {
+        let en = "{0} notes could not be opened. Their files were left untouched.";
+        let ru = "Не удалось открыть заметок: {0}. Их файлы не тронуты.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_error_audio_missing() -> String {
+        let en = "The recording of this call is gone.";
+        let ru = "Запись этого звонка пропала.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_error_audio_unreadable(a0: &str) -> String {
+        let en = "The recording could not be read: {0}";
+        let ru = "Не удалось прочитать запись: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_error_model_missing() -> String {
+        let en = "The speech model is not installed. Retry once setup has downloaded it.";
+        let ru = "Модель распознавания не установлена. Повторите, когда настройка её загрузит.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_error_decode_failed(a0: &str) -> String {
+        let en = "Transcription failed; the audio is kept for Retry. {0}";
+        let ru = "Расшифровка не удалась, запись сохранена для повтора. {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_error_diarize_failed(a0: &str) -> String {
+        let en = "Telling the voices apart failed; the audio is kept for Retry. {0}";
+        let ru = "Не удалось разделить голоса, запись сохранена для повтора. {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_error_save_failed(a0: &str) -> String {
+        let en = "The note could not be saved: {0}";
+        let ru = "Не удалось сохранить заметку: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_warning_interrupted(a0: &str) -> String {
+        let en = "{0}: the audio was interrupted; some may be missing.";
+        let ru = "{0}: звук прерывался, часть могла пропасть.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_warning_disconnected(a0: &str) -> String {
+        let en = "{0}: the device disconnected or changed.";
+        let ru = "{0}: устройство отключилось или сменилось.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_warning_unavailable(a0: &str) -> String {
+        let en = "{0} could not be opened and was not recorded.";
+        let ru = "{0}: не удалось открыть, не записано.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_warning_overrun(a0: &str) -> String {
+        let en = "{0}: recording fell behind; some audio was lost.";
+        let ru = "{0}: запись не успевала, часть звука потеряна.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn notes_warning_write_failed(a0: &str) -> String {
+        let en = "{0}: the audio could not be written to disk.";
+        let ru = "{0}: не удалось записать звук на диск.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn export_transcript() -> String {
+        let en = "Transcript";
+        let ru = "Расшифровка";
+        pick(en, ru).to_string()
+    }
+
+    pub fn export_minutes() -> String {
+        let en = "min";
+        let ru = "мин";
+        pick(en, ru).to_string()
+    }
+
+    pub fn setup_step_model_gigaam() -> String {
+        let en = "Downloading the Russian speech model";
+        let ru = "Загрузка модели для русской речи";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_meeting_language() -> String {
+        let en = "Meeting language";
+        let ru = "Язык встреч";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_meeting_language_auto() -> String {
+        let en = "Auto (Parakeet)";
+        let ru = "Авто (Parakeet)";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_meeting_language_ru() -> String {
+        let en = "Russian (GigaAM)";
+        let ru = "Русский (GigaAM)";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_meeting_language_detail() -> String {
+        let en = "Russian uses GigaAM: about twice as accurate on Russian, but it cannot transcribe English.";
+        let ru = "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_language() -> String {
+        let en = "Language";
+        let ru = "Язык";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_needs_gigaam() -> String {
+        let en = "Russian recording turns on when the Russian model has downloaded.";
+        let ru = "Запись на русском станет доступна, когда загрузится модель для русского.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_action_retranscribe() -> String {
+        let en = "Re-transcribe";
+        let ru = "Переписать";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_retranscribe_auto() -> String {
+        let en = "Auto (Parakeet)";
+        let ru = "Авто (Parakeet)";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_retranscribe_ru() -> String {
+        let en = "Russian (GigaAM)";
+        let ru = "Русский (GigaAM)";
+        pick(en, ru).to_string()
     }
 }

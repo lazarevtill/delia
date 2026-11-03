@@ -1,10 +1,12 @@
 <script lang="ts">
-  // The main window (design 7.9): a sidebar with every page, all usable during setup (setup R13).
+  // The main window (design 7.9): a sidebar with every page, all usable during setup (setup R13), the recorder
+  // status and the note list shared by the Home and Notes pages.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import { newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
+  import type { NoteFile, NoteListItem, ProgressView, StatusView } from "./lib/note-file.ts";
   import { S } from "./lib/strings.ts";
   import Home from "./pages/Home.svelte";
   import Notes from "./pages/Notes.svelte";
@@ -12,31 +14,73 @@
   import Setup from "./pages/Setup.svelte";
 
   type Page = "home" | "notes" | "settings" | "setup";
-  const PAGES: Page[] = ["home", "notes", "settings", "setup"];
   const COMMAND: Record<Action, string> = { retry: "setup_retry", skip: "setup_skip", runAgain: "setup_rerun" };
 
-  // The page is the URL hash; the shell opens the window on #setup while setup is not complete.
   function pageFromHash(): Page {
     const hash = location.hash.slice(1);
-    return PAGES.find((p) => p === hash) ?? "home";
+    const pages = ["home", "notes", "settings", "setup"];
+    return (pages.find((p) => p === hash) ?? "home") as Page;
   }
 
   let page = $state(pageFromHash());
   let shown = $state<SetupChanged | null>(null);
   const steps = $derived(shown?.steps ?? []);
 
+  let status = $state<StatusView>({
+    recording: null,
+    elapsedMs: 0,
+    canRecord: false,
+    needs: null,
+    sources: [],
+    progress: null,
+  });
+  let list = $state<{ notes: NoteListItem[]; unreadable: number }>({ notes: [], unreadable: 0 });
+  let detail = $state<NoteFile | null>(null);
+  let progress = $state<ProgressView | null>(null);
+
+  async function reloadList() {
+    list = await invoke<{ notes: NoteListItem[]; unreadable: number }>("notes_list");
+  }
+
+  async function openDetail(id: string) {
+    detail = await invoke<NoteFile | null>("notes_get", { id });
+  }
+
+  function selectNote(id: string) {
+    void openDetail(id);
+  }
+
   onMount(() => {
     const onHash = () => (page = pageFromHash());
     window.addEventListener("hashchange", onHash);
-    // The window shows the steps only from setup-changed. It listens before asking for the current list, so
-    // no change is missed, and that answer only fills in until the first event arrives.
-    const listening = listen<SetupChanged>("setup-changed", (event) => (shown = newest(shown, event.payload)));
-    listening
-      .then(() => invoke<StepView[]>("setup_view"))
-      .then((view) => (shown = newest(shown, { seq: 0, steps: view })));
+    // Every listener is up before its first ask, so no change is missed; the asks only fill in until the
+    // first event arrives.
+    const unlistens = [
+      listen<SetupChanged>("setup-changed", (event) => (shown = newest(shown, event.payload))),
+      listen<string>("notes-changed", (event) => {
+        void reloadList();
+        if (detail?.id === event.payload) {
+          void openDetail(event.payload);
+        }
+        void invoke<StatusView>("notes_status").then((view) => (status = view));
+      }),
+      listen<ProgressView>("notes-progress", (event) => (progress = event.payload)),
+      listen<StatusView>("recorder-status", (event) => (status = event.payload)),
+    ];
+    void Promise.all(unlistens).then(() => {
+      void invoke<StepView[]>("setup_view").then((view) => {
+        if (view) {
+          shown = newest(shown, { seq: 0, steps: view });
+        }
+      });
+      void reloadList();
+      void invoke<StatusView>("notes_status").then((view) => (status = view));
+    });
     return () => {
       window.removeEventListener("hashchange", onHash);
-      listening.then((stop) => stop());
+      for (const stop of unlistens) {
+        void stop.then((unlisten) => unlisten());
+      }
     };
   });
 
@@ -48,17 +92,17 @@
 
 <nav>
   <p class="app">{S.appName()}</p>
-  <a href="#home" aria-current={page === "home" ? "page" : undefined}>{S.pageHome()}</a>
-  <a href="#notes" aria-current={page === "notes" ? "page" : undefined}>{S.pageNotes()}</a>
-  <a href="#settings" aria-current={page === "settings" ? "page" : undefined}>{S.pageSettings()}</a>
-  <a href="#setup" aria-current={page === "setup" ? "page" : undefined}>{S.pageSetup()}</a>
+  <a href="#home" data-page="home" aria-current={page === "home" ? "page" : undefined}>{S.pageHome()}</a>
+  <a href="#notes" data-page="notes" aria-current={page === "notes" ? "page" : undefined}>{S.pageNotes()}</a>
+  <a href="#settings" data-page="settings" aria-current={page === "settings" ? "page" : undefined}>{S.pageSettings()}</a>
+  <a href="#setup" data-page="setup" aria-current={page === "setup" ? "page" : undefined}>{S.pageSetup()}</a>
 </nav>
 
 <main>
   {#if page === "home"}
-    <Home {steps} />
+    <Home {steps} {status} />
   {:else if page === "notes"}
-    <Notes />
+    <Notes {status} {list} bind:detail {progress} onSelect={selectNote} />
   {:else if page === "settings"}
     <Settings {steps} {onAction} />
   {:else}

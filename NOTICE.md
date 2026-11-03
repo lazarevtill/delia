@@ -6,8 +6,106 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 
 ## Ported code
 
-Nothing is ported yet.
+- `apps/windows/crates/delia-audio/src/capture.rs`: from Coucou `windows/src-tauri/src/speech/audio.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-audio/src/capture.rs`: from Coucou `windows/src-tauri/src/speech/source.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-audio/src/device.rs`: from Coucou `windows/src-tauri/src/speech/audio.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-audio/src/probe.rs`: from Coucou `windows/src-tauri/src/speech/monitor.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-audio/src/resample.rs`: from Coucou `windows/src-tauri/src/speech/audio.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-audio/src/track.rs`: from Coucou `windows/src-tauri/src/speech/audio.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-audio/src/track.rs`: from Coucou `windows/src-tauri/src/notes/mod.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-audio/src/track.rs`: from Coucou `windows/src-tauri/src/notes/track.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-audio/src/track.rs`: from Coucou `windows/src-tauri/src/speech/source.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-audio/src/wav.rs`: from Coucou `windows/src-tauri/src/speech/audio.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-speech/src/chunks.rs`: from Coucou `windows/src-tauri/src/speech/audio.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-speech/src/chunks.rs`: from Coucou `windows/src-tauri/src/speech/mod.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-speech/src/engine.rs`: from Coucou `windows/src-tauri/src/speech/mod.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-speech/src/words.rs`: from Coucou `windows/src-tauri/src/speech/mod.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-core/src/transcript.rs`: from Coucou `windows/src-tauri/src/notes/builder.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-notes/src/engines.rs`: from Coucou `windows/src-tauri/src/speech/mod.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-notes/src/lib.rs`: from Coucou `windows/src-tauri/src/notes/mod.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-notes/src/recorder.rs`: from Coucou `windows/src-tauri/src/notes/mod.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-notes/src/runner.rs`: from Coucou `windows/src-tauri/src/notes/mod.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-notes/src/runner.rs`: from Coucou `windows/src-tauri/src/notes/storage.rs@77cca6f`, license MIT
+- `apps/windows/crates/delia-notes/src/runner.rs`: from Coucou `windows/src-tauri/src/notes/progress.rs@77cca6f`, license MIT
+- `apps/windows/shell/src/export.rs`: from Coucou `windows/src-tauri/src/notes/export.rs@77cca6f`, license MIT
+- `apps/windows/shell/src/notes.rs`: from Coucou `windows/src-tauri/src/notes/mod.rs@77cca6f`, license MIT
+
+## Libraries
+
+### sherpa-onnx 2.0.1
+
+- URL: https://github.com/k2-fsa/sherpa-onnx
+- License: Apache-2.0
+- Linked statically into Delia's binaries
+
+### onnxruntime 1.28.2
+
+- URL: https://github.com/microsoft/onnxruntime
+- License: MIT
+- Linked statically into Delia's binaries
 
 ## Models
 
-No model is listed yet.
+### parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/encoder.int8.onnx
+- SHA-256: acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247
+- Size: 652184281 bytes
+- License: CC-BY-4.0
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### parakeet-tdt-0.6b-v3-int8/decoder.int8.onnx
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/decoder.int8.onnx
+- SHA-256: 179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e
+- Size: 11845275 bytes
+- License: CC-BY-4.0
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### parakeet-tdt-0.6b-v3-int8/joiner.int8.onnx
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/joiner.int8.onnx
+- SHA-256: 3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3
+- Size: 6355277 bytes
+- License: CC-BY-4.0
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### parakeet-tdt-0.6b-v3-int8/tokens.txt
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/tokens.txt
+- SHA-256: d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d
+- Size: 93939 bytes
+- License: CC-BY-4.0
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### gigaam-v3-e2e-rnnt/encoder.int8.onnx
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/resolve/a6039be7cee829a9044a69ac0ebaf1c191217c97/encoder.int8.onnx
+- SHA-256: 369f35a71bf288d3b8e0391fabd8dba5f2314088d440bca474056b7b4b6e66bf
+- Size: 224570820 bytes
+- License: MIT
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### gigaam-v3-e2e-rnnt/decoder.onnx
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/resolve/a6039be7cee829a9044a69ac0ebaf1c191217c97/decoder.onnx
+- SHA-256: 38fc7475443ea2a26f63211ca350f73ac50fff824ab7a3876ee2bd610c53bbc4
+- Size: 4600132 bytes
+- License: MIT
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### gigaam-v3-e2e-rnnt/joiner.onnx
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/resolve/a6039be7cee829a9044a69ac0ebaf1c191217c97/joiner.onnx
+- SHA-256: 602ff7017a93311aad34df1437c8d7f49911353c13d6eae7a6ee7b041339465c
+- Size: 2712896 bytes
+- License: MIT
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### gigaam-v3-e2e-rnnt/tokens.txt
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16/resolve/a6039be7cee829a9044a69ac0ebaf1c191217c97/tokens.txt
+- SHA-256: 39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7
+- Size: 13354 bytes
+- License: MIT
+- Allowed redirect hosts: huggingface.co, *.hf.co

@@ -79,6 +79,29 @@ class Fixtures(FixturesTree):
             self.assertTrue(errors[0].startswith(PENDING + ": "), errors)
             rules.check(self.root)  # it reads the same file and must not raise either
 
+    def test_note_fixture_must_be_canonical(self):
+        self.write(PENDING, '{"note": ["windows", "mac"]}\n')
+        valid = "shared/fixtures/note/valid/"
+        self.write(valid + "a.json", '{\n  "title": "Ставим релиз",\n  "lines": [],\n  "error": {}\n}\n')
+        self.write(valid + "notes.txt", "not a note fixture\n")
+        self.assertEqual(fixtures.check(self.root), [])
+        for text in ('{"title": "x"}\n', '{\n    "title": "x"\n}\n', '{\n  "title": "x"\n}', '{\n  "title": "\\u0430"\n}\n', '{\n  "title": "x"\n}\r\n'):
+            self.write(valid + "b.json", text)
+            errors = fixtures.check(self.root)
+            self.assertEqual(len(errors), 1, (text, errors))
+            self.assertTrue(errors[0].startswith(valid + "b.json: "), errors)
+
+    def test_unreadable_note_fixture_is_an_error_line(self):
+        self.write(PENDING, '{"note": ["windows", "mac"]}\n')
+        path = self.root / "shared/fixtures/note/valid/b.json"
+        path.parent.mkdir(parents=True)
+        # NaN is not JSON, though Python round-trips it; a lone surrogate parses but has no UTF-8 form
+        for data in (b"{", b"\xff{}\n", b"\xef\xbb\xbf{}\n", b'{\n  "a": NaN\n}\n', b'{\n  "a": "\\ud800"\n}\n'):
+            path.write_bytes(data)
+            errors = fixtures.check(self.root)
+            self.assertEqual(len(errors), 1, (data, errors))
+            self.assertTrue(errors[0].startswith("shared/fixtures/note/valid/b.json: "), errors)
+
     def test_no_fixture_areas_pass(self):
         shutil.rmtree(self.root / "shared")
         self.assertEqual(fixtures.check(self.root), [])

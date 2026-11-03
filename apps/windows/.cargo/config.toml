@@ -1,0 +1,19 @@
+# One C runtime setting for every binary in the workspace (docs/operations/build.md): the sherpa-onnx static
+# archive is built against the static CRT (/MT), while Rust links the dynamic one by default, and one binary with
+# both makes the linker warn LNK4098. These are the arguments tauri-build's staticVCRuntime gives delia.exe: the C
+# startup and the VC runtime static, the Universal CRT dynamic. tauri-build prints the same set for the shell
+# itself, so nothing changes for delia.exe.
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+    "-C", "link-arg=/NODEFAULTLIB:msvcrt.lib",
+    "-C", "link-arg=/NODEFAULTLIB:msvcrtd.lib",
+    "-C", "link-arg=/NODEFAULTLIB:vcruntime.lib",
+    "-C", "link-arg=/NODEFAULTLIB:vcruntimed.lib",
+    "-C", "link-arg=/NODEFAULTLIB:libvcruntimed.lib",
+    "-C", "link-arg=/NODEFAULTLIB:libcmtd.lib",
+    "-C", "link-arg=/NODEFAULTLIB:libucrt.lib",
+    "-C", "link-arg=/NODEFAULTLIB:libucrtd.lib",
+    "-C", "link-arg=/DEFAULTLIB:libcmt.lib",
+    "-C", "link-arg=/DEFAULTLIB:libvcruntime.lib",
+    "-C", "link-arg=/DEFAULTLIB:ucrt.lib",
+]

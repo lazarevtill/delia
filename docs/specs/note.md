@@ -1,0 +1,102 @@
+# Note file
+
+The note file `notes/<id>/note.json` and its Markdown export: the schema, the rules both apps implement, and the fixtures in `shared/fixtures/note/`.
+
+## What the user sees
+
+None yet.
+
+## Schema
+
+Keys appear in exactly this order. All of them are required, and integers are the only numbers.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `schemaVersion` | integer, `1` | format version |
+| `id` | string matching `[0-9a-z-]{1,64}` | equals the folder name |
+| `title` | string | |
+| `startMs` | integer | Unix ms when recording started |
+| `endMs` | integer or null | Unix ms when it stopped |
+| `startLocal` | string | local start time, `YYYY-MM-DD HH:MM` |
+| `status` | `recording`, `processing`, `ready` or `failed` | |
+| `language` | `auto` or `ru` | meeting language of this note |
+| `error` | null or `{"code", "detail"}` | `code` is one of the pipeline's error codes; `detail` is a string |
+| `sources` | list of `{"kind", "devices", "received", "peakPermille", "warnings"}` | `kind` is `microphone` or `system`; `devices` the device names used; `received` whether any audio arrived; `peakPermille` an integer 0–1000; `warnings` a list of `interrupted`, `disconnected`, `unavailable`, `overrun`, `write-failed` |
+| `speakers` | list of `{"id", "name", "color", "isMe", "voicePrint"}` | `color` an integer ≥ 0; `voicePrint` null or `{"model", "q15"}`, where `model` is the embedding model's sha256 and `q15` a list of integers −32767…32767 (the unit-length print × 32767, rounded) |
+| `lines` | list of `{"id", "speaker", "startMs", "endMs", "text"}` | times in ms from the start of the recording; `speaker` is a speaker id |
+
+The pipeline's error codes are listed in [Recording and transcription](recording.md#fixtures).
+
+## Rules
+
+- **R1** A note file is UTF-8 JSON in canonical form:
+  - 2-space indentation, `": "` after a key and `,` at the end of a line
+  - the keys in schema order
+  - `[]` for an empty list and `{}` for an empty object
+  - LF line ends and one final newline
+  - non-ASCII characters written as themselves
+  - only `"`, `\` and U+0000–U+001F escaped, as `\"`, `\\`, `\b`, `\t`, `\n`, `\f`, `\r`, and otherwise `\u00xx` with lowercase hex
+
+  This is exactly Python's `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` and Rust's `serde_json::to_vec_pretty` plus `"\n"`.
+- **R2** Every file in `shared/fixtures/note/valid/` is read and written back byte-for-byte identical.
+- **R3** A file is rejected, and every file in `shared/fixtures/note/invalid/` is rejected, when any of these holds:
+  - it is not UTF-8 JSON
+  - `schemaVersion` is missing, not an integer, or not 1; a higher version reports "made by a newer Delia"
+  - a key is missing or unknown, or a value has the wrong type or is a non-integer number
+  - an enum value is unknown
+  - `id` doesn't match its pattern
+  - a line's `speaker` is not a speaker id, or its `endMs` is before its `startMs`
+  - `peakPermille` is above 1000, or a `q15` value is out of range
+- **R4** The Markdown export is exactly the algorithm below. Each JSON fixture in `shared/fixtures/note/export/` names a valid note and the labels, and the `.md` file it names is the expected output, byte for byte.
+- **R5** A note's folder name equals its `id`. A file whose `id` differs is not loaded.
+- **R6** A note file that can't be read is never changed, moved or deleted. It is not listed, and the Notes page says how many notes could not be opened.
+- **R7** Notes are listed newest first, by `startMs`.
+- **R8** A new note's id is its `startMs` in decimal. While a folder of that name exists, the number goes up by one.
+- **R9** Export asks where to save with the Windows Save As dialog, which confirms before overwriting. Cancelling writes no file, and exporting never changes the stored note.
+
+## Markdown export
+
+```text
+out  = "# " + title + "\n\n"
+min  = max(1, (((endMs ?? startMs) - startMs) + 30000) div 60000)
+out += "_" + startLocal + " · " + min + " " + labels.minutes + "_"
+if speakers is not empty: out += "\n\n_" + (speaker names joined by ", ") + "_"
+out += "\n"
+if lines is not empty:
+  out += "\n## " + labels.transcript + "\n\n"
+  out += (for each line: "**" + its speaker's name + "** (" + clock(line.startMs) + "): " + line.text) joined by "\n\n"
+  out += "\n"
+out  = (each line of out, split at "\n", right-trimmed of whitespace) joined by "\n"
+clock(ms): s = ms div 1000; s >= 3600 ? "h:mm:ss" : "m:ss"   (75000 → "1:15", 3725000 → "1:02:05")
+```
+
+No exported line ends in whitespace, even when a title, a label or a transcript line does. Whitespace here is any Unicode `White_Space` character.
+
+## Settings and defaults
+
+None yet.
+
+## Failure and privacy
+
+- A file that breaks R3 is rejected, and one with a higher `schemaVersion` reports "made by a newer Delia" (R3).
+- A note folder whose `note.json` is missing, can't be read or holds another `id` is not listed and is left exactly as it is. It counts among the notes that could not be opened (R5, R6).
+
+## Fixtures
+
+Both apps' tests read every file in `shared/fixtures/note/`. `python tools/delia.py check` checks only the formatting part of R1, on the `.json` files in `shared/fixtures/note/valid/`: each must be byte-identical to `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` of its own content. It checks neither the key order nor the schema.
+
+- `valid/` (R1, R2):
+  - `recording.json`: status recording, `endMs` null, two sources with no devices, `received` false, peak 0 and no warnings; no speakers, no lines.
+  - `ready-call.json`, id `1762070400000`: status ready; a microphone source and a system source, the system one with warnings `["interrupted"]`; speakers `me` ("Me", color 0, `isMe` true), `p2` ("Person 2", 1) and `p3` ("Person 3", 2), all with a null `voicePrint`; four lines: one in Cyrillic, one with a `"quoted"` word and a backslash, one with a tab and a U+0001 character (written `\t` and `\u0001`), and one past one hour (`startMs` 3725000).
+  - `failed.json`: status failed, error `{"code": "decode-failed", "detail": "sherpa-onnx returned no result"}`, and one live line kept.
+  - `russian-prints.json`: language `ru`, and speakers `p2` and `p3` with a `voicePrint` of eight integers.
+  - `no-speech.json`: ready, speakers `[me]`, lines `[]`.
+- `invalid/` (R3), one fault each in an otherwise valid note: `not-json.json` (truncated), `newer-version.json` (`schemaVersion` 2), `missing-key.json` (no `language`), `missing-nullable-key.json` (no `endMs`: a nullable key must still be present), `unknown-key.json` (an extra `"titleEdited": false`), `float-time.json` (a line `startMs` of 1.5), `bad-status.json` (`"done"`), `bad-warning.json` (`"loud"`), `unknown-speaker.json` (a line spoken by `p9`), `line-ends-before-start.json`, `bad-id.json` (`"../evil"`), `bad-q15.json` (40000), `bad-peak.json` (1001).
+- `export/` (R4): each JSON file names a valid note, the labels and the expected Markdown file, with paths relative to `shared/fixtures/note/`.
+  - `ready-call.json`: `{"rules": ["R4"], "note": "valid/ready-call.json", "labels": {"transcript": "Transcript", "minutes": "min"}, "markdown": "export/ready-call.md"}`; the output has a transcript section.
+  - `no-speech-ru.json`: `valid/no-speech.json` with labels `{"transcript": "Расшифровка", "minutes": "мин"}` and `export/no-speech-ru.md`; the output has no transcript section.
+
+## Code
+
+- Windows: the note types with their file spellings in `apps/windows/crates/delia-core/src/note.rs`, the Markdown export (R4) in `apps/windows/crates/delia-core/src/markdown.rs`, the note file reader and writer (R1 to R3) in `apps/windows/crates/delia-store/src/note_file.rs`, the note store (R5 to R8) in `apps/windows/crates/delia-store/src/notes.rs`, and the fixture test in `apps/windows/crates/delia-store/tests/note_fixtures.rs`.
+- Windows: the export command and the file name it offers (R9) in `apps/windows/shell/src/notes.rs`, and the Save As dialog on its own COM apartment in `apps/windows/shell/src/export.rs`.

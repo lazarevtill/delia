@@ -1,0 +1,9 @@
+{
+  "rules": ["R11"],
+  "cases": [
+    {"status": "recording", "stage": {"type": "recording"}},
+    {"status": "processing", "stage": {"type": "recording"}},
+    {"status": "ready", "stage": {"type": "done"}},
+    {"status": "failed", "stage": {"type": "failed"}}
+  ]
+}

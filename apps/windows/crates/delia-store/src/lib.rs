@@ -1,9 +1,13 @@
 //! The Windows `store` module: the only code that touches files and the clock (design 6.1 to 6.3).
-//! The data folder, atomic writes, the saved setup state (docs/specs/setup.md, R7) and the free space on a volume.
+//! The data folder, atomic writes, the saved setup state (docs/specs/setup.md, R7), the free space on a volume, and the
+//! note file and the note store (docs/specs/note.md).
 
-mod atomic;
+pub(crate) mod atomic;
 mod data_dir;
 mod disk;
+pub mod note_file;
+pub mod notes;
+pub mod settings;
 mod setup_state;
 
 pub use atomic::write_atomic;

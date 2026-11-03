@@ -25,7 +25,7 @@ def main(argv=None, root=ROOT):
     cmd = commands.add_parser("outline", help="print the headings of a doc")
     cmd.add_argument("doc")
     commands.add_parser("strings", help="generate the typed string accessors from shared/strings/catalog.json")
-    commands.add_parser("notice", help="generate NOTICE.md from shared/config/ported.json and shared/config/models.json")
+    commands.add_parser("notice", help="generate NOTICE.md from shared/config/ported.json, shared/config/libraries.json and shared/config/models.json")
     commands.add_parser("check", help="run every check")
     args = parser.parse_args(argv)
 

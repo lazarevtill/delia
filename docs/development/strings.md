@@ -52,4 +52,4 @@ The language is the system UI language, read at each call: Russian when it start
 
 Keys are literal. Write the accessor out where the text is shown, as in `S.trayOpen()`. Never look a text up by a computed name such as `S[name]` or `"setup.state." + state`. To choose a text by state, `switch` over the states and call a different accessor in each branch.
 
-The check finds the users of a key by the literal accessor name. A key that is only built at run time looks unused, and the check reports it. The rule is skipped while `shared/strings/pending-usage.json` exists.
+The check finds the users of a key by the literal accessor name. A key that is only built at run time looks unused, and the check reports it.

@@ -217,7 +217,7 @@ How the rules are enforced:
 - Mac: `~/Library/Application Support/cloud.lazarev.delia/`.
 - Windows: `%LOCALAPPDATA%\cloud.lazarev.delia\`, never the roaming `%APPDATA%`. On a roaming profile, Windows would copy audio and about 2 GB of models to a server.
 - Notes live in `notes/<id>/note.json`.
-- Audio is kept until the pipeline has transcribed it, diarized it, computed the voice prints and saved the note. Then it is deleted, unless the user keeps it.
+- Audio is kept until the pipeline has transcribed it, diarized it, computed the voice prints and saved the note. Then it is kept for re-transcription under a local budget (`audioRetentionBytes`, recording R31), and the oldest is swept beyond it. It never leaves the computer. (Amended 2026-11-02 by the owner: re-transcription with another engine, and a retention budget instead of always deleting.)
 
 **Secrets** are kept only in the OS store, under the service `cloud.lazarev.delia`: the Mac Keychain, and on Windows the Credential Manager with target `<key>.cloud.lazarev.delia`.
 

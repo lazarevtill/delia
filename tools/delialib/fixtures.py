@@ -1,12 +1,13 @@
-"""The fixtures check: both test suites read every shared fixture area, unless pending.json says a platform is still to come."""
+"""The fixtures check: both test suites read every shared fixture area, unless pending.json says a platform is still to come, and every valid note fixture is canonical."""
 import json
 import re
 from pathlib import Path
 
-from . import rules
+from . import docs, rules
 
 FIXTURES = "shared/fixtures"
 PENDING = FIXTURES + "/pending.json"
+NOTE_VALID = FIXTURES + "/note/valid"
 # platform -> (apps folder, test-file suffix, suite name)
 PLATFORMS = {"windows": ("apps/windows/", ".rs", "Rust"), "mac": ("apps/mac/", ".swift", "Swift")}
 
@@ -25,6 +26,28 @@ def _pending(root):
     if not (isinstance(data, dict) and all(isinstance(v, list) and all(isinstance(p, str) and p in PLATFORMS for p in v) for v in data.values())):
         return {}, [f'{PENDING}: must map each area to a list of platforms, for example {{"note": ["mac"]}}; platforms are {", ".join(PLATFORMS)}']
     return data, []
+
+
+def _canonical_notes(root):
+    """Error lines for the .json files in shared/fixtures/note/valid that are not in canonical form (docs/specs/note.md R1)."""
+    if not (docs._exists(root, NOTE_VALID) and (root / NOTE_VALID).is_dir()):  # case-exact, as on Linux
+        return []
+    errors = []
+    # the suffix is compared exactly: a *.json glob also finds X.JSON on Windows
+    for path in sorted(p for p in (root / NOTE_VALID).iterdir() if p.suffix == ".json" and p.is_file()):
+        rel = f"{NOTE_VALID}/{path.name}"
+        try:
+            data = path.read_bytes()
+            canonical = (json.dumps(json.loads(data.decode("utf-8")), indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+        except OSError as e:
+            errors.append(f"{rel}: {e.strerror or e}")
+            continue
+        except (ValueError, RecursionError) as e:  # not UTF-8, not JSON, NaN, or a lone surrogate such as "\ud800"
+            errors.append(f"{rel}: not UTF-8 JSON: {e}")
+            continue
+        if canonical != data:
+            errors.append(f'{rel}: not in canonical form; write json.dumps(value, indent=2, ensure_ascii=False) + "\\n" (docs/specs/note.md R1)')
+    return errors
 
 
 def check(root):
@@ -46,4 +69,4 @@ def check(root):
                 errors.append(f"{PENDING}: {area} is listed for {platform} but a {suite} test under {folder} already reads fixtures/{area}; remove from pending.json")
             elif not reads and platform not in pending.get(area, []):
                 errors.append(f"{FIXTURES}/{area}: no {suite} test under {folder} reads fixtures/{area}; add one, or list {platform} for it in pending.json")
-    return errors
+    return errors + _canonical_notes(root)

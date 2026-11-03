@@ -1,0 +1,22 @@
+{
+  "rules": ["R8"],
+  "status": "recording",
+  "start": {"type": "recording"},
+  "trace": [
+    {"event": {"type": "stop"},
+     "effects": [{"type": "markProcessing"}, {"type": "prepareAudio"}],
+     "stage": {"type": "preparing"}},
+    {"event": {"type": "audioPrepared", "silent": [[false]], "diarize": false},
+     "effects": [{"type": "decode", "source": 0, "chunk": 0}],
+     "stage": {"type": "transcribing", "source": 0, "chunk": 0}},
+    {"event": {"type": "chunkDone", "source": 0, "chunk": 0},
+     "effects": [{"type": "saveReady"}],
+     "stage": {"type": "saving"}},
+    {"event": {"type": "saved"},
+     "effects": [{"type": "deleteAudio"}],
+     "stage": {"type": "deletingAudio"}},
+    {"event": {"type": "stepFailed", "code": "delete-failed", "detail": "The process cannot access the file because it is being used by another process. (os error 32)"},
+     "effects": [],
+     "stage": {"type": "done"}}
+  ]
+}

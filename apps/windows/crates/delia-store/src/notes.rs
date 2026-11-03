@@ -1,0 +1,327 @@
+// Spec: docs/specs/note.md
+//! The note store: one folder per note in `<data>/notes`, holding `note.json` and the call's audio (R5 to R8).
+
+use crate::note_file::{parse_note, valid_id, write_note};
+use crate::{DataDir, write_atomic};
+use delia_core::note::{Note, SourceKind};
+use std::cmp::Reverse;
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+
+const FOLDER: &str = "notes";
+const FILE: &str = "note.json";
+
+pub struct NoteStore {
+    root: PathBuf,
+}
+
+/// The notes that could be read, newest first, and the names of the folders whose note could not be.
+pub struct Listing {
+    pub notes: Vec<Note>,
+    pub unreadable: Vec<String>,
+}
+
+impl NoteStore {
+    /// `<data>/notes`, created.
+    pub fn open(dir: &DataDir) -> io::Result<NoteStore> {
+        NoteStore::at(dir.root().join(FOLDER))
+    }
+
+    /// A note store at `root`, created. For tests.
+    pub fn at(root: PathBuf) -> io::Result<NoteStore> {
+        fs::create_dir_all(&root)?;
+        Ok(NoteStore { root })
+    }
+
+    /// Makes a new note's folder and returns its id: `start_ms`, or the first larger number not taken (R8).
+    pub fn create(&self, start_ms: i64) -> io::Result<String> {
+        let mut n = start_ms;
+        loop {
+            let id = n.to_string();
+            match fs::create_dir(self.root.join(&id)) {
+                Ok(()) => return Ok(id),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    /// Reads every note folder and changes nothing. A folder whose `note.json` is missing, can't be read, is rejected
+    /// or holds another `id` is counted in `unreadable` and left as it is (R5, R6). Notes are newest first (R7).
+    pub fn list(&self) -> Listing {
+        let mut listing = Listing {
+            notes: Vec::new(),
+            unreadable: Vec::new(),
+        };
+        let Ok(entries) = fs::read_dir(&self.root) else {
+            return listing;
+        };
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let bytes = fs::read(entry.path().join(FILE));
+            match bytes.ok().and_then(|b| parse_note(&b).ok()) {
+                Some(note) if note.id == name => listing.notes.push(note),
+                _ => listing.unreadable.push(name),
+            }
+        }
+        listing.notes.sort_by_key(|n| Reverse(n.start_ms));
+        listing.unreadable.sort();
+        listing
+    }
+
+    /// Writes the note into its folder, which `create` made. A note the reader would reject (R3) is refused with
+    /// `InvalidData` and nothing is written: audio is deleted once a save succeeds, so the file must read back.
+    pub fn save(&self, note: &Note) -> io::Result<()> {
+        let path = self.folder(&note.id)?.join(FILE);
+        let bytes = write_note(note);
+        parse_note(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.0))?;
+        write_atomic(&path, &bytes)
+    }
+
+    pub fn audio_path(&self, id: &str, kind: SourceKind) -> PathBuf {
+        let file = match kind {
+            SourceKind::Microphone => "mic.wav",
+            SourceKind::System => "system.wav",
+        };
+        self.root.join(id).join(file)
+    }
+
+    /// Deletes both audio files; one that is already gone is fine.
+    pub fn delete_audio(&self, id: &str) -> io::Result<()> {
+        self.folder(id)?;
+        for kind in [SourceKind::Microphone, SourceKind::System] {
+            missing_ok(fs::remove_file(self.audio_path(id, kind)))?;
+        }
+        Ok(())
+    }
+
+    /// Deletes the note's whole folder, as when a recording can't start; a folder that is already gone is fine.
+    pub fn delete(&self, id: &str) -> io::Result<()> {
+        missing_ok(fs::remove_dir_all(self.folder(id)?))
+    }
+
+    /// A note's folder. An id outside the note id pattern is refused, so no call can reach outside `notes`.
+    fn folder(&self, id: &str) -> io::Result<PathBuf> {
+        if valid_id(id) {
+            Ok(self.root.join(id))
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{id:?} is not a note id"),
+            ))
+        }
+    }
+}
+
+fn missing_ok(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Listing, NoteStore};
+    use crate::note_file::write_note;
+    use crate::{DataDir, tests::TempDir};
+    use delia_core::note::{
+        Language, Line, Note, NoteStatus, SourceInfo, SourceKind, Speaker, VoicePrint,
+    };
+    use std::fs;
+    use std::io;
+
+    fn note(id: &str, start_ms: i64) -> Note {
+        Note {
+            id: id.to_string(),
+            title: "Weekly sync".to_string(),
+            start_ms,
+            end_ms: None,
+            start_local: "2025-11-03 10:00".to_string(),
+            status: NoteStatus::Recording,
+            language: Language::Auto,
+            error: None,
+            sources: vec![],
+            speakers: vec![],
+            lines: vec![],
+        }
+    }
+
+    /// A store in a fresh temp folder, with one saved note per start time.
+    fn store_with(tmp: &TempDir, starts: &[i64]) -> NoteStore {
+        let store = NoteStore::at(tmp.path().join("notes")).unwrap();
+        for &start in starts {
+            let id = store.create(start).unwrap();
+            store.save(&note(&id, start)).unwrap();
+        }
+        store
+    }
+
+    fn ids(listing: &Listing) -> Vec<&str> {
+        listing.notes.iter().map(|n| n.id.as_str()).collect()
+    }
+
+    // spec: note R3
+    #[test]
+    fn a_note_the_reader_would_reject_is_not_saved() {
+        let tmp = TempDir::new("notes-save-invalid");
+        let store = store_with(&tmp, &[]);
+        let id = store.create(1).unwrap();
+        let folder = tmp.path().join("notes").join(&id);
+        let mut good = note(&id, 1);
+        good.sources = vec![SourceInfo {
+            kind: SourceKind::Microphone,
+            devices: vec![],
+            received: true,
+            peak_permille: 1000,
+            warnings: vec![],
+        }];
+        good.speakers = vec![Speaker {
+            id: "me".to_string(),
+            name: "Me".to_string(),
+            color: 0,
+            is_me: true,
+            voice_print: Some(VoicePrint {
+                model: "m".to_string(),
+                q15: vec![-32767, 32767],
+            }),
+        }];
+        good.lines = vec![Line {
+            id: "l1".to_string(),
+            speaker: "me".to_string(),
+            start_ms: 5,
+            end_ms: 5,
+            text: "Hi".to_string(),
+        }];
+
+        let breaks: [fn(&mut Note); 4] = [
+            |n| n.sources[0].peak_permille = 1001,
+            |n| n.speakers[0].voice_print.as_mut().unwrap().q15[0] = i16::MIN,
+            |n| n.lines[0].speaker = "p9".to_string(),
+            |n| n.lines[0].end_ms = 4,
+        ];
+        for (i, break_it) in breaks.iter().enumerate() {
+            let mut bad = good.clone();
+            break_it(&mut bad);
+            let e = store.save(&bad).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidData, "case {i}: {e}");
+            assert_eq!(fs::read_dir(&folder).unwrap().count(), 0, "case {i}: wrote");
+        }
+
+        store.save(&good).unwrap();
+        let saved = fs::read(folder.join("note.json")).unwrap();
+        let mut bad = good.clone();
+        bad.lines[0].end_ms = 4;
+        assert!(store.save(&bad).is_err());
+        assert_eq!(fs::read(folder.join("note.json")).unwrap(), saved);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    }
+
+    // spec: note R5
+    #[test]
+    fn folder_name_must_equal_id() {
+        let tmp = TempDir::new("notes-r5");
+        let store = store_with(&tmp, &[7]);
+        let elsewhere = tmp.path().join("notes").join("8");
+        fs::create_dir(&elsewhere).unwrap();
+        fs::write(elsewhere.join("note.json"), write_note(&note("7", 7))).unwrap();
+        let listing = store.list();
+        assert_eq!(ids(&listing), ["7"]);
+        assert_eq!(listing.unreadable, ["8"]);
+    }
+
+    // spec: note R6
+    #[test]
+    fn unreadable_note_is_left_untouched_and_counted() {
+        let tmp = TempDir::new("notes-r6");
+        let store = store_with(&tmp, &[1]);
+        let broken = tmp.path().join("notes").join("x");
+        let newer = tmp.path().join("notes").join("9");
+        let newer_bytes = String::from_utf8(write_note(&note("9", 9)))
+            .unwrap()
+            .replace("\"schemaVersion\": 1,", "\"schemaVersion\": 2,");
+        assert!(newer_bytes.contains("\"schemaVersion\": 2,"));
+        for (dir, bytes) in [(&broken, "{"), (&newer, newer_bytes.as_str())] {
+            fs::create_dir(dir).unwrap();
+            fs::write(dir.join("note.json"), bytes).unwrap();
+        }
+        let empty = tmp.path().join("notes").join("y");
+        fs::create_dir(&empty).unwrap();
+
+        let listing = store.list();
+        assert_eq!(ids(&listing), ["1"]);
+        assert_eq!(listing.unreadable, ["9", "x", "y"]);
+        assert_eq!(fs::read_dir(&empty).unwrap().count(), 0, "nothing written");
+        for (dir, bytes) in [(&broken, "{"), (&newer, newer_bytes.as_str())] {
+            assert_eq!(fs::read_to_string(dir.join("note.json")).unwrap(), bytes);
+            assert_eq!(
+                fs::read_dir(dir).unwrap().count(),
+                1,
+                "nothing added or moved"
+            );
+        }
+    }
+
+    // spec: note R7
+    #[test]
+    fn listing_is_newest_first() {
+        let tmp = TempDir::new("notes-r7");
+        let store = store_with(&tmp, &[2, 100, 30]);
+        let listing = store.list();
+        assert_eq!(ids(&listing), ["100", "30", "2"]);
+        assert!(listing.unreadable.is_empty());
+    }
+
+    // spec: note R8
+    #[test]
+    fn new_note_id_is_start_ms_and_skips_taken() {
+        let tmp = TempDir::new("notes-r8");
+        let data = DataDir::at(tmp.path().join("data")).unwrap();
+        let store = NoteStore::open(&data).unwrap();
+        assert_eq!(store.create(5).unwrap(), "5");
+        assert_eq!(store.create(5).unwrap(), "6");
+        let notes = data.root().join("notes");
+        assert!(notes.join("5").is_dir() && notes.join("6").is_dir());
+    }
+
+    #[test]
+    fn delete_audio_removes_both_and_tolerates_missing() {
+        let tmp = TempDir::new("notes-audio");
+        let store = store_with(&tmp, &[1]);
+        let folder = tmp.path().join("notes").join("1");
+        let mic = store.audio_path("1", SourceKind::Microphone);
+        let system = store.audio_path("1", SourceKind::System);
+        assert_eq!(mic, folder.join("mic.wav"));
+        assert_eq!(system, folder.join("system.wav"));
+        fs::write(&mic, b"RIFF").unwrap();
+        fs::write(&system, b"RIFF").unwrap();
+
+        store.delete_audio("1").unwrap();
+        assert!(!mic.exists() && !system.exists());
+        assert!(folder.join("note.json").is_file(), "the note stays");
+        store.delete_audio("1").unwrap();
+        fs::write(&system, b"RIFF").unwrap();
+        store.delete_audio("1").unwrap();
+        assert!(!system.exists());
+    }
+
+    #[test]
+    fn delete_removes_the_folder_tolerates_missing_and_refuses_a_bad_id() {
+        let tmp = TempDir::new("notes-delete");
+        let store = store_with(&tmp, &[1, 2]);
+        fs::write(store.audio_path("1", SourceKind::Microphone), b"RIFF").unwrap();
+        store.delete("1").unwrap();
+        assert!(!tmp.path().join("notes").join("1").exists());
+        store.delete("1").unwrap();
+        for bad in ["", ".", "..", "../2", "2/..", "A"] {
+            assert!(store.delete(bad).is_err(), "{bad:?}");
+            assert!(store.delete_audio(bad).is_err(), "{bad:?}");
+            assert!(store.save(&note(bad, 2)).is_err(), "{bad:?}");
+        }
+        assert_eq!(ids(&store.list()), ["2"]);
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "rules": ["R3", "R4"],
+  "status": "recording",
+  "start": {"type": "recording"},
+  "trace": [
+    {"event": {"type": "stop"},
+     "effects": [{"type": "markProcessing"}, {"type": "prepareAudio"}],
+     "stage": {"type": "preparing"}},
+    {"event": {"type": "audioPrepared", "silent": [[true], [true]], "diarize": false},
+     "effects": [{"type": "saveReady"}],
+     "stage": {"type": "saving"}}
+  ]
+}

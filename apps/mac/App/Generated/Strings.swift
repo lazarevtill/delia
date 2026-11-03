@@ -92,6 +92,24 @@ enum S {
         return pick(en, ru)
     }
 
+    static func setupStepModelParakeet() -> String {
+        let en = "Downloading the speech model"
+        let ru = "Загрузка модели распознавания речи"
+        return pick(en, ru)
+    }
+
+    static func setupStepMicTest() -> String {
+        let en = "Testing the microphone"
+        let ru = "Проверка микрофона"
+        return pick(en, ru)
+    }
+
+    static func setupStepSystemAudioTest() -> String {
+        let en = "Testing the computer's sound"
+        let ru = "Проверка звука компьютера"
+        return pick(en, ru)
+    }
+
     static func setupStatePending() -> String {
         let en = "Waiting"
         let ru = "Ожидает"
@@ -164,6 +182,42 @@ enum S {
         return fill(pick(en, ru), [a0, a1])
     }
 
+    static func setupFailDownload(_ a0: String) -> String {
+        let en = "Download failed: {0}"
+        let ru = "Загрузка не удалась: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func setupFailChecksum(_ a0: String) -> String {
+        let en = "{0} did not match its checksum and was deleted."
+        let ru = "{0} не совпал с контрольной суммой и удалён."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func setupFailRedirect(_ a0: String, _ a1: String) -> String {
+        let en = "{0} redirected to {1}, which is not an allowed host."
+        let ru = "{0} перенаправил на {1}, этот адрес не разрешён."
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func setupFailMic(_ a0: String) -> String {
+        let en = "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone."
+        let ru = "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон»."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func setupFailMicSilent(_ a0: String) -> String {
+        let en = "The microphone opened but sent no audio in {0} s."
+        let ru = "Микрофон открылся, но за {0} с не передал звук."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func setupFailSystemAudio(_ a0: String) -> String {
+        let en = "Delia can't capture the computer's sound: {0}"
+        let ru = "Delia не может записать звук компьютера: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
     static func setupFailCrashed() -> String {
         let en = "The check stopped unexpectedly."
         let ru = "Проверка неожиданно остановилась."
@@ -198,5 +252,293 @@ enum S {
         let en = "Delia can't create its data folder {0}: {1}"
         let ru = "Delia не может создать папку данных {0}: {1}"
         return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func recordStart() -> String {
+        let en = "Record"
+        let ru = "Записать"
+        return pick(en, ru)
+    }
+
+    static func recordStop() -> String {
+        let en = "Stop"
+        let ru = "Остановить"
+        return pick(en, ru)
+    }
+
+    static func recordSourceMicrophone() -> String {
+        let en = "Microphone"
+        let ru = "Микрофон"
+        return pick(en, ru)
+    }
+
+    static func recordSourceSystem() -> String {
+        let en = "Computer sound"
+        let ru = "Звук компьютера"
+        return pick(en, ru)
+    }
+
+    static func recordSourceOff() -> String {
+        let en = "Not connected"
+        let ru = "Не подключено"
+        return pick(en, ru)
+    }
+
+    static func recordNeedsModel() -> String {
+        let en = "Recording turns on when the speech model has downloaded."
+        let ru = "Запись станет доступна, когда загрузится модель распознавания."
+        return pick(en, ru)
+    }
+
+    static func recordErrorNoAudio() -> String {
+        let en = "Neither the microphone nor the computer's sound could be opened."
+        let ru = "Не удалось открыть ни микрофон, ни звук компьютера."
+        return pick(en, ru)
+    }
+
+    static func recordErrorBusy() -> String {
+        let en = "A recording is already running."
+        let ru = "Запись уже идёт."
+        return pick(en, ru)
+    }
+
+    static func recordErrorOther(_ a0: String) -> String {
+        let en = "Recording could not start: {0}"
+        let ru = "Не удалось начать запись: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesTitleDefault(_ a0: String) -> String {
+        let en = "Call · {0}"
+        let ru = "Звонок · {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesSpeakerMe() -> String {
+        let en = "Me"
+        let ru = "Я"
+        return pick(en, ru)
+    }
+
+    static func notesSpeakerPerson(_ a0: String) -> String {
+        let en = "Person {0}"
+        let ru = "Участник {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesStatusRecording() -> String {
+        let en = "Recording"
+        let ru = "Идёт запись"
+        return pick(en, ru)
+    }
+
+    static func notesStatusProcessing() -> String {
+        let en = "Transcribing"
+        let ru = "Расшифровка"
+        return pick(en, ru)
+    }
+
+    static func notesStatusReady() -> String {
+        let en = "Ready"
+        let ru = "Готово"
+        return pick(en, ru)
+    }
+
+    static func notesStatusFailed() -> String {
+        let en = "Failed"
+        let ru = "Ошибка"
+        return pick(en, ru)
+    }
+
+    static func notesStageMicrophone(_ a0: String, _ a1: String) -> String {
+        let en = "Transcribing your microphone: {0} of {1}"
+        let ru = "Расшифровка микрофона: {0} из {1}"
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func notesStageSystem(_ a0: String, _ a1: String) -> String {
+        let en = "Transcribing the computer's sound: {0} of {1}"
+        let ru = "Расшифровка звука компьютера: {0} из {1}"
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func notesStageSaving() -> String {
+        let en = "Saving"
+        let ru = "Сохранение"
+        return pick(en, ru)
+    }
+
+    static func notesActionRetry() -> String {
+        let en = "Retry"
+        let ru = "Повторить"
+        return pick(en, ru)
+    }
+
+    static func notesActionExport() -> String {
+        let en = "Export as Markdown"
+        let ru = "Экспорт в Markdown"
+        return pick(en, ru)
+    }
+
+    static func notesExported(_ a0: String) -> String {
+        let en = "Saved to {0}"
+        let ru = "Сохранено: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesSelect() -> String {
+        let en = "Select a note"
+        let ru = "Выберите заметку"
+        return pick(en, ru)
+    }
+
+    static func notesNoSpeech() -> String {
+        let en = "No speech was heard."
+        let ru = "Речь не распознана."
+        return pick(en, ru)
+    }
+
+    static func notesUnreadable(_ a0: String) -> String {
+        let en = "{0} notes could not be opened. Their files were left untouched."
+        let ru = "Не удалось открыть заметок: {0}. Их файлы не тронуты."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesErrorAudioMissing() -> String {
+        let en = "The recording of this call is gone."
+        let ru = "Запись этого звонка пропала."
+        return pick(en, ru)
+    }
+
+    static func notesErrorAudioUnreadable(_ a0: String) -> String {
+        let en = "The recording could not be read: {0}"
+        let ru = "Не удалось прочитать запись: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesErrorModelMissing() -> String {
+        let en = "The speech model is not installed. Retry once setup has downloaded it."
+        let ru = "Модель распознавания не установлена. Повторите, когда настройка её загрузит."
+        return pick(en, ru)
+    }
+
+    static func notesErrorDecodeFailed(_ a0: String) -> String {
+        let en = "Transcription failed; the audio is kept for Retry. {0}"
+        let ru = "Расшифровка не удалась, запись сохранена для повтора. {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesErrorDiarizeFailed(_ a0: String) -> String {
+        let en = "Telling the voices apart failed; the audio is kept for Retry. {0}"
+        let ru = "Не удалось разделить голоса, запись сохранена для повтора. {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesErrorSaveFailed(_ a0: String) -> String {
+        let en = "The note could not be saved: {0}"
+        let ru = "Не удалось сохранить заметку: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesWarningInterrupted(_ a0: String) -> String {
+        let en = "{0}: the audio was interrupted; some may be missing."
+        let ru = "{0}: звук прерывался, часть могла пропасть."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesWarningDisconnected(_ a0: String) -> String {
+        let en = "{0}: the device disconnected or changed."
+        let ru = "{0}: устройство отключилось или сменилось."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesWarningUnavailable(_ a0: String) -> String {
+        let en = "{0} could not be opened and was not recorded."
+        let ru = "{0}: не удалось открыть, не записано."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesWarningOverrun(_ a0: String) -> String {
+        let en = "{0}: recording fell behind; some audio was lost."
+        let ru = "{0}: запись не успевала, часть звука потеряна."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func notesWarningWriteFailed(_ a0: String) -> String {
+        let en = "{0}: the audio could not be written to disk."
+        let ru = "{0}: не удалось записать звук на диск."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func exportTranscript() -> String {
+        let en = "Transcript"
+        let ru = "Расшифровка"
+        return pick(en, ru)
+    }
+
+    static func exportMinutes() -> String {
+        let en = "min"
+        let ru = "мин"
+        return pick(en, ru)
+    }
+
+    static func setupStepModelGigaam() -> String {
+        let en = "Downloading the Russian speech model"
+        let ru = "Загрузка модели для русской речи"
+        return pick(en, ru)
+    }
+
+    static func settingsMeetingLanguage() -> String {
+        let en = "Meeting language"
+        let ru = "Язык встреч"
+        return pick(en, ru)
+    }
+
+    static func settingsMeetingLanguageAuto() -> String {
+        let en = "Auto (Parakeet)"
+        let ru = "Авто (Parakeet)"
+        return pick(en, ru)
+    }
+
+    static func settingsMeetingLanguageRu() -> String {
+        let en = "Russian (GigaAM)"
+        let ru = "Русский (GigaAM)"
+        return pick(en, ru)
+    }
+
+    static func settingsMeetingLanguageDetail() -> String {
+        let en = "Russian uses GigaAM: about twice as accurate on Russian, but it cannot transcribe English."
+        let ru = "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт."
+        return pick(en, ru)
+    }
+
+    static func notesLanguage() -> String {
+        let en = "Language"
+        let ru = "Язык"
+        return pick(en, ru)
+    }
+
+    static func recordNeedsGigaam() -> String {
+        let en = "Russian recording turns on when the Russian model has downloaded."
+        let ru = "Запись на русском станет доступна, когда загрузится модель для русского."
+        return pick(en, ru)
+    }
+
+    static func notesActionRetranscribe() -> String {
+        let en = "Re-transcribe"
+        let ru = "Переписать"
+        return pick(en, ru)
+    }
+
+    static func notesRetranscribeAuto() -> String {
+        let en = "Auto (Parakeet)"
+        let ru = "Авто (Parakeet)"
+        return pick(en, ru)
+    }
+
+    static func notesRetranscribeRu() -> String {
+        let en = "Russian (GigaAM)"
+        let ru = "Русский (GigaAM)"
+        return pick(en, ru)
     }
 }

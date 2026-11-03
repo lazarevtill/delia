@@ -1,0 +1,108 @@
+// What the Notes page shows of a note and the recorder (docs/specs/recording.md, docs/specs/note.md), and the
+// shapes the shell's commands and events send.
+import type { NoteFile } from "./note-file.ts";
+import { S } from "./strings.ts";
+
+/** 75 → "1:15", 3725 → "1:02:05". */
+export function clock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s >= 3600) {
+    return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** The call's length in whole minutes, rounded half-up as the Markdown export counts them; at least one. */
+export function minutes(startMs: number, endMs: number | null): number {
+  const end = endMs ?? startMs;
+  return Math.max(1, Math.trunc((end - startMs + 30_000) / 60_000));
+}
+
+/** The share of the transcription done, floored, 0 to 100. */
+export function percent(doneMs: number, totalMs: number): number {
+  if (totalMs <= 0) {
+    return 0;
+  }
+  return Math.min(100, Math.floor((doneMs / totalMs) * 100));
+}
+
+/** A note's warnings in source order: microphone first, then the computer's sound. */
+export function noteWarnings(note: NoteFile): { kind: string; code: string }[] {
+  const order = ["microphone", "system"];
+  return [...note.sources]
+    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+    .flatMap((source) => source.warnings.map((code) => ({ kind: source.kind, code })));
+}
+
+/** A speaker's name; an unknown speaker is shown by its id. */
+export function speakerName(note: NoteFile, id: string): string {
+  return note.speakers.find((speaker) => speaker.id === id)?.name ?? id;
+}
+
+/** The status label of a note. */
+export function statusLabel(status: string): string {
+  switch (status) {
+    case "recording":
+      return S.notesStatusRecording();
+    case "processing":
+      return S.notesStatusProcessing();
+    case "ready":
+      return S.notesStatusReady();
+    default:
+      return S.notesStatusFailed();
+  }
+}
+
+/** The line that names a source of the recorder. */
+export function sourceLabel(kind: string): string {
+  return kind === "microphone" ? S.recordSourceMicrophone() : S.recordSourceSystem();
+}
+
+/** The label of a warning, with its source in place of {0}. */
+export function warningLabel(kind: string, code: string): string {
+  const source = sourceLabel(kind);
+  switch (code) {
+    case "interrupted":
+      return S.notesWarningInterrupted(source);
+    case "disconnected":
+      return S.notesWarningDisconnected(source);
+    case "unavailable":
+      return S.notesWarningUnavailable(source);
+    case "overrun":
+      return S.notesWarningOverrun(source);
+    default:
+      return S.notesWarningWriteFailed(source);
+  }
+}
+
+/** The label of a note's error. */
+export function errorLabel(code: string, detail: string): string {
+  switch (code) {
+    case "audio-missing":
+      return S.notesErrorAudioMissing();
+    case "audio-unreadable":
+      return S.notesErrorAudioUnreadable(detail);
+    case "model-missing":
+      return S.notesErrorModelMissing();
+    case "decode-failed":
+      return S.notesErrorDecodeFailed(detail);
+    case "diarize-failed":
+      return S.notesErrorDiarizeFailed(detail);
+    default:
+      return S.notesErrorSaveFailed(detail);
+  }
+}
+
+/** The progress line of a note being transcribed. */
+export function progressLabel(stage: string, doneMs: number, totalMs: number): string {
+  const done = clock(doneMs);
+  const total = clock(totalMs);
+  switch (stage) {
+    case "microphone":
+      return S.notesStageMicrophone(done, total);
+    case "system":
+      return S.notesStageSystem(done, total);
+    default:
+      return S.notesStageSaving();
+  }
+}

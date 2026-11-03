@@ -7,7 +7,7 @@ import type { StepState, StepView } from "../src/lib/setup.ts";
 const ALL: StepState[] = ["pending", "running", "waitingForUser", "done", "failed", "skipped"];
 
 function step(id: string, state: StepState): StepView {
-  return { id, state, reason: null, needsUser: false };
+  return { id, state, reason: null, needsUser: false, progress: null };
 }
 
 test("progress counts done and skipped steps", () => {

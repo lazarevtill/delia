@@ -1,0 +1,104 @@
+// Spec: docs/specs/speech.md
+// Ported from Coucou windows/src-tauri/src/speech/mod.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
+//! A model's tokens as words with their times on the recording's timeline (R5).
+
+use delia_core::transcript::TimedWord;
+
+/// R5: tokens (" Ne", " vous", " dem", "ande", "z") and their times in the chunk as words placed at the chunk's
+/// `offset`, in seconds. `length` is the chunk's length in seconds.
+pub fn words_from_tokens(
+    tokens: &[String],
+    timestamps: &[f32],
+    offset: f64,
+    length: f64,
+) -> Vec<TimedWord> {
+    let mut words: Vec<TimedWord> = Vec::new();
+    let mut last_piece = offset;
+    for (i, token) in tokens.iter().enumerate() {
+        let at = offset + f64::from(timestamps.get(i).copied().unwrap_or(0.0));
+        let piece = token.trim_start_matches([' ', '▁']);
+        match words.last_mut() {
+            Some(word) if piece.len() == token.len() => word.text.push_str(piece),
+            // A bare space starts a word too: the pieces after it are that word, not the end of the one before.
+            last => {
+                if let Some(word) = last {
+                    word.end = at.max(word.start);
+                }
+                words.push(TimedWord {
+                    text: piece.to_string(),
+                    start: at,
+                    end: at,
+                });
+            }
+        }
+        if !piece.is_empty() {
+            last_piece = at;
+        }
+    }
+    words.retain(|w| !w.text.is_empty());
+    if let Some(word) = words.last_mut() {
+        word.end = (last_piece + LAST_WORD_SECONDS)
+            .min(offset + length)
+            .max(word.start);
+    }
+    words
+}
+
+/// How long the last word lasts after its last token, at most (R5).
+const LAST_WORD_SECONDS: f64 = 0.25;
+
+#[cfg(test)]
+mod tests {
+    use super::words_from_tokens;
+
+    fn toks(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    #[test]
+    fn tokens_make_words_with_their_times() {
+        // spec: speech R5
+        let words = words_from_tokens(
+            &toks(&[" Ne", " vous", " dem", "ande", "z", " pas", "."]),
+            &[0.0, 0.16, 0.32, 0.4, 0.56, 0.72, 0.8],
+            10.0,
+            2.0,
+        );
+        let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["Ne", "vous", "demandez", "pas."]);
+        let starts = [10.0, 10.16, 10.32, 10.72];
+        let ends = [10.16, 10.32, 10.72, 11.05]; // each word ends where the next starts; the last 0.25 s after its token
+        for (w, (start, end)) in words.iter().zip(starts.into_iter().zip(ends)) {
+            assert!(close(w.start, start) && close(w.end, end), "{w:?}");
+        }
+
+        // The last word ends within the chunk; `▁` starts a word like a space, also when it stands alone.
+        let words = words_from_tokens(
+            &toks(&["▁It", "▁", "5", "▁wor", "ld"]),
+            &[0.0, 0.32, 0.4, 0.56, 0.8],
+            3.0,
+            0.9,
+        );
+        let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["It", "5", "world"]);
+        assert!(
+            close(words[0].end, 3.32) && close(words[1].start, 3.32) && close(words[1].end, 3.56)
+        );
+        assert!(
+            close(words[2].start, 3.56) && close(words[2].end, 3.9),
+            "{:?}",
+            words[2]
+        );
+
+        // A bare space at the end starts no word: the word before it is the last word.
+        let words = words_from_tokens(&toks(&[" a", " "]), &[0.0, 0.5], 0.0, 2.0);
+        assert_eq!(words.len(), 1);
+        assert!(close(words[0].end, 0.25), "{words:?}");
+
+        assert!(words_from_tokens(&[], &[], 0.0, 1.0).is_empty());
+    }
+}

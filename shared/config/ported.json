@@ -1,1 +1,117 @@
-[]
+[
+  {
+    "path": "apps/windows/crates/delia-audio/src/capture.rs",
+    "from": "windows/src-tauri/src/speech/audio.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-audio/src/capture.rs",
+    "from": "windows/src-tauri/src/speech/source.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-audio/src/device.rs",
+    "from": "windows/src-tauri/src/speech/audio.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-audio/src/probe.rs",
+    "from": "windows/src-tauri/src/speech/monitor.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-audio/src/resample.rs",
+    "from": "windows/src-tauri/src/speech/audio.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-audio/src/track.rs",
+    "from": "windows/src-tauri/src/speech/audio.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-audio/src/track.rs",
+    "from": "windows/src-tauri/src/notes/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-audio/src/track.rs",
+    "from": "windows/src-tauri/src/notes/track.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-audio/src/track.rs",
+    "from": "windows/src-tauri/src/speech/source.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-audio/src/wav.rs",
+    "from": "windows/src-tauri/src/speech/audio.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-speech/src/chunks.rs",
+    "from": "windows/src-tauri/src/speech/audio.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-speech/src/chunks.rs",
+    "from": "windows/src-tauri/src/speech/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-speech/src/engine.rs",
+    "from": "windows/src-tauri/src/speech/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-speech/src/words.rs",
+    "from": "windows/src-tauri/src/speech/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-core/src/transcript.rs",
+    "from": "windows/src-tauri/src/notes/builder.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/engines.rs",
+    "from": "windows/src-tauri/src/speech/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/lib.rs",
+    "from": "windows/src-tauri/src/notes/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/recorder.rs",
+    "from": "windows/src-tauri/src/notes/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/runner.rs",
+    "from": "windows/src-tauri/src/notes/mod.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/runner.rs",
+    "from": "windows/src-tauri/src/notes/storage.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/crates/delia-notes/src/runner.rs",
+    "from": "windows/src-tauri/src/notes/progress.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/shell/src/export.rs",
+    "from": "windows/src-tauri/src/notes/export.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
+    "path": "apps/windows/shell/src/notes.rs",
+    "from": "windows/src-tauri/src/notes/mod.rs@77cca6f",
+    "license": "MIT"
+  }
+]

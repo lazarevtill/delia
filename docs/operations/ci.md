@@ -24,8 +24,9 @@ Node comes from `apps/windows/.nvmrc` through `actions/setup-node`, and Rust fro
 1. `npm ci`
 2. `npm test`
 3. `npx svelte-check`
-4. `cargo test --workspace --locked`
-5. `npm run tauri build -- --debug --no-bundle`
+4. Download the sherpa-onnx static archive of the version in the workflow's `env` into `$RUNNER_TEMP/sherpa`, check its sha256 and set `SHERPA_ONNX_ARCHIVE_DIR` to that folder, so the crate's build script never downloads it unchecked ([Build](build.md)).
+5. `cargo test --workspace --locked`
+6. `npm run tauri build -- --debug --no-bundle`
 
 The last step builds the front end and a debug `delia.exe`, so a broken Tauri configuration or icon fails the run. Compiler warnings do not fail it.
 
@@ -50,7 +51,7 @@ The repository is private, so GitHub bills the minutes. A macOS minute counts 10
 - `permissions: contents: read`, and `actions/checkout` does not keep the token in the checkout.
 - A newer push to the same ref cancels the run still in progress (`concurrency` group of workflow and ref).
 - Every job has a `timeout-minutes`, so a hung job cannot use up the minutes.
-- Every action is pinned by its full commit SHA, with the release in a comment. XcodeGen is pinned by version and sha256. Each pin is listed in [Dependencies](../architecture/dependencies.md). To update an action, find the latest stable release (`gh api repos/<owner>/<repo>/releases/latest`), resolve its tag to the commit (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`, and dereference an annotated tag), then change the SHA, the comment and the dependencies row together.
+- Every action is pinned by its full commit SHA, with the release in a comment. XcodeGen and the sherpa-onnx static archive are pinned by version and sha256. Each pin is listed in [Dependencies](../architecture/dependencies.md). To update an action, find the latest stable release (`gh api repos/<owner>/<repo>/releases/latest`), resolve its tag to the commit (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`, and dereference an annotated tag), then change the SHA, the comment and the dependencies row together.
 
 ## Reading a run
 

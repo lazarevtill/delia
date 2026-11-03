@@ -2,21 +2,41 @@
 //! Tauri commands. `delia_core::setup::SetupRunner` decides which step starts; this file runs it and reports back.
 
 use crate::strings::s;
+use delia_audio::{Probe, Source, probe};
 use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, enough_disk};
 use delia_core::version::version_at_least;
+use delia_net::{Http, NetError, install_set, set_installed};
 use delia_store::{DataDir, free_bytes, load_setup_state, save_setup_state};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::panic::{self, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 
 /// Every setup step in definition order: its id, whether it needs the user, and the steps it depends on.
-/// A new step goes here and into `run_step`.
-const STEPS: &[(&str, bool, &[&str])] = &[("os-version", false, &[]), ("disk-space", false, &[])];
+/// A new step goes here and into `run_step`; a step that downloads a model set goes into `model_set` instead.
+const STEPS: &[(&str, bool, &[&str])] = &[
+    ("os-version", false, &[]),
+    ("disk-space", false, &[]),
+    ("model-parakeet", false, &["disk-space"]),
+    ("model-gigaam", false, &["disk-space"]),
+    ("mic-test", false, &[]),
+    ("system-audio-test", false, &[]),
+];
+
+/// The model set of `shared/config/models.json` a step installs.
+fn model_set(id: &str) -> Option<&'static str> {
+    match id {
+        "model-parakeet" => Some("parakeet-tdt-0.6b-v3-int8"),
+        "model-gigaam" => Some("gigaam-v3-e2e-rnnt"),
+        _ => None,
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +44,7 @@ struct Config {
     max_parallel: usize,
     min_free_disk_bytes: u64,
     min_versions: MinVersions,
+    progress_interval_ms: u64,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +57,8 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         .expect("shared/config/setup.json is valid; a test parses it")
 });
 
+static HTTP: LazyLock<Http> = LazyLock::new(Http::new);
+
 /// One step as the UI shows it; `state` is a fixture state name.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +67,8 @@ pub struct StepView {
     state: String,
     reason: Option<String>,
     needs_user: bool,
+    /// The share done, from 0 to 1, of a running step that reports it.
+    progress: Option<f64>,
 }
 
 /// The payload of `setup-changed`: every step, and the event's number, which starts at 1 and grows with each
@@ -59,16 +84,25 @@ pub struct Setup {
     /// The number of the last `setup-changed` event. It only grows while `runner` is locked, so the numbers
     /// follow the order of the changes.
     sent: AtomicU64,
+    /// The last progress of each running step that reports it. Locked only while `runner` is.
+    progress: Mutex<BTreeMap<String, f64>>,
     dir: DataDir,
 }
 
 impl Setup {
-    /// The runner over the saved state (R7); it fails only on an invalid step list (R10).
+    /// The runner over the saved state (R7), with each done model step whose files are gone run again (R15);
+    /// it fails only on an invalid step list (R10).
     pub fn new(dir: DataDir) -> Result<Setup, String> {
-        let runner = SetupRunner::new(defs(), CONFIG.max_parallel, &load_setup_state(&dir))?;
+        let saved = load_setup_state(&dir);
+        let mut runner = SetupRunner::new(defs(), CONFIG.max_parallel, &saved)?;
+        let models = models_dir(dir.root());
+        for id in steps_to_rerun(&saved, |set| set_installed(&models, set)) {
+            runner.handle(SetupEvent::Rerun(id));
+        }
         Ok(Setup {
             runner: Mutex::new(runner),
             sent: AtomicU64::new(0),
+            progress: Mutex::new(BTreeMap::new()),
             dir,
         })
     }
@@ -78,7 +112,8 @@ impl Setup {
     }
 
     fn view(&self) -> Vec<StepView> {
-        view(&self.lock().states())
+        let runner = self.lock();
+        view(&runner.states(), &self.progress())
     }
 
     /// Applies one event, saves the state, sends `setup-changed`, and starts each step the runner asks for
@@ -90,18 +125,40 @@ impl Setup {
         if let Err(e) = save_setup_state(&self.dir, &states) {
             eprintln!("could not save the setup state: {e}");
         }
-        let view = view(&states);
-        let seq = self.sent.fetch_add(1, Ordering::Relaxed) + 1;
-        if let Err(e) = app.emit("setup-changed", SetupChanged { seq, steps: &view }) {
-            eprintln!("could not send setup-changed: {e}");
-        }
+        self.progress().retain(|id, _| {
+            states
+                .iter()
+                .any(|(s, state)| s == id && *state == StepState::Running)
+        });
+        let view = self.send(app, &states);
         for SetupEffect::StartStep(id) in effects {
             let app = app.clone();
             std::thread::spawn(move || {
                 let setup = app.state::<Setup>();
-                let event = run_caught(id, |id| run_step(id, setup.dir.root()));
+                let event = run_caught(id, |id| {
+                    run_step(id, setup.dir.root(), &mut |share| {
+                        setup.report(&app, id, share)
+                    })
+                });
                 setup.apply(&app, event);
             });
+        }
+        view
+    }
+
+    /// A running step's progress, from 0 to 1, sent with `setup-changed`.
+    fn report(&self, app: &AppHandle, id: &str, share: f64) {
+        let runner = self.lock();
+        self.progress().insert(id.to_string(), share);
+        self.send(app, &runner.states());
+    }
+
+    /// Sends `setup-changed` with the next number; the caller holds the runner lock.
+    fn send(&self, app: &AppHandle, states: &[(String, StepState)]) -> Vec<StepView> {
+        let view = view(states, &self.progress());
+        let seq = self.sent.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Err(e) = app.emit("setup-changed", SetupChanged { seq, steps: &view }) {
+            eprintln!("could not send setup-changed: {e}");
         }
         view
     }
@@ -110,6 +167,11 @@ impl Setup {
     /// a consistent runner; setup keeps working instead of the app crashing.
     fn lock(&self) -> MutexGuard<'_, SetupRunner> {
         self.runner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A map insert or retain cannot stop halfway either.
+    fn progress(&self) -> MutexGuard<'_, BTreeMap<String, f64>> {
+        self.progress.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -125,7 +187,7 @@ fn defs() -> Vec<StepDef> {
 }
 
 /// `states` comes from the runner, in definition order, so it lines up with `STEPS`.
-fn view(states: &[(String, StepState)]) -> Vec<StepView> {
+fn view(states: &[(String, StepState)], progress: &BTreeMap<String, f64>) -> Vec<StepView> {
     states
         .iter()
         .zip(STEPS)
@@ -145,8 +207,32 @@ fn view(states: &[(String, StepState)]) -> Vec<StepView> {
                 _ => None,
             },
             needs_user,
+            progress: match state {
+                StepState::Running => progress.get(id).copied(),
+                _ => None,
+            },
         })
         .collect()
+}
+
+/// R15: the model steps saved as done whose set is not installed.
+fn steps_to_rerun(
+    saved: &BTreeMap<String, StepState>,
+    installed: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    STEPS
+        .iter()
+        .map(|&(id, ..)| id)
+        .filter(|&id| {
+            saved.get(id) == Some(&StepState::Done)
+                && model_set(id).is_some_and(|set| !installed(set))
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+fn models_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("models")
 }
 
 /// Runs one step body and returns the event that reports it back. A panic fails the step with
@@ -160,15 +246,62 @@ fn run_caught(id: String, body: impl FnOnce(&str) -> Result<(), String>) -> Setu
     }
 }
 
-/// Runs one automatic step; the error is the reason the step shows.
-fn run_step(id: &str, data_dir: &Path) -> Result<(), String> {
+/// Runs one automatic step; the error is the reason the step shows. A step that reports progress passes the share
+/// done, from 0 to 1.
+fn run_step(id: &str, data_dir: &Path, progress: &mut dyn FnMut(f64)) -> Result<(), String> {
+    if let Some(set) = model_set(id) {
+        return install_model(&models_dir(data_dir), set, progress);
+    }
     match id {
         "os-version" => check_os(&windows_version()?, &CONFIG.min_versions.windows),
         "disk-space" => check_disk(
             free_bytes(data_dir).map_err(|e| e.to_string())?,
             CONFIG.min_free_disk_bytes,
         ),
+        "mic-test" => test_device(Source::Microphone),
+        "system-audio-test" => test_device(Source::System),
         _ => unreachable!("{id} is not in STEPS"),
+    }
+}
+
+/// R16: opens the source for `probeSeconds` on this step's thread, keeping no audio.
+fn test_device(source: Source) -> Result<(), String> {
+    let result = probe(source, delia_audio::config().probe_seconds);
+    probe_reason(source, &result).map_or(Ok(()), Err)
+}
+
+/// R16: why a device test failed. The microphone must open and send audio; the loopback must only open, because it
+/// sends nothing while nothing plays.
+fn probe_reason(source: Source, result: &Result<Probe, String>) -> Option<String> {
+    match (source, result) {
+        // The text adds its own full stop after the cause.
+        (Source::Microphone, Err(cause)) => Some(s::setup_fail_mic(cause.trim_end_matches('.'))),
+        (Source::Microphone, Ok(probe)) if !probe.received => Some(s::setup_fail_mic_silent(
+            &delia_audio::config().probe_seconds.to_string(),
+        )),
+        (Source::System, Err(cause)) => Some(s::setup_fail_system_audio(cause)),
+        _ => None,
+    }
+}
+
+/// Downloads a model set through `delia-net`, reporting progress at most every `progressIntervalMs`.
+fn install_model(models: &Path, set: &str, progress: &mut dyn FnMut(f64)) -> Result<(), String> {
+    let every = Duration::from_millis(CONFIG.progress_interval_ms);
+    let mut last: Option<Instant> = None;
+    let mut report = |done: u64, total: u64| {
+        if total > 0 && last.is_none_or(|t| t.elapsed() >= every) {
+            last = Some(Instant::now());
+            progress(done as f64 / total as f64);
+        }
+    };
+    install_set(&HTTP, models, set, &mut report).map_err(|e| download_failed(&e))
+}
+
+fn download_failed(error: &NetError) -> String {
+    match error {
+        NetError::Checksum { file } => s::setup_fail_checksum(file),
+        NetError::Redirect { from, to } => s::setup_fail_redirect(from, to),
+        other => s::setup_fail_download(&other.to_string()),
     }
 }
 
@@ -249,10 +382,11 @@ pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CONFIG, SetupChanged, check_disk, check_os, defs, gb, run_caught, run_step, view,
-        windows_version,
+        CONFIG, STEPS, SetupChanged, check_disk, check_os, defs, gb, model_set, probe_reason,
+        run_caught, run_step, steps_to_rerun, view, windows_version,
     };
     use crate::strings::s;
+    use delia_audio::{Probe, Source};
     use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState};
     use serde_json::json;
     use std::collections::BTreeMap;
@@ -261,6 +395,14 @@ mod tests {
     #[test]
     fn the_step_list_and_the_setup_config_are_valid() {
         assert!(SetupRunner::new(defs(), CONFIG.max_parallel, &BTreeMap::new()).is_ok());
+        for &(id, ..) in STEPS {
+            if let Some(set) = model_set(id) {
+                assert!(
+                    !delia_net::set_files(set).is_empty(),
+                    "{id}: no rows for {set} in models.json"
+                );
+            }
+        }
     }
 
     // spec: setup R11
@@ -293,7 +435,7 @@ mod tests {
         assert_eq!(gb(0), s::unit_gigabytes("0", "0"));
         let missing =
             std::env::temp_dir().join(format!("delia-shell-{}-missing", std::process::id()));
-        assert!(run_step("disk-space", &missing).is_err());
+        assert!(run_step("disk-space", &missing, &mut |_| {}).is_err());
     }
 
     // spec: setup R4
@@ -334,8 +476,14 @@ mod tests {
                 StepState::Failed("why".to_string()),
             ),
             ("disk-space".to_string(), StepState::WaitingForUser),
+            ("model-parakeet".to_string(), StepState::Running),
         ];
-        let steps = view(&states);
+        // Only a running step shows its progress.
+        let progress = BTreeMap::from([
+            ("os-version".to_string(), 0.5),
+            ("model-parakeet".to_string(), 0.25),
+        ]);
+        let steps = view(&states, &progress);
         assert_eq!(
             serde_json::to_value(SetupChanged {
                 seq: 3,
@@ -343,9 +491,64 @@ mod tests {
             })
             .unwrap(),
             json!({"seq": 3, "steps": [
-                {"id": "os-version", "state": "failed", "reason": "why", "needsUser": false},
-                {"id": "disk-space", "state": "waitingForUser", "reason": null, "needsUser": false},
+                {"id": "os-version", "state": "failed", "reason": "why", "needsUser": false, "progress": null},
+                {"id": "disk-space", "state": "waitingForUser", "reason": null, "needsUser": false, "progress": null},
+                {"id": "model-parakeet", "state": "running", "reason": null, "needsUser": false, "progress": 0.25},
             ]})
         );
+    }
+
+    // spec: setup R16
+    #[test]
+    fn probe_verdict_names_the_failure() {
+        let heard = |received| {
+            Ok(Probe {
+                device: "Headset".into(),
+                received,
+                peak: if received { 0.2 } else { 0.0 },
+            })
+        };
+        let denied = Err("Access is denied. (0x80070005)".to_string());
+        assert_eq!(
+            probe_reason(Source::Microphone, &denied),
+            Some(s::setup_fail_mic("Access is denied. (0x80070005)"))
+        );
+        assert_eq!(
+            probe_reason(Source::Microphone, &Err("No device.".into())),
+            Some(s::setup_fail_mic("No device"))
+        );
+        let seconds = delia_audio::config().probe_seconds.to_string();
+        assert_eq!(
+            probe_reason(Source::Microphone, &heard(false)),
+            Some(s::setup_fail_mic_silent(&seconds))
+        );
+        assert_eq!(probe_reason(Source::Microphone, &heard(true)), None);
+        assert_eq!(
+            probe_reason(Source::System, &denied),
+            Some(s::setup_fail_system_audio("Access is denied. (0x80070005)"))
+        );
+        // A loopback with nothing playing sends nothing: opening is enough.
+        assert_eq!(probe_reason(Source::System, &heard(false)), None);
+        assert_eq!(probe_reason(Source::System, &heard(true)), None);
+    }
+
+    // spec: setup R15
+    #[test]
+    fn steps_to_rerun_lists_done_model_steps_whose_set_is_missing() {
+        let saved = |model: StepState| {
+            BTreeMap::from([
+                ("os-version".to_string(), StepState::Done),
+                ("disk-space".to_string(), StepState::Done),
+                ("model-parakeet".to_string(), model),
+            ])
+        };
+        let parakeet = |set: &str| set == "parakeet-tdt-0.6b-v3-int8";
+        assert_eq!(
+            steps_to_rerun(&saved(StepState::Done), |set| !parakeet(set)),
+            ["model-parakeet"]
+        );
+        assert!(steps_to_rerun(&saved(StepState::Done), parakeet).is_empty());
+        assert!(steps_to_rerun(&saved(StepState::Skipped), |_| false).is_empty());
+        assert!(steps_to_rerun(&BTreeMap::new(), |_| false).is_empty());
     }
 }

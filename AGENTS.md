@@ -16,8 +16,10 @@ Start at [docs/README.md](docs/README.md): every doc, one line each. The design 
 - Windows, from `apps/windows/` ([Windows](docs/platforms/windows.md)):
   - front-end tests: `npm test`
   - type check: `npx svelte-check`
-  - Rust tests: `cargo test --workspace --locked`
+  - Rust tests: `cargo test --workspace --locked`, with `SHERPA_ONNX_ARCHIVE_DIR` naming a folder with the checked sherpa-onnx static archive ([Build](docs/operations/build.md))
   - debug build of `target\debug\delia.exe`: `npm run tauri build -- --debug --no-bundle`
+  - UI run check, against a test launch with the WebView2 DevTools port: `node scripts/ui-check.mjs` ([Windows](docs/platforms/windows.md))
+  - hardware tests (play audio, load models): `$env:DELIA_HW_TESTS=1; cargo test -p <crate> --locked -- --ignored --nocapture <name>` ([Hardware tests](docs/development/hardware-tests.md))
 
 ## Rules
 

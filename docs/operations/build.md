@@ -31,6 +31,23 @@ npm run tauri build -- --debug --no-bundle
 
 The last command builds the front end into `dist` and then `target\debug\delia.exe` with the front end inside. A plain `cargo build` makes a `delia.exe` that loads the Vite dev server instead; use `npm run tauri dev` for that. [Windows](../platforms/windows.md) describes every command.
 
+### The sherpa-onnx archive
+
+`delia-speech` links sherpa-onnx statically, from the prebuilt archive `sherpa-onnx-v2.0.1-win-x64-static-MT-Release-lib.tar.bz2` of the k2-fsa release. The crate's build script takes it from the folder that `SHERPA_ONNX_ARCHIVE_DIR` names; without that variable it downloads the archive itself and checks nothing. So before the first `cargo test`, download it once into a folder outside the repository, check its sha256 against [Dependencies](../architecture/dependencies.md), and set the variable for your user, in PowerShell:
+
+```
+$dir = "$HOME\sherpa-onnx"
+$name = "sherpa-onnx-v2.0.1-win-x64-static-MT-Release-lib.tar.bz2"
+New-Item -ItemType Directory -Force $dir
+Invoke-WebRequest "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/$name" -OutFile "$dir\$name"
+(Get-FileHash "$dir\$name").Hash -eq "23E7B986B197EDA0BBC47FF3D7D5C87AFD6EF2B9077214BA26B0F1EC52EF0E66"
+[Environment]::SetEnvironmentVariable("SHERPA_ONNX_ARCHIVE_DIR", $dir, "User")
+```
+
+The comparison must print `True`. Open a new terminal so it sees the variable. The build copies the archive to `target\sherpa-onnx-prebuilt\` and unpacks it there, and reads the variable again only when that folder is gone. A new sherpa-onnx version needs a new archive and a new sha256, together with the crate pin.
+
+The archive is built against the static C runtime (`/MT`), and a Rust binary links the dynamic one by default; one binary with both makes the linker warn `LNK4098: defaultlib 'LIBCMT' conflicts`. `apps/windows/.cargo/config.toml` therefore gives every binary of the workspace the same C runtime tauri-build gives `delia.exe`: the C startup and the VC runtime static, the Universal CRT dynamic. One setting covers the shell, every crate's tests and any later crate that links `delia-speech`.
+
 ## Mac
 
 A Claude Code session on the owner's Mac builds `apps/mac`. It needs macOS 15 or later, Xcode and XcodeGen; the XcodeGen version that CI uses is set in `.github/workflows/mac.yml`.

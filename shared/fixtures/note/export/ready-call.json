@@ -1,0 +1,6 @@
+{
+  "rules": ["R4"],
+  "note": "valid/ready-call.json",
+  "labels": {"transcript": "Transcript", "minutes": "min"},
+  "markdown": "export/ready-call.md"
+}

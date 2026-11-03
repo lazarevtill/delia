@@ -1,0 +1,529 @@
+// Spec: docs/specs/recording.md
+// Ported from Coucou windows/src-tauri/src/notes/mod.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
+//! The Windows `notes` module (design 6.2, 7.3): the recorder started from one click (R22 to R26), the note list in
+//! memory with every change saved, and the pipeline runner behind them. `Track::start`, `refresh` and `stop` block
+//! on a driver, so the monitor and the stop run on their own threads, never the UI thread.
+
+mod engines;
+mod recorder;
+mod runner;
+
+use delia_audio::TrackStatus;
+use delia_audio::config as audio_config;
+use delia_core::note::{
+    CaptureWarning, ErrorCode, Note, NoteError, NoteStatus, SourceInfo, SourceKind,
+};
+use delia_store::notes::NoteStore;
+use recorder::{Recorder, start_outcome};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender, SyncSender};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+pub use engines::{Decoder, Engines, SpeechEngines};
+pub use runner::Progress;
+pub use runner::ProgressStage;
+
+/// The speaker names of a note: `person` holds `{0}` for the number.
+#[derive(Clone, Debug)]
+pub struct Labels {
+    pub me: String,
+    pub person: String,
+}
+
+/// What the recorder reports while it runs: the note, the elapsed time and each source's state.
+#[derive(Clone, Debug, Default)]
+pub struct RecorderStatus {
+    pub recording: Option<String>,
+    pub elapsed_ms: u64,
+    pub sources: Vec<TrackStatus>,
+}
+
+/// What the app is told: a note changed on disk, the runner moved, or the recorder reported.
+pub enum NotesEvent {
+    Changed(String),
+    Progress(Progress),
+    Recorder(RecorderStatus),
+}
+
+/// Why a recording did not start (R25).
+#[derive(Debug, PartialEq, Eq)]
+pub enum StartError {
+    AlreadyRecording,
+    ModelMissing,
+    NoAudio,
+    Io(String),
+}
+
+/// One open recording and its watch thread.
+struct Live {
+    recorder: Recorder,
+    wake: SyncSender<()>,
+    monitor: Option<JoinHandle<()>>,
+}
+
+/// Everything the threads share. Lock order: `notes` before `recorder`, never the other way.
+struct Inner {
+    store: NoteStore,
+    engines: Arc<dyn Engines>,
+    labels: Labels,
+    emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
+    notes: Mutex<Vec<Note>>,
+    recorder: Mutex<Option<Live>>,
+    starting: AtomicBool,
+    jobs: Sender<runner::Job>,
+    /// Notes queued or running, with `idle` to wait for zero.
+    busy: Mutex<usize>,
+    idle: Condvar,
+    last_progress: Mutex<Option<Progress>>,
+    /// Counts watch threads, so each gets its own name.
+    monitors: AtomicU64,
+}
+
+impl Inner {
+    fn note(&self, id: &str) -> Option<Note> {
+        self.notes
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|n| n.id == id)
+            .cloned()
+    }
+
+    /// Changes the note in memory, saves it and tells the app. A failed save is logged; memory keeps the change.
+    fn commit(&self, changed: Note) {
+        let id = changed.id.clone();
+        if let Err(e) = self.store.save(&changed) {
+            eprintln!("could not save note {id}: {e}");
+        }
+        let mut notes = self.notes.lock().unwrap();
+        match notes.iter_mut().find(|n| n.id == id) {
+            Some(note) => *note = changed,
+            None => notes.push(changed),
+        }
+        drop(notes);
+        (self.emit)(NotesEvent::Changed(id));
+    }
+
+    fn set_status(&self, id: &str, status: NoteStatus, error: Option<NoteError>) {
+        if let Some(mut note) = self
+            .note(id)
+            .filter(|n| n.status != status || n.error != error)
+        {
+            note.status = status;
+            note.error = error;
+            self.commit(note);
+        }
+    }
+
+    fn set_failed(&self, id: &str, code: ErrorCode, detail: &str) {
+        self.set_status(
+            id,
+            NoteStatus::Failed,
+            Some(NoteError {
+                code,
+                detail: detail.to_string(),
+            }),
+        );
+    }
+
+    fn set_end(&self, id: &str, end_ms: i64) {
+        if let Some(mut note) = self.note(id).filter(|n| n.end_ms != Some(end_ms)) {
+            note.end_ms = Some(end_ms);
+            self.commit(note);
+        }
+    }
+
+    /// R2: the progress of one chunk just decoded, kept for `progress` and told to the app.
+    fn progress(&self, id: &str, stage: ProgressStage, done_ms: u64, total_ms: u64) {
+        let progress = Progress {
+            id: id.to_string(),
+            stage,
+            done_ms,
+            total_ms,
+        };
+        *self.last_progress.lock().unwrap() = Some(progress.clone());
+        (self.emit)(NotesEvent::Progress(progress));
+    }
+
+    fn queue(&self, job: runner::Job) {
+        *self.busy.lock().unwrap() += 1;
+        let _ = self.jobs.send(job);
+    }
+
+    fn job_done(&self) {
+        let mut busy = self.busy.lock().unwrap();
+        *busy = busy.saturating_sub(1);
+        self.idle.notify_all();
+    }
+}
+
+/// R31: keeps the finished notes' audio while the total stays under the budget, sweeping the oldest notes' audio
+/// until it does. The app calls this with the budget of `shared/config/recording.json` and every note it holds.
+pub fn sweep_audio(
+    store: &NoteStore,
+    notes: &[delia_core::note::Note],
+    budget: u64,
+) -> std::io::Result<()> {
+    let mut total = 0u64;
+    let size = |id: &str, kind: SourceKind| {
+        std::fs::metadata(store.audio_path(id, kind))
+            .map(|m| m.len())
+            .unwrap_or(0)
+    };
+    for note in notes {
+        total += size(&note.id, SourceKind::Microphone) + size(&note.id, SourceKind::System);
+    }
+    let mut ready: Vec<&delia_core::note::Note> = notes
+        .iter()
+        .filter(|n| n.status == delia_core::note::NoteStatus::Ready)
+        .collect();
+    ready.sort_by_key(|n| n.start_ms);
+    for note in ready {
+        if total <= budget {
+            break;
+        }
+        let freed = size(&note.id, SourceKind::Microphone) + size(&note.id, SourceKind::System);
+        store.delete_audio(&note.id)?;
+        total = total.saturating_sub(freed);
+    }
+    Ok(())
+}
+
+/// The notes of one app: the recorder, the list and the runner.
+pub struct Notes {
+    inner: Arc<Inner>,
+}
+
+impl Notes {
+    /// Loads the list, sweeps the audio of ready notes, and runs every note that was still recording or processing
+    /// again from stop (R22).
+    pub fn open(
+        store: NoteStore,
+        engines: Arc<dyn Engines>,
+        labels: Labels,
+        emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
+    ) -> Notes {
+        let (jobs, inbox) = mpsc::channel::<runner::Job>();
+        let inner = Arc::new(Inner {
+            store,
+            engines,
+            labels,
+            emit,
+            notes: Mutex::new(Vec::new()),
+            recorder: Mutex::new(None),
+            starting: AtomicBool::new(false),
+            jobs,
+            busy: Mutex::new(0),
+            idle: Condvar::new(),
+            last_progress: Mutex::new(None),
+            monitors: AtomicU64::new(0),
+        });
+        std::thread::Builder::new()
+            .name("delia-notes".into())
+            .spawn({
+                let inner = Arc::clone(&inner);
+                move || runner::serve(inner, inbox)
+            })
+            .expect("the notes runner thread");
+        let listing = inner.store.list();
+        let mut queued = Vec::new();
+        let mut kept = Vec::new();
+        for note in listing.notes {
+            match note.status {
+                NoteStatus::Ready => {
+                    // R31: audio in the folder of a finished note is kept under the retention budget.
+                    kept.push(note);
+                }
+                NoteStatus::Recording | NoteStatus::Processing => {
+                    queued.push(note.id.clone());
+                    kept.push(note);
+                }
+                NoteStatus::Failed => kept.push(note), // keeps its audio for Retry
+            }
+        }
+        *inner.notes.lock().unwrap() = kept;
+        for id in queued {
+            inner.queue(runner::Job::Stop(id));
+        }
+        Notes { inner }
+    }
+
+    /// The notes newest first, and how many could not be opened.
+    pub fn list(&self) -> (Vec<Note>, usize) {
+        let listing = self.inner.store.list();
+        (listing.notes, listing.unreadable.len())
+    }
+
+    pub fn get(&self, id: &str) -> Option<Note> {
+        self.inner.note(id)
+    }
+
+    /// R25, R26: starts a recording from one click. Both sources open onto one timeline; a source that does not
+    /// open records alone with `unavailable`, and when neither opens nothing is saved.
+    pub fn start(
+        &self,
+        title: String,
+        start_local: String,
+        language: delia_core::note::Language,
+    ) -> Result<String, StartError> {
+        if self.inner.recorder.lock().unwrap().is_some()
+            || self.inner.starting.swap(true, Ordering::SeqCst)
+        {
+            return Err(StartError::AlreadyRecording);
+        }
+        let outcome = self.start_inner(title, start_local, language);
+        self.inner.starting.store(false, Ordering::SeqCst);
+        outcome
+    }
+
+    fn start_inner(
+        &self,
+        title: String,
+        start_local: String,
+        language: delia_core::note::Language,
+    ) -> Result<String, StartError> {
+        let kind = delia_speech::EngineKind::for_language(language);
+        if !self.inner.engines.installed(kind) {
+            return Err(StartError::ModelMissing);
+        }
+        let start_ms = delia_store::now_ms();
+        let id = self
+            .inner
+            .store
+            .create(start_ms)
+            .map_err(|e| StartError::Io(e.to_string()))?;
+        let mut recorder = match Recorder::start(&self.inner.store, &id) {
+            Ok(recorder) => recorder,
+            Err(e) => {
+                let _ = self.inner.store.delete(&id);
+                return Err(StartError::Io(e.to_string()));
+            }
+        };
+        let statuses = recorder.statuses();
+        let mic_open = statuses.first().is_some_and(|s| s.connected);
+        let system_open = statuses.get(1).is_some_and(|s| s.connected);
+        let opened = match start_outcome(mic_open, system_open) {
+            Ok(opened) => opened,
+            Err(e) => {
+                recorder.stop_tracks();
+                let _ = self.inner.store.delete(&id);
+                return Err(e);
+            }
+        };
+        let sources: Vec<SourceInfo> = statuses
+            .iter()
+            .map(|status| {
+                let mut info = status.info();
+                if let Some((_, Some(warning))) = opened.iter().find(|(kind, _)| *kind == info.kind)
+                    && !info.warnings.contains(warning)
+                {
+                    info.warnings.push(*warning);
+                }
+                info
+            })
+            .collect();
+        let note = Note {
+            id: id.clone(),
+            title,
+            start_ms,
+            end_ms: None,
+            start_local,
+            status: NoteStatus::Recording,
+            language,
+            error: None,
+            sources,
+            speakers: Vec::new(),
+            lines: Vec::new(),
+        };
+        if let Err(e) = self.inner.store.save(&note) {
+            recorder.stop_tracks();
+            let _ = self.inner.store.delete(&id);
+            return Err(StartError::Io(e.to_string()));
+        }
+        let mut notes = self.inner.notes.lock().unwrap();
+        notes.insert(0, note); // newest first
+        drop(notes);
+        (self.inner.emit)(NotesEvent::Changed(id.clone()));
+        let live = self.spawn_monitor(recorder);
+        *self.inner.recorder.lock().unwrap() = Some(live);
+        Ok(id)
+    }
+
+    /// R16, R23: every `monitorIntervalMs`, reopen what failed and report; new warnings land in the note.
+    fn spawn_monitor(&self, recorder: Recorder) -> Live {
+        let (wake, wake_rx) = mpsc::sync_channel::<()>(1);
+        let inner = Arc::clone(&self.inner);
+        let id = recorder.id.clone();
+        let number = inner.monitors.fetch_add(1, Ordering::Relaxed);
+        let monitor = std::thread::Builder::new()
+            .name(format!("delia-recorder-{number}"))
+            .spawn({
+                let id = id.clone();
+                move || {
+                    let interval = Duration::from_millis(audio_config().monitor_interval_ms);
+                    loop {
+                        match wake_rx.recv_timeout(interval) {
+                            Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                            Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        }
+                        let (statuses, elapsed_ms) = {
+                            let mut slot = inner.recorder.lock().unwrap();
+                            let Some(live) = slot.as_mut() else {
+                                return;
+                            };
+                            if live.recorder.id != id {
+                                return;
+                            }
+                            live.recorder.refresh();
+                            (live.recorder.statuses(), live.recorder.elapsed_ms())
+                        };
+                        // R23: new warnings land in the note and are saved with it.
+                        if let Some(mut note) = inner.note(&id) {
+                            let fresh: Vec<&Vec<CaptureWarning>> =
+                                statuses.iter().map(|s| &s.warnings).collect();
+                            let old: Vec<&Vec<CaptureWarning>> =
+                                note.sources.iter().map(|s| &s.warnings).collect();
+                            if fresh != old {
+                                note.sources = statuses.iter().map(|s| s.info()).collect();
+                                inner.commit(note);
+                            }
+                        }
+                        (inner.emit)(NotesEvent::Recorder(RecorderStatus {
+                            recording: Some(id.clone()),
+                            elapsed_ms,
+                            sources: statuses,
+                        }));
+                    }
+                }
+            })
+            .expect("the recorder watch thread");
+        Live {
+            recorder,
+            wake,
+            monitor: Some(monitor),
+        }
+    }
+
+    /// Stops the recording, pins its end time and final sources, and hands the note to the runner.
+    pub fn stop(&self) -> Result<(), String> {
+        let live = {
+            let mut slot = self.inner.recorder.lock().unwrap();
+            slot.take()
+        };
+        let Some(mut live) = live else {
+            return Err("no recording is running".into());
+        };
+        let _ = live.wake.send(());
+        if let Some(monitor) = live.monitor.take() {
+            let _ = monitor.join();
+        }
+        let statuses = live.recorder.stop_tracks();
+        let id = live.recorder.id.clone();
+        let end_ms = delia_store::now_ms();
+        if let Some(mut note) = self.inner.note(&id) {
+            note.end_ms = Some(end_ms);
+            note.sources = statuses.iter().map(|s| s.info()).collect();
+            self.inner.commit(note);
+        }
+        self.inner.queue(runner::Job::Stop(id));
+        (self.inner.emit)(NotesEvent::Recorder(RecorderStatus::default()));
+        Ok(())
+    }
+
+    /// R29: changes a note's language while it is recording or failed; the next run uses the new engine.
+    pub fn set_language(
+        &self,
+        id: &str,
+        language: delia_core::note::Language,
+    ) -> Result<(), String> {
+        let mut notes = self.inner.notes.lock().unwrap();
+        match notes.iter_mut().find(|n| n.id == id) {
+            Some(note) if matches!(note.status, NoteStatus::Recording | NoteStatus::Failed) => {
+                note.language = language;
+                let changed = note.clone();
+                drop(notes);
+                self.inner.commit(changed);
+                Ok(())
+            }
+            Some(_) => Err("the language can change only while recording or failed".into()),
+            None => Err("no note with that id".into()),
+        }
+    }
+
+    /// R32: whether the note's audio is still in its folder, ready for another engine.
+    pub fn audio_kept(&self, id: &str) -> bool {
+        [SourceKind::Microphone, SourceKind::System]
+            .iter()
+            .any(|kind| self.inner.store.audio_path(id, *kind).exists())
+    }
+
+    /// R32: transcribes a ready note again with the engine of `language`, from its kept audio.
+    pub fn retranscribe(
+        &self,
+        id: &str,
+        language: delia_core::note::Language,
+    ) -> Result<(), String> {
+        match self.inner.note(id).map(|n| n.status) {
+            Some(NoteStatus::Ready) if self.audio_kept(id) => {
+                self.inner
+                    .queue(runner::Job::Retranscribe(id.to_string(), language));
+                Ok(())
+            }
+            Some(_) => Err("only a ready note with its audio kept can be transcribed again".into()),
+            None => Err("no note with that id".into()),
+        }
+    }
+
+    /// Runs a failed note again from its audio.
+    pub fn retry(&self, id: &str) -> Result<(), String> {
+        match self.inner.note(id).map(|n| n.status) {
+            Some(NoteStatus::Failed) => {
+                self.inner.queue(runner::Job::Retry(id.to_string()));
+                Ok(())
+            }
+            Some(_) => Err("only a failed note can be retried".into()),
+            None => Err("no note with that id".into()),
+        }
+    }
+
+    /// Whether the engine for a language is installed: whether Record can start (R25).
+    pub fn engines_installed(&self, language: delia_core::note::Language) -> bool {
+        self.inner
+            .engines
+            .installed(delia_speech::EngineKind::for_language(language))
+    }
+
+    pub fn status(&self) -> RecorderStatus {
+        let slot = self.inner.recorder.lock().unwrap();
+        match slot.as_ref() {
+            Some(live) => RecorderStatus {
+                recording: Some(live.recorder.id.clone()),
+                elapsed_ms: live.recorder.elapsed_ms(),
+                sources: live.recorder.statuses(),
+            },
+            None => RecorderStatus::default(),
+        }
+    }
+
+    /// The runner's last progress report, for the note being transcribed.
+    pub fn progress(&self) -> Option<Progress> {
+        self.inner.last_progress.lock().unwrap().clone()
+    }
+
+    /// Waits until no note is queued or running. For tests and shutdown.
+    pub fn wait_idle(&self, timeout: Duration) -> bool {
+        let mut busy = self.inner.busy.lock().unwrap();
+        let deadline = Instant::now() + timeout;
+        while *busy > 0 {
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let (guard, _) = self.inner.idle.wait_timeout(busy, deadline - now).unwrap();
+            busy = guard;
+        }
+        true
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "rules": ["R3"],
+  "status": "recording",
+  "start": {"type": "recording"},
+  "trace": [
+    {"event": {"type": "stop"},
+     "effects": [{"type": "markProcessing"}, {"type": "prepareAudio"}],
+     "stage": {"type": "preparing"}},
+    {"event": {"type": "audioPrepared", "silent": [[false, true, false], [true, true], []], "diarize": false},
+     "effects": [{"type": "decode", "source": 0, "chunk": 0}],
+     "stage": {"type": "transcribing", "source": 0, "chunk": 0}},
+    {"event": {"type": "chunkDone", "source": 0, "chunk": 0},
+     "effects": [{"type": "decode", "source": 0, "chunk": 2}],
+     "stage": {"type": "transcribing", "source": 0, "chunk": 2}},
+    {"event": {"type": "chunkDone", "source": 0, "chunk": 2},
+     "effects": [{"type": "saveReady"}],
+     "stage": {"type": "saving"}}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "1762506000000",
+  "title": "Budget check",
+  "startMs": 1762506000000,
+  "endMs": 1762506600000,
+  "startLocal": "2025-11-07 12:00",
+  "status": "ready",
+  "language": "auto",
+  "error": null,
+  "sources": [
+    {
+      "kind": "microphone",
+      "devices": [
+        "Microphone (Realtek(R) Audio)"
+      ],
+      "received": tr

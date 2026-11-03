@@ -5,7 +5,6 @@ import re
 from pathlib import Path
 
 CATALOG = "shared/strings/catalog.json"
-PENDING = "shared/strings/pending-usage.json"  # while this file exists, unused keys are not reported
 TS = "apps/windows/ui/src/lib/strings.ts"
 RUST = "apps/windows/shell/src/strings.rs"
 SWIFT = "apps/mac/App/Generated/Strings.swift"
@@ -302,8 +301,7 @@ def check(root):
                 errors.append(f"{rel} is stale; {REGENERATE}")
         except OSError as e:
             errors.append(f"{rel}: {e.strerror or e}")
-    if not (root / PENDING).exists():
-        errors += _unused(root, catalog)
+    errors += _unused(root, catalog)
     return errors
 
 

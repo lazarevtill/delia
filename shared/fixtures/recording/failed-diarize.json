@@ -1,0 +1,19 @@
+{
+  "rules": ["R6"],
+  "status": "recording",
+  "start": {"type": "recording"},
+  "trace": [
+    {"event": {"type": "stop"},
+     "effects": [{"type": "markProcessing"}, {"type": "prepareAudio"}],
+     "stage": {"type": "preparing"}},
+    {"event": {"type": "audioPrepared", "silent": [[false]], "diarize": true},
+     "effects": [{"type": "decode", "source": 0, "chunk": 0}],
+     "stage": {"type": "transcribing", "source": 0, "chunk": 0}},
+    {"event": {"type": "chunkDone", "source": 0, "chunk": 0},
+     "effects": [{"type": "diarize"}],
+     "stage": {"type": "diarizing"}},
+    {"event": {"type": "stepFailed", "code": "diarize-failed", "detail": "the segmentation model returned no segments"},
+     "effects": [{"type": "markFailed", "code": "diarize-failed", "detail": "the segmentation model returned no segments"}],
+     "stage": {"type": "failed"}}
+  ]
+}
