@@ -172,8 +172,8 @@ fn origin(url: &str) -> String {
     }
 }
 
-/// R3 to R5: puts `file` in `dir/<file>` unless it is already there with its manifest size. `progress` gets the bytes
-/// received so far.
+/// R3 to R5: puts `file` in `dir/<file>` unless it is already there with its manifest size and sha256, so running the
+/// step again replaces a file whose bytes went wrong. `progress` gets the bytes received so far.
 pub fn download_file(
     http: &Http,
     file: &ModelFile,
@@ -181,7 +181,9 @@ pub fn download_file(
     progress: &mut dyn FnMut(u64),
 ) -> Result<(), NetError> {
     let target = dir.join(file.file());
-    if fs::metadata(&target).is_ok_and(|m| m.is_file() && m.len() == file.size) {
+    if fs::metadata(&target).is_ok_and(|m| m.is_file() && m.len() == file.size)
+        && sha256_of(&target).is_ok_and(|sha256| sha256.eq_ignore_ascii_case(&file.sha256))
+    {
         return Ok(());
     }
     let part = dir.join(format!("{}.part", file.file()));
@@ -235,17 +237,30 @@ fn fetch(
     }
     // On disk before the rename: an installed file is judged by its size alone (R6).
     out.sync_all().map_err(io_error)?;
-    let sha256: String = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let sha256 = hex(&hasher.finalize());
     if received != file.size || !sha256.eq_ignore_ascii_case(&file.sha256) {
         return Err(NetError::Checksum {
             file: file.file().to_string(),
         });
     }
     Ok(())
+}
+
+/// The sha256 of the file at `path`, read in pieces, in lowercase hex.
+fn sha256_of(path: &Path) -> io::Result<String> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        match file.read(&mut buf)? {
+            0 => return Ok(hex(&hasher.finalize())),
+            n => hasher.update(&buf[..n]),
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The `200` answer for the file's URL, following at most `maxRedirects` redirects that `next_hop` allows.
@@ -576,16 +591,18 @@ mod tests {
         let tmp = TempDir::new("installed");
         let target = tmp.path().join("model.bin");
         let file = row(&format!("{}/model.bin", server.url), 3, ABC);
-        fs::write(&target, b"xyz").unwrap();
+        fs::write(&target, b"abc").unwrap();
         download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {}).unwrap();
         assert_eq!(server.requests.load(Ordering::SeqCst), 0);
-        assert_eq!(fs::read(&target).unwrap(), b"xyz");
 
-        // Only the exact size counts: a file of another size is fetched and replaced.
-        fs::write(&target, b"abcd").unwrap();
-        download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {}).unwrap();
-        assert_eq!(server.requests.load(Ordering::SeqCst), 1);
-        assert_eq!(fs::read(&target).unwrap(), b"abc");
+        // Its size and its sha256 both count: a file of the right size with other bytes is fetched and replaced,
+        // and so is a file of another size.
+        for (n, wrong) in [&b"xyz"[..], b"abcd"].iter().enumerate() {
+            fs::write(&target, wrong).unwrap();
+            download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {}).unwrap();
+            assert_eq!(server.requests.load(Ordering::SeqCst), n + 1);
+            assert_eq!(fs::read(&target).unwrap(), b"abc");
+        }
     }
 
     #[test]

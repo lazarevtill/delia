@@ -27,9 +27,9 @@ Which model files Delia downloads and how it checks them: the manifest `shared/c
 - **R1** A model file is fetched only from its pinned `https` URL in `shared/config/models.json`.
 - **R2** Delia follows a redirect only to an `https` URL whose host is listed in the file's `allowedRedirectHosts`. An entry `*.example.com` matches `example.com` and any host ending in `.example.com`. A `Location` that is a path starting with one `/` keeps the current host; any other relative `Location` is refused. At most `maxRedirects` redirects are followed.
 - **R3** The body is written to `<file>.part` and never read past the manifest size. The file is accepted only when its size and sha256 both match. Otherwise the `.part` is deleted and the step fails.
-- **R4** An accepted file is put in place by renaming its `.part`. A file already present with its manifest size is not downloaded again.
+- **R4** An accepted file is put in place by renaming its `.part`. A file already present with its manifest size and sha256 is not downloaded again; one with other bytes is downloaded again and replaced, so running a model step again, as Run again does, repairs a damaged set.
 - **R5** A `.part` left by an earlier attempt is discarded, and the file is downloaded from the start.
-- **R6** A model set is installed when every one of its files is present with its manifest size.
+- **R6** A model set is installed when every one of its files is present with its manifest size. This check reads sizes only, so it stays quick; the sha256 is checked when a file is downloaded or a step runs (R3, R4).
 
 ## Settings and defaults
 
