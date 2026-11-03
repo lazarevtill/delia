@@ -368,6 +368,12 @@ enum S {
         return fill(pick(en, ru), [a0, a1])
     }
 
+    static func notesStageSpeakers() -> String {
+        let en = "Telling voices apart"
+        let ru = "Разделение голосов"
+        return pick(en, ru)
+    }
+
     static func notesStageSaving() -> String {
         let en = "Saving"
         let ru = "Сохранение"

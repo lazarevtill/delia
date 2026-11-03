@@ -298,6 +298,11 @@ export const S = {
     const ru = "Расшифровка звука компьютера: {0} из {1}";
     return fill(pick(en, ru), [a0, a1]);
   },
+  notesStageSpeakers(): string {
+    const en = "Telling voices apart";
+    const ru = "Разделение голосов";
+    return pick(en, ru);
+  },
   notesStageSaving(): string {
     const en = "Saving";
     const ru = "Сохранение";

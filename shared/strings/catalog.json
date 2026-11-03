@@ -228,6 +228,10 @@
       "en": "Transcribing the computer's sound: {0} of {1}",
       "ru": "Расшифровка звука компьютера: {0} из {1}"
     },
+    "notes.stage.speakers": {
+      "en": "Telling voices apart",
+      "ru": "Разделение голосов"
+    },
     "notes.stage.saving": {
       "en": "Saving",
       "ru": "Сохранение"

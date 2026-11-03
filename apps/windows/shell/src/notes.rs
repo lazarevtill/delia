@@ -139,6 +139,7 @@ fn progress_view(progress: &Progress) -> ProgressView {
         stage: match progress.stage {
             delia_notes::ProgressStage::Microphone => "microphone".into(),
             delia_notes::ProgressStage::System => "system".into(),
+            delia_notes::ProgressStage::Speakers => "speakers".into(),
             delia_notes::ProgressStage::Saving => "saving".into(),
         },
         done_ms: progress.done_ms,

@@ -384,6 +384,12 @@ pub mod s {
         fill(pick(en, ru), &[a0, a1])
     }
 
+    pub fn notes_stage_speakers() -> String {
+        let en = "Telling voices apart";
+        let ru = "Разделение голосов";
+        pick(en, ru).to_string()
+    }
+
     pub fn notes_stage_saving() -> String {
         let en = "Saving";
         let ru = "Сохранение";

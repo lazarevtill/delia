@@ -220,24 +220,69 @@ pub fn build(
     }
     Transcript {
         speakers,
-        lines: renamed
-            .into_iter()
-            .enumerate()
-            .map(|(i, line)| Line {
-                id: format!("l{}", i + 1),
-                speaker: line.speaker,
-                start_ms: ms(line.start),
-                end_ms: ms(line.end),
-                text: line.text,
-            })
-            .collect(),
+        lines: numbered(renamed),
         voices,
     }
 }
 
+/// R33: a room recording, where everyone is on the microphone: its words go to the voices of `turns`, and the
+/// speakers are Person 1, Person 2, … in the order they first speak, with no Me.
+pub fn build_room(
+    words: &[TimedWord],
+    turns: &[Turn],
+    params: &BuildParams,
+    person_name: &dyn Fn(usize) -> String,
+) -> Transcript {
+    let mut speakers: Vec<Speaker> = Vec::new();
+    let mut ids: HashMap<String, String> = HashMap::new();
+    let mut voices: Vec<(String, String)> = Vec::new();
+    let mut renamed = Vec::new();
+    for mut line in lines(&assign(words, turns, params.assign_within_s), params) {
+        let id = match ids.get(&line.speaker) {
+            Some(id) => id.clone(),
+            None => {
+                let number = speakers.len() + 1;
+                let id = format!("p{number}");
+                ids.insert(line.speaker.clone(), id.clone());
+                voices.push((line.speaker.clone(), id.clone()));
+                speakers.push(Speaker {
+                    id: id.clone(),
+                    name: person_name(number),
+                    color: u32::try_from(number - 1).unwrap_or(0),
+                    is_me: false,
+                    voice_print: None,
+                });
+                id
+            }
+        };
+        line.speaker = id;
+        renamed.push(line);
+    }
+    Transcript {
+        speakers,
+        lines: numbered(renamed),
+        voices,
+    }
+}
+
+/// The finished lines, numbered `l1`, `l2`, … in order, with their times in ms.
+fn numbered(drafts: Vec<Draft>) -> Vec<Line> {
+    drafts
+        .into_iter()
+        .enumerate()
+        .map(|(i, line)| Line {
+            id: format!("l{}", i + 1),
+            speaker: line.speaker,
+            start_ms: ms(line.start),
+            end_ms: ms(line.end),
+            text: line.text,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{BuildParams, Draft, Turn, assign, build, lines, removing_echo};
+    use super::{BuildParams, Draft, Turn, assign, build, build_room, lines, removing_echo};
     use crate::transcript::TimedWord;
 
     fn w(text: &str, start: f64, end: f64) -> TimedWord {
@@ -280,6 +325,45 @@ mod tests {
                 .collect::<Vec<_>>(),
             &params(),
         )
+    }
+
+    // spec: recording R33
+    #[test]
+    fn a_room_recording_numbers_everyone_from_1() {
+        let words = [
+            w("hello", 0.0, 0.5),
+            w("there", 0.6, 1.0),
+            w("hi", 3.0, 3.4),
+            w("again", 6.0, 6.5),
+        ];
+        let turns = [t("S0", 0.0, 2.0), t("S1", 2.5, 4.0), t("S0", 5.5, 7.0)];
+        let room = build_room(&words, &turns, &params(), &person);
+        let speakers: Vec<(&str, &str, bool)> = room
+            .speakers
+            .iter()
+            .map(|s| (s.id.as_str(), s.name.as_str(), s.is_me))
+            .collect();
+        assert_eq!(
+            speakers,
+            [("p1", "Person 1", false), ("p2", "Person 2", false)],
+            "no Me: everyone is on the microphone"
+        );
+        let lines: Vec<(&str, &str)> = room
+            .lines
+            .iter()
+            .map(|l| (l.speaker.as_str(), l.text.as_str()))
+            .collect();
+        assert_eq!(
+            lines,
+            [("p1", "hello there"), ("p2", "hi"), ("p1", "again")]
+        );
+        assert_eq!(
+            room.voices,
+            [
+                ("S0".to_string(), "p1".to_string()),
+                ("S1".to_string(), "p2".to_string())
+            ]
+        );
     }
 
     // spec: recording R18

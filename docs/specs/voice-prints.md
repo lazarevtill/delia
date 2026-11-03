@@ -4,7 +4,7 @@ How the voices of a call are told apart and merged, and the voice print each spe
 
 ## What the user sees
 
-- A transcript names each voice of the computer's sound as Person 2, Person 3, …, and the user's microphone as Me ([Recording and transcription](recording.md)).
+- A transcript names each voice of the computer's sound as Person 2, Person 3, …, and the user's microphone as Me; a room recording, with everyone on the microphone, names them Person 1, Person 2, … ([Recording and transcription](recording.md) R33).
 - A short burst of a voice, such as a cough or a word said over someone else, joins the voice it belongs to instead of becoming a person of its own.
 - Each person of a ready note keeps a voice print, stored in the note file, for recognizing the same person in later calls. Me never has one.
 

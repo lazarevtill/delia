@@ -3,7 +3,7 @@
 //! The speech engines behind the notes: whether the engine for a language is installed, and one decoder per run,
 //! behind a trait so the runner can be tested without a model (R6, R25).
 
-use delia_core::transcript::TimedWord;
+use delia_core::transcript::{TimedWord, Turn};
 use delia_speech::{EngineKind, Recognizer, SpeechError};
 use std::path::PathBuf;
 
@@ -19,6 +19,13 @@ pub trait Engines: Send + Sync {
     fn installed(&self, kind: EngineKind) -> bool;
     /// The decoder for one run. An error names the reason and fails the run as `decode-failed`.
     fn decoder(&self, kind: EngineKind) -> Result<Box<dyn Decoder>, String>;
+    /// Whether the diarizer's model set is installed: a run diarizes only then (R33).
+    fn diarizer_installed(&self) -> bool;
+    /// The voices of 16 kHz mono audio as turns, each long enough one with its voice print (voice-prints R1). An
+    /// error names the reason and fails the run as `diarize-failed`.
+    fn diarize(&self, samples: &[f32]) -> Result<Vec<Turn>, String>;
+    /// The sha256 of the embedding model, stored with each print (voice-prints R4).
+    fn embedding_model(&self) -> String;
 }
 
 /// Delia's own engines: the recognizer of `delia-speech`, from the models folder that guided setup filled.
@@ -37,6 +44,20 @@ impl Engines for SpeechEngines {
             SpeechError::LoadFailed(reason) => reason,
         })?;
         Ok(Box::new(recognizer))
+    }
+
+    fn diarizer_installed(&self) -> bool {
+        delia_speech::diarizer_installed(&self.models_dir)
+    }
+
+    fn diarize(&self, samples: &[f32]) -> Result<Vec<Turn>, String> {
+        let mut turns = delia_speech::diarize(&self.models_dir, samples)?;
+        delia_speech::turn_prints(&self.models_dir, samples, &mut turns)?;
+        Ok(turns)
+    }
+
+    fn embedding_model(&self) -> String {
+        delia_speech::embedding_model().to_string()
     }
 }
 
