@@ -26,6 +26,8 @@
 - **[Owner]** is a person's action.
 - The Mac tasks start after task 9 is pushed. They may trail Windows (design §9).
 
+**Status:** the Windows Tasks 1–9 and Task 14 are done. The Mac Tasks 10–12 and the owner's Task 13 are open.
+
 ## Global Constraints
 
 - **Identity:** `cloud.lazarev.delia`, display name `Delia`. These are the only lazarev.cloud strings allowed in the repo; nothing else about the owner's infrastructure goes in.
@@ -246,7 +248,7 @@ Key names use hyphens inside a segment: `setup.step.os-version` → `setupStepOs
 - [ ] **Step 2: Run them; they fail.** Run `python -m unittest discover -s tools/tests -v`.
 - [ ] **Step 3: Implement `delialib/strings.py`** and wire it into `strings` and `check`.
 - [ ] **Step 4: Write the catalog and generate.** Write `shared/strings/catalog.json` from the table, then run `python tools/delia.py strings`.
-  - Until the apps exist, `check` reports every key as unused. Defer that one check by declaring a temporary marker in `shared/strings/pending-usage.json` (`{"until": "phase-0-apps"}`). `check` skips the unused-key rule while that file exists. Task 12 deletes it.
+  - `check` reports a key that no source file under `apps/` uses. There is no marker that defers this: `shared/strings/pending-usage.json` does not exist.
 - [ ] **Step 5: Write `docs/development/strings.md`:** the format, the naming, the language choice, the generated paths, and "never build keys at run time".
 - [ ] **Step 6: Run the checks.** The unit tests and `python tools/delia.py check` pass.
 - [ ] **Step 7: Commit.** Message: `Add the shared string catalog with typed accessors for both apps`. Push.
@@ -598,7 +600,7 @@ pub fn free_bytes(path: &std::path::Path) -> std::io::Result<u64>;
 `docs/specs/setup.md` and the fixtures are the authority; where this plan's Tasks 10–12 differ, they win. The changes the Mac side must mirror:
 - **Rules:** R4 (a failed step's freed slot starts the next eligible step), R6 (a rerun also resets skipped prerequisites, re-skips steps that still depend on a skipped step, and is refused while any step it would reset is running), R7 (an unreadable saved state counts as none; dependents of a skipped step are skipped at load), R10 (`maxParallel` below 1 is rejected). R12 is pinned in Rust by a pure `enough_disk(free, min)` test; give `DeliaCore` the same function and test.
 - **Fixtures:** 18 files now. A trace step may carry `"reasons": {"<id>": "<text>"}` for every failed step. The Rust replay is strict, and the Swift one must be too: unknown keys on events and effects are rejected, every `versions.json` case needs `result`, `versions.json` must be seen, and an empty trace fails.
-- **Strings:** accessors are functions (`S.trayOpen()`). New keys: `unit.gigabytes`, `app.language`, `setup.fail.crashed`. `shared/strings/pending-usage.json` stays until Phase 1's UI uses every key, so Task 12 doesn't delete it.
+- **Strings:** accessors are functions (`S.trayOpen()`). New keys: `unit.gigabytes`, `app.language`, `setup.fail.crashed`. `shared/strings/pending-usage.json` does not exist, and `check` already requires every catalog key to be used. A key counts as used when any source file under `apps/` uses its accessor, so the Windows sources already cover every key.
 - **CI:** `mac.yml`'s gate is a step that writes an output, and the five later steps check it with `if:`. Task 12 deletes the gate step and all five `if:` lines.
 - **Saved state:** `docs/specs/setup.md` "Saved state" describes the file, including the `.bad` rule for any version other than 1.
 
@@ -679,7 +681,7 @@ public func versionAtLeast(_ actual: String, _ min: String) -> Bool?
   - `apps/mac/App/Setup/{SetupController.swift, SetupPage.swift}`
   - `apps/mac/App/Pages/{HomePage.swift, NotesPage.swift, SettingsPage.swift}`
   - `docs/platforms/mac.md`
-- Delete: `shared/strings/pending-usage.json`, and the "no project yet" step in `mac.yml`.
+- Delete: the "no project yet" step in `mac.yml`.
 - Modify: `AGENTS.md` (the Mac commands), `docs/architecture/overview.md`.
 
 **Behaviour:** mirrors Task 8.
@@ -698,7 +700,7 @@ public func versionAtLeast(_ actual: String, _ min: String) -> Bool?
 - **Icon:** `shared/brand/icons/macos/Delia.icns`, bundled as a resource through `project.yml`, with `CFBundleIconFile: Delia`. Nothing is generated or copied.
 - **Signing:** the owner copies `Signing.example.xcconfig` to `Signing.xcconfig` (git-ignored) with their personal team id. Without it, the build is unsigned and still runs locally.
 
-- [ ] **Step 1: Generate and build.** `xcodegen --spec apps/mac/project.yml`, then `xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug build` succeeds. Then delete `pending-usage.json`; `python3 tools/delia.py check` passes, with every string key used.
+- [ ] **Step 1: Generate and build.** `xcodegen --spec apps/mac/project.yml`, then `xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug build` succeeds. Then `python3 tools/delia.py check` passes, with every string key used.
 - [ ] **Step 2: Run check on the Mac (no desktop input):**
   1. Launch the built app with `HOME` unchanged.
   2. The window `Delia` appears on Setup, and both steps show Done within 10 s (screenshot the window with `screencapture -l <windowid>`, saved under `_prive/`).

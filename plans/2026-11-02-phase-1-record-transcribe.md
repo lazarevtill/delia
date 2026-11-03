@@ -19,6 +19,8 @@
 - Branch `phase-1` starts from `phase-0` while phase 0's last tasks finish; `phase-0` is merged forward into it after each of them. Push after every task. The pull request is `phase-1` → `main`, after `phase-0` is merged.
 - Coucou reference code: the checkout `coucou-meetings`, branch `till/meetings` at `77cca6f`. "From" lines name paths inside it.
 
+**Status:** Tasks 1–11b are done. Tasks 12–14 are open.
+
 ## Global Constraints
 
 Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, versions, nothing hardcoded, strings, secrets, docs, tests, commits, line endings, desktop input, brand). In addition:
@@ -127,7 +129,7 @@ Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, 
   - `{"type": "decode", "source": 0, "chunk": 0}`
   - `{"type": "markFailed", "code": "…", "detail": "…"}`
 - **Stages:** `recording`, `preparing`, `{"type": "transcribing", "source": 0, "chunk": 0}`, `diarizing`, `saving`, `deletingAudio`, `done`, `failed`.
-- **Error codes:** `audio-missing`, `audio-unreadable`, `model-missing`, `decode-failed`, `diarize-failed`, `save-failed`.
+- **Error codes:** `audio-missing`, `audio-unreadable`, `model-missing`, `decode-failed`, `diarize-failed`, `save-failed`, `delete-failed`.
 - **How fixtures are read:** effects are compared in order, and `stage` is the stage after the event. `start-stages.json` instead holds `"cases": [{"status": "processing", "stage": {"type": "recording"}}]`.
 
 | File | Rules | What it pins |
@@ -241,7 +243,7 @@ Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteStatus { Recording, Processing, Ready, Failed }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ErrorCode { AudioMissing, AudioUnreadable, ModelMissing, DecodeFailed, DiarizeFailed, SaveFailed }
+pub enum ErrorCode { AudioMissing, AudioUnreadable, ModelMissing, DecodeFailed, DiarizeFailed, SaveFailed, DeleteFailed }
 // each has: pub fn as_str(self) -> &'static str; pub fn parse(s: &str) -> Option<Self>  (the fixture spellings)
 
 // delia_core::pipeline
