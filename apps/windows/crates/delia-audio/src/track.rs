@@ -124,10 +124,27 @@ pub struct Track {
 
 impl Track {
     /// Starts writing `wav` and opens the source's current device. Only a WAV that can't be created is an error; a
-    /// device that won't open leaves the track disconnected, and `refresh` tries again.
+    /// device that won't open leaves the track disconnected with `unavailable` (R25), and `refresh` tries again.
     pub fn start(source: Source, origin: Instant, wav: &Path) -> io::Result<Track> {
+        Track::start_on(source, origin, wav, default_device(source))
+    }
+
+    fn start_on(
+        source: Source,
+        origin: Instant,
+        wav: &Path,
+        device: Option<cpal::Device>,
+    ) -> io::Result<Track> {
         let mut track = Track::new(source, origin, wav)?;
-        track.open(default_device(source));
+        track.open(device);
+        if !track.connected {
+            // The track owns the warning, so every status read from it, at each tick and at stop, keeps it (R23).
+            warn(
+                &mut lock(&track.warnings),
+                CaptureWarning::Unavailable,
+                config().max_warnings_per_source,
+            );
+        }
         Ok(track)
     }
 
@@ -420,6 +437,24 @@ mod tests {
         );
         drop(orphan);
         std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R23 R25
+    #[test]
+    fn a_source_that_does_not_open_keeps_unavailable_in_its_status() {
+        let path = temp_path("unavailable.wav");
+        let mut track = Track::start_on(Source::Microphone, Instant::now(), &path, None).unwrap();
+        let status = track.status();
+        assert!(!status.connected);
+        assert_eq!(status.warnings, vec![CaptureWarning::Unavailable]);
+        let stopped = track.stop();
+        assert_eq!(
+            stopped.warnings,
+            vec![CaptureWarning::Unavailable],
+            "the warning is still there at stop"
+        );
+        drop(track);
+        let _ = std::fs::remove_file(path);
     }
 
     // spec: recording R16

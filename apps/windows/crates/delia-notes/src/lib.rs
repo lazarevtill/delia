@@ -14,7 +14,7 @@ use delia_core::note::{
     CaptureWarning, ErrorCode, Note, NoteError, NoteStatus, SourceInfo, SourceKind,
 };
 use delia_store::notes::NoteStore;
-use recorder::{Recorder, start_outcome};
+use recorder::Recorder;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -359,29 +359,15 @@ impl Notes {
                 return Err(StartError::Io(e.to_string()));
             }
         };
+        // R25: a source that did not open records alone and its track carries `unavailable`; with neither open,
+        // nothing is saved.
         let statuses = recorder.statuses();
-        let mic_open = statuses.first().is_some_and(|s| s.connected);
-        let system_open = statuses.get(1).is_some_and(|s| s.connected);
-        let opened = match start_outcome(mic_open, system_open) {
-            Ok(opened) => opened,
-            Err(e) => {
-                recorder.stop_tracks();
-                let _ = self.inner.store.delete(&id);
-                return Err(e);
-            }
-        };
-        let sources: Vec<SourceInfo> = statuses
-            .iter()
-            .map(|status| {
-                let mut info = status.info();
-                if let Some((_, Some(warning))) = opened.iter().find(|(kind, _)| *kind == info.kind)
-                    && !info.warnings.contains(warning)
-                {
-                    info.warnings.push(*warning);
-                }
-                info
-            })
-            .collect();
+        if !statuses.iter().any(|s| s.connected) {
+            recorder.stop_tracks();
+            let _ = self.inner.store.delete(&id);
+            return Err(StartError::NoAudio);
+        }
+        let sources: Vec<SourceInfo> = statuses.iter().map(|status| status.info()).collect();
         let note = Note {
             id: id.clone(),
             title,
