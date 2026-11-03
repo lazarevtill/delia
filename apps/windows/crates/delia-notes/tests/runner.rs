@@ -16,8 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// A decoder that returns one word per chunk (Cyrillic for Parakeet, Latin for GigaAM, so Auto routing is
-/// visible), and can fail on its n-th call.
+/// A decoder that returns one word per chunk, and none for a chunk that only holds quiet noise (below 0.05), as a
+/// recognizer hears no words in it. Parakeet's word is Cyrillic for audio up to 0.15 and Latin above, GigaAM's always
+/// Latin, so Auto routing is visible. It can fail on its n-th call.
 struct FakeDecoder {
     kind: EngineKind,
     fail_on: Option<usize>,
@@ -30,8 +31,14 @@ impl Decoder for FakeDecoder {
         if Some(self.calls.get()) == self.fail_on {
             return None;
         }
+        let loudest = chunk.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        if loudest < 0.05 {
+            return Some(Vec::new());
+        }
         let text: String = if self.kind == EngineKind::GigaAm {
             "privet".into()
+        } else if loudest > 0.15 {
+            "hello".into()
         } else {
             "привет".into()
         };
@@ -108,6 +115,19 @@ fn write_wav(path: &Path, seconds: f64, sample: f32) {
     let mut writer = WavWriter::create(path).unwrap();
     let count = (seconds * f64::from(SAMPLE_RATE)) as usize;
     writer.write(&vec![sample; count]).unwrap();
+    writer.finish().unwrap();
+}
+
+/// A WAV made of stretches of one sample value each, as (seconds, value).
+fn write_wav_parts(path: &Path, parts: &[(f64, f32)]) {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let mut writer = WavWriter::create(path).unwrap();
+    for &(seconds, sample) in parts {
+        let count = (seconds * f64::from(SAMPLE_RATE)) as usize;
+        writer.write(&vec![sample; count]).unwrap();
+    }
     writer.finish().unwrap();
 }
 
@@ -864,6 +884,57 @@ fn a_sweep_goes_on_past_a_file_it_cannot_delete() {
     assert!(
         !root.join(&new).join("mic.wav").exists(),
         "the next note is still swept"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29
+#[test]
+fn auto_detection_reads_speech_not_the_quiet_start_of_the_call() {
+    let (root, store) = temp_store("auto-quiet-start");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // The user listens for 25 s (room noise, no words), then speaks Russian.
+    write_wav_parts(
+        &store.audio_path(&id, SourceKind::Microphone),
+        &[(25.0, 0.01), (10.0, 0.1)],
+    );
+    let engines = FakeEngines::new();
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(*engines.seen.lock().unwrap(), ["parakeet", "gigaam"]);
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert!(
+        !done.lines.is_empty() && done.lines.iter().all(|l| l.text.contains("privet")),
+        "{:?}",
+        done.lines
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29
+#[test]
+fn auto_staying_on_parakeet_loads_it_once() {
+    let (root, store) = temp_store("auto-stays");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 5.0, 0.2); // English
+    let engines = FakeEngines::new();
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(
+        *engines.seen.lock().unwrap(),
+        ["parakeet"],
+        "the detection's decoder runs the transcription too"
+    );
+    let done = notes.get(&id).unwrap();
+    assert!(
+        done.lines.iter().all(|l| l.text.contains("hello")),
+        "{:?}",
+        done.lines
     );
     let _ = std::fs::remove_dir_all(root);
 }

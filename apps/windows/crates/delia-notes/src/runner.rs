@@ -8,8 +8,8 @@
 
 use crate::Inner;
 use crate::engines::Decoder;
-use delia_audio::{SAMPLE_RATE, read_wav};
-use delia_core::note::{ErrorCode, NoteStatus, SourceKind};
+use delia_audio::{SAMPLE_RATE, read_wav, read_wav_range};
+use delia_core::note::{ErrorCode, Language, NoteStatus, SourceKind};
 use delia_core::pipeline::{Pipeline, PipelineEffect as Fx, PipelineEvent as Ev};
 use delia_core::transcript::{TimedWord, build};
 use delia_speech::{Chunk, EngineKind, plan_chunks, transcript_params};
@@ -52,11 +52,13 @@ pub struct Progress {
 }
 
 /// The audio plan of one run: each source that has a WAV, with its chunks and length. A source's position in the
-/// plan is not its kind: with the microphone's WAV gone, the computer's sound is source 0.
+/// plan is not its kind: with the microphone's WAV gone, the computer's sound is source 0. While Auto may still
+/// switch to GigaAM, its chunks are planned too, from the same read.
 #[derive(Default)]
 struct Plan {
     kinds: Vec<SourceKind>,
     chunks: Vec<Vec<Chunk>>,
+    gigaam_chunks: Vec<Vec<Chunk>>,
     totals_ms: Vec<u64>,
 }
 
@@ -68,11 +70,10 @@ fn slot(kind: SourceKind) -> usize {
     }
 }
 
-/// What one run keeps between chunks: the decoder, the samples of the source being decoded, and the words so far.
+/// What one run keeps between chunks: the decoder, loaded once, and the words so far. Audio is read one chunk at a
+/// time.
 struct RunState {
     decoder: Option<Box<dyn Decoder>>,
-    loaded: Option<usize>,
-    samples: Vec<f32>,
     words: [Vec<TimedWord>; 2],
 }
 
@@ -111,8 +112,6 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
     let mut plan = Plan::default();
     let mut state = RunState {
         decoder: None,
-        loaded: None,
-        samples: Vec::new(),
         words: [Vec::new(), Vec::new()],
     };
     loop {
@@ -131,7 +130,7 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
                     inner.set_failed(id, code, &detail);
                     None
                 }
-                Fx::PrepareAudio => prepare(inner, id, &mut kind, &mut plan),
+                Fx::PrepareAudio => prepare(inner, id, &mut kind, &mut plan, &mut state),
                 Fx::Decode { source, chunk } => {
                     let step = decode(inner, id, kind, source, chunk, &plan, &mut state);
                     let done_ms = plan
@@ -176,67 +175,27 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
 }
 
 /// R2: the WAVs are read, cut into chunks and released again, and a missing end time becomes the start plus the
-/// longest WAV (R22).
-/// The note's language, fresh from memory.
-fn note_language(inner: &Inner, id: &str) -> Option<delia_core::note::Language> {
-    inner.note(id).map(|note| note.language)
-}
-
-/// R29: the engine Auto uses for this run: Parakeet's reading of the first `autoDetectSeconds` of the
-/// microphone decides, and GigaAM only when it is installed.
-fn auto_engine(inner: &Inner, id: &str, parakeet: EngineKind) -> EngineKind {
-    let gigaam = EngineKind::GigaAm;
-    if !inner.engines.installed(gigaam) {
-        return parakeet;
-    }
-    let path = inner.store.audio_path(id, SourceKind::Microphone);
-    let Ok(samples) = read_wav(&path) else {
-        return parakeet;
-    };
-    let (detect_seconds, cyrillic_share) = delia_speech::auto_routing();
-    let take = ((detect_seconds * f64::from(delia_audio::SAMPLE_RATE)) as usize).min(samples.len());
-    let Ok(decoder) = inner.engines.decoder(parakeet) else {
-        return parakeet;
-    };
-    let Some(words) = decoder.decode(&samples[..take], 0.0) else {
-        return parakeet;
-    };
-    let text: String = words
-        .iter()
-        .map(|w| w.text.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let mut letters = 0usize;
-    let mut cyrillic = 0usize;
-    for c in text.chars().filter(|c| c.is_alphabetic()) {
-        letters += 1;
-        if ('\u{0400}'..='\u{04FF}').contains(&c) {
-            cyrillic += 1;
-        }
-    }
-    if letters > 0 && cyrillic as f64 / letters as f64 >= cyrillic_share {
-        gigaam
-    } else {
-        parakeet
-    }
-}
-
-fn prepare(inner: &Inner, id: &str, kind: &mut EngineKind, plan: &mut Plan) -> Option<Ev> {
+/// longest WAV (R22). R29: Auto on Parakeet, with GigaAM installed, reads the microphone's first speech and switches
+/// the run to GigaAM when it is mostly Cyrillic.
+fn prepare(
+    inner: &Inner,
+    id: &str,
+    kind: &mut EngineKind,
+    plan: &mut Plan,
+    state: &mut RunState,
+) -> Option<Ev> {
     if !inner.engines.installed(*kind) {
         return Some(Ev::StepFailed {
             code: ErrorCode::ModelMissing,
             detail: kind.set().to_string(),
         });
     }
-    // R29: Auto starts on Parakeet; mostly-Cyrillic first speech and GigaAM installed switches the run to it.
-    if note_language(inner, id) == Some(delia_core::note::Language::Auto) {
-        *kind = auto_engine(inner, id, *kind);
-    }
     let note = inner.note(id)?;
+    let detect = note.language == Language::Auto
+        && *kind == EngineKind::Parakeet
+        && inner.engines.installed(EngineKind::GigaAm);
     let mut longest_ms = 0;
-    plan.kinds.clear();
-    plan.chunks.clear();
-    plan.totals_ms.clear();
+    *plan = Plan::default();
     for source_kind in [SourceKind::Microphone, SourceKind::System] {
         let path = inner.store.audio_path(id, source_kind);
         if !path.exists() {
@@ -256,9 +215,19 @@ fn prepare(inner: &Inner, id: &str, kind: &mut EngineKind, plan: &mut Plan) -> O
         plan.kinds.push(source_kind);
         plan.totals_ms.push(ms);
         plan.chunks.push(plan_chunks(&samples, *kind));
-        // The samples are read again, one source at a time, while decoding; nothing is held here.
+        if detect {
+            plan.gigaam_chunks
+                .push(plan_chunks(&samples, EngineKind::GigaAm));
+        }
+        // Decoding reads one chunk at a time; nothing of the whole source is held here.
         drop(samples);
     }
+    if detect && first_speech_is_russian(inner, id, plan, state) {
+        *kind = EngineKind::GigaAm;
+        state.decoder = None;
+        plan.chunks = std::mem::take(&mut plan.gigaam_chunks);
+    }
+    plan.gigaam_chunks.clear();
     if note.end_ms.is_none() {
         inner.set_end(id, note.start_ms + longest_ms as i64);
     }
@@ -273,7 +242,63 @@ fn prepare(inner: &Inner, id: &str, kind: &mut EngineKind, plan: &mut Plan) -> O
     })
 }
 
-/// R3, R4, R7: one chunk decoded and its words kept. The current source's samples are the only ones in memory.
+/// R29: Parakeet reads the microphone's chunks in order until the words it hears span `detectSeconds`, and the
+/// letters of the words within that span decide. Its decoder stays in the run, for the run itself when it stays on
+/// Parakeet. Anything that goes wrong here keeps Parakeet; the run itself then meets the same problem and fails.
+fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> bool {
+    let Some(mic) = plan.kinds.iter().position(|k| *k == SourceKind::Microphone) else {
+        return false;
+    };
+    if state.decoder.is_none() {
+        state.decoder = inner.engines.decoder(EngineKind::Parakeet).ok();
+    }
+    let Some(decoder) = state.decoder.as_ref() else {
+        return false;
+    };
+    let (detect_seconds, cyrillic_share) = delia_speech::auto_routing();
+    let path = inner.store.audio_path(id, SourceKind::Microphone);
+    let mut words: Vec<TimedWord> = Vec::new();
+    for chunk in plan.chunks[mic].iter().filter(|chunk| !chunk.silent) {
+        let Ok(audio) = read_wav_range(&path, chunk.offset, chunk.len) else {
+            break;
+        };
+        let Some(found) = decoder.decode(&audio, chunk.offset as f64 / f64::from(SAMPLE_RATE))
+        else {
+            break;
+        };
+        words.extend(found);
+        if let (Some(first), Some(last)) = (words.first(), words.last())
+            && last.end - first.start >= detect_seconds
+        {
+            break;
+        }
+    }
+    let Some(start) = words.first().map(|w| w.start) else {
+        return false;
+    };
+    let text: String = words
+        .iter()
+        .filter(|w| w.start < start + detect_seconds)
+        .map(|w| w.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    mostly_cyrillic(&text, cyrillic_share)
+}
+
+/// R29: whether at least `share` of the text's letters are Cyrillic.
+fn mostly_cyrillic(text: &str, share: f64) -> bool {
+    let mut letters = 0usize;
+    let mut cyrillic = 0usize;
+    for c in text.chars().filter(|c| c.is_alphabetic()) {
+        letters += 1;
+        if ('\u{0400}'..='\u{04FF}').contains(&c) {
+            cyrillic += 1;
+        }
+    }
+    letters > 0 && cyrillic as f64 / letters as f64 >= share
+}
+
+/// R3, R4, R7: one chunk read and decoded, and its words kept.
 fn decode(
     inner: &Inner,
     id: &str,
@@ -294,25 +319,25 @@ fn decode(
         return Some(missing());
     };
     debug_assert!(!part.silent, "the pipeline never decodes a silent chunk");
-    if state.loaded != Some(source) {
-        state.loaded = None;
-        state.samples = match read_wav(&inner.store.audio_path(id, source_kind)) {
-            Ok(samples) => samples,
-            Err(e) => {
-                return Some(Ev::StepFailed {
-                    code: ErrorCode::AudioUnreadable,
-                    detail: e.to_string(),
-                });
-            }
-        };
-        state.loaded = Some(source);
-    }
-    let Some(audio) = state.samples.get(part.offset..part.offset + part.len) else {
-        // The WAV changed between prepare and decode.
-        return Some(Ev::StepFailed {
-            code: ErrorCode::AudioUnreadable,
-            detail: format!("chunk {chunk} of source {source} is past the end of its WAV"),
-        });
+    let audio = match read_wav_range(
+        &inner.store.audio_path(id, source_kind),
+        part.offset,
+        part.len,
+    ) {
+        Ok(audio) if audio.len() == part.len => audio,
+        Ok(_) => {
+            // The WAV changed between prepare and decode.
+            return Some(Ev::StepFailed {
+                code: ErrorCode::AudioUnreadable,
+                detail: format!("chunk {chunk} of source {source} is past the end of its WAV"),
+            });
+        }
+        Err(e) => {
+            return Some(Ev::StepFailed {
+                code: ErrorCode::AudioUnreadable,
+                detail: e.to_string(),
+            });
+        }
     };
     if state.decoder.is_none() {
         match inner.engines.decoder(kind) {
@@ -331,7 +356,7 @@ fn decode(
         .decoder
         .as_ref()
         .expect("just built")
-        .decode(audio, offset_seconds)
+        .decode(&audio, offset_seconds)
     {
         Some(found) => {
             state.words[slot(source_kind)].extend(found);
