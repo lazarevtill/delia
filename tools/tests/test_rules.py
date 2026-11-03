@@ -80,6 +80,12 @@ class Rules(RulesTree):
             errors = rules.check(self.root)
             self.assertEqual(errors, ["docs/specs/x.md:5: the rules heading must be exactly '## Rules'"], heading)
 
+    def test_an_indented_rules_heading_is_reported(self):
+        for heading in ("  ## Rules", " ## rules", "   ### Rules and limits"):
+            self.write("docs/specs/x.md", f"# D\n\nScope.\n\n{heading}\n\n- **R1** A.\n")
+            errors = rules.check(self.root)
+            self.assertEqual(errors, ["docs/specs/x.md:5: the rules heading must be exactly '## Rules'"], heading)
+
     def test_the_title_and_a_rules_subheading_inside_rules_are_not_reported(self):
         self.write("docs/specs/x.md", "# Rules engine\n\nScope.\n\n## Rules\n\n### Rules for capture\n\n- **R1** A.\n")
         self.write("apps/windows/tests/a.rs", "// spec: x R1\n")

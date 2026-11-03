@@ -10,7 +10,7 @@ from .strings import SKIP_DIRS
 RULE = re.compile(r"- \*\*R(\d+)(?: \((retired|manual)\))?\*\*(?: \((retired|manual)\))?")
 ITEM = re.compile(r"(?:[-*+]|\d+[.)])(?:\s|$)")  # an unindented list item
 INDENTED_RULE = re.compile(r"\s+(?:[-*+]|\d+[.)])\s+\*\*R\d")  # "  - **R5** …"
-RULES_HEADING = re.compile(r"#{1,6}[ \t]+rules", re.IGNORECASE)  # "### Rules", "## rules", "## Rules and limits"
+RULES_HEADING = re.compile(r"\s*#{1,6}[ \t]+rules", re.IGNORECASE)  # "### Rules", "## rules", "  ## Rules", "## Rules and limits"
 TAG = re.compile(r"(?<!\w)spec: ([\w-]+)((?: +R\d+)+)(?!\w)")
 
 
