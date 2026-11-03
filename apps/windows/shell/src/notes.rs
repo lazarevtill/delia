@@ -149,8 +149,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     let refusal = can_record(language, status.recording.is_some(), installed);
     let (can_record, needs) = match refusal {
         Ok(()) => (true, None),
-        Err("record.needs-gigaam") => (false, Some(s::record_needs_gigaam())),
-        Err(_) => (false, Some(s::record_needs_model())),
+        Err(kind) => (false, Some(needs_text(kind))),
     };
     StatusView {
         recording: status.recording.clone(),
@@ -247,6 +246,15 @@ fn action_error(error: ActionError) -> String {
         ActionError::NoNote => s::notes_error_gone(),
         ActionError::NotRecording => s::record_error_not_recording(),
         ActionError::Changed => s::notes_error_changed(),
+        ActionError::ModelMissing(kind) => needs_text(kind),
+    }
+}
+
+/// R30: what Record or Re-transcribe says when the engine of the chosen language is not installed.
+fn needs_text(kind: EngineKind) -> String {
+    match kind {
+        EngineKind::Parakeet => s::record_needs_model(),
+        EngineKind::GigaAm => s::record_needs_gigaam(),
     }
 }
 
@@ -259,27 +267,23 @@ fn join_error(error: impl std::fmt::Display) -> String {
 fn start_error(error: StartError) -> String {
     match error {
         StartError::AlreadyRecording => s::record_error_busy(),
-        StartError::ModelMissing => s::record_needs_model(),
+        StartError::ModelMissing(kind) => needs_text(kind),
         StartError::NoAudio => s::record_error_no_audio(),
         StartError::Io(reason) => s::record_error_other(&reason),
     }
 }
 
-/// R30: Record needs the engine of the chosen language; the error names the string key.
+/// R30: Record needs the engine of the chosen language; the error is the engine that is missing.
 fn can_record(
     language: Language,
     recording: bool,
     installed: impl Fn(EngineKind) -> bool,
-) -> Result<(), &'static str> {
-    if recording {
+) -> Result<(), EngineKind> {
+    let kind = EngineKind::for_language(language);
+    if recording || installed(kind) {
         return Ok(()); // Stop stays available
     }
-    let kind = EngineKind::for_language(language);
-    match (kind, installed(kind)) {
-        (EngineKind::Parakeet, false) => Err("record.needs-model"),
-        (EngineKind::GigaAm, false) => Err("record.needs-gigaam"),
-        (_, true) => Ok(()),
-    }
+    Err(kind)
 }
 
 #[tauri::command]
@@ -439,11 +443,11 @@ mod tests {
         let all = |_: EngineKind| true;
         assert_eq!(
             can_record(Language::Auto, false, none),
-            Err("record.needs-model")
+            Err(EngineKind::Parakeet)
         );
         assert_eq!(
             can_record(Language::Russian, false, none),
-            Err("record.needs-gigaam")
+            Err(EngineKind::GigaAm)
         );
         assert_eq!(can_record(Language::Russian, false, all), Ok(()));
         assert_eq!(

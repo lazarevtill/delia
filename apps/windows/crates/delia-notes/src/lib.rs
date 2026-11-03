@@ -51,7 +51,8 @@ pub enum NotesEvent {
 #[derive(Debug, PartialEq, Eq)]
 pub enum StartError {
     AlreadyRecording,
-    ModelMissing,
+    /// R30: the engine of the chosen language is not installed.
+    ModelMissing(delia_speech::EngineKind),
     NoAudio,
     Io(String),
 }
@@ -66,6 +67,8 @@ pub enum ActionError {
     /// The note is no longer in the state the action needs: Retry needs a failed note, Re-transcribe a ready note
     /// with its audio, a language change a recording or failed note.
     Changed,
+    /// R32: the engine of the chosen language is not installed.
+    ModelMissing(delia_speech::EngineKind),
 }
 
 /// One open recording and its watch thread.
@@ -305,7 +308,7 @@ impl Notes {
     ) -> Result<String, StartError> {
         let kind = delia_speech::EngineKind::for_language(language);
         if !self.inner.engines.installed(kind) {
-            return Err(StartError::ModelMissing);
+            return Err(StartError::ModelMissing(kind));
         }
         let start_ms = delia_store::now_ms();
         let id = self
@@ -482,8 +485,12 @@ impl Notes {
         id: &str,
         language: delia_core::note::Language,
     ) -> Result<(), ActionError> {
+        let kind = delia_speech::EngineKind::for_language(language);
         match self.inner.note(id).map(|n| n.status) {
             Some(NoteStatus::Ready) if self.audio_kept(id) => {
+                if !self.inner.engines.installed(kind) {
+                    return Err(ActionError::ModelMissing(kind));
+                }
                 self.inner
                     .queue(runner::Job::Retranscribe(id.to_string(), language));
                 Ok(())

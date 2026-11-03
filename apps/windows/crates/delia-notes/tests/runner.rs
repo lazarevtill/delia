@@ -712,3 +712,31 @@ fn retranscribe_of_a_note_whose_audio_was_swept_meanwhile_leaves_it_ready() {
     assert_eq!(saved.status, NoteStatus::Ready, "the file says ready too");
     let _ = std::fs::remove_dir_all(root);
 }
+
+// spec: recording R30 R32
+#[test]
+fn retranscribe_and_record_refuse_an_engine_that_is_not_installed() {
+    let (root, store) = temp_store("retranscribe-no-engine");
+    let id = store.create(1000).unwrap();
+    let mut ready = note(&id, NoteStatus::Ready);
+    ready.end_ms = Some(2000);
+    ready.speakers = vec![me_speaker()];
+    store.save(&ready).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let notes = open(store, FakeEngines::new()); // Parakeet installed, GigaAM not
+
+    assert_eq!(
+        notes.retranscribe(&id, Language::Russian),
+        Err(ActionError::ModelMissing(EngineKind::GigaAm))
+    );
+    assert!(notes.wait_idle(IDLE));
+    let kept = notes.get(&id).unwrap();
+    assert_eq!(kept.status, NoteStatus::Ready, "{kept:?}");
+    assert_eq!(kept.error, None);
+    assert_eq!(
+        notes.start("Call".into(), "2026-11-03 10:00".into(), Language::Russian),
+        Err(delia_notes::StartError::ModelMissing(EngineKind::GigaAm)),
+        "Record names the engine it needs"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
