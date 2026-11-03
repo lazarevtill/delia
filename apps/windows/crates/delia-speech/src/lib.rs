@@ -27,6 +27,7 @@ struct Config {
     cut: Cut,
     engines: Engines,
     transcript: TranscriptCfg,
+    auto: AutoCfg,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +40,7 @@ struct Cut {
 #[derive(Deserialize)]
 struct Engines {
     parakeet: Engine,
+    gigaam: Engine,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +48,14 @@ struct Engines {
 struct Engine {
     set: String,
     max_chunk_seconds: f64,
+}
+
+/// `auto` of the same file: how Auto picks the engine (recording R29).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AutoCfg {
+    detect_seconds: f64,
+    cyrillic_share: f64,
 }
 
 /// The transcript settings of the same file, for the builder in `delia-core` (recording R18 to R21).
@@ -70,6 +80,12 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
 
 fn config() -> &'static Config {
     &CONFIG
+}
+
+/// `auto` of `shared/config/speech.json`: `(detectSeconds, cyrillicShare)` (recording R29).
+pub fn auto_routing() -> (f64, f64) {
+    let auto = &config().auto;
+    (auto.detect_seconds, auto.cyrillic_share)
 }
 
 /// `transcript` of `shared/config/speech.json` as the builder's parameters.

@@ -904,6 +904,7 @@ dependencies = [
  "delia-core",
  "delia-net",
  "delia-notes",
+ "delia-speech",
  "delia-store",
  "serde",
  "serde_json",

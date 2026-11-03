@@ -36,6 +36,9 @@ pub fn run() {
             notes::notes_retry,
             notes::notes_export,
             notes::notes_status,
+            notes::settings_get,
+            notes::settings_set_meeting_language,
+            notes::notes_set_language,
         ])
         .on_window_event(|window, event| {
             // Closing the window only hides it; Delia stays in the tray.
@@ -48,11 +51,12 @@ pub fn run() {
             tray::create(app)?;
             let store = delia_store::notes::NoteStore::open(&dir)?;
             let models = dir.root().join("models");
+            let notes_dir = delia_store::DataDir::at(dir.root().to_path_buf())?;
             let setup = Setup::new(dir)?;
             let complete = setup.is_complete();
             app.manage(setup);
             // The notes open after the setup state: their runner then finds the models setup reports installed.
-            app.manage(notes::open(app.handle(), models, store));
+            app.manage(notes::open(app.handle(), models, store, &notes_dir));
             main_window(app, !complete)?;
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())

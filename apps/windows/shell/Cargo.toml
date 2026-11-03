@@ -16,6 +16,7 @@ delia-audio = { path = "../crates/delia-audio" }
 delia-core = { path = "../crates/delia-core" }
 delia-net = { path = "../crates/delia-net" }
 delia-notes = { path = "../crates/delia-notes" }
+delia-speech = { path = "../crates/delia-speech" }
 delia-store = { path = "../crates/delia-store" }
 windows = { version = "=0.62.2", features = [
     "Win32_Foundation",

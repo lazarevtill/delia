@@ -3,8 +3,26 @@
     "dataset": "openslr/librispeech_asr",
     "config": "clean",
     "split": "test",
-    "utterances": ["6930-75918-0000", "6930-75918-0001", "6930-75918-0002", "6930-75918-0003"],
+    "utterances": [
+      "6930-75918-0000",
+      "6930-75918-0001",
+      "6930-75918-0002",
+      "6930-75918-0003"
+    ],
     "license": "CC-BY-4.0",
     "attribution": "LibriSpeech ASR corpus, Panayotov et al., openslr.org/12"
+  },
+  "fleurs-ru.wav": {
+    "dataset": "google/fleurs",
+    "config": "ru_ru",
+    "split": "test",
+    "utterances": [
+      "ru_ru-test-1799",
+      "ru_ru-test-1697",
+      "ru_ru-test-1693",
+      "ru_ru-test-1694"
+    ],
+    "license": "CC-BY-4.0",
+    "attribution": "FLEURS corpus, Google, huggingface.co/datasets/google/fleurs"
   }
 }

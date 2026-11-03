@@ -9,21 +9,31 @@ use crate::strings::s;
 use delia_core::markdown::MarkdownLabels;
 use delia_core::note::{Language, Note};
 use delia_notes::{Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError};
+use delia_speech::EngineKind;
 use delia_store::note_file::write_note;
 use delia_store::notes::NoteStore;
+use delia_store::settings::{Settings, load_settings, save_settings};
 use serde::Serialize;
 use serde_json::Value;
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-/// The note commands hold the Notes of one app.
+/// The note commands hold the Notes of one app, and its settings.
 pub struct NotesState {
     notes: Arc<Notes>,
+    settings: Mutex<Settings>,
+    data_dir: PathBuf,
 }
 
 /// Opens the notes of the running app: the store under the data folder, Delia's engines on its models, and the
 /// speaker names from the strings. Every event the runner and the recorder report reaches the window.
-pub fn open(app: &AppHandle, models_dir: std::path::PathBuf, store: NoteStore) -> NotesState {
+pub fn open(
+    app: &AppHandle,
+    models_dir: std::path::PathBuf,
+    store: NoteStore,
+    data_dir: &delia_store::DataDir,
+) -> NotesState {
     let handle = app.clone();
     let emit = Arc::new(move |event: NotesEvent| match event {
         NotesEvent::Changed(id) => {
@@ -36,6 +46,7 @@ pub fn open(app: &AppHandle, models_dir: std::path::PathBuf, store: NoteStore) -
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
         }
     });
+    let settings = load_settings(data_dir);
     let notes = Arc::new(Notes::open(
         store,
         Arc::new(SpeechEngines { models_dir }),
@@ -45,7 +56,11 @@ pub fn open(app: &AppHandle, models_dir: std::path::PathBuf, store: NoteStore) -
         },
         emit,
     ));
-    NotesState { notes }
+    NotesState {
+        notes,
+        settings: Mutex::new(settings),
+        data_dir: data_dir.root().to_path_buf(),
+    }
 }
 
 /// The payload of `notes-changed`.
@@ -120,7 +135,12 @@ fn progress_view(progress: &Progress) -> ProgressView {
 
 fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     let state = app.state::<NotesState>();
-    let can_record = state.notes.engines_installed(Language::Auto);
+    let language = state.settings.lock().unwrap().meeting_language;
+    let installed = |kind: EngineKind| match kind {
+        EngineKind::Parakeet => state.notes.engines_installed(Language::Auto),
+        EngineKind::GigaAm => state.notes.engines_installed(Language::Russian),
+    };
+    let can_record = can_record(language, status.recording.is_some(), installed).is_ok();
     StatusView {
         recording: status.recording.clone(),
         elapsed_ms: status.elapsed_ms,
@@ -213,6 +233,69 @@ fn start_error(error: StartError) -> String {
     }
 }
 
+/// R30: Record needs the engine of the chosen language; the error names the string key.
+fn can_record(
+    language: Language,
+    recording: bool,
+    installed: impl Fn(EngineKind) -> bool,
+) -> Result<(), &'static str> {
+    if recording {
+        return Ok(()); // Stop stays available
+    }
+    let kind = EngineKind::for_language(language);
+    match (kind, installed(kind)) {
+        (EngineKind::Parakeet, false) => Err("record.needs-model"),
+        (EngineKind::GigaAm, false) => Err("record.needs-gigaam"),
+        (_, true) => Ok(()),
+    }
+}
+
+#[tauri::command]
+pub fn settings_get(state: State<NotesState>) -> String {
+    state
+        .settings
+        .lock()
+        .unwrap()
+        .meeting_language
+        .as_str()
+        .into()
+}
+
+/// R28: writes the meeting language; the next recording takes it (R29).
+#[tauri::command]
+pub fn settings_set_meeting_language(
+    state: State<NotesState>,
+    language: String,
+) -> Result<(), String> {
+    let language = match language.as_str() {
+        "auto" => Language::Auto,
+        "ru" => Language::Russian,
+        other => return Err(format!("unknown language {other}")),
+    };
+    let mut settings = state.settings.lock().unwrap();
+    settings.meeting_language = language;
+    let dir = delia_store::DataDir::at(state.data_dir.clone()).map_err(|e| e.to_string())?;
+    save_settings(&dir, &settings).map_err(|e| e.to_string())
+}
+
+/// R29: a note's language, while it is recording or failed.
+#[tauri::command]
+pub async fn notes_set_language(
+    state: State<'_, NotesState>,
+    id: String,
+    language: String,
+) -> Result<(), String> {
+    let language = match language.as_str() {
+        "auto" => Language::Auto,
+        "ru" => Language::Russian,
+        other => return Err(format!("unknown language {other}")),
+    };
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || notes.set_language(&id, language))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn notes_list(state: State<NotesState>) -> ListAnswer {
     let (notes, unreadable) = state.notes.list();
@@ -234,12 +317,11 @@ pub fn notes_get(state: State<NotesState>, id: String) -> Option<Value> {
 #[tauri::command]
 pub async fn notes_start(state: State<'_, NotesState>) -> Result<String, String> {
     let notes = Arc::clone(&state.notes);
+    let language = state.settings.lock().unwrap().meeting_language;
     tauri::async_runtime::spawn_blocking(move || {
         let stamp = local_stamp();
         let title = s::notes_title_default(stamp.get(5..).unwrap_or(&stamp));
-        notes
-            .start(title, stamp, Language::Auto)
-            .map_err(start_error)
+        notes.start(title, stamp, language).map_err(start_error)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -299,7 +381,30 @@ pub fn notes_status(app: AppHandle, state: State<NotesState>) -> StatusView {
 
 #[cfg(test)]
 mod tests {
-    use super::export_file_name;
+    use super::{can_record, export_file_name};
+    use delia_core::note::Language;
+    use delia_speech::EngineKind;
+
+    // spec: recording R30
+    #[test]
+    fn can_record_needs_the_engine_of_the_chosen_language() {
+        let none = |_: EngineKind| false;
+        let all = |_: EngineKind| true;
+        assert_eq!(
+            can_record(Language::Auto, false, none),
+            Err("record.needs-model")
+        );
+        assert_eq!(
+            can_record(Language::Russian, false, none),
+            Err("record.needs-gigaam")
+        );
+        assert_eq!(can_record(Language::Russian, false, all), Ok(()));
+        assert_eq!(
+            can_record(Language::Auto, true, none),
+            Ok(()),
+            "Stop stays available"
+        );
+    }
 
     #[test]
     fn export_file_name_keeps_letters_digits_spaces_and_hyphens() {

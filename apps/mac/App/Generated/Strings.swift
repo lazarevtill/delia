@@ -481,4 +481,46 @@ enum S {
         let ru = "мин"
         return pick(en, ru)
     }
+
+    static func setupStepModelGigaam() -> String {
+        let en = "Downloading the Russian speech model"
+        let ru = "Загрузка модели для русской речи"
+        return pick(en, ru)
+    }
+
+    static func settingsMeetingLanguage() -> String {
+        let en = "Meeting language"
+        let ru = "Язык встреч"
+        return pick(en, ru)
+    }
+
+    static func settingsMeetingLanguageAuto() -> String {
+        let en = "Auto (Parakeet)"
+        let ru = "Авто (Parakeet)"
+        return pick(en, ru)
+    }
+
+    static func settingsMeetingLanguageRu() -> String {
+        let en = "Russian (GigaAM)"
+        let ru = "Русский (GigaAM)"
+        return pick(en, ru)
+    }
+
+    static func settingsMeetingLanguageDetail() -> String {
+        let en = "Russian uses GigaAM: about twice as accurate on Russian, but it cannot transcribe English."
+        let ru = "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт."
+        return pick(en, ru)
+    }
+
+    static func notesLanguage() -> String {
+        let en = "Language"
+        let ru = "Язык"
+        return pick(en, ru)
+    }
+
+    static func recordNeedsGigaam() -> String {
+        let en = "Russian recording turns on when the Russian model has downloaded."
+        let ru = "Запись на русском станет доступна, когда загрузится модель для русского."
+        return pick(en, ru)
+    }
 }

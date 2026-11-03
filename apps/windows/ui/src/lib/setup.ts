@@ -55,7 +55,10 @@ export function stepName(id: string): string {
       return S.setupStepOsVersion();
     case "disk-space":
       return S.setupStepDiskSpace();
+    case "model-gigaam":
+      return S.setupStepModelGigaam();
     case "model-parakeet":
+
       return S.setupStepModelParakeet();
     case "mic-test":
       return S.setupStepMicTest();

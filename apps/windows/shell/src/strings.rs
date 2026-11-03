@@ -497,4 +497,46 @@ pub mod s {
         let ru = "мин";
         pick(en, ru).to_string()
     }
+
+    pub fn setup_step_model_gigaam() -> String {
+        let en = "Downloading the Russian speech model";
+        let ru = "Загрузка модели для русской речи";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_meeting_language() -> String {
+        let en = "Meeting language";
+        let ru = "Язык встреч";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_meeting_language_auto() -> String {
+        let en = "Auto (Parakeet)";
+        let ru = "Авто (Parakeet)";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_meeting_language_ru() -> String {
+        let en = "Russian (GigaAM)";
+        let ru = "Русский (GigaAM)";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_meeting_language_detail() -> String {
+        let en = "Russian uses GigaAM: about twice as accurate on Russian, but it cannot transcribe English.";
+        let ru = "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_language() -> String {
+        let en = "Language";
+        let ru = "Язык";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_needs_gigaam() -> String {
+        let en = "Russian recording turns on when the Russian model has downloaded.";
+        let ru = "Запись на русском станет доступна, когда загрузится модель для русского.";
+        pick(en, ru).to_string()
+    }
 }

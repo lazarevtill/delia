@@ -303,6 +303,34 @@
     "export.minutes": {
       "en": "min",
       "ru": "мин"
+    },
+    "setup.step.model-gigaam": {
+      "en": "Downloading the Russian speech model",
+      "ru": "Загрузка модели для русской речи"
+    },
+    "settings.meeting-language": {
+      "en": "Meeting language",
+      "ru": "Язык встреч"
+    },
+    "settings.meeting-language.auto": {
+      "en": "Auto (Parakeet)",
+      "ru": "Авто (Parakeet)"
+    },
+    "settings.meeting-language.ru": {
+      "en": "Russian (GigaAM)",
+      "ru": "Русский (GigaAM)"
+    },
+    "settings.meeting-language.detail": {
+      "en": "Russian uses GigaAM: about twice as accurate on Russian, but it cannot transcribe English.",
+      "ru": "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт."
+    },
+    "notes.language": {
+      "en": "Language",
+      "ru": "Язык"
+    },
+    "record.needs-gigaam": {
+      "en": "Russian recording turns on when the Russian model has downloaded.",
+      "ru": "Запись на русском станет доступна, когда загрузится модель для русского."
     }
   }
 }

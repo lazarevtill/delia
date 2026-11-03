@@ -16,8 +16,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// A decoder that returns one word `w<offset ms>` per chunk, and can fail on its n-th call.
+/// A decoder that returns one word per chunk (Cyrillic for Parakeet, Latin for GigaAM, so Auto routing is
+/// visible), and can fail on its n-th call.
 struct FakeDecoder {
+    kind: EngineKind,
     fail_on: Option<usize>,
     calls: Cell<usize>,
 }
@@ -28,9 +30,13 @@ impl Decoder for FakeDecoder {
         if Some(self.calls.get()) == self.fail_on {
             return None;
         }
-        let ms = (offset_seconds * 1000.0) as u64;
+        let text: String = if self.kind == EngineKind::GigaAm {
+            "privet".into()
+        } else {
+            "привет".into()
+        };
         Some(vec![TimedWord {
-            text: format!("w{ms}"),
+            text,
             start: offset_seconds,
             end: offset_seconds + chunk.len() as f64 / f64::from(SAMPLE_RATE),
         }])
@@ -41,8 +47,10 @@ impl Decoder for FakeDecoder {
 /// closure run before the decoder is built.
 struct FakeEngines {
     installed: AtomicBool,
+    gigaam_installed: AtomicBool,
     fail_next: Mutex<Option<usize>>,
     before: Mutex<Option<Box<dyn Fn() + Send>>>,
+    seen: Mutex<Vec<&'static str>>,
 }
 
 impl FakeEngines {
@@ -53,23 +61,33 @@ impl FakeEngines {
     fn with_installed(installed: bool) -> Arc<FakeEngines> {
         Arc::new(FakeEngines {
             installed: AtomicBool::new(installed),
+            gigaam_installed: AtomicBool::new(false),
             fail_next: Mutex::new(None),
             before: Mutex::new(None),
+            seen: Mutex::new(Vec::new()),
         })
     }
 }
 
 impl Engines for FakeEngines {
-    fn installed(&self, _kind: EngineKind) -> bool {
-        self.installed.load(Ordering::Relaxed)
+    fn installed(&self, kind: EngineKind) -> bool {
+        match kind {
+            EngineKind::Parakeet => self.installed.load(Ordering::Relaxed),
+            EngineKind::GigaAm => self.gigaam_installed.load(Ordering::Relaxed),
+        }
     }
 
-    fn decoder(&self, _kind: EngineKind) -> Result<Box<dyn Decoder>, String> {
+    fn decoder(&self, kind: EngineKind) -> Result<Box<dyn Decoder>, String> {
         if let Some(before) = self.before.lock().unwrap().take() {
             before();
         }
+        self.seen.lock().unwrap().push(match kind {
+            EngineKind::Parakeet => "parakeet",
+            EngineKind::GigaAm => "gigaam",
+        });
         let fail_on = self.fail_next.lock().unwrap().take();
         Ok(Box::new(FakeDecoder {
+            kind,
             fail_on,
             calls: Cell::new(0),
         }))
@@ -274,7 +292,7 @@ fn a_failed_chunk_fails_the_run_and_retry_finishes_it() {
     let done = notes.get(&id).unwrap();
     assert_eq!(done.status, NoteStatus::Ready);
     assert!(
-        done.lines.iter().any(|l| l.text.contains("w0")),
+        done.lines.iter().any(|l| l.text.contains("привет")),
         "{:?}",
         done.lines
     );
@@ -359,6 +377,111 @@ fn retry_of_a_missing_note_or_a_ready_note_is_refused() {
     assert!(
         notes.retry("999999").is_err(),
         "a missing note cannot be retried"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29
+#[test]
+fn russian_without_gigaam_fails_with_model_missing_and_keeps_audio() {
+    let (root, store) = temp_store("no-gigaam");
+    let id = store.create(1000).unwrap();
+    let mut note = note(&id, NoteStatus::Processing);
+    note.language = Language::Russian;
+    store.save(&note).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let engines = FakeEngines::new(); // installed() says true only for Parakeet
+    let notes = open(store, engines);
+    assert!(notes.wait_idle(IDLE));
+    let failed = notes.get(&id).unwrap();
+    assert_eq!(
+        failed.error.as_ref().map(|e| e.code),
+        Some(ErrorCode::ModelMissing)
+    );
+    assert!(root.join(&id).join("mic.wav").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29
+#[test]
+fn language_can_change_only_while_recording_or_failed() {
+    let (root, store) = temp_store("set-language");
+    let ready_id = store.create(1000).unwrap();
+    let mut ready = note(&ready_id, NoteStatus::Ready);
+    ready.end_ms = Some(2000);
+    ready.speakers = vec![me_speaker()];
+    store.save(&ready).unwrap();
+    let failed_id = store.create(2000).unwrap();
+    let mut failed = note(&failed_id, NoteStatus::Failed);
+    failed.error = Some(delia_core::note::NoteError {
+        code: ErrorCode::DecodeFailed,
+        detail: String::new(),
+    });
+    store.save(&failed).unwrap();
+    write_wav(
+        &store.audio_path(&failed_id, SourceKind::Microphone),
+        1.0,
+        0.1,
+    );
+    let rec_id = store.create(3000).unwrap();
+    store.save(&note(&rec_id, NoteStatus::Recording)).unwrap();
+    drop(store);
+
+    let notes = open(NoteStore::at(root.clone()).unwrap(), FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    assert!(
+        notes.set_language(&ready_id, Language::Russian).is_err(),
+        "ready refuses"
+    );
+    notes.set_language(&failed_id, Language::Russian).unwrap();
+    assert_eq!(notes.get(&failed_id).unwrap().language, Language::Russian);
+    notes.set_language(&rec_id, Language::Russian).unwrap();
+    assert_eq!(notes.get(&rec_id).unwrap().language, Language::Russian);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29
+#[test]
+fn auto_routes_russian_speech_to_gigaam() {
+    let (root, store) = temp_store("auto-route");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 5.0, 0.1);
+    let engines = FakeEngines::new();
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert_eq!(
+        *engines.seen.lock().unwrap(),
+        ["parakeet", "gigaam"],
+        "detection, then the run"
+    );
+    assert!(
+        done.lines.iter().all(|l| l.text.contains("privet")),
+        "{:?}",
+        done.lines
+    );
+
+    // GigaAM missing: the run stays on Parakeet.
+    let store2 = NoteStore::at(root.clone()).unwrap();
+    let id2 = store2.create(60000).unwrap();
+    store2.save(&note(&id2, NoteStatus::Processing)).unwrap();
+    write_wav(&store2.audio_path(&id2, SourceKind::Microphone), 5.0, 0.1);
+    drop(store2);
+    let plain = FakeEngines::new();
+    let notes2 = open(NoteStore::at(root.clone()).unwrap(), plain.clone());
+    assert!(notes2.wait_idle(IDLE));
+    // GigaAM missing: no detection pass either, only the run on Parakeet.
+    assert_eq!(*plain.seen.lock().unwrap(), ["parakeet"]);
+    assert!(
+        notes2
+            .get(&id2)
+            .unwrap()
+            .lines
+            .iter()
+            .all(|l| l.text.contains("привет"))
     );
     let _ = std::fs::remove_dir_all(root);
 }

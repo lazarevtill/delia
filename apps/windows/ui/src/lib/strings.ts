@@ -391,4 +391,39 @@ export const S = {
     const ru = "мин";
     return pick(en, ru);
   },
+  setupStepModelGigaam(): string {
+    const en = "Downloading the Russian speech model";
+    const ru = "Загрузка модели для русской речи";
+    return pick(en, ru);
+  },
+  settingsMeetingLanguage(): string {
+    const en = "Meeting language";
+    const ru = "Язык встреч";
+    return pick(en, ru);
+  },
+  settingsMeetingLanguageAuto(): string {
+    const en = "Auto (Parakeet)";
+    const ru = "Авто (Parakeet)";
+    return pick(en, ru);
+  },
+  settingsMeetingLanguageRu(): string {
+    const en = "Russian (GigaAM)";
+    const ru = "Русский (GigaAM)";
+    return pick(en, ru);
+  },
+  settingsMeetingLanguageDetail(): string {
+    const en = "Russian uses GigaAM: about twice as accurate on Russian, but it cannot transcribe English.";
+    const ru = "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт.";
+    return pick(en, ru);
+  },
+  notesLanguage(): string {
+    const en = "Language";
+    const ru = "Язык";
+    return pick(en, ru);
+  },
+  recordNeedsGigaam(): string {
+    const en = "Russian recording turns on when the Russian model has downloaded.";
+    const ru = "Запись на русском станет доступна, когда загрузится модель для русского.";
+    return pick(en, ru);
+  },
 };

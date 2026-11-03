@@ -24,6 +24,7 @@ const STEPS: &[(&str, bool, &[&str])] = &[
     ("os-version", false, &[]),
     ("disk-space", false, &[]),
     ("model-parakeet", false, &["disk-space"]),
+    ("model-gigaam", false, &["disk-space"]),
     ("mic-test", false, &[]),
     ("system-audio-test", false, &[]),
 ];
@@ -32,6 +33,7 @@ const STEPS: &[(&str, bool, &[&str])] = &[
 fn model_set(id: &str) -> Option<&'static str> {
     match id {
         "model-parakeet" => Some("parakeet-tdt-0.6b-v3-int8"),
+        "model-gigaam" => Some("gigaam-v3-e2e-rnnt"),
         _ => None,
     }
 }

@@ -20,6 +20,12 @@ How a recording becomes words with their times on the computer: the engine, the 
   - A word ends where the next word starts. The last word ends at most 0.25 s after its last token, and within the chunk.
 - **R6** A missing model file gives `model-missing`. A recognizer that can't be created gives `decode-failed`, with the reason.
 - **R7** On the English reference (`shared/fixtures/speech/`), Parakeet's word error rate is at most 6 %, counted on `normalized_words`.
+- **R8** Russian uses GigaAM v3 e2e_rnnt through sherpa-onnx, like Parakeet, in chunks of at most 20 s.
+- **R9** On the Russian reference (`shared/fixtures/speech/fleurs-ru.wav`), GigaAM's word error rate is at most 12 %.
+
+## Known limits
+
+GigaAM can't transcribe English, which comes out as Latin-script nonsense. English terms inside Russian speech come out the same way. Punctuation and number style differ between the two engines.
 
 ## Settings and defaults
 
@@ -33,6 +39,10 @@ How a recording becomes words with their times on the computer: the engine, the 
 | `cut.searchSeconds` | 8 | How far before the chunk limit the cut is looked for (R2). |
 | `engines.parakeet.set` | `parakeet-tdt-0.6b-v3-int8` | The model set in `shared/config/models.json`. |
 | `engines.parakeet.maxChunkSeconds` | 28 | The longest chunk Parakeet takes at once (R2). |
+| `engines.gigaam.set` | `gigaam-v3-e2e-rnnt` | The Russian model set in `shared/config/models.json` (R8). |
+| `engines.gigaam.maxChunkSeconds` | 20 | The longest chunk GigaAM takes at once (R8). |
+| `auto.detectSeconds` | 20 | How much microphone speech Auto reads before it decides the engine ([Recording and transcription](recording.md) R29). |
+| `auto.cyrillicShare` | 0.6 | The share of Cyrillic letters that switches Auto to GigaAM ([Recording and transcription](recording.md) R29). |
 | `transcript.pauseSeconds` | 1.4 | Words of one speaker further apart than this start a new line ([Recording and transcription](recording.md) R18). |
 | `transcript.maxLineSeconds` | 40 | A line never gets longer than this ([Recording and transcription](recording.md) R18). |
 | `transcript.assignWithinSeconds` | 2.0 | How far a word of the computer's sound may sit from the nearest turn and still join it ([Recording and transcription](recording.md) R19). |
@@ -53,8 +63,10 @@ The recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with th
 
 `shared/fixtures/speech/` holds the English reference:
 
+- `fleurs-ru.wav`: the FLEURS ru_ru test clips `1799`, `1697`, `1693` and `1694`, in that order, each followed by 0.3 s of digital silence. 16 kHz mono PCM16, 39.84 s, 60 words, CC-BY-4.0.
 - `librispeech-6930-75918.wav`: the LibriSpeech test-clean utterances `6930-75918-0000` to `-0003`, in that order, each followed by 0.3 s of digital silence. 16 kHz mono PCM16, 47.27 s.
 - `librispeech-6930-75918.txt`: their four reference transcripts joined by one space, as LibriSpeech writes them: 126 words.
+- `fleurs-ru.txt`: the four Russian reference transcripts joined by one space, as FLEURS writes them.
 - `source.json`: for each WAV, by file name, where it comes from: `{"dataset", "config", "split", "utterances", "license", "attribution"}`. The LibriSpeech clips are CC-BY-4.0.
 
 R7 allows 7 word errors in 126, about twice the 2.65 % Parakeet scored on LibriSpeech test-clean in the NPU spike (design 7.8). The hardware test `parakeet_reads_the_reference` reads the reference ([Hardware tests](../development/hardware-tests.md)).

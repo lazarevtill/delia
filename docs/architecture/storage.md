@@ -18,3 +18,4 @@ On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](.
 `setup-state.json` and each `note.json` are written whole by `apps/windows/crates/delia-store/src/atomic.rs`: to a temp file in the same folder, flushed to disk, then renamed over the old file.
 
 A model file is written to `<file>.part` and flushed to disk, then renamed into place only when its size and sha256 match.
+- `settings.json`: the user settings (the meeting language, recording R28), written by `apps/windows/crates/delia-store/src/settings.rs` through the shell commands.

@@ -406,6 +406,26 @@ impl Notes {
         Ok(())
     }
 
+    /// R29: changes a note's language while it is recording or failed; the next run uses the new engine.
+    pub fn set_language(
+        &self,
+        id: &str,
+        language: delia_core::note::Language,
+    ) -> Result<(), String> {
+        let mut notes = self.inner.notes.lock().unwrap();
+        match notes.iter_mut().find(|n| n.id == id) {
+            Some(note) if matches!(note.status, NoteStatus::Recording | NoteStatus::Failed) => {
+                note.language = language;
+                let changed = note.clone();
+                drop(notes);
+                self.inner.commit(changed);
+                Ok(())
+            }
+            Some(_) => Err("the language can change only while recording or failed".into()),
+            None => Err("no note with that id".into()),
+        }
+    }
+
     /// Runs a failed note again from its audio.
     pub fn retry(&self, id: &str) -> Result<(), String> {
         match self.inner.note(id).map(|n| n.status) {

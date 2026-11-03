@@ -69,7 +69,7 @@ pub(crate) fn run(inner: &Inner, id: &str, retry: bool) {
     let Some(note) = inner.note(id) else {
         return;
     };
-    let kind = EngineKind::for_language(note.language);
+    let mut kind = EngineKind::for_language(note.language);
     let mut pipeline = Pipeline::new(note.status);
     let mut event = if retry { Ev::Retry } else { Ev::Stop };
     let mut plan = Plan::default();
@@ -95,7 +95,7 @@ pub(crate) fn run(inner: &Inner, id: &str, retry: bool) {
                     inner.set_failed(id, code, &detail);
                     None
                 }
-                Fx::PrepareAudio => prepare(inner, id, kind, &mut plan),
+                Fx::PrepareAudio => prepare(inner, id, &mut kind, &mut plan),
                 Fx::Decode { source, chunk } => {
                     let step = decode(inner, id, kind, source, chunk, &plan, &mut state);
                     let done_ms = plan
@@ -139,12 +139,60 @@ pub(crate) fn run(inner: &Inner, id: &str, retry: bool) {
 
 /// R2: the WAVs are read, cut into chunks and released again, and a missing end time becomes the start plus the
 /// longest WAV (R22).
-fn prepare(inner: &Inner, id: &str, kind: EngineKind, plan: &mut Plan) -> Option<Ev> {
-    if !inner.engines.installed(kind) {
+/// The note's language, fresh from memory.
+fn note_language(inner: &Inner, id: &str) -> Option<delia_core::note::Language> {
+    inner.note(id).map(|note| note.language)
+}
+
+/// R29: the engine Auto uses for this run: Parakeet's reading of the first `autoDetectSeconds` of the
+/// microphone decides, and GigaAM only when it is installed.
+fn auto_engine(inner: &Inner, id: &str, parakeet: EngineKind) -> EngineKind {
+    let gigaam = EngineKind::GigaAm;
+    if !inner.engines.installed(gigaam) {
+        return parakeet;
+    }
+    let path = inner.store.audio_path(id, SourceKind::Microphone);
+    let Ok(samples) = read_wav(&path) else {
+        return parakeet;
+    };
+    let (detect_seconds, cyrillic_share) = delia_speech::auto_routing();
+    let take = ((detect_seconds * f64::from(delia_audio::SAMPLE_RATE)) as usize).min(samples.len());
+    let Ok(decoder) = inner.engines.decoder(parakeet) else {
+        return parakeet;
+    };
+    let Some(words) = decoder.decode(&samples[..take], 0.0) else {
+        return parakeet;
+    };
+    let text: String = words
+        .iter()
+        .map(|w| w.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut letters = 0usize;
+    let mut cyrillic = 0usize;
+    for c in text.chars().filter(|c| c.is_alphabetic()) {
+        letters += 1;
+        if ('\u{0400}'..='\u{04FF}').contains(&c) {
+            cyrillic += 1;
+        }
+    }
+    if letters > 0 && cyrillic as f64 / letters as f64 >= cyrillic_share {
+        gigaam
+    } else {
+        parakeet
+    }
+}
+
+fn prepare(inner: &Inner, id: &str, kind: &mut EngineKind, plan: &mut Plan) -> Option<Ev> {
+    if !inner.engines.installed(*kind) {
         return Some(Ev::StepFailed {
             code: ErrorCode::ModelMissing,
             detail: kind.set().to_string(),
         });
+    }
+    // R29: Auto starts on Parakeet; mostly-Cyrillic first speech and GigaAM installed switches the run to it.
+    if note_language(inner, id) == Some(delia_core::note::Language::Auto) {
+        *kind = auto_engine(inner, id, *kind);
     }
     let note = inner.note(id)?;
     let mut longest_ms = 0;
@@ -167,7 +215,7 @@ fn prepare(inner: &Inner, id: &str, kind: EngineKind, plan: &mut Plan) -> Option
         let ms = samples.len() as u64 * 1000 / u64::from(SAMPLE_RATE);
         longest_ms = longest_ms.max(ms);
         plan.totals_ms.push(ms);
-        plan.chunks.push(plan_chunks(&samples, kind));
+        plan.chunks.push(plan_chunks(&samples, *kind));
         // The samples are read again, one source at a time, while decoding; nothing is held here.
         drop(samples);
     }

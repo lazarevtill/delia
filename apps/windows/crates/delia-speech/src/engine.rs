@@ -13,18 +13,22 @@ use std::path::Path;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EngineKind {
     Parakeet,
+    GigaAm,
 }
 
 impl EngineKind {
+    /// R8, R29: Auto starts on Parakeet (the runner may switch it to GigaAM, recording R29); Russian is GigaAM.
     pub fn for_language(language: Language) -> EngineKind {
         match language {
-            Language::Auto | Language::Russian => EngineKind::Parakeet,
+            Language::Auto => EngineKind::Parakeet,
+            Language::Russian => EngineKind::GigaAm,
         }
     }
 
     fn engine(self) -> &'static Engine {
         match self {
             EngineKind::Parakeet => &config().engines.parakeet,
+            EngineKind::GigaAm => &config().engines.gigaam,
         }
     }
 
@@ -44,6 +48,13 @@ impl EngineKind {
                 "encoder.int8.onnx",
                 "decoder.int8.onnx",
                 "joiner.int8.onnx",
+                "tokens.txt",
+            ],
+            // GigaAM v3 e2e: the decoder and joiner ship unquantized (speech R8).
+            EngineKind::GigaAm => [
+                "encoder.int8.onnx",
+                "decoder.onnx",
+                "joiner.onnx",
                 "tokens.txt",
             ],
         }
@@ -143,6 +154,7 @@ pub fn transcribe(rec: &Recognizer, samples: &[f32], kind: EngineKind) -> Option
 #[cfg(test)]
 mod tests {
     use super::{EngineKind, Recognizer, SpeechError, threads, transcribe};
+    use delia_core::note::Language;
     use delia_core::text::{normalized_words, word_distance};
     use std::path::{Path, PathBuf};
     use std::time::Instant;
@@ -171,20 +183,51 @@ mod tests {
 
     #[test]
     fn the_engine_files_are_in_the_model_manifest() {
-        let kind = EngineKind::Parakeet;
-        let mut listed: Vec<&str> = delia_net::set_files(kind.set())
-            .iter()
-            .map(|f| f.file())
-            .collect();
-        listed.sort_unstable();
-        let mut files = kind.files();
-        files.sort_unstable();
+        for kind in [EngineKind::Parakeet, EngineKind::GigaAm] {
+            let mut listed: Vec<&str> = delia_net::set_files(kind.set())
+                .iter()
+                .map(|f| f.file())
+                .collect();
+            listed.sort_unstable();
+            let mut files = kind.files();
+            files.sort_unstable();
+            assert_eq!(
+                files.to_vec(),
+                listed,
+                "the recognizer's files are the set's files in models.json"
+            );
+        }
+        assert_eq!(EngineKind::Parakeet.max_chunk_seconds(), 28.0);
+        assert_eq!(EngineKind::GigaAm.max_chunk_seconds(), 20.0);
+    }
+
+    // spec: speech R8
+    #[test]
+    fn language_picks_the_engine() {
         assert_eq!(
-            files.to_vec(),
-            listed,
-            "the recognizer's files are the set's files in models.json"
+            EngineKind::for_language(Language::Auto),
+            EngineKind::Parakeet
         );
-        assert_eq!(kind.max_chunk_seconds(), 28.0);
+        assert_eq!(
+            EngineKind::for_language(Language::Russian),
+            EngineKind::GigaAm
+        );
+        assert_eq!(EngineKind::GigaAm.set(), "gigaam-v3-e2e-rnnt");
+    }
+
+    // spec: speech R6
+    #[test]
+    fn missing_gigaam_is_model_missing() {
+        let dir =
+            std::env::temp_dir().join(format!("delia-speech-{}-gigaam-empty", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let result = Recognizer::load(&dir, EngineKind::GigaAm);
+        std::fs::remove_dir_all(&dir).unwrap();
+        match result {
+            Err(SpeechError::ModelMissing(set)) => assert_eq!(set, "gigaam-v3-e2e-rnnt"),
+            Err(e) => panic!("{e:?}"),
+            Ok(_) => panic!("loaded from an empty folder"),
+        }
     }
 
     /// Parakeet on the 47 s English reference, from the models folder setup filled.
@@ -247,5 +290,64 @@ mod tests {
             crate::seconds(samples.len())
         );
         assert!(wer <= 0.06, "WER {:.2} % is over 6 %", wer * 100.0);
+    }
+
+    /// GigaAM on the 40 s Russian reference, from the models folder setup filled.
+    #[test]
+    #[ignore = "hardware: loads the GigaAM model from the models folder and transcribes the 40 s Russian reference on the CPU; DELIA_HW_TESTS=1"]
+    fn gigaam_reads_the_russian_reference() {
+        // spec: speech R9
+        assert!(
+            std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
+            "gigaam_reads_the_russian_reference loads the 230 MB GigaAM model: set DELIA_HW_TESTS=1 to run it"
+        );
+        let models = std::env::var_os("DELIA_MODELS_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                delia_store::DataDir::system()
+                    .expect("the data folder")
+                    .root()
+                    .join("models")
+            });
+        let kind = EngineKind::GigaAm;
+        assert!(
+            delia_net::set_installed(&models, kind.set()),
+            "{} is not installed in {}: run Delia's setup first",
+            kind.set(),
+            models.display()
+        );
+        let fixtures = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../shared/fixtures/speech"
+        ));
+        let samples = delia_audio::read_wav(&fixtures.join("fleurs-ru.wav")).unwrap();
+        let reference =
+            normalized_words(&std::fs::read_to_string(fixtures.join("fleurs-ru.txt")).unwrap());
+
+        let started = Instant::now();
+        let rec = Recognizer::load(&models, kind).unwrap_or_else(|e| panic!("{e:?}"));
+        let loaded = started.elapsed();
+        let words = transcribe(&rec, &samples, kind).expect("every chunk decodes");
+        let text = words
+            .iter()
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let errors = word_distance(&reference, &normalized_words(&text));
+        let wer = errors as f64 / reference.len() as f64;
+        println!("{text}");
+        println!(
+            "{} words, {errors} errors against {} reference words: WER {:.2} %",
+            words.len(),
+            reference.len(),
+            wer * 100.0
+        );
+        println!(
+            "load {:.2} s, transcribe {:.2} s for {:.2} s of audio",
+            loaded.as_secs_f64(),
+            (started.elapsed() - loaded).as_secs_f64(),
+            crate::seconds(samples.len())
+        );
+        assert!(errors <= 7, "WER {:.2} % is over 12 %", wer * 100.0);
     }
 }
