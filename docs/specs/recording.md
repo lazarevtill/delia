@@ -74,6 +74,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 | `deviceAnswerMs` | 5000 | How long opening a device may take before it counts as failed. |
 | `writerQueue` | 256 | How many packets of audio wait for the WAV writer; one more is dropped as `overrun` (R17). |
 | `alignToleranceMs` | 20 | How far a packet may land from the end of what is written before a gap is filled with silence or early audio is dropped (R13). |
+| `maxCaptureLatencyMs` | 1000 | The longest a device may report between capturing a packet and handing it over; a longer one is a bad timestamp, and the packet lands when it arrives (R13). |
 | `loopbackIdleMs` | 100 | How long the computer's sound may deliver no packet before a discontinuity counts as idle rather than `interrupted` (R17). |
 | `maxWarningsPerSource` | 16 | The most warnings a source keeps (R17). |
 | `probeSeconds` | 2 | How long setup's device tests listen ([Guided setup](setup.md) R16). |

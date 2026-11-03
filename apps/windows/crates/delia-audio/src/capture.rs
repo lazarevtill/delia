@@ -184,9 +184,11 @@ fn build_stream(
     let push = move |data: &[f32], info: &cpal::InputCallbackInfo| {
         packet_time.store(on_clock(origin), Ordering::Relaxed);
         let stamp = info.timestamp();
-        let at = origin
-            .elapsed()
-            .saturating_sub(stamp.callback.duration_since(stamp.capture));
+        let at = packet_at(
+            origin.elapsed(),
+            stamp.callback.duration_since(stamp.capture),
+            Duration::from_millis(crate::config().max_capture_latency_ms),
+        );
         mono.clear();
         mono.extend(
             data.chunks_exact(channels)
@@ -207,6 +209,17 @@ fn build_stream(
         other => return Err(format!("unsupported sample format {other}")),
     }
     .map_err(|e| e.to_string())
+}
+
+/// R13: where a packet lands on the timeline: now, less how long ago the device captured it. A latency beyond
+/// `maxCaptureLatencyMs` is a driver's bad timestamp, not a real delay, and the packet lands now: taken at its word,
+/// it would put every packet at the start of the call, where it is dropped as early.
+fn packet_at(elapsed: Duration, latency: Duration, max_latency: Duration) -> Duration {
+    if latency > max_latency {
+        elapsed
+    } else {
+        elapsed.saturating_sub(latency)
+    }
 }
 
 /// An input stream that hands `push` its samples as f32, whatever the device's format.
@@ -235,6 +248,22 @@ where
 
 #[cfg(test)]
 mod tests {
+    // spec: recording R13
+    #[test]
+    fn a_driver_timestamp_far_in_the_past_lands_the_packet_now() {
+        let max = Duration::from_millis(1000);
+        let now = Duration::from_secs(60);
+        assert_eq!(
+            super::packet_at(now, Duration::from_millis(30), max),
+            now - Duration::from_millis(30)
+        );
+        assert_eq!(
+            super::packet_at(now, Duration::from_secs(3_600_000), max),
+            now,
+            "a capture time of zero on the performance counter"
+        );
+    }
+
     use super::{levels, stream_problem, warn};
     use crate::Source::{Microphone, System};
     use crate::config;
