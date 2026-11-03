@@ -208,10 +208,12 @@ impl Inner {
 /// R31: keeps the finished notes' audio while its total stays under the budget, sweeping the oldest notes' audio
 /// until it does. Audio of notes still recording, processing or failed is not counted and never swept. A file that
 /// can't be deleted is skipped and the sweep goes on; the first such error, naming its note, is returned (R8).
+/// `swept` hears each note whose audio was deleted, which can no longer be transcribed again (R32).
 pub fn sweep_audio(
     store: &NoteStore,
     notes: &[delia_core::note::Note],
     budget: u64,
+    mut swept: impl FnMut(&str),
 ) -> std::io::Result<()> {
     let size = |id: &str| {
         [SourceKind::Microphone, SourceKind::System]
@@ -241,10 +243,13 @@ pub fn sweep_audio(
             .find(|n| n.id == id)
             .expect("swept from the list");
         note.bytes = size(&id);
-        if let Err(e) = result {
-            eprintln!("could not sweep the audio of note {id}: {e}");
-            note.stuck = true;
-            first_error.get_or_insert(std::io::Error::new(e.kind(), format!("note {id}: {e}")));
+        match result {
+            Ok(()) => swept(&id),
+            Err(e) => {
+                eprintln!("could not sweep the audio of note {id}: {e}");
+                note.stuck = true;
+                first_error.get_or_insert(std::io::Error::new(e.kind(), format!("note {id}: {e}")));
+            }
         }
     }
     first_error.map_or(Ok(()), Err)
@@ -323,7 +328,8 @@ impl Notes {
             }
         }
         // R22, R31: audio left over the budget, by a failed sweep or a smaller budget, goes at launch.
-        if let Err(e) = sweep_audio(&inner.store, &kept, inner.retention_bytes) {
+        // Nothing to tell: the window reads the list once it opens.
+        if let Err(e) = sweep_audio(&inner.store, &kept, inner.retention_bytes, |_| ()) {
             eprintln!("could not sweep kept audio at launch: {e}");
         }
         *inner.notes.lock().unwrap() = kept;

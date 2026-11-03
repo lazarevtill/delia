@@ -7,7 +7,7 @@ use delia_core::note::{
     CaptureWarning, ErrorCode, Language, Line, Note, NoteStatus, SourceInfo, SourceKind, Speaker,
 };
 use delia_core::transcript::TimedWord;
-use delia_notes::{ActionError, Decoder, Engines, Labels, Notes};
+use delia_notes::{ActionError, Decoder, Engines, Labels, Notes, NotesEvent};
 use delia_speech::EngineKind;
 use delia_store::notes::NoteStore;
 use std::cell::Cell;
@@ -632,7 +632,13 @@ fn audio_past_the_budget_is_swept_oldest_first() {
     write_wav(&store.audio_path(&old_id, SourceKind::Microphone), 1.0, 0.1);
     write_wav(&store.audio_path(&new_id, SourceKind::Microphone), 1.0, 0.1);
     let listing = NoteStore::at(root.clone()).unwrap().list();
-    delia_notes::sweep_audio(&NoteStore::at(root.clone()).unwrap(), &listing.notes, 1).unwrap();
+    delia_notes::sweep_audio(
+        &NoteStore::at(root.clone()).unwrap(),
+        &listing.notes,
+        1,
+        |_| (),
+    )
+    .unwrap();
     // one byte of budget: the oldest goes first, then the next, until nothing is left
     assert!(
         !root.join(&old_id).join("mic.wav").exists(),
@@ -661,6 +667,7 @@ fn audio_past_the_budget_is_swept_oldest_first() {
         &NoteStore::at(root.clone()).unwrap(),
         &listing.notes,
         u64::MAX,
+        |_| (),
     )
     .unwrap();
     assert!(
@@ -938,10 +945,53 @@ fn the_budget_counts_only_finished_notes_audio() {
     let budget = std::fs::metadata(&ready_mic).unwrap().len();
 
     let listing = store.list();
-    delia_notes::sweep_audio(&store, &listing.notes, budget).unwrap();
+    delia_notes::sweep_audio(&store, &listing.notes, budget, |_| ()).unwrap();
     assert!(
         ready_mic.exists(),
         "the ready note's audio fits the budget; the failed note's is not counted"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R31 R32
+#[test]
+fn a_sweep_after_a_run_tells_the_app_which_note_lost_its_audio() {
+    let (root, store) = temp_store("sweep-tells");
+    let old = store.create(1000).unwrap();
+    let mut done = note(&old, NoteStatus::Ready);
+    done.end_ms = Some(2000);
+    store.save(&done).unwrap();
+    let old_mic = store.audio_path(&old, SourceKind::Microphone);
+    write_wav(&old_mic, 1.0, 0.1);
+    let new = store.create(5000).unwrap();
+    store.save(&note(&new, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&new, SourceKind::Microphone), 1.0, 0.1);
+    // Room for one note's audio: the old note's fits at launch, and goes once the new one is ready.
+    let budget = std::fs::metadata(&old_mic).unwrap().len();
+    let changed = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&changed);
+    let notes = Notes::open(
+        store,
+        FakeEngines::new(),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+        },
+        budget,
+        Arc::new(move |event| {
+            if let NotesEvent::Changed(id) = event {
+                seen.lock().unwrap().push(id);
+            }
+        }),
+    );
+    assert!(notes.wait_idle(IDLE));
+    assert!(!old_mic.exists(), "the old note's audio was swept");
+    assert!(!notes.audio_kept(&old));
+    let changed = changed.lock().unwrap();
+    assert_eq!(
+        changed.last(),
+        Some(&old),
+        "the list hears of it: {changed:?}"
     );
     let _ = std::fs::remove_dir_all(root);
 }
@@ -964,7 +1014,7 @@ fn a_sweep_goes_on_past_a_file_it_cannot_delete() {
     write_wav(&store.audio_path(&new, SourceKind::Microphone), 1.0, 0.1);
 
     let listing = store.list();
-    let error = delia_notes::sweep_audio(&store, &listing.notes, 1).unwrap_err();
+    let error = delia_notes::sweep_audio(&store, &listing.notes, 1, |_| ()).unwrap_err();
     assert!(
         error.to_string().contains(&old),
         "the error names the note: {error}"

@@ -78,7 +78,7 @@ The window talks to the recorder, the notes and the settings through these comma
 
 | Event | Payload |
 |---|---|
-| `notes-changed` | `{"id"}`: a note changed in memory and on disk. |
+| `notes-changed` | `{"id"}`: a note changed in memory and on disk, or its audio was swept by the retention budget (R31). |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system` or `saving` (R2). |
 | `recorder-status` | `{"seq", "recording", "elapsedMs", "canRecord", "needs", "sources", "progress"}`: the recording's id or `null`, whether Record is available and, if not, why (R30), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
 
