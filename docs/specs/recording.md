@@ -24,7 +24,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 - **R1** `stop` on a recording note emits `markProcessing` then `prepareAudio`, and the stage becomes preparing.
 - **R2** `audioPrepared` lists each recorded source, the microphone first, then the computer's sound, each as its chunks in time order. Chunks are decoded one at a time in that order. Each `chunkDone` for the chunk in progress emits the `decode` of the next chunk.
 - **R3** A chunk of exact digital silence (every sample 0.0) is never decoded. A source whose chunks are all silent, or that has no chunk, emits no `decode`.
-- **R4** After the last chunk, `diarize` is emitted when `audioPrepared` said `diarize: true`, otherwise `saveReady`. `diarized` emits `saveReady`.
+- **R4** After the last chunk, `diarize` is emitted when `audioPrepared` said `diarize: true`, otherwise `saveReady`. When no chunk is decoded (R3), `audioPrepared` itself emits that `diarize` or `saveReady`, so a silent recording is diarized too when `diarize` is true. `diarized` emits `saveReady`.
 - **R5** Only `saved` emits `deleteAudio`, that is, once the ready note with its final transcript is on disk.
 - **R6** `stepFailed` while preparing, transcribing, diarizing or saving emits `markFailed` with the event's code and detail, and the stage becomes failed. Nothing after it runs: no later `decode`, `diarize`, `saveReady` or `deleteAudio`. The audio stays on disk.
 - **R7** A failed chunk fails the whole run (R6). A transcript is never saved as complete when one of its chunks failed.
@@ -133,6 +133,7 @@ Two files pin pure rules outside the state machine. These two and `start-stages.
 | `silence.json` | R3 | `[[false, true, false], [true, true], []]`: decodes 0/0 then 0/2, then `saveReady` |
 | `muted-start.json` | R2 R3 | `[[true, false], [false]]` (the microphone starts muted): `audioPrepared` emits decode 0/1, then decode 1/0, then `saveReady` |
 | `all-silent.json` | R3 R4 | `[[true], [true]]`: `audioPrepared` emits `saveReady` at once |
+| `all-silent-diarize.json` | R3 R4 | `[[true], [true]]` with `diarize: true`: `audioPrepared` emits `diarize` at once, `diarized` emits `saveReady` |
 | `one-source.json` | R2 | `[[false]]` (one WAV missing): decode 0/0, then `saveReady` |
 | `diarize.json` | R4 | `diarize: true`: the last `chunkDone` emits `diarize`, `diarized` emits `saveReady` |
 | `failed-chunk.json` | R6 R7 | `stepFailed decode-failed` on 0/1 → `markFailed`; then `chunkDone 0/2`, `saved`, `audioDeleted` emit nothing |
