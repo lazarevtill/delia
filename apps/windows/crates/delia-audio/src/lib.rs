@@ -19,7 +19,7 @@ pub use device::default_device;
 pub use probe::{Probe, probe};
 pub use resample::Resampler;
 pub use track::{Track, TrackStatus};
-pub use wav::{WavWriter, read_wav, read_wav_range};
+pub use wav::{WavWriter, read_wav, read_wav_range, wav_len};
 
 /// The rate of every sample this crate hands out or writes.
 pub const SAMPLE_RATE: u32 = 16_000;

@@ -8,12 +8,12 @@
 
 use crate::Inner;
 use crate::engines::Decoder;
-use delia_audio::{SAMPLE_RATE, read_wav, read_wav_range};
+use delia_audio::{SAMPLE_RATE, read_wav_range, wav_len};
 use delia_core::language::{heard_enough, sounds_russian};
 use delia_core::note::{ErrorCode, Language, NoteStatus, SourceKind};
 use delia_core::pipeline::{Pipeline, PipelineEffect as Fx, PipelineEvent as Ev};
 use delia_core::transcript::{TimedWord, build};
-use delia_speech::{Chunk, EngineKind, plan_chunks, transcript_params};
+use delia_speech::{Chunk, EngineKind, plan_chunks_from, transcript_params};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
@@ -174,7 +174,7 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
     }
 }
 
-/// R2: the WAVs are read, cut into chunks and released again, and a missing end time becomes the start plus the
+/// R2: the WAVs are planned into chunks, one chunk's worth read at a time, and a missing end time becomes the start plus the
 /// longest WAV (R22). R29: Auto on Parakeet, with GigaAM installed, reads the microphone's first speech and switches
 /// the run to GigaAM when it is mostly Cyrillic.
 fn prepare(
@@ -201,8 +201,18 @@ fn prepare(
         if !path.exists() {
             continue; // the source never opened: no WAV, no list
         }
-        let samples = match read_wav(&path) {
-            Ok(samples) => samples,
+        // Planned one chunk's worth at a time, as decoding reads it: a long call is never held whole.
+        let read = |offset, len| read_wav_range(&path, offset, len);
+        let planned = wav_len(&path).and_then(|total| {
+            let chunks = plan_chunks_from(total, *kind, read)?;
+            let gigaam = match detect {
+                true => plan_chunks_from(total, EngineKind::GigaAm, read)?,
+                false => Vec::new(),
+            };
+            Ok((total, chunks, gigaam))
+        });
+        let (total, chunks, gigaam) = match planned {
+            Ok(planned) => planned,
             Err(e) => {
                 return Some(Ev::StepFailed {
                     code: ErrorCode::AudioUnreadable,
@@ -210,17 +220,14 @@ fn prepare(
                 });
             }
         };
-        let ms = samples.len() as u64 * 1000 / u64::from(SAMPLE_RATE);
+        let ms = total as u64 * 1000 / u64::from(SAMPLE_RATE);
         longest_ms = longest_ms.max(ms);
         plan.kinds.push(source_kind);
         plan.totals_ms.push(ms);
-        plan.chunks.push(plan_chunks(&samples, *kind));
+        plan.chunks.push(chunks);
         if detect {
-            plan.gigaam_chunks
-                .push(plan_chunks(&samples, EngineKind::GigaAm));
+            plan.gigaam_chunks.push(gigaam);
         }
-        // Decoding reads one chunk at a time; nothing of the whole source is held here.
-        drop(samples);
     }
     if detect && first_speech_is_russian(inner, id, plan, state) {
         *kind = EngineKind::GigaAm;

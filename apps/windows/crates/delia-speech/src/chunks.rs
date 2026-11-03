@@ -6,6 +6,7 @@
 
 use crate::{EngineKind, config};
 use std::borrow::Cow;
+use std::io;
 
 /// A stretch of the recording, in samples. `silent` when every sample is exactly 0.0.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,53 +16,83 @@ pub struct Chunk {
     pub silent: bool,
 }
 
-/// R2: the audio as (offset, len) stretches of at most `max_seconds`, each cut in the middle of the quietest
-/// `quietWindowSeconds` window in the last `searchSeconds` before the limit.
-pub fn split_for_model(samples: &[f32], max_seconds: f64) -> Vec<(usize, usize)> {
-    let cut = &config().cut;
-    let max = crate::samples(max_seconds).max(1);
-    // At least 2 samples, so every cut falls after the chunk's start and the loop always moves on.
-    let window = crate::samples(cut.quiet_window_seconds).max(2);
-    let search = crate::samples(cut.search_seconds);
-    let mut out = Vec::new();
-    let mut start = 0;
-    while start < samples.len() {
-        if samples.len() - start <= max {
-            out.push((start, samples.len() - start));
-            break;
-        }
-        let limit = start + max;
-        let mut best = limit;
-        let mut best_energy = f64::MAX;
-        let mut at = limit - search.min(max);
-        while at + window <= limit {
-            let energy: f64 = samples[at..at + window]
-                .iter()
-                .map(|&s| f64::from(s) * f64::from(s))
-                .sum();
-            if energy < best_energy {
-                best_energy = energy;
-                best = at + window / 2;
-            }
-            at += window / 2;
-        }
-        out.push((start, best - start));
-        start = best;
-    }
-    out
-}
-
 /// The chunks `kind` decodes, with the silent ones marked (R2, R3).
 pub fn plan_chunks(samples: &[f32], kind: EngineKind) -> Vec<Chunk> {
-    split_for_model(samples, kind.max_chunk_seconds())
-        .into_iter()
-        .map(|(offset, len)| Chunk {
-            offset,
+    plan(
+        samples.len(),
+        crate::samples(kind.max_chunk_seconds()),
+        |offset, len| Ok(Cow::Borrowed(&samples[offset..offset + len])),
+    )
+    .expect("a slice reads whole")
+}
+
+/// The chunks `kind` decodes of `total` samples that `read(offset, len)` gives, read one chunk's worth at a time, so
+/// a long recording is never held whole (R2, R3). A failed read, or one that comes back short, is an error.
+pub fn plan_chunks_from(
+    total: usize,
+    kind: EngineKind,
+    mut read: impl FnMut(usize, usize) -> io::Result<Vec<f32>>,
+) -> io::Result<Vec<Chunk>> {
+    plan(
+        total,
+        crate::samples(kind.max_chunk_seconds()),
+        |offset, len| read(offset, len).map(Cow::Owned),
+    )
+}
+
+/// R2, R3: the chunks of at most `max` samples of `total`, each read once through `read`.
+fn plan<'a>(
+    total: usize,
+    max: usize,
+    mut read: impl FnMut(usize, usize) -> io::Result<Cow<'a, [f32]>>,
+) -> io::Result<Vec<Chunk>> {
+    let max = max.max(1);
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < total {
+        let want = max.min(total - start);
+        let part = read(start, want)?;
+        if part.len() != want {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        let len = if total - start <= max {
+            want
+        } else {
+            cut(&part)
+        };
+        out.push(Chunk {
+            offset: start,
             len,
             // Only exact digital silence: a threshold would also drop quiet speech.
-            silent: samples[offset..offset + len].iter().all(|&s| s == 0.0),
-        })
-        .collect()
+            silent: part[..len].iter().all(|&s| s == 0.0),
+        });
+        start += len;
+    }
+    Ok(out)
+}
+
+/// R2: where the chunk whose first `part.len()` samples are `part` ends, when more audio follows: the middle of the
+/// quietest `quietWindowSeconds` window in the last `searchSeconds` of `part`.
+fn cut(part: &[f32]) -> usize {
+    let cut = &config().cut;
+    // At least 2 samples, so every cut falls after the chunk's start and the planner always moves on.
+    let window = crate::samples(cut.quiet_window_seconds).max(2);
+    let limit = part.len();
+    let mut best = limit;
+    let mut best_energy = f64::MAX;
+    let mut at = limit - crate::samples(cut.search_seconds).min(limit);
+    while at + window <= limit {
+        let energy: f64 = part[at..at + window]
+            .iter()
+            .map(|&s| f64::from(s) * f64::from(s))
+            .sum();
+        if energy < best_energy {
+            best_energy = energy;
+            best = at + window / 2;
+        }
+        at += window / 2;
+    }
+    best
 }
 
 /// R4: a chunk shorter than `min` samples, padded with digital silence to `min`. A few samples would abort the
@@ -77,8 +108,9 @@ pub(crate) fn padded(chunk: &[f32], min: usize) -> Cow<'_, [f32]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Chunk, padded, plan_chunks, split_for_model};
+    use super::{Chunk, padded, plan, plan_chunks, plan_chunks_from};
     use crate::{EngineKind, SAMPLE_RATE};
+    use std::borrow::Cow;
 
     const RATE: usize = SAMPLE_RATE as usize;
 
@@ -104,18 +136,33 @@ mod tests {
         assert_eq!(split_for_model(&samples[..1000], 28.0), [(0, 1000)]);
     }
 
-    #[test]
-    fn chunks_cover_the_audio_exactly() {
-        // spec: speech R2
-        // Speech-like noise whose loudness changes every 0.37 s, so every cut lands somewhere different.
+    /// R2: the audio as (offset, len) stretches of at most `max_seconds`, as any engine's chunks are cut.
+    fn split_for_model(samples: &[f32], max_seconds: f64) -> Vec<(usize, usize)> {
+        plan(samples.len(), crate::samples(max_seconds), |offset, len| {
+            Ok(Cow::Borrowed(&samples[offset..offset + len]))
+        })
+        .unwrap()
+        .into_iter()
+        .map(|chunk| (chunk.offset, chunk.len))
+        .collect()
+    }
+
+    /// Speech-like noise whose loudness changes every 0.37 s, so every cut lands somewhere different.
+    fn noise(len: usize) -> Vec<f32> {
         let mut seed = 20_261_102u32;
-        let samples: Vec<f32> = (0..RATE * 100)
+        (0..len)
             .map(|i| {
                 seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 let level = 0.05 + ((i / (RATE * 37 / 100)) % 7) as f32 * 0.05;
                 (seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 * level - level
             })
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn chunks_cover_the_audio_exactly() {
+        // spec: speech R2
+        let samples = noise(RATE * 100);
         for max in [28.0, 20.0, 15.0] {
             let parts = split_for_model(&samples, max);
             assert!(parts.len() >= (100.0 / max).ceil() as usize);
@@ -135,6 +182,30 @@ mod tests {
             split_for_model(&samples[..RATE * 28], 28.0),
             [(0, RATE * 28)]
         );
+    }
+
+    #[test]
+    fn chunks_planned_through_a_reader_match_and_read_one_chunk_at_a_time() {
+        // spec: speech R2 R3
+        let mut samples = noise(RATE * 100);
+        samples[RATE * 30..RATE * 90].fill(0.0);
+        for kind in [EngineKind::Parakeet, EngineKind::GigaAm] {
+            let most = (kind.max_chunk_seconds() * RATE as f64) as usize;
+            let mut reads = Vec::new();
+            let planned = plan_chunks_from(samples.len(), kind, |offset, len| {
+                reads.push(len);
+                Ok(samples[offset..offset + len].to_vec())
+            })
+            .unwrap();
+            assert_eq!(planned, plan_chunks(&samples, kind));
+            assert!(planned.iter().any(|c| c.silent));
+            assert!(reads.iter().all(|&len| len <= most), "{reads:?}");
+        }
+        // A read that comes back short, as from a WAV that shrank, is an error and not a shorter plan.
+        let short = plan_chunks_from(samples.len(), EngineKind::Parakeet, |offset, len| {
+            Ok(samples[offset..offset + len / 2].to_vec())
+        });
+        assert_eq!(short.unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
     }
 
     #[test]

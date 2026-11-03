@@ -90,17 +90,7 @@ pub fn read_wav(path: &Path) -> io::Result<Vec<f32>> {
 /// Reads `len` samples from sample `offset` of a WAV written by `WavWriter`, fewer where the data ends sooner, as
 /// `read_wav` reads the whole: to the end of the data, whatever the header says (R14).
 pub fn read_wav_range(path: &Path, offset: usize, len: usize) -> io::Result<Vec<f32>> {
-    let file = File::open(path)?;
-    let size = file.metadata()?.len();
-    let mut file = BufReader::new(file);
-    let mut header = [0u8; 44];
-    if size >= 44 {
-        file.read_exact(&mut header)?;
-    }
-    if size < 44 || &header[0..4] != b"RIFF" {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a WAV file"));
-    }
-    let available = usize::try_from((size - 44) / 2).unwrap_or(usize::MAX);
+    let (mut file, available) = open_wav(path)?;
     let start = offset.min(available);
     let count = len.min(available - start);
     file.seek(SeekFrom::Start(44 + 2 * start as u64))?;
@@ -117,6 +107,26 @@ pub fn read_wav_range(path: &Path, offset: usize, len: usize) -> io::Result<Vec<
     Ok(samples)
 }
 
+/// How many samples a WAV written by `WavWriter` holds: to the end of its data, whatever the header says (R14).
+pub fn wav_len(path: &Path) -> io::Result<usize> {
+    open_wav(path).map(|(_, samples)| samples)
+}
+
+/// The WAV at `path` past its header, and how many whole samples follow.
+fn open_wav(path: &Path) -> io::Result<(BufReader<File>, usize)> {
+    let file = File::open(path)?;
+    let size = file.metadata()?.len();
+    let mut file = BufReader::new(file);
+    let mut header = [0u8; 44];
+    if size >= 44 {
+        file.read_exact(&mut header)?;
+    }
+    if size < 44 || &header[0..4] != b"RIFF" {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a WAV file"));
+    }
+    Ok((file, usize::try_from((size - 44) / 2).unwrap_or(usize::MAX)))
+}
+
 #[cfg(test)]
 pub(crate) fn temp_path(name: &str) -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -130,7 +140,7 @@ pub(crate) fn temp_path(name: &str) -> std::path::PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{WavWriter, read_wav, read_wav_range, temp_path};
+    use super::{WavWriter, read_wav, read_wav_range, temp_path, wav_len};
     use std::io::{ErrorKind, Write};
 
     #[test]
@@ -184,6 +194,7 @@ mod tests {
         w.write(&written).unwrap();
         w.finish().unwrap();
         let whole = read_wav(&path).unwrap();
+        assert_eq!(wav_len(&path).unwrap(), 10);
         assert_eq!(read_wav_range(&path, 3, 4).unwrap(), whole[3..7]);
         assert_eq!(
             read_wav_range(&path, 8, 5).unwrap(),

@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 
 use delia_core::transcript::BuildParams;
 
-pub use chunks::{Chunk, plan_chunks};
+pub use chunks::{Chunk, plan_chunks, plan_chunks_from};
 pub use engine::{EngineKind, Recognizer, SpeechError, transcribe};
 use words::words_from_tokens;
 
