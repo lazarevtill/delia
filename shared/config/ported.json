@@ -75,6 +75,11 @@
     "license": "MIT"
   },
   {
+    "path": "apps/windows/crates/delia-core/src/voice.rs",
+    "from": "windows/src-tauri/src/notes/builder.rs@77cca6f",
+    "license": "MIT"
+  },
+  {
     "path": "apps/windows/crates/delia-notes/src/engines.rs",
     "from": "windows/src-tauri/src/speech/mod.rs@77cca6f",
     "license": "MIT"

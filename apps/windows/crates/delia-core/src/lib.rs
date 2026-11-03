@@ -9,3 +9,4 @@ pub mod setup;
 pub mod text;
 pub mod transcript;
 pub mod version;
+pub mod voice;

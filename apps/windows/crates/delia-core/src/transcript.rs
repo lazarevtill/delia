@@ -17,12 +17,14 @@ pub struct TimedWord {
     pub end: f64,
 }
 
-/// A stretch of audio where one voice speaks, from the diarizer, in seconds.
+/// A stretch of audio where one voice speaks, from the diarizer, in seconds, with its voice print when it has one
+/// ([Voice prints](../../docs/specs/voice-prints.md) R1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Turn {
     pub speaker: String,
     pub start: f64,
     pub end: f64,
+    pub print: Option<Vec<f32>>,
 }
 
 /// The transcript settings of `shared/config/speech.json`, described in [Recording and transcription]
@@ -66,7 +68,8 @@ struct Draft {
     text: String,
 }
 
-fn distance(t: f64, turn: &Turn) -> f64 {
+/// How far `t` is from the turn: 0 inside it.
+pub(crate) fn distance(t: f64, turn: &Turn) -> f64 {
     if t < turn.start {
         turn.start - t
     } else if t > turn.end {
@@ -250,6 +253,7 @@ mod tests {
             speaker: speaker.into(),
             start,
             end,
+            print: None,
         }
     }
 
