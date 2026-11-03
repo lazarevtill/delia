@@ -29,7 +29,7 @@ Six steps are defined, all automatic:
 - **R8** Setup is complete when every step is done or skipped.
 - **R9** An event that names an unknown step, or is not valid in the step's current state, changes nothing and produces no effect.
 - **R10** Step definitions with an unknown dependency, a duplicate id or a cycle are rejected when the runner is created. A maxParallel below 1 is rejected too.
-- **R11** Versions compare as dotted numbers, with missing parts read as 0 (`15` = `15.0.0`). A version with a non-numeric part cannot be compared, and the check fails with `setup.fail.os-unknown`.
+- **R11** Versions compare as dotted numbers, with missing parts read as 0 (`15` = `15.0.0`). Each part is ASCII digits only, at most 18446744073709551615 (2^64 − 1). A version with any other part, such as a letter, a sign or an empty part, cannot be compared, and the check fails with `setup.fail.os-unknown`.
 - **R12** `disk-space` passes when the free bytes on the data folder's volume are at least `minFreeDiskBytes`. An error reading them fails the step with the OS error.
 - **R13 (manual)** The app is usable during setup. Setup is a page, never a modal, and the first launch opens on it.
 - **R14 (manual)** Settings → Setup lists every step with its state, Retry or Skip on a failed step, and Run again on a done or skipped step.
@@ -110,7 +110,7 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 | `restart-new-dependent-of-skipped.json` | R7 | Saved `{a: skipped}`, with `b`, which depends on `a`, newly defined: after `start`, `b` is skipped, nothing starts and setup is complete. |
 | `ignores-stray-events.json` | R9 | `finished` for a skipped step, `retry` for a done step, `userCompleted` for an automatic step and an unknown id: each produces no effect and no change. |
 | `invalid-unknown-dependency.json`, `invalid-duplicate-id.json`, `invalid-cycle.json`, `invalid-max-parallel.json` | R10 | Creating the runner fails for an unknown dependency, a duplicate id, a cycle of two steps and a `maxParallel` of 0. |
-| `versions.json` | R11 | Numeric comparison, missing parts read as 0, and `null` for `abc`, `15.x` and an empty string. |
+| `versions.json` | R11 | Numeric comparison, missing parts read as 0, a part of 2^64 − 1, and `null` for `abc`, `15.x`, an empty string, `+15`, `15.` and a part of 2^64. |
 
 ## Code
 
