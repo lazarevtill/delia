@@ -608,3 +608,56 @@ fn retranscribe_replaces_the_lines_with_the_other_engine() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+// spec: recording R2
+#[test]
+fn a_system_only_recording_is_transcribed_as_the_others() {
+    let (root, store) = temp_store("system-only");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // The microphone's WAV is gone (a sweep that stopped halfway); the computer's sound is still there.
+    write_wav(&store.audio_path(&id, SourceKind::System), 2.0, 0.1);
+
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE), "the runner finished");
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{done:?}");
+    assert!(
+        !done.lines.is_empty(),
+        "the computer's sound was transcribed"
+    );
+    assert!(
+        done.lines.iter().all(|l| l.speaker != "me"),
+        "the computer's words are not Me: {:?}",
+        done.lines
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R7
+#[test]
+fn a_wav_unreadable_at_decode_fails_with_audio_unreadable() {
+    let (root, store) = temp_store("unreadable-at-decode");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let system = store.audio_path(&id, SourceKind::System);
+    write_wav(&system, 1.0, 0.1);
+    let engines = FakeEngines::new();
+    *engines.before.lock().unwrap() = Some(Box::new(move || {
+        // After prepare read both WAVs, the computer's sound can no longer be read: its file became a folder.
+        std::fs::remove_file(&system).unwrap();
+        std::fs::create_dir(&system).unwrap();
+    }));
+
+    let notes = open(store, engines);
+    assert!(notes.wait_idle(IDLE), "the runner finished");
+    let failed = notes.get(&id).unwrap();
+    assert_eq!(failed.status, NoteStatus::Failed, "{failed:?}");
+    assert_eq!(
+        failed.error.as_ref().map(|e| e.code),
+        Some(ErrorCode::AudioUnreadable)
+    );
+    assert!(root.join(&id).join("mic.wav").exists(), "the audio is kept");
+    let _ = std::fs::remove_dir_all(root);
+}

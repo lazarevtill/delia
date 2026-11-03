@@ -34,10 +34,10 @@ pub enum ProgressStage {
 }
 
 impl ProgressStage {
-    fn of(source: usize) -> ProgressStage {
-        match source {
-            0 => ProgressStage::Microphone,
-            _ => ProgressStage::System,
+    fn of(kind: SourceKind) -> ProgressStage {
+        match kind {
+            SourceKind::Microphone => ProgressStage::Microphone,
+            SourceKind::System => ProgressStage::System,
         }
     }
 }
@@ -51,11 +51,21 @@ pub struct Progress {
     pub total_ms: u64,
 }
 
-/// The audio plan of one run: each source's chunks and length.
+/// The audio plan of one run: each source that has a WAV, with its chunks and length. A source's position in the
+/// plan is not its kind: with the microphone's WAV gone, the computer's sound is source 0.
 #[derive(Default)]
 struct Plan {
+    kinds: Vec<SourceKind>,
     chunks: Vec<Vec<Chunk>>,
     totals_ms: Vec<u64>,
+}
+
+/// The slot of a source's words: the microphone's are Me's, the computer's the others'.
+fn slot(kind: SourceKind) -> usize {
+    match kind {
+        SourceKind::Microphone => 0,
+        SourceKind::System => 1,
+    }
 }
 
 /// What one run keeps between chunks: the decoder, the samples of the source being decoded, and the words so far.
@@ -116,7 +126,9 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
                         .map(|part| (part.offset + part.len) as u64 * 1000 / u64::from(SAMPLE_RATE))
                         .unwrap_or(0);
                     let total_ms = plan.totals_ms.get(source).copied().unwrap_or(0);
-                    inner.progress(id, ProgressStage::of(source), done_ms, total_ms);
+                    if let Some(kind) = plan.kinds.get(source) {
+                        inner.progress(id, ProgressStage::of(*kind), done_ms, total_ms);
+                    }
                     step
                 }
                 Fx::Diarize => Some(Ev::StepFailed {
@@ -207,6 +219,7 @@ fn prepare(inner: &Inner, id: &str, kind: &mut EngineKind, plan: &mut Plan) -> O
     }
     let note = inner.note(id)?;
     let mut longest_ms = 0;
+    plan.kinds.clear();
     plan.chunks.clear();
     plan.totals_ms.clear();
     for source_kind in [SourceKind::Microphone, SourceKind::System] {
@@ -225,6 +238,7 @@ fn prepare(inner: &Inner, id: &str, kind: &mut EngineKind, plan: &mut Plan) -> O
         };
         let ms = samples.len() as u64 * 1000 / u64::from(SAMPLE_RATE);
         longest_ms = longest_ms.max(ms);
+        plan.kinds.push(source_kind);
         plan.totals_ms.push(ms);
         plan.chunks.push(plan_chunks(&samples, *kind));
         // The samples are read again, one source at a time, while decoding; nothing is held here.
@@ -258,7 +272,7 @@ fn decode(
         code: ErrorCode::DecodeFailed,
         detail: format!("chunk {chunk} of source {source} is not in the plan"),
     };
-    let Some(list) = plan.chunks.get(source) else {
+    let (Some(list), Some(&source_kind)) = (plan.chunks.get(source), plan.kinds.get(source)) else {
         return Some(missing());
     };
     let Some(part) = list.get(chunk) else {
@@ -266,13 +280,25 @@ fn decode(
     };
     debug_assert!(!part.silent, "the pipeline never decodes a silent chunk");
     if state.loaded != Some(source) {
-        let kind_of = match source {
-            0 => SourceKind::Microphone,
-            _ => SourceKind::System,
+        state.loaded = None;
+        state.samples = match read_wav(&inner.store.audio_path(id, source_kind)) {
+            Ok(samples) => samples,
+            Err(e) => {
+                return Some(Ev::StepFailed {
+                    code: ErrorCode::AudioUnreadable,
+                    detail: e.to_string(),
+                });
+            }
         };
-        state.samples = read_wav(&inner.store.audio_path(id, kind_of)).unwrap_or_default();
         state.loaded = Some(source);
     }
+    let Some(audio) = state.samples.get(part.offset..part.offset + part.len) else {
+        // The WAV changed between prepare and decode.
+        return Some(Ev::StepFailed {
+            code: ErrorCode::AudioUnreadable,
+            detail: format!("chunk {chunk} of source {source} is past the end of its WAV"),
+        });
+    };
     if state.decoder.is_none() {
         match inner.engines.decoder(kind) {
             Ok(found) => state.decoder = Some(found),
@@ -285,7 +311,6 @@ fn decode(
             }
         }
     }
-    let audio = &state.samples[part.offset..part.offset + part.len];
     let offset_seconds = part.offset as f64 / f64::from(SAMPLE_RATE);
     match state
         .decoder
@@ -294,7 +319,7 @@ fn decode(
         .decode(audio, offset_seconds)
     {
         Some(found) => {
-            state.words[source].extend(found);
+            state.words[slot(source_kind)].extend(found);
             Some(Ev::ChunkDone { source, chunk })
         }
         None => Some(Ev::StepFailed {
