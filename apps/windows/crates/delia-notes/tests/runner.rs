@@ -12,7 +12,7 @@ use delia_speech::EngineKind;
 use delia_store::notes::NoteStore;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,11 +23,14 @@ struct FakeDecoder {
     kind: EngineKind,
     fail_on: Option<usize>,
     calls: Cell<usize>,
+    /// Every chunk any decoder of the engines decoded.
+    decodes: Arc<AtomicUsize>,
 }
 
 impl Decoder for FakeDecoder {
     fn decode(&self, chunk: &[f32], offset_seconds: f64) -> Option<Vec<TimedWord>> {
         self.calls.set(self.calls.get() + 1);
+        self.decodes.fetch_add(1, Ordering::Relaxed);
         if Some(self.calls.get()) == self.fail_on {
             return None;
         }
@@ -58,6 +61,7 @@ struct FakeEngines {
     fail_next: Mutex<Option<usize>>,
     before: Mutex<Option<Box<dyn Fn() + Send>>>,
     seen: Mutex<Vec<&'static str>>,
+    decodes: Arc<AtomicUsize>,
 }
 
 impl FakeEngines {
@@ -72,6 +76,7 @@ impl FakeEngines {
             fail_next: Mutex::new(None),
             before: Mutex::new(None),
             seen: Mutex::new(Vec::new()),
+            decodes: Arc::new(AtomicUsize::new(0)),
         })
     }
 }
@@ -97,6 +102,7 @@ impl Engines for FakeEngines {
             kind,
             fail_on,
             calls: Cell::new(0),
+            decodes: Arc::clone(&self.decodes),
         }))
     }
 }
@@ -973,6 +979,26 @@ fn auto_detection_reads_speech_not_the_quiet_start_of_the_call() {
         "{:?}",
         done.lines
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29
+#[test]
+fn auto_staying_on_parakeet_decodes_each_microphone_chunk_once() {
+    let (root, store) = temp_store("auto-decodes-once");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // A minute of room noise and no words: the detection reads the whole microphone and stays on Parakeet.
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 60.0, 0.01);
+    let engines = FakeEngines::new();
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    let chunks =
+        delia_speech::plan_chunks(&vec![0.01; 60 * SAMPLE_RATE as usize], EngineKind::Parakeet);
+    assert!(chunks.len() > 1);
+    assert_eq!(engines.decodes.load(Ordering::Relaxed), chunks.len());
+    assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
     let _ = std::fs::remove_dir_all(root);
 }
 

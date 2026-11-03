@@ -14,6 +14,7 @@ use delia_core::note::{ErrorCode, Language, NoteStatus, SourceKind};
 use delia_core::pipeline::{Pipeline, PipelineEffect as Fx, PipelineEvent as Ev};
 use delia_core::transcript::{TimedWord, build};
 use delia_speech::{Chunk, EngineKind, plan_chunks_from, transcript_params};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
@@ -75,6 +76,9 @@ fn slot(kind: SourceKind) -> usize {
 struct RunState {
     decoder: Option<Box<dyn Decoder>>,
     words: [Vec<TimedWord>; 2],
+    /// R29: the words Auto's detection heard, by microphone chunk, which the run takes when it stays on Parakeet
+    /// instead of decoding those chunks again.
+    detected: HashMap<usize, Vec<TimedWord>>,
 }
 
 /// One pipeline run over a note's audio, from Stop or Retry to Done or Failed.
@@ -113,6 +117,7 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
     let mut state = RunState {
         decoder: None,
         words: [Vec::new(), Vec::new()],
+        detected: HashMap::new(),
     };
     loop {
         let effects = pipeline.handle(event);
@@ -232,6 +237,7 @@ fn prepare(
     if detect && first_speech_is_russian(inner, id, plan, state) {
         *kind = EngineKind::GigaAm;
         state.decoder = None;
+        state.detected.clear();
         plan.chunks = std::mem::take(&mut plan.gigaam_chunks);
     }
     plan.gigaam_chunks.clear();
@@ -250,8 +256,9 @@ fn prepare(
 }
 
 /// R29: Parakeet reads the microphone's chunks in order until the words it hears span `detectSeconds`, and the
-/// letters of the words within that span decide. Its decoder stays in the run, for the run itself when it stays on
-/// Parakeet. Anything that goes wrong here keeps Parakeet; the run itself then meets the same problem and fails.
+/// letters of the words within that span decide. Its decoder and the words of each chunk it read stay in the run,
+/// for the run itself when it stays on Parakeet, and each chunk reports progress (R2). Anything that goes wrong here
+/// keeps Parakeet; the run itself then meets the same problem and fails.
 fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> bool {
     let Some(mic) = plan.kinds.iter().position(|k| *k == SourceKind::Microphone) else {
         return false;
@@ -265,7 +272,10 @@ fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut Run
     let (detect_seconds, cyrillic_share) = delia_speech::auto_routing();
     let path = inner.store.audio_path(id, SourceKind::Microphone);
     let mut words: Vec<TimedWord> = Vec::new();
-    for chunk in plan.chunks[mic].iter().filter(|chunk| !chunk.silent) {
+    for (index, chunk) in plan.chunks[mic].iter().enumerate() {
+        if chunk.silent {
+            continue;
+        }
         let Ok(audio) = read_wav_range(&path, chunk.offset, chunk.len) else {
             break;
         };
@@ -273,7 +283,10 @@ fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut Run
         else {
             break;
         };
-        words.extend(found);
+        words.extend(found.iter().cloned());
+        state.detected.insert(index, found);
+        let done_ms = (chunk.offset + chunk.len) as u64 * 1000 / u64::from(SAMPLE_RATE);
+        inner.progress(id, ProgressStage::Microphone, done_ms, plan.totals_ms[mic]);
         if heard_enough(&words, detect_seconds) {
             break;
         }
@@ -302,6 +315,13 @@ fn decode(
         return Some(missing());
     };
     debug_assert!(!part.silent, "the pipeline never decodes a silent chunk");
+    if source_kind == SourceKind::Microphone
+        && let Some(found) = state.detected.remove(&chunk)
+    {
+        // R29: Auto's detection already decoded this chunk with the engine the run stayed on.
+        state.words[slot(source_kind)].extend(found);
+        return Some(Ev::ChunkDone { source, chunk });
+    }
     let audio = match read_wav_range(
         &inner.store.audio_path(id, source_kind),
         part.offset,
