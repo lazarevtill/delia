@@ -86,7 +86,10 @@ struct Inner {
     /// R31: the most kept audio of finished notes, in bytes.
     retention_bytes: u64,
     emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
+    /// Every note, newest first; the list and each note are served from here.
     notes: Mutex<Vec<Note>>,
+    /// How many note files could not be opened at launch.
+    unreadable: usize,
     recorder: Mutex<Option<Live>>,
     starting: AtomicBool,
     jobs: Sender<runner::Job>,
@@ -267,6 +270,7 @@ impl Notes {
         retention_bytes: u64,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     ) -> Notes {
+        let listing = store.list();
         let (jobs, inbox) = mpsc::channel::<runner::Job>();
         let inner = Arc::new(Inner {
             store,
@@ -275,6 +279,7 @@ impl Notes {
             retention_bytes,
             emit,
             notes: Mutex::new(Vec::new()),
+            unreadable: listing.unreadable.len(),
             recorder: Mutex::new(None),
             starting: AtomicBool::new(false),
             jobs,
@@ -290,7 +295,6 @@ impl Notes {
                 move || runner::serve(inner, inbox)
             })
             .expect("the notes runner thread");
-        let listing = inner.store.list();
         let mut queued = Vec::new();
         let mut kept = Vec::new();
         for note in listing.notes {
@@ -317,10 +321,12 @@ impl Notes {
         Notes { inner }
     }
 
-    /// The notes newest first, and how many could not be opened.
+    /// The notes newest first, and how many could not be opened at launch.
     pub fn list(&self) -> (Vec<Note>, usize) {
-        let listing = self.inner.store.list();
-        (listing.notes, listing.unreadable.len())
+        (
+            self.inner.notes.lock().unwrap().clone(),
+            self.inner.unreadable,
+        )
     }
 
     pub fn get(&self, id: &str) -> Option<Note> {

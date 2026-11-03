@@ -368,6 +368,12 @@ fn failed_save_keeps_audio_and_previous_lines() {
         Some(ErrorCode::SaveFailed)
     );
     assert_eq!(failed.lines[0].text, "the earlier lines");
+    let (list, _) = notes.list();
+    assert_eq!(
+        list.iter().find(|n| n.id == id).map(|n| n.status),
+        Some(NoteStatus::Failed),
+        "the list says what the note says, though its file could not be written"
+    );
     assert!(root.join(&id).join("mic.wav").exists());
     assert!(root.join(&id).join("system.wav").exists());
     let _ = std::fs::remove_dir_all(root);

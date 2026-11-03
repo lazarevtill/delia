@@ -287,7 +287,7 @@ fn can_record(
     Err(kind)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn settings_get(state: State<NotesState>) -> String {
     state
         .settings
@@ -299,7 +299,7 @@ pub fn settings_get(state: State<NotesState>) -> String {
 }
 
 /// R28: writes the meeting language; the next recording takes it (R29).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn settings_set_meeting_language(
     state: State<NotesState>,
     language: String,
@@ -328,7 +328,7 @@ pub async fn notes_set_language(
     .map_err(join_error)?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn notes_list(state: State<NotesState>) -> ListAnswer {
     let (notes, unreadable) = state.notes.list();
     ListAnswer {
@@ -341,7 +341,7 @@ pub fn notes_list(state: State<NotesState>) -> ListAnswer {
 }
 
 /// The note file as it is stored, verbatim.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn notes_get(state: State<NotesState>, id: String) -> Option<Value> {
     state
         .notes
@@ -426,7 +426,7 @@ pub async fn notes_export(
     .map_err(join_error)?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn notes_status(app: AppHandle, state: State<NotesState>) -> StatusView {
     status_view(&app, &state.notes.status())
 }
