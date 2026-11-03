@@ -34,6 +34,26 @@ impl WavWriter {
         Ok(())
     }
 
+    /// How many samples were written.
+    pub fn written(&self) -> usize {
+        self.samples as usize
+    }
+
+    /// After a failed write: the file is cut back to the samples counted as written, and writing goes on from
+    /// there. Bytes the failed write left half-written or buffered are dropped, and counted samples that never
+    /// reached the disk read back as silence, so every sample stays whole and on its place in the timeline.
+    pub fn recover(&mut self) -> io::Result<()> {
+        let file = self.out.get_ref().try_clone()?;
+        let end = 44 + 2 * u64::from(self.samples);
+        file.set_len(end)?;
+        let mut fresh = BufWriter::new(file);
+        fresh.seek(SeekFrom::Start(end))?;
+        let failed = std::mem::replace(&mut self.out, fresh);
+        // Taken apart rather than dropped: a dropped writer would try to flush its buffer once more.
+        drop(failed.into_parts());
+        Ok(())
+    }
+
     /// Writes the sizes into the header and closes the file.
     pub fn finish(mut self) -> io::Result<()> {
         self.out.flush()?;

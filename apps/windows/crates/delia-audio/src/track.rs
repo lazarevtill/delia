@@ -64,6 +64,8 @@ struct Channel {
     writer: Option<WavWriter>,
     /// The samples written so far.
     total: usize,
+    /// A write failed and the WAV has not been brought back yet (R17).
+    broken: bool,
 }
 
 impl Channel {
@@ -71,16 +73,29 @@ impl Channel {
         Ok(Channel {
             writer: Some(WavWriter::create(path)?),
             total: 0,
+            broken: false,
         })
     }
 
     /// R13: writes `samples` where `at` puts them on the timeline. A gap, from a late start, a reconnection or a
     /// loopback with nothing playing, becomes digital silence; callback jitter within `alignToleranceMs` is ignored;
     /// audio more than that early, over audio already written, is dropped.
+    /// After a failed write, each packet first tries to bring the WAV back (`WavWriter::recover`); the audio lost
+    /// meanwhile becomes silence, as a gap does.
     fn push_at(&mut self, samples: &[f32], at: Duration) -> io::Result<()> {
+        let result = self.write_at(samples, at);
+        self.broken = result.is_err();
+        result
+    }
+
+    fn write_at(&mut self, samples: &[f32], at: Duration) -> io::Result<()> {
         let Some(writer) = self.writer.as_mut() else {
             return Ok(());
         };
+        if self.broken {
+            writer.recover()?;
+            self.total = writer.written();
+        }
         let target = (at.as_secs_f64() * SAMPLE_RATE as f64).round() as usize;
         let tolerance = (config().align_tolerance_ms * u64::from(SAMPLE_RATE) / 1000) as usize;
         if self.total == 0 || target > self.total + tolerance {
@@ -102,7 +117,13 @@ impl Channel {
     }
 
     fn close(&mut self) -> io::Result<()> {
-        self.writer.take().map_or(Ok(()), WavWriter::finish)
+        let Some(mut writer) = self.writer.take() else {
+            return Ok(());
+        };
+        if self.broken {
+            writer.recover()?;
+        }
+        writer.finish()
     }
 }
 
@@ -286,7 +307,8 @@ fn queue_sink(queue: Queue, warnings: Warnings) -> impl FnMut(&[f32], Duration) 
 }
 
 /// The writer ends on `None`, not when every sender is gone: a capture thread left blocked in a driver after a
-/// timed-out open still holds one. A failed write is `write-failed` (R17) and stops the writing.
+/// timed-out open still holds one. A failed write is `write-failed` (R17), told once per failure, and the writing
+/// goes on once the disk takes it again.
 fn spawn_writer(
     mut channel: Channel,
     samples: Receiver<Option<(Duration, Vec<f32>)>>,
@@ -302,8 +324,10 @@ fn spawn_writer(
                 warn(&mut lock(&warnings), CaptureWarning::WriteFailed, max);
             };
             while let Ok(Some((at, chunk))) = samples.recv() {
-                if let Err(e) = channel.push_at(&chunk, at) {
-                    channel.writer = None;
+                let was_broken = channel.broken;
+                if let Err(e) = channel.push_at(&chunk, at)
+                    && !was_broken
+                {
                     failed(e);
                 }
                 if chunk.is_empty() {
@@ -436,6 +460,50 @@ mod tests {
             "the WAV was finished"
         );
         drop(orphan);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R13 R17
+    #[test]
+    fn a_failed_write_loses_only_its_own_audio_and_the_timeline_holds() {
+        let path = temp_path("write-fails.wav");
+        let mut channel = Channel::new(&path).unwrap();
+        let second = SAMPLE_RATE as usize;
+        channel.push_at(&vec![0.5; second], Duration::ZERO).unwrap();
+        // Another handle locks the whole file, as a scanner or a backup tool can: the next writes fail.
+        let other = std::fs::File::open(&path).unwrap();
+        other.lock().unwrap();
+        assert!(
+            channel
+                .push_at(&vec![0.5; second], Duration::from_secs(1))
+                .is_err()
+        );
+        assert!(
+            channel
+                .push_at(&vec![0.25; second], Duration::from_secs(2))
+                .is_err(),
+            "still locked: still failing"
+        );
+        other.unlock().unwrap();
+        drop(other);
+        channel
+            .push_at(&vec![0.75; second], Duration::from_secs(3))
+            .unwrap();
+        channel.close().unwrap();
+        let samples = read_wav(&path).unwrap();
+        assert_eq!(samples.len(), 4 * second, "the timeline holds");
+        assert!(
+            samples[3 * second..]
+                .iter()
+                .all(|v| (*v - 0.75).abs() < 0.001),
+            "audio after the failure is in its place"
+        );
+        assert!(
+            samples[..3 * second]
+                .iter()
+                .all(|v| *v == 0.0 || (*v - 0.5).abs() < 0.001),
+            "what was lost reads as silence, never as a broken sample"
+        );
         std::fs::remove_file(path).unwrap();
     }
 

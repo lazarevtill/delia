@@ -41,7 +41,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
   - a WASAPI discontinuity is `interrupted`, unless no packet had come yet, or it is the computer's sound after `loopbackIdleMs` or more with no packet: a loopback delivers nothing while nothing plays, so the discontinuity lost no audio
   - a device error or change is `disconnected`
   - a full writer queue is `overrun`
-  - a failed disk write is `write-failed`
+  - a failed disk write is `write-failed`; the source keeps recording once the disk takes writes again, and the audio lost meanwhile reads as silence on the timeline (R13)
 
   Each warning is kept once, and at most `maxWarningsPerSource` per source.
 
