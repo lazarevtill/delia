@@ -68,7 +68,12 @@
     });
   }
 
+  // The note the user picked last: only its changes are asked for again, so a change to the note still shown never
+  // overrides the newer pick while that answer is on its way.
+  let selected: string | null = null;
+
   function selectNote(id: string) {
+    selected = id;
     void openDetail(id);
   }
 
@@ -84,7 +89,7 @@
       }),
       listen<NotesChanged>("notes-changed", (event) => {
         void reloadList();
-        if (detail?.id === event.payload.id) {
+        if (selected === event.payload.id) {
           void openDetail(event.payload.id);
         }
         refreshStatus();
