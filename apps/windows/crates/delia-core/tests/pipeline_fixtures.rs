@@ -2,8 +2,11 @@
 
 use std::path::PathBuf;
 
+use delia_core::language::{heard_enough, sounds_russian};
 use delia_core::note::{ErrorCode, NoteStatus};
 use delia_core::pipeline::{Pipeline, PipelineEffect, PipelineEvent, Stage};
+use delia_core::retention::{KeptAudio, next_to_sweep};
+use delia_core::transcript::TimedWord;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
@@ -171,7 +174,7 @@ fn start_stages(text: &str) {
     }
 }
 
-// spec: recording R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12
+// spec: recording R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R29 R31
 #[test]
 fn recording_fixtures() {
     let dir = PathBuf::from(concat!(
@@ -185,10 +188,128 @@ fn recording_fixtures() {
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
         if file == "start-stages.json" {
             start_stages(&text);
+        } else if file == "retention.json" {
+            retention(&text);
+        } else if file == "auto-language.json" {
+            auto_language(&text);
         } else {
             replay(&file, &text);
         }
         count += 1;
     }
     assert!(count > 0, "no fixture in {}", dir.display());
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Retention {
+    #[serde(rename = "rules")]
+    _rules: IgnoredAny,
+    cases: Vec<RetentionCase>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct RetentionCase {
+    name: String,
+    budget: u64,
+    notes: Vec<RetentionNote>,
+    swept: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct RetentionNote {
+    id: String,
+    start_ms: i64,
+    status: String,
+    bytes: u64,
+    #[serde(default)]
+    stuck: bool,
+}
+
+/// R31: `retention.json` replays the sweep with every delete succeeding.
+fn retention(text: &str) {
+    let fixture: Retention =
+        serde_json::from_str(text).unwrap_or_else(|e| panic!("retention.json: {e}"));
+    assert!(!fixture.cases.is_empty(), "retention.json: no cases");
+    for case in fixture.cases {
+        let mut notes: Vec<KeptAudio> = case
+            .notes
+            .iter()
+            .map(|n| KeptAudio {
+                id: n.id.clone(),
+                start_ms: n.start_ms,
+                ready: NoteStatus::parse(&n.status)
+                    .unwrap_or_else(|| panic!("{}: status {:?}", case.name, n.status))
+                    == NoteStatus::Ready,
+                bytes: n.bytes,
+                stuck: n.stuck,
+            })
+            .collect();
+        let mut swept = Vec::new();
+        while let Some(id) = next_to_sweep(&notes, case.budget).map(str::to_string) {
+            let note = notes.iter_mut().find(|n| n.id == id).unwrap();
+            note.bytes = 0;
+            swept.push(id);
+        }
+        assert_eq!(swept, case.swept, "retention.json: {}", case.name);
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct AutoLanguage {
+    #[serde(rename = "rules")]
+    _rules: IgnoredAny,
+    detect_seconds: f64,
+    cyrillic_share: f64,
+    cases: Vec<AutoLanguageCase>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AutoLanguageCase {
+    name: String,
+    words: Vec<WordJson>,
+    enough: bool,
+    russian: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WordJson {
+    text: String,
+    start: f64,
+    end: f64,
+}
+
+/// R29: `auto-language.json` pins when Auto has heard enough and when that speech is Russian.
+fn auto_language(text: &str) {
+    let fixture: AutoLanguage =
+        serde_json::from_str(text).unwrap_or_else(|e| panic!("auto-language.json: {e}"));
+    assert!(!fixture.cases.is_empty(), "auto-language.json: no cases");
+    for case in fixture.cases {
+        let words: Vec<TimedWord> = case
+            .words
+            .into_iter()
+            .map(|w| TimedWord {
+                text: w.text,
+                start: w.start,
+                end: w.end,
+            })
+            .collect();
+        assert_eq!(
+            heard_enough(&words, fixture.detect_seconds),
+            case.enough,
+            "auto-language.json: {}: enough",
+            case.name
+        );
+        assert_eq!(
+            sounds_russian(&words, fixture.detect_seconds, fixture.cyrillic_share),
+            case.russian,
+            "auto-language.json: {}: russian",
+            case.name
+        );
+    }
 }

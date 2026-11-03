@@ -1,0 +1,157 @@
+{
+  "rules": [
+    "R31"
+  ],
+  "cases": [
+    {
+      "name": "under the budget nothing goes",
+      "budget": 100,
+      "notes": [
+        {
+          "id": "a",
+          "startMs": 1,
+          "status": "ready",
+          "bytes": 60
+        },
+        {
+          "id": "b",
+          "startMs": 2,
+          "status": "ready",
+          "bytes": 40
+        }
+      ],
+      "swept": []
+    },
+    {
+      "name": "the oldest ready notes go until the rest fits",
+      "budget": 50,
+      "notes": [
+        {
+          "id": "c",
+          "startMs": 3,
+          "status": "ready",
+          "bytes": 30
+        },
+        {
+          "id": "a",
+          "startMs": 1,
+          "status": "ready",
+          "bytes": 40
+        },
+        {
+          "id": "b",
+          "startMs": 2,
+          "status": "ready",
+          "bytes": 30
+        }
+      ],
+      "swept": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "name": "failed, processing and recording notes are neither counted nor swept",
+      "budget": 50,
+      "notes": [
+        {
+          "id": "f",
+          "startMs": 0,
+          "status": "failed",
+          "bytes": 500
+        },
+        {
+          "id": "p",
+          "startMs": 1,
+          "status": "processing",
+          "bytes": 500
+        },
+        {
+          "id": "r",
+          "startMs": 2,
+          "status": "recording",
+          "bytes": 500
+        },
+        {
+          "id": "d",
+          "startMs": 3,
+          "status": "ready",
+          "bytes": 50
+        }
+      ],
+      "swept": []
+    },
+    {
+      "name": "notes with the same start go in id order",
+      "budget": 0,
+      "notes": [
+        {
+          "id": "b",
+          "startMs": 5,
+          "status": "ready",
+          "bytes": 1
+        },
+        {
+          "id": "a",
+          "startMs": 5,
+          "status": "ready",
+          "bytes": 1
+        }
+      ],
+      "swept": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "name": "a ready note without audio is passed over",
+      "budget": 10,
+      "notes": [
+        {
+          "id": "a",
+          "startMs": 1,
+          "status": "ready",
+          "bytes": 0
+        },
+        {
+          "id": "b",
+          "startMs": 2,
+          "status": "ready",
+          "bytes": 30
+        }
+      ],
+      "swept": [
+        "b"
+      ]
+    },
+    {
+      "name": "audio that can't be deleted still counts, and the sweep goes on with the next note",
+      "budget": 60,
+      "notes": [
+        {
+          "id": "a",
+          "startMs": 1,
+          "status": "ready",
+          "bytes": 50,
+          "stuck": true
+        },
+        {
+          "id": "b",
+          "startMs": 2,
+          "status": "ready",
+          "bytes": 30
+        },
+        {
+          "id": "c",
+          "startMs": 3,
+          "status": "ready",
+          "bytes": 30
+        }
+      ],
+      "swept": [
+        "b",
+        "c"
+      ]
+    }
+  ]
+}

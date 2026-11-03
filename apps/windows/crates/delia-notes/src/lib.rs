@@ -13,6 +13,7 @@ use delia_audio::config as audio_config;
 use delia_core::note::{
     CaptureWarning, ErrorCode, Note, NoteError, NoteStatus, SourceInfo, SourceKind,
 };
+use delia_core::retention::{KeptAudio, next_to_sweep};
 use delia_store::notes::NoteStore;
 use recorder::Recorder;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -222,26 +223,29 @@ pub fn sweep_audio(
             })
             .sum::<u64>()
     };
-    let mut ready: Vec<&delia_core::note::Note> = notes
+    let mut kept: Vec<KeptAudio> = notes
         .iter()
-        .filter(|n| n.status == NoteStatus::Ready)
+        .map(|n| KeptAudio {
+            id: n.id.clone(),
+            start_ms: n.start_ms,
+            ready: n.status == NoteStatus::Ready,
+            bytes: size(&n.id),
+            stuck: false,
+        })
         .collect();
-    ready.sort_by_key(|n| n.start_ms);
-    let mut total: u64 = ready.iter().map(|n| size(&n.id)).sum();
     let mut first_error = None;
-    for note in ready {
-        if total <= budget {
-            break;
+    while let Some(id) = next_to_sweep(&kept, budget).map(str::to_string) {
+        let result = store.delete_audio(&id);
+        let note = kept
+            .iter_mut()
+            .find(|n| n.id == id)
+            .expect("swept from the list");
+        note.bytes = size(&id);
+        if let Err(e) = result {
+            eprintln!("could not sweep the audio of note {id}: {e}");
+            note.stuck = true;
+            first_error.get_or_insert(std::io::Error::new(e.kind(), format!("note {id}: {e}")));
         }
-        let before = size(&note.id);
-        if let Err(e) = store.delete_audio(&note.id) {
-            eprintln!("could not sweep the audio of note {}: {e}", note.id);
-            first_error.get_or_insert(std::io::Error::new(
-                e.kind(),
-                format!("note {}: {e}", note.id),
-            ));
-        }
-        total = total.saturating_sub(before - size(&note.id).min(before));
     }
     first_error.map_or(Ok(()), Err)
 }

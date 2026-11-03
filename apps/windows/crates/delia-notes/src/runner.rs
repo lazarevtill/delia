@@ -9,6 +9,7 @@
 use crate::Inner;
 use crate::engines::Decoder;
 use delia_audio::{SAMPLE_RATE, read_wav, read_wav_range};
+use delia_core::language::{heard_enough, sounds_russian};
 use delia_core::note::{ErrorCode, Language, NoteStatus, SourceKind};
 use delia_core::pipeline::{Pipeline, PipelineEffect as Fx, PipelineEvent as Ev};
 use delia_core::transcript::{TimedWord, build};
@@ -266,35 +267,11 @@ fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut Run
             break;
         };
         words.extend(found);
-        if let (Some(first), Some(last)) = (words.first(), words.last())
-            && last.end - first.start >= detect_seconds
-        {
+        if heard_enough(&words, detect_seconds) {
             break;
         }
     }
-    let Some(start) = words.first().map(|w| w.start) else {
-        return false;
-    };
-    let text: String = words
-        .iter()
-        .filter(|w| w.start < start + detect_seconds)
-        .map(|w| w.text.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
-    mostly_cyrillic(&text, cyrillic_share)
-}
-
-/// R29: whether at least `share` of the text's letters are Cyrillic.
-fn mostly_cyrillic(text: &str, share: f64) -> bool {
-    let mut letters = 0usize;
-    let mut cyrillic = 0usize;
-    for c in text.chars().filter(|c| c.is_alphabetic()) {
-        letters += 1;
-        if ('\u{0400}'..='\u{04FF}').contains(&c) {
-            cyrillic += 1;
-        }
-    }
-    letters > 0 && cyrillic as f64 / letters as f64 >= share
+    sounds_russian(&words, detect_seconds, cyrillic_share)
 }
 
 /// R3, R4, R7: one chunk read and decoded, and its words kept.

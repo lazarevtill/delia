@@ -121,6 +121,11 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 
 `start-stages.json` holds the starting stages of R11 instead: `{"rules": ["R11"], "cases": [{"status": "processing", "stage": {"type": "recording"}}]}`.
 
+Two files pin pure rules outside the state machine:
+
+- `retention.json` (R31): `{"rules": ["R31"], "cases": [{"name": "…", "budget": 50, "notes": [{"id": "a", "startMs": 1, "status": "ready", "bytes": 40, "stuck": false}], "swept": ["a"]}]}`. The sweep is replayed with every delete succeeding: while the ready notes' bytes are over `budget`, the oldest ready note that still has audio and is not `stuck` (its delete failed) goes, ties in id order; `swept` lists them in order.
+- `auto-language.json` (R29): `{"rules": ["R29"], "detectSeconds": 20, "cyrillicShare": 0.6, "cases": [{"name": "…", "words": [{"text": "…", "start": 0, "end": 0.5}], "enough": false, "russian": true}]}`. `enough`: the words span `detectSeconds`, from the first word's start to the last word's end. `russian`: at least `cyrillicShare` of the letters of the words starting within `detectSeconds` of the first word are Cyrillic (U+0400 to U+04FF); no letters is not Russian.
+
 | File | Rules | What it pins |
 |---|---|---|
 | `happy-path.json` | R1 R2 R4 R5 | recording; `stop`; `audioPrepared` `[[false, false], [false]]`, no diarize; decodes 0/0, 0/1, 1/0; `saveReady`; `saved` → `deleteAudio`; `audioDeleted` → done |
@@ -140,7 +145,7 @@ Both apps' tests replay every file in `shared/fixtures/recording/`. A pipeline f
 
 ## Code
 
-- Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the transcript builder (R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
+- Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the transcript builder (R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, Auto's decision (R29) in `apps/windows/crates/delia-core/src/language.rs`, the retention sweep's order (R31) in `apps/windows/crates/delia-core/src/retention.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
 - Windows: `apps/windows/crates/delia-notes`: the recorder (R22, R25, R26) in `apps/windows/crates/delia-notes/src/recorder.rs` and `src/lib.rs`, the runner (R2 to R9, R22 to R24) in `src/runner.rs`, the engines behind a trait in `src/engines.rs`, and the runner tests in `apps/windows/crates/delia-notes/tests/runner.rs`.
 - Windows: the commands and the events of `apps/windows/shell/src/notes.rs` (R22 to R25), and the Record control, the Notes list and detail of `apps/windows/ui/src/components/RecordControl.svelte` and `apps/windows/ui/src/pages/Notes.svelte` with their helpers in `apps/windows/ui/src/lib/notes.ts` (R26: the only start is the Record click), and the end-to-end loopback proof (R27) in `apps/windows/crates/delia-notes/tests/hw_loopback.rs`.
 - Windows: `apps/windows/crates/delia-audio`: the WAV timeline (R13), device recovery (R16) and the queue and write warnings (R17) in `apps/windows/crates/delia-audio/src/track.rs`, the WAV files (R14) in `apps/windows/crates/delia-audio/src/wav.rs`, the default devices (R15) in `apps/windows/crates/delia-audio/src/device.rs`, the stream and its warnings (R17) in `apps/windows/crates/delia-audio/src/capture.rs`, and the 16 kHz resampler in `apps/windows/crates/delia-audio/src/resample.rs`.

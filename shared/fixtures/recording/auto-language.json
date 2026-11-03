@@ -1,0 +1,134 @@
+{
+  "rules": [
+    "R29"
+  ],
+  "detectSeconds": 20,
+  "cyrillicShare": 0.6,
+  "cases": [
+    {
+      "name": "mostly Cyrillic letters are Russian",
+      "words": [
+        {
+          "text": "привет",
+          "start": 0,
+          "end": 0.5
+        },
+        {
+          "text": "ok",
+          "start": 1,
+          "end": 1.2
+        }
+      ],
+      "enough": false,
+      "russian": true
+    },
+    {
+      "name": "English is not Russian",
+      "words": [
+        {
+          "text": "hello",
+          "start": 0,
+          "end": 0.5
+        }
+      ],
+      "enough": false,
+      "russian": false
+    },
+    {
+      "name": "no words: not enough, and not Russian",
+      "words": [],
+      "enough": false,
+      "russian": false
+    },
+    {
+      "name": "the span counts from the first word, not from the start of the call",
+      "words": [
+        {
+          "text": "да",
+          "start": 40,
+          "end": 41
+        },
+        {
+          "text": "hello",
+          "start": 60.5,
+          "end": 61
+        }
+      ],
+      "enough": true,
+      "russian": true
+    },
+    {
+      "name": "words after the span do not count",
+      "words": [
+        {
+          "text": "hello",
+          "start": 0,
+          "end": 1
+        },
+        {
+          "text": "world",
+          "start": 2,
+          "end": 3
+        },
+        {
+          "text": "привет",
+          "start": 25,
+          "end": 26
+        }
+      ],
+      "enough": true,
+      "russian": false
+    },
+    {
+      "name": "exactly the share is Russian",
+      "words": [
+        {
+          "text": "абв",
+          "start": 0,
+          "end": 1
+        },
+        {
+          "text": "ab",
+          "start": 1,
+          "end": 2
+        }
+      ],
+      "enough": false,
+      "russian": true
+    },
+    {
+      "name": "digits and punctuation are not letters",
+      "words": [
+        {
+          "text": "123,",
+          "start": 0,
+          "end": 1
+        },
+        {
+          "text": "да.",
+          "start": 1,
+          "end": 2
+        }
+      ],
+      "enough": false,
+      "russian": true
+    },
+    {
+      "name": "ё and other letters of the Cyrillic block count",
+      "words": [
+        {
+          "text": "ёж",
+          "start": 0,
+          "end": 1
+        },
+        {
+          "text": "a",
+          "start": 1,
+          "end": 2
+        }
+      ],
+      "enough": false,
+      "russian": true
+    }
+  ]
+}
