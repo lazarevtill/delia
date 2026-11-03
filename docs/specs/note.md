@@ -95,7 +95,7 @@ Both apps' tests read every file in `shared/fixtures/note/`. `python tools/delia
 
 - `valid/` (R1, R2):
   - `recording.json`: status recording, `endMs` null, two sources with no devices, `received` false, peak 0 and no warnings; no speakers, no lines.
-  - `ready-call.json`, id `1762070400000`: status ready; a microphone source and a system source, the system one with warnings `["interrupted"]`; speakers `me` ("Me", color 0, `isMe` true), `p2` ("Person 2", 1) and `p3` ("Person 3", 2), all with a null `voicePrint`; four lines: one in Cyrillic, one with a `"quoted"` word and a backslash, one with a tab and a U+0001 character (written `\t` and `\u0001`), and one past one hour (`startMs` 3725000).
+  - `ready-call.json`, id `1762070400000`: status ready; a microphone source and a system source, the system one with warnings `["interrupted"]`; speakers `me` ("Me", color 0, `isMe` true), `p2` ("Person 2", 1) and `p3` ("Person 3", 2), all with a null `voicePrint`; four lines: one in Cyrillic, one with a `"quoted"` word and a backslash, one with a tab, U+0001, a backspace, a form feed and U+001F (written `\t`, `\u0001`, `\b`, `\f` and `\u001f`, the short escapes where JSON has one and lowercase hex otherwise), and one past one hour (`startMs` 3725000).
   - `failed.json`: status failed, error `{"code": "decode-failed", "detail": "sherpa-onnx returned no result"}`, and one live line kept.
   - `russian-prints.json`: language `ru`, and speakers `p2` and `p3` with a `voicePrint` of eight integers.
   - `no-speech.json`: ready, speakers `[me]`, lines `[]`.

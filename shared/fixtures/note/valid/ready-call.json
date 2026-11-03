@@ -73,7 +73,7 @@
       "speaker": "p3",
       "startMs": 600500,
       "endMs": 604000,
-      "text": "Paste it as name\tvalue\u0001 then."
+      "text": "Paste it as name\tvalue\u0001\b\f\u001f then."
     },
     {
       "id": "l4",
