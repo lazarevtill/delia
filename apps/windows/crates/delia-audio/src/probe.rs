@@ -3,7 +3,7 @@
 //! Setup's short device check (setup R16): open a source, note whether audio arrives and how loud, keep no sample,
 //! close it.
 
-use crate::capture::{Capture, levels};
+use crate::capture::{Capture, OpenError, levels};
 use crate::{Source, default_device, lock};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -16,9 +16,8 @@ pub struct Probe {
 }
 
 /// Opens `source`'s device for `seconds`. The error is the cause: no device, or the one the device or Windows gave.
-pub fn probe(source: Source, seconds: f64) -> Result<Probe, String> {
-    let device = default_device(source)
-        .ok_or_else(|| cpal::Error::from(cpal::ErrorKind::DeviceNotAvailable).to_string())?;
+pub fn probe(source: Source, seconds: f64) -> Result<Probe, OpenError> {
+    let device = default_device(source).ok_or(OpenError::NoDevice)?;
     let heard = Arc::new(Mutex::new((false, 0.0f32)));
     let sink = Arc::clone(&heard);
     let mut capture = Capture::start(
@@ -35,7 +34,7 @@ pub fn probe(source: Source, seconds: f64) -> Result<Probe, String> {
     std::thread::sleep(Duration::from_secs_f64(seconds));
     capture.stop();
     if let Some(error) = capture.error() {
-        return Err(error);
+        return Err(OpenError::Device(error));
     }
     let (received, peak) = *lock(&heard);
     Ok(Probe {

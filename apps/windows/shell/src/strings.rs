@@ -611,4 +611,46 @@ pub mod s {
         let ru = "Разделы";
         pick(en, ru).to_string()
     }
+
+    pub fn audio_cause_no_device() -> String {
+        let en = "no device is connected";
+        let ru = "устройство не подключено";
+        pick(en, ru).to_string()
+    }
+
+    pub fn audio_cause_no_answer(a0: &str) -> String {
+        let en = "the device did not answer in {0} ms";
+        let ru = "устройство не ответило за {0} мс";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn audio_cause_format(a0: &str) -> String {
+        let en = "the device's sample format {0} is not supported";
+        let ru = "формат звука устройства {0} не поддерживается";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn download_error_status(a0: &str) -> String {
+        let en = "the server answered HTTP {0}";
+        let ru = "сервер ответил HTTP {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn download_error_redirects(a0: &str) -> String {
+        let en = "more than {0} redirects";
+        let ru = "больше {0} перенаправлений";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn download_error_too_long(a0: &str) -> String {
+        let en = "{0} is larger than the manifest says";
+        let ru = "{0} больше, чем указано в манифесте";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn unit_percent(a0: &str) -> String {
+        let en = "{0} %";
+        let ru = "{0} %";
+        fill(pick(en, ru), &[a0])
+    }
 }

@@ -486,4 +486,39 @@ export const S = {
     const ru = "Разделы";
     return pick(en, ru);
   },
+  audioCauseNoDevice(): string {
+    const en = "no device is connected";
+    const ru = "устройство не подключено";
+    return pick(en, ru);
+  },
+  audioCauseNoAnswer(a0: string): string {
+    const en = "the device did not answer in {0} ms";
+    const ru = "устройство не ответило за {0} мс";
+    return fill(pick(en, ru), [a0]);
+  },
+  audioCauseFormat(a0: string): string {
+    const en = "the device's sample format {0} is not supported";
+    const ru = "формат звука устройства {0} не поддерживается";
+    return fill(pick(en, ru), [a0]);
+  },
+  downloadErrorStatus(a0: string): string {
+    const en = "the server answered HTTP {0}";
+    const ru = "сервер ответил HTTP {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  downloadErrorRedirects(a0: string): string {
+    const en = "more than {0} redirects";
+    const ru = "больше {0} перенаправлений";
+    return fill(pick(en, ru), [a0]);
+  },
+  downloadErrorTooLong(a0: string): string {
+    const en = "{0} is larger than the manifest says";
+    const ru = "{0} больше, чем указано в манифесте";
+    return fill(pick(en, ru), [a0]);
+  },
+  unitPercent(a0: string): string {
+    const en = "{0} %";
+    const ru = "{0} %";
+    return fill(pick(en, ru), [a0]);
+  },
 };

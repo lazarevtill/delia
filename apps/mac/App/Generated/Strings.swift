@@ -595,4 +595,46 @@ enum S {
         let ru = "Разделы"
         return pick(en, ru)
     }
+
+    static func audioCauseNoDevice() -> String {
+        let en = "no device is connected"
+        let ru = "устройство не подключено"
+        return pick(en, ru)
+    }
+
+    static func audioCauseNoAnswer(_ a0: String) -> String {
+        let en = "the device did not answer in {0} ms"
+        let ru = "устройство не ответило за {0} мс"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func audioCauseFormat(_ a0: String) -> String {
+        let en = "the device's sample format {0} is not supported"
+        let ru = "формат звука устройства {0} не поддерживается"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func downloadErrorStatus(_ a0: String) -> String {
+        let en = "the server answered HTTP {0}"
+        let ru = "сервер ответил HTTP {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func downloadErrorRedirects(_ a0: String) -> String {
+        let en = "more than {0} redirects"
+        let ru = "больше {0} перенаправлений"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func downloadErrorTooLong(_ a0: String) -> String {
+        let en = "{0} is larger than the manifest says"
+        let ru = "{0} больше, чем указано в манифесте"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func unitPercent(_ a0: String) -> String {
+        let en = "{0} %"
+        let ru = "{0} %"
+        return fill(pick(en, ru), [a0])
+    }
 }

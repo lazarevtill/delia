@@ -38,7 +38,9 @@ pub enum NetError {
         from: String,
         to: String,
     },
-    TooManyRedirects,
+    TooManyRedirects {
+        max: u32,
+    },
     Checksum {
         file: String,
     },
@@ -56,7 +58,7 @@ impl fmt::Display for NetError {
             NetError::Redirect { from, to } => {
                 write!(f, "{from} redirected to {to}, which is not an allowed host")
             }
-            NetError::TooManyRedirects => write!(f, "more than {} redirects", CONFIG.max_redirects),
+            NetError::TooManyRedirects { max } => write!(f, "more than {max} redirects"),
             NetError::Checksum { file } => write!(f, "{file} did not match its checksum"),
             NetError::TooLong { file } => write!(f, "{file} is larger than the manifest says"),
             NetError::Io(e) | NetError::Network(e) => f.write_str(e),
@@ -257,7 +259,9 @@ fn get(http: &Http, file: &ModelFile) -> Result<Response<ureq::Body>, NetError> 
             };
         }
         if redirects == CONFIG.max_redirects {
-            return Err(NetError::TooManyRedirects);
+            return Err(NetError::TooManyRedirects {
+                max: CONFIG.max_redirects,
+            });
         }
         redirects += 1;
         let location = response
@@ -597,7 +601,7 @@ mod tests {
         };
         let result = download_file(&Http::loopback(), &three, tmp.path(), &mut |_| {});
         assert!(
-            matches!(result, Err(NetError::TooManyRedirects)),
+            matches!(result, Err(NetError::TooManyRedirects { .. })),
             "{result:?}"
         );
         assert_eq!(server.requests.load(Ordering::SeqCst) - before, 3);

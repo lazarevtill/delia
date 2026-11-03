@@ -2,6 +2,7 @@
   // Every setup step with its state, its reason and its actions (setup R14); the Setup page and Settings both show it.
   import { actionLabel, actions, stateLabel, stepName } from "./setup.ts";
   import type { Action, StepView } from "./setup.ts";
+  import { S } from "./strings.ts";
 
   let { steps, onAction }: { steps: StepView[]; onAction: (action: Action, id: string) => void } = $props();
 </script>
@@ -13,7 +14,7 @@
         <span class="name">{stepName(step.id)}</span>
         <span class="state" class:done={step.state === "done"}>{stateLabel(step.state)}</span>
         {#if step.state === "running" && step.progress !== null}
-          <span class="state">{Math.round(step.progress * 100)} %</span>
+          <span class="state">{S.unitPercent(String(Math.round(step.progress * 100)))}</span>
         {/if}
         {#each actions(step) as action (action)}
           <button onclick={() => onAction(action, step.id)}>{actionLabel(action)}</button>

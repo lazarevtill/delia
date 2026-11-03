@@ -2,7 +2,7 @@
 //! Tauri commands. `delia_core::setup::SetupRunner` decides which step starts; this file runs it and reports back.
 
 use crate::strings::s;
-use delia_audio::{Probe, Source, probe};
+use delia_audio::{OpenError, Probe, Source, probe};
 use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, enough_disk};
 use delia_core::version::version_at_least;
 use delia_net::{Http, NetError, install_set, set_installed};
@@ -273,15 +273,27 @@ fn test_device(source: Source) -> Result<(), String> {
 
 /// R16: why a device test failed. The microphone must open and send audio; the loopback must only open, because it
 /// sends nothing while nothing plays.
-fn probe_reason(source: Source, result: &Result<Probe, String>) -> Option<String> {
+fn probe_reason(source: Source, result: &Result<Probe, OpenError>) -> Option<String> {
     match (source, result) {
         // The text adds its own full stop after the cause.
-        (Source::Microphone, Err(cause)) => Some(s::setup_fail_mic(cause.trim_end_matches('.'))),
+        (Source::Microphone, Err(e)) => {
+            Some(s::setup_fail_mic(open_cause(e).trim_end_matches('.')))
+        }
         (Source::Microphone, Ok(probe)) if !probe.received => Some(s::setup_fail_mic_silent(
             &delia_audio::config().probe_seconds.to_string(),
         )),
-        (Source::System, Err(cause)) => Some(s::setup_fail_system_audio(cause)),
+        (Source::System, Err(e)) => Some(s::setup_fail_system_audio(&open_cause(e))),
         _ => None,
+    }
+}
+
+/// Why a device did not open, in the user's language; what the device or Windows said stays as they said it.
+fn open_cause(error: &OpenError) -> String {
+    match error {
+        OpenError::NoDevice => s::audio_cause_no_device(),
+        OpenError::NoAnswer(ms) => s::audio_cause_no_answer(&ms.to_string()),
+        OpenError::Format(format) => s::audio_cause_format(format),
+        OpenError::Device(text) => text.clone(),
     }
 }
 
@@ -302,7 +314,15 @@ fn download_failed(error: &NetError) -> String {
     match error {
         NetError::Checksum { file } => s::setup_fail_checksum(file),
         NetError::Redirect { from, to } => s::setup_fail_redirect(from, to),
-        other => s::setup_fail_download(&other.to_string()),
+        NetError::Status(code) => {
+            s::setup_fail_download(&s::download_error_status(&code.to_string()))
+        }
+        NetError::TooManyRedirects { max } => {
+            s::setup_fail_download(&s::download_error_redirects(&max.to_string()))
+        }
+        NetError::TooLong { file } => s::setup_fail_download(&s::download_error_too_long(file)),
+        // What the network or the disk said, as it said it.
+        NetError::Io(text) | NetError::Network(text) => s::setup_fail_download(text),
     }
 }
 
@@ -387,7 +407,7 @@ mod tests {
         run_caught, run_step, steps_to_rerun, view, windows_version,
     };
     use crate::strings::s;
-    use delia_audio::{Probe, Source};
+    use delia_audio::{OpenError, Probe, Source};
     use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState};
     use serde_json::json;
     use std::collections::BTreeMap;
@@ -509,14 +529,22 @@ mod tests {
                 peak: if received { 0.2 } else { 0.0 },
             })
         };
-        let denied = Err("Access is denied. (0x80070005)".to_string());
+        let denied = Err(OpenError::Device(
+            "Access is denied. (0x80070005)".to_string(),
+        ));
         assert_eq!(
             probe_reason(Source::Microphone, &denied),
             Some(s::setup_fail_mic("Access is denied. (0x80070005)"))
         );
         assert_eq!(
-            probe_reason(Source::Microphone, &Err("No device.".into())),
-            Some(s::setup_fail_mic("No device"))
+            probe_reason(Source::Microphone, &Err(OpenError::NoDevice)),
+            Some(s::setup_fail_mic(&s::audio_cause_no_device()))
+        );
+        assert_eq!(
+            probe_reason(Source::System, &Err(OpenError::NoAnswer(5000))),
+            Some(s::setup_fail_system_audio(&s::audio_cause_no_answer(
+                "5000"
+            )))
         );
         let seconds = delia_audio::config().probe_seconds.to_string();
         assert_eq!(

@@ -379,6 +379,34 @@
     "nav.label": {
       "en": "Pages",
       "ru": "Разделы"
+    },
+    "audio.cause.no-device": {
+      "en": "no device is connected",
+      "ru": "устройство не подключено"
+    },
+    "audio.cause.no-answer": {
+      "en": "the device did not answer in {0} ms",
+      "ru": "устройство не ответило за {0} мс"
+    },
+    "audio.cause.format": {
+      "en": "the device's sample format {0} is not supported",
+      "ru": "формат звука устройства {0} не поддерживается"
+    },
+    "download.error.status": {
+      "en": "the server answered HTTP {0}",
+      "ru": "сервер ответил HTTP {0}"
+    },
+    "download.error.redirects": {
+      "en": "more than {0} redirects",
+      "ru": "больше {0} перенаправлений"
+    },
+    "download.error.too-long": {
+      "en": "{0} is larger than the manifest says",
+      "ru": "{0} больше, чем указано в манифесте"
+    },
+    "unit.percent": {
+      "en": "{0} %",
+      "ru": "{0} %"
     }
   }
 }
