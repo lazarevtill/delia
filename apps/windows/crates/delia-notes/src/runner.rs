@@ -88,6 +88,14 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
         (inner.emit)(crate::NotesEvent::Changed(id.to_string()));
         return;
     }
+    // R29, R32: the run uses the chosen language, and the note takes it, so a Retry after a failure uses it too.
+    if let Job::Retranscribe(_, language) = &job {
+        inner.update(id, |note| {
+            let changed = note.language != *language;
+            note.language = *language;
+            changed
+        });
+    }
     let mut kind = match &job {
         Job::Retranscribe(_, language) => EngineKind::for_language(*language),
         _ => EngineKind::for_language(note.language),

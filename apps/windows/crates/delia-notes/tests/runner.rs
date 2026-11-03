@@ -740,3 +740,39 @@ fn retranscribe_and_record_refuse_an_engine_that_is_not_installed() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+// spec: recording R29 R32
+#[test]
+fn retranscribe_routes_by_the_chosen_language_and_the_note_takes_it() {
+    let (root, store) = temp_store("retranscribe-language");
+    let id = store.create(1000).unwrap();
+    let mut ready = note(&id, NoteStatus::Ready);
+    ready.end_ms = Some(6000);
+    ready.speakers = vec![me_speaker()];
+    store.save(&ready).unwrap(); // saved as Auto
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 5.0, 0.1);
+    let engines = FakeEngines::new();
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+
+    // Russian: straight to GigaAM, no Auto detection pass.
+    notes.retranscribe(&id, Language::Russian).unwrap();
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(*engines.seen.lock().unwrap(), ["gigaam"]);
+    let russian = notes.get(&id).unwrap();
+    assert_eq!(russian.status, NoteStatus::Ready);
+    assert_eq!(
+        russian.language,
+        Language::Russian,
+        "the note takes the chosen language"
+    );
+
+    // Auto on a Russian note: the detection runs (Parakeet hears Cyrillic), then GigaAM.
+    engines.seen.lock().unwrap().clear();
+    notes.retranscribe(&id, Language::Auto).unwrap();
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(*engines.seen.lock().unwrap(), ["parakeet", "gigaam"]);
+    assert_eq!(notes.get(&id).unwrap().language, Language::Auto);
+    let _ = std::fs::remove_dir_all(root);
+}
