@@ -301,13 +301,21 @@ impl Notes {
             .expect("the notes runner thread");
         let mut queued = Vec::new();
         let mut kept = Vec::new();
-        for note in listing.notes {
+        for mut note in listing.notes {
             match note.status {
                 NoteStatus::Ready => {
                     // R31: audio in the folder of a finished note is kept under the retention budget.
                     kept.push(note);
                 }
                 NoteStatus::Recording | NoteStatus::Processing => {
+                    // R11, R22: a call cut off while recording runs from its stop like any other, and says so while
+                    // it waits its turn. A failed save keeps it recording on disk, which the next launch resumes too.
+                    if note.status == NoteStatus::Recording {
+                        note.status = NoteStatus::Processing;
+                        if let Err(e) = inner.store.save(&note) {
+                            eprintln!("could not save note {} as processing: {e}", note.id);
+                        }
+                    }
                     queued.push(note.id.clone());
                     kept.push(note);
                 }

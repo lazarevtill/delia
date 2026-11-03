@@ -489,6 +489,34 @@ fn language_can_change_only_while_recording_or_failed() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R11 R22
+#[test]
+fn a_call_cut_off_while_recording_says_processing_while_it_waits_at_launch() {
+    let (root, store) = temp_store("resume-waits-processing");
+    let older = store.create(1000).unwrap();
+    store.save(&note(&older, NoteStatus::Recording)).unwrap();
+    write_wav(&store.audio_path(&older, SourceKind::Microphone), 1.0, 0.1);
+    let newer = store.create(2000).unwrap();
+    store.save(&note(&newer, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&newer, SourceKind::Microphone), 1.0, 0.1);
+    let engines = FakeEngines::new();
+    // The newer note runs first and holds the runner until released.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    *engines.before.lock().unwrap() = Some(Box::new(move || {
+        let _ = held.lock().unwrap().recv();
+    }));
+    let notes = open(NoteStore::at(root.clone()).unwrap(), engines);
+
+    assert_eq!(notes.get(&older).unwrap().status, NoteStatus::Processing);
+    let saved = std::fs::read_to_string(root.join(&older).join("note.json")).unwrap();
+    assert!(saved.contains("\"status\": \"processing\""), "{saved}");
+    release.send(()).unwrap();
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.get(&older).unwrap().status, NoteStatus::Ready);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R29 R30
 #[test]
 fn a_note_language_whose_engine_is_not_installed_is_refused() {
