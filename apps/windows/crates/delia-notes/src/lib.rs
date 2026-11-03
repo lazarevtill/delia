@@ -510,16 +510,22 @@ impl Notes {
         Ok(())
     }
 
-    /// R29: changes a note's language while it is recording or failed; the next run uses the new engine.
+    /// R29: changes a note's language while it is recording or failed; the next run uses the new engine, which must
+    /// be installed (R30).
     pub fn set_language(
         &self,
         id: &str,
         language: delia_core::note::Language,
     ) -> Result<(), ActionError> {
+        let kind = delia_speech::EngineKind::for_language(language);
         let mut outcome = Err(ActionError::NoNote);
         self.inner.update(id, |note| {
             if !matches!(note.status, NoteStatus::Recording | NoteStatus::Failed) {
                 outcome = Err(ActionError::Changed);
+                return false;
+            }
+            if !self.inner.engines.installed(kind) {
+                outcome = Err(ActionError::ModelMissing(kind));
                 return false;
             }
             outcome = Ok(());

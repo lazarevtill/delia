@@ -71,7 +71,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_stop()` | Stops the recording and hands the note to the runner. |
 | `notes_retry(id)` | Runs a failed note again. |
 | `notes_retranscribe(id, language)` | Transcribes a ready note again with the engine of `auto` or `ru` (R32). |
-| `notes_set_language(id, language)` | Changes a recording or failed note's language (R29). |
+| `notes_set_language(id, language)` | Changes a recording or failed note's language (R29); refused with the words of R30 when that language's engine is not installed. |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
 | `settings_get()` | Returns the meeting language, `auto` or `ru`. |
 | `settings_set_meeting_language(language)` | Saves the meeting language (R28). |

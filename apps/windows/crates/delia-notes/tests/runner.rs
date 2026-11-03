@@ -473,7 +473,9 @@ fn language_can_change_only_while_recording_or_failed() {
     store.save(&note(&rec_id, NoteStatus::Recording)).unwrap();
     drop(store);
 
-    let notes = open(NoteStore::at(root.clone()).unwrap(), FakeEngines::new());
+    let engines = FakeEngines::new();
+    engines.gigaam_installed.store(true, Ordering::Relaxed); // R30: Russian needs GigaAM
+    let notes = open(NoteStore::at(root.clone()).unwrap(), engines);
     assert!(notes.wait_idle(IDLE));
     assert_eq!(
         notes.set_language(&ready_id, Language::Russian),
@@ -484,6 +486,32 @@ fn language_can_change_only_while_recording_or_failed() {
     assert_eq!(notes.get(&failed_id).unwrap().language, Language::Russian);
     notes.set_language(&rec_id, Language::Russian).unwrap();
     assert_eq!(notes.get(&rec_id).unwrap().language, Language::Russian);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29 R30
+#[test]
+fn a_note_language_whose_engine_is_not_installed_is_refused() {
+    let (root, store) = temp_store("set-language-no-engine");
+    let id = store.create(1000).unwrap();
+    let mut failed = note(&id, NoteStatus::Failed);
+    failed.error = Some(delia_core::note::NoteError {
+        code: ErrorCode::DecodeFailed,
+        detail: String::new(),
+    });
+    store.save(&failed).unwrap();
+    let notes = open(store, FakeEngines::new()); // Parakeet installed, GigaAM not
+    assert!(notes.wait_idle(IDLE));
+
+    assert_eq!(
+        notes.set_language(&id, Language::Russian),
+        Err(ActionError::ModelMissing(EngineKind::GigaAm))
+    );
+    assert_eq!(
+        notes.get(&id).unwrap().language,
+        Language::Auto,
+        "the note keeps its language"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 

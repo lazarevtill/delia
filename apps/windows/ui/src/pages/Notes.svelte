@@ -60,9 +60,21 @@
     void act(() => invoke("notes_retry", { id }));
   }
 
-  // R29: a recording or failed note's language can change; the next run uses it.
-  function setLanguage(id: string, language: string) {
-    void act(() => invoke("notes_set_language", { id, language }));
+  // R29: a recording or failed note's language can change; the next run uses it. A change that is refused, or made
+  // while another action runs, puts the select back on the note's language.
+  function setLanguage(id: string, select: HTMLSelectElement, current: string) {
+    if (pending) {
+      select.value = current;
+      return;
+    }
+    void act(async () => {
+      try {
+        await invoke("notes_set_language", { id, language: select.value });
+      } catch (e) {
+        select.value = current;
+        throw e;
+      }
+    });
   }
 
   function exportNote(id: string) {
@@ -119,7 +131,7 @@
           {S.notesLanguage()}
           <select
             value={detail.language}
-            onchange={(event) => setLanguage(detail.id, event.currentTarget.value)}
+            onchange={(event) => setLanguage(detail.id, event.currentTarget, detail.language)}
             aria-disabled={pending}
           >
             <option value="auto">{S.notesRetranscribeAuto()}</option>
