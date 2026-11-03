@@ -204,6 +204,10 @@
       "en": "Person {0}",
       "ru": "Участник {0}"
     },
+    "notes.speaker.others": {
+      "en": "Others",
+      "ru": "Собеседники"
+    },
     "notes.status.recording": {
       "en": "Recording",
       "ru": "Идёт запись"

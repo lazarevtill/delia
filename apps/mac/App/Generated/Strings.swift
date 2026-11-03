@@ -332,6 +332,12 @@ enum S {
         return fill(pick(en, ru), [a0])
     }
 
+    static func notesSpeakerOthers() -> String {
+        let en = "Others"
+        let ru = "Собеседники"
+        return pick(en, ru)
+    }
+
     static func notesStatusRecording() -> String {
         let en = "Recording"
         let ru = "Идёт запись"

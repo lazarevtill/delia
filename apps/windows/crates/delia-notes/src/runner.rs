@@ -85,7 +85,7 @@ enum Voices {
 /// What one run keeps between chunks: the decoder, loaded once, the words so far and the voices once told apart. Audio
 /// is read one chunk at a time.
 struct RunState {
-    decoder: Option<Box<dyn Decoder>>,
+    decoder: Option<Arc<dyn Decoder>>,
     words: [Vec<TimedWord>; 2],
     /// R29: the words Auto's detection heard, by microphone chunk, which the run takes when it stays on Parakeet
     /// instead of decoding those chunks again.
@@ -274,7 +274,7 @@ fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut Run
         return false;
     };
     if state.decoder.is_none() {
-        state.decoder = inner.engines.decoder(EngineKind::Parakeet).ok();
+        state.decoder = inner.shared_decoder(EngineKind::Parakeet).ok();
     }
     let Some(decoder) = state.decoder.as_ref() else {
         return false;
@@ -360,7 +360,7 @@ fn decode(
         }
     };
     if state.decoder.is_none() {
-        match inner.engines.decoder(kind) {
+        match inner.shared_decoder(kind) {
             Ok(found) => state.decoder = Some(found),
             Err(reason) => {
                 eprintln!("could not create the decoder: {reason}");

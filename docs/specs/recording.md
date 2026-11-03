@@ -5,7 +5,7 @@ Recording a call and turning it into a saved transcript: what the user sees, the
 ## What the user sees
 
 - Record on Home and Notes.
-- While recording: the elapsed time, both sources with their level, and any warning.
+- While recording: the elapsed time, both sources with their level, any warning, and a live transcript: the microphone as Me, the computer's sound as Others (R34).
 - After Stop, the note shows "Transcribing" at once, even while it waits behind another note, then its progress and the transcript.
 - A failed note shows why, with Retry.
 - The audio is kept on the computer for re-transcription, under the retention budget (R31), and never leaves it.
@@ -63,6 +63,8 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 - **R31** A finished note's audio is kept on the computer, never beyond `audioRetentionBytes` of kept audio of ready notes in total; the audio of a note still recording, processing or failed is not counted and never deleted by the budget. At launch and after each save, the oldest ready notes' audio is deleted until the total is under the budget; after a save, the list hears of each note whose audio went, so it no longer offers Re-transcribe (R32). A file that can't be deleted is left and the sweep goes on with the next note (R8). Audio never leaves the computer.
 - **R32** A ready note whose audio is still kept can be transcribed again with the engine for a chosen language: its lines and speakers are replaced, its warnings stay, the note takes the chosen language, and the run follows every rule of a first transcription, Auto's detection included (R29). Re-transcribing with an engine that is not installed is refused with the words of R30, and the note stays as it is. When the run's turn comes and the note's audio is gone or the note is no longer ready, nothing runs and the note stays as it is.
 - **R33** After the last chunk, speakers come from the computer's sound when it holds at least `callWords` words: its voices are told apart and merged ([Voice prints](voice-prints.md) R2), and the microphone stays Me. Otherwise, when the microphone holds at least `roomWords` words and more than one voice, everyone is on the microphone, as Person 1, Person 2, …. Otherwise nothing is diarized. Diarization runs only when the diarizer model is installed, so `audioPrepared` says `diarize: true` only then (R4); each person whose voice has a centroid keeps it as a voice print ([Voice prints](voice-prints.md) R4). The diarizer reads the whole recording of that source at once, and the note shows "Telling voices apart" (`notes.stage.speakers`) meanwhile.
+- **R34** While recording, each source's newest stretch is transcribed once it is at least `live.minSeconds` long and ends on a pause (its last `live.quietTailSeconds` stay under `live.quietPeak`) or reaches `live.maxSeconds`; a stretch at the limit is cut in the middle of its quietest `live.cutWindowSeconds` in its last `live.cutSearchSeconds`, as speech R2 cuts a chunk, because a stretch cut inside a word can decode to no words at all. Its lines appear at once: the microphone as Me, the computer's sound as Others (`notes.speaker.others`), with the ids `live-1`, `live-2`, …. A stretch that stays under `live.quietPeak` throughout is skipped. The live buffer holds at most `live.keepSeconds`, and the WAV keeps everything. The note's engine is loaded when recording starts, so Record returns at once; one decoder per engine serves both the live transcript and the runner.
+- **R35** The final transcript replaces the live lines when the note is saved ready. A failed run keeps them.
 
 ## Settings and defaults
 
@@ -80,6 +82,12 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 | `maxWarningsPerSource` | 16 | The most warnings a source keeps (R17). |
 | `probeSeconds` | 2 | How long setup's device tests listen ([Guided setup](setup.md) R16). |
 | `audioRetentionBytes` | 2147483648 | The most kept audio of finished notes on the computer (R31); above it the oldest is swept. |
+| `live.intervalMs` | 1000 | How often the live transcript takes each source's newest stretch (R34). |
+| `live.minSeconds` | 1.5 | The shortest stretch the live transcript decodes (R34). |
+| `live.quietTailSeconds`, `live.quietPeak` | 0.5, 0.01 | A stretch ends on a pause when its last 0.5 s stay under this peak; a stretch under it throughout is skipped (R34). |
+| `live.maxSeconds` | 12 | The longest live stretch (R34). |
+| `live.cutWindowSeconds`, `live.cutSearchSeconds` | 0.1, 8 | Where a stretch at the limit is cut: the middle of its quietest window this long, in its last 8 s (R34). |
+| `live.keepSeconds` | 30 | The most audio of a source the live buffer holds (R34). |
 
 The speech settings, from the chunk length to the threads and the transcript build, are in `shared/config/speech.json`: [Speech to text](speech.md).
 
@@ -152,4 +160,5 @@ Two files pin pure rules outside the state machine. These two and `start-stages.
 - Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the transcript builder (R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, Auto's decision (R29) in `apps/windows/crates/delia-core/src/language.rs`, the retention sweep's order (R31) in `apps/windows/crates/delia-core/src/retention.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
 - Windows: `apps/windows/crates/delia-notes`: the recorder (R22, R25, R26) in `apps/windows/crates/delia-notes/src/recorder.rs` and `src/lib.rs`, the runner (R2 to R9, R22 to R24, R33) in `src/runner.rs`, the engines behind a trait in `src/engines.rs`, and the runner tests in `apps/windows/crates/delia-notes/tests/runner.rs`.
 - Windows: the commands and the events of `apps/windows/shell/src/notes.rs` (R22 to R25), and the Record control, the Notes list and detail of `apps/windows/ui/src/components/RecordControl.svelte` and `apps/windows/ui/src/pages/Notes.svelte` with their helpers in `apps/windows/ui/src/lib/notes.ts` (R26: the only start is the Record click), and the end-to-end loopback proof (R27) in `apps/windows/crates/delia-notes/tests/hw_loopback.rs`.
+- Windows: the live buffer (R34) in `apps/windows/crates/delia-audio/src/live.rs`, the live transcript thread and the shared decoders in `apps/windows/crates/delia-notes/src/lib.rs`, the cut (R34, speech R2) in `apps/windows/crates/delia-core/src/cut.rs`.
 - Windows: `apps/windows/crates/delia-audio`: the WAV timeline (R13), device recovery (R16) and the queue and write warnings (R17) in `apps/windows/crates/delia-audio/src/track.rs`, the WAV files (R14) in `apps/windows/crates/delia-audio/src/wav.rs`, the default devices (R15) in `apps/windows/crates/delia-audio/src/device.rs`, the stream and its warnings (R17) in `apps/windows/crates/delia-audio/src/capture.rs`, and the 16 kHz resampler in `apps/windows/crates/delia-audio/src/resample.rs`.

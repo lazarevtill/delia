@@ -75,24 +75,11 @@ fn plan<'a>(
 /// quietest `quietWindowSeconds` window in the last `searchSeconds` of `part`.
 fn cut(part: &[f32]) -> usize {
     let cut = &config().cut;
-    // At least 2 samples, so every cut falls after the chunk's start and the planner always moves on.
-    let window = crate::samples(cut.quiet_window_seconds).max(2);
-    let limit = part.len();
-    let mut best = limit;
-    let mut best_energy = f64::MAX;
-    let mut at = limit - crate::samples(cut.search_seconds).min(limit);
-    while at + window <= limit {
-        let energy: f64 = part[at..at + window]
-            .iter()
-            .map(|&s| f64::from(s) * f64::from(s))
-            .sum();
-        if energy < best_energy {
-            best_energy = energy;
-            best = at + window / 2;
-        }
-        at += window / 2;
-    }
-    best
+    delia_core::cut::quietest(
+        part,
+        crate::samples(cut.quiet_window_seconds),
+        crate::samples(cut.search_seconds),
+    )
 }
 
 /// R4: a chunk shorter than `min` samples, padded with digital silence to `min`. A few samples would abort the

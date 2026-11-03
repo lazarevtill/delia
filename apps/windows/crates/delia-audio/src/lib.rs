@@ -5,6 +5,7 @@
 
 mod capture;
 mod device;
+mod live;
 mod probe;
 mod resample;
 mod track;
@@ -55,6 +56,21 @@ pub struct Config {
     pub probe_seconds: f64,
     /// R31: the most kept audio of finished notes on the computer.
     pub audio_retention_bytes: u64,
+    pub live: LiveConfig,
+}
+
+/// `live` of the same file: the live transcript while recording (R34).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveConfig {
+    pub interval_ms: u64,
+    pub min_seconds: f64,
+    pub quiet_tail_seconds: f64,
+    pub quiet_peak: f32,
+    pub max_seconds: f64,
+    pub keep_seconds: f64,
+    pub cut_window_seconds: f64,
+    pub cut_search_seconds: f64,
 }
 
 static CONFIG: LazyLock<Config> = LazyLock::new(|| {

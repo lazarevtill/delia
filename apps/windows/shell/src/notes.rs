@@ -57,6 +57,7 @@ pub fn open(
         Labels {
             me: s::notes_speaker_me(),
             person: s::notes_speaker_person("{0}"),
+            others: s::notes_speaker_others(),
         },
         delia_audio::audio_retention_bytes(),
         emit,

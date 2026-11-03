@@ -1,0 +1,176 @@
+// Spec: docs/specs/recording.md
+//! The live buffer of one source (recording R34): the newest audio on the recording's timeline, at most `keepSeconds`
+//! of it, handed out a stretch at a time for the live transcript. The WAV keeps everything.
+
+/// R34 in samples, from `live` of `shared/config/recording.json`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LiveParams {
+    pub min: usize,
+    pub quiet_tail: usize,
+    pub quiet_peak: f32,
+    pub max: usize,
+    pub keep: usize,
+    /// A stretch at the limit is cut in the middle of its quietest `cut_window` in its last `cut_search`.
+    pub cut_window: usize,
+    pub cut_search: usize,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct LiveBuffer {
+    /// The timeline position of `samples[0]`.
+    start: usize,
+    samples: Vec<f32>,
+    /// The first position not yet handed out or skipped.
+    next: usize,
+}
+
+impl LiveBuffer {
+    pub(crate) fn append(&mut self, samples: &[f32]) {
+        self.samples.extend_from_slice(samples);
+    }
+
+    /// Digital silence the WAV got for a gap on the timeline.
+    pub(crate) fn append_silence(&mut self, count: usize) {
+        self.samples.resize(self.samples.len() + count, 0.0);
+    }
+
+    /// The timeline position after the newest sample.
+    pub(crate) fn end(&self) -> usize {
+        self.start + self.samples.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.samples.len()
+    }
+
+    /// Keeps at most `keep` samples, dropping the oldest, whether handed out or not.
+    pub(crate) fn trim(&mut self, p: &LiveParams) {
+        if self.samples.len() > p.keep {
+            let dropped = self.samples.len() - p.keep;
+            self.samples.drain(..dropped);
+            self.start += dropped;
+        }
+    }
+
+    /// After a failed write the WAV holds `total` samples, and the timeline goes on from there.
+    pub(crate) fn rewind(&mut self, total: usize) {
+        if total < self.end() {
+            self.samples.truncate(total.saturating_sub(self.start));
+            self.start = self.start.min(total);
+            self.next = self.next.min(total);
+        }
+    }
+
+    /// R34: the newest stretch not handed out yet, as (its timeline position, its samples), once it is at least `min`
+    /// long and ends on a pause (its last `quiet_tail` under `quiet_peak`) or reaches `max`; at the limit it is cut
+    /// at its quietest point, so neither piece starts or ends inside a word. A stretch under `quiet_peak` throughout
+    /// is skipped.
+    pub(crate) fn take(&mut self, p: &LiveParams) -> Option<(usize, Vec<f32>)> {
+        loop {
+            let from = self.next.max(self.start);
+            self.next = from;
+            let pending = &self.samples[from - self.start..];
+            if pending.len() < p.min.max(1) {
+                return None;
+            }
+            let quiet = |s: &[f32]| s.iter().all(|x| x.abs() < p.quiet_peak);
+            let len = if pending.len() >= p.max {
+                delia_core::cut::quietest(&pending[..p.max], p.cut_window, p.cut_search)
+            } else if quiet(&pending[pending.len().saturating_sub(p.quiet_tail)..]) {
+                pending.len()
+            } else {
+                return None;
+            };
+            self.next = from + len;
+            if !quiet(&pending[..len]) {
+                return Some((from, pending[..len].to_vec()));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LiveBuffer, LiveParams};
+
+    const RATE: usize = 16_000;
+
+    fn params() -> LiveParams {
+        LiveParams {
+            min: RATE * 3 / 2,
+            quiet_tail: RATE / 2,
+            quiet_peak: 0.01,
+            max: RATE * 12,
+            keep: RATE * 30,
+            cut_window: RATE / 10,
+            cut_search: RATE * 8,
+        }
+    }
+
+    // spec: recording R34
+    #[test]
+    fn live_chunks_end_on_a_pause_or_at_the_limit() {
+        let p = params();
+        let mut live = LiveBuffer::default();
+        // 2 s of speech: no pause at its end yet, so it waits.
+        live.append(&vec![0.2; RATE * 2]);
+        assert_eq!(live.take(&p), None);
+        // 0.6 s of quiet ends it: the stretch is the speech and the pause.
+        live.append(&vec![0.0; RATE * 6 / 10]);
+        let (start, chunk) = live.take(&p).expect("a stretch that ends on a pause");
+        assert_eq!((start, chunk.len()), (0, RATE * 26 / 10));
+        assert_eq!(live.take(&p), None, "taken once");
+
+        // 13 s of speech with no pause long enough: at the limit it is cut in the middle of its quietest 0.1 s, a dip
+        // 9 s in, and the rest waits for its pause.
+        live.append(&vec![0.2; RATE * 9]);
+        live.append(&vec![0.001; RATE / 5]);
+        live.append(&vec![0.2; RATE * 38 / 10]);
+        let (start, chunk) = live.take(&p).expect("a stretch at the limit");
+        assert_eq!((start, chunk.len()), (RATE * 26 / 10, RATE * 9 + RATE / 20));
+        assert_eq!(live.take(&p), None, "the rest does not end on a pause yet");
+
+        // The rest ends on the pause that follows it, which goes with it.
+        live.append(&vec![0.0; RATE * 3]);
+        let (start, chunk) = live.take(&p).expect("the rest, ended by the pause");
+        assert_eq!(
+            (start, chunk.len()),
+            (
+                RATE * 26 / 10 + RATE * 9 + RATE / 20,
+                RATE * 13 - RATE * 9 - RATE / 20 + RATE * 3
+            )
+        );
+        // A stretch that stays quiet throughout is skipped, and the next one starts after it.
+        live.append(&vec![0.005; RATE * 2]);
+        assert_eq!(
+            live.take(&p),
+            None,
+            "quiet noise under quietPeak is skipped too"
+        );
+        live.append(&vec![0.2; RATE * 2]);
+        live.append(&vec![0.0; RATE]);
+        let (start, chunk) = live.take(&p).expect("speech after the quiet");
+        assert_eq!(start, RATE * 26 / 10 + RATE * 13 + RATE * 3 + RATE * 2);
+        assert_eq!(chunk.len(), RATE * 3);
+    }
+
+    // spec: recording R34
+    #[test]
+    fn the_live_buffer_keeps_at_most_keep_seconds() {
+        let p = params();
+        let mut live = LiveBuffer::default();
+        for _ in 0..60 {
+            live.append(&vec![0.2; RATE]);
+            live.trim(&p);
+        }
+        assert!(live.len() <= p.keep, "{} samples held", live.len());
+        // What was dropped before it was taken is gone; the newest stretch starts where the buffer does.
+        let (start, chunk) = live.take(&p).expect("the newest stretch, at the limit");
+        assert_eq!(start, RATE * 30);
+        assert!(chunk.len() <= p.max && chunk.len() > p.max - p.cut_search);
+        // A rewind after a failed write drops what the WAV no longer holds.
+        live.rewind(RATE * 50);
+        assert_eq!(live.end(), RATE * 50);
+    }
+}

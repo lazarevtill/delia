@@ -10,7 +10,6 @@ use delia_core::transcript::{TimedWord, Turn};
 use delia_notes::{ActionError, Decoder, Engines, Labels, Notes, NotesEvent};
 use delia_speech::EngineKind;
 use delia_store::notes::NoteStore;
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -22,16 +21,16 @@ use std::time::Duration;
 struct FakeDecoder {
     kind: EngineKind,
     fail_on: Option<usize>,
-    calls: Cell<usize>,
+    calls: AtomicUsize,
     /// Every chunk any decoder of the engines decoded.
     decodes: Arc<AtomicUsize>,
 }
 
 impl Decoder for FakeDecoder {
     fn decode(&self, chunk: &[f32], offset_seconds: f64) -> Option<Vec<TimedWord>> {
-        self.calls.set(self.calls.get() + 1);
+        let call = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
         self.decodes.fetch_add(1, Ordering::Relaxed);
-        if Some(self.calls.get()) == self.fail_on {
+        if Some(call) == self.fail_on {
             return None;
         }
         let loudest = chunk.iter().fold(0.0f32, |m, s| m.max(s.abs()));
@@ -95,7 +94,7 @@ impl Engines for FakeEngines {
         }
     }
 
-    fn decoder(&self, kind: EngineKind) -> Result<Box<dyn Decoder>, String> {
+    fn decoder(&self, kind: EngineKind) -> Result<Arc<dyn Decoder>, String> {
         if let Some(before) = self.before.lock().unwrap().take() {
             before();
         }
@@ -104,10 +103,10 @@ impl Engines for FakeEngines {
             EngineKind::GigaAm => "gigaam",
         });
         let fail_on = self.fail_next.lock().unwrap().take();
-        Ok(Box::new(FakeDecoder {
+        Ok(Arc::new(FakeDecoder {
             kind,
             fail_on,
-            calls: Cell::new(0),
+            calls: AtomicUsize::new(0),
             decodes: Arc::clone(&self.decodes),
         }))
     }
@@ -203,6 +202,7 @@ fn open_with_budget(store: NoteStore, engines: Arc<FakeEngines>, retention_bytes
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
+            others: "Others".into(),
         },
         retention_bytes,
         Arc::new(|_| ()),
@@ -363,7 +363,7 @@ fn a_failed_chunk_fails_the_run_and_retry_finishes_it() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-// spec: recording R6
+// spec: recording R6 R35
 #[test]
 fn failed_save_keeps_audio_and_previous_lines() {
     let (root, store) = temp_store("save-failed");
@@ -690,6 +690,55 @@ fn a_call_cut_off_while_recording_says_processing_while_it_waits_at_launch() {
     release.send(()).unwrap();
     assert!(notes.wait_idle(IDLE));
     assert_eq!(notes.get(&older).unwrap().status, NoteStatus::Ready);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R35
+#[test]
+fn final_transcript_replaces_live_lines() {
+    let (root, store) = temp_store("live-replaced");
+    let id = store.create(1000).unwrap();
+    let mut recording = note(&id, NoteStatus::Recording);
+    let others = Speaker {
+        id: "others".into(),
+        name: "Others".into(),
+        color: 1,
+        is_me: false,
+        voice_print: None,
+    };
+    recording.speakers = vec![me_speaker(), others];
+    recording.lines = vec![
+        Line {
+            id: "live-1".into(),
+            speaker: "me".into(),
+            start_ms: 0,
+            end_ms: 900,
+            text: "a live guess".into(),
+        },
+        Line {
+            id: "live-2".into(),
+            speaker: "others".into(),
+            start_ms: 1000,
+            end_ms: 1900,
+            text: "another live guess".into(),
+        },
+    ];
+    store.save(&recording).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 2.0, 0.2);
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert!(
+        done.lines.iter().all(|l| !l.id.starts_with("live-")),
+        "{:?}",
+        done.lines
+    );
+    assert_eq!(done.lines.len(), 1);
+    assert_eq!(done.lines[0].text, "hello");
+    let ids: Vec<&str> = done.speakers.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["me"], "the final speakers, without Others");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1161,6 +1210,7 @@ fn a_sweep_after_a_run_tells_the_app_which_note_lost_its_audio() {
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
+            others: "Others".into(),
         },
         budget,
         Arc::new(move |event| {

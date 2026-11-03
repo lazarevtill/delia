@@ -348,6 +348,12 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn notes_speaker_others() -> String {
+        let en = "Others";
+        let ru = "Собеседники";
+        pick(en, ru).to_string()
+    }
+
     pub fn notes_status_recording() -> String {
         let en = "Recording";
         let ru = "Идёт запись";

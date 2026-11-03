@@ -56,6 +56,11 @@ impl Recorder {
         self.tracks.iter_mut().map(Track::stop).collect()
     }
 
+    /// R34: the newest stretch of a source (0 the microphone, 1 the computer's sound) for the live transcript.
+    pub(crate) fn take_live_chunk(&self, source: usize) -> Option<(f64, Vec<f32>)> {
+        self.tracks[source].take_live_chunk()
+    }
+
     pub(crate) fn elapsed_ms(&self) -> u64 {
         self.origin.elapsed().as_millis() as u64
     }

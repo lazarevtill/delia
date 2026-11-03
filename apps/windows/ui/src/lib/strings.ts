@@ -268,6 +268,11 @@ export const S = {
     const ru = "Участник {0}";
     return fill(pick(en, ru), [a0]);
   },
+  notesSpeakerOthers(): string {
+    const en = "Others";
+    const ru = "Собеседники";
+    return pick(en, ru);
+  },
   notesStatusRecording(): string {
     const en = "Recording";
     const ru = "Идёт запись";

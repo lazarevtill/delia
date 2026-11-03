@@ -137,6 +137,7 @@ fn a_played_recording_comes_back_as_a_transcript() {
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
+            others: "Others".into(),
         },
         delia_audio::audio_retention_bytes(),
         std::sync::Arc::new(|_| ()),
@@ -152,6 +153,28 @@ fn a_played_recording_comes_back_as_a_transcript() {
     std::thread::sleep(Duration::from_secs(1));
     play(&samples).expect("the reference played");
     std::thread::sleep(Duration::from_millis(1500));
+    // R34: while it records, the live transcript has already put lines in the note.
+    let live: Vec<String> = notes
+        .get(&id)
+        .expect("the note")
+        .lines
+        .iter()
+        .filter(|line| line.id.starts_with("live-"))
+        .map(|line| format!("{} {}: {}", line.id, line.speaker, line.text))
+        .collect();
+    println!(
+        "{} live lines before Stop:
+{}",
+        live.len(),
+        live.join(
+            "
+"
+        )
+    );
+    assert!(
+        live.iter().any(|line| line.contains(" others: ")),
+        "the computer's sound shows live"
+    );
     notes.stop().unwrap();
     assert!(
         notes.wait_idle(Duration::from_secs(180)),

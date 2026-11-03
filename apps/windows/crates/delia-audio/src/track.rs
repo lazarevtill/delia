@@ -8,6 +8,7 @@
 
 use crate::capture::{Capture, Warnings, levels, warn};
 use crate::device::{default_device, device_id};
+use crate::live::{LiveBuffer, LiveParams};
 use crate::{SAMPLE_RATE, Source, WavWriter, config, lock};
 use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
 use std::io;
@@ -59,13 +60,29 @@ struct Meter {
     last: Option<Instant>,
 }
 
-/// A WAV on the recording's timeline (R13).
+/// A WAV on the recording's timeline (R13), and the live buffer that holds its newest stretch (R34).
 struct Channel {
     writer: Option<WavWriter>,
     /// The samples written so far.
     total: usize,
     /// A write failed and the WAV has not been brought back yet (R17).
     broken: bool,
+    live: Arc<Mutex<LiveBuffer>>,
+}
+
+/// R34: `live` of `shared/config/recording.json`, in samples.
+fn live_params() -> LiveParams {
+    let live = &config().live;
+    let samples = |seconds: f64| (seconds * f64::from(SAMPLE_RATE)) as usize;
+    LiveParams {
+        min: samples(live.min_seconds),
+        quiet_tail: samples(live.quiet_tail_seconds),
+        quiet_peak: live.quiet_peak,
+        max: samples(live.max_seconds),
+        keep: samples(live.keep_seconds),
+        cut_window: samples(live.cut_window_seconds),
+        cut_search: samples(live.cut_search_seconds),
+    }
 }
 
 impl Channel {
@@ -74,6 +91,7 @@ impl Channel {
             writer: Some(WavWriter::create(path)?),
             total: 0,
             broken: false,
+            live: Arc::default(),
         })
     }
 
@@ -95,6 +113,7 @@ impl Channel {
         if self.broken {
             writer.recover()?;
             self.total = writer.written();
+            lock(&self.live).rewind(self.total);
         }
         let target = (at.as_secs_f64() * SAMPLE_RATE as f64).round() as usize;
         let tolerance = (config().align_tolerance_ms * u64::from(SAMPLE_RATE) / 1000) as usize;
@@ -104,6 +123,7 @@ impl Channel {
                 let n = (target - self.total).min(silence.len());
                 writer.write(&silence[..n])?;
                 self.total += n;
+                lock(&self.live).append_silence(n);
             }
         }
         let overlap = if self.total > target + tolerance {
@@ -113,6 +133,9 @@ impl Channel {
         };
         writer.write(&samples[overlap..])?;
         self.total += samples.len() - overlap;
+        let mut live = lock(&self.live);
+        live.append(&samples[overlap..]);
+        live.trim(&live_params());
         Ok(())
     }
 
@@ -141,6 +164,8 @@ pub struct Track {
     queue: Queue,
     writer: Option<JoinHandle<()>>,
     last_attempt: Instant,
+    /// R34: the newest audio of the WAV, for the live transcript.
+    live: Arc<Mutex<LiveBuffer>>,
 }
 
 impl Track {
@@ -172,6 +197,7 @@ impl Track {
     /// The track with its writer running and no device.
     fn new(source: Source, origin: Instant, wav: &Path) -> io::Result<Track> {
         let channel = Channel::new(wav)?;
+        let live = Arc::clone(&channel.live);
         let (queue, samples) = mpsc::sync_channel(config().writer_queue);
         let (warnings, meter) = (Warnings::default(), Arc::default());
         let writer = spawn_writer(channel, samples, Arc::clone(&meter), Arc::clone(&warnings))?;
@@ -188,7 +214,16 @@ impl Track {
             queue,
             writer: Some(writer),
             last_attempt: Instant::now(),
+            live,
         })
+    }
+
+    /// R34: the source's newest stretch for the live transcript, as (its start in seconds on the recording's timeline,
+    /// its samples), once it ends on a pause or reaches `maxSeconds`.
+    pub fn take_live_chunk(&self) -> Option<(f64, Vec<f32>)> {
+        lock(&self.live)
+            .take(&live_params())
+            .map(|(at, samples)| (at as f64 / f64::from(SAMPLE_RATE), samples))
     }
 
     fn open(&mut self, device: Option<cpal::Device>) {
@@ -360,7 +395,7 @@ fn recovery_needed(
 mod tests {
     use super::{Channel, Track, TrackStatus, queue_sink, recovery_needed};
     use crate::wav::temp_path;
-    use crate::{SAMPLE_RATE, Source, read_wav};
+    use crate::{SAMPLE_RATE, Source, config, read_wav};
     use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
     use std::sync::{Arc, mpsc};
     use std::time::{Duration, Instant};
@@ -408,6 +443,34 @@ mod tests {
                 .all(|v| (*v - 0.25).abs() < 0.001)
         );
         assert!(samples[1760..].iter().all(|v| (*v - 1.0).abs() < 0.001));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R34
+    #[test]
+    fn live_preview_memory_is_bounded_without_truncating_the_saved_audio() {
+        let path = temp_path("live-bounded.wav");
+        let mut channel = Channel::new(&path).unwrap();
+        let rate = SAMPLE_RATE as usize;
+        for second in 0..60u64 {
+            channel
+                .push_at(&vec![0.2; rate], Duration::from_secs(second))
+                .unwrap();
+        }
+        let keep = (config().live.keep_seconds * rate as f64) as usize;
+        let held = crate::lock(&channel.live).len();
+        assert!(held <= keep, "{held} samples held, at most {keep}");
+        assert_eq!(
+            crate::lock(&channel.live).end(),
+            60 * rate,
+            "on the WAV's timeline"
+        );
+        channel.close().unwrap();
+        assert_eq!(
+            read_wav(&path).unwrap().len(),
+            60 * rate,
+            "the WAV keeps everything"
+        );
         std::fs::remove_file(path).unwrap();
     }
 

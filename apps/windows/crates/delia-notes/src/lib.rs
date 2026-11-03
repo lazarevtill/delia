@@ -11,14 +11,14 @@ mod runner;
 use delia_audio::TrackStatus;
 use delia_audio::config as audio_config;
 use delia_core::note::{
-    CaptureWarning, ErrorCode, Note, NoteError, NoteStatus, SourceInfo, SourceKind,
+    CaptureWarning, ErrorCode, Line, Note, NoteError, NoteStatus, SourceInfo, SourceKind, Speaker,
 };
 use delia_core::retention::{KeptAudio, next_to_sweep};
 use delia_store::notes::NoteStore;
 use recorder::Recorder;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender, SyncSender};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -26,11 +26,13 @@ pub use engines::{Decoder, Engines, SpeechEngines};
 pub use runner::Progress;
 pub use runner::ProgressStage;
 
-/// The speaker names of a note: `person` holds `{0}` for the number.
+/// The speaker names of a note: `person` holds `{0}` for the number; `others` names the computer's sound in the live
+/// transcript (R34).
 #[derive(Clone, Debug)]
 pub struct Labels {
     pub me: String,
     pub person: String,
+    pub others: String,
 }
 
 /// What the recorder reports while it runs: the note, the elapsed time and each source's state.
@@ -72,11 +74,13 @@ pub enum ActionError {
     ModelMissing(delia_speech::EngineKind),
 }
 
-/// One open recording and its watch thread.
+/// One open recording, its watch thread and its live transcript thread (R34).
 struct Live {
     recorder: Recorder,
     wake: SyncSender<()>,
     monitor: Option<JoinHandle<()>>,
+    live_wake: SyncSender<()>,
+    live: Option<JoinHandle<()>>,
 }
 
 /// Everything the threads share. Lock order: `notes` before `recorder`, never the other way.
@@ -100,6 +104,9 @@ struct Inner {
     last_progress: Mutex<Option<Progress>>,
     /// Counts watch threads, so each gets its own name.
     monitors: AtomicU64,
+    /// One decoder per engine, shared by the runner and the live transcript while either holds it, so a recording
+    /// made while another note is processing never loads a model twice.
+    decoders: Mutex<Vec<(delia_speech::EngineKind, Weak<dyn Decoder>)>>,
 }
 
 impl Inner {
@@ -194,6 +201,22 @@ impl Inner {
         };
         *self.last_progress.lock().unwrap() = Some(progress.clone());
         (self.emit)(NotesEvent::Progress(progress));
+    }
+
+    /// The engine's decoder: the one in use if any, else a newly loaded one, kept while someone holds it.
+    fn shared_decoder(&self, kind: delia_speech::EngineKind) -> Result<Arc<dyn Decoder>, String> {
+        let mut decoders = self.decoders.lock().unwrap();
+        decoders.retain(|(_, weak)| weak.strong_count() > 0);
+        if let Some(decoder) = decoders
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .and_then(|(_, weak)| weak.upgrade())
+        {
+            return Ok(decoder);
+        }
+        let decoder = self.engines.decoder(kind)?;
+        decoders.push((kind, Arc::downgrade(&decoder)));
+        Ok(decoder)
     }
 
     fn queue(&self, job: runner::Job) {
@@ -318,6 +341,7 @@ impl Notes {
             idle: Condvar::new(),
             last_progress: Mutex::new(None),
             monitors: AtomicU64::new(0),
+            decoders: Mutex::new(Vec::new()),
         });
         std::thread::Builder::new()
             .name("delia-notes".into())
@@ -453,12 +477,16 @@ impl Notes {
         // The recording is in its slot before its watch thread starts, whose first tick would otherwise find no
         // recording and end; a Stop in between wakes the thread, which then ends at once.
         let (wake, wake_rx) = mpsc::sync_channel::<()>(1);
+        let (live_wake, live_wake_rx) = mpsc::sync_channel::<()>(1);
         *self.inner.recorder.lock().unwrap() = Some(Live {
             recorder,
             wake,
             monitor: None,
+            live_wake,
+            live: None,
         });
         let monitor = self.spawn_monitor(id.clone(), wake_rx);
+        let live_thread = self.spawn_live(id.clone(), language, live_wake_rx);
         if let Some(live) = self
             .inner
             .recorder
@@ -468,6 +496,7 @@ impl Notes {
             .filter(|live| live.recorder.id == id)
         {
             live.monitor = Some(monitor);
+            live.live = Some(live_thread);
         }
         (self.inner.emit)(NotesEvent::Recorder(self.status()));
         Ok(id)
@@ -521,6 +550,104 @@ impl Notes {
             .expect("the recorder watch thread")
     }
 
+    /// R34: every `live.intervalMs`, each source's newest stretch is decoded with the note's engine, and its words land
+    /// in the note as a live line: the microphone as Me, the computer's sound as Others. The decoder loads here, so
+    /// Record returns at once; without it the recording goes on with no live transcript.
+    fn spawn_live(
+        &self,
+        id: String,
+        language: delia_core::note::Language,
+        wake_rx: mpsc::Receiver<()>,
+    ) -> JoinHandle<()> {
+        let inner = Arc::clone(&self.inner);
+        let number = inner.monitors.fetch_add(1, Ordering::Relaxed);
+        std::thread::Builder::new()
+            .name(format!("delia-live-{number}"))
+            .spawn(move || {
+                let decoder =
+                    match inner.shared_decoder(delia_speech::EngineKind::for_language(language)) {
+                        Ok(decoder) => decoder,
+                        Err(e) => {
+                            eprintln!("no live transcript for note {id}: {e}");
+                            return;
+                        }
+                    };
+                let interval = Duration::from_millis(audio_config().live.interval_ms);
+                let mut next_line = 1;
+                loop {
+                    match wake_rx.recv_timeout(interval) {
+                        Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    }
+                    for (index, kind) in [SourceKind::Microphone, SourceKind::System]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let stretch = {
+                            let slot = inner.recorder.lock().unwrap();
+                            let Some(live) = slot.as_ref().filter(|live| live.recorder.id == id)
+                            else {
+                                return;
+                            };
+                            live.recorder.take_live_chunk(index)
+                        };
+                        let Some((start, samples)) = stretch else {
+                            continue;
+                        };
+                        // A stretch that fails to decode is left to the final run.
+                        let Some(words) = decoder.decode(&samples, start) else {
+                            continue;
+                        };
+                        let (Some(first), Some(last)) = (words.first(), words.last()) else {
+                            continue;
+                        };
+                        let line = Line {
+                            id: format!("live-{next_line}"),
+                            speaker: match kind {
+                                SourceKind::Microphone => "me".into(),
+                                SourceKind::System => "others".into(),
+                            },
+                            start_ms: (first.start * 1000.0).round() as u64,
+                            end_ms: (last.end * 1000.0).round() as u64,
+                            text: words
+                                .iter()
+                                .map(|w| w.text.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        };
+                        next_line += 1;
+                        let labels = &inner.labels;
+                        inner.update(&id, |note| {
+                            if note.status != NoteStatus::Recording {
+                                return false;
+                            }
+                            if note.speakers.is_empty() {
+                                note.speakers = vec![
+                                    Speaker {
+                                        id: "me".into(),
+                                        name: labels.me.clone(),
+                                        color: 0,
+                                        is_me: true,
+                                        voice_print: None,
+                                    },
+                                    Speaker {
+                                        id: "others".into(),
+                                        name: labels.others.clone(),
+                                        color: 1,
+                                        is_me: false,
+                                        voice_print: None,
+                                    },
+                                ];
+                            }
+                            note.lines.push(line);
+                            true
+                        });
+                    }
+                }
+            })
+            .expect("the live transcript thread")
+    }
+
     /// Stops the recording, pins its end time and final sources, and hands the note to the runner.
     pub fn stop(&self) -> Result<(), ActionError> {
         let live = {
@@ -531,8 +658,12 @@ impl Notes {
             return Err(ActionError::NotRecording);
         };
         let _ = live.wake.send(());
+        let _ = live.live_wake.send(());
         if let Some(monitor) = live.monitor.take() {
             let _ = monitor.join();
+        }
+        if let Some(live_thread) = live.live.take() {
+            let _ = live_thread.join();
         }
         let statuses = live.recorder.stop_tracks();
         let id = live.recorder.id.clone();

@@ -1,5 +1,6 @@
 //! The pure rules of Delia's Windows app: no I/O, no clock, no OS calls.
 
+pub mod cut;
 pub mod language;
 pub mod markdown;
 pub mod note;
