@@ -539,4 +539,22 @@ pub mod s {
         let ru = "Запись на русском станет доступна, когда загрузится модель для русского.";
         pick(en, ru).to_string()
     }
+
+    pub fn notes_action_retranscribe() -> String {
+        let en = "Re-transcribe";
+        let ru = "Переписать";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_retranscribe_auto() -> String {
+        let en = "Auto (Parakeet)";
+        let ru = "Авто (Parakeet)";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_retranscribe_ru() -> String {
+        let en = "Russian (GigaAM)";
+        let ru = "Русский (GigaAM)";
+        pick(en, ru).to_string()
+    }
 }

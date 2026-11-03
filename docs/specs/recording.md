@@ -8,14 +8,14 @@ Recording a call and turning it into a saved transcript: what the user sees, the
 - While recording: the elapsed time, both sources with their level, and any warning.
 - After Stop, the note shows "Transcribing" with its progress, then the transcript.
 - A failed note shows why, with Retry.
-- The audio is deleted once the note is saved.
+- The audio is kept on the computer for re-transcription, under the retention budget (R31), and never leaves it.
 
 ## Pipeline order
 
 1. The final transcript: the microphone, then the computer's sound.
 2. Speakers and voice prints.
 3. The note is saved.
-4. The audio is deleted.
+4. The audio is kept or swept by the retention budget (R31).
 
 The pipeline is a state machine: the stage and an event give the next stage and the effects. Each app carries out the effects and reports the outcome as the next event.
 
@@ -51,15 +51,17 @@ The pipeline is a state machine: the stage and an event give the next stage and 
   - For a line of two words or more: at least `echoShare` of its words appear in system lines overlapping it within `echoMarginSeconds`.
   - For a single word: that word appears in a system line overlapping it within `echoMarginOneWordSeconds`.
 - **R21** Lines are in time order, with ids `l1`, `l2`, …. Me comes first among the speakers, when Me has lines or there is no system audio. The others follow as "Person 2", "Person 3", … in the order they first speak, with colours 0, 1, 2, … (as [the note file](note.md) fixes them: `me` 0, `p2` 1, `p3` 2).
-- **R22** At launch, every note saved as recording or processing is run from `stop`, so a call cut short by a crash or a quit still gets its transcript. A missing end time becomes the start plus its longest recording. Audio left in the folder of a ready note is deleted. A failed note keeps its audio and waits for Retry.
-- **R23** The warnings recorded during the call stay in the note, after processing and after its audio is deleted.
+- **R22** At launch, every note saved as recording or processing is run from `stop`, so a call cut short by a crash or a quit still gets its transcript. A missing end time becomes the start plus its longest recording. Audio left in the folder of a ready note is swept by the retention budget (R31). A failed note keeps its audio and waits for Retry.
+- **R23** The warnings recorded during the call stay in the note, after processing and after its audio is swept (R31).
 - **R24** A recording in which no word was heard is saved ready, with Me as its only speaker and no lines.
 - **R25** Recording starts only when the engine for the note's language is installed and at least one source opens. A source that can't be opened gets the warning `unavailable`, and the other one records alone. When neither opens, nothing is saved, and Record says so.
 - **R26 (manual)** A recording starts only from the user's click on Record. No code path in the app starts one on its own.
-- **R27** The English reference, played through the default playback device while Delia records, comes back through capture, the pipeline and the saved note. Its word error rate on the computer's-sound lines is at most 3 points above Parakeet's on the file itself, and its audio is deleted afterwards.
+- **R27** The English reference, played through the default playback device while Delia records, comes back through capture, the pipeline and the saved note. Its word error rate on the computer's-sound lines is at most 3 points above Parakeet's on the file itself, and its audio is swept afterwards (R31).
 - **R28** The meeting language is a setting, Auto by default, kept in `settings.json`. An unreadable settings file is moved aside to `settings.json.bad`, and the defaults apply.
 - **R29** Auto transcribes with Parakeet first; when at least `autoCyrillicShare` of the letters of its first `autoDetectSeconds` of microphone speech are Cyrillic and GigaAM is installed, the run starts over with GigaAM. Russian transcribes with GigaAM. Both sources use the same engine. A note takes the setting when it starts recording. Its language can be changed while it is recording or failed, and the next run uses the new one.
 - **R30** Record is available only when the engine for the current meeting language is installed. Otherwise it shows why (`record.needs-model` or `record.needs-gigaam`).
+- **R31** A finished note's audio is kept on the computer, never beyond `audioRetentionBytes` of kept audio in total. At launch and after each save, the oldest notes' audio is deleted until the total is under the budget. Audio never leaves the computer.
+- **R32** A ready note whose audio is still kept can be transcribed again with the engine for a chosen language: its lines and speakers are replaced, its warnings stay, and the run follows every rule of a first transcription.
 
 ## Settings and defaults
 
@@ -75,6 +77,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 | `loopbackIdleMs` | 100 | How long the computer's sound may deliver no packet before a discontinuity counts as idle rather than `interrupted` (R17). |
 | `maxWarningsPerSource` | 16 | The most warnings a source keeps (R17). |
 | `probeSeconds` | 2 | How long setup's device tests listen ([Guided setup](setup.md) R16). |
+| `audioRetentionBytes` | 2147483648 | The most kept audio of finished notes on the computer (R31); above it the oldest is swept. | How long setup's device tests listen ([Guided setup](setup.md) R16). |
 
 The speech settings, from the chunk length to the threads and the transcript build, are in `shared/config/speech.json`: [Speech to text](speech.md).
 

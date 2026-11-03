@@ -39,6 +39,7 @@ pub fn run() {
             notes::settings_get,
             notes::settings_set_meeting_language,
             notes::notes_set_language,
+            notes::notes_retranscribe,
         ])
         .on_window_event(|window, event| {
             // Closing the window only hides it; Delia stays in the tray.

@@ -331,6 +331,18 @@
     "record.needs-gigaam": {
       "en": "Russian recording turns on when the Russian model has downloaded.",
       "ru": "Запись на русском станет доступна, когда загрузится модель для русского."
+    },
+    "notes.action.retranscribe": {
+      "en": "Re-transcribe",
+      "ru": "Переписать"
+    },
+    "notes.retranscribe.auto": {
+      "en": "Auto (Parakeet)",
+      "ru": "Авто (Parakeet)"
+    },
+    "notes.retranscribe.ru": {
+      "en": "Russian (GigaAM)",
+      "ru": "Русский (GigaAM)"
     }
   }
 }

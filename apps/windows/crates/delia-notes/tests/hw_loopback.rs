@@ -161,9 +161,9 @@ fn a_played_recording_comes_back_as_a_transcript() {
     let note = notes.get(&id).expect("the note").clone();
     assert_eq!(note.status.as_str(), "ready", "{note:?}");
     assert!(note.error.is_none(), "{:?}", note.error);
-    for name in ["mic.wav", "system.wav"] {
-        assert!(!temp.join(&id).join(name).exists(), "{name} is deleted");
-    }
+    // R31: the audio of the finished note is kept under the budget, ready for another engine.
+    assert!(temp.join(&id).join("mic.wav").exists());
+    assert!(temp.join(&id).join("system.wav").exists());
     let system = note
         .sources
         .iter()

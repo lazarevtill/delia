@@ -79,6 +79,8 @@ struct NoteListItem {
     end_ms: Option<i64>,
     start_local: String,
     status: String,
+    /// R32: the note's audio is still in its folder, ready for another engine.
+    audio_kept: bool,
 }
 
 #[derive(Serialize)]
@@ -169,7 +171,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     }
 }
 
-fn list_item(note: &Note) -> NoteListItem {
+fn list_item(note: &Note, audio_kept: bool) -> NoteListItem {
     NoteListItem {
         id: note.id.clone(),
         title: note.title.clone(),
@@ -177,6 +179,7 @@ fn list_item(note: &Note) -> NoteListItem {
         end_ms: note.end_ms,
         start_local: note.start_local.clone(),
         status: note.status.as_str().into(),
+        audio_kept,
     }
 }
 
@@ -300,7 +303,10 @@ pub async fn notes_set_language(
 pub fn notes_list(state: State<NotesState>) -> ListAnswer {
     let (notes, unreadable) = state.notes.list();
     ListAnswer {
-        notes: notes.iter().map(list_item).collect(),
+        notes: notes
+            .iter()
+            .map(|note| list_item(note, state.notes.audio_kept(&note.id)))
+            .collect(),
         unreadable,
     }
 }
@@ -339,6 +345,24 @@ pub async fn notes_stop(state: State<'_, NotesState>) -> Result<(), String> {
 pub async fn notes_retry(state: State<'_, NotesState>, id: String) -> Result<(), String> {
     let notes = Arc::clone(&state.notes);
     tauri::async_runtime::spawn_blocking(move || notes.retry(&id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// R32: transcribes a ready note again with the engine of the chosen language.
+#[tauri::command]
+pub async fn notes_retranscribe(
+    state: State<'_, NotesState>,
+    id: String,
+    language: String,
+) -> Result<(), String> {
+    let language = match language.as_str() {
+        "auto" => Language::Auto,
+        "ru" => Language::Russian,
+        other => return Err(format!("unknown language {other}")),
+    };
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || notes.retranscribe(&id, language))
         .await
         .map_err(|e| e.to_string())?
 }

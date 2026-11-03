@@ -201,9 +201,15 @@ fn launch_resumes_unfinished_notes_and_sweeps_ready_audio() {
     let resumed = notes.get(&unfinished).unwrap();
     assert_eq!(resumed.status, NoteStatus::Ready, "{resumed:?}");
     assert_eq!(resumed.end_ms, Some(1000 + 2000));
-    assert!(!root.join(&unfinished).join("mic.wav").exists());
+    assert!(
+        root.join(&unfinished).join("mic.wav").exists(),
+        "kept under the budget (R31)"
+    );
     assert_eq!(notes.get(&ready).unwrap().lines[0].text, "ready already");
-    assert!(!root.join(&ready).join("mic.wav").exists());
+    assert!(
+        root.join(&ready).join("mic.wav").exists(),
+        "kept under the budget (R31)"
+    );
     let kept = notes.get(&failed).unwrap();
     assert_eq!(kept.status, NoteStatus::Failed);
     assert!(root.join(&failed).join("mic.wav").exists());
@@ -296,7 +302,10 @@ fn a_failed_chunk_fails_the_run_and_retry_finishes_it() {
         "{:?}",
         done.lines
     );
-    assert!(!root.join(&id).join("mic.wav").exists());
+    assert!(
+        root.join(&id).join("mic.wav").exists(),
+        "kept under the budget (R31)"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -482,6 +491,120 @@ fn auto_routes_russian_speech_to_gigaam() {
             .lines
             .iter()
             .all(|l| l.text.contains("привет"))
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R31
+#[test]
+fn a_ready_note_keeps_its_audio_under_the_budget() {
+    let (root, store) = temp_store("keep-audio");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 2.0, 0.1);
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
+    assert!(
+        notes.audio_kept(&id),
+        "under the 2 GB budget the audio stays"
+    );
+    assert!(root.join(&id).join("mic.wav").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R31
+#[test]
+fn audio_past_the_budget_is_swept_oldest_first() {
+    // A tiny budget through the sweep itself: the helper is what the runner calls with the config budget.
+
+    let (root, store) = temp_store("sweep");
+    let old_id = store.create(1000).unwrap();
+    let mut old = note(&old_id, NoteStatus::Ready);
+    old.end_ms = Some(2000);
+    old.speakers = vec![me_speaker()];
+    store.save(&old).unwrap();
+    let new_id = store.create(90000).unwrap();
+    let mut new = note(&new_id, NoteStatus::Ready);
+    new.end_ms = Some(91000);
+    new.speakers = vec![me_speaker()];
+    store.save(&new).unwrap();
+    write_wav(&store.audio_path(&old_id, SourceKind::Microphone), 1.0, 0.1);
+    write_wav(&store.audio_path(&new_id, SourceKind::Microphone), 1.0, 0.1);
+    let listing = NoteStore::at(root.clone()).unwrap().list();
+    delia_notes::sweep_audio(&NoteStore::at(root.clone()).unwrap(), &listing.notes, 1).unwrap();
+    // one byte of budget: the oldest goes first, then the next, until nothing is left
+    assert!(
+        !root.join(&old_id).join("mic.wav").exists(),
+        "the oldest goes first"
+    );
+    assert!(
+        !root.join(&new_id).join("mic.wav").exists(),
+        "then the next"
+    );
+    write_wav(
+        &NoteStore::at(root.clone())
+            .unwrap()
+            .audio_path(&old_id, SourceKind::Microphone),
+        1.0,
+        0.1,
+    );
+    write_wav(
+        &NoteStore::at(root.clone())
+            .unwrap()
+            .audio_path(&new_id, SourceKind::Microphone),
+        1.0,
+        0.1,
+    );
+    let listing = NoteStore::at(root.clone()).unwrap().list();
+    delia_notes::sweep_audio(
+        &NoteStore::at(root.clone()).unwrap(),
+        &listing.notes,
+        u64::MAX,
+    )
+    .unwrap();
+    assert!(
+        root.join(&old_id).join("mic.wav").exists(),
+        "a large budget keeps everything"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R32
+#[test]
+fn retranscribe_replaces_the_lines_with_the_other_engine() {
+    let (root, store) = temp_store("retranscribe");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 2.0, 0.1);
+    let engines = FakeEngines::new();
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    assert!(notes.audio_kept(&id));
+    assert!(
+        notes
+            .get(&id)
+            .unwrap()
+            .lines
+            .iter()
+            .all(|l| l.text.contains("привет")),
+        "Auto without GigaAM stays on Parakeet"
+    );
+
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    notes.retranscribe(&id, Language::Russian).unwrap();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert!(
+        done.lines.iter().all(|l| l.text.contains("privet")),
+        "{:?}",
+        done.lines
+    );
+    assert_eq!(*engines.seen.lock().unwrap().last().unwrap(), "gigaam");
+    assert!(
+        notes.retranscribe(&id, Language::Auto).is_ok(),
+        "the audio is still there"
     );
     let _ = std::fs::remove_dir_all(root);
 }

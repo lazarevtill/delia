@@ -16,10 +16,12 @@ use delia_speech::{Chunk, EngineKind, plan_chunks, transcript_params};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
-/// A note to run: from `stop`, or again after a failure.
+/// A note to run: from `stop`, again after a failure, or again from its kept audio with another engine.
 pub(crate) enum Job {
     Stop(String),
     Retry(String),
+    /// R32: (id, the language whose engine the new run uses).
+    Retranscribe(String, delia_core::note::Language),
 }
 
 /// Where a note's transcription is: which source, and how far into it.
@@ -65,13 +67,22 @@ struct RunState {
 }
 
 /// One pipeline run over a note's audio, from Stop or Retry to Done or Failed.
-pub(crate) fn run(inner: &Inner, id: &str, retry: bool) {
+pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
     let Some(note) = inner.note(id) else {
         return;
     };
-    let mut kind = EngineKind::for_language(note.language);
-    let mut pipeline = Pipeline::new(note.status);
-    let mut event = if retry { Ev::Retry } else { Ev::Stop };
+    let mut kind = match &job {
+        Job::Retranscribe(_, language) => EngineKind::for_language(*language),
+        _ => EngineKind::for_language(note.language),
+    };
+    let mut pipeline = Pipeline::new(match &job {
+        Job::Retranscribe(..) => NoteStatus::Recording,
+        _ => note.status,
+    });
+    let mut event = match &job {
+        Job::Retry(_) => Ev::Retry,
+        Job::Stop(_) | Job::Retranscribe(..) => Ev::Stop,
+    };
     let mut plan = Plan::default();
     let mut state = RunState {
         decoder: None,
@@ -117,7 +128,7 @@ pub(crate) fn run(inner: &Inner, id: &str, retry: bool) {
                     inner.progress(id, ProgressStage::Saving, total_ms, total_ms);
                     save_ready(inner, id, &state.words)
                 }
-                Fx::DeleteAudio => match inner.store.delete_audio(id) {
+                Fx::DeleteAudio => match keep_or_sweep(inner) {
                     Ok(()) => Some(Ev::AudioDeleted),
                     Err(e) => {
                         // R8: the note is saved; a failed delete keeps the audio and changes nothing.
@@ -293,6 +304,13 @@ fn decode(
     }
 }
 
+/// R31: the finished notes' audio stays while the total is under the budget; the oldest is swept until it is.
+/// A failed sweep keeps the audio and changes nothing (R8).
+fn keep_or_sweep(inner: &Inner) -> std::io::Result<()> {
+    let notes = inner.notes.lock().unwrap().clone();
+    crate::sweep_audio(&inner.store, &notes, delia_audio::audio_retention_bytes())
+}
+
 /// R5, R6: the completed note is saved before its audio is released; memory takes the ready note only after the
 /// save succeeds, so a failed save keeps the audio and the earlier lines.
 fn save_ready(inner: &Inner, id: &str, words: &[Vec<TimedWord>; 2]) -> Option<Ev> {
@@ -325,11 +343,10 @@ fn save_ready(inner: &Inner, id: &str, words: &[Vec<TimedWord>; 2]) -> Option<Ev
 /// The runner thread: one job at a time, in the order they were queued.
 pub(crate) fn serve(inner: Arc<Inner>, jobs: Receiver<Job>) {
     while let Ok(job) = jobs.recv() {
-        let (id, retry) = match job {
-            Job::Stop(id) => (id, false),
-            Job::Retry(id) => (id, true),
+        let id = match &job {
+            Job::Stop(id) | Job::Retry(id) | Job::Retranscribe(id, _) => id.clone(),
         };
-        run(&inner, &id, retry);
+        run(&inner, &id, job);
         inner.job_done();
     }
 }

@@ -159,6 +159,38 @@ impl Inner {
     }
 }
 
+/// R31: keeps the finished notes' audio while the total stays under the budget, sweeping the oldest notes' audio
+/// until it does. The app calls this with the budget of `shared/config/recording.json` and every note it holds.
+pub fn sweep_audio(
+    store: &NoteStore,
+    notes: &[delia_core::note::Note],
+    budget: u64,
+) -> std::io::Result<()> {
+    let mut total = 0u64;
+    let size = |id: &str, kind: SourceKind| {
+        std::fs::metadata(store.audio_path(id, kind))
+            .map(|m| m.len())
+            .unwrap_or(0)
+    };
+    for note in notes {
+        total += size(&note.id, SourceKind::Microphone) + size(&note.id, SourceKind::System);
+    }
+    let mut ready: Vec<&delia_core::note::Note> = notes
+        .iter()
+        .filter(|n| n.status == delia_core::note::NoteStatus::Ready)
+        .collect();
+    ready.sort_by_key(|n| n.start_ms);
+    for note in ready {
+        if total <= budget {
+            break;
+        }
+        let freed = size(&note.id, SourceKind::Microphone) + size(&note.id, SourceKind::System);
+        store.delete_audio(&note.id)?;
+        total = total.saturating_sub(freed);
+    }
+    Ok(())
+}
+
 /// The notes of one app: the recorder, the list and the runner.
 pub struct Notes {
     inner: Arc<Inner>,
@@ -201,13 +233,7 @@ impl Notes {
         for note in listing.notes {
             match note.status {
                 NoteStatus::Ready => {
-                    // R22: audio left by a crash right after the save is deleted.
-                    let leftover = [SourceKind::Microphone, SourceKind::System]
-                        .iter()
-                        .any(|kind| inner.store.audio_path(&note.id, *kind).exists());
-                    if leftover && let Err(e) = inner.store.delete_audio(&note.id) {
-                        eprintln!("could not delete the audio of note {}: {e}", note.id);
-                    }
+                    // R31: audio in the folder of a finished note is kept under the retention budget.
                     kept.push(note);
                 }
                 NoteStatus::Recording | NoteStatus::Processing => {
@@ -422,6 +448,30 @@ impl Notes {
                 Ok(())
             }
             Some(_) => Err("the language can change only while recording or failed".into()),
+            None => Err("no note with that id".into()),
+        }
+    }
+
+    /// R32: whether the note's audio is still in its folder, ready for another engine.
+    pub fn audio_kept(&self, id: &str) -> bool {
+        [SourceKind::Microphone, SourceKind::System]
+            .iter()
+            .any(|kind| self.inner.store.audio_path(id, *kind).exists())
+    }
+
+    /// R32: transcribes a ready note again with the engine of `language`, from its kept audio.
+    pub fn retranscribe(
+        &self,
+        id: &str,
+        language: delia_core::note::Language,
+    ) -> Result<(), String> {
+        match self.inner.note(id).map(|n| n.status) {
+            Some(NoteStatus::Ready) if self.audio_kept(id) => {
+                self.inner
+                    .queue(runner::Job::Retranscribe(id.to_string(), language));
+                Ok(())
+            }
+            Some(_) => Err("only a ready note with its audio kept can be transcribed again".into()),
             None => Err("no note with that id".into()),
         }
     }

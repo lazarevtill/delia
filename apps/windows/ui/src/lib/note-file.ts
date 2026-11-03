@@ -62,6 +62,7 @@ export interface NoteListItem {
   endMs: number | null;
   startLocal: string;
   status: NoteStatus;
+  audioKept: boolean;
 }
 
 /** One source of the recorder as `recorder-status` sends it. */

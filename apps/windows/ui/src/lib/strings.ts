@@ -426,4 +426,19 @@ export const S = {
     const ru = "Запись на русском станет доступна, когда загрузится модель для русского.";
     return pick(en, ru);
   },
+  notesActionRetranscribe(): string {
+    const en = "Re-transcribe";
+    const ru = "Переписать";
+    return pick(en, ru);
+  },
+  notesRetranscribeAuto(): string {
+    const en = "Auto (Parakeet)";
+    const ru = "Авто (Parakeet)";
+    return pick(en, ru);
+  },
+  notesRetranscribeRu(): string {
+    const en = "Russian (GigaAM)";
+    const ru = "Русский (GigaAM)";
+    return pick(en, ru);
+  },
 };

@@ -51,6 +51,8 @@ pub struct Config {
     pub loopback_idle_ms: u64,
     pub max_warnings_per_source: usize,
     pub probe_seconds: f64,
+    /// R31: the most kept audio of finished notes on the computer.
+    pub audio_retention_bytes: u64,
 }
 
 static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -63,6 +65,11 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
 
 pub fn config() -> &'static Config {
     &CONFIG
+}
+
+/// The audio retention budget of `shared/config/recording.json` (recording R31).
+pub fn audio_retention_bytes() -> u64 {
+    config().audio_retention_bytes
 }
 
 /// Every value behind these locks is changed in single steps that cannot stop halfway, so a poisoned lock still

@@ -33,6 +33,19 @@
   let pending = $state(false);
   let error = $state<string | null>(null);
   let exported = $state<string | null>(null);
+  let retranscribeLanguage = $state("auto");
+
+  async function retranscribe(id: string, language: string) {
+    pending = true;
+    error = null;
+    try {
+      await invoke("notes_retranscribe", { id, language });
+    } catch (e) {
+      error = String(e);
+    } finally {
+      pending = false;
+    }
+  }
 
   async function retry(id: string) {
     pending = true;
@@ -139,6 +152,17 @@
         <button type="button" class="export" onclick={() => exportNote(detail.id)} disabled={pending}>
           {S.notesActionExport()}
         </button>
+      {/if}
+      {#if detail.status === "ready" && list.notes.find((n) => n.id === detail.id)?.audioKept}
+        <div class="retranscribe">
+          <button type="button" onclick={() => retranscribe(detail.id, retranscribeLanguage)} disabled={pending}>
+            {S.notesActionRetranscribe()}
+          </button>
+          <select bind:value={retranscribeLanguage}>
+            <option value="auto">{S.notesRetranscribeAuto()}</option>
+            <option value="ru">{S.notesRetranscribeRu()}</option>
+          </select>
+        </div>
       {/if}
       {#if exported !== null}
         <p class="exported">{exported}</p>

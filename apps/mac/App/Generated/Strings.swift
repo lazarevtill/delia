@@ -523,4 +523,22 @@ enum S {
         let ru = "Запись на русском станет доступна, когда загрузится модель для русского."
         return pick(en, ru)
     }
+
+    static func notesActionRetranscribe() -> String {
+        let en = "Re-transcribe"
+        let ru = "Переписать"
+        return pick(en, ru)
+    }
+
+    static func notesRetranscribeAuto() -> String {
+        let en = "Auto (Parakeet)"
+        let ru = "Авто (Parakeet)"
+        return pick(en, ru)
+    }
+
+    static func notesRetranscribeRu() -> String {
+        let en = "Russian (GigaAM)"
+        let ru = "Русский (GigaAM)"
+        return pick(en, ru)
+    }
 }
