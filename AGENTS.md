@@ -14,6 +14,7 @@ Start at [docs/README.md](docs/README.md): every doc, one line each. The design 
 - Every check: `python tools/delia.py check`
 - Regenerate the string accessors after editing `shared/strings/catalog.json`: `python tools/delia.py strings`
 - Windows, from `apps/windows/` ([Windows](docs/platforms/windows.md)):
+  - every check, before every pull request (CI runs only the Linux checks on its own): `node scripts/check-all.mjs`
   - front-end tests: `npm test`
   - type check: `npx svelte-check`
   - Rust tests: `cargo test --workspace --locked`, with `SHERPA_ONNX_ARCHIVE_DIR` naming a folder with the checked sherpa-onnx static archive ([Build](docs/operations/build.md))

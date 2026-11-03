@@ -100,6 +100,7 @@ Run these from `apps/windows/`. Node comes from `apps/windows/.nvmrc` and Rust f
 
 | Command | What it does |
 |---|---|
+| `node scripts/check-all.mjs` | Runs every check of the repository and the app, in CI's order, and stops at the first that fails ([Build](../operations/build.md)). Run it before every pull request: CI runs only the Linux checks on its own ([CI](../operations/ci.md)). |
 | `npm ci` | Installs the npm packages pinned in `apps/windows/package-lock.json`. |
 | `npm test` | Runs the front-end tests with `node --test`. |
 | `npx svelte-check` | Type-checks the front end and its tests. |
