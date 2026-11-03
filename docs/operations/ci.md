@@ -6,8 +6,8 @@ What GitHub Actions runs, on which runner and when, and why the Mac build runs o
 
 | Workflow | Runs on | Runner |
 |---|---|---|
-| `.github/workflows/shared.yml` | Every push and every pull request. | `ubuntu-24.04` and `ubuntu-latest` |
-| `.github/workflows/windows.yml` | A push or pull request that changes `apps/windows/`, `shared/` or the workflow file. | `windows-latest` |
+| `.github/workflows/shared.yml` | Every pull request, and every push to `main`. | `ubuntu-24.04` and `ubuntu-latest` |
+| `.github/workflows/windows.yml` | A pull request, or a push to `main`, that changes `apps/windows/`, `shared/` or the workflow file. | `windows-latest` |
 | `.github/workflows/mac.yml` | A push to `main` that changes `apps/mac/`, `shared/` or the workflow file, and a manual run. | `macos-15` |
 
 ### Shared
