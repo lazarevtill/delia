@@ -399,21 +399,36 @@ impl Notes {
         notes.insert(0, note); // newest first
         drop(notes);
         (self.inner.emit)(NotesEvent::Changed(id.clone()));
-        let live = self.spawn_monitor(recorder);
-        *self.inner.recorder.lock().unwrap() = Some(live);
+        // The recording is in its slot before its watch thread starts, whose first tick would otherwise find no
+        // recording and end; a Stop in between wakes the thread, which then ends at once.
+        let (wake, wake_rx) = mpsc::sync_channel::<()>(1);
+        *self.inner.recorder.lock().unwrap() = Some(Live {
+            recorder,
+            wake,
+            monitor: None,
+        });
+        let monitor = self.spawn_monitor(id.clone(), wake_rx);
+        if let Some(live) = self
+            .inner
+            .recorder
+            .lock()
+            .unwrap()
+            .as_mut()
+            .filter(|live| live.recorder.id == id)
+        {
+            live.monitor = Some(monitor);
+        }
+        (self.inner.emit)(NotesEvent::Recorder(self.status()));
         Ok(id)
     }
 
     /// R16, R23: every `monitorIntervalMs`, reopen what failed and report; new warnings land in the note.
-    fn spawn_monitor(&self, recorder: Recorder) -> Live {
-        let (wake, wake_rx) = mpsc::sync_channel::<()>(1);
+    fn spawn_monitor(&self, id: String, wake_rx: mpsc::Receiver<()>) -> JoinHandle<()> {
         let inner = Arc::clone(&self.inner);
-        let id = recorder.id.clone();
         let number = inner.monitors.fetch_add(1, Ordering::Relaxed);
-        let monitor = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name(format!("delia-recorder-{number}"))
             .spawn({
-                let id = id.clone();
                 move || {
                     let interval = Duration::from_millis(audio_config().monitor_interval_ms);
                     loop {
@@ -452,12 +467,7 @@ impl Notes {
                     }
                 }
             })
-            .expect("the recorder watch thread");
-        Live {
-            recorder,
-            wake,
-            monitor: Some(monitor),
-        }
+            .expect("the recorder watch thread")
     }
 
     /// Stops the recording, pins its end time and final sources, and hands the note to the runner.
