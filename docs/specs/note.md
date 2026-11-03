@@ -50,7 +50,7 @@ The pipeline's error codes are listed in [Recording and transcription](recording
 - **R4** The Markdown export is exactly the algorithm below. Each JSON fixture in `shared/fixtures/note/export/` names a valid note and the labels, and the `.md` file it names is the expected output, byte for byte.
 - **R5** A note's folder name equals its `id`. A file whose `id` differs is not loaded.
 - **R6** A note file that can't be read is never changed, moved or deleted. It is not listed, and the Notes page says how many notes could not be opened.
-- **R7** Notes are listed newest first, by `startMs`.
+- **R7** Notes are listed newest first, by `startMs`; two notes with the same `startMs` list the later id first (R8 gives it the larger number).
 - **R8** A new note's id is its `startMs` in decimal. While a folder of that name exists, the number goes up by one.
 - **R9** Export asks where to save with the Windows Save As dialog, which confirms before overwriting. Cancelling writes no file, and exporting never changes the stored note.
 

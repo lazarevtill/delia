@@ -48,16 +48,32 @@ impl NoteStore {
     }
 
     /// Reads every note folder and changes nothing. A folder whose `note.json` is missing, can't be read, is rejected
-    /// or holds another `id` is counted in `unreadable` and left as it is (R5, R6). Notes are newest first (R7).
+    /// or holds another `id` is counted in `unreadable` and left as it is (R5, R6); so is the notes folder itself
+    /// when it can't be read, which is not the same as having no notes. Notes are newest first (R7).
     pub fn list(&self) -> Listing {
         let mut listing = Listing {
             notes: Vec::new(),
             unreadable: Vec::new(),
         };
-        let Ok(entries) = fs::read_dir(&self.root) else {
-            return listing;
+        let entries = match fs::read_dir(&self.root) {
+            Ok(entries) => entries,
+            Err(e) => {
+                eprintln!(
+                    "could not read the notes folder {}: {e}",
+                    self.root.display()
+                );
+                listing.unreadable.push(self.root.display().to_string());
+                return listing;
+            }
         };
-        for entry in entries.flatten() {
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    listing.unreadable.push(e.to_string());
+                    continue;
+                }
+            };
             if !entry.file_type().is_ok_and(|t| t.is_dir()) {
                 continue;
             }
@@ -68,7 +84,10 @@ impl NoteStore {
                 _ => listing.unreadable.push(name),
             }
         }
-        listing.notes.sort_by_key(|n| Reverse(n.start_ms));
+        // Ids are decimal (R8): the longer one is the larger, and the later of two notes with one start.
+        listing
+            .notes
+            .sort_by_key(|n| Reverse((n.start_ms, n.id.len(), n.id.clone())));
         listing.unreadable.sort();
         listing
     }
@@ -278,6 +297,31 @@ mod tests {
         let listing = store.list();
         assert_eq!(ids(&listing), ["100", "30", "2"]);
         assert!(listing.unreadable.is_empty());
+    }
+
+    // spec: note R7
+    #[test]
+    fn notes_with_the_same_start_list_the_later_id_first() {
+        let tmp = TempDir::new("notes-r7-ties");
+        let store = store_with(&tmp, &[9, 9, 9, 3]);
+        assert_eq!(ids(&store.list()), ["11", "10", "9", "3"]);
+    }
+
+    // spec: note R5
+    #[test]
+    fn a_notes_folder_that_cannot_be_read_is_not_an_empty_list() {
+        let tmp = TempDir::new("notes-unreadable-root");
+        let store = store_with(&tmp, &[1]);
+        let root = tmp.path().join("notes");
+        fs::remove_dir_all(&root).unwrap();
+        fs::write(&root, b"not a folder").unwrap();
+        let listing = store.list();
+        assert!(listing.notes.is_empty());
+        assert_eq!(
+            listing.unreadable.len(),
+            1,
+            "the user is told something could not be opened"
+        );
     }
 
     // spec: note R8
