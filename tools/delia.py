@@ -43,7 +43,8 @@ def main(argv=None, root=ROOT):
         return _report(strings.write(root))
     if args.command == "notice":
         return _report(notice.write(root))
-    return _report([error for check in CHECKS for error in check(root)])
+    # several checks read the same files, so one unreadable file would otherwise be several identical lines
+    return _report(list(dict.fromkeys(error for check in CHECKS for error in check(root))))
 
 
 if __name__ == "__main__":

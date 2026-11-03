@@ -23,7 +23,7 @@ Run every command from the repository root. The tool uses only the Python standa
 | 1 | A check failed, or `outline` could not read the doc (missing, not UTF-8, or with a BOM). Each error is one line on stderr. |
 | 2 | Wrong usage: an unknown command or a missing argument. The usage text is on stderr. |
 
-A file that a command cannot read or write, for example one that is locked or that it has no permission for, is one error line that names the file, and the exit code is 1.
+A file that a command cannot read or write, for example one that is locked or that it has no permission for, is one error line that names the file, and the exit code is 1. `check` prints an error line once, even when several checks report it, as they do for a file that more than one of them reads.
 
 ## The docs check
 

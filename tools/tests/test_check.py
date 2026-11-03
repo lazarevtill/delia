@@ -90,6 +90,7 @@ class CheckCommand(unittest.TestCase):
                     code, lines = self.run_cli("check")
                     self.assertEqual(code, 1)
                     self.assertIn(f"{rel}: Permission denied", lines)
+                    self.assertEqual(lines.count(f"{rel}: Permission denied"), 1, "several checks read this file; check must print its error once")
 
         def no_writing(path, mode="r", *args, **kwargs):
             raise PermissionError(13, "Permission denied", str(path))
