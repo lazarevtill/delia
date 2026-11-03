@@ -26,7 +26,7 @@ const { port, note, line, "line-file": lineFile, shot } = args();
 let waitedFor = line;
 if (lineFile !== undefined) {
   const whole = await readFile(lineFile, { encoding: "utf-8" });
-  const firstBreak = whole.indexOf("\\n");
+  const firstBreak = whole.indexOf("\n");
   waitedFor = (firstBreak === -1 ? whole : whole.substring(0, firstBreak)).trim();
 }
 for (const [name, value] of Object.entries({ port, note, line: waitedFor, shot })) {
@@ -101,7 +101,7 @@ while (Date.now() < deadline) {
     returnByValue: true,
   });
   text = body.result.result.value ?? "";
-  if (text.includes(line)) {
+  if (text.includes(waitedFor)) {
     break;
   }
 }
