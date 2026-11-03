@@ -243,6 +243,15 @@ pub fn sweep_audio(
     first_error.map_or(Ok(()), Err)
 }
 
+/// What Stop pins on its note: the end time, the final sources, and `processing`, so the note no longer says it is
+/// recording while it waits for the runner (R11: processing resumes from stop like recording).
+fn pin_stop(note: &mut Note, end_ms: i64, sources: Vec<SourceInfo>) -> bool {
+    note.end_ms = Some(end_ms);
+    note.sources = sources;
+    note.status = NoteStatus::Processing;
+    true
+}
+
 /// The notes of one app: the recorder, the list and the runner.
 pub struct Notes {
     inner: Arc<Inner>,
@@ -467,11 +476,9 @@ impl Notes {
         let statuses = live.recorder.stop_tracks();
         let id = live.recorder.id.clone();
         let end_ms = delia_store::now_ms();
-        self.inner.update(&id, |note| {
-            note.end_ms = Some(end_ms);
-            note.sources = statuses.iter().map(|s| s.info()).collect();
-            true
-        });
+        let sources = statuses.iter().map(|s| s.info()).collect();
+        self.inner
+            .update(&id, |note| pin_stop(note, end_ms, sources));
         self.inner.queue(runner::Job::Stop(id));
         (self.inner.emit)(NotesEvent::Recorder(RecorderStatus::default()));
         Ok(())
@@ -572,5 +579,32 @@ impl Notes {
             busy = guard;
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pin_stop;
+    use delia_core::note::{Language, Note, NoteStatus};
+
+    // spec: recording R11
+    #[test]
+    fn a_stopped_note_is_processing_while_it_waits_for_the_runner() {
+        let mut note = Note {
+            id: "1".into(),
+            title: "Call".into(),
+            start_ms: 1000,
+            end_ms: None,
+            start_local: "2026-11-03 10:00".into(),
+            status: NoteStatus::Recording,
+            language: Language::Auto,
+            error: None,
+            sources: Vec::new(),
+            speakers: Vec::new(),
+            lines: Vec::new(),
+        };
+        assert!(pin_stop(&mut note, 5000, Vec::new()));
+        assert_eq!(note.status, NoteStatus::Processing);
+        assert_eq!(note.end_ms, Some(5000));
     }
 }

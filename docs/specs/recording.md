@@ -6,7 +6,7 @@ Recording a call and turning it into a saved transcript: what the user sees, the
 
 - Record on Home and Notes.
 - While recording: the elapsed time, both sources with their level, and any warning.
-- After Stop, the note shows "Transcribing" with its progress, then the transcript.
+- After Stop, the note shows "Transcribing" at once, even while it waits behind another note, then its progress and the transcript.
 - A failed note shows why, with Retry.
 - The audio is kept on the computer for re-transcription, under the retention budget (R31), and never leaves it.
 
