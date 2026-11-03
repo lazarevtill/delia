@@ -1,18 +1,9 @@
 name: Windows
 
+# By hand only: `node scripts/check-all.mjs` runs the same checks locally before every pull request
+# (docs/operations/ci.md).
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - apps/windows/**
-      - shared/**
-      - .github/workflows/windows.yml
-  pull_request:
-    paths:
-      - apps/windows/**
-      - shared/**
-      - .github/workflows/windows.yml
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -45,9 +36,14 @@ jobs:
         run: |
           rustup toolchain install --profile minimal --no-self-update
           rustc --version
-      - run: npm ci
-      - run: npm test
-      - run: npx svelte-check
+      - name: Name this month's Rust build cache
+        id: cache-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      # A new cache each month, so stale build output never piles up; GitHub removes a cache unused for 7 days.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/windows -> target
+          key: ${{ steps.cache-month.outputs.month }}
       - name: Fetch the sherpa-onnx static archive and check its sha256
         run: |
           set -euo pipefail
@@ -57,5 +53,4 @@ jobs:
           curl -fsSL -o "$name" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_ONNX_VERSION}/$name"
           echo "${SHERPA_ONNX_ARCHIVE_SHA256}  $name" | sha256sum -c -
           echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP/sherpa" >> "$GITHUB_ENV"
-      - run: cargo test --workspace --locked
-      - run: npm run tauri build -- --debug --no-bundle
+      - run: node scripts/check-all.mjs

@@ -2,7 +2,7 @@
 
 How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `tools/delia.py`.
 
-CI runs the same commands: [CI](ci.md).
+CI runs the Linux checks on every pull request and the rest by hand: [CI](ci.md).
 
 ## Both apps
 
@@ -19,12 +19,20 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 The Windows PC builds `apps/windows`. It needs Windows 11, the Visual Studio C++ build tools, and rustup and Node. Node is the version in `apps/windows/.nvmrc`. Rust is the version in `apps/windows/rust-toolchain.toml`: run `rustup toolchain install` in `apps/windows` once, and rustup installs it.
 
-From `apps/windows`:
+From `apps/windows`, every check of the repository and the app, in CI's order, stopping at the first that fails:
+
+```
+node scripts/check-all.mjs
+```
+
+It runs the two commands of both apps above, then:
 
 ```
 npm ci
 npm test
 npx svelte-check
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 npm run tauri build -- --debug --no-bundle
 ```

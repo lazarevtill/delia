@@ -24,7 +24,7 @@ Every doc in this repository, one line each: its title and what it covers.
 ## operations
 
 - [Build](operations/build.md) — How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `tools/delia.py`.
-- [CI](operations/ci.md) — What GitHub Actions runs, on which runner and when, and why the Mac build runs only on `main` and by hand. Code: `.github/workflows/shared.yml`, `.github/workflows/windows.yml`, `.github/workflows/mac.yml`.
+- [CI](operations/ci.md) — What GitHub Actions runs, on which runner and when, and why only the Linux checks run on their own. Code: `.github/workflows/shared.yml`, `.github/workflows/windows.yml`, `.github/workflows/mac.yml`, `apps/windows/scripts/check-all.mjs`.
 - [Google Calendar access](operations/google-calendar-access.md) — How to get the Google Workspace approval that Delia's calendar features need, on Windows and on the Mac. No code reads a calendar yet; the calendar features can't connect until IT approves.
 
 ## development
