@@ -10,15 +10,21 @@ mod tray;
 use delia_core::setup::SetupEvent;
 use delia_store::DataDir;
 use setup::Setup;
+use std::os::windows::io::IntoRawHandle;
 use std::path::PathBuf;
 use strings::s;
-use tauri::{App, AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{App, AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+
+/// The log in the data folder: Delia's error lines, a new file at each launch.
+const LOG_FILE: &str = "delia.log";
 
 pub fn run() {
     let context = tauri::generate_context!();
     let dir =
         DataDir::system().unwrap_or_else(|e| data_folder_failed(&context.config().identifier, &e));
+    log_to_data_folder(&dir);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main(app)
@@ -62,8 +68,27 @@ pub fn run() {
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())
         })
-        .run(context)
-        .expect("the Tauri app runs");
+        .build(context)
+        .expect("the Tauri app builds")
+        .run(|app, event| {
+            if let RunEvent::ExitRequested { .. } = event
+                && let Some(notes) = app.try_state::<notes::NotesState>()
+            {
+                // Quit during a call stops it as Stop does: the WAVs are finished and the note is saved as
+                // processing, so its transcript runs at the next launch (R22).
+                let _ = notes.notes.stop();
+            }
+        });
+}
+
+/// Points the process's error output at `delia.log` in the data folder. A tray app has no console, so without it
+/// every error line was lost. The lines hold note ids, device names and OS errors, never call content.
+fn log_to_data_folder(dir: &DataDir) {
+    let Ok(file) = std::fs::File::create(dir.root().join(LOG_FILE)) else {
+        return; // no log is better than no app
+    };
+    // SAFETY: the handle is an open file handle that is never closed, so it stays valid for the whole process.
+    unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) };
 }
 
 /// The window from tauri.conf.json, hidden; while setup is not complete it opens on the Setup page (setup R13).

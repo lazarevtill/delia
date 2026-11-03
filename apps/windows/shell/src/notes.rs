@@ -23,7 +23,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The note commands hold the Notes of one app, and its settings.
 pub struct NotesState {
-    notes: Arc<Notes>,
+    pub(crate) notes: Arc<Notes>,
     settings: Mutex<Settings>,
     data_dir: PathBuf,
 }
