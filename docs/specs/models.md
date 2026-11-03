@@ -19,6 +19,7 @@ Which model files Delia downloads and how it checks them: the manifest `shared/c
 | Set | Files | Bytes | License | Installed by |
 |---|---|---|---|---|
 | `parakeet-tdt-0.6b-v3-int8` | `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt` | 670478772 | CC-BY-4.0, from the card of `nvidia/parakeet-tdt-0.6b-v3` | the setup step `model-parakeet` |
+| `gigaam-v3-e2e-rnnt` | `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx`, `tokens.txt` | 231897202 | MIT | the setup step `model-gigaam` |
 
 ## Rules
 

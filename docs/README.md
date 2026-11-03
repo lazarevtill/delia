@@ -8,7 +8,7 @@ Every doc in this repository, one line each: its title and what it covers.
 - [Note file](specs/note.md) — The note file `notes/<id>/note.json` and its Markdown export: the schema, the rules both apps implement, and the fixtures in `shared/fixtures/note/`.
 - [Recording and transcription](specs/recording.md) — Recording a call and turning it into a saved transcript: what the user sees, the pipeline state machine both apps implement, and its fixtures in `shared/fixtures/recording/`.
 - [Guided setup](specs/setup.md) — The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json`, the saved state in `setup-state.json` and the fixtures in `shared/fixtures/setup/`.
-- [Speech to text](specs/speech.md) — How a recording becomes words with their times on the computer: the engine, the chunks, the word times and the English reference in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`.
+- [Speech to text](specs/speech.md) — How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`.
 
 ## architecture
 
