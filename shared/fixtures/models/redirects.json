@@ -1,0 +1,73 @@
+{
+  "rules": [
+    "R2"
+  ],
+  "allowedRedirectHosts": [
+    "huggingface.co",
+    "*.hf.co"
+  ],
+  "hops": [
+    {
+      "from": "https://huggingface.co/a",
+      "location": "https://us.aws.cdn.hf.co/b",
+      "to": "https://us.aws.cdn.hf.co/b"
+    },
+    {
+      "from": "https://huggingface.co/a",
+      "location": "https://evil.example/b?sig=1",
+      "to": null
+    },
+    {
+      "from": "https://huggingface.co/a",
+      "location": "http://us.aws.cdn.hf.co/b",
+      "to": null
+    },
+    {
+      "from": "https://huggingface.co/a",
+      "location": "https://huggingface.co@evil.example/b",
+      "to": null
+    },
+    {
+      "from": "https://huggingface.co/a",
+      "location": "//evil.example/b",
+      "to": null
+    },
+    {
+      "from": "https://huggingface.co/a",
+      "location": "b",
+      "to": null
+    },
+    {
+      "from": "https://huggingface.co/a?x=1",
+      "location": "/api/resolve-cache/c",
+      "to": "https://huggingface.co/api/resolve-cache/c"
+    },
+    {
+      "from": "https://huggingface.co/a",
+      "location": "https://evilhf.co/b",
+      "to": null
+    }
+  ],
+  "hosts": [
+    {
+      "host": "evilhf.co",
+      "allowed": false
+    },
+    {
+      "host": "hf.co",
+      "allowed": true
+    },
+    {
+      "host": "US.AWS.cdn.hf.co",
+      "allowed": true
+    },
+    {
+      "host": "huggingface.co.evil.example",
+      "allowed": false
+    },
+    {
+      "host": "huggingface.co",
+      "allowed": true
+    }
+  ]
+}

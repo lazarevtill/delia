@@ -202,7 +202,8 @@ fn fetch(
     }
     // Creating truncates a .part left by an earlier attempt (R5).
     let mut out = File::create(part).map_err(io_error)?;
-    let mut body = body.into_reader().take(file.size);
+    // One byte past the manifest size tells a body without Content-Length that is too long from a wrong one.
+    let mut body = body.into_reader().take(file.size + 1);
     let mut hasher = Sha256::new();
     let mut buf = vec![0; 64 * 1024];
     let mut received = 0;
@@ -213,9 +214,14 @@ fn fetch(
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(NetError::Network(e.to_string())),
         };
+        received += n as u64;
+        if received > file.size {
+            return Err(NetError::TooLong {
+                file: file.file().to_string(),
+            });
+        }
         hasher.update(&buf[..n]);
         out.write_all(&buf[..n]).map_err(io_error)?;
-        received += n as u64;
         progress(received);
     }
     // On disk before the rename: an installed file is judged by its size alone (R6).
@@ -381,10 +387,6 @@ mod tests {
         }
     }
 
-    fn hf() -> Vec<String> {
-        vec!["huggingface.co".to_string(), "*.hf.co".to_string()]
-    }
-
     fn refused(result: Result<String, NetError>) -> (String, String) {
         match result {
             Err(NetError::Redirect { from, to }) => (from, to),
@@ -392,41 +394,69 @@ mod tests {
         }
     }
 
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields, rename_all = "camelCase")]
+    struct Redirects {
+        #[serde(rename = "rules")]
+        _rules: serde::de::IgnoredAny,
+        allowed_redirect_hosts: Vec<String>,
+        hops: Vec<Hop>,
+        hosts: Vec<HostCase>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Hop {
+        from: String,
+        location: String,
+        to: Option<String>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct HostCase {
+        host: String,
+        allowed: bool,
+    }
+
+    // The redirect rules both apps replay: shared/fixtures/models/redirects.json.
     #[test]
     fn redirect_rules() {
-        let from = "https://huggingface.co/a";
+        let fixture: Redirects = serde_json::from_str(include_str!(
+            "../../../../../shared/fixtures/models/redirects.json"
+        ))
+        .unwrap();
+        assert!(!fixture.hops.is_empty() && !fixture.hosts.is_empty());
+        let allowed = &fixture.allowed_redirect_hosts;
+        for hop in &fixture.hops {
+            match (&hop.to, next_hop(&hop.from, &hop.location, allowed)) {
+                (Some(to), Ok(found)) => assert_eq!(&found, to, "{}", hop.location),
+                (None, result) => {
+                    refused(result);
+                }
+                (Some(_), Err(e)) => panic!("{}: refused: {e}", hop.location),
+            }
+        }
+        for case in &fixture.hosts {
+            assert_eq!(
+                host_allowed(&case.host, allowed),
+                case.allowed,
+                "{}",
+                case.host
+            );
+        }
+        // A refused redirect names only the hosts, never a signed link.
         assert_eq!(
-            next_hop(from, "https://us.aws.cdn.hf.co/b", &hf()).unwrap(),
-            "https://us.aws.cdn.hf.co/b"
-        );
-        assert_eq!(
-            refused(next_hop(from, "https://evil.example/b?sig=1", &hf())),
+            refused(next_hop(
+                "https://huggingface.co/a",
+                "https://evil.example/b?sig=1",
+                allowed
+            )),
             (
                 "https://huggingface.co".to_string(),
                 "https://evil.example".to_string()
             )
         );
-        refused(next_hop(from, "http://us.aws.cdn.hf.co/b", &hf()));
-        refused(next_hop(
-            from,
-            "https://huggingface.co@evil.example/b",
-            &hf(),
-        ));
-        refused(next_hop(from, "//evil.example/b", &hf()));
-        refused(next_hop(from, "b", &hf()));
-        assert_eq!(
-            next_hop(
-                "https://huggingface.co/a?x=1",
-                "/api/resolve-cache/c",
-                &hf()
-            )
-            .unwrap(),
-            "https://huggingface.co/api/resolve-cache/c"
-        );
-        assert!(!host_allowed("evilhf.co", &hf()));
-        assert!(host_allowed("hf.co", &hf()));
-        assert!(host_allowed("US.AWS.cdn.hf.co", &hf()));
-        assert!(!host_allowed("huggingface.co.evil.example", &hf()));
     }
 
     #[test]
@@ -489,6 +519,27 @@ mod tests {
             "{result:?}"
         );
         assert!(!tmp.path().join("model.bin").exists());
+        assert!(!tmp.path().join("model.bin.part").exists());
+    }
+
+    #[test]
+    fn a_body_without_its_length_past_the_manifest_size_is_too_long() {
+        let server = serve(|_| {
+            let mut answer =
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                    .to_vec();
+            answer.extend_from_slice(b"7d0\r\n");
+            answer.extend_from_slice(&[7; 2000]);
+            answer.extend_from_slice(b"\r\n0\r\n\r\n");
+            answer
+        });
+        let tmp = TempDir::new("too-long-chunked");
+        let file = row(&format!("{}/model.bin", server.url), 1000, ABC);
+        let result = download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {});
+        assert!(
+            matches!(&result, Err(NetError::TooLong { file }) if file == "model.bin"),
+            "{result:?}"
+        );
         assert!(!tmp.path().join("model.bin.part").exists());
     }
 
