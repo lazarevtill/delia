@@ -73,7 +73,8 @@ It reports:
 - A tag that names a spec that does not exist, a rule the spec does not have, or a retired rule.
 - A rule number that a spec uses twice.
 - An unindented list item in `## Rules` that is not in the rule form, such as `- R1 …`, `1. **R1** …`, `-  **R1** …` or `- **R1a** …`: "not a rule; write '- **R<n>** …'".
-- A heading that starts with `## Rules` but is not exactly `## Rules`, such as `## Rules and limits`. The items under it are not read.
+- An indented list item in `## Rules` that starts like a rule, such as a `- **R5** …` indented under R4: "an indented rule is not read".
+- A heading at any level whose text starts with `rules` in any letter case but that is not exactly `## Rules`, such as `## Rules and limits`, `## rules` or `### Rules`. It does not start the rules section, so the items under it are not read. The title on line 1 and a heading inside `## Rules` are not reported.
 - A spec that cannot be read, on its own line. The tags that name it are then not checked.
 
 A spec with no `## Rules` section has no rules to check.

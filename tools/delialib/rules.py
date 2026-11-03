@@ -9,21 +9,24 @@ from .strings import SKIP_DIRS
 # "- **R3** …", "- **R3** (manual) …" and "- **R3 (retired)** …": a marker counts only right after the label
 RULE = re.compile(r"- \*\*R(\d+)(?: \((retired|manual)\))?\*\*(?: \((retired|manual)\))?")
 ITEM = re.compile(r"(?:[-*+]|\d+[.)])(?:\s|$)")  # an unindented list item
+INDENTED_RULE = re.compile(r"\s+(?:[-*+]|\d+[.)])\s+\*\*R\d")  # "  - **R5** …"
+RULES_HEADING = re.compile(r"#{1,6}[ \t]+rules", re.IGNORECASE)  # "### Rules", "## rules", "## Rules and limits"
 TAG = re.compile(r"(?<!\w)spec: ([\w-]+)((?: +R\d+)+)(?!\w)")
 
 
 def _spec_rules(text):
     """({number: (status, line)}, [(line, problem)]) for the ## Rules section of a spec.
 
-    The status is "live", "retired" or "manual". Inside the section, an unindented list item that is not a rule
-    is a problem, so that a malformed rule is never silently dropped; indented sub-bullets are free text.
+    The status is "live", "retired" or "manual". A malformed rule is never silently dropped: inside the section, an
+    unindented list item that is not a rule, or an indented one that starts like a rule, is a problem; other indented
+    sub-bullets are free text. Outside the section, a heading other than the title that starts with "rules" is a problem.
     """
     found, problems, inside = {}, [], False
     for n, line in docs._lines(text):
         if line.startswith("## "):
             inside = line.rstrip() == "## Rules"
-            if line.startswith("## Rules") and not inside:
-                problems.append((n, "the rules heading must be exactly '## Rules'"))
+        if not inside and n > 1 and RULES_HEADING.match(line):
+            problems.append((n, "the rules heading must be exactly '## Rules'"))
         elif inside and (m := RULE.match(line)):
             number = int(m.group(1))
             if number in found:
@@ -32,6 +35,8 @@ def _spec_rules(text):
                 found[number] = (m.group(2) or m.group(3) or "live", n)
         elif inside and ITEM.match(line):
             problems.append((n, "not a rule; write '- **R<n>** …'"))
+        elif inside and INDENTED_RULE.match(line):
+            problems.append((n, "an indented rule is not read; write '- **R<n>** …' at the start of the line"))
     return found, problems
 
 

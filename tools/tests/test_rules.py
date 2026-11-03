@@ -74,6 +74,23 @@ class Rules(RulesTree):
             errors = rules.check(self.root)
             self.assertEqual(errors, ["docs/specs/x.md:5: the rules heading must be exactly '## Rules'"], heading)
 
+    def test_a_rules_heading_in_another_case_or_level_is_reported(self):
+        for heading in ("## rules", "### Rules", "##  Rules", "#### RULES and limits"):
+            self.write("docs/specs/x.md", f"# D\n\nScope.\n\n{heading}\n\n- **R1** A.\n")
+            errors = rules.check(self.root)
+            self.assertEqual(errors, ["docs/specs/x.md:5: the rules heading must be exactly '## Rules'"], heading)
+
+    def test_the_title_and_a_rules_subheading_inside_rules_are_not_reported(self):
+        self.write("docs/specs/x.md", "# Rules engine\n\nScope.\n\n## Rules\n\n### Rules for capture\n\n- **R1** A.\n")
+        self.write("apps/windows/tests/a.rs", "// spec: x R1\n")
+        self.assertEqual(rules.check(self.root), [])
+
+    def test_an_indented_rule_is_reported(self):
+        self.write("docs/specs/x.md", "# D\n\nScope.\n\n## Rules\n\n- **R1** A.\n  - **R2** Indented under R1.\n    1. **R3** Numbered and indented.\n  - a detail about **R1**\n")
+        self.write("apps/windows/tests/a.rs", "// spec: x R1\n")
+        problem = "an indented rule is not read; write '- **R<n>** …' at the start of the line"
+        self.assertEqual(rules.check(self.root), [f"docs/specs/x.md:8: {problem}", f"docs/specs/x.md:9: {problem}"])
+
     def test_tag_naming_a_retired_rule_or_an_unknown_spec_is_reported(self):
         self.write("docs/specs/detection.md", SPEC + "- **R3 (retired)** Gone.\n")
         self.write("apps/mac/Tests/A.swift", "// spec: detection R1 R2 R3\n// spec: nothing R1\n")
