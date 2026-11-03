@@ -441,4 +441,34 @@ export const S = {
     const ru = "Русский (GigaAM)";
     return pick(en, ru);
   },
+  notesErrorGone(): string {
+    const en = "This note is no longer there.";
+    const ru = "Этой заметки больше нет.";
+    return pick(en, ru);
+  },
+  notesErrorChanged(): string {
+    const en = "This note changed in the meantime. Try again.";
+    const ru = "Заметка за это время изменилась. Попробуйте ещё раз.";
+    return pick(en, ru);
+  },
+  notesErrorExport(a0: string): string {
+    const en = "The note could not be exported: {0}";
+    const ru = "Не удалось экспортировать заметку: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  recordErrorNotRecording(): string {
+    const en = "No recording is running.";
+    const ru = "Запись не идёт.";
+    return pick(en, ru);
+  },
+  settingsErrorSave(a0: string): string {
+    const en = "The setting could not be saved: {0}";
+    const ru = "Не удалось сохранить настройку: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  errorUnexpected(a0: string): string {
+    const en = "Something went wrong: {0}";
+    const ru = "Что-то пошло не так: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
 };

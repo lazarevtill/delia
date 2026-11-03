@@ -541,4 +541,40 @@ enum S {
         let ru = "Русский (GigaAM)"
         return pick(en, ru)
     }
+
+    static func notesErrorGone() -> String {
+        let en = "This note is no longer there."
+        let ru = "Этой заметки больше нет."
+        return pick(en, ru)
+    }
+
+    static func notesErrorChanged() -> String {
+        let en = "This note changed in the meantime. Try again."
+        let ru = "Заметка за это время изменилась. Попробуйте ещё раз."
+        return pick(en, ru)
+    }
+
+    static func notesErrorExport(_ a0: String) -> String {
+        let en = "The note could not be exported: {0}"
+        let ru = "Не удалось экспортировать заметку: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func recordErrorNotRecording() -> String {
+        let en = "No recording is running."
+        let ru = "Запись не идёт."
+        return pick(en, ru)
+    }
+
+    static func settingsErrorSave(_ a0: String) -> String {
+        let en = "The setting could not be saved: {0}"
+        let ru = "Не удалось сохранить настройку: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func errorUnexpected(_ a0: String) -> String {
+        let en = "Something went wrong: {0}"
+        let ru = "Что-то пошло не так: {0}"
+        return fill(pick(en, ru), [a0])
+    }
 }

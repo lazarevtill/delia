@@ -343,6 +343,30 @@
     "notes.retranscribe.ru": {
       "en": "Russian (GigaAM)",
       "ru": "Русский (GigaAM)"
+    },
+    "notes.error.gone": {
+      "en": "This note is no longer there.",
+      "ru": "Этой заметки больше нет."
+    },
+    "notes.error.changed": {
+      "en": "This note changed in the meantime. Try again.",
+      "ru": "Заметка за это время изменилась. Попробуйте ещё раз."
+    },
+    "notes.error.export": {
+      "en": "The note could not be exported: {0}",
+      "ru": "Не удалось экспортировать заметку: {0}"
+    },
+    "record.error.not-recording": {
+      "en": "No recording is running.",
+      "ru": "Запись не идёт."
+    },
+    "settings.error.save": {
+      "en": "The setting could not be saved: {0}",
+      "ru": "Не удалось сохранить настройку: {0}"
+    },
+    "error.unexpected": {
+      "en": "Something went wrong: {0}",
+      "ru": "Что-то пошло не так: {0}"
     }
   }
 }

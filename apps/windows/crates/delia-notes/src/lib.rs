@@ -56,6 +56,18 @@ pub enum StartError {
     Io(String),
 }
 
+/// Why a note action was refused; the app words it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ActionError {
+    /// No note has that id.
+    NoNote,
+    /// Stop, with no recording running.
+    NotRecording,
+    /// The note is no longer in the state the action needs: Retry needs a failed note, Re-transcribe a ready note
+    /// with its audio, a language change a recording or failed note.
+    Changed,
+}
+
 /// One open recording and its watch thread.
 struct Live {
     recorder: Recorder,
@@ -414,13 +426,13 @@ impl Notes {
     }
 
     /// Stops the recording, pins its end time and final sources, and hands the note to the runner.
-    pub fn stop(&self) -> Result<(), String> {
+    pub fn stop(&self) -> Result<(), ActionError> {
         let live = {
             let mut slot = self.inner.recorder.lock().unwrap();
             slot.take()
         };
         let Some(mut live) = live else {
-            return Err("no recording is running".into());
+            return Err(ActionError::NotRecording);
         };
         let _ = live.wake.send(());
         if let Some(monitor) = live.monitor.take() {
@@ -444,7 +456,7 @@ impl Notes {
         &self,
         id: &str,
         language: delia_core::note::Language,
-    ) -> Result<(), String> {
+    ) -> Result<(), ActionError> {
         let mut notes = self.inner.notes.lock().unwrap();
         match notes.iter_mut().find(|n| n.id == id) {
             Some(note) if matches!(note.status, NoteStatus::Recording | NoteStatus::Failed) => {
@@ -454,8 +466,8 @@ impl Notes {
                 self.inner.commit(changed);
                 Ok(())
             }
-            Some(_) => Err("the language can change only while recording or failed".into()),
-            None => Err("no note with that id".into()),
+            Some(_) => Err(ActionError::Changed),
+            None => Err(ActionError::NoNote),
         }
     }
 
@@ -469,27 +481,27 @@ impl Notes {
         &self,
         id: &str,
         language: delia_core::note::Language,
-    ) -> Result<(), String> {
+    ) -> Result<(), ActionError> {
         match self.inner.note(id).map(|n| n.status) {
             Some(NoteStatus::Ready) if self.audio_kept(id) => {
                 self.inner
                     .queue(runner::Job::Retranscribe(id.to_string(), language));
                 Ok(())
             }
-            Some(_) => Err("only a ready note with its audio kept can be transcribed again".into()),
-            None => Err("no note with that id".into()),
+            Some(_) => Err(ActionError::Changed),
+            None => Err(ActionError::NoNote),
         }
     }
 
     /// Runs a failed note again from its audio.
-    pub fn retry(&self, id: &str) -> Result<(), String> {
+    pub fn retry(&self, id: &str) -> Result<(), ActionError> {
         match self.inner.note(id).map(|n| n.status) {
             Some(NoteStatus::Failed) => {
                 self.inner.queue(runner::Job::Retry(id.to_string()));
                 Ok(())
             }
-            Some(_) => Err("only a failed note can be retried".into()),
-            None => Err("no note with that id".into()),
+            Some(_) => Err(ActionError::Changed),
+            None => Err(ActionError::NoNote),
         }
     }
 

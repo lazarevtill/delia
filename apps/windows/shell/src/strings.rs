@@ -557,4 +557,40 @@ pub mod s {
         let ru = "Русский (GigaAM)";
         pick(en, ru).to_string()
     }
+
+    pub fn notes_error_gone() -> String {
+        let en = "This note is no longer there.";
+        let ru = "Этой заметки больше нет.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_error_changed() -> String {
+        let en = "This note changed in the meantime. Try again.";
+        let ru = "Заметка за это время изменилась. Попробуйте ещё раз.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_error_export(a0: &str) -> String {
+        let en = "The note could not be exported: {0}";
+        let ru = "Не удалось экспортировать заметку: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn record_error_not_recording() -> String {
+        let en = "No recording is running.";
+        let ru = "Запись не идёт.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_error_save(a0: &str) -> String {
+        let en = "The setting could not be saved: {0}";
+        let ru = "Не удалось сохранить настройку: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn error_unexpected(a0: &str) -> String {
+        let en = "Something went wrong: {0}";
+        let ru = "Что-то пошло не так: {0}";
+        fill(pick(en, ru), &[a0])
+    }
 }

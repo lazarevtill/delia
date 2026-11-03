@@ -7,7 +7,7 @@ use delia_core::note::{
     CaptureWarning, ErrorCode, Language, Line, Note, NoteStatus, SourceInfo, SourceKind, Speaker,
 };
 use delia_core::transcript::TimedWord;
-use delia_notes::{Decoder, Engines, Labels, Notes};
+use delia_notes::{ActionError, Decoder, Engines, Labels, Notes};
 use delia_speech::EngineKind;
 use delia_store::notes::NoteStore;
 use std::cell::Cell;
@@ -382,11 +382,17 @@ fn retry_of_a_missing_note_or_a_ready_note_is_refused() {
 
     let notes = open(NoteStore::at(root.clone()).unwrap(), FakeEngines::new());
     assert!(notes.wait_idle(IDLE));
-    assert!(notes.retry(&id).is_err(), "a ready note cannot be retried");
-    assert!(
-        notes.retry("999999").is_err(),
+    assert_eq!(
+        notes.retry(&id),
+        Err(ActionError::Changed),
+        "a ready note cannot be retried"
+    );
+    assert_eq!(
+        notes.retry("999999"),
+        Err(ActionError::NoNote),
         "a missing note cannot be retried"
     );
+    assert_eq!(notes.stop(), Err(ActionError::NotRecording));
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -438,8 +444,9 @@ fn language_can_change_only_while_recording_or_failed() {
 
     let notes = open(NoteStore::at(root.clone()).unwrap(), FakeEngines::new());
     assert!(notes.wait_idle(IDLE));
-    assert!(
-        notes.set_language(&ready_id, Language::Russian).is_err(),
+    assert_eq!(
+        notes.set_language(&ready_id, Language::Russian),
+        Err(ActionError::Changed),
         "ready refuses"
     );
     notes.set_language(&failed_id, Language::Russian).unwrap();

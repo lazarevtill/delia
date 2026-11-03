@@ -8,7 +8,9 @@ use crate::export;
 use crate::strings::s;
 use delia_core::markdown::MarkdownLabels;
 use delia_core::note::{Language, Note};
-use delia_notes::{Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError};
+use delia_notes::{
+    ActionError, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError,
+};
 use delia_speech::EngineKind;
 use delia_store::note_file::write_note;
 use delia_store::notes::NoteStore;
@@ -234,6 +236,25 @@ pub fn export_file_name(title: &str) -> String {
     format!("{name}.md")
 }
 
+/// A language the window sent: `auto` or `ru`.
+fn parse_language(text: &str) -> Result<Language, String> {
+    Language::parse(text).ok_or_else(|| s::error_unexpected(text))
+}
+
+/// What the window says when a note action is refused.
+fn action_error(error: ActionError) -> String {
+    match error {
+        ActionError::NoNote => s::notes_error_gone(),
+        ActionError::NotRecording => s::record_error_not_recording(),
+        ActionError::Changed => s::notes_error_changed(),
+    }
+}
+
+/// A command whose blocking work could not finish: its thread was lost.
+fn join_error(error: impl std::fmt::Display) -> String {
+    s::error_unexpected(&error.to_string())
+}
+
 /// What Record says when a start fails, in the order the errors are checked (R25).
 fn start_error(error: StartError) -> String {
     match error {
@@ -278,15 +299,12 @@ pub fn settings_set_meeting_language(
     state: State<NotesState>,
     language: String,
 ) -> Result<(), String> {
-    let language = match language.as_str() {
-        "auto" => Language::Auto,
-        "ru" => Language::Russian,
-        other => return Err(format!("unknown language {other}")),
-    };
+    let language = parse_language(&language)?;
     let mut settings = state.settings.lock().unwrap();
     settings.meeting_language = language;
-    let dir = delia_store::DataDir::at(state.data_dir.clone()).map_err(|e| e.to_string())?;
-    save_settings(&dir, &settings).map_err(|e| e.to_string())
+    let dir = delia_store::DataDir::at(state.data_dir.clone())
+        .map_err(|e| s::settings_error_save(&e.to_string()))?;
+    save_settings(&dir, &settings).map_err(|e| s::settings_error_save(&e.to_string()))
 }
 
 /// R29: a note's language, while it is recording or failed.
@@ -296,15 +314,13 @@ pub async fn notes_set_language(
     id: String,
     language: String,
 ) -> Result<(), String> {
-    let language = match language.as_str() {
-        "auto" => Language::Auto,
-        "ru" => Language::Russian,
-        other => return Err(format!("unknown language {other}")),
-    };
+    let language = parse_language(&language)?;
     let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || notes.set_language(&id, language))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        notes.set_language(&id, language).map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
 }
 
 #[tauri::command]
@@ -338,23 +354,23 @@ pub async fn notes_start(state: State<'_, NotesState>) -> Result<String, String>
         notes.start(title, stamp, language).map_err(start_error)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(join_error)?
 }
 
 #[tauri::command]
 pub async fn notes_stop(state: State<'_, NotesState>) -> Result<(), String> {
     let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || notes.stop())
+    tauri::async_runtime::spawn_blocking(move || notes.stop().map_err(action_error))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(join_error)?
 }
 
 #[tauri::command]
 pub async fn notes_retry(state: State<'_, NotesState>, id: String) -> Result<(), String> {
     let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || notes.retry(&id))
+    tauri::async_runtime::spawn_blocking(move || notes.retry(&id).map_err(action_error))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(join_error)?
 }
 
 /// R32: transcribes a ready note again with the engine of the chosen language.
@@ -364,15 +380,13 @@ pub async fn notes_retranscribe(
     id: String,
     language: String,
 ) -> Result<(), String> {
-    let language = match language.as_str() {
-        "auto" => Language::Auto,
-        "ru" => Language::Russian,
-        other => return Err(format!("unknown language {other}")),
-    };
+    let language = parse_language(&language)?;
     let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || notes.retranscribe(&id, language))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        notes.retranscribe(&id, language).map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
 }
 
 /// The Markdown export (note R9): ask where with the Save As dialog, which confirms before overwriting; cancelling
@@ -391,7 +405,7 @@ pub async fn notes_export(
         .unwrap_or(0);
     tauri::async_runtime::spawn_blocking(move || {
         let Some(note) = notes.get(&id) else {
-            return Err("no note with that id".into());
+            return Err(s::notes_error_gone());
         };
         let labels = MarkdownLabels {
             transcript: &s::export_transcript(),
@@ -399,11 +413,12 @@ pub async fn notes_export(
         };
         let text = delia_core::markdown::markdown(&note, &labels);
         let name = export_file_name(&note.title);
-        let chosen = export::choose_path(owner, &name, &s::notes_action_export())?;
-        export::write_selected(chosen, &text)
+        let chosen = export::choose_path(owner, &name, &s::notes_action_export())
+            .map_err(|e| s::notes_error_export(&e))?;
+        export::write_selected(chosen, &text).map_err(|e| s::notes_error_export(&e))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(join_error)?
 }
 
 #[tauri::command]
