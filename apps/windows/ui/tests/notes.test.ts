@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   clock,
   errorLabel,
+  latest,
   minutes,
   newerStatus,
   noteWarnings,
@@ -52,6 +53,17 @@ test("newerStatus keeps the status with the larger seq, whichever arrives last",
   const older = { ...recorderStatus, seq: 3, recording: null };
   assert.equal(newerStatus(recorderStatus, older), recorderStatus);
   assert.equal(newerStatus(older, recorderStatus), recorderStatus);
+});
+
+test("latest keeps only the answer to the newest ask, whichever arrives last", async () => {
+  const ask = latest<string>();
+  let answerFirst: (value: string) => void = () => {};
+  const first = ask(() => new Promise((resolve) => (answerFirst = resolve)));
+  const second = ask(async () => "ready");
+  assert.equal(await second, "ready");
+  answerFirst("processing");
+  assert.equal(await first, undefined, "an older answer that lands last is dropped");
+  assert.equal(await ask(async () => "next"), "next");
 });
 
 test("every status, warning and error code of the note file has its own label", () => {

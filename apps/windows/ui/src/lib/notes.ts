@@ -23,6 +23,19 @@ export function newerStatus(current: StatusView, incoming: StatusView): StatusVi
   return current.seq > incoming.seq ? current : incoming;
 }
 
+/**
+ * Asks of one kind whose answers can arrive in any order: each ask gives its answer only while no newer ask was made,
+ * and `undefined` once one was, so an older answer that lands last never replaces a newer one.
+ */
+export function latest<T>(): (ask: () => Promise<T>) => Promise<T | undefined> {
+  let asked = 0;
+  return async (ask) => {
+    const mine = ++asked;
+    const answer = await ask();
+    return mine === asked ? answer : undefined;
+  };
+}
+
 /** A note's warnings in source order: microphone first, then the computer's sound. */
 export function noteWarnings(note: NoteFile): { kind: string; code: string }[] {
   const order = ["microphone", "system"];

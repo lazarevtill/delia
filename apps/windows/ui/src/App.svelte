@@ -7,7 +7,7 @@
   import { newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
-  import { newerStatus } from "./lib/notes.ts";
+  import { latest, newerStatus } from "./lib/notes.ts";
   import { S } from "./lib/strings.ts";
   import Home from "./pages/Home.svelte";
   import Notes from "./pages/Notes.svelte";
@@ -40,12 +40,22 @@
   let detail = $state<NoteFile | null>(null);
   let progress = $state<ProgressView | null>(null);
 
+  // Commands answer in any order: two changes in a row ask twice, and only the newer answer is shown.
+  const askList = latest<{ notes: NoteListItem[]; unreadable: number }>();
+  const askDetail = latest<NoteFile | null>();
+
   async function reloadList() {
-    list = await invoke<{ notes: NoteListItem[]; unreadable: number }>("notes_list");
+    const answer = await askList(() => invoke("notes_list"));
+    if (answer !== undefined) {
+      list = answer;
+    }
   }
 
   async function openDetail(id: string) {
-    detail = await invoke<NoteFile | null>("notes_get", { id });
+    const answer = await askDetail(() => invoke("notes_get", { id }));
+    if (answer !== undefined) {
+      detail = answer;
+    }
   }
 
   // Record's availability follows the models and the meeting language, so it is asked again after a setup change,
