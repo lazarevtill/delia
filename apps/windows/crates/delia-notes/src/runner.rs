@@ -81,6 +81,13 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
     let Some(note) = inner.note(id) else {
         return;
     };
+    // R32: the click checked the note; by its turn a sweep may have taken the audio. A ready note stays ready.
+    if matches!(job, Job::Retranscribe(..))
+        && (note.status != NoteStatus::Ready || !inner.audio_kept(id))
+    {
+        (inner.emit)(crate::NotesEvent::Changed(id.to_string()));
+        return;
+    }
     let mut kind = match &job {
         Job::Retranscribe(_, language) => EngineKind::for_language(*language),
         _ => EngineKind::for_language(note.language),

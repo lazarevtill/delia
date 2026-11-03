@@ -106,6 +106,13 @@ impl Inner {
         (self.emit)(NotesEvent::Changed(id));
     }
 
+    /// R32: whether the note's audio is still in its folder.
+    fn audio_kept(&self, id: &str) -> bool {
+        [SourceKind::Microphone, SourceKind::System]
+            .iter()
+            .any(|kind| self.store.audio_path(id, *kind).exists())
+    }
+
     fn set_status(&self, id: &str, status: NoteStatus, error: Option<NoteError>) {
         if let Some(mut note) = self
             .note(id)
@@ -454,9 +461,7 @@ impl Notes {
 
     /// R32: whether the note's audio is still in its folder, ready for another engine.
     pub fn audio_kept(&self, id: &str) -> bool {
-        [SourceKind::Microphone, SourceKind::System]
-            .iter()
-            .any(|kind| self.inner.store.audio_path(id, *kind).exists())
+        self.inner.audio_kept(id)
     }
 
     /// R32: transcribes a ready note again with the engine of `language`, from its kept audio.

@@ -661,3 +661,47 @@ fn a_wav_unreadable_at_decode_fails_with_audio_unreadable() {
     assert!(root.join(&id).join("mic.wav").exists(), "the audio is kept");
     let _ = std::fs::remove_dir_all(root);
 }
+
+// spec: recording R32
+#[test]
+fn retranscribe_of_a_note_whose_audio_was_swept_meanwhile_leaves_it_ready() {
+    let (root, store) = temp_store("retranscribe-swept");
+    // A: ready, its audio kept, re-transcription asked for while the runner is still busy with B.
+    let a = store.create(1000).unwrap();
+    let mut ready = note(&a, NoteStatus::Ready);
+    ready.end_ms = Some(2000);
+    ready.speakers = vec![me_speaker()];
+    ready.lines = vec![Line {
+        id: "l1".into(),
+        speaker: "me".into(),
+        start_ms: 0,
+        end_ms: 500,
+        text: "the first transcript".into(),
+    }];
+    store.save(&ready).unwrap();
+    let a_mic = store.audio_path(&a, SourceKind::Microphone);
+    write_wav(&a_mic, 1.0, 0.1);
+    // B: still processing at launch; while it runs, A's audio goes (B's sweep after its save).
+    let b = store.create(5000).unwrap();
+    store.save(&note(&b, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&b, SourceKind::Microphone), 1.0, 0.1);
+    let (queued, wait_queued) = std::sync::mpsc::channel::<()>();
+    let engines = FakeEngines::new();
+    *engines.before.lock().unwrap() = Some(Box::new(move || {
+        wait_queued.recv().unwrap();
+        std::fs::remove_file(&a_mic).unwrap();
+    }));
+
+    let notes = open(store, engines);
+    notes.retranscribe(&a, Language::Auto).unwrap();
+    queued.send(()).unwrap();
+    assert!(notes.wait_idle(IDLE), "the runner finished");
+    let kept = notes.get(&a).unwrap();
+    assert_eq!(kept.status, NoteStatus::Ready, "{kept:?}");
+    assert_eq!(kept.error, None);
+    assert_eq!(kept.lines[0].text, "the first transcript");
+    let on_disk = NoteStore::at(root.clone()).unwrap().list();
+    let saved = on_disk.notes.iter().find(|n| n.id == a).unwrap();
+    assert_eq!(saved.status, NoteStatus::Ready, "the file says ready too");
+    let _ = std::fs::remove_dir_all(root);
+}
