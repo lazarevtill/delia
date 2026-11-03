@@ -236,11 +236,11 @@ Each subsection becomes one spec. "From" names the Coucou code to port: the fork
   1. final transcript
   2. diarization and voice prints
   3. note saved and synced
-  4. audio deleted
+  4. audio kept under the retention budget (§6.3), the oldest swept
   5. summary
 - Guarantees, kept from Coucou and pinned by the pipeline fixtures:
   - A failed step keeps the audio for retry.
-  - The note is saved and synced before any audio is deleted.
+  - The note is saved and synced before any audio is swept.
   - Lost-audio warnings stay in the note.
   - Exact digital silence is skipped.
   - A failed chunk fails the run; it never saves a partial transcript as complete.
@@ -306,7 +306,7 @@ Each subsection becomes one spec. "From" names the Coucou code to port: the fork
 - **From:** meetings plan G3 and G4.
 
 ### 7.6 Voice prints and voice memory
-- Each speaker turn gets a voice print before the audio is deleted (§7.1): FluidAudio on the Mac, sherpa `SpeakerEmbeddingExtractor` on Windows.
+- Each speaker turn gets a voice print during the pipeline run (§7.1): FluidAudio on the Mac, sherpa `SpeakerEmbeddingExtractor` on Windows.
 - Optional, off by default: remembered voices.
   - Only vectors are stored, never audio.
   - Each vector records its model.

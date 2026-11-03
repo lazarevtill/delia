@@ -58,6 +58,32 @@ A step is `{"id", "state", "reason", "needsUser", "progress"}`, with the state n
 
 The window shows the steps only from `setup-changed`, because events and command answers can arrive out of order. It keeps the list with the highest `seq`. At startup it listens first, then calls `setup_view()`, whose answer is shown only until the first event arrives. It never shows a command's own answer.
 
+## Notes commands and events
+
+The window talks to the recorder, the notes and the settings through these commands, in `apps/windows/shell/src/notes.rs`. Every one runs off the main thread. A refused or failed command answers with a sentence in the UI language, which the window shows as it is.
+
+| Command | What it does |
+|---|---|
+| `notes_list()` | Returns `{"notes", "unreadable"}`: every note newest first as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept"}`, and how many note files could not be opened at launch. |
+| `notes_get(id)` | Returns the note file as it is stored ([Note file](../specs/note.md)), or `null`. |
+| `notes_status()` | Returns the recorder's status, the same shape as `recorder-status`. |
+| `notes_start()` | Starts a recording in the meeting language and returns the new note's id ([Recording and transcription](../specs/recording.md) R25, R30). |
+| `notes_stop()` | Stops the recording and hands the note to the runner. |
+| `notes_retry(id)` | Runs a failed note again. |
+| `notes_retranscribe(id, language)` | Transcribes a ready note again with the engine of `auto` or `ru` (R32). |
+| `notes_set_language(id, language)` | Changes a recording or failed note's language (R29). |
+| `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
+| `settings_get()` | Returns the meeting language, `auto` or `ru`. |
+| `settings_set_meeting_language(language)` | Saves the meeting language (R28). |
+
+| Event | Payload |
+|---|---|
+| `notes-changed` | `{"id"}`: a note changed in memory and on disk. |
+| `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system` or `saving` (R2). |
+| `recorder-status` | `{"seq", "recording", "elapsedMs", "canRecord", "needs", "sources", "progress"}`: the recording's id or `null`, whether Record is available and, if not, why (R30), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
+
+`ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`, and asks `notes_status()` again after a setup change, a note change and a language change.
+
 ## Audio devices
 
 - Delia records through WASAPI in shared mode, with cpal, in each device's own format, and turns it into 16 kHz mono.

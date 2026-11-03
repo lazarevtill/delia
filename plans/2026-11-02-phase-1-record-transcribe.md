@@ -56,7 +56,7 @@ Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, 
    - **Expected:** Record is disabled with `record.needs-gigaam`. A Russian note whose run starts without GigaAM fails with `model-missing`, keeps its audio, and Retry works after the download.
    - **Pinned by:** Task 11, `russian_without_gigaam_fails_with_model_missing_and_keeps_audio` and the shell test `can_record_needs_the_engine_of_the_chosen_language`.
 4. **A headset is unplugged mid-call.**
-   - **Expected:** the other source keeps recording. The lost source reopens on the device that is now the default, and the gap is digital silence on the call's timeline. `disconnected` stays in the note after processing and after the audio is deleted.
+   - **Expected:** the other source keeps recording. The lost source reopens on the device that is now the default, and the gap is digital silence on the call's timeline. `disconnected` stays in the note after processing and after its audio is swept by the retention budget.
    - **Pinned by:** Task 5, `recovery_follows_failures_and_device_changes` and `delayed_sources_and_reconnections_preserve_the_call_timeline`; Task 8, `final_note_keeps_capture_warnings`.
 5. **A note file written by a newer Delia, or edited by hand.**
    - **Expected:** it is not listed and never rewritten, moved or deleted, and the Notes page says how many notes could not be opened.
@@ -83,8 +83,8 @@ Phase 0's Global Constraints apply unchanged (identity, platforms, data folder, 
 - **Produces:** the fixture formats below. Tasks 2 and 3 read them, and so will the Mac.
 
 **`docs/specs/recording.md`:**
-- **What the user sees:** Record on Home and Notes. While recording: the elapsed time, both sources with their level, and any warning. After Stop, the note shows "Transcribing" with its progress, then the transcript. A failed note shows why, with Retry. The audio is deleted once the note is saved.
-- **Pipeline order:** final transcript (microphone, then the computer's sound) → speakers and voice prints → note saved → audio deleted.
+- **What the user sees:** Record on Home and Notes. While recording: the elapsed time, both sources with their level, and any warning. After Stop, the note shows "Transcribing" with its progress, then the transcript. A failed note shows why, with Retry. The audio is kept under the retention budget (recording R31) for Re-transcribe.
+- **Pipeline order:** final transcript (microphone, then the computer's sound) → speakers and voice prints → note saved → audio kept or swept by the retention budget.
 - **Settings:** `shared/config/recording.json`, `shared/config/speech.json`. They don't exist yet, so this line is added by the tasks that create them.
 - **Failure and privacy:** a failed step keeps the audio for Retry, and audio never leaves the computer.
 - **Fixtures:** `shared/fixtures/recording/`.
@@ -1331,7 +1331,7 @@ Last and separable: the slice works without it. It is in design §7.1 ("with a l
 - **Spec coverage:**
   - §7.1 pipeline order and the five guarantees:
     - failed step keeps audio: recording R6, R8, Tasks 2 and 8
-    - saved before audio deleted: R5, Tasks 2 and 8
+    - saved before audio is released: R5, Tasks 2 and 8
     - lost-audio warnings stay: R17, R23, Tasks 5 and 8, plus note fixture `ready-call.json`
     - exact digital silence skipped: R3, speech R3
     - a failed chunk fails the run: R7
@@ -1347,7 +1347,7 @@ Last and separable: the slice works without it. It is in design §7.1 ("with a l
   - §6.2: the modules core, audio, speech, store, net, notes and shell + ui, all in the crate graph. `calendar` and `ai` are not phase 1.
   - §6.3:
     - `%LOCALAPPDATA%` data folder and `notes/<id>/note.json`: Task 3
-    - audio deleted after save: R5
+    - audio kept or swept after save: R5, R31
     - model downloads with allowed hosts and sha256: Task 4
   - §7.6:
     - prints per turn before deletion, averaged prints only, no print-based label under 1.5 s: Task 12

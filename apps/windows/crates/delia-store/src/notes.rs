@@ -101,7 +101,7 @@ impl NoteStore {
     }
 
     /// Writes the note into its folder, which `create` made. A note the reader would reject (R3) is refused with
-    /// `InvalidData` and nothing is written: audio is deleted once a save succeeds, so the file must read back.
+    /// `InvalidData` and nothing is written: once a save succeeds the sweep may delete the audio, so the file must read back.
     pub fn save(&self, note: &Note) -> io::Result<()> {
         let path = self.folder(&note.id)?.join(FILE);
         let bytes = write_note(note);
