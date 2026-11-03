@@ -47,6 +47,7 @@ The pipeline's error codes are listed in [Recording and transcription](recording
   - it is not UTF-8 JSON
   - `schemaVersion` is missing, not an integer, or not 1; a higher version reports "made by a newer Delia"
   - a key is missing or unknown, or a value has the wrong type or is a non-integer number
+  - a key appears twice in one object, at any level
   - an enum value is unknown
   - `error.code` is `delete-failed`
   - `id` doesn't match its pattern
@@ -98,7 +99,7 @@ Both apps' tests read every file in `shared/fixtures/note/`. `python tools/delia
   - `failed.json`: status failed, error `{"code": "decode-failed", "detail": "sherpa-onnx returned no result"}`, and one live line kept.
   - `russian-prints.json`: language `ru`, and speakers `p2` and `p3` with a `voicePrint` of eight integers.
   - `no-speech.json`: ready, speakers `[me]`, lines `[]`.
-- `invalid/` (R3), one fault each in an otherwise valid note: `not-json.json` (truncated), `newer-version.json` (`schemaVersion` 2), `missing-key.json` (no `language`), `missing-nullable-key.json` (no `endMs`: a nullable key must still be present), `missing-voice-print.json` (a speaker with no `voicePrint`, nested and nullable), `unknown-key.json` (an extra `"titleEdited": false`), `float-time.json` (a line `startMs` of 1.5), `bad-status.json` (`"done"`), `bad-warning.json` (`"loud"`), `delete-failed-code.json` (status failed with error code `delete-failed`), `unknown-speaker.json` (a line spoken by `p9`), `line-ends-before-start.json`, `bad-id.json` (`"../evil"`), `bad-q15.json` (40000), `low-q15.json` (−32768, below the range), `bad-peak.json` (1001).
+- `invalid/` (R3), one fault each in an otherwise valid note: `not-json.json` (truncated), `newer-version.json` (`schemaVersion` 2), `missing-key.json` (no `language`), `missing-nullable-key.json` (no `endMs`: a nullable key must still be present), `missing-voice-print.json` (a speaker with no `voicePrint`, nested and nullable), `unknown-key.json` (an extra `"titleEdited": false`), `float-time.json` (a line `startMs` of 1.5), `bad-status.json` (`"done"`), `bad-warning.json` (`"loud"`), `delete-failed-code.json` (status failed with error code `delete-failed`), `duplicate-key.json` (`"title"` twice), `unknown-speaker.json` (a line spoken by `p9`), `line-ends-before-start.json`, `bad-id.json` (`"../evil"`), `bad-q15.json` (40000), `low-q15.json` (−32768, below the range), `bad-peak.json` (1001).
 - `export/` (R4): each JSON file names a valid note, the labels and the expected Markdown file, with paths relative to `shared/fixtures/note/`.
   - `ready-call.json`: `{"rules": ["R4"], "note": "valid/ready-call.json", "labels": {"transcript": "Transcript", "minutes": "min"}, "markdown": "export/ready-call.md"}`; the output has a transcript section.
   - `no-speech-ru.json`: `valid/no-speech.json` with labels `{"transcript": "Расшифровка", "minutes": "мин"}` and `export/no-speech-ru.md`; the output has no transcript section.
