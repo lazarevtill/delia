@@ -198,6 +198,33 @@ fn a_played_recording_comes_back_as_a_transcript() {
         wer_loop <= wer_direct + 0.03,
         "the loop scored {wer_loop:.2} against {wer_direct:.2} on the file"
     );
+    // R33: with the diarizer installed, the voices of the computer's sound are told apart and each keeps its print.
+    for speaker in &note.speakers {
+        println!(
+            "speaker {} {:?}: print {}",
+            speaker.id,
+            speaker.name,
+            speaker
+                .voice_print
+                .as_ref()
+                .map_or("none".to_string(), |p| format!(
+                    "{} values, model {}",
+                    p.q15.len(),
+                    p.model
+                ))
+        );
+    }
+    if delia_speech::diarizer_installed(&models) {
+        let people: Vec<_> = note.speakers.iter().filter(|s| !s.is_me).collect();
+        assert!(!people.is_empty(), "the reader is a person of the call");
+        assert!(
+            people.iter().all(|s| s
+                .voice_print
+                .as_ref()
+                .is_some_and(|p| p.model == delia_speech::embedding_model())),
+            "every person keeps a print of the embedding model"
+        );
+    }
     let _ = std::fs::remove_dir_all(temp);
 }
 
