@@ -39,6 +39,11 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             Language::parse(&file.meeting_language).filter(|_| file.version == 1)?;
         Some(Settings { meeting_language })
     })
+    .unwrap_or_else(|e| {
+        // The file is left as it is; the user's next change replaces it.
+        eprintln!("could not read the settings: {e}");
+        None
+    })
     .unwrap_or_default()
 }
 

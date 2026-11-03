@@ -11,10 +11,11 @@ use std::io;
 const FILE: &str = "setup-state.json";
 const VERSION: i32 = 1;
 
-/// A missing file, or one another program holds, is an empty map. A file that is not valid is moved to
-/// `setup-state.json.bad` (replacing an earlier one), and setup starts fresh.
-pub fn load_setup_state(dir: &DataDir) -> BTreeMap<String, StepState> {
-    read_or_set_aside(&dir.root().join(FILE), parse).unwrap_or_default()
+/// A missing file is an empty map. A file that is not valid is moved to `setup-state.json.bad` (replacing an earlier
+/// one), and setup starts fresh. A file another program still holds after the wait is an error: it may hold done and
+/// skipped steps, so it is left as it is (R7).
+pub fn load_setup_state(dir: &DataDir) -> io::Result<BTreeMap<String, StepState>> {
+    read_or_set_aside(&dir.root().join(FILE), parse).map(Option::unwrap_or_default)
 }
 
 /// Saves the done and skipped steps; every other state is left out.
@@ -72,7 +73,7 @@ mod tests {
             ("f".to_string(), StepState::Failed("boom".to_string())),
         ];
         save_setup_state(&dir, &states).unwrap();
-        let loaded = load_setup_state(&dir);
+        let loaded = load_setup_state(&dir).unwrap();
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded["a"], StepState::Done);
         assert_eq!(loaded["b"], StepState::Skipped);
@@ -86,7 +87,7 @@ mod tests {
     fn missing_file_is_an_empty_map() {
         let tmp = TempDir::new("state-missing");
         let dir = data_dir(&tmp);
-        assert!(load_setup_state(&dir).is_empty());
+        assert!(load_setup_state(&dir).unwrap().is_empty());
         assert!(!dir.root().join("setup-state.json.bad").exists());
     }
 
@@ -99,7 +100,7 @@ mod tests {
         let bad = dir.root().join("setup-state.json.bad");
         std::fs::write(&bad, "an earlier bad file").unwrap();
         std::fs::write(&file, "{").unwrap();
-        assert!(load_setup_state(&dir).is_empty());
+        assert!(load_setup_state(&dir).unwrap().is_empty());
         assert!(!file.exists());
         assert_eq!(
             std::fs::read_to_string(&bad).unwrap(),
@@ -124,7 +125,7 @@ mod tests {
             let tmp = TempDir::new(&format!("state-shape-{i}"));
             let dir = data_dir(&tmp);
             std::fs::write(dir.root().join("setup-state.json"), text).unwrap();
-            assert!(load_setup_state(&dir).is_empty(), "{text}");
+            assert!(load_setup_state(&dir).unwrap().is_empty(), "{text}");
             assert!(dir.root().join("setup-state.json.bad").exists(), "{text}");
         }
     }
@@ -146,7 +147,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(120));
             drop(held);
         });
-        let loaded = load_setup_state(&dir);
+        let loaded = load_setup_state(&dir).unwrap();
         release.join().unwrap();
         assert_eq!(
             loaded.get("a"),
@@ -157,11 +158,34 @@ mod tests {
 
     // spec: setup R7
     #[test]
+    fn a_state_held_past_the_wait_is_an_error_and_left_as_it_is() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = TempDir::new("state-held-long");
+        let dir = data_dir(&tmp);
+        save_setup_state(&dir, &[("a".to_string(), StepState::Skipped)]).unwrap();
+        let file = dir.root().join("setup-state.json");
+        let before = std::fs::read(&file).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&file)
+            .unwrap();
+        assert!(
+            load_setup_state(&dir).is_err(),
+            "unreadable is not the same as no state"
+        );
+        drop(held);
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        assert!(!dir.root().join("setup-state.json.bad").exists());
+    }
+
+    // spec: setup R7
+    #[test]
     fn unreadable_state_is_moved_aside() {
         let tmp = TempDir::new("state-binary");
         let dir = data_dir(&tmp);
         std::fs::write(dir.root().join("setup-state.json"), [0xff, 0xfe, 0x00]).unwrap();
-        assert!(load_setup_state(&dir).is_empty());
+        assert!(load_setup_state(&dir).unwrap().is_empty());
         assert!(dir.root().join("setup-state.json.bad").exists());
     }
 }

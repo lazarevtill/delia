@@ -88,13 +88,22 @@ pub struct Setup {
     /// The last progress of each running step that reports it. Locked only while `runner` is.
     progress: Mutex<BTreeMap<String, f64>>,
     dir: DataDir,
+    /// False when the saved state could not be read at launch: saving would lose its done and skipped steps, so this
+    /// launch leaves the file as it is (R7).
+    writable: bool,
 }
 
 impl Setup {
     /// The runner over the saved state (R7), with each done model step whose files are gone run again (R15);
     /// it fails only on an invalid step list (R10).
     pub fn new(dir: DataDir) -> Result<Setup, String> {
-        let saved = load_setup_state(&dir);
+        let (saved, writable) = match load_setup_state(&dir) {
+            Ok(saved) => (saved, true),
+            Err(e) => {
+                eprintln!("could not read the setup state, so this launch does not save it: {e}");
+                (BTreeMap::new(), false)
+            }
+        };
         let mut runner = SetupRunner::new(defs(), CONFIG.max_parallel, &saved)?;
         let models = models_dir(dir.root());
         for id in steps_to_rerun(&saved, |set| set_installed(&models, set)) {
@@ -105,6 +114,7 @@ impl Setup {
             sent: AtomicU64::new(0),
             progress: Mutex::new(BTreeMap::new()),
             dir,
+            writable,
         })
     }
 
@@ -123,7 +133,9 @@ impl Setup {
         let mut runner = self.lock();
         let effects = runner.handle(event);
         let states = runner.states();
-        if let Err(e) = save_setup_state(&self.dir, &states) {
+        if self.writable
+            && let Err(e) = save_setup_state(&self.dir, &states)
+        {
             eprintln!("could not save the setup state: {e}");
         }
         self.progress().retain(|id, _| {
