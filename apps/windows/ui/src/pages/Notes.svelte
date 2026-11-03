@@ -158,7 +158,7 @@
           <button type="button" onclick={() => retranscribe(detail.id, retranscribeLanguage)} disabled={pending}>
             {S.notesActionRetranscribe()}
           </button>
-          <select bind:value={retranscribeLanguage}>
+          <select aria-label={S.notesLanguage()} bind:value={retranscribeLanguage}>
             <option value="auto">{S.notesRetranscribeAuto()}</option>
             <option value="ru">{S.notesRetranscribeRu()}</option>
           </select>

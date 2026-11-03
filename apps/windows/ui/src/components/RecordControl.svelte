@@ -44,8 +44,8 @@
   {#if recording}
     <span class="clock">{clock(status.elapsedMs)}</span>
   {/if}
-  {#if !recording && !status.canRecord}
-    <span class="model">{S.recordNeedsModel()}</span>
+  {#if !recording && status.needs !== null}
+    <span class="model">{status.needs}</span>
   {/if}
   <div class="sources">
     {#each status.sources as source (source.kind)}

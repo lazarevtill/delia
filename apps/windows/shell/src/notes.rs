@@ -117,6 +117,8 @@ pub struct StatusView {
     recording: Option<String>,
     elapsed_ms: u64,
     can_record: bool,
+    /// R30: why Record is off, already localized; `None` when Record is available.
+    needs: Option<String>,
     sources: Vec<SourceView>,
     progress: Option<ProgressView>,
 }
@@ -142,11 +144,17 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
         EngineKind::Parakeet => state.notes.engines_installed(Language::Auto),
         EngineKind::GigaAm => state.notes.engines_installed(Language::Russian),
     };
-    let can_record = can_record(language, status.recording.is_some(), installed).is_ok();
+    let refusal = can_record(language, status.recording.is_some(), installed);
+    let (can_record, needs) = match refusal {
+        Ok(()) => (true, None),
+        Err("record.needs-gigaam") => (false, Some(s::record_needs_gigaam())),
+        Err(_) => (false, Some(s::record_needs_model())),
+    };
     StatusView {
         recording: status.recording.clone(),
         elapsed_ms: status.elapsed_ms,
         can_record,
+        needs,
         sources: status
             .sources
             .iter()

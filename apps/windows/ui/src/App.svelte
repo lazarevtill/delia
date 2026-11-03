@@ -30,6 +30,7 @@
     recording: null,
     elapsedMs: 0,
     canRecord: false,
+    needs: null,
     sources: [],
     progress: null,
   });

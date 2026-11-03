@@ -49,7 +49,7 @@ It reads `shared/strings/catalog.json` and the three generated files named in [S
 - A text with a control character, a brace that is not a placeholder, or placeholders that skip a number.
 - A key whose placeholders differ between the two languages.
 - A generated file that is missing, or that differs from what the generator writes. The comparison is by bytes, so a file with CRLF line endings is stale.
-- A key that no source file under apps/ uses: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` do not count. This rule is skipped while `shared/strings/pending-usage.json` exists.
+- A key that no source file under apps/ uses: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` do not count.
 - A generated file when `shared/strings/catalog.json` is missing. With neither the catalog nor a generated file, the check passes.
 
 After the catalog errors, the other rules do not run; fix the catalog first.
