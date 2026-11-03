@@ -1,14 +1,14 @@
 # CI
 
-What GitHub Actions runs, on which runner and when, and why the Mac build runs only on `main` and by hand. Code: `.github/workflows/shared.yml`, `.github/workflows/windows.yml`, `.github/workflows/mac.yml`.
+What GitHub Actions runs, on which runner and when, and why only the Linux checks run on their own. Code: `.github/workflows/shared.yml`, `.github/workflows/windows.yml`, `.github/workflows/mac.yml`, `apps/windows/scripts/check-all.mjs`.
 
 ## Workflows
 
 | Workflow | Runs on | Runner |
 |---|---|---|
-| `.github/workflows/shared.yml` | Every pull request, and every push to `main`. | `ubuntu-24.04` and `ubuntu-latest` |
-| `.github/workflows/windows.yml` | A pull request, or a push to `main`, that changes `apps/windows/`, `shared/` or the workflow file. | `windows-latest` |
-| `.github/workflows/mac.yml` | A push to `main` that changes `apps/mac/`, `shared/` or the workflow file, and a manual run. | `macos-15` |
+| `.github/workflows/shared.yml` | Every pull request, and by hand. | `ubuntu-24.04` and `ubuntu-latest` |
+| `.github/workflows/windows.yml` | By hand. | `windows-latest` |
+| `.github/workflows/mac.yml` | By hand. | `macos-15` |
 
 ### Shared
 
@@ -19,16 +19,17 @@ Two jobs, one on Python 3.9.25 and one on 3.15.2. 3.9 is the floor, because the 
 
 ### Windows
 
-Node comes from `apps/windows/.nvmrc` through `actions/setup-node`, and Rust from `apps/windows/rust-toolchain.toml` through rustup, which the runner has. The steps run in `apps/windows`, in this order:
+Node comes from `apps/windows/.nvmrc` through `actions/setup-node`, and Rust, with rustfmt and clippy, from `apps/windows/rust-toolchain.toml` through rustup, which the runner has. Then, in `apps/windows`:
 
-1. `npm ci`
-2. `npm test`
-3. `npx svelte-check`
-4. Download the sherpa-onnx static archive of the version in the workflow's `env` into `$RUNNER_TEMP/sherpa`, check its sha256 and set `SHERPA_ONNX_ARCHIVE_DIR` to that folder, so the crate's build script never downloads it unchecked ([Build](build.md)).
-5. `cargo test --workspace --locked`
-6. `npm run tauri build -- --debug --no-bundle`
+1. Restore this month's Rust build cache (below).
+2. Download the sherpa-onnx static archive of the version in the workflow's `env` into `$RUNNER_TEMP/sherpa`, check its sha256 and set `SHERPA_ONNX_ARCHIVE_DIR` to that folder, so the crate's build script never downloads it unchecked ([Build](build.md)).
+3. `node scripts/check-all.mjs`, the same command as a local run: the shared checks, `npm ci`, `npm test`, `npx svelte-check`, `cargo fmt --check`, clippy with warnings as errors, `cargo test --workspace --locked` and the debug build of `delia.exe`, stopping at the first that fails.
 
-The last step builds the front end and a debug `delia.exe`, so a broken Tauri configuration or icon fails the run. Compiler warnings do not fail it.
+The debug build makes a broken Tauri configuration or icon fail the run.
+
+#### The Rust build cache
+
+`Swatinem/rust-cache` keeps the Rust build of `apps/windows` between runs. Its key holds the month, in UTC, so the first run of each month builds from scratch and starts a new cache, and stale build output never piles up. GitHub removes a cache that no run used for 7 days, so the cache of an earlier month, and any cache between runs more than a week apart, goes on its own.
 
 ### Mac
 
@@ -39,12 +40,13 @@ A gate step runs first. It looks for the Mac project spec, `project.yml`, in `ap
 3. Generate the Xcode project with `xcodegen --spec`.
 4. Build the `Delia` scheme in the Debug configuration with `xcodebuild`, with code signing off.
 
-## Why the Mac build is limited
+## Why most checks run locally
 
-The repository is private, so GitHub bills the minutes. A macOS minute counts 10 times a Linux minute and a Windows minute twice. The Mac job therefore runs only when a change reaches `main`, and by hand:
+The repository is private, so GitHub bills its Actions minutes against the plan's included usage, and a Windows or macOS minute costs several times a Linux minute ([Actions runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing)). So only the Linux checks run on their own, and everything else runs on the hosts:
 
-- In the Actions tab, pick Mac and Run workflow, or run `gh workflow run mac.yml --ref <branch>`.
-- The Mac session builds and tests on the owner's Mac before a change is merged, so the CI run on `main` is the second check, not the first.
+- Before opening a pull request that touches `apps/windows/` or `shared/`, run `node scripts/check-all.mjs` from `apps/windows` on the Windows PC; the hardware tests and the UI run check stay separate ([Windows](../platforms/windows.md)).
+- The Mac session builds and tests on the owner's Mac before a change is merged.
+- The Windows or Mac workflow runs by hand when a clean machine matters, as after a toolchain or dependency change: in the Actions tab, pick it and Run workflow, or run `gh workflow run windows.yml --ref <branch>` or `gh workflow run mac.yml --ref <branch>`.
 
 ## What every workflow does
 
@@ -61,4 +63,4 @@ gh run view <id>
 gh run view <id> --log-failed
 ```
 
-A change is ready to merge when every workflow that its files trigger shows `completed success`. The same checks run locally: [Build](build.md).
+A change is ready to merge when Shared shows `completed success` on its pull request and `node scripts/check-all.mjs` passed on the Windows PC, or the Mac checks on the Mac, for the app it touches. The same checks are listed in [Build](build.md).

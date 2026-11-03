@@ -1,13 +1,7 @@
 name: Mac
 
+# By hand only: the Mac tasks run on the owner's Mac (docs/operations/ci.md).
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - apps/mac/**
-      - shared/**
-      - .github/workflows/mac.yml
   workflow_dispatch:
 
 permissions:
