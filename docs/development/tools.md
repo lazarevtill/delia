@@ -62,7 +62,7 @@ A rule is an unindented list item in the spec's `## Rules` section that starts `
 
 A test names rules with a tag, `spec: <stem> R<n>`, optionally followed by more rule numbers separated by spaces: `spec: detection R3 R4`. A tag is read in these files under apps/:
 
-- any file whose path, relative to the repository root, contains `test` or `Tests`;
+- any file inside a folder named `tests` or `Tests`, at any depth: the Cargo integration tests in `crates/<crate>/tests/`, the front-end tests in `ui/tests/` and the Swift package tests in `Tests/`. A word such as `latest` in a path does not make a test file;
 - any `.rs` file that holds `#[cfg(test)]`.
 
 The build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` are skipped. A file that cannot be read is an error line. Bytes that are not UTF-8 are ignored, because tags are ASCII.

@@ -117,6 +117,20 @@ class Rules(RulesTree):
         self.write("apps/windows/shell/src/lib.rs", "// spec: detection R1\n#[cfg(test)]\nmod t {} // spec: detection R2\n")
         self.assertEqual(rules.check(self.root), [])
 
+    def test_a_test_file_is_found_by_its_folder_not_by_a_word_in_its_path(self):
+        self.write("docs/specs/detection.md", SPEC)
+        for rel, tagged in (
+            ("apps/windows/crates/delia-latest/src/a.ts", False),
+            ("apps/windows/crates/delia-latest/src/a.rs", False),
+            ("apps/windows/scripts/contest.mjs", False),
+            ("apps/windows/crates/core/tests/a.rs", True),
+            ("apps/windows/ui/tests/a.test.ts", True),
+            ("apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/ATests.swift", True),
+        ):
+            self.write(rel, "// spec: detection R1 R2\n")
+            self.assertEqual(len(rules.check(self.root)), 0 if tagged else 2, rel)
+            (self.root / rel).unlink()
+
     def test_build_folders_are_skipped(self):
         self.write("docs/specs/detection.md", SPEC)
         self.write("apps/windows/target/tests/a.rs", "// spec: detection R1 R2\n")

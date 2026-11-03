@@ -43,16 +43,17 @@ def _spec_rules(text):
 def test_files(root):
     """([(path relative to root, text)], error lines) for the test files under apps/.
 
-    A test file has `test` or `Tests` in its path, or is a Rust file that holds #[cfg(test)].
+    A test file sits inside a folder named `tests` (Cargo integration tests, the front-end tests) or `Tests` (Swift
+    package tests), or is a Rust file that holds #[cfg(test)].
     Bytes that are not UTF-8 are replaced: tags and the strings searched for are ASCII.
     """
     found, errors = [], []
     for folder, dirs, names in os.walk(root / "apps"):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        by_path = bool({"tests", "Tests"} & set(Path(folder).relative_to(root).parts))
         for name in sorted(names):
             path = Path(folder, name)
             rel = path.relative_to(root).as_posix()
-            by_path = "test" in rel or "Tests" in rel
             if not by_path and path.suffix != ".rs":
                 continue
             try:
