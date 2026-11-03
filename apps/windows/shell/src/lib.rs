@@ -11,7 +11,7 @@ use delia_core::setup::SetupEvent;
 use delia_store::DataDir;
 use setup::Setup;
 use std::os::windows::io::IntoRawHandle;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use strings::s;
 use tauri::{App, AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
@@ -19,12 +19,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBo
 
 /// The log in the data folder: Delia's error lines, a new file at each launch.
 const LOG_FILE: &str = "delia.log";
+/// The log of the launch before, kept so a restart after a crash keeps the lines that tell why.
+const PREVIOUS_LOG_FILE: &str = "delia.previous.log";
 
 pub fn run() {
-    let context = tauri::generate_context!();
-    let dir =
-        DataDir::system().unwrap_or_else(|e| data_folder_failed(&context.config().identifier, &e));
-    log_to_data_folder(&dir);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main(app)
@@ -54,7 +52,12 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .setup(move |app| {
+        .setup(|app| {
+            // Only the first copy gets here: a second launch hands over in the single-instance plugin and exits
+            // before it touches the data folder, so the running copy's log and temp files stay as they are.
+            let dir = DataDir::system()
+                .unwrap_or_else(|e| data_folder_failed(&app.config().identifier, &e));
+            log_to_data_folder(&dir);
             tray::create(app)?;
             let store = delia_store::notes::NoteStore::open(&dir)?;
             let models = dir.root().join("models");
@@ -68,7 +71,7 @@ pub fn run() {
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())
         })
-        .build(context)
+        .build(tauri::generate_context!())
         .expect("the Tauri app builds")
         .run(|app, event| {
             if let RunEvent::ExitRequested { .. } = event
@@ -84,11 +87,19 @@ pub fn run() {
 /// Points the process's error output at `delia.log` in the data folder. A tray app has no console, so without it
 /// every error line was lost. The lines hold note ids, device names and OS errors, never call content.
 fn log_to_data_folder(dir: &DataDir) {
-    let Ok(file) = std::fs::File::create(dir.root().join(LOG_FILE)) else {
+    let Ok(file) = new_log(dir.root()) else {
         return; // no log is better than no app
     };
     // SAFETY: the handle is an open file handle that is never closed, so it stays valid for the whole process.
     unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) };
+}
+
+/// A new `delia.log` in `dir`, the one of the launch before moved to `delia.previous.log`.
+fn new_log(dir: &Path) -> std::io::Result<std::fs::File> {
+    let log = dir.join(LOG_FILE);
+    // No log yet on the first launch; a log that can't be moved is replaced, as no log is better than no app.
+    let _ = std::fs::rename(&log, dir.join(PREVIOUS_LOG_FILE));
+    std::fs::File::create(log)
 }
 
 /// The window from tauri.conf.json, hidden; while setup is not complete it opens on the Setup page (setup R13).
@@ -137,4 +148,35 @@ fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
         )
     };
     std::process::exit(1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LOG_FILE, PREVIOUS_LOG_FILE, new_log};
+    use std::io::Write;
+
+    #[test]
+    fn a_launch_keeps_the_log_of_the_launch_before() {
+        let dir = std::env::temp_dir().join(format!("delia-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        new_log(&dir).unwrap().write_all(b"first launch\n").unwrap();
+        assert!(
+            !dir.join(PREVIOUS_LOG_FILE).exists(),
+            "nothing before the first launch"
+        );
+        new_log(&dir)
+            .unwrap()
+            .write_all(b"second launch\n")
+            .unwrap();
+        new_log(&dir).unwrap();
+
+        assert_eq!(std::fs::read_to_string(dir.join(LOG_FILE)).unwrap(), "");
+        assert_eq!(
+            std::fs::read_to_string(dir.join(PREVIOUS_LOG_FILE)).unwrap(),
+            "second launch\n"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

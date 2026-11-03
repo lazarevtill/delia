@@ -13,7 +13,7 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 
 - The data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\`, found through the `LOCALAPPDATA` environment variable and created at startup. It is never under the roaming `%APPDATA%`.
 - If it cannot be created, a native error dialog names the folder and the OS error, and Delia exits with code 1.
-- It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `settings.json`, `notes\` ([Note file](../specs/note.md)), `models\` ([Model downloads](../specs/models.md)), `delia.log` and `EBWebView\`, the WebView2 profile ([Storage](../architecture/storage.md)). A tray app has no console, so error lines go to `delia.log`, created anew at each launch. Tauri finds the folder for the profile through the Windows known folder for local app data, not through `LOCALAPPDATA`.
+- It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `settings.json`, `notes\` ([Note file](../specs/note.md)), `models\` ([Model downloads](../specs/models.md)), `delia.log`, `delia.previous.log` and `EBWebView\`, the WebView2 profile ([Storage](../architecture/storage.md)). A tray app has no console, so error lines go to `delia.log`, created anew at each launch; the log of the launch before is kept as `delia.previous.log`, so a restart after a crash keeps its lines. Tauri finds the folder for the profile through the Windows known folder for local app data, not through `LOCALAPPDATA`.
 
 ## The main window
 
@@ -34,7 +34,7 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 
 ## Single instance
 
-Only one Delia runs at a time. A second launch exits with code 0, and the running Delia shows, restores and focuses its window.
+Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window.
 
 ## Setup on Windows
 
