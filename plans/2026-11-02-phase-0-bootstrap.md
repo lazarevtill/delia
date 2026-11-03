@@ -269,7 +269,7 @@ Key names use hyphens inside a segment: `setup.step.os-version` → `setupStepOs
 **Interfaces:**
 - **`rules`:**
   - Spec rules are list items in a spec's `## Rules` section of the form `- **R<n>** …`. They are marked `(retired)` or `(manual)` when that applies.
-  - Test tags match `spec: <stem> R<n>[ R<m>…]` in any file under `apps/**` whose path contains `test` or `Tests`, or in any Rust file holding `#[cfg(test)]`.
+  - Test tags match `spec: <stem> R<n>[ R<m>…]` in any file under `apps/**` inside a folder named `tests` or `Tests`, or in any Rust file holding `#[cfg(test)]` ([The delia.py tool](../docs/development/tools.md)).
   - Errors:
     - a live, non-manual rule with no tag
     - a tag naming a missing or retired rule
