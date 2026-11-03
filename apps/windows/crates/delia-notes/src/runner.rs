@@ -222,7 +222,7 @@ fn prepare(
             Err(e) => {
                 return Some(Ev::StepFailed {
                     code: ErrorCode::AudioUnreadable,
-                    detail: e.to_string(),
+                    detail: crate::os_detail(&format!("could not plan {}", path.display()), &e),
                 });
             }
         };
@@ -343,7 +343,10 @@ fn decode(
         Err(e) => {
             return Some(Ev::StepFailed {
                 code: ErrorCode::AudioUnreadable,
-                detail: e.to_string(),
+                detail: crate::os_detail(
+                    &format!("could not read chunk {chunk} of source {source}"),
+                    &e,
+                ),
             });
         }
     };

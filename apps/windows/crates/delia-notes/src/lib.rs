@@ -131,15 +131,18 @@ impl Inner {
     }
 
     /// R6: like `update`, but the changed note is saved before memory takes it: a failed save keeps the note as it
-    /// was and answers why.
+    /// was and answers why, as a note's error detail.
     fn update_saved(&self, id: &str, change: impl FnOnce(&mut Note)) -> Result<(), String> {
         let mut notes = self.notes.lock().unwrap();
         let Some(note) = notes.iter_mut().find(|n| n.id == id) else {
-            return Err("the note is gone".into());
+            eprintln!("could not save note {id}: it is gone");
+            return Err(String::new());
         };
         let mut changed = note.clone();
         change(&mut changed);
-        self.store.save(&changed).map_err(|e| e.to_string())?;
+        self.store
+            .save(&changed)
+            .map_err(|e| os_detail(&format!("could not save note {id}"), &e))?;
         *note = changed;
         drop(notes);
         (self.emit)(NotesEvent::Changed(id.to_string()));
@@ -262,6 +265,16 @@ fn opened_sources(statuses: &[TrackStatus]) -> Result<Vec<SourceInfo>, StartErro
         return Err(StartError::NoAudio);
     }
     Ok(statuses.iter().map(TrackStatus::info).collect())
+}
+
+/// A note's error detail from an I/O error, which goes to the log in full: what Windows said, in the user's language,
+/// or empty when the text is Delia's own, which the window words from the error's code instead.
+pub(crate) fn os_detail(context: &str, e: &std::io::Error) -> String {
+    eprintln!("{context}: {e}");
+    match e.raw_os_error() {
+        Some(_) => e.to_string(),
+        None => String::new(),
+    }
 }
 
 /// What Stop pins on its note: the end time, the final sources, and `processing`, so the note no longer says it is

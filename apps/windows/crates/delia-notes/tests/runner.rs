@@ -793,6 +793,21 @@ fn a_wav_that_shrank_before_decoding_fails_with_no_english_detail() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[test]
+fn a_file_that_is_not_a_wav_fails_with_no_english_detail() {
+    let (root, store) = temp_store("not-a-wav");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    std::fs::write(store.audio_path(&id, SourceKind::Microphone), b"").unwrap();
+
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    let error = notes.get(&id).unwrap().error.unwrap();
+    assert_eq!(error.code, ErrorCode::AudioUnreadable);
+    assert_eq!(error.detail, "", "Delia's own reason goes to the log");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R32
 #[test]
 fn retranscribe_of_a_note_whose_audio_was_swept_meanwhile_leaves_it_ready() {

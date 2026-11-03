@@ -273,8 +273,8 @@
       "ru": "Не удалось разделить голоса, запись сохранена для повтора. {0}"
     },
     "notes.error.save-failed": {
-      "en": "The note could not be saved: {0}",
-      "ru": "Не удалось сохранить заметку: {0}"
+      "en": "The note could not be saved. {0}",
+      "ru": "Не удалось сохранить заметку. {0}"
     },
     "notes.warning.interrupted": {
       "en": "{0}: the audio was interrupted; some may be missing.",

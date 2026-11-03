@@ -354,8 +354,8 @@ export const S = {
     return fill(pick(en, ru), [a0]);
   },
   notesErrorSaveFailed(a0: string): string {
-    const en = "The note could not be saved: {0}";
-    const ru = "Не удалось сохранить заметку: {0}";
+    const en = "The note could not be saved. {0}";
+    const ru = "Не удалось сохранить заметку. {0}";
     return fill(pick(en, ru), [a0]);
   },
   notesWarningInterrupted(a0: string): string {

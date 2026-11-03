@@ -451,8 +451,8 @@ pub mod s {
     }
 
     pub fn notes_error_save_failed(a0: &str) -> String {
-        let en = "The note could not be saved: {0}";
-        let ru = "Не удалось сохранить заметку: {0}";
+        let en = "The note could not be saved. {0}";
+        let ru = "Не удалось сохранить заметку. {0}";
         fill(pick(en, ru), &[a0])
     }
 

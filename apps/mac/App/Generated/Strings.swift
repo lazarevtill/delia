@@ -435,8 +435,8 @@ enum S {
     }
 
     static func notesErrorSaveFailed(_ a0: String) -> String {
-        let en = "The note could not be saved: {0}"
-        let ru = "Не удалось сохранить заметку: {0}"
+        let en = "The note could not be saved. {0}"
+        let ru = "Не удалось сохранить заметку. {0}"
         return fill(pick(en, ru), [a0])
     }
 
