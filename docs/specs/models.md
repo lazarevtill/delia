@@ -45,7 +45,8 @@ Which model files Delia downloads and how it checks them: the manifest `shared/c
 
 - A body whose `Content-Length` is over the manifest size is refused before any of it is read (R3). Without that header, reading stops one byte past the manifest size, and a body that reaches it is refused the same way.
 - A failed file fails its setup step with a reason: `setup.fail.checksum` for a size or sha256 mismatch (R3), `setup.fail.redirect` for a refused redirect (R2), and `setup.fail.download` with the error for anything else: an HTTP status other than 200, too many redirects, a body over the manifest size, a network or a disk error.
-- TLS is checked against the Mozilla root certificates built into Delia, not the Windows certificate store. A network that inspects TLS with its own root certificate makes every download fail.
+- TLS is checked against the Windows certificate store, so a network that inspects TLS with its own root certificate, installed in Windows, still downloads. Windows also checks that the host's certificate is not revoked ([Privacy](../architecture/privacy.md)).
+- A proxy set in `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY` carries the downloads, else the proxy set by hand in the Windows proxy settings. An automatic proxy setup script is not read.
 - Delia sends a plain GET with its User-Agent, and nothing about the user or their calls. [Privacy](../architecture/privacy.md) lists every host a download reaches.
 
 ## Fixtures

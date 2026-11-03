@@ -12,6 +12,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
 use ureq::http::{Response, Uri};
+use ureq::tls::{RootCerts, TlsConfig};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,7 +74,7 @@ pub struct Http {
 
 impl Http {
     /// The product's client: https only (R1), with the timeouts and the User-Agent of `shared/config/net.json`, through
-    /// a proxy set in `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY`.
+    /// a proxy set in `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY`, else the static proxy of the Windows settings.
     pub fn new() -> Http {
         Http::with(true, ureq::Proxy::try_from_env())
     }
@@ -99,6 +100,12 @@ impl Http {
                 CONFIG.user_agent,
                 env!("CARGO_PKG_VERSION")
             ))
+            // The Windows certificate store, so a network that inspects TLS with its own root still downloads.
+            .tls_config(
+                TlsConfig::builder()
+                    .root_certs(RootCerts::PlatformVerifier)
+                    .build(),
+            )
             .build();
         Http {
             agent: config.into(),
@@ -659,5 +666,19 @@ mod tests {
             .unwrap();
         assert!(!set_installed(tmp.path(), set));
         assert!(!set_installed(tmp.path(), "no-such-set"));
+    }
+
+    // spec: models R1
+    #[test]
+    #[ignore = "network: asks the model host for the first Parakeet file over https, through Windows' certificate store and proxy, and reads no body; DELIA_HW_TESTS=1"]
+    fn the_model_host_answers_over_https() {
+        assert!(
+            std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
+            "the_model_host_answers_over_https goes on the network: set DELIA_HW_TESTS=1 to run it"
+        );
+        let file = &manifest()[0];
+        let response = super::get(&Http::new(), file).expect("the model host answers");
+        assert_eq!(response.status().as_u16(), 200);
+        println!("{} answered 200", file.url);
     }
 }
