@@ -371,23 +371,9 @@ impl Notes {
             .store
             .create(start_ms)
             .map_err(|e| StartError::Io(e.to_string()))?;
-        let mut recorder = match Recorder::start(&self.inner.store, &id) {
-            Ok(recorder) => recorder,
-            Err(e) => {
-                let _ = self.inner.store.delete(&id);
-                return Err(StartError::Io(e.to_string()));
-            }
-        };
-        // R25: a source that did not open records alone and its track carries `unavailable`; with neither open,
-        // nothing is saved.
-        let statuses = recorder.statuses();
-        if !statuses.iter().any(|s| s.connected) {
-            recorder.stop_tracks();
-            let _ = self.inner.store.delete(&id);
-            return Err(StartError::NoAudio);
-        }
-        let sources: Vec<SourceInfo> = statuses.iter().map(|status| status.info()).collect();
-        let note = Note {
+        // The note is saved before the devices open, which can take seconds: a crash meanwhile leaves a recording
+        // note that the next launch resumes (R22), never a folder without its note file.
+        let mut note = Note {
             id: id.clone(),
             title,
             start_ms,
@@ -396,10 +382,30 @@ impl Notes {
             status: NoteStatus::Recording,
             language,
             error: None,
-            sources,
+            sources: Vec::new(),
             speakers: Vec::new(),
             lines: Vec::new(),
         };
+        if let Err(e) = self.inner.store.save(&note) {
+            let _ = self.inner.store.delete(&id);
+            return Err(StartError::Io(e.to_string()));
+        }
+        let mut recorder = match Recorder::start(&self.inner.store, &id) {
+            Ok(recorder) => recorder,
+            Err(e) => {
+                let _ = self.inner.store.delete(&id);
+                return Err(StartError::Io(e.to_string()));
+            }
+        };
+        // R25: a source that did not open records alone and its track carries `unavailable`; with neither open,
+        // nothing is kept.
+        let statuses = recorder.statuses();
+        if !statuses.iter().any(|s| s.connected) {
+            recorder.stop_tracks();
+            let _ = self.inner.store.delete(&id);
+            return Err(StartError::NoAudio);
+        }
+        note.sources = statuses.iter().map(|status| status.info()).collect();
         if let Err(e) = self.inner.store.save(&note) {
             recorder.stop_tracks();
             let _ = self.inner.store.delete(&id);
