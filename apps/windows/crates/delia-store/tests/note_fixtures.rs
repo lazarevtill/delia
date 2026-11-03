@@ -52,6 +52,7 @@ fn invalid_notes_are_rejected() {
         ("bad-q15.json", "40000"),
         ("bad-status.json", "done"),
         ("bad-warning.json", "loud"),
+        ("delete-failed-code.json", "delete-failed"),
         ("float-time.json", "1.5"),
         ("line-ends-before-start.json", "ends before it starts"),
         ("low-q15.json", "-32768"),

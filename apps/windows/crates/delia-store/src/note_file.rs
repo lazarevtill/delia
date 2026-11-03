@@ -138,10 +138,18 @@ fn from_json(file: NoteJson) -> Result<Note, NoteFormatError> {
     }
     let error = match file.error {
         None => None,
-        Some(e) => Some(NoteError {
-            code: spelled(&e.code, ErrorCode::parse, "error code")?,
-            detail: e.detail,
-        }),
+        Some(e) => match spelled(&e.code, ErrorCode::parse, "error code")? {
+            // Recording R8: a failed audio delete leaves the note ready, so no note stores this code.
+            ErrorCode::DeleteFailed => {
+                return Err(NoteFormatError(
+                    "error code \"delete-failed\" is never stored in a note".to_string(),
+                ));
+            }
+            code => Some(NoteError {
+                code,
+                detail: e.detail,
+            }),
+        },
     };
     let mut sources = Vec::new();
     for s in file.sources {
