@@ -36,6 +36,8 @@ def path_error(name):
         return "must be <set>/<path>"
     if any(p in ("", ".", "..") for p in parts):
         return "must not hold an empty, . or .. part"
+    if any(p.endswith((".", " ")) for p in parts):
+        return "must not hold a part ending in a dot or space"
     return None
 
 

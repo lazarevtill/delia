@@ -122,6 +122,25 @@ class Models(unittest.TestCase):
         self.assertIn("must be an object with exactly", errors[0])
 
     # spec: models R3 R4
+    def test_a_trailing_dot_or_space_is_refused_before_any_fetch_or_write(self):
+        for manifest in (notice.MODELS, notice.MODELS_MAC):
+            for name in ("a/x.", "a/x ", "a./x", "a /x"):
+                with self.subTest(manifest=manifest, name=name):
+                    self.manifest([])
+                    (self.root / manifest).write_text(json.dumps([
+                        row("a/x", self.server.url + "/model"),
+                        row(name, self.server.url + "/model"),
+                    ]) + "\n", encoding="utf-8")
+                    opener = mock.Mock(side_effect=AssertionError("an invalid manifest fetched a file"))
+                    with mock.patch.object(Path, "mkdir", side_effect=AssertionError("an invalid manifest created a folder")):
+                        errors = models.fetch(self.root, self.models, "a", opener=opener, out=io.StringIO(), manifest=manifest)
+                    self.assertEqual(len(errors), 1, errors)
+                    self.assertIn(f"{manifest}[1]: name {name!r}", errors[0])
+                    opener.assert_not_called()
+                    self.assertEqual(self.server.requests, 0)
+                    self.assertFalse(self.models.exists())
+
+    # spec: models R3 R4
     def test_destination_and_staging_aliases_are_refused_before_any_write(self):
         pairs = (
             ("a/x.part", "a/x"),

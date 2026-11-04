@@ -106,7 +106,7 @@ The three manifests are JSON lists in `shared/config/`:
 
 An entry must have exactly these fields, each of its type; anything else is an error line, and `notice` writes nothing. A missing manifest is an error, except in a tree that has no manifest and no `NOTICE.md`.
 
-A model row's `name` in either manifest is a canonical relative path `<set>/<path>`: no empty, `.` or `..` part, no leading `/` or `\`, no drive letter, no backslash, and no name twice. Names are compared with Unicode NFC normalization and `casefold()` on every host; a destination must not equal another row's staging name (`<name>.part`) under that comparison. The check and the `models` command refuse these collisions before any write.
+A model row's `name` in either manifest is a canonical relative path `<set>/<path>`: no empty, `.` or `..` part, no part ending in a dot or space, no leading `/` or `\`, no drive letter, no backslash, and no name twice. Names are compared with Unicode NFC normalization and `casefold()` on every host; a destination must not equal another row's staging name (`<name>.part`) under that comparison. The check and the `models` command refuse invalid names and these collisions before any write.
 
 ## The config check
 

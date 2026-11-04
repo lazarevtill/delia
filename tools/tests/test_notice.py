@@ -155,6 +155,22 @@ class MacManifest(NoticeTree):
 
 class ModelNames(NoticeTree):
     # spec: models R3 R4
+    def test_both_manifests_reject_a_trailing_dot_or_space_in_any_component(self):
+        for manifest in (notice.MODELS, notice.MODELS_MAC):
+            for name in ("a/x.", "a/x ", "a./x", "a /x"):
+                with self.subTest(manifest=manifest, name=name):
+                    self.manifests()
+                    self.write(notice.MODELS_MAC, "[]\n")
+                    self.write(manifest, json.dumps([dict(MODEL, name=n) for n in ("a/x", name)]))
+                    errors = notice.check(self.root)
+                    self.assertEqual(len(errors), 1, errors)
+                    self.assertIn(f"{manifest}[1]: name {name!r}", errors[0])
+                    self.assertIsNotNone(notice.path_error(name), name)
+                    self.assertEqual(notice.write(self.root), errors)
+                    self.assertFalse((self.root / notice.NOTICE).exists())
+        self.assertIsNone(notice.path_error("a.set/my model.bin"))
+
+    # spec: models R3 R4
     def test_both_manifests_reject_destination_and_staging_aliases_before_writing_notice(self):
         pairs = (
             ("a/x.part", "a/x"),
