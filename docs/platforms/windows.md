@@ -20,7 +20,7 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 - There is one window, `main`. Its size comes from `tauri.conf.json`, and it is created hidden at startup.
 - At launch, if setup is not complete, the window is shown on the Setup page. Otherwise it stays hidden, and only the tray icon shows.
 - Closing the window hides it; Delia keeps running in the tray. Quit is in the tray menu. Quit during a call stops the recording as Stop does, and its transcript runs at the next launch ([Recording and transcription](../specs/recording.md) R22).
-- A sidebar leads to Home, Notes, Settings and Setup, and every page works during setup. The page is the URL hash: the window opens on `#setup` while setup is not complete.
+- A sidebar leads to Home, Notes, Settings and Setup, and every page works during setup. The page is the URL hash and the selected note the query, `?note=<id>` (`apps/windows/ui/src/lib/view.ts`), so a reload keeps both. The window opens on `#setup` while setup is not complete.
 - Colours come from the brand tokens, `shared/brand/tokens/delia-colours.css`, built into the front end. The `data-theme` attribute on `<html>` follows the system's light or dark mode, also when it changes while Delia runs.
 - Texts are in the system UI language ([Strings](../development/strings.md)), and `lang` on `<html>` names it.
 

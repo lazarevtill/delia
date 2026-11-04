@@ -9,21 +9,16 @@
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
   import { latest, newerStatus } from "./lib/notes.ts";
   import { S } from "./lib/strings.ts";
+  import { noteOf, pageOf, withNote } from "./lib/view.ts";
   import Home from "./pages/Home.svelte";
   import Notes from "./pages/Notes.svelte";
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
 
-  type Page = "home" | "notes" | "settings" | "setup";
   const COMMAND: Record<Action, string> = { retry: "setup_retry", skip: "setup_skip", runAgain: "setup_rerun" };
 
-  function pageFromHash(): Page {
-    const hash = location.hash.slice(1);
-    const pages = ["home", "notes", "settings", "setup"];
-    return (pages.find((p) => p === hash) ?? "home") as Page;
-  }
-
-  let page = $state(pageFromHash());
+  // The page and the selected note live in the URL: a window made again after a close opens at the closed one's URL.
+  let page = $state(pageOf(new URL(location.href)));
   let shown = $state<SetupChanged | null>(null);
   const steps = $derived(shown?.steps ?? []);
 
@@ -70,15 +65,16 @@
 
   // The note the user picked last: only its changes are asked for again, so a change to the note still shown never
   // overrides the newer pick while that answer is on its way.
-  let selected: string | null = null;
+  let selected: string | null = noteOf(new URL(location.href));
 
   function selectNote(id: string) {
     selected = id;
+    history.replaceState(null, "", withNote(new URL(location.href), id));
     void openDetail(id);
   }
 
   onMount(() => {
-    const onHash = () => (page = pageFromHash());
+    const onHash = () => (page = pageOf(new URL(location.href)));
     window.addEventListener("hashchange", onHash);
     // Every listener is up before its first ask, so no change is missed; the asks only fill in until the
     // first event arrives.
@@ -105,6 +101,9 @@
       });
       void reloadList();
       refreshStatus();
+      if (selected !== null) {
+        void openDetail(selected);
+      }
     });
     return () => {
       window.removeEventListener("hashchange", onHash);
