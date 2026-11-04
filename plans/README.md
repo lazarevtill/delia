@@ -7,3 +7,4 @@ The design and the phase plans. These are not current-state docs; `docs/` descri
 - One plan per phase, named `<date>-phase-<n>-<name>.md`. A phase's plan is deleted once its phase lands; git keeps it.
   - `2026-11-02-phase-0-bootstrap.md`: the Windows Tasks 1–9 and Task 14 are done and the owner's Task 13 is open; its Mac Tasks 10–12 were replaced by the Mac phase 0 plan, which has landed (git keeps it).
   - `2026-11-04-phase-1-mac-speech-gate.md`: plan 1 of four for Mac Phase 1, the speech gate's engine stage; plans 2 to 4 (capture and the note store, transcription, the app) are written when it lands.
+  - `2026-11-04-phase-1-mac-capture.md`: Mac Phase 1, second of four plans: audio capture, the note store, single instance, permissions at launch and a minimal Record/Stop, following `delia-mac-design.md`; open.
