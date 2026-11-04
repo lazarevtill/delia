@@ -1,10 +1,10 @@
 # Speech to text
 
-How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`, `apps/mac/Packages/DeliaCore` and `apps/mac/Packages/DeliaKit`.
+How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English, Spanish and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`, `apps/mac/Packages/DeliaCore` and `apps/mac/Packages/DeliaKit`.
 
 ## What the user sees
 
-The Mac Parakeet module implements local model loading and chunk decoding through FluidAudio. Its variant selection, model presence check and logger settings are tested without models; real-model transcription is not yet validated on the Mac. Its engine interface, chunked transcription through a reader and warm-up are tested with fake engines. The Mac GigaAM engine and app transcription pipeline are not built yet.
+The Mac Parakeet module implements local model loading and chunk decoding through FluidAudio. Its variant selection, model presence check and logger settings are tested without models. Opt-in hardware tests check English and Spanish accuracy and English word times for both variants, and measure Russian accuracy while the Russian engine decision is pending. Its engine interface, chunked transcription through a reader and warm-up are tested with fake engines. The Mac GigaAM engine and app transcription pipeline are not built yet.
 
 The user-facing behaviour below is implemented on Windows:
 
@@ -25,7 +25,9 @@ The user-facing behaviour below is implemented on Windows:
 - **R6** A missing model file gives `model-missing`. A recognizer that can't be created gives `decode-failed`, with the reason. The Mac presence helper requires every row of the set to be a regular file of its manifest size; a set with no rows is missing too.
 - **R7** On the English reference (`shared/fixtures/speech/`), Parakeet's word error rate is at most 6 %, counted on `normalized_words`.
 - **R8** On Windows, Russian uses GigaAM v3 e2e_rnnt through sherpa-onnx, like Parakeet, in chunks of at most 20 s.
-- **R9** On the Russian reference (`shared/fixtures/speech/fleurs-ru.wav`), GigaAM's word error rate on Windows is at most 12 %.
+- **R9** On the Russian reference (`shared/fixtures/speech/fleurs-ru.wav`), GigaAM's word error rate on Windows is at most 12 %. On the Mac, the Parakeet hardware test measures both variants and enforces the same limit only with `DELIA_RUSSIAN_ENGINE=parakeet`; `pending` and `gigaam` report the rate without enforcing it. The Mac GigaAM engine is not built yet.
+- **R10** On the Spanish reference (`shared/fixtures/speech/fleurs-es.wav`), Parakeet's word error rate is at most 10 %.
+- **R11** On the English reference's word times (`shared/fixtures/speech/librispeech-6930-75918.words.json`), at least 90 % of the reference words are found in the decoded words in order, and every one of them starts within 0.5 s of its reference start. The decoded words are in time order, each ending no later than the next starts, and the last ends within the audio (R5).
 
 ## Known limits
 
@@ -79,21 +81,23 @@ The Mac manifest, `shared/config/models-mac.json`, pins both Core ML Parakeet se
 
 ## Fixtures
 
-`shared/fixtures/speech/` holds the English and the Russian reference:
+`shared/fixtures/speech/` holds the English, Spanish and Russian references and the word-time fixture:
 
 - `fleurs-ru.wav`: the FLEURS ru_ru test clips `1799`, `1697`, `1693` and `1694`, in that order, each followed by 0.3 s of digital silence. 16 kHz mono PCM16, 39.84 s, 60 words, CC-BY-4.0.
 - `librispeech-6930-75918.wav`: the LibriSpeech test-clean utterances `6930-75918-0000` to `-0003`, in that order, each followed by 0.3 s of digital silence. 16 kHz mono PCM16, 47.27 s.
 - `librispeech-6930-75918.txt`: their four reference transcripts joined by one space, as LibriSpeech writes them: 126 words.
 - `fleurs-ru.txt`: the four Russian reference transcripts joined by one space, as FLEURS writes them.
+- `fleurs-es.wav`: the FLEURS es_419 test clips of sentences `1770`, `1870`, `1941` and `1748`, one recording each, in that order, each followed by 0.3 s of digital silence, converted from FLEURS's float32 to PCM16. 16 kHz mono PCM16, 38.46 s, 51 words (52 normalized), CC-BY-4.0. `fleurs-es.txt` is the four raw transcriptions joined by one space, as FLEURS writes them.
+- `librispeech-6930-75918.words.json`: the 126 words of the English reference with their times on its timeline, `{"source", "words": [{"text", "startMs", "endMs"}]}`, from the LibriSpeech Alignments (Montreal Forced Aligner TextGrids, CC-BY-4.0), each utterance moved by the ones before it and their 0.3 s of silence. The hardware test `parakeetTimesTheWords` reads it (R11).
 - `two-voices.wav`: two readers in turn, the LibriSpeech test-clean utterances `6930-75918-0004`, `1320-122617-0001`, `6930-75918-0005` and `1320-122617-0002`, in that order, each followed by 0.3 s of digital silence. 16 kHz mono PCM16, 53.07 s, CC-BY-4.0. `two-voices.json` holds the true turns: `{"turns": [{"speaker", "utterance", "startMs", "endMs"}]}`, the speaker being the LibriSpeech reader. The hardware test `diarizer_tells_two_voices_apart` reads it ([Voice prints](voice-prints.md)).
 - `ami-es2004a.wav`: 150 s of the AMI meeting ES2004a, headset mix, from 285 s to 435 s, four people. 16 kHz mono PCM16, CC-BY-4.0. `ami-es2004a.json` holds its true turns, `{"source", "turns": [{"speaker", "startMs", "endMs"}]}`, from the AMI annotations. The hardware test `diarizer_keeps_the_people_of_a_meeting_apart` reads it.
-- `source.json`: for each WAV, by file name, where it comes from: `{"dataset", "config", "split", "utterances", "license", "attribution"}`; for the AMI clip, `split` holds the part of the meeting it is cut from. The LibriSpeech and AMI clips are CC-BY-4.0.
+- `source.json`: for each WAV, and for the word-time fixture, by file name, where it comes from: `{"dataset", "config", "split", "utterances", "license", "attribution"}`; for the AMI clip, `split` holds the part of the meeting it is cut from; for the Spanish FLEURS clip, each utterance names the sentence id and the recording. The LibriSpeech, FLEURS and AMI clips are CC-BY-4.0.
 
-R7 allows 7 word errors in 126, about twice the 2.65 % Parakeet scored on LibriSpeech test-clean in the NPU spike. The hardware test `parakeet_reads_the_reference` reads the reference ([Hardware tests](../development/hardware-tests.md)).
+R7 allows 7 word errors in 126, about twice the 2.65 % Parakeet scored on LibriSpeech test-clean in the NPU spike; R10 allows 5 in 52 normalized words; R9 allows 7 in 60. The hardware tests `parakeet_reads_the_reference` and `gigaam_reads_the_russian_reference` (Windows) and `parakeetReadsTheReference`, `parakeetReadsTheSpanishReference`, `parakeetReadsTheRussianReference` and `parakeetTimesTheWords` (Mac, once per Parakeet variant) read the references ([Hardware tests](../development/hardware-tests.md)). R10 and R11 are pinned by the Mac tests; the Windows tests for them are a Windows follow-up.
 
 ## Code
 
 - Mac: `apps/mac/Packages/DeliaCore`: the sample rate in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Rate.swift`, the cut (R2) in `Cut.swift`, the chunks (R2 to R4) in `Chunks.swift`, the timed word and the words (R5) in `Words.swift`, the normalized words and the word distance (R7) in `Text.swift`, their tests in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/SpeechTests.swift`.
-- Mac: `apps/mac/Packages/DeliaKit`: the config and the manifest rows in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/SpeechConfig.swift`, the engine interface, the presence check (R6), the transcription of a recording (R3, R4) and the warm-up in `Engine.swift`, Parakeet through FluidAudio (R1, R5) in `ParakeetEngine.swift`; the tests in `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/SpeechTests.swift`.
+- Mac: `apps/mac/Packages/DeliaKit`: the config and the manifest rows in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/SpeechConfig.swift`, the engine interface, the presence check (R6), the transcription of a recording (R3, R4) and the warm-up in `Engine.swift`, Parakeet through FluidAudio (R1, R5) in `ParakeetEngine.swift`; the tests in `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/SpeechTests.swift`; the hardware tests of R7, R9, R10 and R11, once per Parakeet variant, in `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/HardwareTests.swift` ([Hardware tests](../development/hardware-tests.md)).
 - Windows: `apps/windows/crates/delia-speech`: the engines, the recognizer and the transcription of a recording (R1, R3, R4, R6) in `apps/windows/crates/delia-speech/src/engine.rs`, the chunks (R2 to R4) in `apps/windows/crates/delia-speech/src/chunks.rs`, with the cut itself in `apps/windows/crates/delia-core/src/cut.rs`, which the live transcript shares ([Recording and transcription](recording.md) R34), the words (R5) in `apps/windows/crates/delia-speech/src/words.rs`. The C runtime every binary links comes from `apps/windows/.cargo/config.toml` ([Build](../operations/build.md)).
 - Windows: `apps/windows/crates/delia-core`: the timed word and the transcript builder ([Recording and transcription](recording.md) R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, and the normalized words and the word distance (R7) in `apps/windows/crates/delia-core/src/text.rs`.

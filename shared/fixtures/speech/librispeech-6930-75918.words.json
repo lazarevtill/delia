@@ -1,0 +1,635 @@
+{
+  "source": "LibriSpeech Alignments (Zenodo record 2619474, CC-BY-4.0), the words tier of the TextGrids of 6930-75918-0000 to -0003, moved onto this file's timeline",
+  "words": [
+    {
+      "text": "concord",
+      "startMs": 530,
+      "endMs": 1190
+    },
+    {
+      "text": "returned",
+      "startMs": 1190,
+      "endMs": 1640
+    },
+    {
+      "text": "to",
+      "startMs": 1640,
+      "endMs": 1760
+    },
+    {
+      "text": "its",
+      "startMs": 1760,
+      "endMs": 1920
+    },
+    {
+      "text": "place",
+      "startMs": 1920,
+      "endMs": 2260
+    },
+    {
+      "text": "amidst",
+      "startMs": 2290,
+      "endMs": 2710
+    },
+    {
+      "text": "the",
+      "startMs": 2710,
+      "endMs": 2820
+    },
+    {
+      "text": "tents",
+      "startMs": 2820,
+      "endMs": 3390
+    },
+    {
+      "text": "the",
+      "startMs": 4005,
+      "endMs": 4185
+    },
+    {
+      "text": "english",
+      "startMs": 4185,
+      "endMs": 4645
+    },
+    {
+      "text": "forwarded",
+      "startMs": 4645,
+      "endMs": 5165
+    },
+    {
+      "text": "to",
+      "startMs": 5165,
+      "endMs": 5355
+    },
+    {
+      "text": "the",
+      "startMs": 5355,
+      "endMs": 5475
+    },
+    {
+      "text": "french",
+      "startMs": 5475,
+      "endMs": 5885
+    },
+    {
+      "text": "baskets",
+      "startMs": 5885,
+      "endMs": 6445
+    },
+    {
+      "text": "of",
+      "startMs": 6445,
+      "endMs": 6515
+    },
+    {
+      "text": "flowers",
+      "startMs": 6515,
+      "endMs": 7015
+    },
+    {
+      "text": "of",
+      "startMs": 7045,
+      "endMs": 7265
+    },
+    {
+      "text": "which",
+      "startMs": 7265,
+      "endMs": 7525
+    },
+    {
+      "text": "they",
+      "startMs": 7525,
+      "endMs": 7705
+    },
+    {
+      "text": "had",
+      "startMs": 7705,
+      "endMs": 7895
+    },
+    {
+      "text": "made",
+      "startMs": 7895,
+      "endMs": 8115
+    },
+    {
+      "text": "a",
+      "startMs": 8115,
+      "endMs": 8185
+    },
+    {
+      "text": "plentiful",
+      "startMs": 8185,
+      "endMs": 8685
+    },
+    {
+      "text": "provision",
+      "startMs": 8685,
+      "endMs": 9275
+    },
+    {
+      "text": "to",
+      "startMs": 9275,
+      "endMs": 9425
+    },
+    {
+      "text": "greet",
+      "startMs": 9425,
+      "endMs": 9745
+    },
+    {
+      "text": "the",
+      "startMs": 9745,
+      "endMs": 9895
+    },
+    {
+      "text": "arrival",
+      "startMs": 9895,
+      "endMs": 10405
+    },
+    {
+      "text": "of",
+      "startMs": 10435,
+      "endMs": 10645
+    },
+    {
+      "text": "the",
+      "startMs": 10645,
+      "endMs": 10785
+    },
+    {
+      "text": "young",
+      "startMs": 10785,
+      "endMs": 11115
+    },
+    {
+      "text": "princess",
+      "startMs": 11115,
+      "endMs": 11775
+    },
+    {
+      "text": "the",
+      "startMs": 12155,
+      "endMs": 12325
+    },
+    {
+      "text": "french",
+      "startMs": 12325,
+      "endMs": 12815
+    },
+    {
+      "text": "in",
+      "startMs": 12845,
+      "endMs": 13025
+    },
+    {
+      "text": "return",
+      "startMs": 13025,
+      "endMs": 13495
+    },
+    {
+      "text": "invited",
+      "startMs": 13535,
+      "endMs": 14065
+    },
+    {
+      "text": "the",
+      "startMs": 14065,
+      "endMs": 14235
+    },
+    {
+      "text": "english",
+      "startMs": 14235,
+      "endMs": 14545
+    },
+    {
+      "text": "to",
+      "startMs": 14545,
+      "endMs": 14775
+    },
+    {
+      "text": "a",
+      "startMs": 14775,
+      "endMs": 14835
+    },
+    {
+      "text": "supper",
+      "startMs": 14835,
+      "endMs": 15365
+    },
+    {
+      "text": "which",
+      "startMs": 15405,
+      "endMs": 15935
+    },
+    {
+      "text": "was",
+      "startMs": 15935,
+      "endMs": 16085
+    },
+    {
+      "text": "to",
+      "startMs": 16085,
+      "endMs": 16185
+    },
+    {
+      "text": "be",
+      "startMs": 16185,
+      "endMs": 16325
+    },
+    {
+      "text": "given",
+      "startMs": 16325,
+      "endMs": 16795
+    },
+    {
+      "text": "the",
+      "startMs": 16955,
+      "endMs": 17065
+    },
+    {
+      "text": "next",
+      "startMs": 17065,
+      "endMs": 17445
+    },
+    {
+      "text": "day",
+      "startMs": 17445,
+      "endMs": 17845
+    },
+    {
+      "text": "congratulations",
+      "startMs": 18530,
+      "endMs": 19680
+    },
+    {
+      "text": "were",
+      "startMs": 19680,
+      "endMs": 19820
+    },
+    {
+      "text": "poured",
+      "startMs": 19820,
+      "endMs": 20200
+    },
+    {
+      "text": "in",
+      "startMs": 20200,
+      "endMs": 20510
+    },
+    {
+      "text": "upon",
+      "startMs": 20510,
+      "endMs": 20890
+    },
+    {
+      "text": "the",
+      "startMs": 20890,
+      "endMs": 20960
+    },
+    {
+      "text": "princess",
+      "startMs": 20960,
+      "endMs": 21480
+    },
+    {
+      "text": "everywhere",
+      "startMs": 21480,
+      "endMs": 22140
+    },
+    {
+      "text": "during",
+      "startMs": 22140,
+      "endMs": 22510
+    },
+    {
+      "text": "her",
+      "startMs": 22510,
+      "endMs": 22750
+    },
+    {
+      "text": "journey",
+      "startMs": 22750,
+      "endMs": 23210
+    },
+    {
+      "text": "from",
+      "startMs": 23845,
+      "endMs": 24015
+    },
+    {
+      "text": "the",
+      "startMs": 24015,
+      "endMs": 24115
+    },
+    {
+      "text": "respect",
+      "startMs": 24115,
+      "endMs": 24635
+    },
+    {
+      "text": "paid",
+      "startMs": 24635,
+      "endMs": 25005
+    },
+    {
+      "text": "her",
+      "startMs": 25005,
+      "endMs": 25305
+    },
+    {
+      "text": "on",
+      "startMs": 25305,
+      "endMs": 25465
+    },
+    {
+      "text": "all",
+      "startMs": 25465,
+      "endMs": 25785
+    },
+    {
+      "text": "sides",
+      "startMs": 25785,
+      "endMs": 26435
+    },
+    {
+      "text": "she",
+      "startMs": 26585,
+      "endMs": 26775
+    },
+    {
+      "text": "seemed",
+      "startMs": 26775,
+      "endMs": 27215
+    },
+    {
+      "text": "like",
+      "startMs": 27215,
+      "endMs": 27465
+    },
+    {
+      "text": "a",
+      "startMs": 27465,
+      "endMs": 27525
+    },
+    {
+      "text": "queen",
+      "startMs": 27525,
+      "endMs": 28005
+    },
+    {
+      "text": "and",
+      "startMs": 28285,
+      "endMs": 28585
+    },
+    {
+      "text": "from",
+      "startMs": 28585,
+      "endMs": 28835
+    },
+    {
+      "text": "the",
+      "startMs": 28835,
+      "endMs": 28975
+    },
+    {
+      "text": "adoration",
+      "startMs": 29005,
+      "endMs": 29855
+    },
+    {
+      "text": "with",
+      "startMs": 29855,
+      "endMs": 30185
+    },
+    {
+      "text": "which",
+      "startMs": 30185,
+      "endMs": 30445
+    },
+    {
+      "text": "she",
+      "startMs": 30445,
+      "endMs": 30665
+    },
+    {
+      "text": "was",
+      "startMs": 30665,
+      "endMs": 30875
+    },
+    {
+      "text": "treated",
+      "startMs": 30875,
+      "endMs": 31285
+    },
+    {
+      "text": "by",
+      "startMs": 31285,
+      "endMs": 31495
+    },
+    {
+      "text": "two",
+      "startMs": 31495,
+      "endMs": 31895
+    },
+    {
+      "text": "or",
+      "startMs": 31895,
+      "endMs": 32085
+    },
+    {
+      "text": "three",
+      "startMs": 32085,
+      "endMs": 32585
+    },
+    {
+      "text": "she",
+      "startMs": 32825,
+      "endMs": 33085
+    },
+    {
+      "text": "appeared",
+      "startMs": 33085,
+      "endMs": 33535
+    },
+    {
+      "text": "an",
+      "startMs": 33535,
+      "endMs": 33745
+    },
+    {
+      "text": "object",
+      "startMs": 33775,
+      "endMs": 34275
+    },
+    {
+      "text": "of",
+      "startMs": 34305,
+      "endMs": 34505
+    },
+    {
+      "text": "worship",
+      "startMs": 34505,
+      "endMs": 35195
+    },
+    {
+      "text": "the",
+      "startMs": 35325,
+      "endMs": 35455
+    },
+    {
+      "text": "queen",
+      "startMs": 35455,
+      "endMs": 35855
+    },
+    {
+      "text": "mother",
+      "startMs": 35855,
+      "endMs": 36335
+    },
+    {
+      "text": "gave",
+      "startMs": 36365,
+      "endMs": 36695
+    },
+    {
+      "text": "the",
+      "startMs": 36695,
+      "endMs": 36805
+    },
+    {
+      "text": "french",
+      "startMs": 36805,
+      "endMs": 37185
+    },
+    {
+      "text": "the",
+      "startMs": 37185,
+      "endMs": 37315
+    },
+    {
+      "text": "most",
+      "startMs": 37315,
+      "endMs": 37685
+    },
+    {
+      "text": "affectionate",
+      "startMs": 37685,
+      "endMs": 38275
+    },
+    {
+      "text": "reception",
+      "startMs": 38275,
+      "endMs": 38935
+    },
+    {
+      "text": "france",
+      "startMs": 39085,
+      "endMs": 39575
+    },
+    {
+      "text": "was",
+      "startMs": 39575,
+      "endMs": 39765
+    },
+    {
+      "text": "her",
+      "startMs": 39765,
+      "endMs": 39895
+    },
+    {
+      "text": "native",
+      "startMs": 39895,
+      "endMs": 40215
+    },
+    {
+      "text": "country",
+      "startMs": 40215,
+      "endMs": 40765
+    },
+    {
+      "text": "and",
+      "startMs": 41045,
+      "endMs": 41435
+    },
+    {
+      "text": "she",
+      "startMs": 41435,
+      "endMs": 41645
+    },
+    {
+      "text": "had",
+      "startMs": 41645,
+      "endMs": 41805
+    },
+    {
+      "text": "suffered",
+      "startMs": 41805,
+      "endMs": 42265
+    },
+    {
+      "text": "too",
+      "startMs": 42265,
+      "endMs": 42505
+    },
+    {
+      "text": "much",
+      "startMs": 42505,
+      "endMs": 42745
+    },
+    {
+      "text": "unhappiness",
+      "startMs": 42745,
+      "endMs": 43415
+    },
+    {
+      "text": "in",
+      "startMs": 43415,
+      "endMs": 43585
+    },
+    {
+      "text": "england",
+      "startMs": 43585,
+      "endMs": 43995
+    },
+    {
+      "text": "for",
+      "startMs": 43995,
+      "endMs": 44235
+    },
+    {
+      "text": "england",
+      "startMs": 44235,
+      "endMs": 44675
+    },
+    {
+      "text": "to",
+      "startMs": 44675,
+      "endMs": 44815
+    },
+    {
+      "text": "have",
+      "startMs": 44815,
+      "endMs": 45055
+    },
+    {
+      "text": "made",
+      "startMs": 45055,
+      "endMs": 45355
+    },
+    {
+      "text": "her",
+      "startMs": 45355,
+      "endMs": 45575
+    },
+    {
+      "text": "forget",
+      "startMs": 45575,
+      "endMs": 45985
+    },
+    {
+      "text": "france",
+      "startMs": 45985,
+      "endMs": 46625
+    }
+  ]
+}
