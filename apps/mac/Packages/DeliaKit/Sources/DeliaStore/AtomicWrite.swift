@@ -28,7 +28,11 @@ private func flush(_ url: URL) throws {
     let file = try FileHandle(forWritingTo: url)
     defer { try? file.close() }
     if fcntl(file.fileDescriptor, F_FULLFSYNC) != 0 {
-        try file.synchronize()  // a volume that has no F_FULLFSYNC
+        let code = errno
+        switch code {
+        case ENOTSUP, EINVAL, ENOTTY: try file.synchronize()  // a volume that has no F_FULLFSYNC
+        default: throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
     }
 }
 

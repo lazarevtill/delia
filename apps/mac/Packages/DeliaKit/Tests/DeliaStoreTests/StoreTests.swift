@@ -101,6 +101,7 @@ private func names(_ folder: URL) throws -> [String] {
     #expect(try Data(contentsOf: dir.root.appending(path: "setup-state.json.bad")) == Data("{".utf8), "replaces the earlier .bad")
 }
 
+// spec: setup R7
 @Test(arguments: [
     #"{"version": 2, "steps": {"a": "done"}}"#,
     #"{"steps": {"a": "done"}}"#,
