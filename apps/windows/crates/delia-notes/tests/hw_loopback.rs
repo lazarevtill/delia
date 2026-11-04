@@ -317,6 +317,14 @@ fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
         end_ms - clicked_ms < 500,
         "the recording ends at the click, not when the engine finished loading"
     );
+    // The note's start is taken before the devices open, so neither WAV can be longer than the note.
+    let note_ms = end_ms - notes.get(&id).expect("the note").start_ms;
+    for wav in ["mic.wav", "system.wav"] {
+        let wav_ms = delia_audio::wav_len(&temp.join(&id).join(wav)).unwrap() as i64 * 1000
+            / i64::from(SAMPLE_RATE);
+        println!("{wav}: {wav_ms} ms of a {note_ms} ms note");
+        assert!(wav_ms <= note_ms, "{wav} keeps audio from after the click");
+    }
     assert!(notes.wait_idle(Duration::from_secs(120)));
     let _ = std::fs::remove_dir_all(temp);
 }
