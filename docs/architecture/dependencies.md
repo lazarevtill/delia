@@ -2,7 +2,7 @@
 
 Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-audio/Cargo.toml`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-net/Cargo.toml`, `apps/windows/crates/delia-notes/Cargo.toml`, `apps/windows/crates/delia-speech/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `apps/mac/Packages/DeliaCore/Package.swift`, `apps/mac/Packages/DeliaKit/Package.swift`, `apps/mac/Packages/DeliaKit/Package.resolved`, `apps/mac/project.yml`, `apps/mac/scripts/check-all.sh`, `.github/workflows/shared.yml` and `.github/workflows/windows.yml`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
 
-Never adopt a package version published less than 14 days ago, or a replacement package from an unknown single maintainer to fix an advisory; choose the latest compatible stable release that meets these rules.
+Never adopt a package version published less than 14 days ago, or a replacement package from an unknown single maintainer to fix an advisory; choose the latest compatible stable release that meets these rules. The one exception is FluidAudio 0.18.2, published 2026-11-01. The owner chose it on 2026-11-05: it comes from the engine's own upstream, is pinned to an exact version and commit, and the speech gate measures its accuracy and energy before anything builds on it.
 
 | Name | Pinned version | Why | Checked |
 |---|---|---|---|
