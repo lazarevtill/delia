@@ -309,6 +309,35 @@ fn pin_stop(note: &mut Note, end_ms: i64, sources: Vec<SourceInfo>) -> bool {
     true
 }
 
+/// R34: a live line joins its note while the note is recording, by its start, so the two sources' lines stay in time
+/// order whichever is decoded first; the first one adds the speakers Me and Others.
+fn add_live_line(note: &mut Note, line: Line, labels: &Labels) -> bool {
+    if note.status != NoteStatus::Recording {
+        return false;
+    }
+    if note.speakers.is_empty() {
+        note.speakers = vec![
+            Speaker {
+                id: "me".into(),
+                name: labels.me.clone(),
+                color: 0,
+                is_me: true,
+                voice_print: None,
+            },
+            Speaker {
+                id: "others".into(),
+                name: labels.others.clone(),
+                color: 1,
+                is_me: false,
+                voice_print: None,
+            },
+        ];
+    }
+    let at = note.lines.partition_point(|l| l.start_ms <= line.start_ms);
+    note.lines.insert(at, line);
+    true
+}
+
 /// The notes of one app: the recorder, the list and the runner.
 pub struct Notes {
     inner: Arc<Inner>,
@@ -616,32 +645,7 @@ impl Notes {
                                 .join(" "),
                         };
                         next_line += 1;
-                        let labels = &inner.labels;
-                        inner.update(&id, |note| {
-                            if note.status != NoteStatus::Recording {
-                                return false;
-                            }
-                            if note.speakers.is_empty() {
-                                note.speakers = vec![
-                                    Speaker {
-                                        id: "me".into(),
-                                        name: labels.me.clone(),
-                                        color: 0,
-                                        is_me: true,
-                                        voice_print: None,
-                                    },
-                                    Speaker {
-                                        id: "others".into(),
-                                        name: labels.others.clone(),
-                                        color: 1,
-                                        is_me: false,
-                                        voice_print: None,
-                                    },
-                                ];
-                            }
-                            note.lines.push(line);
-                            true
-                        });
+                        inner.update(&id, |note| add_live_line(note, line, &inner.labels));
                     }
                 }
             })
@@ -782,9 +786,9 @@ impl Notes {
 
 #[cfg(test)]
 mod tests {
-    use super::{StartError, opened_sources, pin_stop};
+    use super::{Labels, StartError, add_live_line, opened_sources, pin_stop};
     use delia_audio::TrackStatus;
-    use delia_core::note::{CaptureWarning, Language, Note, NoteStatus, SourceKind};
+    use delia_core::note::{CaptureWarning, Language, Line, Note, NoteStatus, SourceKind};
 
     fn track(kind: SourceKind, connected: bool) -> TrackStatus {
         TrackStatus {
@@ -840,5 +844,63 @@ mod tests {
         assert!(pin_stop(&mut note, 5000, Vec::new()));
         assert_eq!(note.status, NoteStatus::Processing);
         assert_eq!(note.end_ms, Some(5000));
+    }
+
+    // spec: recording R34 R35
+    #[test]
+    fn live_lines_go_in_by_their_start_and_only_while_recording() {
+        let labels = Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        };
+        let line = |id: &str, speaker: &str, start_ms: u64| Line {
+            id: id.into(),
+            speaker: speaker.into(),
+            start_ms,
+            end_ms: start_ms + 500,
+            text: "hello".into(),
+        };
+        let mut note = Note {
+            id: "1".into(),
+            title: "Call".into(),
+            start_ms: 1000,
+            end_ms: None,
+            start_local: "2026-11-03 10:00".into(),
+            status: NoteStatus::Recording,
+            language: Language::Auto,
+            error: None,
+            sources: Vec::new(),
+            speakers: Vec::new(),
+            lines: Vec::new(),
+        };
+        // The computer's stretch ended on a pause at 3 s; the microphone's, from 0 s, reached the limit later.
+        assert!(add_live_line(
+            &mut note,
+            line("live-1", "others", 3000),
+            &labels
+        ));
+        assert!(add_live_line(&mut note, line("live-2", "me", 0), &labels));
+        assert!(add_live_line(
+            &mut note,
+            line("live-3", "others", 3000),
+            &labels
+        ));
+        let order: Vec<&str> = note.lines.iter().map(|l| l.id.as_str()).collect();
+        assert_eq!(order, ["live-2", "live-1", "live-3"]);
+        let speakers: Vec<(&str, &str, bool)> = note
+            .speakers
+            .iter()
+            .map(|s| (s.id.as_str(), s.name.as_str(), s.is_me))
+            .collect();
+        assert_eq!(speakers, [("me", "Me", true), ("others", "Others", false)]);
+
+        note.status = NoteStatus::Processing;
+        assert!(!add_live_line(
+            &mut note,
+            line("live-4", "me", 9000),
+            &labels
+        ));
+        assert_eq!(note.lines.len(), 3, "no live line once the note is stopped");
     }
 }
