@@ -15,7 +15,7 @@ On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](.
 - `models/<set>/`: the files of each model set in `shared/config/models.json`, downloaded by `apps/windows/crates/delia-net/src/download.rs` ([Model downloads](../specs/models.md)). A file being downloaded is `<file>.part` until its size and sha256 match.
 - `EBWebView\`: the WebView2 profile of the main window.
 
-On the Mac the data folder is `~/Library/Application Support/cloud.lazarev.delia/`. It holds `setup-state.json`, written by `apps/mac/Packages/DeliaKit/Sources/DeliaStore/SetupState.swift` in the same format and with the same rule for a file that is not valid.
+On the Mac the data folder is `~/Library/Application Support/cloud.lazarev.delia/` ([Mac](../platforms/mac.md)). It holds `setup-state.json`, written by `apps/mac/Packages/DeliaKit/Sources/DeliaStore/SetupState.swift` in the same format and with the same rule for a file that is not valid.
 
 ## Writes
 

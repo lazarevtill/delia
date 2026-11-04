@@ -1,0 +1,5 @@
+// Copy this file to Signing.xcconfig next to it, which git ignores, and put your team id in it
+// (docs/platforms/mac.md, Signing).
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+DEVELOPMENT_TEAM = <your team id>

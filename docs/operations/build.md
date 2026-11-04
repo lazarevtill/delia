@@ -58,15 +58,21 @@ The archive is built against the static C runtime (`/MT`), and a Rust binary lin
 
 ## Mac
 
-A Claude Code session on the owner's Mac builds `apps/mac`. It needs macOS 15 or later, Xcode and XcodeGen; the XcodeGen version that CI uses is set in `.github/workflows/mac.yml`.
+The owner's Mac builds `apps/mac`. It needs macOS 26 or later on Apple Silicon, the Xcode in [Dependencies](../architecture/dependencies.md), and XcodeGen, installed once with Homebrew and pinned so that `brew upgrade` leaves it as it is:
 
-The Mac project spec and the Swift packages are not in the repository yet; `apps/mac/` holds only the generated string accessors. When they land, the build is these commands from the repository root, the ones the Mac workflow runs:
+```
+brew install xcodegen
+brew pin xcodegen
+xcodegen --version
+```
+
+The last command must print the XcodeGen version in [Dependencies](../architecture/dependencies.md). Then, from the repository root:
 
 ```
 swift test --package-path apps/mac/Packages/DeliaCore
 swift test --package-path apps/mac/Packages/DeliaKit
 xcodegen --spec apps/mac/project.yml
-xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug build CODE_SIGNING_ALLOWED=NO
+xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -derivedDataPath apps/mac/DerivedData -quiet build
 ```
 
-`Delia.xcodeproj` is generated from `project.yml` and ignored by git.
+The packages build and test on their own, reading `shared/` from the checkout. The app bundles the JSON files of `shared/config/` and the brand art straight from `shared/`, through `project.yml`. `Delia.xcodeproj` and its `Info.plist` are generated, and git ignores them and `DerivedData`. [Mac](../platforms/mac.md) describes every command and the run check.

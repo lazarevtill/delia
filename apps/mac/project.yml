@@ -1,0 +1,54 @@
+# The Mac app's Xcode project (docs/platforms/mac.md). `xcodegen --spec apps/mac/project.yml` writes Delia.xcodeproj
+# and Info.plist next to this file; git ignores both.
+name: Delia
+options:
+  deploymentTarget:
+    macOS: "26.0"
+packages:
+  DeliaCore:
+    path: Packages/DeliaCore
+  DeliaKit:
+    path: Packages/DeliaKit
+targets:
+  Delia:
+    type: application
+    platform: macOS
+    configFiles:
+      Debug: Base.xcconfig
+      Release: Base.xcconfig
+    sources:
+      - path: App
+      # Shared data straight from shared/, never copied (Mac design 2).
+      - path: ../../shared/config
+        group: Shared
+        buildPhase: resources
+      - path: ../../shared/brand/tray/delia-tray-solid-18.png
+        group: Shared
+        buildPhase: resources
+      - path: ../../shared/brand/tray/delia-tray-solid-18@2x.png
+        group: Shared
+        buildPhase: resources
+      - path: ../../shared/brand/icons/macos/Delia.icns
+        group: Shared
+        buildPhase: resources
+    dependencies:
+      - package: DeliaCore
+      - package: DeliaKit
+        product: DeliaStore
+    info:
+      path: Info.plist
+      properties:
+        CFBundleIconFile: Delia
+        CFBundleShortVersionString: "0.1.0"
+        LSUIElement: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cloud.lazarev.delia
+        PRODUCT_NAME: Delia
+        ARCHS: arm64
+        SWIFT_VERSION: "6.0"
+        DEAD_CODE_STRIPPING: YES
+      configs:
+        Release:
+          SWIFT_COMPILATION_MODE: wholemodule
+    scheme: {}
