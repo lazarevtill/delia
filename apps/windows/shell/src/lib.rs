@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use strings::s;
 use tauri::{
-    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
-    WindowEvent,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, Url, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Window, WindowEvent,
 };
 use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
@@ -68,7 +68,7 @@ pub fn run() {
             let notes_dir = delia_store::DataDir::at(dir.root().to_path_buf())?;
             app.manage(MainWindow {
                 data: dir.root().to_path_buf(),
-                closed: Mutex::new(None),
+                closed: Mutex::default(),
             });
             let setup = Setup::new(dir)?;
             let complete = setup.is_complete();
@@ -121,36 +121,70 @@ struct MainWindow {
     /// The data folder. Tauri's default is the same folder in normal use, but found through the known folder rather
     /// than `LOCALAPPDATA`, so a test launch with its own `LOCALAPPDATA` would write its profile into the real one.
     data: PathBuf,
-    /// The URL of the window last closed: its page in the hash and its selected note in the query
-    /// (`apps/windows/ui/src/lib/view.ts`).
-    closed: Mutex<Option<Url>>,
+    closed: Mutex<Closed>,
 }
 
-/// Keeps the URL of the window being closed for the next one.
+/// What the window last closed leaves for the next one.
+#[derive(Clone, Default)]
+struct Closed {
+    /// Its URL: its page in the hash and its selected note in the query (`apps/windows/ui/src/lib/view.ts`).
+    url: Option<Url>,
+    /// Its outer position and inner size the last time it was closed neither minimized nor maximized.
+    normal: Option<(PhysicalPosition<i32>, PhysicalSize<u32>)>,
+    maximized: bool,
+}
+
+/// Keeps the URL of the window being closed and its place on the screen, for the next one.
 fn keep_closed(window: &Window) {
     let webview = window.app_handle().get_webview_window(window.label());
-    if let Some(url) = webview.and_then(|webview| webview.url().ok()) {
-        *window.state::<MainWindow>().closed.lock().unwrap() = Some(url);
+    let url = webview.and_then(|webview| webview.url().ok());
+    let state = window.state::<MainWindow>();
+    let mut closed = state.closed.lock().unwrap();
+    if url.is_some() {
+        closed.url = url;
+    }
+    // A minimized window's position is off screen, so it tells nothing of where the window was shown.
+    if let Ok(false) = window.is_minimized() {
+        closed.maximized = window.is_maximized().unwrap_or(false);
+        if !closed.maximized
+            && let (Ok(position), Ok(size)) = (window.outer_position(), window.inner_size())
+        {
+            closed.normal = Some((position, size));
+        }
     }
 }
 
-/// The window from tauri.conf.json, hidden, where the closed one was (`window_path`). Its WebView2 profile,
-/// `EBWebView`, goes in the data folder.
+/// The window from tauri.conf.json, hidden, where the closed one was: at its URL (`window_path`), and at its place on
+/// the screen. Its WebView2 profile, `EBWebView`, goes in the data folder.
 fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let state = app.state::<MainWindow>();
     let closed = state.closed.lock().unwrap().clone();
-    let path = window_path(closed.as_ref(), app.state::<Setup>().is_complete());
+    let path = window_path(closed.url.as_ref(), app.state::<Setup>().is_complete());
     let mut config = app.config().app.windows[0].clone();
     config.url = WebviewUrl::App(path.into());
     // The page words itself in the shell's language (docs/development/strings.md), not the WebView's own.
-    WebviewWindowBuilder::from_config(app, &config)?
+    let window = WebviewWindowBuilder::from_config(app, &config)?
         .title(s::app_name())
         .initialization_script(format!(
             "globalThis.deliaLanguage = {};",
             serde_json::Value::from(s::app_language())
         ))
         .data_directory(state.data.clone())
-        .build()
+        .build()?;
+    if let Some((position, size)) = closed.normal {
+        // On a monitor unplugged since the close the window would be off screen; Windows places it instead.
+        let x = f64::from(position.x) + f64::from(size.width) / 2.0;
+        let y = f64::from(position.y) + f64::from(size.height) / 2.0;
+        if window.monitor_from_point(x, y)?.is_some() {
+            window.set_position(position)?;
+        }
+        window.set_size(size)?;
+    }
+    // A hidden window takes this when it is shown.
+    if closed.maximized {
+        window.maximize()?;
+    }
+    Ok(window)
 }
 
 /// Where a new window opens: at the closed window's query and hash, so on its page with its note selected; with no
