@@ -5,7 +5,7 @@ Recording a call and turning it into a saved transcript: what the user sees, the
 ## What the user sees
 
 - Record on Home and Notes.
-- While recording: the elapsed time, both sources with their level, any warning, and a live transcript: the microphone as Me, the computer's sound as Others (R34).
+- While recording: the elapsed time, both sources with their level, and any warning. The recording note, selected in Notes, shows a live transcript: the microphone as Me, the computer's sound as Others (R34).
 - After Stop, the note shows "Transcribing" at once, even while it waits behind another note, then its progress and the transcript.
 - A failed note shows why, with Retry.
 - The audio is kept on the computer for re-transcription, under the retention budget (R31), and never leaves it.
@@ -158,7 +158,7 @@ Two files pin pure rules outside the state machine. These two and `start-stages.
 ## Code
 
 - Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the transcript builder (R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, Auto's decision (R29) in `apps/windows/crates/delia-core/src/language.rs`, the retention sweep's order (R31) in `apps/windows/crates/delia-core/src/retention.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
-- Windows: `apps/windows/crates/delia-notes`: the recorder (R22, R25, R26) in `apps/windows/crates/delia-notes/src/recorder.rs` and `src/lib.rs`, the runner (R2 to R9, R22 to R24, R33) in `src/runner.rs`, the engines behind a trait in `src/engines.rs`, and the runner tests in `apps/windows/crates/delia-notes/tests/runner.rs`.
+- Windows: `apps/windows/crates/delia-notes`: the recorder (R22, R25, R26) in `apps/windows/crates/delia-notes/src/recorder.rs` and `src/lib.rs`, the runner (R2 to R9, R22 to R24, R33, R35) in `src/runner.rs`, the engines behind a trait in `src/engines.rs`, and the runner tests in `apps/windows/crates/delia-notes/tests/runner.rs`.
 - Windows: the commands and the events of `apps/windows/shell/src/notes.rs` (R22 to R25), and the Record control, the Notes list and detail of `apps/windows/ui/src/components/RecordControl.svelte` and `apps/windows/ui/src/pages/Notes.svelte` with their helpers in `apps/windows/ui/src/lib/notes.ts` (R26: the only start is the Record click), and the end-to-end loopback proof (R27) in `apps/windows/crates/delia-notes/tests/hw_loopback.rs`.
 - Windows: the live buffer (R34) in `apps/windows/crates/delia-audio/src/live.rs`, the live transcript thread and the shared decoders in `apps/windows/crates/delia-notes/src/lib.rs`, the cut (R34, speech R2) in `apps/windows/crates/delia-core/src/cut.rs`.
 - Windows: `apps/windows/crates/delia-audio`: the WAV timeline (R13), device recovery (R16) and the queue and write warnings (R17) in `apps/windows/crates/delia-audio/src/track.rs`, the WAV files (R14) in `apps/windows/crates/delia-audio/src/wav.rs`, the default devices (R15) in `apps/windows/crates/delia-audio/src/device.rs`, the stream and its warnings (R17) in `apps/windows/crates/delia-audio/src/capture.rs`, and the 16 kHz resampler in `apps/windows/crates/delia-audio/src/resample.rs`.

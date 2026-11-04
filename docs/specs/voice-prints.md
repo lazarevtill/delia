@@ -6,7 +6,7 @@ How the voices of a call are told apart and merged, and the voice print each spe
 
 - A transcript names each voice of the computer's sound as Person 2, Person 3, …, and the user's microphone as Me; a room recording, with everyone on the microphone, names them Person 1, Person 2, … ([Recording and transcription](recording.md) R33).
 - A short burst of a voice, such as a cough or a word said over someone else, joins the voice it belongs to instead of becoming a person of its own.
-- Each person of a ready note keeps a voice print, stored in the note file, for recognizing the same person in later calls. Me never has one.
+- A person of a ready note keeps a voice print when at least one of their turns was long enough to print (R1, R4), stored in the note file, for recognizing the same person in later calls. Me never has one.
 
 ## Rules
 
@@ -32,7 +32,7 @@ How the voices of a call are told apart and merged, and the voice print each spe
 | `fragmentTotalSeconds` | 20 | A voice whose turns add up to this much is solid (R2). |
 | `fragmentShare` | 0.1 | A voice whose turns add up to this share of all speech is solid (R2). |
 
-The diarizer's own settings, and when a call is diarized, are in [Recording and transcription](recording.md).
+The diarizer's own settings are in [Speech to text](speech.md); when a call is diarized is [Recording and transcription](recording.md) R33.
 
 ## Failure and privacy
 
