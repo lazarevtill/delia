@@ -1,7 +1,7 @@
 // Spec: docs/specs/voice-prints.md
 // Ported from Coucou windows/src-tauri/src/notes/builder.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
-//! Voice prints: a voice's centroid (R3), the merging of a call's fragment voices into its solid ones (R2, R5), and the
-//! print as a note stores it (R4).
+//! Voice prints: which part of a turn a print is taken from and when an embedding makes one (R1), a voice's centroid
+//! (R3), the merging of a call's fragment voices into its solid ones (R2, R5), and the print as a note stores it (R4).
 
 use crate::transcript::{Turn, distance};
 use std::collections::BTreeMap;
@@ -21,6 +21,21 @@ pub fn unit(v: &[f32]) -> Vec<f32> {
         return v.to_vec();
     }
     v.iter().map(|x| (f64::from(*x) / norm) as f32).collect()
+}
+
+/// R1: the part of a turn its print is taken from, as (start, end) in seconds: its first `print_max_s` at most; `None`
+/// for a turn shorter than `min_print_s`.
+pub fn print_span(turn: &Turn, min_print_s: f64, print_max_s: f64) -> Option<(f64, f64)> {
+    (length(turn) >= min_print_s).then(|| (turn.start, turn.end.min(turn.start + print_max_s)))
+}
+
+/// R1: an embedding as a print, scaled to unit length; `None` when a component is not a finite number, which the
+/// embedding model can give, so the turn counts as unprinted.
+pub fn print_of(embedding: &[f32]) -> Option<Vec<f32>> {
+    embedding
+        .iter()
+        .all(|x| x.is_finite())
+        .then(|| unit(embedding))
 }
 
 fn length(turn: &Turn) -> f64 {

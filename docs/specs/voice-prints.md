@@ -10,7 +10,7 @@ How the voices of a call are told apart and merged, and the voice print each spe
 
 ## Rules
 
-- **R1** A voice print is the speaker embedding of a turn's first `printMaxSeconds` at most, scaled to unit length. A turn shorter than `minPrintSeconds` gets no print, and its voice is never decided by print.
+- **R1** A voice print is the speaker embedding of a turn's first `printMaxSeconds` at most, scaled to unit length. A turn shorter than `minPrintSeconds` gets no print, nor does a turn whose embedding has a component that is not a finite number; such a turn's voice is never decided by print.
 - **R2** A voice is solid when one of its turns lasts at least `fragmentLongestSeconds`, or when its turns add up to at least the larger of `fragmentTotalSeconds` and `fragmentShare` of all speech. When there are both solid voices and voices that are not, each turn of a non-solid voice moves to a solid voice:
   - by print, to the highest-cosine centroid, when the turn has a print and every solid voice has a centroid
   - otherwise, to the solid voice whose turn is nearest in time
@@ -49,10 +49,12 @@ The diarizer's own settings, and when a call is diarized, are in [Recording and 
 | `merge-by-time.json` | R1 R2 | A 1.0 s fragment with no print, next to B, goes to B. |
 | `merge-without-centroid.json` | R2 | A solid voice has no print, so a printed fragment goes by time, to it. |
 | `no-solid-voice.json` | R2 | Every turn is short: nothing changes. |
+| `merge-solid-by-total.json` | R2 | B has only 2.5 s turns, 20 s in all: solid by its total, so it keeps them, and a printed fragment near its print joins it. |
+| `merge-by-centroid.json` | R2 R3 R5 | A 0–10 s `[1, 0]`; B 10–20 s `[0, 1]` and 20–21 s `[0.8, 0.6]`; a fragment 30–31.6 s `[0.9, 0.436]` goes to A: its centroid is nearer than B's, though B's single 1 s turn is nearer still. |
 
-`centroid.json` (R3) is `{"rules", "cases": [{"speaker", "turns", "expected": [..] | null}]}`: turns of 2 s `[1, 0]` and 6 s `[0, 1]` give `[0.316228, 0.948683]`, compared within 1e-6, and a voice with no printed turn has none. `q15.json` (R4) is `{"rules", "cases": [{"unit", "q15"}]}`: `[0.6, 0.8]` is `[19660, 26214]`, `[1, 0]` is `[32767, 0]` and `[-0.6, -0.8]` is `[-19660, -26214]`.
+`prints.json` (R1) is `{"rules", "params": {"min_print_s", "print_max_s"}, "spans": [{"start", "end", "span": [start, end] | null}], "embeddings": [{"embedding", "print": [..] | null}]}`: with 1.5 and 10, a 1.4 s turn has no span, a 1.5 s or 5 s turn spans all of it and a 26 s turn its first 10 s; `[3, 4]` prints as `[0.6, 0.8]`, and an embedding with a `null` component, standing for a NaN, gives no print. `centroid.json` (R3) is `{"rules", "cases": [{"speaker", "turns", "expected": [..] | null}]}`: turns of 2 s `[1, 0]` and 6 s `[0, 1]` give `[0.316228, 0.948683]`, compared within 1e-6, and a voice with no printed turn has none. `q15.json` (R4) is `{"rules", "cases": [{"unit", "q15"}]}`: `[0.6, 0.8]` is `[19660, 26214]`, `[1, 0]` is `[32767, 0]` and `[-0.6, -0.8]` is `[-19660, -26214]`.
 
 ## Code
 
-- Windows: `apps/windows/crates/delia-core`: the rules (R2 to R5) in `apps/windows/crates/delia-core/src/voice.rs`, the fixture test in `apps/windows/crates/delia-core/tests/voice_print_fixtures.rs`.
-- Windows: `apps/windows/crates/delia-speech`: the diarizer and the prints (R1) in `apps/windows/crates/delia-speech/src/diarize.rs`, with the hardware test `diarizer_tells_two_voices_apart` on `shared/fixtures/speech/two-voices.wav` ([Hardware tests](../development/hardware-tests.md)).
+- Windows: `apps/windows/crates/delia-core`: the rules (R1 to R5) in `apps/windows/crates/delia-core/src/voice.rs`, the fixture test in `apps/windows/crates/delia-core/tests/voice_print_fixtures.rs`.
+- Windows: `apps/windows/crates/delia-speech`: the diarizer and the extractor that makes each turn's print (R1) in `apps/windows/crates/delia-speech/src/diarize.rs`, with the hardware test `diarizer_tells_two_voices_apart` on `shared/fixtures/speech/two-voices.wav` ([Hardware tests](../development/hardware-tests.md)).

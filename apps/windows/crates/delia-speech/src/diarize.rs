@@ -8,7 +8,7 @@ use crate::engine::threads;
 use crate::{SAMPLE_RATE, config, samples};
 use delia_core::note::SourceKind;
 use delia_core::transcript::Turn;
-use delia_core::voice::{FragmentParams, unit};
+use delia_core::voice::{FragmentParams, print_of, print_span};
 use sherpa_onnx::{
     OfflineSpeakerDiarization, OfflineSpeakerDiarizationConfig, SpeakerEmbeddingExtractor,
     SpeakerEmbeddingExtractorConfig,
@@ -112,8 +112,8 @@ pub fn diarize(models_dir: &Path, samples_16k: &[f32]) -> Result<Vec<Turn>, Stri
         .collect())
 }
 
-/// Voice-prints R1: each turn of at least `minPrintSeconds` gets the unit-length embedding of its first
-/// `printMaxSeconds`, from one extractor for the whole recording, dropped before returning.
+/// Voice-prints R1: each turn gets the print of its `print_span`, from one extractor for the whole recording, dropped
+/// before returning.
 pub fn turn_prints(
     models_dir: &Path,
     samples_16k: &[f32],
@@ -129,11 +129,11 @@ pub fn turn_prints(
         "sherpa-onnx could not create the speaker embedding extractor".to_string()
     })?;
     for turn in turns.iter_mut() {
-        if turn.end - turn.start < d.min_print_seconds {
+        let Some((from, to)) = print_span(turn, d.min_print_seconds, d.print_max_seconds) else {
             continue;
-        }
-        let start = samples(turn.start).min(samples_16k.len());
-        let end = samples(turn.end.min(turn.start + d.print_max_seconds)).min(samples_16k.len());
+        };
+        let start = samples(from).min(samples_16k.len());
+        let end = samples(to).min(samples_16k.len());
         let Some(stream) = extractor.create_stream() else {
             return Err("sherpa-onnx could not create an embedding stream".into());
         };
@@ -145,7 +145,7 @@ pub fn turn_prints(
         let embedding = extractor
             .compute(&stream)
             .ok_or_else(|| "the speaker embedding extractor gave no result".to_string())?;
-        turn.print = Some(unit(&embedding));
+        turn.print = print_of(&embedding);
     }
     Ok(())
 }

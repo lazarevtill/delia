@@ -1,0 +1,56 @@
+{
+  "rules": [
+    "R2",
+    "R3",
+    "R5"
+  ],
+  "params": {
+    "longest_s": 3,
+    "total_s": 20,
+    "share": 0.1
+  },
+  "turns": [
+    {
+      "speaker": "A",
+      "start": 0,
+      "end": 10,
+      "print": [
+        1,
+        0
+      ]
+    },
+    {
+      "speaker": "B",
+      "start": 10,
+      "end": 20,
+      "print": [
+        0,
+        1
+      ]
+    },
+    {
+      "speaker": "B",
+      "start": 20,
+      "end": 21,
+      "print": [
+        0.8,
+        0.6
+      ]
+    },
+    {
+      "speaker": "F",
+      "start": 30,
+      "end": 31.6,
+      "print": [
+        0.9,
+        0.436
+      ]
+    }
+  ],
+  "expected": [
+    "A",
+    "B",
+    "B",
+    "A"
+  ]
+}

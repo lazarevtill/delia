@@ -1,0 +1,59 @@
+{
+  "rules": [
+    "R1"
+  ],
+  "params": {
+    "min_print_s": 1.5,
+    "print_max_s": 10
+  },
+  "spans": [
+    {
+      "start": 4,
+      "end": 5.4,
+      "span": null
+    },
+    {
+      "start": 4,
+      "end": 5.5,
+      "span": [
+        4,
+        5.5
+      ]
+    },
+    {
+      "start": 4,
+      "end": 9,
+      "span": [
+        4,
+        9
+      ]
+    },
+    {
+      "start": 4,
+      "end": 30,
+      "span": [
+        4,
+        14
+      ]
+    }
+  ],
+  "embeddings": [
+    {
+      "embedding": [
+        3,
+        4
+      ],
+      "print": [
+        0.6,
+        0.8
+      ]
+    },
+    {
+      "embedding": [
+        0.6,
+        null
+      ],
+      "print": null
+    }
+  ]
+}

@@ -2,7 +2,9 @@
 // spec: voice-prints R1 R2 R3 R4 R5
 
 use delia_core::transcript::Turn;
-use delia_core::voice::{FragmentParams, centroid, merging_fragments, quantize_q15};
+use delia_core::voice::{
+    FragmentParams, centroid, merging_fragments, print_of, print_span, quantize_q15,
+};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use std::path::PathBuf;
@@ -48,6 +50,39 @@ struct CentroidCase {
     speaker: String,
     turns: Vec<FixtureTurn>,
     expected: Option<Vec<f32>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrintsFixture {
+    #[serde(rename = "rules")]
+    _rules: IgnoredAny,
+    params: PrintParams,
+    spans: Vec<SpanCase>,
+    embeddings: Vec<EmbeddingCase>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrintParams {
+    min_print_s: f64,
+    print_max_s: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpanCase {
+    start: f64,
+    end: f64,
+    span: Option<(f64, f64)>,
+}
+
+/// JSON has no NaN: a `null` component stands for one, as the embedding model can give.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmbeddingCase {
+    embedding: Vec<Option<f32>>,
+    print: Option<Vec<f32>>,
 }
 
 #[derive(Deserialize)]
@@ -112,6 +147,33 @@ fn every_fixture_file_is_replayed() {
                     }
                 }
             }
+            "prints.json" => {
+                let fixture: PrintsFixture = read(name);
+                let p = &fixture.params;
+                for case in &fixture.spans {
+                    let turn = Turn {
+                        speaker: "A".into(),
+                        start: case.start,
+                        end: case.end,
+                        print: None,
+                    };
+                    assert_eq!(
+                        print_span(&turn, p.min_print_s, p.print_max_s),
+                        case.span,
+                        "{name}: {} to {} s",
+                        case.start,
+                        case.end
+                    );
+                }
+                for case in &fixture.embeddings {
+                    let embedding: Vec<f32> = case
+                        .embedding
+                        .iter()
+                        .map(|x| x.unwrap_or(f32::NAN))
+                        .collect();
+                    assert_eq!(print_of(&embedding), case.print, "{name}: {embedding:?}");
+                }
+            }
             "q15.json" => {
                 let fixture: Q15Fixture = read(name);
                 for case in &fixture.cases {
@@ -145,5 +207,5 @@ fn every_fixture_file_is_replayed() {
             }
         }
     }
-    assert_eq!(merged, 4, "{names:?}");
+    assert_eq!(merged, 6, "{names:?}");
 }
