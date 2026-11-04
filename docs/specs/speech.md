@@ -1,6 +1,6 @@
 # Speech to text
 
-How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`.
+How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech` and `apps/mac/Packages/DeliaCore`.
 
 ## What the user sees
 
@@ -15,9 +15,9 @@ How a recording becomes words with their times on the computer: the engines, the
 - **R2** Audio longer than the engine's `maxChunkSeconds` is cut into chunks of at most that length. Each cut falls at the quietest `quietWindowSeconds` window in the last `searchSeconds` before the limit. The chunks cover the audio exactly, with no gap and no overlap.
 - **R3** A chunk is silent when every sample is exactly 0.0, and a silent chunk is never decoded (recording R3).
 - **R4** A chunk shorter than `minDecodeSeconds` is padded with digital silence to that length before decoding; it is never dropped.
-- **R5** Words carry times on the recording's timeline: the chunk's offset plus the token's time.
+- **R5** Words carry times on the recording's timeline: the chunk's offset plus the token's time. On the Mac the token's time is first clamped to the chunk's real audio, before any padding (R4), so a word never starts or ends outside it; on Windows that clamp is a follow-up (Mac design 11).
   - A token that starts with a space or `▁` starts a word.
-  - A word ends where the next word starts. The last word ends at most 0.25 s after its last token, and within the chunk.
+  - A word ends where the next word starts. The last word ends at most 0.25 s after its last token (`lastWordSeconds` on the Mac; a constant in the Windows code until its follow-up), and within the chunk.
 - **R6** A missing model file gives `model-missing`. A recognizer that can't be created gives `decode-failed`, with the reason.
 - **R7** On the English reference (`shared/fixtures/speech/`), Parakeet's word error rate is at most 6 %, counted on `normalized_words`.
 - **R8** Russian uses GigaAM v3 e2e_rnnt through sherpa-onnx, like Parakeet, in chunks of at most 20 s.
@@ -81,5 +81,6 @@ R7 allows 7 word errors in 126, about twice the 2.65 % Parakeet scored on LibriS
 
 ## Code
 
+- Mac: `apps/mac/Packages/DeliaCore`: the sample rate in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Rate.swift`, the cut (R2) in `Cut.swift`, the chunks (R2 to R4) in `Chunks.swift`, the timed word and the words (R5) in `Words.swift`, the normalized words and the word distance (R7) in `Text.swift`, their tests in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/SpeechTests.swift`.
 - Windows: `apps/windows/crates/delia-speech`: the engines, the recognizer and the transcription of a recording (R1, R3, R4, R6) in `apps/windows/crates/delia-speech/src/engine.rs`, the chunks (R2 to R4) in `apps/windows/crates/delia-speech/src/chunks.rs`, with the cut itself in `apps/windows/crates/delia-core/src/cut.rs`, which the live transcript shares ([Recording and transcription](recording.md) R34), the words (R5) in `apps/windows/crates/delia-speech/src/words.rs`. The C runtime every binary links comes from `apps/windows/.cargo/config.toml` ([Build](../operations/build.md)).
 - Windows: `apps/windows/crates/delia-core`: the timed word and the transcript builder ([Recording and transcription](recording.md) R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, and the normalized words and the word distance (R7) in `apps/windows/crates/delia-core/src/text.rs`.
