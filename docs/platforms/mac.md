@@ -51,7 +51,7 @@ Run these from the repository root. [Build](../operations/build.md) says how to 
 |---|---|
 | `apps/mac/scripts/check-all.sh` | Runs every check of the repository and the Mac app and stops at the first that fails, or when a package passed no test ([Build](../operations/build.md)). Run it before every pull request: there is no macOS CI ([CI](../operations/ci.md)). |
 | `swift test --package-path apps/mac/Packages/DeliaCore` | Runs the pure rules' tests, the shared setup fixtures among them. |
-| `swift test --package-path apps/mac/Packages/DeliaKit` | Runs the store tests. |
+| `swift test --package-path apps/mac/Packages/DeliaKit` | Runs the store and audio tests. |
 | `xcodegen --spec apps/mac/project.yml` | Writes `Delia.xcodeproj` and its `Info.plist` next to `project.yml`; git ignores both. Run it after a change to `project.yml` and after adding or removing a source file. |
 | `xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build` | Builds `Delia.app` into `DerivedData/Build/Products/Debug/` in `apps/mac`. |
 | `open apps/mac/DerivedData/Build/Products/Debug/Delia.app` | Starts the debug build. |

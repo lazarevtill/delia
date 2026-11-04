@@ -6,10 +6,15 @@ import PackageDescription
 let package = Package(
     name: "DeliaKit",
     platforms: [.macOS(.v26)],
-    products: [.library(name: "DeliaStore", targets: ["DeliaStore"])],
+    products: [
+        .library(name: "DeliaStore", targets: ["DeliaStore"]),
+        .library(name: "DeliaAudio", targets: ["DeliaAudio"]),
+    ],
     dependencies: [.package(path: "../DeliaCore")],
     targets: [
         .target(name: "DeliaStore", dependencies: ["DeliaCore"]),
+        .target(name: "DeliaAudio", dependencies: ["DeliaCore"]),
         .testTarget(name: "DeliaStoreTests", dependencies: ["DeliaStore", "DeliaCore"]),
+        .testTarget(name: "DeliaAudioTests", dependencies: ["DeliaAudio"]),
     ]
 )
