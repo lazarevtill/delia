@@ -4,24 +4,28 @@ How a recording becomes words with their times on the computer: the engines, the
 
 ## What the user sees
 
+The Mac speech engine is not built yet: only its settings and model manifest exist.
+
+The user-facing behaviour below is implemented on Windows:
+
 - Nothing to set up beyond guided setup, which downloads the models ([Model downloads](models.md)).
 - After Stop, each source of the recording is transcribed on the computer, and the note shows its progress ([Recording and transcription](recording.md)).
-- A recording is transcribed by Parakeet TDT 0.6B v3, which knows 25 European languages, English and Russian among them, or by GigaAM v3 e2e_rnnt when the meeting language is Russian, or when it is Auto, GigaAM is installed and Parakeet writes the first microphone speech mostly in Cyrillic ([Recording and transcription](recording.md) R29). On Windows Parakeet runs on the CPU through sherpa-onnx; on the Mac it runs through Core ML, on the Neural Engine where macOS places it.
+- A recording is transcribed by Parakeet TDT 0.6B v3, which knows 25 European languages, English and Russian among them, or by GigaAM v3 e2e_rnnt when the meeting language is Russian, or when it is Auto, GigaAM is installed and Parakeet writes the first microphone speech mostly in Cyrillic ([Recording and transcription](recording.md) R29). Parakeet runs on the CPU through sherpa-onnx.
 - A note whose model is missing fails with `model-missing`, and Retry works once setup has downloaded it.
 
 ## Rules
 
-- **R1** On Windows, speech runs on the CPU through sherpa-onnx, with `threads` threads but never more than the logical processors. On the Mac, Parakeet runs through FluidAudio's Core ML model with the compute units Core ML picks, in the variant `engines.mac.parakeet.version` names; GigaAM, where the Mac keeps it (R8), runs as on Windows.
+- **R1** On Windows, speech runs on the CPU through sherpa-onnx, with `threads` threads but never more than the logical processors.
 - **R2** Audio longer than the engine's `maxChunkSeconds` is cut into chunks of at most that length. Each cut falls at the quietest `quietWindowSeconds` window in the last `searchSeconds` before the limit. The chunks cover the audio exactly, with no gap and no overlap.
 - **R3** A chunk is silent when every sample is exactly 0.0, and a silent chunk is never decoded (recording R3).
 - **R4** A chunk shorter than `minDecodeSeconds` is padded with digital silence to that length before decoding; it is never dropped.
-- **R5** Words carry times on the recording's timeline: the chunk's offset plus the token's time. On the Mac the token's time is first clamped to the chunk's real audio, before any padding (R4), so a word never starts or ends outside it; on Windows that clamp is a follow-up (Mac design 11).
+- **R5** Words carry times on the recording's timeline: the chunk's offset plus the token's time. The Mac's word helper first clamps the token's time to the chunk's real audio, before any padding (R4), so a word never starts or ends outside it; Windows does not apply that initial clamp.
   - A token that starts with a space or `▁` starts a word.
-  - A word ends where the next word starts. The last word ends at most 0.25 s after its last token (`lastWordSeconds` on the Mac; a constant in the Windows code until its follow-up), and within the chunk.
+  - A word ends where the next word starts. The last word ends at most 0.25 s after its last token (`lastWordSeconds` on the Mac; a constant in the Windows code), and within the chunk.
 - **R6** A missing model file gives `model-missing`. A recognizer that can't be created gives `decode-failed`, with the reason.
 - **R7** On the English reference (`shared/fixtures/speech/`), Parakeet's word error rate is at most 6 %, counted on `normalized_words`.
-- **R8** On Windows, Russian uses GigaAM v3 e2e_rnnt through sherpa-onnx, like Parakeet, in chunks of at most 20 s. On the Mac, Russian uses Parakeet when the gate's Russian rule allows it (Mac design 4), else GigaAM the same way.
-- **R9** On the Russian reference (`shared/fixtures/speech/fleurs-ru.wav`), the Russian engine's word error rate is at most 12 %: GigaAM's on Windows, and on the Mac the engine R8 gives Russian.
+- **R8** On Windows, Russian uses GigaAM v3 e2e_rnnt through sherpa-onnx, like Parakeet, in chunks of at most 20 s.
+- **R9** On the Russian reference (`shared/fixtures/speech/fleurs-ru.wav`), GigaAM's word error rate on Windows is at most 12 %.
 
 ## Known limits
 
@@ -35,18 +39,18 @@ GigaAM can't transcribe English, which comes out as Latin-script nonsense. Engli
 |---|---|---|
 | `threads` | 4 | The CPU threads sherpa-onnx uses, at most the logical processors (R1). |
 | `minDecodeSeconds` | 0.25 | The shortest chunk the model is given; a shorter one is padded with silence (R4). |
-| `lastWordSeconds` | 0.25 | How long the last word of a chunk lasts after its last token, at most (R5), on the Mac; Windows keeps the same value in code until its follow-up. |
+| `lastWordSeconds` | 0.25 | Configured cap for the Mac's last word duration after its last token (R5); Windows uses the same value in code. |
 | `cut.quietWindowSeconds` | 0.1 | The window whose energy decides where a long stretch is cut (R2). |
 | `cut.searchSeconds` | 8 | How far before the chunk limit the cut is looked for (R2). |
 | `engines.parakeet.set` | `parakeet-tdt-0.6b-v3-int8` | The model set in `shared/config/models.json`. |
 | `engines.parakeet.maxChunkSeconds` | 28 | The longest chunk Parakeet takes at once (R2). |
 | `engines.gigaam.set` | `gigaam-v3-e2e-rnnt` | The Russian model set in `shared/config/models.json` (R8). |
 | `engines.gigaam.maxChunkSeconds` | 20 | The longest chunk GigaAM takes at once (R8). |
-| `engines.mac.parakeet.version` | `v3` | The Mac's Parakeet variant, a key of `engines.mac.parakeetVariants`, passed to FluidAudio as its model version (Mac design 4). |
-| `engines.mac.parakeet.maxChunkSeconds` | 14.96 | The longest chunk Parakeet on Core ML takes at once (R2): 239,360 samples, 187 encoder frames, under FluidAudio's 15 s pass, so each chunk is exactly one pass and FluidAudio's own chunker never runs. |
-| `engines.mac.parakeet.minDecodeSeconds` | 0.3 | The Core ML engine's own floor (R4): FluidAudio rejects shorter audio. The top-level `minDecodeSeconds` stays the sherpa engines' floor. |
-| `engines.mac.parakeetVariants.<version>.set` | `v3`: `parakeet-tdt-0.6b-v3-coreml`, `ultra`: `parakeet-ultra-coreml` | The Core ML set of each variant in `shared/config/models-mac.json`; the gate keeps one (Mac design 4). |
-| `engines.mac.gigaam.set`, `engines.mac.gigaam.maxChunkSeconds` | `gigaam-v3-e2e-rnnt`, 20 | The Mac's GigaAM, where the Mac keeps it (R8): the same set and chunks as Windows. |
+| `engines.mac.parakeet.version` | `v3` | Configured Mac Parakeet variant, a key of `engines.mac.parakeetVariants`. |
+| `engines.mac.parakeet.maxChunkSeconds` | 14.96 | Configured Mac Parakeet chunk limit (R2): 239,360 samples at 16 kHz. |
+| `engines.mac.parakeet.minDecodeSeconds` | 0.3 | Configured Mac Parakeet padding floor (R4). The top-level `minDecodeSeconds` is the Windows sherpa engines' floor. |
+| `engines.mac.parakeetVariants.<version>.set` | `v3`: `parakeet-tdt-0.6b-v3-coreml`, `ultra`: `parakeet-ultra-coreml` | The Core ML set pinned for each variant in `shared/config/models-mac.json`. |
+| `engines.mac.gigaam.set`, `engines.mac.gigaam.maxChunkSeconds` | `gigaam-v3-e2e-rnnt`, 20 | Configured Mac GigaAM set and chunk limit, with the same values as Windows. |
 | `auto.detectSeconds` | 20 | How much microphone speech Auto reads before it decides the engine ([Recording and transcription](recording.md) R29). |
 | `auto.cyrillicShare` | 0.6 | The share of Cyrillic letters that switches Auto to GigaAM ([Recording and transcription](recording.md) R29). |
 | `transcript.pauseSeconds` | 1.4 | Words of one speaker further apart than this start a new line ([Recording and transcription](recording.md) R18). |
@@ -62,7 +66,9 @@ GigaAM can't transcribe English, which comes out as Latin-script nonsense. Engli
 | `diarizer.partSeconds` | 1800 | The most of a source the diarizer reads at once; a longer source is diarized in parts ([Recording and transcription](recording.md) R33). |
 | `diarizer.minPrintSeconds`, `diarizer.printMaxSeconds`, `diarizer.fragmentLongestSeconds`, `diarizer.fragmentTotalSeconds`, `diarizer.fragmentShare` | 1.5, 10, 3, 20, 0.1 | The voice prints and the fragment merge ([Voice prints](voice-prints.md)). |
 
-On Windows the recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with the set's encoder, decoder, joiner and tokens: for Parakeet `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`; for GigaAM `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx` and `tokens.txt`. On the Mac, Parakeet is FluidAudio's `AsrModels.loadLocal` of the variant's `Preprocessor.mlmodelc`, `Encoder.mlmodelc`, `Decoder.mlmodelc`, `JointDecisionv3.mlmodelc` and `parakeet_vocab.json`, with FluidAudio's model hub offline so it never downloads and its logger silenced so it never writes a path; the words come from R5 over FluidAudio's token times, whose token text carries a leading space in place of `▁`. GigaAM on the Mac, where kept, is the same recognizer as on Windows.
+On Windows the recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with the set's encoder, decoder, joiner and tokens: for Parakeet `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`; for GigaAM `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx` and `tokens.txt`.
+
+The Mac manifest, `shared/config/models-mac.json`, pins both Core ML Parakeet sets: each has `Preprocessor.mlmodelc`, `Encoder.mlmodelc`, `Decoder.mlmodelc`, `JointDecisionv3.mlmodelc` and `parakeet_vocab.json`, with each file pinned to a commit, size and SHA-256 ([Model downloads](models.md)). Offline model loading and engine logging suppression are not implemented on the Mac.
 
 ## Failure and privacy
 
@@ -83,7 +89,7 @@ On Windows the recognizer is sherpa-onnx's `nemo_transducer` on the provider `cp
 - `ami-es2004a.wav`: 150 s of the AMI meeting ES2004a, headset mix, from 285 s to 435 s, four people. 16 kHz mono PCM16, CC-BY-4.0. `ami-es2004a.json` holds its true turns, `{"source", "turns": [{"speaker", "startMs", "endMs"}]}`, from the AMI annotations. The hardware test `diarizer_keeps_the_people_of_a_meeting_apart` reads it.
 - `source.json`: for each WAV, by file name, where it comes from: `{"dataset", "config", "split", "utterances", "license", "attribution"}`; for the AMI clip, `split` holds the part of the meeting it is cut from. The LibriSpeech and AMI clips are CC-BY-4.0.
 
-R7 allows 7 word errors in 126, about twice the 2.65 % Parakeet scored on LibriSpeech test-clean in the NPU spike (design 7.8). The hardware test `parakeet_reads_the_reference` reads the reference ([Hardware tests](../development/hardware-tests.md)).
+R7 allows 7 word errors in 126, about twice the 2.65 % Parakeet scored on LibriSpeech test-clean in the NPU spike. The hardware test `parakeet_reads_the_reference` reads the reference ([Hardware tests](../development/hardware-tests.md)).
 
 ## Code
 

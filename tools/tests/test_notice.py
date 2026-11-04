@@ -138,10 +138,6 @@ class Notice(NoticeTree):
         self.assertIn(notice.NOTICE, err)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class MacManifest(NoticeTree):
     def test_the_mac_manifest_is_validated_and_credited_apart(self):
         self.manifests(models=[MODEL])
@@ -155,3 +151,7 @@ class MacManifest(NoticeTree):
         self.assertIn("## Models (Mac)", text)
         self.assertLess(text.index("### parakeet/encoder.onnx"), text.index("## Models (Mac)"))
         self.assertIn("### a-set/Encoder.mlmodelc/weights/weight.bin", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
