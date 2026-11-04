@@ -12,7 +12,7 @@ On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](.
 - `notes/<id>/`: one folder per note, named by its id ([Note file](../specs/note.md), R5 and R8), managed by `apps/windows/crates/delia-store/src/notes.rs`:
   - `note.json`: the note file.
   - `mic.wav` and `system.wav`: the call's audio from the microphone and from the computer's sound. Kept under the retention budget of [Recording and transcription](../specs/recording.md) R31, for re-transcription (R32).
-- `models/<set>/`: the files of each model set in `shared/config/models.json`, downloaded by `apps/windows/crates/delia-net/src/download.rs` ([Model downloads](../specs/models.md)). A file being downloaded is `<file>.part` until its size and sha256 match.
+- `models/<set>/`: the files of each model set of the platform's manifest, `shared/config/models.json` on Windows, downloaded by `apps/windows/crates/delia-net/src/download.rs`, and `shared/config/models-mac.json` on the Mac ([Model downloads](../specs/models.md)); a row's path may have several parts under the set, as the Core ML model folders of the Mac's Parakeet do. A file being downloaded is `<file>.part` until its size and sha256 match.
 - `EBWebView\`: the WebView2 profile of the main window.
 
 On the Mac the data folder is `~/Library/Application Support/cloud.lazarev.delia/` ([Mac](../platforms/mac.md)). It holds `setup-state.json`, written by `apps/mac/Packages/DeliaKit/Sources/DeliaStore/SetupState.swift` in the same format and with the same rule for a file that is not valid.

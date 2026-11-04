@@ -13,7 +13,7 @@ import delia  # noqa: E402
 from delialib import docs, notice  # noqa: E402
 
 MODEL = {
-    "name": "Parakeet",
+    "name": "parakeet/encoder.onnx",
     "url": "https://example.org/parakeet.onnx",
     "sha256": "ab" * 32,
     "size": 123456,
@@ -140,3 +140,18 @@ class Notice(NoticeTree):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MacManifest(NoticeTree):
+    def test_the_mac_manifest_is_validated_and_credited_apart(self):
+        self.manifests(models=[MODEL])
+        self.write(notice.MODELS_MAC, json.dumps([dict(MODEL, name="a-set/Encoder.mlmodelc/weights/weight.bin"), dict(MODEL, name="C:/x.bin")], ensure_ascii=False) + "\n")
+        _, errors = notice.render(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith(f"{notice.MODELS_MAC}[1]: name "), errors)
+        self.write(notice.MODELS_MAC, json.dumps([dict(MODEL, name="a-set/Encoder.mlmodelc/weights/weight.bin")], ensure_ascii=False) + "\n")
+        text, errors = notice.render(self.root)
+        self.assertEqual(errors, [])
+        self.assertIn("## Models (Mac)", text)
+        self.assertLess(text.index("### parakeet/encoder.onnx"), text.index("## Models (Mac)"))
+        self.assertIn("### a-set/Encoder.mlmodelc/weights/weight.bin", text)

@@ -1,12 +1,14 @@
-"""NOTICE.md, generated from the license header, shared/config/ported.json, shared/config/libraries.json
-and shared/config/models.json."""
+"""NOTICE.md, generated from the license header, shared/config/ported.json, shared/config/libraries.json,
+shared/config/models.json and shared/config/models-mac.json."""
 import json
+import re
 from pathlib import Path
 
 NOTICE = "NOTICE.md"
 PORTED = "shared/config/ported.json"
 LIBRARIES = "shared/config/libraries.json"
 MODELS = "shared/config/models.json"
+MODELS_MAC = "shared/config/models-mac.json"
 REGENERATE = "run: python tools/delia.py notice"
 
 HEADER = """# Notices
@@ -22,8 +24,22 @@ MODEL_FIELDS = {"name": str, "url": str, "sha256": str, "size": int, "license": 
 WHAT = {str: "a string", int: "an integer", list: "a list of strings"}
 
 
+def path_error(name):
+    """Why a model row's name is not a canonical relative path <set>/<path>, or None (docs/specs/models.md)."""
+    if "\\" in name:
+        return "must not hold a backslash"
+    if name.startswith("/") or re.match(r"[A-Za-z]:", name):
+        return "must not be absolute, on any platform"
+    parts = name.split("/")
+    if len(parts) < 2:
+        return "must be <set>/<path>"
+    if any(p in ("", ".", "..") for p in parts):
+        return "must not hold an empty, . or .. part"
+    return None
+
+
 def _load(root, rel, fields):
-    """(entries, error lines) for a manifest: a JSON list of objects with exactly these fields."""
+    """(entries, error lines) for a manifest: a JSON list of objects with exactly these fields. A model row's name is also a canonical relative path, and no two rows name one file."""
     try:
         data = json.loads((root / rel).read_text(encoding="utf-8"))
     except OSError as e:
@@ -32,7 +48,7 @@ def _load(root, rel, fields):
         return [], [f"{rel}: {e}"]
     if not isinstance(data, list):
         return [], [f"{rel}: must be a list"]
-    errors = []
+    errors, names = [], {}
     for i, entry in enumerate(data):
         if not isinstance(entry, dict) or set(entry) != set(fields):
             errors.append(f"{rel}[{i}]: must be an object with exactly {', '.join(fields)}")
@@ -41,6 +57,13 @@ def _load(root, rel, fields):
             value = entry[key]
             if type(value) is not kind or (kind is list and not all(type(v) is str for v in value)):
                 errors.append(f"{rel}[{i}]: {key} must be {WHAT[kind]}")
+        if fields is MODEL_FIELDS and type(entry.get("name")) is str:
+            problem = path_error(entry["name"])
+            if problem:
+                errors.append(f"{rel}[{i}]: name {entry['name']!r} {problem}")
+            elif entry["name"] in names:
+                errors.append(f"{rel}[{i}]: name {entry['name']!r} is already row {names[entry['name']]}")
+            names.setdefault(entry["name"], i)
     return data, errors
 
 
@@ -74,19 +97,23 @@ def render(root):
     ported, errors = _load(root, PORTED, PORTED_FIELDS)
     libraries, more = _load(root, LIBRARIES, LIBRARY_FIELDS)
     models, rest = _load(root, MODELS, MODEL_FIELDS)
-    if errors or more or rest:
-        return None, errors + more + rest
+    # The Mac has its own manifest (docs/specs/models.md); it is validated the same way and credited apart.
+    mac, mac_errors = _load(root, MODELS_MAC, MODEL_FIELDS) if (root / MODELS_MAC).exists() else ([], [])
+    if errors or more or rest or mac_errors:
+        return None, errors + more + rest + mac_errors
     code = "\n".join(f"- `{p['path']}`: from Coucou `{p['from']}`, license {p['license']}" for p in ported)
     libraries = "\n\n".join(_library(l) for l in libraries)
     parts = [HEADER, "## Ported code", code or "Nothing is ported yet.", "## Libraries", libraries or "No library is listed yet.", "## Models"]
     parts += [_model(m) for m in models] or ["No model is listed yet."]
+    if (root / MODELS_MAC).exists():
+        parts += ["## Models (Mac)"] + ([_model(m) for m in mac] or ["No model is listed yet."])
     return "\n\n".join(parts) + "\n", []
 
 
 def check(root):
     """Return the error lines for NOTICE.md; an empty list means the check passed."""
     root = Path(root)
-    if not any((root / rel).exists() for rel in (PORTED, LIBRARIES, MODELS)):
+    if not any((root / rel).exists() for rel in (PORTED, LIBRARIES, MODELS, MODELS_MAC)):
         return [f"{NOTICE} is generated but no manifest is there"] if (root / NOTICE).exists() else []
     text, errors = render(root)
     if errors:
