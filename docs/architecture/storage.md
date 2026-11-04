@@ -1,6 +1,6 @@
 # Storage
 
-What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`, `apps/windows/crates/delia-net` and `apps/mac/Packages/DeliaKit`.
+What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`, `apps/windows/crates/delia-net`, `apps/mac/Packages/DeliaKit` and `tools/delialib/models.py`.
 
 ## Data folder
 
@@ -12,7 +12,7 @@ On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](.
 - `notes/<id>/`: one folder per note, named by its id ([Note file](../specs/note.md), R5 and R8), managed by `apps/windows/crates/delia-store/src/notes.rs`:
   - `note.json`: the note file.
   - `mic.wav` and `system.wav`: the call's audio from the microphone and from the computer's sound. Kept under the retention budget of [Recording and transcription](../specs/recording.md) R31, for re-transcription (R32).
-- `models/<set>/`: the files of each model set of the platform's manifest, `shared/config/models.json` on Windows, downloaded by `apps/windows/crates/delia-net/src/download.rs`, and `shared/config/models-mac.json` on the Mac ([Model downloads](../specs/models.md)); a row's path may have several parts under the set, as the Core ML model folders of the Mac's Parakeet do. A file being downloaded is `<file>.part` until its size and sha256 match.
+- `models/<set>/`: the files of each model set of the platform's manifest, `shared/config/models.json` on Windows, downloaded by `apps/windows/crates/delia-net/src/download.rs`, and `shared/config/models-mac.json` on the Mac ([Model downloads](../specs/models.md)); a row's path may have several parts under the set, as the Core ML model folders of the Mac's Parakeet do. A file being downloaded is `<file>.part` until its size and sha256 match. On the Mac, until plan 3, `python tools/delia.py models` fills the same folder the same way ([The delia.py tool](../development/tools.md)).
 - `EBWebView\`: the WebView2 profile of the main window.
 
 On the Mac the data folder is `~/Library/Application Support/cloud.lazarev.delia/` ([Mac](../platforms/mac.md)). It holds `setup-state.json`, written by `apps/mac/Packages/DeliaKit/Sources/DeliaStore/SetupState.swift` in the same format and with the same rule for a file that is not valid.
@@ -28,4 +28,4 @@ On the Mac the data folder is `~/Library/Application Support/cloud.lazarev.delia
 
 On the Mac, `apps/mac/Packages/DeliaKit/Sources/DeliaStore/AtomicWrite.swift` writes `setup-state.json` the same way, flushing it with `F_FULLFSYNC`, and at launch removes the temp files a killed write left in the data folder. macOS has no share modes, so no other program holds a file the way it can on Windows: nothing is tried again, and a `setup-state.json` that cannot be read is an error at once and is left where it is. Only Windows reads `heldAttempts` and `heldRetryMs`.
 
-A model file is written to `<file>.part` and flushed to disk, then renamed into place only when its size and sha256 match.
+The Windows app writes a model file to `<file>.part` and flushes it to disk, then renames it into place only when its size and sha256 match. The `models` tool closes its `.part` before renaming it after the same size and sha256 checks; it does not explicitly flush it to disk.

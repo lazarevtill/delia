@@ -1,6 +1,6 @@
 # Model downloads
 
-Which model files Delia downloads and how it checks them: the manifests `shared/config/models.json` (Windows) and `shared/config/models-mac.json` (Mac), the client settings in `shared/config/net.json` and the code in `apps/windows/crates/delia-net`.
+Which model files Delia downloads and how it checks them: the manifests `shared/config/models.json` (Windows) and `shared/config/models-mac.json` (Mac), the client settings in `shared/config/net.json` and the code in `apps/windows/crates/delia-net` and `tools/delialib/models.py`.
 
 ## What the user sees
 
@@ -22,8 +22,8 @@ Each platform has its own manifest with one row per file, `{"name", "url", "sha2
 | `models.json` | `parakeet-tdt-0.6b-v3-int8` | `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt` | 670478772 | CC-BY-4.0, from the card of `nvidia/parakeet-tdt-0.6b-v3` | the setup step `model-parakeet` |
 | `models.json` | `gigaam-v3-e2e-rnnt` | `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx`, `tokens.txt` | 231897202 | MIT | the setup step `model-gigaam` |
 | `models.json` | `diarizer-pyannote3-campplus` | `segmentation.int8.onnx`, `embedding.onnx` | 29821670 | MIT for the segmentation, Apache-2.0 for the embedding | the setup step `model-diarizer` |
-| `models-mac.json` | `parakeet-tdt-0.6b-v3-coreml` | `Preprocessor.mlmodelc`, `Encoder.mlmodelc`, `Decoder.mlmodelc`, `JointDecisionv3.mlmodelc` (each a folder) and `parakeet_vocab.json`, 21 rows | 483105645 | CC-BY-4.0, from the card of `nvidia/parakeet-tdt-0.6b-v3`; the Core ML conversion by FluidInference | the Mac: the `python3 tools/delia.py models` command is pending; app downloads are pending |
-| `models-mac.json` | `parakeet-ultra-coreml` | the same five, 18 rows | 632162964 | CC-BY-4.0, from the cards of `moondream/parakeet-ultra` and `FluidInference/parakeet-ultra-coreml` | the Mac: the same, pending |
+| `models-mac.json` | `parakeet-tdt-0.6b-v3-coreml` | `Preprocessor.mlmodelc`, `Encoder.mlmodelc`, `Decoder.mlmodelc`, `JointDecisionv3.mlmodelc` (each a folder) and `parakeet_vocab.json`, 21 rows | 483105645 | CC-BY-4.0, from the card of `nvidia/parakeet-tdt-0.6b-v3`; the Core ML conversion by FluidInference | the Mac: `python3 tools/delia.py models`; app downloads are pending |
+| `models-mac.json` | `parakeet-ultra-coreml` | the same five, 18 rows | 632162964 | CC-BY-4.0, from the cards of `moondream/parakeet-ultra` and `FluidInference/parakeet-ultra-coreml` | the Mac: the same command; app downloads are pending |
 
 ## Rules
 
@@ -60,4 +60,4 @@ Each platform has its own manifest with one row per file, `{"name", "url", "sha2
 ## Code
 
 - Windows: `apps/windows/crates/delia-net`: the manifest and R6 in `apps/windows/crates/delia-net/src/manifest.rs`, the one HTTP client and the download (R1 to R5) in `apps/windows/crates/delia-net/src/download.rs`. The setup step that installs a set is in `apps/windows/shell/src/setup.rs`.
-- Mac: `shared/config/models-mac.json` pins the Core ML sets; fetching them with `python tools/delia.py models` ([The delia.py tool](../development/tools.md)) and Delia's own Mac downloads are pending.
+- Mac: `shared/config/models-mac.json` pins the Core ML sets; `tools/delialib/models.py` fetches them with `python tools/delia.py models` ([The delia.py tool](../development/tools.md)). Delia's own Mac downloads are pending.

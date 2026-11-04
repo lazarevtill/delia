@@ -153,5 +153,20 @@ class MacManifest(NoticeTree):
         self.assertIn("### a-set/Encoder.mlmodelc/weights/weight.bin", text)
 
 
+class ModelNames(NoticeTree):
+    def test_a_model_name_is_a_canonical_relative_path_and_names_one_file(self):
+        bad = ("a-set/../x.bin", "/a-set/x.bin", "a-set//x.bin", "a-set/./x.bin", "a-set\\x.bin", "x.bin", "C:/escape/x.bin", "c:\\escape\\x.bin", "\\\\server\\x.bin")
+        rows = [dict(MODEL, name=name) for name in bad + ("a-set/Encoder.mlmodelc/weights/weight.bin", "a-set/Encoder.mlmodelc/weights/weight.bin")]
+        self.manifests(models=rows)
+        _, errors = notice.render(self.root)
+        self.assertEqual(len(errors), len(bad) + 1, errors)
+        for i in range(len(bad)):
+            self.assertTrue(errors[i].startswith(f"{notice.MODELS}[{i}]: name "), errors[i])
+        self.assertIn("is already row 9", errors[-1])
+        for name in bad:
+            self.assertIsNotNone(notice.path_error(name), name)
+        self.assertEqual(notice.path_error("a-set/Encoder.mlmodelc/weights/weight.bin"), None)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,7 +3,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from delialib import config, docs, fixtures, notice, rules, strings
+from delialib import config, docs, fixtures, models, notice, rules, strings
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -26,6 +26,10 @@ def main(argv=None, root=ROOT):
     cmd.add_argument("doc")
     commands.add_parser("strings", help="generate the typed string accessors from shared/strings/catalog.json")
     commands.add_parser("notice", help="generate NOTICE.md from shared/config/ported.json, shared/config/libraries.json and shared/config/models.json")
+    cmd = commands.add_parser("models", help="fetch a model set from the selected model manifest, checking size and sha256")
+    cmd.add_argument("set")
+    cmd.add_argument("--manifest", default=notice.MODELS_MAC, help="model manifest; default: shared/config/models-mac.json")
+    cmd.add_argument("--dir", help="the models folder; default: DELIA_MODELS_DIR, else models/ in the data folder")
     commands.add_parser("check", help="run every check")
     args = parser.parse_args(argv)
 
@@ -43,6 +47,8 @@ def main(argv=None, root=ROOT):
         return _report(strings.write(root))
     if args.command == "notice":
         return _report(notice.write(root))
+    if args.command == "models":
+        return _report(models.fetch(root, args.dir or models.default_dir(root), args.set, manifest=args.manifest))
     # several checks read the same files, so one unreadable file would otherwise be several identical lines
     return _report(list(dict.fromkeys(error for check in CHECKS for error in check(root))))
 

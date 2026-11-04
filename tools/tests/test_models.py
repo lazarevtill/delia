@@ -1,0 +1,150 @@
+import hashlib
+import http.server
+import io
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
+
+import delia  # noqa: E402
+from delialib import models, notice  # noqa: E402
+
+BODY = b"model bytes " * 1000
+
+
+def row(name, url, body=BODY):
+    return {
+        "name": name,
+        "url": url,
+        "sha256": hashlib.sha256(body).hexdigest(),
+        "size": len(body),
+        "license": "MIT",
+        "origin": "a test model",
+        "allowedRedirectHosts": ["127.0.0.1"],
+    }
+
+
+class Server(http.server.ThreadingHTTPServer):
+    """Serves BODY at every path and counts the requests."""
+
+    def __init__(self):
+        self.requests = 0
+        server = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                server.requests += 1
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(BODY)))
+                self.end_headers()
+                self.wfile.write(BODY)
+
+            def log_message(self, *args):
+                pass
+
+        super().__init__(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    @property
+    def url(self):
+        return f"http://127.0.0.1:{self.server_address[1]}"
+
+
+class Models(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.models = self.root / "models"
+        self.server = Server()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def manifest(self, rows):
+        path = self.root / notice.MODELS_MAC
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(rows) + "\n", encoding="utf-8")
+
+    def test_fetches_nested_rows_and_checks_size_and_sha256(self):
+        self.manifest([
+            row("a-set/Encoder.mlmodelc/weights/weight.bin", self.server.url + "/weight.bin"),
+            row("a-set/vocab.json", self.server.url + "/vocab.json"),
+            row("other-set/x.bin", self.server.url + "/x.bin"),
+        ])
+        out = io.StringIO()
+        self.assertEqual(models.fetch(self.root, self.models, "a-set", out=out), [])
+        self.assertEqual((self.models / "a-set/Encoder.mlmodelc/weights/weight.bin").read_bytes(), BODY)
+        self.assertEqual((self.models / "a-set/vocab.json").read_bytes(), BODY)
+        self.assertFalse((self.models / "other-set").exists(), "only the named set")
+        self.assertEqual(self.server.requests, 2)
+        self.assertEqual(sorted(p.name for p in (self.models / "a-set").rglob("*.part")), [])
+        # R4: a file already in place with its size and sha256 is not fetched again.
+        self.assertEqual(models.fetch(self.root, self.models, "a-set", out=out), [])
+        self.assertEqual(self.server.requests, 2)
+        self.assertIn("a-set/vocab.json: present", out.getvalue())
+
+    def test_a_wrong_sha256_or_size_leaves_no_file(self):
+        bad = row("a-set/x.bin", self.server.url + "/x.bin")
+        bad["sha256"] = "0" * 64
+        short = row("a-set/y.bin", self.server.url + "/y.bin", BODY[:-1])
+        self.manifest([bad, short])
+        errors = models.fetch(self.root, self.models, "a-set", out=io.StringIO())
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(errors[0].startswith("a-set/x.bin: size or sha256 differs"), errors)
+        self.assertTrue(errors[1].startswith("a-set/y.bin: size or sha256 differs"), errors)
+        self.assertEqual(sorted(p.name for p in (self.models / "a-set").iterdir()), [])
+
+    def test_a_row_that_escapes_the_models_folder_is_refused_before_anything_is_fetched(self):
+        self.manifest([row("a-set/../x.bin", self.server.url + "/x.bin"), row("C:/escape/x.bin", self.server.url + "/x.bin"), row("a-set/x.bin", self.server.url + "/x.bin")])
+        errors = models.fetch(self.root, self.models, "a-set", out=io.StringIO())
+        self.assertEqual(len(errors), 2, errors)
+        self.assertIn("name 'a-set/../x.bin'", errors[0])
+        self.assertIn("name 'C:/escape/x.bin'", errors[1])
+        self.assertEqual(self.server.requests, 0, "nothing is fetched while a row is invalid")
+        self.assertFalse(self.models.exists())
+
+    def test_an_unknown_set_and_a_bad_manifest_are_errors(self):
+        self.manifest([row("a-set/x.bin", self.server.url + "/x.bin")])
+        self.assertEqual(models.fetch(self.root, self.models, "no-such", out=io.StringIO()), [f"{notice.MODELS_MAC}: no rows for the set no-such"])
+        (self.root / notice.MODELS_MAC).write_text("[{}]\n", encoding="utf-8")
+        errors = models.fetch(self.root, self.models, "a-set", out=io.StringIO())
+        self.assertEqual(len(errors), 1)
+        self.assertIn("must be an object with exactly", errors[0])
+
+    def test_the_command_fetches_into_the_given_folder(self):
+        self.manifest([row("a-set/x.bin", self.server.url + "/x.bin")])
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            code = delia.main(["models", "a-set", "--dir", str(self.models)], root=self.root)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertEqual((self.models / "a-set/x.bin").read_bytes(), BODY)
+
+    def test_the_manifest_option_selects_the_windows_reference_without_changing_the_mac_manifest(self):
+        self.manifest([row("mac-only/x.bin", self.server.url + "/mac")])
+        before = (self.root / notice.MODELS_MAC).read_bytes()
+        reference = self.root / notice.MODELS
+        reference.write_text(json.dumps([row("gigaam-reference/x.bin", self.server.url + "/ru")]))
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            code = delia.main(["models", "gigaam-reference", "--manifest", notice.MODELS, "--dir", str(self.models)], root=self.root)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertEqual((self.models / "gigaam-reference/x.bin").read_bytes(), BODY)
+        self.assertEqual((self.root / notice.MODELS_MAC).read_bytes(), before)
+
+    def test_default_folder_follows_the_variable(self):
+        (self.root / "shared/config").mkdir(parents=True)
+        (self.root / models.APP).write_text('{"identifier": "x.example.app", "displayName": "X", "repo": "x/x"}', encoding="utf-8")
+        with mock.patch.dict("os.environ", {"DELIA_MODELS_DIR": str(self.models)}):
+            self.assertEqual(models.default_dir(self.root), self.models)
+        with mock.patch.dict("os.environ", {"DELIA_MODELS_DIR": ""}):
+            self.assertEqual(models.default_dir(self.root).parts[-2:], ("x.example.app", "models"))
+
+
+if __name__ == "__main__":
+    unittest.main()
