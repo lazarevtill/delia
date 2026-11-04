@@ -85,7 +85,7 @@ fn light_taskbar() -> bool {
     status == 0 && value != 0
 }
 
-/// shortcut: a DPI or theme change shows after a restart; phase 5 owns the tray states
+/// shortcut: a DPI or theme change shows after a restart; phase 6 owns the tray states
 pub fn create(app: &App) -> tauri::Result<()> {
     let scale = app.primary_monitor()?.map_or(1.0, |m| m.scale_factor());
     let px = tray_icon_px(scale);
