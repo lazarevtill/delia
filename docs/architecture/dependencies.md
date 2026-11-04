@@ -2,6 +2,8 @@
 
 Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-audio/Cargo.toml`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-net/Cargo.toml`, `apps/windows/crates/delia-notes/Cargo.toml`, `apps/windows/crates/delia-speech/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `apps/mac/Packages/DeliaCore/Package.swift`, `apps/mac/Packages/DeliaKit/Package.swift`, `apps/mac/project.yml`, `apps/mac/scripts/check-all.sh`, `.github/workflows/shared.yml` and `.github/workflows/windows.yml`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
 
+Never adopt a package version published less than 14 days ago, or a replacement package from an unknown single maintainer to fix an advisory; choose the latest compatible stable release that meets these rules.
+
 | Name | Pinned version | Why | Checked |
 |---|---|---|---|
 | Rust toolchain | 1.99.1 | Builds and tests the Windows crates and the shell. Pinned in `apps/windows/rust-toolchain.toml`. | 2026-11-04 |
@@ -21,8 +23,8 @@ Every pinned toolchain and dependency, why it is needed and when it was checked 
 | @tauri-apps/api | 2.12.4 | The front end calls the setup, notes and settings commands and listens for the `setup-changed`, `notes-changed`, `notes-progress` and `recorder-status` events. | 2026-11-04 |
 | @tauri-apps/cli | 2.12.4 | `npm run tauri`: builds and runs the app with its front end. | 2026-11-04 |
 | svelte | 5.57.3 | The front-end framework. | 2026-11-04 |
-| @sveltejs/vite-plugin-svelte | 7.3.1 | Compiles the Svelte components in the Vite build. Its `deepmerge` dependency is overridden with the compatible replacement below. | 2026-11-04 |
-| @stackline/deepmerge | 1.1.2 | Overrides `deepmerge` for the Svelte plugin in `apps/windows/package.json`. This maintained [replacement](https://github.com/alexandroit/stackline-deepmerge) blocks prototype poisoning (GHSA-gcqx-w48m-w2h4) and preserves the default import and `arrayMerge` callback the plugin uses. `apps/windows/scripts/deepmerge.test.mjs` checks hostile target and source keys, nested merges, array replacement, callbacks and the plugin's resolved options. | 2026-11-04 |
+| @sveltejs/vite-plugin-svelte | 7.3.1 | Compiles the Svelte components in the Vite build. Its `deepmerge` dependency is overridden with the vendored patch below. | 2026-11-04 |
+| deepmerge | Vendored 4.3.1 with the prototype-poisoning patch | `apps/windows/package.json` overrides the Svelte plugin's dependency with `apps/windows/vendor/deepmerge`. The original npm tarball is verified against the pre-override lockfile's integrity; its MIT license and package manifest are retained. The local patch for [GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4) rejects `__proto__`, `constructor` and `prototype` in both merge loops, defines own data properties and fails closed on throwing property checks, without adopting a new fork. [Patch and provenance](../../apps/windows/vendor/deepmerge/PATCH.md). `apps/windows/scripts/deepmerge.test.mjs` covers the bypasses, both bundles, array replacement, callbacks and the plugin's use of the vendored copy. | 2026-11-04 |
 | vite | 8.3.5 | Builds the front end and serves it while developing. | 2026-11-04 |
 | svelte-check | 4.7.8 | Type-checks the front end and its tests. | 2026-11-03 |
 | typescript | 6.0.3 | The type checker that svelte-check runs. TypeScript 7.0.2 is newer, but svelte-check 4.7.8 supports TypeScript 5 and 6 only; 6.0.3 is the latest 6. | 2026-11-03 |

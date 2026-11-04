@@ -33,7 +33,7 @@ Start at [docs/README.md](docs/README.md): every doc, one line each. The design 
 - **Identity:** `cloud.lazarev.delia`, display name `Delia`. These are the only lazarev.cloud strings allowed in the repo; nothing else about the owner's infrastructure goes in.
 - **Platforms:** Windows 11 (build 22000 or later); macOS 26.0 or later, Apple Silicon only.
 - **Data folder:** Windows `%LOCALAPPDATA%\cloud.lazarev.delia\`, never `%APPDATA%`; Mac `~/Library/Application Support/cloud.lazarev.delia/`.
-- **Versions:** every dependency, toolchain and GitHub Action is the latest stable release, checked against upstream and pinned exactly: Cargo `=x.y.z`, npm without `^` or `~`, Actions by full commit SHA with the version in a comment. Each one is listed in `docs/architecture/dependencies.md` with why it is needed and when it was checked.
+- **Versions:** every dependency, toolchain and GitHub Action is the latest stable release that is at least 14 days old, checked against upstream and pinned exactly: Cargo `=x.y.z`, npm without `^` or `~`, Actions by full commit SHA with the version in a comment. Never adopt a replacement package from an unknown single maintainer to fix an advisory. Each one is listed in `docs/architecture/dependencies.md` with why it is needed and when it was checked.
 - **Nothing hardcoded:** identity, repo coordinates, URLs, limits and timings live in `shared/config/`. Apps read shared data at build time or from their own bundle, never from a path on the user's machine.
 - **Strings:** only through `shared/strings/catalog.json` (English and Russian), with literal keys and the generated typed accessors.
 - **Secrets:** only in the OS store (Keychain, Credential Manager). Never in code, commands, files, logs, errors or fixtures.

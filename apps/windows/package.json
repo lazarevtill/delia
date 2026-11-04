@@ -24,7 +24,7 @@
   },
   "overrides": {
     "@sveltejs/vite-plugin-svelte": {
-      "deepmerge": "npm:@stackline/deepmerge@1.1.2"
+      "deepmerge": "file:./vendor/deepmerge"
     }
   }
 }

@@ -3,9 +3,9 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { resolveConfig } from "vite";
+import deepmerge from "../vendor/deepmerge/dist/cjs.js";
+import umdDeepmerge from "../vendor/deepmerge/dist/umd.js";
 
-// Resolve the plugin's dependency even when npm nests the scoped override.
-const deepmerge = createRequire(import.meta.resolve("@sveltejs/vite-plugin-svelte"))("deepmerge");
 const replaceArrays = { arrayMerge: (target, source) => source ?? target };
 
 test("GHSA-gcqx-w48m-w2h4: target and source keys cannot poison the merged prototype", () => {
@@ -26,6 +26,63 @@ test("GHSA-gcqx-w48m-w2h4: target and source keys cannot poison the merged proto
   assert.equal(Object.prototype.deliaInjected, undefined);
   assert.equal(Object.hasOwn(payload, "__proto__"), true);
 });
+
+for (const [format, merge] of [["CommonJS", deepmerge], ["UMD", umdDeepmerge]]) {
+  for (const key of ["__proto__", "constructor", "prototype"]) {
+    test(`GHSA-gcqx-w48m-w2h4 (${format}): never copy or merge ${key}`, () => {
+      const payload = { [key]: { deliaInjected: true }, safe: 1 };
+      const results = [
+        merge(payload, {}),
+        merge({}, payload),
+        merge(payload, payload),
+        merge(Object.create(null), payload),
+        merge({ nested: payload }, {}).nested,
+        merge({}, { nested: payload }).nested,
+        ...[null, undefined, false, 0, ""].map((value) => merge({ nested: value }, { nested: payload }).nested),
+        merge([], [payload])[0],
+        merge.all([payload, { safe: 1 }]),
+      ];
+      for (const result of results) {
+        assert.equal(Object.getPrototypeOf(result), Object.prototype);
+        assert.equal(Object.hasOwn(result, key), false);
+        assert.equal(result.deliaInjected, undefined);
+        assert.equal(result.safe, 1);
+      }
+      const unreadable = Object.defineProperty({ safe: 1 }, key, {
+        enumerable: true,
+        get() { assert.fail(`must not read ${key}`); },
+      });
+      assert.deepEqual(merge(unreadable, {}), { safe: 1 });
+      assert.deepEqual(merge(Object.create(null), unreadable), { safe: 1 });
+      assert.equal(Object.prototype.deliaInjected, undefined);
+      assert.equal(Object.hasOwn(payload, key), true);
+    });
+  }
+
+  test(`GHSA-gcqx-w48m-w2h4 (${format}): a throwing property check fails closed`, () => {
+    const failure = new Error("cannot inspect target");
+    const target = new Proxy({}, { has() { throw failure; } });
+    assert.throws(() => merge(target, { safe: 1 }), (error) => error === failure);
+  });
+
+  test(`GHSA-gcqx-w48m-w2h4 (${format}): copying a safe key bypasses inherited setters`, () => {
+    const key = Symbol("inherited setter");
+    let calls = 0;
+    Object.defineProperty(Object.prototype, key, {
+      configurable: true,
+      set() { calls += 1; },
+    });
+    try {
+      const merged = merge({ [key]: 1 }, {});
+      assert.equal(calls, 0);
+      assert.deepEqual(Object.getOwnPropertyDescriptor(merged, key), {
+        value: 1, writable: true, enumerable: true, configurable: true,
+      });
+    } finally {
+      delete Object.prototype[key];
+    }
+  });
+}
 
 test("Svelte merge API: recursively merge options, replace arrays and preserve callbacks", () => {
   const markup = ({ content }) => ({ code: content });
@@ -48,6 +105,8 @@ test("Svelte merge API: recursively merge options, replace arrays and preserve c
 });
 
 test("Svelte plugin resolves its options through the installed merge dependency", async () => {
+  const pluginRequire = createRequire(import.meta.resolve("@sveltejs/vite-plugin-svelte"));
+  assert.equal(pluginRequire("deepmerge"), deepmerge);
   const markup = ({ content }) => ({ code: content });
   const config = await resolveConfig({
     configFile: false,
