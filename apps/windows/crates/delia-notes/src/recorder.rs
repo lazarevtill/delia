@@ -51,9 +51,14 @@ impl Recorder {
         }
     }
 
-    /// Stops both tracks (padding each WAV to the stop) and returns their final states.
+    /// R13: stops both tracks at one stop time, read before either device closes (closing one can take half a second),
+    /// padding each WAV to it, and returns their final states.
     pub(crate) fn stop_tracks(&mut self) -> Vec<TrackStatus> {
-        self.tracks.iter_mut().map(Track::stop).collect()
+        let at = self.origin.elapsed();
+        self.tracks
+            .iter_mut()
+            .map(|track| track.stop_at(at))
+            .collect()
     }
 
     /// R34: the newest stretch of a source (0 the microphone, 1 the computer's sound) for the live transcript.

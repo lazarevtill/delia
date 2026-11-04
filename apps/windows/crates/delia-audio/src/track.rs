@@ -307,16 +307,21 @@ impl Track {
         }
     }
 
-    /// Closes the device, waits for the queue to drain, pads the WAV to the stop and finishes it. Calling it
-    /// again only reports.
+    /// `stop_at` now, read before the device closes.
     pub fn stop(&mut self) -> TrackStatus {
+        self.stop_at(self.origin.elapsed())
+    }
+
+    /// Closes the device, waits for the queue to drain, pads the WAV to `at` on the recording's timeline and finishes
+    /// it. Calling it again only reports.
+    pub fn stop_at(&mut self, at: Duration) -> TrackStatus {
         self.capture = None;
         self.connected = false;
         if let Some(writer) = self.writer.take() {
             // R13: an empty packet at the stop pads the WAV to the stop time, so the file covers the whole call
             // and not only to its last packet. Queued after everything the closed capture delivered; blocks only
             // while the queue drains.
-            let _ = self.queue.send(Some((self.origin.elapsed(), Vec::new())));
+            let _ = self.queue.send(Some((at, Vec::new())));
             let _ = self.queue.send(None);
             let _ = writer.join();
         }
@@ -592,6 +597,18 @@ mod tests {
                 .all(|v| *v == 0.0 || (*v - 0.5).abs() < 0.001),
             "what was lost reads as silence, never as a broken sample"
         );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R13
+    #[test]
+    fn a_track_stopped_at_an_instant_is_padded_to_that_instant() {
+        let path = temp_path("stop-at.wav");
+        let mut track = Track::start_on(Source::Microphone, Instant::now(), &path, None).unwrap();
+        // The stop click came 2 s in, though this track is stopped later, after another source closed.
+        track.stop_at(Duration::from_secs(2));
+        drop(track);
+        assert_eq!(read_wav(&path).unwrap().len(), 2 * SAMPLE_RATE as usize);
         std::fs::remove_file(path).unwrap();
     }
 

@@ -251,6 +251,70 @@ fn a_played_recording_comes_back_as_a_transcript() {
     let _ = std::fs::remove_dir_all(temp);
 }
 
+// spec: recording R11 R34
+#[test]
+#[ignore = "hardware: records the microphone and the computer's sound for a moment and loads Parakeet; DELIA_HW_TESTS=1"]
+fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
+    assert!(
+        std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
+        "stop_while_the_live_engine_loads_ends_the_recording_at_the_click opens the audio devices: set DELIA_HW_TESTS=1 to run it"
+    );
+    let models: PathBuf = std::env::var_os("DELIA_MODELS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            delia_store::DataDir::system()
+                .expect("the data folder")
+                .root()
+                .join("models")
+        });
+    assert!(
+        delia_net_probe(&models),
+        "Parakeet is not installed in {}",
+        models.display()
+    );
+    let temp = std::env::temp_dir().join(format!("delia-hw-stop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    let notes = Notes::open(
+        NoteStore::at(temp.clone()).unwrap(),
+        std::sync::Arc::new(SpeechEngines { models_dir: models }),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        delia_audio::audio_retention_bytes(),
+        std::sync::Arc::new(|_| ()),
+    );
+    let id = notes
+        .start(
+            "hw stop".into(),
+            "2026-11-04 00:00".into(),
+            delia_core::note::Language::Auto,
+        )
+        .unwrap_or_else(|e| panic!("recording did not start: {e:?}"));
+    // Stop while the live thread is still loading the engine.
+    std::thread::sleep(Duration::from_millis(200));
+    let clicked_ms = delia_store::now_ms();
+    notes.stop().unwrap();
+    let returned_ms = delia_store::now_ms();
+    let end_ms = notes
+        .get(&id)
+        .expect("the note")
+        .end_ms
+        .expect("Stop pinned the end");
+    println!(
+        "Stop returned {} ms after the click; the recording ends {} ms after it",
+        returned_ms - clicked_ms,
+        end_ms - clicked_ms
+    );
+    assert!(
+        end_ms - clicked_ms < 500,
+        "the recording ends at the click, not when the engine finished loading"
+    );
+    assert!(notes.wait_idle(Duration::from_secs(120)));
+    let _ = std::fs::remove_dir_all(temp);
+}
+
 /// `delia_net::set_installed`, through the only crate allowed on the network's manifest.
 fn delia_net_probe(models: &Path) -> bool {
     delia_net::set_installed(models, EngineKind::Parakeet.set())

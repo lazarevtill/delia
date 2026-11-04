@@ -652,7 +652,9 @@ impl Notes {
             .expect("the live transcript thread")
     }
 
-    /// Stops the recording, pins its end time and final sources, and hands the note to the runner.
+    /// Stops the recording, pins its end time and final sources, and hands the note to the runner. The tracks stop and
+    /// the end is taken at once; the watch and live threads, which can no longer reach the tracks, are joined after,
+    /// so a live engine still loading delays only the hand-over.
     pub fn stop(&self) -> Result<(), ActionError> {
         let live = {
             let mut slot = self.inner.recorder.lock().unwrap();
@@ -663,15 +665,15 @@ impl Notes {
         };
         let _ = live.wake.send(());
         let _ = live.live_wake.send(());
+        let end_ms = delia_store::now_ms();
+        let statuses = live.recorder.stop_tracks();
         if let Some(monitor) = live.monitor.take() {
             let _ = monitor.join();
         }
         if let Some(live_thread) = live.live.take() {
             let _ = live_thread.join();
         }
-        let statuses = live.recorder.stop_tracks();
         let id = live.recorder.id.clone();
-        let end_ms = delia_store::now_ms();
         let sources = statuses.iter().map(|s| s.info()).collect();
         self.inner
             .update(&id, |note| pin_stop(note, end_ms, sources));
