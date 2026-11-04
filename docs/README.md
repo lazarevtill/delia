@@ -20,7 +20,7 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## platforms
 
-- [Mac](platforms/mac.md) — The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, and how to build, run and check it. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`.
+- [Mac](platforms/mac.md) — The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`.
 - [Windows](platforms/windows.md) — The Windows app's identity, data folder, main window, tray icon, single instance and audio devices, and how to build and run it. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`.
 
 ## operations
