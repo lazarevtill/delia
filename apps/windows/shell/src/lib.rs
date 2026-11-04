@@ -62,12 +62,13 @@ pub fn run() {
             let store = delia_store::notes::NoteStore::open(&dir)?;
             let models = dir.root().join("models");
             let notes_dir = delia_store::DataDir::at(dir.root().to_path_buf())?;
+            let webview_data = dir.root().to_path_buf();
             let setup = Setup::new(dir)?;
             let complete = setup.is_complete();
             app.manage(setup);
             // The notes open after the setup state: their runner then finds the models setup reports installed.
             app.manage(notes::open(app.handle(), models, store, notes_dir));
-            main_window(app, !complete)?;
+            main_window(app, !complete, webview_data)?;
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())
         })
@@ -103,7 +104,10 @@ fn new_log(dir: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// The window from tauri.conf.json, hidden; while setup is not complete it opens on the Setup page (setup R13).
-fn main_window(app: &App, show: bool) -> tauri::Result<()> {
+/// Its WebView2 profile, `EBWebView`, goes in `data`, the data folder. Tauri's default is the same folder in normal
+/// use, but found through the known folder rather than `LOCALAPPDATA`, so a test launch with its own `LOCALAPPDATA`
+/// would write its profile into the real data folder.
+fn main_window(app: &App, show: bool, data: PathBuf) -> tauri::Result<()> {
     let mut config = app.config().app.windows[0].clone();
     config.visible = show;
     if show {
@@ -116,6 +120,7 @@ fn main_window(app: &App, show: bool) -> tauri::Result<()> {
             "globalThis.deliaLanguage = {};",
             serde_json::Value::from(s::app_language())
         ))
+        .data_directory(data)
         .build()?;
     Ok(())
 }

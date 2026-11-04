@@ -13,7 +13,7 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 
 - The data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\`, found through the `LOCALAPPDATA` environment variable and created at startup. It is never under the roaming `%APPDATA%`.
 - If it cannot be created, a native error dialog names the folder and the OS error, and Delia exits with code 1.
-- It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `settings.json`, `notes\` ([Note file](../specs/note.md)), `models\` ([Model downloads](../specs/models.md)), `delia.log`, `delia.previous.log` and `EBWebView\`, the WebView2 profile ([Storage](../architecture/storage.md)). A tray app has no console, so error lines go to `delia.log`, created anew at each launch; the log of the launch before is kept as `delia.previous.log`, so a restart after a crash keeps its lines. Tauri finds the folder for the profile through the Windows known folder for local app data, not through `LOCALAPPDATA`.
+- It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `settings.json`, `notes\` ([Note file](../specs/note.md)), `models\` ([Model downloads](../specs/models.md)), `delia.log`, `delia.previous.log` and `EBWebView\`, the WebView2 profile ([Storage](../architecture/storage.md)). A tray app has no console, so error lines go to `delia.log`, created anew at each launch; the log of the launch before is kept as `delia.previous.log`, so a restart after a crash keeps its lines. The shell names the data folder to WebView2 as its user data folder, and WebView2 puts its profile in `EBWebView\` there, so a launch with another `LOCALAPPDATA` keeps its profile under that one too.
 
 ## The main window
 
@@ -124,4 +124,4 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 3. Start it a second time: the second copy hands over to the first, which shows its window, and exits.
 4. Find the window through UI Automation by the first copy's process id; its name is `Delia`.
 5. Run `node scripts/ui-check.mjs --port <port> --note 1762070400000 --line "Ставим релиз на пятницу." --shot <png>`, then stop the first copy by its process id. Non-ASCII lines go through `--line-file <utf8 file>`, whose first line is the one waited for, because Windows PowerShell 5.1 passes arguments in the system code page.
-6. `delia.log` is in the data folder, empty when nothing failed.
+6. `delia.log` is in the data folder, empty when nothing failed, and so is the WebView2 profile `EBWebView\`: every `msedgewebview2.exe` of the launch names it in its `--user-data-dir`.
