@@ -70,6 +70,11 @@ struct Channel {
     live: Arc<Mutex<LiveBuffer>>,
 }
 
+/// The sample at `at` on the recording's timeline.
+fn position(at: Duration) -> usize {
+    (at.as_secs_f64() * SAMPLE_RATE as f64).round() as usize
+}
+
 /// R34: `live` of `shared/config/recording.json`, in samples.
 fn live_params() -> LiveParams {
     let live = &config().live;
@@ -106,6 +111,23 @@ impl Channel {
         result
     }
 
+    /// R13, the stop: the WAV ends exactly at `at`, padded with silence to it or cut back to it, so audio captured
+    /// while the devices close, after the click, is not kept.
+    fn end_at(&mut self, at: Duration) -> io::Result<()> {
+        self.push_at(&[], at)?;
+        let target = position(at);
+        if let Some(writer) = self.writer.as_mut()
+            && self.total > target
+        {
+            let result = writer.truncate(target);
+            self.broken = result.is_err();
+            result?;
+            self.total = target;
+            lock(&self.live).rewind(target);
+        }
+        Ok(())
+    }
+
     fn write_at(&mut self, samples: &[f32], at: Duration) -> io::Result<()> {
         let Some(writer) = self.writer.as_mut() else {
             return Ok(());
@@ -116,7 +138,7 @@ impl Channel {
             lock(&self.live).rewind(self.total);
         }
         let live_params = live_params();
-        let target = (at.as_secs_f64() * SAMPLE_RATE as f64).round() as usize;
+        let target = position(at);
         let tolerance = (config().align_tolerance_ms * u64::from(SAMPLE_RATE) / 1000) as usize;
         if self.total == 0 || target > self.total + tolerance {
             let silence = [0.0_f32; 4096];
@@ -318,9 +340,8 @@ impl Track {
         self.capture = None;
         self.connected = false;
         if let Some(writer) = self.writer.take() {
-            // R13: an empty packet at the stop pads the WAV to the stop time, so the file covers the whole call
-            // and not only to its last packet. Queued after everything the closed capture delivered; blocks only
-            // while the queue drains.
+            // R13: an empty packet at the stop ends the WAV exactly at the stop time (`Channel::end_at`). Queued
+            // after everything the closed capture delivered; blocks only while the queue drains.
             let _ = self.queue.send(Some((at, Vec::new())));
             let _ = self.queue.send(None);
             let _ = writer.join();
@@ -364,13 +385,19 @@ fn spawn_writer(
             };
             while let Ok(Some((at, chunk))) = samples.recv() {
                 let was_broken = channel.broken;
-                if let Err(e) = channel.push_at(&chunk, at)
+                // An empty packet is the stop marker of `stop_at`, not audio.
+                let written = if chunk.is_empty() {
+                    channel.end_at(at)
+                } else {
+                    channel.push_at(&chunk, at)
+                };
+                if let Err(e) = written
                     && !was_broken
                 {
                     failed(e);
                 }
                 if chunk.is_empty() {
-                    continue; // the pad marker of `stop`, not audio
+                    continue;
                 }
                 let (level, peak) = levels(&chunk);
                 let mut m = lock(&meter);
@@ -512,8 +539,8 @@ mod tests {
         channel
             .push_at(&[0.5; 1600], Duration::from_millis(100))
             .unwrap();
-        // What `stop` sends: an empty packet at the stop time.
-        channel.push_at(&[], Duration::from_secs(2)).unwrap();
+        // What the stop marker does.
+        channel.end_at(Duration::from_secs(2)).unwrap();
         channel.close().unwrap();
         let samples = read_wav(&path).unwrap();
         assert_eq!(
@@ -536,7 +563,8 @@ mod tests {
         orphan.send(Some((Duration::ZERO, vec![0.5; 160]))).unwrap();
         let (done, stopped) = mpsc::channel();
         std::thread::spawn(move || {
-            let status = track.stop();
+            // Stopped after the packet's 10 ms, which the WAV keeps (R13 cuts only what comes after the stop).
+            let status = track.stop_at(Duration::from_millis(20));
             let _ = done.send(status);
         });
         let status = stopped
@@ -597,6 +625,22 @@ mod tests {
                 .all(|v| *v == 0.0 || (*v - 0.5).abs() < 0.001),
             "what was lost reads as silence, never as a broken sample"
         );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R13
+    #[test]
+    fn audio_captured_after_the_stop_is_not_kept() {
+        let path = temp_path("cut-at-stop.wav");
+        let mut track = Track::start_on(Source::System, Instant::now(), &path, None).unwrap();
+        // 3 s of sound reached the writer, the last second of it while the devices were closing after the click.
+        track
+            .queue
+            .send(Some((Duration::ZERO, vec![0.2; 3 * SAMPLE_RATE as usize])))
+            .unwrap();
+        track.stop_at(Duration::from_secs(2));
+        drop(track);
+        assert_eq!(read_wav(&path).unwrap().len(), 2 * SAMPLE_RATE as usize);
         std::fs::remove_file(path).unwrap();
     }
 

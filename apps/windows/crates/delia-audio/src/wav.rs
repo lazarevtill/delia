@@ -57,6 +57,16 @@ impl WavWriter {
         Ok(())
     }
 
+    /// Cuts the WAV back to its first `len` samples, when it holds more.
+    pub fn truncate(&mut self, len: usize) -> io::Result<()> {
+        if len < self.written() {
+            self.out.flush()?;
+            self.samples = u32::try_from(len).expect("under the written count");
+            self.recover()?;
+        }
+        Ok(())
+    }
+
     /// Writes the sizes into the header and closes the file, on the disk and not only in the OS cache, so a power
     /// cut right after Stop keeps the call's end.
     pub fn finish(mut self) -> io::Result<()> {
