@@ -1,0 +1,8 @@
+[package]
+name = "spike-winui"
+version.workspace = true
+edition = "2024"
+publish = false
+
+[dependencies]
+windows-reactor = "=0.100.0"
