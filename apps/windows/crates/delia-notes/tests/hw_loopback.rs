@@ -240,12 +240,18 @@ fn a_played_recording_comes_back_as_a_transcript() {
     if delia_speech::diarizer_installed(&models) {
         let people: Vec<_> = note.speakers.iter().filter(|s| !s.is_me).collect();
         assert!(!people.is_empty(), "the reader is a person of the call");
+        // Voice-prints R4: a voice with a centroid keeps a print; the voice shared by the others (recording R19), for
+        // words far from every turn, has none.
+        let prints: Vec<_> = people
+            .iter()
+            .filter_map(|s| s.voice_print.as_ref())
+            .collect();
+        assert!(!prints.is_empty(), "the reader's voice keeps a print");
         assert!(
-            people.iter().all(|s| s
-                .voice_print
-                .as_ref()
-                .is_some_and(|p| p.model == delia_speech::embedding_model())),
-            "every person keeps a print of the embedding model"
+            prints
+                .iter()
+                .all(|p| p.model == delia_speech::embedding_model()),
+            "every print is of the embedding model"
         );
     }
     let _ = std::fs::remove_dir_all(temp);
