@@ -9,7 +9,7 @@
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
   import { latest, newerStatus } from "./lib/notes.ts";
   import { S } from "./lib/strings.ts";
-  import { noteOf, pageOf, withNote } from "./lib/view.ts";
+  import { followingShown, noteOf, pageOf, withNote } from "./lib/view.ts";
   import Home from "./pages/Home.svelte";
   import Notes from "./pages/Notes.svelte";
   import Settings from "./pages/Settings.svelte";
@@ -74,8 +74,16 @@
   }
 
   onMount(() => {
-    const onHash = () => (page = pageOf(new URL(location.href)));
-    window.addEventListener("hashchange", onHash);
+    const onHistory = () => {
+      const url = new URL(location.href);
+      page = pageOf(url);
+      const next = followingShown(url, selected);
+      if (next !== null) {
+        history.replaceState(null, "", next);
+      }
+    };
+    window.addEventListener("hashchange", onHistory);
+    window.addEventListener("popstate", onHistory);
     // Every listener is up before its first ask, so no change is missed; the asks only fill in until the
     // first event arrives.
     const unlistens = [
@@ -106,7 +114,8 @@
       }
     });
     return () => {
-      window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("hashchange", onHistory);
+      window.removeEventListener("popstate", onHistory);
       for (const stop of unlistens) {
         void stop.then((unlisten) => unlisten());
       }

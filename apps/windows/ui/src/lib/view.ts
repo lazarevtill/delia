@@ -21,3 +21,9 @@ export function withNote(url: URL, note: string): string {
   next.searchParams.set("note", note);
   return next.href;
 }
+
+/** After Back or Forward: `url` with the note still shown, for `history.replaceState`, or null when it names that note
+ * already or none is shown. History changes the page, not the shown note, and a window made again opens at the URL. */
+export function followingShown(url: URL, shown: string | null): string | null {
+  return shown === null || noteOf(url) === shown ? null : withNote(url, shown);
+}

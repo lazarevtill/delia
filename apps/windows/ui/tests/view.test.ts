@@ -2,7 +2,7 @@
 // (docs/platforms/windows.md).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { noteOf, pageOf, withNote } from "../src/lib/view.ts";
+import { followingShown, noteOf, pageOf, withNote } from "../src/lib/view.ts";
 
 test("a selected note stays in the URL on every page, so a window made again finds it", () => {
   const notes = new URL("http://tauri.localhost/index.html#notes");
@@ -24,4 +24,19 @@ test("a hash that names no page is Home", () => {
   assert.equal(pageOf(new URL("http://tauri.localhost/")), "home");
   assert.equal(pageOf(new URL("http://tauri.localhost/index.html#nowhere")), "home");
   assert.equal(pageOf(new URL("http://tauri.localhost/index.html#setup")), "setup");
+});
+
+test("after Back or Forward the URL names the note still shown, so a window made again shows it too", () => {
+  const a = "1762070400000";
+  const b = "1762074000000";
+  // B is shown, but history went back to an entry made while A was selected.
+  const back = new URL(`http://tauri.localhost/index.html?note=${a}#notes`);
+  assert.equal(noteOf(new URL(followingShown(back, b) ?? back.href)), b);
+  assert.equal(pageOf(new URL(followingShown(back, b) ?? back.href)), "notes", "the page stays as history set it");
+  // An entry from before any note was picked.
+  const home = new URL("http://tauri.localhost/index.html#home");
+  assert.equal(noteOf(new URL(followingShown(home, b) ?? home.href)), b);
+  // Nothing to change.
+  assert.equal(followingShown(new URL(`http://tauri.localhost/index.html?note=${b}#notes`), b), null);
+  assert.equal(followingShown(home, null), null);
 });
