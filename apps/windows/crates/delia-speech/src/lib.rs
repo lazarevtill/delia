@@ -15,7 +15,7 @@ use delia_core::transcript::BuildParams;
 pub use chunks::{Chunk, plan_chunks, plan_chunks_from};
 pub use diarize::{
     PartsError, diarize, diarize_in_parts, diarizer_installed, diarizer_set, embedding_model,
-    fragment_params, link_similarity, turn_prints, voices_source,
+    fragment_params, link_similarity, part_samples, turn_prints, voices_source,
 };
 pub use engine::{EngineKind, Recognizer, SpeechError, transcribe};
 use words::words_from_tokens;
@@ -47,7 +47,7 @@ struct DiarizerCfg {
     print_max_seconds: f64,
     call_words: usize,
     room_words: usize,
-    max_seconds: f64,
+    part_seconds: f64,
     fragment_longest_seconds: f64,
     fragment_total_seconds: f64,
     fragment_share: f64,

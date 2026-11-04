@@ -53,7 +53,7 @@ GigaAM can't transcribe English, which comes out as Latin-script nonsense. Engli
 | `diarizer.clusterDistance` | 0.6 | How far apart two turns' embeddings may be and still be one voice, the diarizer's clustering threshold, with the number of voices left open. |
 | `diarizer.minSeconds` | 2 | A recording shorter than this is not diarized. |
 | `diarizer.callWords`, `diarizer.roomWords` | 5, 20 | When a call is diarized from the computer's sound or from the microphone ([Recording and transcription](recording.md)). |
-| `diarizer.maxSeconds` | 7200 | The longest source the diarizer reads; a longer one is not diarized ([Recording and transcription](recording.md) R33). |
+| `diarizer.partSeconds` | 1800 | The most of a source the diarizer reads at once; a longer source is diarized in parts ([Recording and transcription](recording.md) R33). |
 | `diarizer.minPrintSeconds`, `diarizer.printMaxSeconds`, `diarizer.fragmentLongestSeconds`, `diarizer.fragmentTotalSeconds`, `diarizer.fragmentShare` | 1.5, 10, 3, 20, 0.1 | The voice prints and the fragment merge ([Voice prints](voice-prints.md)). |
 
 The recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with the set's encoder, decoder, joiner and tokens: for Parakeet `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`; for GigaAM `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx` and `tokens.txt`.

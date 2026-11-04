@@ -48,19 +48,23 @@ pub fn fragment_params() -> FragmentParams {
     }
 }
 
-/// Recording R33: the source whose voices are told apart, from the (words, seconds) of the computer's sound and of
-/// the microphone: the computer's sound with at least `callWords` words, else the microphone with at least
-/// `roomWords`; none when neither has enough or that source is longer than `maxSeconds`.
-pub fn voices_source(system: (usize, f64), microphone: (usize, f64)) -> Option<SourceKind> {
+/// Recording R33: the source whose voices are told apart, from the words of the computer's sound and of the
+/// microphone: the computer's sound with at least `callWords` words, else the microphone with at least `roomWords`;
+/// none when neither has enough.
+pub fn voices_source(system_words: usize, microphone_words: usize) -> Option<SourceKind> {
     let d = &config().diarizer;
-    let (source, (_, seconds)) = if system.0 >= d.call_words {
-        (SourceKind::System, system)
-    } else if microphone.0 >= d.room_words {
-        (SourceKind::Microphone, microphone)
+    if system_words >= d.call_words {
+        Some(SourceKind::System)
+    } else if microphone_words >= d.room_words {
+        Some(SourceKind::Microphone)
     } else {
-        return None;
-    };
-    (seconds <= d.max_seconds).then_some(source)
+        None
+    }
+}
+
+/// Recording R33: the most of a source, in samples, diarized at once.
+pub fn part_samples() -> usize {
+    samples(config().diarizer.part_seconds)
 }
 
 /// Voice-prints R6: how alike, as a cosine, two voices of different parts must be to be one person.
@@ -353,30 +357,13 @@ mod tests {
 
     // spec: recording R33
     #[test]
-    fn the_voices_come_from_a_call_then_a_room_and_never_from_a_source_too_long() {
+    fn the_voices_come_from_a_call_then_a_room() {
         let d = &config().diarizer;
-        let (call, room, max) = (d.call_words, d.room_words, d.max_seconds);
-        let few = (1, 60.0);
-        assert_eq!(
-            voices_source((call, 60.0), (room, 60.0)),
-            Some(SourceKind::System)
-        );
-        assert_eq!(
-            voices_source((call - 1, 60.0), (room, 60.0)),
-            Some(SourceKind::Microphone)
-        );
-        assert_eq!(voices_source((call - 1, 60.0), (room - 1, 60.0)), None);
-        assert_eq!(voices_source((call, max), few), Some(SourceKind::System));
-        assert_eq!(
-            voices_source((call, max + 0.1), (room, 60.0)),
-            None,
-            "a long call is not diarized, nor its microphone"
-        );
-        assert_eq!(
-            voices_source(few, (room, max)),
-            Some(SourceKind::Microphone)
-        );
-        assert_eq!(voices_source(few, (room, max + 0.1)), None);
+        let (call, room) = (d.call_words, d.room_words);
+        assert_eq!(voices_source(call, room), Some(SourceKind::System));
+        assert_eq!(voices_source(call, 0), Some(SourceKind::System));
+        assert_eq!(voices_source(call - 1, room), Some(SourceKind::Microphone));
+        assert_eq!(voices_source(call - 1, room - 1), None);
     }
 
     /// The two-voice reference: four LibriSpeech utterances of two readers, in turn.
