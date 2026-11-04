@@ -1,0 +1,180 @@
+{
+  "source": "AMI ES2004a Mix-Headset, only_words RTTM, 285.0 s to 435.0 s",
+  "turns": [
+    {
+      "speaker": "MEO015",
+      "startMs": 150,
+      "endMs": 1610
+    },
+    {
+      "speaker": "FEE013",
+      "startMs": 2570,
+      "endMs": 5100
+    },
+    {
+      "speaker": "MEO015",
+      "startMs": 4090,
+      "endMs": 11020
+    },
+    {
+      "speaker": "FEE016",
+      "startMs": 21380,
+      "endMs": 22200
+    },
+    {
+      "speaker": "MEO015",
+      "startMs": 24220,
+      "endMs": 25080
+    },
+    {
+      "speaker": "MEO015",
+      "startMs": 28470,
+      "endMs": 36860
+    },
+    {
+      "speaker": "FEE016",
+      "startMs": 30850,
+      "endMs": 31300
+    },
+    {
+      "speaker": "MEE014",
+      "startMs": 31650,
+      "endMs": 32400
+    },
+    {
+      "speaker": "FEE016",
+      "startMs": 32900,
+      "endMs": 33620
+    },
+    {
+      "speaker": "MEO015",
+      "startMs": 39130,
+      "endMs": 66470
+    },
+    {
+      "speaker": "FEE016",
+      "startMs": 59910,
+      "endMs": 60360
+    },
+    {
+      "speaker": "FEE013",
+      "startMs": 65010,
+      "endMs": 66090
+    },
+    {
+      "speaker": "MEE014",
+      "startMs": 68480,
+      "endMs": 70550
+    },
+    {
+      "speaker": "MEO015",
+      "startMs": 69110,
+      "endMs": 69820
+    },
+    {
+      "speaker": "MEO015",
+      "startMs": 71330,
+      "endMs": 71900
+    },
+    {
+      "speaker": "FEE016",
+      "startMs": 71510,
+      "endMs": 77140
+    },
+    {
+      "speaker": "MEE014",
+      "startMs": 71980,
+      "endMs": 72370
+    },
+    {
+      "speaker": "MEE014",
+      "startMs": 74110,
+      "endMs": 82650
+    },
+    {
+      "speaker": "FEE013",
+      "startMs": 79810,
+      "endMs": 81010
+    },
+    {
+      "speaker": "MEO015",
+      "startMs": 80930,
+      "endMs": 82840
+    },
+    {
+      "speaker": "MEE014",
+      "startMs": 86430,
+      "endMs": 90290
+    },
+    {
+      "speaker": "FEE013",
+      "startMs": 88840,
+      "endMs": 91830
+    },
+    {
+      "speaker": "MEO015",
+      "startMs": 90080,
+      "endMs": 90430
+    },
+    {
+      "speaker": "FEE016",
+      "startMs": 91800,
+      "endMs": 93940
+    },
+    {
+      "speaker": "MEE014",
+      "startMs": 94600,
+      "endMs": 99480
+    },
+    {
+      "speaker": "FEE016",
+      "startMs": 106130,
+      "endMs": 106740
+    },
+    {
+      "speaker": "FEE013",
+      "startMs": 108990,
+      "endMs": 109920
+    },
+    {
+      "speaker": "MEE014",
+      "startMs": 109380,
+      "endMs": 121270
+    },
+    {
+      "speaker": "FEE013",
+      "startMs": 111310,
+      "endMs": 114800
+    },
+    {
+      "speaker": "FEE016",
+      "startMs": 118240,
+      "endMs": 118350
+    },
+    {
+      "speaker": "FEE013",
+      "startMs": 135110,
+      "endMs": 135950
+    },
+    {
+      "speaker": "MEE014",
+      "startMs": 136200,
+      "endMs": 141550
+    },
+    {
+      "speaker": "FEE016",
+      "startMs": 136440,
+      "endMs": 137260
+    },
+    {
+      "speaker": "MEE014",
+      "startMs": 143120,
+      "endMs": 145220
+    },
+    {
+      "speaker": "MEE014",
+      "startMs": 147480,
+      "endMs": 149370
+    }
+  ]
+}
