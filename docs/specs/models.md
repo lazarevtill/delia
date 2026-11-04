@@ -60,4 +60,4 @@ Each platform has its own manifest with one row per file, `{"name", "url", "sha2
 ## Code
 
 - Windows: `apps/windows/crates/delia-net`: the manifest and R6 in `apps/windows/crates/delia-net/src/manifest.rs`, the one HTTP client and the download (R1 to R5) in `apps/windows/crates/delia-net/src/download.rs`. The setup step that installs a set is in `apps/windows/shell/src/setup.rs`.
-- Mac: `shared/config/models-mac.json` pins the Core ML sets; `tools/delialib/models.py` fetches them with `python tools/delia.py models` ([The delia.py tool](../development/tools.md)). Delia's own Mac downloads are pending.
+- Mac: `shared/config/models-mac.json` pins the Core ML sets; `ModelManifest` in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/SpeechConfig.swift` reads their rows, with R6's presence check in `Engine.swift`. `tools/delialib/models.py` fetches them with `python tools/delia.py models` ([The delia.py tool](../development/tools.md)). Delia's own Mac downloads are pending.

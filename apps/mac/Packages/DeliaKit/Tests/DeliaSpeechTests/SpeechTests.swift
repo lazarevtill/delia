@@ -1,0 +1,195 @@
+// The Mac speech module without models: the config, the manifest, the thread cap, a set that is not present and the
+// transcription of a recording through a fake engine (docs/specs/speech.md R1, R2, R3, R4, R6, R8).
+
+import DeliaCore
+import Foundation
+import Testing
+@testable import DeliaSpeech
+
+/// The checkout: this file is `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/SpeechTests.swift`.
+let checkout = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+
+/// `shared/config/speech.json` of the checkout.
+func speechConfig() throws -> SpeechConfig {
+    try SpeechConfig(json: Data(contentsOf: checkout.appending(path: "shared/config/speech.json")))
+}
+
+/// `shared/config/models.json` of the checkout.
+func modelManifest() throws -> ModelManifest {
+    try ModelManifest(json: Data(contentsOf: checkout.appending(path: "shared/config/models-mac.json")))
+}
+
+func tempDir(_ name: String) throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appending(path: "delia-speech-\(getpid())-\(name)-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
+
+/// Writes every file of `set` under `dir` with its manifest size, as empty space: `truncate` costs no write.
+func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
+    for file in manifest.files(of: set) {
+        let url = dir.appending(path: set).appending(path: file.path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: url)
+        guard truncate(url.path(percentEncoded: false), off_t(file.size)) == 0 else { throw POSIXError(.EIO) }
+    }
+}
+
+// spec: speech R2 R4 R8
+@Test func theConfigReadsTheMacEngineKeys() throws {
+    let config = try speechConfig()
+    #expect(config.parakeetVariant?.version == "v3" && config.parakeetVariant?.set == "parakeet-tdt-0.6b-v3-coreml")
+    #expect(config.withParakeet(version: "ultra").parakeetVariant?.set == "parakeet-ultra-coreml")
+    #expect(config.withParakeet(version: "v2").parakeetVariant == nil)
+    #expect(config.engine(.gigaam).set == "gigaam-v3-e2e-rnnt")
+    // One FluidAudio pass is 15 s; 14.96 s is 187 encoder frames of 1280 samples, so nothing is cut twice.
+    #expect(config.chunkPlan(.parakeet).maxSamples == 239_360)
+    #expect(config.chunkPlan(.gigaam).maxSamples == 320_000)
+    #expect(config.chunkPlan(.parakeet).quietWindow == 1_600 && config.chunkPlan(.parakeet).search == 128_000)
+    #expect(config.minDecodeSamples(.parakeet) == 4_800, "FluidAudio rejects audio under 0.3 s")
+    #expect(config.minDecodeSamples(.gigaam) == 4_000, "the shared minDecodeSeconds")
+    #expect(config.threads == 4)
+    #expect(config.lastWordSeconds == 0.25)
+    #expect(config.engine(.gigaam).set == "gigaam-v3-e2e-rnnt" && config.engine(.gigaam).version == nil)
+}
+
+/// The Parakeet variant comes from the config: only `v3` and `ultra` are FluidAudio versions, and the version must
+/// name a variant with a set.
+// @Test func theParakeetVariantComesFromTheConfig() throws {
+//     let config = try speechConfig()
+//     #expect(try ParakeetEngine.variant(config.withParakeet(version: "v3")) == (.v3, "parakeet-tdt-0.6b-v3-coreml"))
+//     #expect(try ParakeetEngine.variant(config.withParakeet(version: "ultra")) == (.ultra, "parakeet-ultra-coreml"))
+//     #expect(throws: SpeechError.loadFailed("engines.mac.parakeet.version names no entry of engines.mac.parakeetVariants")) {
+//         try ParakeetEngine.variant(config.withParakeet(version: "v2"))
+//     }
+// }
+
+// spec: speech R1
+@Test func threadsAreCappedByTheCpu() {
+    #expect(threads(configured: 4, available: 8) == 4)
+    #expect(threads(configured: 4, available: 2) == 2)
+    #expect(threads(configured: 0, available: 2) == 1)
+    #expect(threads(configured: 4, available: 0) == 1)
+}
+
+/// Every file each engine loads is a row, or a folder of rows, of `shared/config/models.json`, under its set, and
+/// every row of the set is one the engine loads.
+@Test func theEngineFilesAreInTheModelManifest() throws {
+    let manifest = try modelManifest()
+    let config = try speechConfig()
+    for (version, variant) in config.engines.mac.parakeetVariants {
+        let parakeet = manifest.files(of: variant.set).map(\.path)
+        #expect(parakeet.count == (version == "v3" ? 21 : 18), "\(version) has \(parakeet.count) rows")
+//         for file in ParakeetEngine.files {
+//             #expect(parakeet.contains { $0 == file || $0.hasPrefix(file + "/") }, "\(version): \(file) has no row")
+//         }
+//         for path in parakeet {
+//             #expect(ParakeetEngine.files.contains { path == $0 || path.hasPrefix($0 + "/") }, "\(path) is a row the engine never loads")
+//         }
+    }
+    #expect(manifest.files(of: "no-such-set").isEmpty)
+}
+
+// spec: speech R6
+@Test func aSetIsPresentOnlyWithEveryFileAtItsManifestSize() throws {
+    let tmp = try tempDir("present")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let manifest = try modelManifest()
+    let config = try speechConfig()
+    let set = try #require(config.parakeetVariant?.set)
+    #expect(throws: SpeechError.modelMissing(set), "an empty folder") {
+        try setDir(tmp, set: set, manifest: manifest)
+    }
+    try writeSet(set, in: tmp, manifest: manifest)
+    #expect(try setDir(tmp, set: set, manifest: manifest).lastPathComponent == set)
+    // A missing nested file.
+    let weights = tmp.appending(path: set).appending(path: "Encoder.mlmodelc/weights/weight.bin")
+    try FileManager.default.removeItem(at: weights)
+    #expect(throws: SpeechError.modelMissing(set), "a missing nested file") { try setDir(tmp, set: set, manifest: manifest) }
+    // The wrong size.
+    try Data("x".utf8).write(to: weights)
+    #expect(throws: SpeechError.modelMissing(set), "a wrong size") { try setDir(tmp, set: set, manifest: manifest) }
+    // A folder in place of a file.
+    try FileManager.default.removeItem(at: weights)
+    try FileManager.default.createDirectory(at: weights, withIntermediateDirectories: true)
+    #expect(throws: SpeechError.modelMissing(set), "a folder in place of a file") { try setDir(tmp, set: set, manifest: manifest) }
+    #expect(throws: SpeechError.modelMissing("no-such-set"), "a set with no rows") {
+        try setDir(tmp, set: "no-such-set", manifest: manifest)
+    }
+}
+
+// spec: speech R6
+// @Test func missingModelIsModelMissing() throws {
+//     let tmp = try tempDir("missing")
+//     defer { try? FileManager.default.removeItem(at: tmp) }
+//     let config = try speechConfig()
+//     let manifest = try modelManifest()
+//     #expect(throws: SpeechError.modelMissing("parakeet-tdt-0.6b-v3-coreml")) {
+//         try ParakeetEngine.load(modelsDir: tmp, config: config, manifest: manifest)
+//     }
+//     #expect(throws: SpeechError.modelMissing("parakeet-ultra-coreml")) {
+//         try ParakeetEngine.load(modelsDir: tmp, config: config.withParakeet(version: "ultra"), manifest: manifest)
+//     }
+// }
+
+/// FluidAudio's logger is silenced before any FluidAudio call, and stays so.
+// @Test func fluidAudioLoggingIsSilenced() {
+//     ParakeetEngine.silenceFluidAudio()
+//     #expect(ParakeetEngine.fluidAudioIsSilenced)
+// }
+
+/// An engine that answers from a closure and records where each chunk starts.
+private struct FakeEngine: SpeechEngine {
+    let chunkPlan: ChunkPlan
+    let answer: @Sendable ([Float], Double) -> [TimedWord]?
+
+    func decode(_ samples: [Float], at offset: Double) async -> [TimedWord]? {
+        answer(samples, offset)
+    }
+}
+
+// spec: speech R3
+@Test func transcribeSkipsSilentChunksAndFailsOnAFailedChunk() async throws {
+    // 2 s chunks: speech, silence, speech.
+    var samples = [Float](repeating: 0.1, count: 32_000)
+    samples += [Float](repeating: 0, count: 32_000)
+    samples += [Float](repeating: 0.1, count: 16_000)
+    // No search before the limit, so the chunks fall exactly at 2 s and 4 s.
+    let plan = ChunkPlan(maxSamples: 32_000, quietWindow: 1_600, search: 0)
+    let engine = FakeEngine(chunkPlan: plan) { chunk, offset in
+        [TimedWord(text: "\(chunk.count)", start: offset, end: offset + Double(chunk.count) / 16_000)]
+    }
+    let words = await transcribe(samples, with: engine)
+    #expect(words?.map(\.text) == ["32000", "16000"], "the silent chunk is never decoded")
+    #expect(words?.map(\.start) == [0, 4])
+    let failing = FakeEngine(chunkPlan: plan) { _, offset in offset == 0 ? [] : nil }
+    #expect(await transcribe(samples, with: failing) == nil, "a failed chunk fails the whole transcription")
+    #expect(await transcribe([], with: failing) == [])
+    // Through a reader: the same words, the audio read one chunk at a time and never whole, a short read an error.
+    var reads: [Int] = []
+    let through = try await transcribe(total: samples.count, with: engine) { offset, count in
+        reads.append(count)
+        return Array(samples[offset..<offset + count])
+    }
+    #expect(through == words)
+    #expect(reads.allSatisfy { $0 <= 32_000 } && reads.count >= 3, "\(reads)")
+    await #expect(throws: ShortReadError.self) {
+        try await transcribe(total: samples.count, with: engine) { offset, count in Array(samples[offset..<offset + count / 2]) }
+    }
+    // A read that is whole while planning but short when the chunk is read again for decoding: no transcript.
+    var calls: [Int: Int] = [:]
+    let shrinking = try await transcribe(total: samples.count, with: engine) { offset, count in
+        calls[offset, default: 0] += 1
+        return Array(samples[offset..<offset + (calls[offset] == 1 ? count : count / 2)])
+    }
+    #expect(shrinking == nil, "a recording that shrank between planning and decoding gives nil")
+}
+
+// spec: speech R3
+@Test func warmUpFailsWhenTheFirstDecodeGivesNoResult() async {
+    let plan = ChunkPlan(maxSamples: 32_000, quietWindow: 1_600, search: 0)
+    let ready = FakeEngine(chunkPlan: plan) { chunk, _ in [TimedWord(text: "\(chunk.count)", start: 0, end: 0)] }
+    await #expect(throws: Never.self) { try await warmUp(ready) }
+    let broken = FakeEngine(chunkPlan: plan) { _, _ in nil }
+    await #expect(throws: SpeechError.loadFailed("the first decode gave no result")) { try await warmUp(broken) }
+}

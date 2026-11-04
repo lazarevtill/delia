@@ -1,10 +1,10 @@
 # Speech to text
 
-How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech` and `apps/mac/Packages/DeliaCore`.
+How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`, `apps/mac/Packages/DeliaCore` and `apps/mac/Packages/DeliaKit`.
 
 ## What the user sees
 
-The Mac speech engine is not built yet: only its settings and model manifest exist.
+The Mac Parakeet and GigaAM engines and app transcription pipeline are not built yet. Its config and manifest readers, model presence check, engine interface, chunked transcription through a reader and warm-up are tested with fake engines.
 
 The user-facing behaviour below is implemented on Windows:
 
@@ -15,14 +15,14 @@ The user-facing behaviour below is implemented on Windows:
 
 ## Rules
 
-- **R1** On Windows, speech runs on the CPU through sherpa-onnx, with `threads` threads but never more than the logical processors.
+- **R1** On Windows, speech runs on the CPU through sherpa-onnx, with `threads` threads but never more than the logical processors. The Mac module has a thread-cap helper with the same cap and a minimum of one; no Mac engine consumes it yet.
 - **R2** Audio longer than the engine's `maxChunkSeconds` is cut into chunks of at most that length. Each cut falls at the quietest `quietWindowSeconds` window in the last `searchSeconds` before the limit. The chunks cover the audio exactly, with no gap and no overlap.
-- **R3** A chunk is silent when every sample is exactly 0.0, and a silent chunk is never decoded (recording R3).
+- **R3** A chunk is silent when every sample is exactly 0.0, and a silent chunk is never decoded (recording R3). The Mac transcription helper reads one chunk's worth of audio at a time. A short read while planning throws `ShortReadError`; a short read when a chunk is read again for decoding, or a decode that gives no result, returns `nil` for the whole transcription. Its warm-up decodes 0.3 s once and throws `loadFailed` if that decode gives no result.
 - **R4** A chunk shorter than `minDecodeSeconds` is padded with digital silence to that length before decoding; it is never dropped.
 - **R5** Words carry times on the recording's timeline: the chunk's offset plus the token's time. The Mac's word helper first clamps the token's time to the chunk's real audio, before any padding (R4), so a word never starts or ends outside it; Windows does not apply that initial clamp.
   - A token that starts with a space or `▁` starts a word.
   - A word ends where the next word starts. The last word ends at most 0.25 s after its last token (`lastWordSeconds` on the Mac; a constant in the Windows code), and within the chunk.
-- **R6** A missing model file gives `model-missing`. A recognizer that can't be created gives `decode-failed`, with the reason.
+- **R6** A missing model file gives `model-missing`. A recognizer that can't be created gives `decode-failed`, with the reason. The Mac presence helper requires every row of the set to be a regular file of its manifest size; a set with no rows is missing too.
 - **R7** On the English reference (`shared/fixtures/speech/`), Parakeet's word error rate is at most 6 %, counted on `normalized_words`.
 - **R8** On Windows, Russian uses GigaAM v3 e2e_rnnt through sherpa-onnx, like Parakeet, in chunks of at most 20 s.
 - **R9** On the Russian reference (`shared/fixtures/speech/fleurs-ru.wav`), GigaAM's word error rate on Windows is at most 12 %.
@@ -48,7 +48,7 @@ GigaAM can't transcribe English, which comes out as Latin-script nonsense. Engli
 | `engines.gigaam.maxChunkSeconds` | 20 | The longest chunk GigaAM takes at once (R8). |
 | `engines.mac.parakeet.version` | `v3` | Configured Mac Parakeet variant, a key of `engines.mac.parakeetVariants`. |
 | `engines.mac.parakeet.maxChunkSeconds` | 14.96 | Configured Mac Parakeet chunk limit (R2): 239,360 samples at 16 kHz. |
-| `engines.mac.parakeet.minDecodeSeconds` | 0.3 | Configured Mac Parakeet padding floor (R4). The top-level `minDecodeSeconds` is the Windows sherpa engines' floor. |
+| `engines.mac.parakeet.minDecodeSeconds` | 0.3 | Configured Mac Parakeet padding floor (R4). The top-level `minDecodeSeconds` is the Windows sherpa engines' floor and the Mac config reader's fallback for GigaAM. |
 | `engines.mac.parakeetVariants.<version>.set` | `v3`: `parakeet-tdt-0.6b-v3-coreml`, `ultra`: `parakeet-ultra-coreml` | The Core ML set pinned for each variant in `shared/config/models-mac.json`. |
 | `engines.mac.gigaam.set`, `engines.mac.gigaam.maxChunkSeconds` | `gigaam-v3-e2e-rnnt`, 20 | Configured Mac GigaAM set and chunk limit, with the same values as Windows. |
 | `auto.detectSeconds` | 20 | How much microphone speech Auto reads before it decides the engine ([Recording and transcription](recording.md) R29). |
@@ -94,5 +94,6 @@ R7 allows 7 word errors in 126, about twice the 2.65 % Parakeet scored on LibriS
 ## Code
 
 - Mac: `apps/mac/Packages/DeliaCore`: the sample rate in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Rate.swift`, the cut (R2) in `Cut.swift`, the chunks (R2 to R4) in `Chunks.swift`, the timed word and the words (R5) in `Words.swift`, the normalized words and the word distance (R7) in `Text.swift`, their tests in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/SpeechTests.swift`.
+- Mac: `apps/mac/Packages/DeliaKit`: the config and the manifest rows in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/SpeechConfig.swift`, the engine interface, the presence check (R6), the transcription of a recording (R3, R4) and the warm-up in `Engine.swift`; the tests in `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/SpeechTests.swift`.
 - Windows: `apps/windows/crates/delia-speech`: the engines, the recognizer and the transcription of a recording (R1, R3, R4, R6) in `apps/windows/crates/delia-speech/src/engine.rs`, the chunks (R2 to R4) in `apps/windows/crates/delia-speech/src/chunks.rs`, with the cut itself in `apps/windows/crates/delia-core/src/cut.rs`, which the live transcript shares ([Recording and transcription](recording.md) R34), the words (R5) in `apps/windows/crates/delia-speech/src/words.rs`. The C runtime every binary links comes from `apps/windows/.cargo/config.toml` ([Build](../operations/build.md)).
 - Windows: `apps/windows/crates/delia-core`: the timed word and the transcript builder ([Recording and transcription](recording.md) R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, and the normalized words and the word distance (R7) in `apps/windows/crates/delia-core/src/text.rs`.

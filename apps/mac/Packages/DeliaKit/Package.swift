@@ -9,12 +9,15 @@ let package = Package(
     products: [
         .library(name: "DeliaStore", targets: ["DeliaStore"]),
         .library(name: "DeliaAudio", targets: ["DeliaAudio"]),
+        .library(name: "DeliaSpeech", targets: ["DeliaSpeech"]),
     ],
     dependencies: [.package(path: "../DeliaCore")],
     targets: [
         .target(name: "DeliaStore", dependencies: ["DeliaCore"]),
         .target(name: "DeliaAudio", dependencies: ["DeliaCore"]),
+        .target(name: "DeliaSpeech", dependencies: ["DeliaCore"]),
         .testTarget(name: "DeliaStoreTests", dependencies: ["DeliaStore", "DeliaCore"]),
         .testTarget(name: "DeliaAudioTests", dependencies: ["DeliaAudio"]),
+        .testTarget(name: "DeliaSpeechTests", dependencies: ["DeliaSpeech", "DeliaAudio", "DeliaStore", "DeliaCore"]),
     ]
 )
