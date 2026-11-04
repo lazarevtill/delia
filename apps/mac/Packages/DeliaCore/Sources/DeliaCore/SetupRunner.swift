@@ -222,3 +222,8 @@ public struct SetupRunner: Sendable {
 public func enoughDisk(_ freeBytes: Int64, _ minFreeBytes: Int64) -> Bool {
     freeBytes >= minFreeBytes
 }
+
+/// Decimal gigabytes to one decimal, rounded down, so a shortfall never reads as enough (R12).
+public func gigabytes(_ bytes: Int64) -> (whole: Int64, tenth: Int64) {
+    (bytes / 1_000_000_000, bytes / 100_000_000 % 10)
+}

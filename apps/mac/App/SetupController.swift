@@ -103,7 +103,7 @@ final class SetupController {
                 let free = try freeBytes(dir.root)
                 return enoughDisk(free, config.minFreeDiskBytes)
                     ? .finished(id)
-                    : .failed(id, S.setupFailDisk(gigabytes(config.minFreeDiskBytes), gigabytes(free)))
+                    : .failed(id, S.setupFailDisk(gigabytesText(config.minFreeDiskBytes), gigabytesText(free)))
             } catch {
                 return .failed(id, error.localizedDescription)
             }
@@ -112,8 +112,9 @@ final class SetupController {
         }
     }
 
-    /// Decimal gigabytes to one decimal, rounded down, so a shortfall never reads as enough.
-    private nonisolated static func gigabytes(_ bytes: Int64) -> String {
-        S.unitGigabytes(String(bytes / 1_000_000_000), String(bytes / 100_000_000 % 10))
+    /// A size as the UI language writes gigabytes, from DeliaCore's rounded-down digits.
+    private nonisolated static func gigabytesText(_ bytes: Int64) -> String {
+        let g = gigabytes(bytes)
+        return S.unitGigabytes(String(g.whole), String(g.tenth))
     }
 }

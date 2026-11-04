@@ -248,3 +248,11 @@ private func versions(_ data: Data) throws {
     #expect(!enoughDisk(4_999_999_999, 5_000_000_000))
     #expect(enoughDisk(.max, 5_000_000_000))
 }
+
+// spec: setup R12
+@Test func gigabytesRoundDownToOneDecimal() {
+    #expect(gigabytes(123_456_789_012) == (123, 4))
+    #expect(gigabytes(5_000_000_000) == (5, 0))
+    #expect(gigabytes(4_999_999_999) == (4, 9))
+    #expect(gigabytes(0) == (0, 0))
+}

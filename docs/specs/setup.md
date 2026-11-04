@@ -117,7 +117,7 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 
 ## Code
 
-- Mac: `apps/mac/Packages/DeliaCore`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/SetupRunner.swift`, R11 in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Version.swift`, the fixture test in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/SetupTests.swift`.
+- Mac: `apps/mac/Packages/DeliaCore`: the runner (R1 to R10) and the free-space comparison and the rounded-down gigabytes of R12 in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/SetupRunner.swift`, R11 in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Version.swift`, the fixture test in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/SetupTests.swift`.
 - Mac: `apps/mac/Packages/DeliaKit`: the saved state in `apps/mac/Packages/DeliaKit/Sources/DeliaStore/SetupState.swift` and the free space of R12 in `apps/mac/Packages/DeliaKit/Sources/DeliaStore/Disk.swift`.
 - Mac: `apps/mac/App`: the step list, what each step does and saving after every event in `apps/mac/App/SetupController.swift`; opening the first launch on the Setup page (R13) in `apps/mac/App/DeliaApp.swift` and `apps/mac/App/MainWindow.swift`; the Setup page `apps/mac/App/Pages/SetupPage.swift`, the Setup section of `apps/mac/App/Pages/SettingsPage.swift` and the step list both show, `apps/mac/App/Pages/StepList.swift`.
 - Windows: `apps/windows/crates/delia-core`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/windows/crates/delia-core/src/setup.rs`, R11 in `apps/windows/crates/delia-core/src/version.rs`, the fixture test in `apps/windows/crates/delia-core/tests/fixtures.rs`.
