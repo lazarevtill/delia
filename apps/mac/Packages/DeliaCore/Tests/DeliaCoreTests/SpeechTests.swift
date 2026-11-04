@@ -172,6 +172,14 @@ private func close(_ a: Double, _ b: Double) -> Bool {
 }
 
 // spec: speech R5
+@Test func emptyWordsDoNotEndThePreviousWord() {
+    let words = wordsFromTokens(["▁a", "▁", "▁b"], times: [0, 0.2, 0.4], offset: 0, length: 1, lastWord: 0.25)
+    #expect(words.map(\.text) == ["a", "b"])
+    #expect(words.map(\.start) == [0, 0.4])
+    #expect(words.map(\.end) == [0.4, 0.65])
+}
+
+// spec: speech R5
 @Test func aTokenInThePaddingIsClampedToTheRealAudio() {
     // A 0.1 s tail chunk at 14.96 s, padded to 0.3 s for the model, whose one token the model places at 0.24 s:
     // the word lies inside the real audio, which ends at 15.06 s.

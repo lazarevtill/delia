@@ -30,9 +30,6 @@ public func wordsFromTokens(_ tokens: [String], times: [Double], offset: Double,
             words[words.count - 1].text += piece
         } else {
             // A bare space starts a word too: the pieces after it are that word, not the end of the one before.
-            if !words.isEmpty {
-                words[words.count - 1].end = max(at, words[words.count - 1].start)
-            }
             words.append(TimedWord(text: piece, start: at, end: at))
         }
         if !piece.isEmpty {
@@ -40,6 +37,10 @@ public func wordsFromTokens(_ tokens: [String], times: [Double], offset: Double,
         }
     }
     words.removeAll { $0.text.isEmpty }
+    // Each word ends at the next retained word, not at an empty word that was dropped.
+    for i in words.indices.dropLast() {
+        words[i].end = max(words[i + 1].start, words[i].start)
+    }
     if !words.isEmpty {
         let last = words.count - 1
         words[last].end = max(min(lastPiece + lastWord, offset + length), words[last].start)
