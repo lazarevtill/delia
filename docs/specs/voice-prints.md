@@ -33,6 +33,7 @@ How the voices of a call are told apart and merged, and the voice print each spe
 | `fragmentLongestSeconds` | 3 | A voice with a turn this long is solid (R2). |
 | `fragmentTotalSeconds` | 20 | A voice whose turns add up to this much is solid (R2). |
 | `fragmentShare` | 0.1 | A voice whose turns add up to this share of all speech is solid (R2). |
+| `linkSimilarity` | 0.5 | How alike, as a cosine, two voices of different parts must be to be one person (R6). On clean read speech the same reader across parts measured 0.853 or more and different speakers 0.210 or less. |
 
 The diarizer's own settings are in [Speech to text](speech.md); when a call is diarized is [Recording and transcription](recording.md) R33.
 

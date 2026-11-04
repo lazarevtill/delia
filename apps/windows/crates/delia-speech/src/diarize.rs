@@ -63,6 +63,13 @@ pub fn voices_source(system: (usize, f64), microphone: (usize, f64)) -> Option<S
     (seconds <= d.max_seconds).then_some(source)
 }
 
+/// Voice-prints R6: how alike, as a cosine, two voices of different parts must be to be one person.
+// shortcut: 0.5 sits in the gap measured on clean read speech by diarizer_joins_the_same_voice_across_parts (the same
+// reader across parts at 0.853 or more, different speakers at 0.210 or less); recalibrate on real calls.
+pub fn link_similarity() -> f64 {
+    config().diarizer.link_similarity
+}
+
 /// Why a source could not be diarized in parts: its audio could not be read, or the diarizer failed on a part.
 #[derive(Debug)]
 pub enum PartsError {
@@ -216,7 +223,7 @@ pub fn turn_prints(
 mod tests {
     use super::{
         PartsError, diarize, diarize_in_parts, diarizer_installed, diarizer_set, fragment_params,
-        turn_prints, voices_source,
+        link_similarity, turn_prints, voices_source,
     };
     use crate::config;
     use delia_core::note::SourceKind;
@@ -472,5 +479,203 @@ mod tests {
             right * 100.0 / speech
         );
         assert!(right >= 0.9 * speech, "{right:.1} s of {speech:.1} s right");
+    }
+
+    /// Four speech fixtures in a row, diarized in 30 s parts: the two-voice reference (readers 6930 and 1320), the
+    /// Russian reference (FLEURS readers, not named), reader 6930's English reference, and the two-voice reference
+    /// again. Prints, for calibration, how alike the voices of different parts are.
+    #[test]
+    #[ignore = "hardware: loads the diarizer from the models folder and diarizes about 3 minutes of the speech fixtures in 30 s parts on the CPU; DELIA_HW_TESTS=1"]
+    fn diarizer_joins_the_same_voice_across_parts() {
+        // spec: voice-prints R6 recording R33
+        use std::cell::{Cell, RefCell};
+        assert!(
+            std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
+            "diarizer_joins_the_same_voice_across_parts loads the diarizer: set DELIA_HW_TESTS=1 to run it"
+        );
+        let models = std::env::var_os("DELIA_MODELS_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                delia_store::DataDir::system()
+                    .expect("the data folder")
+                    .root()
+                    .join("models")
+            });
+        assert!(
+            diarizer_installed(&models),
+            "{} is not installed in {}",
+            diarizer_set(),
+            models.display()
+        );
+        let fixtures = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../shared/fixtures/speech"
+        ));
+        let wav = |name: &str| delia_audio::read_wav(&fixtures.join(name)).unwrap();
+        let two_voices = wav("two-voices.wav");
+        let two_truth: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(fixtures.join("two-voices.json")).unwrap(),
+        )
+        .unwrap();
+        let mut audio: Vec<f32> = Vec::new();
+        // (speaker, start, end) in seconds; "ru" for the unnamed FLEURS readers.
+        let mut truth: Vec<(String, f64, f64)> = Vec::new();
+        let at = |audio: &Vec<f32>| audio.len() as f64 / RATE as f64;
+        for piece in ["two", "ru", "6930", "two"] {
+            let start = at(&audio);
+            match piece {
+                "two" => {
+                    for t in two_truth["turns"].as_array().unwrap() {
+                        truth.push((
+                            t["speaker"].as_str().unwrap().to_string(),
+                            start + t["startMs"].as_f64().unwrap() / 1000.0,
+                            start + t["endMs"].as_f64().unwrap() / 1000.0,
+                        ));
+                    }
+                    audio.extend_from_slice(&two_voices);
+                }
+                "ru" => {
+                    audio.extend_from_slice(&wav("fleurs-ru.wav"));
+                    truth.push(("ru".into(), start, at(&audio)));
+                }
+                _ => {
+                    audio.extend_from_slice(&wav("librispeech-6930-75918.wav"));
+                    truth.push(("6930".into(), start, at(&audio)));
+                }
+            }
+            audio.extend_from_slice(&[0.0; RATE]);
+        }
+
+        let offset = Cell::new(0usize);
+        let raw: RefCell<Vec<(usize, Vec<Turn>)>> = RefCell::new(Vec::new());
+        let similarity = link_similarity();
+        let turns = diarize_in_parts(
+            audio.len(),
+            30 * RATE,
+            similarity,
+            |from, len| Ok(audio[from..from + len].to_vec()),
+            |part| {
+                let mut turns = diarize(&models, part)?;
+                turn_prints(&models, part, &mut turns)?;
+                raw.borrow_mut().push((offset.get(), turns.clone()));
+                Ok(turns)
+            },
+            |from| offset.set(from),
+        )
+        .unwrap();
+
+        let overlap = |a: (f64, f64), b: (f64, f64)| (a.1.min(b.1) - a.0.max(b.0)).max(0.0);
+        // The true speaker a set of turns overlaps most.
+        let majority = |turns: &[&Turn]| -> String {
+            let mut by: Vec<(String, f64)> = Vec::new();
+            for (speaker, start, end) in &truth {
+                let time: f64 = turns
+                    .iter()
+                    .map(|t| overlap((t.start, t.end), (*start, *end)))
+                    .sum();
+                match by.iter_mut().find(|(s, _)| s == speaker) {
+                    Some(entry) => entry.1 += time,
+                    None => by.push((speaker.clone(), time)),
+                }
+            }
+            by.into_iter()
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(s, _)| s)
+                .unwrap_or_default()
+        };
+
+        // Calibration: every part voice with a centroid, and how alike the voices of different parts are.
+        let mut voices: Vec<(usize, String, Vec<f32>)> = Vec::new();
+        for (index, (from, turns)) in raw.borrow().iter().enumerate() {
+            let shift = *from as f64 / RATE as f64;
+            let shifted: Vec<Turn> = turns
+                .iter()
+                .cloned()
+                .map(|mut t| {
+                    t.start += shift;
+                    t.end += shift;
+                    t
+                })
+                .collect();
+            let merged = merging_fragments(shifted, &fragment_params());
+            let mut names: Vec<String> = merged.iter().map(|t| t.speaker.clone()).collect();
+            names.sort();
+            names.dedup();
+            for name in names {
+                let mine: Vec<&Turn> = merged.iter().filter(|t| t.speaker == name).collect();
+                if let Some(c) = centroid(&merged, &name) {
+                    voices.push((index, majority(&mine), c));
+                }
+            }
+        }
+        let (mut same, mut different) = (f32::MAX, f32::MIN);
+        for (i, a) in voices.iter().enumerate() {
+            for b in &voices[i + 1..] {
+                if a.0 == b.0 || (a.1 == "ru" && b.1 == "ru") {
+                    continue; // the same part, or two unnamed readers
+                }
+                let cosine: f32 = a.2.iter().zip(&b.2).map(|(x, y)| x * y).sum();
+                println!("part {} {} vs part {} {}: {cosine:.3}", a.0, a.1, b.0, b.1);
+                if a.1 == b.1 {
+                    same = same.min(cosine);
+                } else {
+                    different = different.max(cosine);
+                }
+            }
+        }
+        println!(
+            "{} parts; the same reader across parts at least {same:.3}, different speakers at most {different:.3}; linkSimilarity {similarity}",
+            raw.borrow().len()
+        );
+
+        // Each English reader is one person over the whole recording, and no Russian voice joins one of them.
+        let mut persons: Vec<String> = turns.iter().map(|t| t.speaker.clone()).collect();
+        persons.sort();
+        persons.dedup();
+        let mut by_reader: Vec<(String, String)> = Vec::new();
+        for person in &persons {
+            let mine: Vec<&Turn> = turns.iter().filter(|t| &t.speaker == person).collect();
+            let reader = majority(&mine);
+            println!("person {person}: mostly {reader}, {} turns", mine.len());
+            by_reader.push((reader, person.clone()));
+        }
+        for reader in ["6930", "1320"] {
+            let count = by_reader.iter().filter(|(r, _)| r == reader).count();
+            assert_eq!(count, 1, "reader {reader} is {count} persons");
+        }
+        let english: f64 = truth
+            .iter()
+            .filter(|(s, _, _)| s != "ru")
+            .map(|(_, a, b)| b - a)
+            .sum();
+        let right: f64 = by_reader
+            .iter()
+            .filter(|(r, _)| r != "ru")
+            .map(|(reader, person)| {
+                turns
+                    .iter()
+                    .filter(|t| &t.speaker == person)
+                    .map(|t| {
+                        truth
+                            .iter()
+                            .filter(|(s, _, _)| s == reader)
+                            .map(|(_, a, b)| overlap((t.start, t.end), (*a, *b)))
+                            .sum::<f64>()
+                    })
+                    .sum::<f64>()
+            })
+            .sum();
+        println!(
+            "{:.1} % of {english:.1} s of English speech attributed right",
+            right * 100.0 / english
+        );
+        assert!(
+            right >= 0.9 * english,
+            "{right:.1} s of {english:.1} s right"
+        );
+        assert!(
+            same > similarity as f32 && different < similarity as f32,
+            "linkSimilarity {similarity} is not between {different:.3} and {same:.3}"
+        );
     }
 }
