@@ -15,8 +15,13 @@ public func readWav(_ url: URL) throws -> [Float] {
 
 /// `count` samples from sample `offset`, fewer where the data ends sooner. Decoded as it is read, so a long call
 /// never holds its bytes and its samples at once.
+/// A negative `offset` or `count` throws `CocoaError(.fileReadInvalidFileName)` before any range arithmetic.
 public func readWav(_ url: URL, offset: Int, count: Int) throws -> [Float] {
+    guard offset >= 0, count >= 0 else {
+        throw CocoaError(.fileReadInvalidFileName)
+    }
     let file = try FileHandle(forReadingFrom: url)
+    // The handle is read-only: a failed close cannot lose data, and the samples are already read.
     defer { try? file.close() }
     let available = try open(file)
     let start = min(offset, available)
@@ -43,6 +48,7 @@ public func readWav(_ url: URL, offset: Int, count: Int) throws -> [Float] {
 /// How many whole samples the WAV at `url` holds: to the end of its data, whatever the header says (R14).
 public func wavSampleCount(_ url: URL) throws -> Int {
     let file = try FileHandle(forReadingFrom: url)
+    // The handle is read-only: a failed close cannot lose data, and the samples are already read.
     defer { try? file.close() }
     return try open(file)
 }

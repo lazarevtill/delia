@@ -32,6 +32,7 @@ private func tempFile(_ name: String, _ data: Data) throws -> URL {
     return url
 }
 
+// spec: recording R14
 @Test func aWavReadsBackWhatWasWritten() throws {
     let url = try tempFile("back.wav", wav(claimed: 4, samples: [0, 16_384, -16_384, 32_767]))
     defer { try? FileManager.default.removeItem(at: url) }
@@ -54,8 +55,34 @@ private func tempFile(_ name: String, _ data: Data) throws -> URL {
     #expect(back.allSatisfy { abs($0 - 0.25) < 1e-3 })
     #expect(try wavSampleCount(url) == 3)
     try Data("RIFF".utf8).write(to: url)
-    #expect(throws: CocoaError.self) { try readWav(url) }
-    #expect(throws: CocoaError.self) { try wavSampleCount(url) }
+    #expect(throws: CocoaError(.fileReadCorruptFile)) { try readWav(url) }
+    #expect(throws: CocoaError(.fileReadCorruptFile)) { try readWav(url, offset: 0, count: 1) }
+    #expect(throws: CocoaError(.fileReadCorruptFile)) { try wavSampleCount(url) }
+}
+
+// spec: recording R14
+@Test func aNonRiffWavIsRejectedAsCorrupt() throws {
+    var data = wav(claimed: 1, samples: [8192])
+    data.replaceSubrange(0..<4, with: Data("NOPE".utf8))
+    let url = try tempFile("non-riff.wav", data)
+    defer { try? FileManager.default.removeItem(at: url) }
+    #expect(throws: CocoaError(.fileReadCorruptFile)) { try readWav(url) }
+    #expect(throws: CocoaError(.fileReadCorruptFile)) { try readWav(url, offset: 0, count: 1) }
+    #expect(throws: CocoaError(.fileReadCorruptFile)) { try wavSampleCount(url) }
+}
+
+// spec: recording R14
+@Test func aNegativeWavOffsetIsRejected() throws {
+    let url = try tempFile("negative-offset.wav", wav(claimed: 1, samples: [8192]))
+    defer { try? FileManager.default.removeItem(at: url) }
+    #expect(throws: CocoaError(.fileReadInvalidFileName)) { try readWav(url, offset: -1, count: 1) }
+}
+
+// spec: recording R14
+@Test func aNegativeWavCountIsRejected() throws {
+    let url = try tempFile("negative-count.wav", wav(claimed: 1, samples: [8192]))
+    defer { try? FileManager.default.removeItem(at: url) }
+    #expect(throws: CocoaError(.fileReadInvalidFileName)) { try readWav(url, offset: 0, count: -1) }
 }
 
 // spec: recording R14
