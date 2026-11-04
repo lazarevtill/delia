@@ -148,6 +148,16 @@ fn cpu_threads() -> i32 {
 
 /// The turns of 16 kHz mono `samples`, sorted by start, with no prints; none for a recording under `minSeconds`.
 pub fn diarize(models_dir: &Path, samples_16k: &[f32]) -> Result<Vec<Turn>, String> {
+    diarize_with(models_dir, samples_16k, config().diarizer.cluster_distance)
+}
+
+/// `diarize` at another clustering distance than `clusterDistance`.
+// shortcut: spike/real-calls only, so examples/real_calls.rs can sweep the distance; never merged.
+pub fn diarize_with(
+    models_dir: &Path,
+    samples_16k: &[f32],
+    cluster_distance: f32,
+) -> Result<Vec<Turn>, String> {
     if samples_16k.len() < samples(config().diarizer.min_seconds) {
         return Ok(Vec::new());
     }
@@ -167,7 +177,7 @@ pub fn diarize(models_dir: &Path, samples_16k: &[f32]) -> Result<Vec<Turn>, Stri
     // shortcut: clusterDistance 0.6 is the smallest value that keeps the two readers of two-voices.wav apart (0.5 split one
     // reader in two; 0.6 to 0.8 gave two voices, 94.9 % right). Clean read speech put the error-minimizing similarity at
     // 0.47–0.51 (hw-tests B4) and Coucou's 0.7 let 23 % of different-speaker pairs through; recalibrate on real calls.
-    cfg.clustering.threshold = config().diarizer.cluster_distance;
+    cfg.clustering.threshold = cluster_distance;
     let diarizer = OfflineSpeakerDiarization::create(&cfg)
         .ok_or_else(|| "sherpa-onnx could not create the diarizer".to_string())?;
     let result = diarizer
