@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Delia",
-  "identifier": "cloud.lazarev.delia",
+  "identifier": "cloud.lazarev.delia.spike",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5173",
