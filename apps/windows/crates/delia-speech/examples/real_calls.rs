@@ -104,7 +104,7 @@ fn main() {
             let top_k: f64 = sorted.iter().take(k).sum::<f64>() / found_s.max(1e-9);
             let mut line = json!({
                 "name": name, "distance": distance, "audioS": round(audio_s), "runS": round(run_s),
-                "peakMB": round(peak_mb()), "parts": *parts.borrow(), "persons": persons.len(),
+                "peakMB": round(peak_mb()), "peakCommitMB": round(peak_commit_mb()), "parts": *parts.borrow(), "persons": persons.len(),
                 "solidPersons": solid, "speakers": k, "labelled": !labelled.is_empty(), "topKShare": round(top_k),
             });
             if !labelled.is_empty() {
@@ -297,6 +297,15 @@ fn best_mapping(cover: &[Vec<f64>]) -> Vec<Option<usize>> {
 
 /// The process's peak working set so far, in MiB, models included.
 fn peak_mb() -> f64 {
+    peaks().0
+}
+
+/// The process's peak committed private memory so far, in MiB: steadier than the working set, which the OS trims.
+fn peak_commit_mb() -> f64 {
+    peaks().1
+}
+
+fn peaks() -> (f64, f64) {
     #[repr(C)]
     #[derive(Default)]
     struct Counters {
@@ -319,7 +328,8 @@ fn peak_mb() -> f64 {
     let mut c = Counters { cb: size_of::<Counters>() as u32, ..Default::default() };
     // SAFETY: a valid pseudo-handle and a correctly sized, writable struct.
     let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
-    if ok == 0 { f64::NAN } else { c.peak_working_set_size as f64 / 1_048_576.0 }
+    let mb = |bytes: usize| if ok == 0 { f64::NAN } else { bytes as f64 / 1_048_576.0 };
+    (mb(c.peak_working_set_size), mb(c.peak_pagefile_usage))
 }
 
 /// The scorer on two hand-made cases, so a wrong number is not a scoring bug.
