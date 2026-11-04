@@ -154,6 +154,30 @@ class MacManifest(NoticeTree):
 
 
 class ModelNames(NoticeTree):
+    # spec: models R3 R4
+    def test_both_manifests_reject_destination_and_staging_aliases_before_writing_notice(self):
+        pairs = (
+            ("a/x.part", "a/x"),
+            ("a/X", "a/x"),
+            ("a/X.PART", "a/x"),
+            ("a/\u00e9", "a/e\u0301"),
+            ("a/\u00c9.PART", "a/e\u0301"),
+            ("a/STRASSE", "a/stra\u00dfe"),
+        )
+        for manifest in (notice.MODELS, notice.MODELS_MAC):
+            for pair in pairs:
+                for names in (pair, pair[::-1]):
+                    with self.subTest(manifest=manifest, names=names):
+                        self.manifests()
+                        self.write(notice.MODELS_MAC, "[]\n")
+                        self.write(manifest, json.dumps([dict(MODEL, name=name) for name in names]))
+                        errors = notice.check(self.root)
+                        self.assertEqual(len(errors), 1, errors)
+                        self.assertIn(f"{manifest}[1]: name {names[1]!r}", errors[0])
+                        self.assertIn("row 0", errors[0])
+                        self.assertEqual(notice.write(self.root), errors)
+                        self.assertFalse((self.root / notice.NOTICE).exists())
+
     def test_a_model_name_is_a_canonical_relative_path_and_names_one_file(self):
         bad = ("a-set/../x.bin", "/a-set/x.bin", "a-set//x.bin", "a-set/./x.bin", "a-set\\x.bin", "x.bin", "C:/escape/x.bin", "c:\\escape\\x.bin", "\\\\server\\x.bin")
         rows = [dict(MODEL, name=name) for name in bad + ("a-set/Encoder.mlmodelc/weights/weight.bin", "a-set/Encoder.mlmodelc/weights/weight.bin")]

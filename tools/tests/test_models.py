@@ -1,11 +1,15 @@
+import errno
 import hashlib
+import http.client
 import http.server
 import io
 import json
+import ssl
 import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 from unittest import mock
 from pathlib import Path
 
@@ -117,6 +121,29 @@ class Models(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("must be an object with exactly", errors[0])
 
+    # spec: models R3 R4
+    def test_destination_and_staging_aliases_are_refused_before_any_write(self):
+        pairs = (
+            ("a/x.part", "a/x"),
+            ("a/X", "a/x"),
+            ("a/X.PART", "a/x"),
+            ("a/\u00e9", "a/e\u0301"),
+            ("a/\u00c9.PART", "a/e\u0301"),
+            ("a/STRASSE", "a/stra\u00dfe"),
+        )
+        for pair in pairs:
+            for names in (pair, pair[::-1]):
+                with self.subTest(names=names):
+                    self.manifest([row(name, self.server.url + "/model") for name in ("a/first",) + names])
+                    opener = mock.Mock(side_effect=AssertionError("an invalid manifest fetched a file"))
+                    with mock.patch.object(Path, "mkdir", side_effect=AssertionError("an invalid manifest created a folder")):
+                        errors = models.fetch(self.root, self.models, "a", opener=opener, out=io.StringIO())
+                    self.assertEqual(len(errors), 1, errors)
+                    self.assertIn(f"{notice.MODELS_MAC}[2]: name {names[1]!r}", errors[0])
+                    self.assertIn("row 1", errors[0])
+                    opener.assert_not_called()
+                    self.assertFalse(self.models.exists())
+
     def test_the_command_fetches_into_the_given_folder(self):
         self.manifest([row("a-set/x.bin", self.server.url + "/x.bin")])
         out, err = io.StringIO(), io.StringIO()
@@ -144,6 +171,114 @@ class Models(unittest.TestCase):
             self.assertEqual(models.default_dir(self.root), self.models)
         with mock.patch.dict("os.environ", {"DELIA_MODELS_DIR": ""}):
             self.assertEqual(models.default_dir(self.root).parts[-2:], ("x.example.app", "models"))
+
+    # spec: models R3 R4 R5
+    def test_each_per_file_io_failure_is_reported_and_later_files_succeed(self):
+        names = ["a-set/first.bin", "a-set/middle/b.bin", "a-set/last.bin"]
+        self.manifest([row(name, self.server.url + "/" + name) for name in names])
+        for operation in ("mkdir", "stat", "hash", "open-part", "replace"):
+            with self.subTest(operation=operation):
+                destination = self.models / operation
+                target = destination / names[1]
+                part = target.with_name(target.name + ".part")
+                target.parent.mkdir(parents=True)
+                part.write_bytes(b"an interrupted download")
+                if operation in ("stat", "hash", "replace"):
+                    target.write_bytes(BODY if operation != "replace" else b"old model")
+                before = target.read_bytes() if target.exists() else None
+                failure = PermissionError(errno.EACCES, "Permission denied")
+
+                if operation in ("mkdir", "stat"):
+                    original = getattr(Path, operation)
+
+                    def fail(path, *args, **kwargs):
+                        if path == (target.parent if operation == "mkdir" else target):
+                            raise failure
+                        return original(path, *args, **kwargs)
+
+                    patch = mock.patch.object(Path, operation, autospec=True, side_effect=fail)
+                elif operation in ("hash", "open-part"):
+                    original = open
+
+                    def fail(path, *args, **kwargs):
+                        if path == (target if operation == "hash" else part):
+                            raise failure
+                        return original(path, *args, **kwargs)
+
+                    patch = mock.patch("builtins.open", side_effect=fail)
+                else:
+                    original = models.os.replace
+
+                    def fail(source, dest):
+                        if dest == target:
+                            raise failure
+                        return original(source, dest)
+
+                    patch = mock.patch.object(models.os, "replace", side_effect=fail)
+
+                out, err = io.StringIO(), io.StringIO()
+                with patch, mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+                    code = delia.main(["models", "a-set", "--dir", str(destination)], root=self.root)
+                self.assertEqual((code, err.getvalue()), (1, names[1] + ": Permission denied\n"))
+                self.assertEqual((destination / names[0]).read_bytes(), BODY)
+                self.assertEqual((destination / names[2]).read_bytes(), BODY)
+                self.assertEqual(target.read_bytes() if target.exists() else None, before)
+                self.assertFalse(part.exists())
+
+    def test_cleanup_failure_is_reported_and_later_files_succeed(self):
+        names = ["a-set/first.bin", "a-set/middle.bin", "a-set/last.bin"]
+        bad = dict(row(names[1], self.server.url + "/middle"), sha256="0" * 64)
+        self.manifest([row(names[0], self.server.url + "/first"), bad, row(names[2], self.server.url + "/last")])
+        part = self.models / (names[1] + ".part")
+        original = Path.unlink
+
+        def fail(path, *args, **kwargs):
+            if path == part:
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", autospec=True, side_effect=fail):
+            errors = models.fetch(self.root, self.models, "a-set", out=io.StringIO())
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith(names[1] + ": size or sha256 differs"), errors)
+        self.assertIn("cleanup failed: Permission denied", errors[0])
+        self.assertEqual((self.models / names[0]).read_bytes(), BODY)
+        self.assertEqual((self.models / names[2]).read_bytes(), BODY)
+        self.assertFalse((self.models / names[1]).exists())
+        self.assertTrue(part.exists(), "the reported cleanup failure left the part on disk")
+
+    def test_network_errors_report_safe_reasons_and_continue(self):
+        names = ["a-set/first.bin", "a-set/middle.bin", "a-set/last.bin"]
+        self.manifest([row(name, self.server.url + "/" + name) for name in names])
+        diagnostic = "https://example.invalid/model?detail=diagnostic-marker"
+        cases = (
+            (urllib.error.URLError(PermissionError(errno.EACCES, "Permission denied", diagnostic)), "Permission denied"),
+            (urllib.error.URLError(diagnostic), "URLError"),
+            (urllib.error.HTTPError(diagnostic, 403, diagnostic, {}, io.BytesIO(BODY)), "HTTP 403"),
+            (urllib.error.URLError(ssl.SSLError(1, diagnostic)), "SSLError"),
+            (http.client.IncompleteRead(b"diagnostic-marker", 1), "IncompleteRead"),
+        )
+        for index, (failure, reason) in enumerate(cases):
+            if isinstance(failure, urllib.error.HTTPError):
+                self.addCleanup(failure.close)
+            with self.subTest(reason=reason):
+                destination = self.models / str(index)
+                part = destination / (names[1] + ".part")
+                part.parent.mkdir(parents=True)
+                part.write_bytes(b"an interrupted download")
+
+                def opener(url):
+                    if url.endswith(names[1]):
+                        raise failure
+                    return io.BytesIO(BODY)
+
+                errors = models.fetch(self.root, destination, "a-set", opener=opener, out=io.StringIO())
+                self.assertEqual(errors, [names[1] + ": " + reason])
+                if isinstance(failure, urllib.error.HTTPError):
+                    self.assertTrue(failure.fp.closed, "the failed HTTP response must be closed")
+                self.assertEqual((destination / names[0]).read_bytes(), BODY)
+                self.assertEqual((destination / names[2]).read_bytes(), BODY)
+                self.assertFalse(part.exists())
 
 
 if __name__ == "__main__":

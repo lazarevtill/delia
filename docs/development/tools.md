@@ -13,7 +13,7 @@ Run every command from the repository root. The tool uses only the Python standa
 | `python tools/delia.py docs --write` | Regenerates `docs/README.md`, then runs the docs check. |
 | `python tools/delia.py strings` | Writes the three generated string files from `shared/strings/catalog.json`. If the catalog has errors, it prints them and writes nothing. See [Strings](strings.md). |
 | `python tools/delia.py notice` | Writes `NOTICE.md` from the license header, `shared/config/ported.json`, `shared/config/libraries.json` and `shared/config/models.json`. If a manifest has errors, it prints them and writes nothing. |
-| `python tools/delia.py models <set> [--dir DIR] [--manifest FILE]` | Fetches every file of one model set from `FILE`, defaulting to the Mac manifest `shared/config/models-mac.json` into `DIR`, else the folder `DELIA_MODELS_DIR` names, else `models/` in the data folder: each file to a `.part` that is renamed into place only when its size and sha256 match the manifest, and skipped when it is already there with both. A file that differs is deleted and reported; a row with a name that is not a canonical relative path stops the command before anything is fetched. For the hardware tests and the bench on a Mac before the app downloads its own models ([Hardware tests](hardware-tests.md)). |
+| `python tools/delia.py models <set> [--dir DIR] [--manifest FILE]` | Fetches every file of one model set from `FILE`, defaulting to the Mac manifest `shared/config/models-mac.json` into `DIR`, else the folder `DELIA_MODELS_DIR` names, else `models/` in the data folder: each file to a `.part` that is renamed into place only when its size and sha256 match the manifest, and skipped when it is already there with both. A failed file is reported and its `.part` is deleted; a cleanup failure is reported too. The remaining files are attempted and any failure makes the exit code 1. Invalid paths or colliding destination/staging names stop the command before any write. For the hardware tests and the bench on a Mac before the app downloads its own models ([Hardware tests](hardware-tests.md)). |
 | `python tools/delia.py outline <doc>` | Prints the `#`, `##` and `###` headings of one doc, in order, so a reader can pick a section without opening the file. |
 
 ## Exit codes
@@ -25,6 +25,8 @@ Run every command from the repository root. The tool uses only the Python standa
 | 2 | Wrong usage: an unknown command or a missing argument. The usage text is on stderr. |
 
 A file that a command cannot read or write, for example one that is locked or that it has no permission for, is one error line that names the file, and the exit code is 1. `check` prints an error line once, even when several checks report it, as they do for a file that more than one of them reads.
+
+The `models` command reports the OS error's standard description, an HTTP status, or the exception type when there is no safe code. It never prints raw download exception text, which can contain a URL query or credentials. A cleanup failure is appended to the same file's error line.
 
 ## The docs check
 
@@ -104,7 +106,7 @@ The three manifests are JSON lists in `shared/config/`:
 
 An entry must have exactly these fields, each of its type; anything else is an error line, and `notice` writes nothing. A missing manifest is an error, except in a tree that has no manifest and no `NOTICE.md`.
 
-A model row's `name` in either manifest is a canonical relative path `<set>/<path>`: no empty, `.` or `..` part, no leading `/` or `\`, no drive letter, no backslash, and no name twice; the check and the `models` command refuse anything else before touching a file, on every host.
+A model row's `name` in either manifest is a canonical relative path `<set>/<path>`: no empty, `.` or `..` part, no leading `/` or `\`, no drive letter, no backslash, and no name twice. Names are compared with Unicode NFC normalization and `casefold()` on every host; a destination must not equal another row's staging name (`<name>.part`) under that comparison. The check and the `models` command refuse these collisions before any write.
 
 ## The config check
 

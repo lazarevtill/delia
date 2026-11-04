@@ -2,6 +2,7 @@
 shared/config/models.json and shared/config/models-mac.json."""
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 NOTICE = "NOTICE.md"
@@ -39,7 +40,8 @@ def path_error(name):
 
 
 def _load(root, rel, fields):
-    """(entries, error lines) for a manifest: a JSON list of objects with exactly these fields. A model row's name is also a canonical relative path, and no two rows name one file."""
+    """(entries, error lines) for a manifest: a JSON list of objects with exactly these fields.
+    Model names are canonical relative paths; destinations and staging names cannot alias on any host."""
     try:
         data = json.loads((root / rel).read_text(encoding="utf-8"))
     except OSError as e:
@@ -48,7 +50,7 @@ def _load(root, rel, fields):
         return [], [f"{rel}: {e}"]
     if not isinstance(data, list):
         return [], [f"{rel}: must be a list"]
-    errors, names = [], {}
+    errors, names, staging = [], {}, {}
     for i, entry in enumerate(data):
         if not isinstance(entry, dict) or set(entry) != set(fields):
             errors.append(f"{rel}[{i}]: must be an object with exactly {', '.join(fields)}")
@@ -61,9 +63,17 @@ def _load(root, rel, fields):
             problem = path_error(entry["name"])
             if problem:
                 errors.append(f"{rel}[{i}]: name {entry['name']!r} {problem}")
-            elif entry["name"] in names:
-                errors.append(f"{rel}[{i}]: name {entry['name']!r} is already row {names[entry['name']]}")
-            names.setdefault(entry["name"], i)
+                continue
+            name = unicodedata.normalize("NFC", unicodedata.normalize("NFC", entry["name"]).casefold())
+            part = name + ".part"
+            if name in names:
+                errors.append(f"{rel}[{i}]: name {entry['name']!r} is already row {names[name]}")
+            elif name in staging:
+                errors.append(f"{rel}[{i}]: name {entry['name']!r} collides with the .part of row {staging[name]}")
+            elif part in names:
+                errors.append(f"{rel}[{i}]: name {entry['name']!r} has a .part that collides with row {names[part]}")
+            names.setdefault(name, i)
+            staging.setdefault(part, i)
     return data, errors
 
 
