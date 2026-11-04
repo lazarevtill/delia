@@ -84,7 +84,8 @@ pub fn run() {
                 if spike() == "v2" {
                     // spike v2: the window and its WebView2 go; Open makes them again on the same page.
                     if let Some(w) = window.app_handle().get_webview_window(window.label()) {
-                        *LAST_PAGE.lock().unwrap() = w.url().ok().and_then(|u| u.fragment().map(String::from));
+                        *LAST_PAGE.lock().unwrap() =
+                            w.url().ok().and_then(|u| u.fragment().map(String::from));
                     }
                     eprintln!("spike {}: close destroys the window", now_ms());
                     return;
@@ -124,7 +125,9 @@ pub fn run() {
         .expect("the Tauri app builds")
         .run(|app, event| {
             // spike v2: the last window closing is not Quit; Quit (`app.exit(0)`) carries a code.
-            if let RunEvent::ExitRequested { code: None, api, .. } = &event
+            if let RunEvent::ExitRequested {
+                code: None, api, ..
+            } = &event
                 && spike() == "v2"
             {
                 api.prevent_exit();
@@ -202,16 +205,20 @@ fn show_main(app: &AppHandle) {
         let _ = window.set_focus();
         resume(&window);
     } else if spike() == "v2" {
-        let page = LAST_PAGE.lock().unwrap().take().or_else(|| Some("home".into()));
+        let page = LAST_PAGE
+            .lock()
+            .unwrap()
+            .take()
+            .or_else(|| Some("home".into()));
         if let Err(e) = main_window(app, true, page) {
             eprintln!("spike: the window could not be made again: {e}");
         }
     }
 }
 
-/// spike: a second launch is Open, as today. `--poke <id>` instead sends `notes-changed` for that note without
-/// showing anything; `--page <p> [--note <id>]` also moves the shown page there and selects the note, as the WinUI
-/// spike's flags did, without UI Automation (which makes Chromium build its accessibility tree).
+/// spike: a second launch is Open, as today. `--quit` is the tray's Quit. `--poke <id>` sends `notes-changed` for
+/// that note without showing anything; `--page <p> [--note <id>]` also moves the shown page there and selects the
+/// note, as the WinUI spike's flags did, without UI Automation (which makes Chromium build its accessibility tree).
 fn second_launch(app: &AppHandle, args: &[String]) {
     let arg = |name: &str| {
         args.iter()
@@ -219,9 +226,18 @@ fn second_launch(app: &AppHandle, args: &[String]) {
             .and_then(|i| args.get(i + 1))
             .cloned()
     };
+    if args.iter().any(|a| a == "--quit") {
+        eprintln!("spike {}: quit", now_ms());
+        app.exit(0); // what the tray's Quit does
+        return;
+    }
     if let Some(id) = arg("--poke") {
-        eprintln!("spike {}: poke {id}", now_ms());
-        let _ = app.emit("notes-changed", serde_json::json!({ "id": id }));
+        // `--times n`: n events at once, as an hour of recording while hidden sends one a second.
+        let times: u32 = arg("--times").and_then(|t| t.parse().ok()).unwrap_or(1);
+        eprintln!("spike {}: poke {id} x{times}", now_ms());
+        for _ in 0..times {
+            let _ = app.emit("notes-changed", serde_json::json!({ "id": id }));
+        }
         return;
     }
     if let Some(page) = arg("--page") {
@@ -252,16 +268,21 @@ fn suspend(window: &WebviewWindow) {
             return;
         };
         if variant == "v1b" {
-            let low = core
-                .cast::<ICoreWebView2_19>()
-                .and_then(|c| c.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW));
+            let low = core.cast::<ICoreWebView2_19>().and_then(|c| {
+                c.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW)
+            });
             eprintln!("spike {}: memory target low: {low:?}", now_ms());
         }
         let handler = TrySuspendCompletedHandler::create(Box::new(|result, suspended| {
-            eprintln!("spike {}: TrySuspend done: {result:?}, suspended {suspended}", now_ms());
+            eprintln!(
+                "spike {}: TrySuspend done: {result:?}, suspended {suspended}",
+                now_ms()
+            );
             Ok(())
         }));
-        let call = core.cast::<ICoreWebView2_3>().and_then(|c| c.TrySuspend(&handler));
+        let call = core
+            .cast::<ICoreWebView2_3>()
+            .and_then(|c| c.TrySuspend(&handler));
         eprintln!("spike {}: TrySuspend called: {call:?}", now_ms());
     });
 }
@@ -278,12 +299,18 @@ fn resume(window: &WebviewWindow) {
             return;
         };
         let mut suspended = BOOL::default();
-        let read = core.cast::<ICoreWebView2_3>().and_then(|c| c.IsSuspended(&mut suspended));
-        eprintln!("spike {}: on Open IsSuspended {read:?} {}", now_ms(), suspended.as_bool());
+        let read = core
+            .cast::<ICoreWebView2_3>()
+            .and_then(|c| c.IsSuspended(&mut suspended));
+        eprintln!(
+            "spike {}: on Open IsSuspended {read:?} {}",
+            now_ms(),
+            suspended.as_bool()
+        );
         if variant == "v1b" {
-            let _ = core
-                .cast::<ICoreWebView2_19>()
-                .and_then(|c| c.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL));
+            let _ = core.cast::<ICoreWebView2_19>().and_then(|c| {
+                c.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL)
+            });
         }
         let _ = controller.SetIsVisible(true);
     });
