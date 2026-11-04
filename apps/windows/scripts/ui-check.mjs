@@ -6,6 +6,9 @@
 //
 // `--line-file <path>` takes the line from a UTF-8 file instead of an argument, for shells that pass non-ASCII
 // arguments in the system code page (Windows PowerShell 5.1).
+//
+// `--selected` clicks nothing: for a window made again after a close, it waits for the Notes page with the note
+// already selected, then for the line.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -15,14 +18,16 @@ function args() {
   for (let i = 2; i < process.argv.length; i++) {
     const flag = process.argv[i].match(/^--([a-z][a-z-]*)$/);
     if (flag) {
-      out[flag[1]] = process.argv[i + 1];
-      i += 1;
+      const value = process.argv[i + 1];
+      const bare = value === undefined || value.startsWith("--");
+      out[flag[1]] = bare ? true : value;
+      i += bare ? 0 : 1;
     }
   }
   return out;
 }
 
-const { port, note, line, "line-file": lineFile, shot } = args();
+const { port, note, line, "line-file": lineFile, shot, selected } = args();
 let waitedFor = line;
 if (lineFile !== undefined) {
   const whole = await readFile(lineFile, { encoding: "utf-8" });
@@ -67,30 +72,43 @@ function send(method, params = {}) {
   });
 }
 
-async function click(selector) {
+/** Evaluates `expression` in the page until it is true, for up to 10 s; else prints `missing` and exits. */
+async function until(expression, missing) {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
-    const found = await send("Runtime.evaluate", {
-      expression: `(() => {
-        const element = document.querySelector(${JSON.stringify(selector)});
-        if (element === null) return false;
-        element.click();
-        return true;
-      })()`,
-      returnByValue: true,
-    });
+    const found = await send("Runtime.evaluate", { expression, returnByValue: true });
     if (found.result.result.value) {
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  console.error(`missing ${selector}`);
+  console.error(missing);
   process.exit(1);
 }
 
+function click(selector) {
+  return until(
+    `(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      if (element === null) return false;
+      element.click();
+      return true;
+    })()`,
+    `missing ${selector}`,
+  );
+}
+
 await send("Runtime.enable");
-await click('[data-page="notes"]');
-await click(`[data-note-id="${note}"]`);
+const noteButton = `[data-note-id="${note}"]`;
+if (selected) {
+  await until(
+    `location.hash === "#notes" && document.querySelector(${JSON.stringify(noteButton)})?.getAttribute("aria-current") === "true"`,
+    `the Notes page never showed note ${note} selected`,
+  );
+} else {
+  await click('[data-page="notes"]');
+  await click(noteButton);
+}
 
 const deadline = Date.now() + 10_000;
 let text = "";
