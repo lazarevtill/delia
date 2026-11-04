@@ -8,12 +8,12 @@
 
 use crate::Inner;
 use crate::engines::Decoder;
-use delia_audio::{SAMPLE_RATE, read_wav, read_wav_range, wav_len};
+use delia_audio::{SAMPLE_RATE, read_wav_range, wav_len};
 use delia_core::language::{heard_enough, sounds_russian};
 use delia_core::note::{ErrorCode, Language, NoteStatus, SourceKind, VoicePrint};
 use delia_core::pipeline::{Pipeline, PipelineEffect as Fx, PipelineEvent as Ev};
 use delia_core::transcript::{TimedWord, Turn, build, build_room};
-use delia_core::voice::{centroid, merging_fragments, quantize_q15};
+use delia_core::voice::{centroid, quantize_q15};
 use delia_speech::{Chunk, EngineKind, plan_chunks_from, transcript_params};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -399,45 +399,48 @@ fn keep_or_sweep(inner: &Inner) -> std::io::Result<()> {
 }
 
 /// R33: the voices come from the source `voices_source` picks, and from the microphone only when it holds more than
-/// one voice; else nothing is diarized. The speech engine is released first, and the diarizer takes the whole
-/// recording of that source at once. Its turns are merged (voice-prints R2) and kept for saving.
+/// one voice; else nothing is diarized. The speech engine is released first. The diarizer takes the source one part
+/// of at most `partSeconds` at a time; the parts' turns are merged (voice-prints R2) and joined into persons
+/// (voice-prints R6), and kept for saving.
 fn diarize(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> Option<Ev> {
     state.decoder = None;
-    let total_ms = |source: SourceKind| {
-        plan.kinds
-            .iter()
-            .position(|kind| *kind == source)
-            .and_then(|i| plan.totals_ms.get(i).copied())
-            .unwrap_or(0)
-    };
-    let heard = |source: SourceKind| {
-        (
-            state.words[slot(source)].len(),
-            total_ms(source) as f64 / 1000.0,
-        )
-    };
-    let Some(source) =
-        delia_speech::voices_source(heard(SourceKind::System), heard(SourceKind::Microphone))
-    else {
+    let Some(source) = delia_speech::voices_source(
+        state.words[slot(SourceKind::System)].len(),
+        state.words[slot(SourceKind::Microphone)].len(),
+    ) else {
         return Some(Ev::Diarized);
     };
-    let total_ms = total_ms(source);
+    let total_ms = plan
+        .kinds
+        .iter()
+        .position(|kind| *kind == source)
+        .and_then(|i| plan.totals_ms.get(i).copied())
+        .unwrap_or(0);
     inner.progress(id, ProgressStage::Speakers, 0, total_ms);
-    let samples = match read_wav(&inner.store.audio_path(id, source)) {
-        Ok(samples) => samples,
-        Err(e) => {
-            return Some(Ev::StepFailed {
-                code: ErrorCode::AudioUnreadable,
-                detail: crate::os_detail(
-                    &format!("could not read the {} audio", source.as_str()),
-                    &e,
-                ),
-            });
-        }
+    let path = inner.store.audio_path(id, source);
+    let unreadable = |e: &std::io::Error| Ev::StepFailed {
+        code: ErrorCode::AudioUnreadable,
+        detail: crate::os_detail(&format!("could not read the {} audio", source.as_str()), e),
     };
-    let turns = match inner.engines.diarize(&samples) {
+    let total = match wav_len(&path) {
+        Ok(total) => total,
+        Err(e) => return Some(unreadable(&e)),
+    };
+    let found = delia_speech::diarize_in_parts(
+        total,
+        delia_speech::part_samples(),
+        delia_speech::link_similarity(),
+        |offset, len| read_wav_range(&path, offset, len),
+        |part| inner.engines.diarize(part),
+        |offset| {
+            let done_ms = offset as u64 * 1000 / u64::from(SAMPLE_RATE);
+            inner.progress(id, ProgressStage::Speakers, done_ms, total_ms);
+        },
+    );
+    let turns = match found {
         Ok(turns) => turns,
-        Err(reason) => {
+        Err(delia_speech::PartsError::Read(e)) => return Some(unreadable(&e)),
+        Err(delia_speech::PartsError::Diarize(reason)) => {
             eprintln!("could not tell the voices of note {id} apart: {reason}");
             return Some(Ev::StepFailed {
                 code: ErrorCode::DiarizeFailed,
@@ -445,8 +448,6 @@ fn diarize(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> Option
             });
         }
     };
-    drop(samples);
-    let turns = merging_fragments(turns, &delia_speech::fragment_params());
     state.voices = match source {
         SourceKind::System => Some(Voices::Call(turns)),
         SourceKind::Microphone => {

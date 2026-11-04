@@ -1,0 +1,47 @@
+{
+  "rules": [
+    "R3",
+    "R6"
+  ],
+  "min_similarity": 0.5,
+  "parts": [
+    [
+      {
+        "speaker": "A",
+        "start": 0,
+        "end": 10,
+        "print": [
+          1,
+          0
+        ]
+      }
+    ],
+    [
+      {
+        "speaker": "X",
+        "start": 30,
+        "end": 40,
+        "print": [
+          0.6,
+          0.8
+        ]
+      }
+    ],
+    [
+      {
+        "speaker": "Z",
+        "start": 60,
+        "end": 70,
+        "print": [
+          0.2,
+          0.98
+        ]
+      }
+    ]
+  ],
+  "expected": [
+    "0:A",
+    "0:A",
+    "0:A"
+  ]
+}
