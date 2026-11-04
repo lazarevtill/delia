@@ -14,7 +14,7 @@ The Mac app's identity, data folder, menu-bar icon, main window, setup steps and
 - The data folder is `~/Library/Application Support/cloud.lazarev.delia/`, created at startup, with the identifier from the bundled `app.json`.
 - If it cannot be created, an alert names the folder and the macOS error, and Delia exits with code 1. A config file missing from the bundle, or a setup step list the runner rejects, shows the same alert with the error.
 - It holds `setup-state.json` ([Storage](../architecture/storage.md)).
-- Errors go to the unified log as error codes only, with the bundle identifier as the subsystem: `log show --last 1h --predicate 'subsystem == "cloud.lazarev.delia"'`. Delia writes no log file of its own.
+- Errors go to the unified log as error codes only, with the bundle identifier as the subsystem: `/usr/bin/log show --last 1h --predicate 'subsystem == "cloud.lazarev.delia"'`. Delia writes no log file of its own.
 
 ## The menu-bar icon
 
@@ -26,7 +26,7 @@ The Mac app's identity, data folder, menu-bar icon, main window, setup steps and
 
 - There is one window, `main`. At launch, if setup is not complete, it opens on the Setup page; otherwise only the menu-bar icon shows, and Open Delia opens the window. A window open at quit is not restored at the next launch.
 - While the window is open, Delia is a regular app with a Dock icon and a menu bar. Closing the window releases its views and hides Delia, which makes the app in line before it active, and Delia leaves the Dock.
-- A sidebar leads to Home, Notes, Settings, and Setup until setup is complete. Every page works during setup.
+- A sidebar leads to Home, Notes and Settings, and to Setup if setup was not complete at launch; the Setup row stays until the next launch. Every page works during setup.
   - Home shows how many setup steps are done until setup is complete; a click on it opens Setup.
   - Notes says there are no notes yet.
   - Settings has a Setup section with the same step list as the Setup page: each step's state and reason, Retry and Skip on a failed step, and Run again on a done or skipped one.
@@ -52,7 +52,7 @@ Run these from the repository root. [Build](../operations/build.md) says how to 
 | `swift test --package-path apps/mac/Packages/DeliaCore` | Runs the pure rules' tests, the shared setup fixtures among them. |
 | `swift test --package-path apps/mac/Packages/DeliaKit` | Runs the store tests. |
 | `xcodegen --spec apps/mac/project.yml` | Writes `Delia.xcodeproj` and its `Info.plist` next to `project.yml`; git ignores both. Run it after a change to `project.yml` and after adding or removing a source file. |
-| `xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -derivedDataPath apps/mac/DerivedData -quiet build` | Builds `Delia.app` into `DerivedData/Build/Products/Debug/` in `apps/mac`. |
+| `xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build` | Builds `Delia.app` into `DerivedData/Build/Products/Debug/` in `apps/mac`. |
 | `open apps/mac/DerivedData/Build/Products/Debug/Delia.app` | Starts the debug build. |
 
 After a change to `shared/strings/catalog.json`, run `python3 tools/delia.py strings` from the repository root to regenerate the string accessors.

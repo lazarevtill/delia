@@ -4,6 +4,9 @@
 import AppKit
 import DeliaStore
 import SwiftUI
+import os
+
+private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "window")
 
 enum Page: String, CaseIterable, Identifiable {
     case home, notes, settings, setup
@@ -35,13 +38,14 @@ struct MainWindow: View {
 
     init(setup: SetupController) {
         self.setup = setup
-        // While setup is not complete the window opens on Setup (setup R13).
-        _page = State(initialValue: setup.isComplete ? .home : .setup)
+        // If setup was not complete at launch, the window opens on Setup (setup R13). The launch state, not the live
+        // one: the steps finish within milliseconds, and the page must not depend on which event SwiftUI handles first.
+        _page = State(initialValue: setup.completeAtLaunch ? .home : .setup)
     }
 
     var body: some View {
         NavigationSplitView {
-            List(Page.allCases.filter { $0 != .setup || !setup.isComplete }, selection: $page) { page in
+            List(Page.allCases.filter { $0 != .setup || !setup.completeAtLaunch }, selection: $page) { page in
                 Label(page.title, systemImage: page.symbol)
             }
             .accessibilityLabel(S.navLabel())
@@ -70,6 +74,10 @@ struct MainWindow: View {
     /// (docs/platforms/mac.md, The run check).
     private func report(_ page: Page?) {
         guard let file = UserDefaults.standard.string(forKey: "DeliaRunCheck") else { return }
-        try? writeAtomic(Data("\(page?.rawValue ?? "closed")\n".utf8), to: URL(filePath: file))
+        do {
+            try writeAtomic(Data("\(page?.rawValue ?? "closed")\n".utf8), to: URL(filePath: file))
+        } catch {
+            log.error("could not write the run-check report: \((error as NSError).code, privacy: .public)")
+        }
     }
 }

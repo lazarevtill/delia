@@ -72,7 +72,7 @@ The last command must print the XcodeGen version in [Dependencies](../architectu
 swift test --package-path apps/mac/Packages/DeliaCore
 swift test --package-path apps/mac/Packages/DeliaKit
 xcodegen --spec apps/mac/project.yml
-xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -derivedDataPath apps/mac/DerivedData -quiet build
+xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
 ```
 
 The packages build and test on their own, reading `shared/` from the checkout. The app bundles the JSON files of `shared/config/` and the brand art straight from `shared/`, through `project.yml`. `Delia.xcodeproj` and its `Info.plist` are generated, and git ignores them and `DerivedData`. [Mac](../platforms/mac.md) describes every command and the run check.

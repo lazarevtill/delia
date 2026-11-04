@@ -24,7 +24,7 @@ Start at [docs/README.md](docs/README.md): every doc, one line each. The design 
 - Mac, from the repository root ([Mac](docs/platforms/mac.md)):
   - package tests: `swift test --package-path apps/mac/Packages/DeliaCore` and `swift test --package-path apps/mac/Packages/DeliaKit`
   - the Xcode project, after a change to `apps/mac/project.yml` or a source file added or removed: `xcodegen --spec apps/mac/project.yml`
-  - debug build of `Delia.app` into `apps/mac/DerivedData`: `xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -derivedDataPath apps/mac/DerivedData -quiet build`
+  - debug build of `Delia.app` into `DerivedData` in `apps/mac`: `xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build`
   - run check, against a launch with `-DeliaRunCheck <file>`: [Mac](docs/platforms/mac.md)
 
 ## Rules
