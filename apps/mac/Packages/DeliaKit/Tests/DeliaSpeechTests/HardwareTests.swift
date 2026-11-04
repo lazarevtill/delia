@@ -1,7 +1,7 @@
 // The engine stage's accuracy (Mac design 4), as opt-in hardware tests: each loads a model from the models folder
-// and reads a reference of the speech fixtures (docs/development/hardware-tests.md). They run only with
-// DELIA_HW_TESTS=1 and are skipped otherwise. Timing, memory and energy come from delia-speech-bench, never from
-// a test.
+// and reads a reference of the speech fixtures (docs/development/hardware-tests.md). Model tests run only with
+// DELIA_HW_TESTS=1; configuration validation and pure regressions always run. Timing, memory and energy come
+// from delia-speech-bench, never from a test.
 
 import DeliaAudio
 import DeliaCore
@@ -47,7 +47,15 @@ private func wer(_ name: String, with engine: some SpeechEngine) async throws ->
 }
 
 /// The Parakeet variants the gate compares: the keys of `engines.mac.parakeetVariants`, sorted.
-private let variants = (try? speechConfig().engines.mac.parakeetVariants.keys.sorted()) ?? []
+private func accuracyVariants(load: () throws -> [String] = {
+    try speechConfig().engines.mac.parakeetVariants.keys.sorted()
+}) throws -> [String] {
+    let variants = try load()
+    guard !variants.isEmpty else { throw AccuracyConfigurationError.noVariants }
+    return variants
+}
+
+private enum AccuracyConfigurationError: Error { case noVariants, unreadable }
 
 private func loadParakeet(_ version: String) throws -> ParakeetEngine {
     try ParakeetEngine.load(modelsDir: try modelsDir(), config: try speechConfig().withParakeet(version: version), manifest: try modelManifest())
@@ -99,11 +107,140 @@ extension KeyedDecodingContainer<Key> {
     }
 }
 
+/// Start offsets of exact matches in a minimum-edit alignment, using R7's normalized words and scalar equality.
+/// Keep the full Levenshtein table to backtrace across any number of insertions, deletions or substitutions.
+private func wordTimeOffsets(_ words: [TimedWord], reference: [(text: String, start: Double)]) -> [Double] {
+    let decoded = words.flatMap { word in normalizedWords(word.text).map { (text: $0, start: word.start) } }
+    var distance = Array(repeating: Array(repeating: 0, count: decoded.count + 1), count: reference.count + 1)
+    for i in 0...reference.count { distance[i][0] = i }
+    for j in 0...decoded.count { distance[0][j] = j }
+    for i in reference.indices {
+        for j in decoded.indices {
+            let same = reference[i].text.unicodeScalars.elementsEqual(decoded[j].text.unicodeScalars)
+            distance[i + 1][j + 1] = min(distance[i][j] + (same ? 0 : 1), distance[i][j + 1] + 1, distance[i + 1][j] + 1)
+        }
+    }
+
+    var i = reference.count
+    var j = decoded.count
+    var offsets: [Double] = []
+    while i > 0 || j > 0 {
+        if i > 0, j > 0 {
+            let same = reference[i - 1].text.unicodeScalars.elementsEqual(decoded[j - 1].text.unicodeScalars)
+            // Prefer the diagonal on ties; only an exact match contributes a time offset.
+            if distance[i][j] == distance[i - 1][j - 1] + (same ? 0 : 1) {
+                if same { offsets.append(abs(decoded[j - 1].start - reference[i - 1].start)) }
+                i -= 1
+                j -= 1
+                continue
+            }
+        }
+        if i > 0, distance[i][j] == distance[i - 1][j] + 1 {
+            i -= 1
+        } else {
+            j -= 1
+        }
+    }
+    return offsets.reversed()
+}
+
+/// The bounds of individual words; adjacency is checked separately.
+private func wordTimesAreValid(_ words: [TimedWord], duration: Double) -> Bool {
+    !words.isEmpty && words.allSatisfy {
+        $0.start.isFinite && $0.end.isFinite && $0.start >= 0 && $0.start <= $0.end && $0.end <= duration + 1e-9
+    }
+}
+
+/// Pure regressions for the accuracy checks: these need neither models nor DELIA_HW_TESTS.
+struct AccuracyValidationTests {
+    // spec: speech R7 R10 R11
+    @Test func accuracyConfigurationErrorsAreNotSwallowed() {
+        #expect(throws: AccuracyConfigurationError.unreadable) {
+            try accuracyVariants { throw AccuracyConfigurationError.unreadable }
+        }
+        #expect(throws: DecodingError.self) {
+            try accuracyVariants { try SpeechConfig(json: Data("{}".utf8)).engines.mac.parakeetVariants.keys.sorted() }
+        }
+    }
+
+    // spec: speech R7 R10 R11
+    @Test func accuracyRejectsAnEmptyVariantList() {
+        #expect(throws: AccuracyConfigurationError.noVariants) {
+            try accuracyVariants { [] }
+        }
+    }
+
+    // spec: speech R11
+    @Test func wordMatchingRecoversAfterFourMissingInitialWords() throws {
+        let fixture = try JSONDecoder().decode(WordFixture.self, from: Data(contentsOf: fixtures.appending(path: "librispeech-6930-75918.words.json")))
+        let reference = fixture.words.map { (text: normalizedWords($0.text).joined(), start: Double($0.startMs) / 1000) }
+        let words = fixture.words.dropFirst(4).map {
+            TimedWord(text: $0.text, start: Double($0.startMs) / 1000, end: Double($0.endMs) / 1000)
+        }
+        let offsets = wordTimeOffsets(words, reference: reference)
+        #expect(offsets.count == 122)
+        #expect(offsets.allSatisfy { $0 == 0 }, "the remaining words keep their exact reference starts")
+    }
+
+    // spec: speech R5 R11
+    @Test func theFinalWordCannotEndBeforeItStarts() {
+        let words = [TimedWord(text: "first", start: 0, end: 1), TimedWord(text: "last", start: 1, end: 0)]
+        #expect(!wordTimesAreValid(words, duration: 2))
+    }
+
+    // spec: speech R11
+    @Test func wordMatchingRecoversAcrossInsertionsAndDeletions() {
+        let reference = (0..<10).map { (text: "word\($0)", start: Double($0)) }
+        let words = [0, 1, 6, 7, 8, 9].map { TimedWord(text: "word\($0)", start: Double($0), end: Double($0) + 0.5) }
+        let inserted = (0..<4).map { TimedWord(text: "extra\($0)", start: 2, end: 2) }
+        let offsets = wordTimeOffsets(Array(words.prefix(2)) + inserted + words.dropFirst(2), reference: reference)
+        #expect(offsets == Array(repeating: 0, count: 6))
+    }
+
+    // spec: speech R7 R11
+    @Test func wordMatchingUsesNormalizedWordsAndHandlesEmptyOutput() {
+        let reference = [(text: "alpha", start: 0.0), (text: "11", start: 1.0), (text: "35", start: 1.0), (text: "omega", start: 2.0)]
+        let words = [TimedWord(text: "ALPHA!", start: 0, end: 1), TimedWord(text: "11:35", start: 1, end: 2), TimedWord(text: "omega", start: 2, end: 3)]
+        #expect(wordTimeOffsets(words, reference: reference) == [0, 0, 0, 0])
+        #expect(wordTimeOffsets([], reference: reference).isEmpty)
+        #expect(wordTimeOffsets(words, reference: []).isEmpty)
+    }
+
+    // spec: speech R5 R11
+    @Test func everyWordMustHaveFiniteOrderedTimesWithinTheAudio() {
+        let invalid = [
+            TimedWord(text: "bad", start: .nan, end: 1),
+            TimedWord(text: "bad", start: 0, end: .nan),
+            TimedWord(text: "bad", start: -.infinity, end: 1),
+            TimedWord(text: "bad", start: 0, end: .infinity),
+            TimedWord(text: "bad", start: .infinity, end: .infinity),
+            TimedWord(text: "bad", start: -1, end: 0),
+            TimedWord(text: "bad", start: 1, end: 0),
+            TimedWord(text: "bad", start: 1, end: 3),
+        ]
+        let valid = TimedWord(text: "valid", start: 1, end: 2)
+        for word in invalid {
+            #expect(!wordTimesAreValid([word], duration: 2), "a single word: \(word)")
+            #expect(!wordTimesAreValid([word, valid], duration: 2), "an earlier word: \(word)")
+            #expect(!wordTimesAreValid([valid, word], duration: 2), "the final word: \(word)")
+        }
+        #expect(wordTimesAreValid([TimedWord(text: "first", start: 0, end: 1), valid], duration: 2))
+        #expect(wordTimesAreValid([TimedWord(text: "boundary", start: 2, end: 2)], duration: 2))
+    }
+}
+
 /// One at a time: two Core ML loads at once would share the machine.
 @Suite(.serialized)
 struct HardwareTests {
+    // This runs even without models and without parameterized cases.
+    // spec: speech R7 R10 R11
+    @Test func accuracyHasConfiguredVariants() throws {
+        let configured = try accuracyVariants()
+        try #require(!configured.isEmpty, "engines.mac.parakeetVariants must name at least one variant")
+    }
+
     // spec: speech R7
-    @Test(.enabled(if: hardware, "loads each Parakeet Core ML variant and transcribes the 47 s English reference; DELIA_HW_TESTS=1"), arguments: variants)
+    @Test(.enabled(if: hardware, "loads each Parakeet Core ML variant and transcribes the 47 s English reference; DELIA_HW_TESTS=1"), arguments: try accuracyVariants())
     func parakeetReadsTheReference(version: String) async throws {
         print("Parakeet \(version):")
         let wer = try await wer("librispeech-6930-75918", with: try loadParakeet(version))
@@ -111,7 +248,7 @@ struct HardwareTests {
     }
 
     // spec: speech R9
-    @Test(.enabled(if: hardware, "loads each Parakeet Core ML variant and transcribes the 40 s Russian reference, for the gate's Russian rule; DELIA_HW_TESTS=1"), arguments: variants)
+    @Test(.enabled(if: hardware, "loads each Parakeet Core ML variant and transcribes the 40 s Russian reference, for the gate's Russian rule; DELIA_HW_TESTS=1"), arguments: try accuracyVariants())
     func parakeetReadsTheRussianReference(version: String) async throws {
         print("Parakeet \(version):")
         let wer = try await wer("fleurs-ru", with: try loadParakeet(version))
@@ -123,7 +260,7 @@ struct HardwareTests {
     }
 
     // spec: speech R10
-    @Test(.enabled(if: hardware, "loads each Parakeet Core ML variant and transcribes the 38 s Spanish reference; DELIA_HW_TESTS=1"), arguments: variants)
+    @Test(.enabled(if: hardware, "loads each Parakeet Core ML variant and transcribes the 38 s Spanish reference; DELIA_HW_TESTS=1"), arguments: try accuracyVariants())
     func parakeetReadsTheSpanishReference(version: String) async throws {
         let reference = normalizedWords(try String(contentsOf: fixtures.appending(path: "fleurs-es.txt"), encoding: .utf8))
         #expect(reference.count == 52 && reference.first == "esto" && reference.last == "m", "the Spanish reference as built")
@@ -133,34 +270,23 @@ struct HardwareTests {
     }
 
     // spec: speech R11
-    @Test(.enabled(if: hardware, "loads each Parakeet Core ML variant and checks the word times of the English reference; DELIA_HW_TESTS=1"), arguments: variants)
+    @Test(.enabled(if: hardware, "loads each Parakeet Core ML variant and checks the word times of the English reference; DELIA_HW_TESTS=1"), arguments: try accuracyVariants())
     func parakeetTimesTheWords(version: String) async throws {
         let fixture = try JSONDecoder().decode(WordFixture.self, from: Data(contentsOf: fixtures.appending(path: "librispeech-6930-75918.words.json")))
-        let reference = fixture.words.map { (text: normalizedWords($0.text).joined(), start: Double($0.startMs) / 1000) }
+        let reference = fixture.words.flatMap { word in
+            normalizedWords(word.text).map { (text: $0, start: Double(word.startMs) / 1000) }
+        }
         #expect(reference.count == 126 && reference.first?.text == "concord" && reference.last?.text == "france", "the fixture as built")
         let samples = try readWav(fixtures.appending(path: "librispeech-6930-75918.wav"))
         let words = try #require(await transcribe(samples, with: try loadParakeet(version)), "every chunk decodes")
-        // Each decoded word is matched to the next reference word with the same text, looking at most three words
-        // ahead, so an inserted or missed word moves the match on instead of losing the rest.
-        var next = 0
-        var matched = 0
-        var within = 0
-        var worst = 0.0
-        for word in words {
-            let text = normalizedWords(word.text).joined()
-            guard !text.isEmpty, let k = (next..<min(next + 4, reference.count)).first(where: { reference[$0].text == text }) else { continue }
-            matched += 1
-            let off = abs(word.start - reference[k].start)
-            worst = max(worst, off)
-            if off <= 0.5 {
-                within += 1
-            }
-            next = k + 1
-        }
+        let offsets = wordTimeOffsets(words, reference: reference)
+        let matched = offsets.count
+        let within = offsets.filter { $0 <= 0.5 }.count
+        let worst = offsets.max() ?? 0
+        #expect(wordTimesAreValid(words, duration: seconds(samples.count)), "every word has valid times within the audio")
         for (a, b) in zip(words, words.dropFirst()) {
-            #expect(a.start <= a.end && a.end <= b.start + 1e-9, "words are in order: \(a) then \(b)")
+            #expect(a.end <= b.start + 1e-9, "words are in order: \(a) then \(b)")
         }
-        #expect(words.last.map { $0.end <= seconds(samples.count) + 1e-9 } == true, "the last word ends within the audio")
         print("Parakeet \(version): \(matched) of \(reference.count) reference words matched, \(within) within 0.5 s, worst \(String(format: "%.2f", worst)) s")
         #expect(matched * 10 >= reference.count * 9, "at least 90 % of the reference words are found in order")
         #expect(within == matched, "every matched word starts within 0.5 s of the reference")

@@ -27,7 +27,7 @@ The user-facing behaviour below is implemented on Windows:
 - **R8** On Windows, Russian uses GigaAM v3 e2e_rnnt through sherpa-onnx, like Parakeet, in chunks of at most 20 s.
 - **R9** On the Russian reference (`shared/fixtures/speech/fleurs-ru.wav`), GigaAM's word error rate on Windows is at most 12 %. On the Mac, the Parakeet hardware test measures both variants and enforces the same limit only with `DELIA_RUSSIAN_ENGINE=parakeet`; `pending` and `gigaam` report the rate without enforcing it. The Mac GigaAM engine is not built yet.
 - **R10** On the Spanish reference (`shared/fixtures/speech/fleurs-es.wav`), Parakeet's word error rate is at most 10 %.
-- **R11** On the English reference's word times (`shared/fixtures/speech/librispeech-6930-75918.words.json`), at least 90 % of the reference words are found in the decoded words in order, and every one of them starts within 0.5 s of its reference start. The decoded words are in time order, each ending no later than the next starts, and the last ends within the audio (R5).
+- **R11** On the English reference's word times (`shared/fixtures/speech/librispeech-6930-75918.words.json`), at least 90 % of the reference words are found in the decoded words in order, and every one of them starts within 0.5 s of its reference start. The Mac test matches normalized words by Levenshtein alignment, so insertions and deletions do not prevent later matches. Every decoded word has finite times with `0 <= start <= end <= audio duration` (R5). Adjacency is checked separately: each word ends no later than the next starts.
 
 ## Known limits
 
