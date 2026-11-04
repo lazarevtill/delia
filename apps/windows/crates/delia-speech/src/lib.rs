@@ -14,8 +14,8 @@ use delia_core::transcript::BuildParams;
 
 pub use chunks::{Chunk, plan_chunks, plan_chunks_from};
 pub use diarize::{
-    diarize, diarizer_installed, diarizer_set, embedding_model, fragment_params, turn_prints,
-    voices_source,
+    PartsError, diarize, diarize_in_parts, diarizer_installed, diarizer_set, embedding_model,
+    fragment_params, turn_prints, voices_source,
 };
 pub use engine::{EngineKind, Recognizer, SpeechError, transcribe};
 use words::words_from_tokens;
