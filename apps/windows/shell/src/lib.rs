@@ -13,6 +13,7 @@ use setup::Setup;
 use std::os::windows::io::IntoRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use strings::s;
 use tauri::{
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
@@ -72,6 +73,7 @@ pub fn run() {
             app.manage(MainWindow {
                 data: dir.root().to_path_buf(),
                 closed: Mutex::default(),
+                building: AtomicBool::new(false),
             });
             let setup = Setup::new(dir)?;
             let complete = setup.is_complete();
@@ -79,8 +81,8 @@ pub fn run() {
             // The notes open after the setup state: their runner then finds the models setup reports installed.
             app.manage(notes::open(app.handle(), models, store, notes_dir));
             // While setup is not complete the window opens at launch (setup R13); otherwise only the tray icon shows.
-            if !complete {
-                main_window(app.handle())?.show()?;
+            if !complete && let Some(window) = main_window(app.handle())? {
+                window.show()?;
             }
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())
@@ -125,6 +127,9 @@ struct MainWindow {
     /// than `LOCALAPPDATA`, so a test launch with its own `LOCALAPPDATA` would write its profile into the real one.
     data: PathBuf,
     closed: Mutex<Closed>,
+    /// Whether a window is being made. WebView2 runs Windows messages while it starts, so a second Open can come in
+    /// on the same thread in the middle; a second build there would wait forever on the first.
+    building: AtomicBool,
 }
 
 /// What the window last closed leaves for the next one.
@@ -170,10 +175,20 @@ fn shown_maximized(placement: &WINDOWPLACEMENT) -> bool {
             && placement.flags & WPF_RESTORETOMAXIMIZED != 0)
 }
 
+/// A new main window, hidden; `None` when one is already being made, which then shows itself as its caller does.
+fn main_window(app: &AppHandle) -> tauri::Result<Option<WebviewWindow>> {
+    let state = app.state::<MainWindow>();
+    if state.building.swap(true, Ordering::SeqCst) {
+        return Ok(None);
+    }
+    let made = make_window(app, &state);
+    state.building.store(false, Ordering::SeqCst);
+    made.map(Some)
+}
+
 /// The window from tauri.conf.json, hidden, where the closed one was: at its URL (`window_path`), and at its place on
 /// the screen. Its WebView2 profile, `EBWebView`, goes in the data folder.
-fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    let state = app.state::<MainWindow>();
+fn make_window(app: &AppHandle, state: &MainWindow) -> tauri::Result<WebviewWindow> {
     let closed = state.closed.lock().unwrap().clone();
     let path = window_path(closed.url.as_ref(), app.state::<Setup>().is_complete());
     let mut config = app.config().app.windows[0].clone();
@@ -222,7 +237,9 @@ fn show_main(app: &AppHandle) {
     let window = match app.get_webview_window("main") {
         Some(window) => window,
         None => match main_window(app) {
-            Ok(window) => window,
+            Ok(Some(window)) => window,
+            // Another Open is making the window, and shows it when it is made.
+            Ok(None) => return,
             Err(e) => {
                 eprintln!("could not open the window: {e}");
                 return;
