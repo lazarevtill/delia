@@ -11,11 +11,13 @@ The Setup page and the step runner behind it: the steps, the rules both apps imp
 
 ## Steps
 
-Seven steps are defined, all automatic:
+On Windows seven steps are defined, all automatic:
 
 - `os-version` and `disk-space`, with no dependencies.
 - `model-parakeet`, `model-gigaam` and `model-diarizer`, which depend on `disk-space`. Each runs `install_set` for the set `shared/config/speech.json` names for its engine or for the diarizer ([Speech to text](speech.md)): `parakeet-tdt-0.6b-v3-int8`, `gigaam-v3-e2e-rnnt` and `diarizer-pyannote3-campplus` ([Model downloads](models.md)). Each shows how far it is in percent while it runs.
 - `mic-test` and `system-audio-test`, with no dependencies. Each opens the device a recording would use ([Recording and transcription](recording.md) R15) for `probeSeconds` (R16).
+
+On the Mac two steps are defined, both automatic and with no dependencies: `os-version` and `disk-space`.
 
 ## Rules
 
@@ -44,7 +46,7 @@ Seven steps are defined, all automatic:
 |---|---|---|
 | `maxParallel` | 3 | How many automatic steps run at once (R1, R2). |
 | `minFreeDiskBytes` | 5000000000 | The free bytes `disk-space` needs (R12). |
-| `minVersions` | `windows` 10.0.22000, `macos` 15.0 | The lowest system version `os-version` accepts on each platform (R11). |
+| `minVersions` | `windows` 10.0.22000, `macos` 26.0 | The lowest system version `os-version` accepts on each platform (R11). |
 | `progressIntervalMs` | 250 | The shortest time between two progress reports of a running step. |
 
 `probeSeconds` in `shared/config/recording.json` (2) is how long the device tests listen (R16).
@@ -115,6 +117,9 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 
 ## Code
 
+- Mac: `apps/mac/Packages/DeliaCore`: the runner (R1 to R10) and the free-space comparison and the rounded-down gigabytes of R12 in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/SetupRunner.swift`, R11 in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Version.swift`, the fixture test in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/SetupTests.swift`.
+- Mac: `apps/mac/Packages/DeliaKit`: the saved state in `apps/mac/Packages/DeliaKit/Sources/DeliaStore/SetupState.swift` and the free space of R12 in `apps/mac/Packages/DeliaKit/Sources/DeliaStore/Disk.swift`.
+- Mac: `apps/mac/App`: the step list, what each step does and saving after every event in `apps/mac/App/SetupController.swift`; opening the first launch on the Setup page (R13) in `apps/mac/App/DeliaApp.swift` and `apps/mac/App/MainWindow.swift`; the Setup page `apps/mac/App/Pages/SetupPage.swift`, the Setup section of `apps/mac/App/Pages/SettingsPage.swift` and the step list both show, `apps/mac/App/Pages/StepList.swift`.
 - Windows: `apps/windows/crates/delia-core`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/windows/crates/delia-core/src/setup.rs`, R11 in `apps/windows/crates/delia-core/src/version.rs`, the fixture test in `apps/windows/crates/delia-core/tests/fixtures.rs`.
 - Windows: `apps/windows/crates/delia-audio`: the device test of R16 in `apps/windows/crates/delia-audio/src/probe.rs`.
 - Windows: `apps/windows/crates/delia-store`: the saved state in `apps/windows/crates/delia-store/src/setup_state.rs` and the free space of R12 in `apps/windows/crates/delia-store/src/disk.rs`.

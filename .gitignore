@@ -6,5 +6,6 @@ dist/
 .build/
 DerivedData/
 apps/mac/Signing.xcconfig
+apps/mac/Info.plist
 .DS_Store
 __pycache__/

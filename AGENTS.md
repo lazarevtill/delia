@@ -21,11 +21,17 @@ Start at [docs/README.md](docs/README.md): every doc, one line each. The design 
   - debug build of `target\debug\delia.exe`: `npm run tauri build -- --debug --no-bundle`
   - UI run check, against a test launch with the WebView2 DevTools port: `node scripts/ui-check.mjs` ([Windows](docs/platforms/windows.md))
   - hardware tests (play audio, load models): `$env:DELIA_HW_TESTS=1; cargo test -p <crate> --locked -- --ignored --nocapture <name>` ([Hardware tests](docs/development/hardware-tests.md))
+- Mac, from the repository root ([Mac](docs/platforms/mac.md)):
+  - every check, before every pull request (there is no macOS CI): `apps/mac/scripts/check-all.sh`
+  - package tests: `swift test --package-path apps/mac/Packages/DeliaCore` and `swift test --package-path apps/mac/Packages/DeliaKit`
+  - the Xcode project, after a change to `apps/mac/project.yml` or a source file added or removed: `xcodegen --spec apps/mac/project.yml`
+  - debug build of `Delia.app` into `DerivedData` in `apps/mac`: `xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build`
+  - run check, against a launch with `-DeliaRunCheck <file>`: [Mac](docs/platforms/mac.md)
 
 ## Rules
 
 - **Identity:** `cloud.lazarev.delia`, display name `Delia`. These are the only lazarev.cloud strings allowed in the repo; nothing else about the owner's infrastructure goes in.
-- **Platforms:** Windows 11 (build 22000 or later); macOS 15.0 or later.
+- **Platforms:** Windows 11 (build 22000 or later); macOS 26.0 or later, Apple Silicon only.
 - **Data folder:** Windows `%LOCALAPPDATA%\cloud.lazarev.delia\`, never `%APPDATA%`; Mac `~/Library/Application Support/cloud.lazarev.delia/`.
 - **Versions:** every dependency, toolchain and GitHub Action is the latest stable release, checked against upstream and pinned exactly: Cargo `=x.y.z`, npm without `^` or `~`, Actions by full commit SHA with the version in a comment. Each one is listed in `docs/architecture/dependencies.md` with why it is needed and when it was checked.
 - **Nothing hardcoded:** identity, repo coordinates, URLs, limits and timings live in `shared/config/`. Apps read shared data at build time or from their own bundle, never from a path on the user's machine.
