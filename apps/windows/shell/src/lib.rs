@@ -12,10 +12,43 @@ use delia_store::DataDir;
 use setup::Setup;
 use std::os::windows::io::IntoRawHandle;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use strings::s;
-use tauri::{App, AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::webview::PageLoadEvent;
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
+};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    ICoreWebView2_3, ICoreWebView2_19,
+};
+use webview2_com::TrySuspendCompletedHandler;
+use windows::core::{BOOL, Interface};
 use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+
+/// spike: the tray behaviour under measurement, from `DELIA_SPIKE`: `v0` (today: hide), `v1` (hide and suspend the
+/// WebView2), `v1novis` (suspend without `IsVisible = false`), `v1b` (v1 plus memory target low), `v2` (destroy).
+fn spike() -> &'static str {
+    static VARIANT: OnceLock<String> = OnceLock::new();
+    VARIANT.get_or_init(|| std::env::var("DELIA_SPIKE").unwrap_or_else(|_| "v0".into()))
+}
+
+/// spike: wall-clock milliseconds, so the measuring script can line `delia.log` up with its own clock.
+fn now_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
+}
+
+/// spike: where the WebView2 keeps its data. The data folder, as Tauri's default is in normal use, but read from
+/// `LOCALAPPDATA` as `DataDir` does, so a throwaway `LOCALAPPDATA` holds it too.
+static WEBVIEW_DATA: OnceLock<PathBuf> = OnceLock::new();
+/// spike v2: the page the destroyed window was on, so Open brings it back there.
+static LAST_PAGE: Mutex<Option<String>> = Mutex::new(None);
+/// spike v2: when Open asked for the window, to time the page load of a recreated one.
+static OPEN_AT: Mutex<Option<u128>> = Mutex::new(None);
 
 /// The log in the data folder: Delia's error lines, a new file at each launch.
 const LOG_FILE: &str = "delia.log";
@@ -24,8 +57,8 @@ const PREVIOUS_LOG_FILE: &str = "delia.previous.log";
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show_main(app)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            second_launch(app, &args)
         }))
         .invoke_handler(tauri::generate_handler![
             setup::setup_view,
@@ -48,8 +81,19 @@ pub fn run() {
         .on_window_event(|window, event| {
             // Closing the window only hides it; Delia stays in the tray.
             if let WindowEvent::CloseRequested { api, .. } = event {
+                if spike() == "v2" {
+                    // spike v2: the window and its WebView2 go; Open makes them again on the same page.
+                    if let Some(w) = window.app_handle().get_webview_window(window.label()) {
+                        *LAST_PAGE.lock().unwrap() = w.url().ok().and_then(|u| u.fragment().map(String::from));
+                    }
+                    eprintln!("spike {}: close destroys the window", now_ms());
+                    return;
+                }
                 api.prevent_close();
                 let _ = window.hide();
+                if let Some(w) = window.app_handle().get_webview_window(window.label()) {
+                    suspend(&w);
+                }
             }
         })
         .setup(|app| {
@@ -58,6 +102,8 @@ pub fn run() {
             let dir = DataDir::system()
                 .unwrap_or_else(|e| data_folder_failed(&app.config().identifier, &e));
             log_to_data_folder(&dir);
+            eprintln!("spike {}: variant {}", now_ms(), spike());
+            let _ = WEBVIEW_DATA.set(dir.root().to_path_buf());
             tray::create(app)?;
             let store = delia_store::notes::NoteStore::open(&dir)?;
             let models = dir.root().join("models");
@@ -67,13 +113,23 @@ pub fn run() {
             app.manage(setup);
             // The notes open after the setup state: their runner then finds the models setup reports installed.
             app.manage(notes::open(app.handle(), models, store, notes_dir));
-            main_window(app, !complete)?;
+            // spike v2: no window at all while Delia sits in the tray.
+            if !(spike() == "v2" && complete) {
+                main_window(app.handle(), !complete, None)?;
+            }
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("the Tauri app builds")
         .run(|app, event| {
+            // spike v2: the last window closing is not Quit; Quit (`app.exit(0)`) carries a code.
+            if let RunEvent::ExitRequested { code: None, api, .. } = &event
+                && spike() == "v2"
+            {
+                api.prevent_exit();
+                return;
+            }
             if let RunEvent::ExitRequested { .. } = event
                 && let Some(notes) = app.try_state::<notes::NotesState>()
             {
@@ -103,30 +159,134 @@ fn new_log(dir: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// The window from tauri.conf.json, hidden; while setup is not complete it opens on the Setup page (setup R13).
-fn main_window(app: &App, show: bool) -> tauri::Result<()> {
+/// spike v2: `page` reopens a recreated window on the page the destroyed one was on.
+fn main_window(app: &AppHandle, show: bool, page: Option<String>) -> tauri::Result<()> {
     let mut config = app.config().app.windows[0].clone();
     config.visible = show;
     if show {
-        config.url = WebviewUrl::App("index.html#setup".into());
+        let page = page.unwrap_or_else(|| "setup".into());
+        config.url = WebviewUrl::App(format!("index.html#{page}").into());
     }
     // The page words itself in the shell's language (docs/development/strings.md), not the WebView's own.
-    WebviewWindowBuilder::from_config(app, &config)?
+    let mut builder = WebviewWindowBuilder::from_config(app, &config)?
         .title(s::app_name())
         .initialization_script(format!(
             "globalThis.deliaLanguage = {};",
             serde_json::Value::from(s::app_language())
         ))
-        .build()?;
+        .on_page_load(|window, payload| {
+            if payload.event() != PageLoadEvent::Finished {
+                return;
+            }
+            let since = OPEN_AT.lock().unwrap().take().map(|t| now_ms() - t);
+            eprintln!("spike {}: page loaded, {since:?} ms after Open", now_ms());
+            // spike v1: the window built hidden at launch is suspended once its page is up.
+            if !window.is_visible().unwrap_or(true) {
+                suspend(&window);
+            }
+        });
+    if let Some(dir) = WEBVIEW_DATA.get() {
+        builder = builder.data_directory(dir.clone());
+    }
+    builder.build()?;
     Ok(())
 }
 
 /// Shows, restores and focuses the main window: from the tray, and when Delia is launched a second time.
 fn show_main(app: &AppHandle) {
+    *OPEN_AT.lock().unwrap() = Some(now_ms());
+    eprintln!("spike {}: open", now_ms());
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+        resume(&window);
+    } else if spike() == "v2" {
+        let page = LAST_PAGE.lock().unwrap().take().or_else(|| Some("home".into()));
+        if let Err(e) = main_window(app, true, page) {
+            eprintln!("spike: the window could not be made again: {e}");
+        }
     }
+}
+
+/// spike: a second launch is Open, as today. `--poke <id>` instead sends `notes-changed` for that note without
+/// showing anything; `--page <p> [--note <id>]` also moves the shown page there and selects the note, as the WinUI
+/// spike's flags did, without UI Automation (which makes Chromium build its accessibility tree).
+fn second_launch(app: &AppHandle, args: &[String]) {
+    let arg = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    if let Some(id) = arg("--poke") {
+        eprintln!("spike {}: poke {id}", now_ms());
+        let _ = app.emit("notes-changed", serde_json::json!({ "id": id }));
+        return;
+    }
+    if let Some(page) = arg("--page") {
+        LAST_PAGE.lock().unwrap().get_or_insert(page);
+    }
+    show_main(app);
+    if let (Some(page), Some(window)) = (arg("--page"), app.get_webview_window("main")) {
+        let note = serde_json::Value::from(arg("--note").unwrap_or_default());
+        let page = serde_json::Value::from(format!("#{page}"));
+        let _ = window.eval(format!(
+            "location.hash = {page}; (function pick(n) {{ const b = document.querySelector('[data-note-id=\"' + {note} + '\"]'); if (b) b.click(); else if ({note} && n) setTimeout(() => pick(n - 1), 50); }})(100);"
+        ));
+    }
+}
+
+/// spike v1: hide the WebView2 from the browser and suspend it, so its renderer can be frozen and trimmed.
+fn suspend(window: &WebviewWindow) {
+    let variant = spike();
+    if !variant.starts_with("v1") {
+        return;
+    }
+    let _ = window.with_webview(move |webview| unsafe {
+        let controller = webview.controller();
+        if variant != "v1novis" {
+            let _ = controller.SetIsVisible(false);
+        }
+        let Ok(core) = controller.CoreWebView2() else {
+            return;
+        };
+        if variant == "v1b" {
+            let low = core
+                .cast::<ICoreWebView2_19>()
+                .and_then(|c| c.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW));
+            eprintln!("spike {}: memory target low: {low:?}", now_ms());
+        }
+        let handler = TrySuspendCompletedHandler::create(Box::new(|result, suspended| {
+            eprintln!("spike {}: TrySuspend done: {result:?}, suspended {suspended}", now_ms());
+            Ok(())
+        }));
+        let call = core.cast::<ICoreWebView2_3>().and_then(|c| c.TrySuspend(&handler));
+        eprintln!("spike {}: TrySuspend called: {call:?}", now_ms());
+    });
+}
+
+/// spike v1: visible again resumes the WebView2 on its own; `IsSuspended` is logged to see that it was suspended.
+fn resume(window: &WebviewWindow) {
+    let variant = spike();
+    if !variant.starts_with("v1") {
+        return;
+    }
+    let _ = window.with_webview(move |webview| unsafe {
+        let controller = webview.controller();
+        let Ok(core) = controller.CoreWebView2() else {
+            return;
+        };
+        let mut suspended = BOOL::default();
+        let read = core.cast::<ICoreWebView2_3>().and_then(|c| c.IsSuspended(&mut suspended));
+        eprintln!("spike {}: on Open IsSuspended {read:?} {}", now_ms(), suspended.as_bool());
+        if variant == "v1b" {
+            let _ = core
+                .cast::<ICoreWebView2_19>()
+                .and_then(|c| c.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL));
+        }
+        let _ = controller.SetIsVisible(true);
+    });
 }
 
 /// Nothing works without the data folder: name it and the OS error in a native dialog, then quit (design 7.11).

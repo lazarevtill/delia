@@ -28,6 +28,8 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 tauri = { version = "=2.12.5", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "=2.5.5"
+# spike: already in Cargo.lock through wry; for TrySuspend and the memory target.
+webview2-com = "=0.39.1"
 windows-sys = { version = "=0.61.2", features = [
     "Wdk_System_SystemServices",
     "Win32_Globalization",

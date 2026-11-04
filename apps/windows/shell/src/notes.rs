@@ -351,6 +351,7 @@ pub async fn notes_set_language(
 
 #[tauri::command(async)]
 pub fn notes_list(state: State<NotesState>) -> ListAnswer {
+    eprintln!("spike {}: notes_list asked", crate::now_ms());
     let (notes, unreadable) = state.notes.list();
     ListAnswer {
         notes: notes

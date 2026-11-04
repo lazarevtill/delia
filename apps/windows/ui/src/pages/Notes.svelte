@@ -105,6 +105,7 @@
       <button
         type="button"
         class="note"
+        id="note-{note.id}"
         data-note-id={note.id}
         aria-current={detail?.id === note.id ? "true" : undefined}
         onclick={() => onSelect(note.id)}
