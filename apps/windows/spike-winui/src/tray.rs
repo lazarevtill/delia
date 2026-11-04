@@ -4,21 +4,32 @@
 
 use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey, VK_F11,
+};
 use windows_sys::Win32::UI::Shell::{
     DefSubclassProc, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
     SetWindowSubclass, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CBT_CREATEWNDW, CallNextHookEx, CreateIconFromResourceEx, CreatePopupMenu,
-    CreateWindowExW, DefWindowProcW, DestroyMenu, GetClassNameW, GetCursorPos, GetSystemMetrics,
-    HCBT_CREATEWND, HHOOK, LR_DEFAULTCOLOR, MF_STRING, RegisterClassW, SM_CXSMICON,
-    SW_HIDE, SW_SHOW, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowsHookExW, ShowWindow,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, UnhookWindowsHookEx, WH_CBT, WINDOWPOS,
-    WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONUP, WM_RBUTTONUP, WM_WINDOWPOSCHANGING,
-    WNDCLASSW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyMenu, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
+    GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, HCBT_ACTIVATE, HCBT_CREATEWND, HWND_TOPMOST,
+    LR_DEFAULTCOLOR, MA_NOACTIVATE, MF_STRING, RegisterClassW, SM_CXSMICON, SW_HIDE, SW_SHOW,
+    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WA_INACTIVE, WH_CBT, WINDOWPOS, WM_ACTIVATE,
+    WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_HOTKEY, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_RBUTTONUP,
+    WM_SETFOCUS, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+    WS_THICKFRAME,
 };
 use windows_sys::core::w;
 
@@ -28,6 +39,9 @@ const WM_TRAY: u32 = WM_APP + 1;
 /// They are window messages to Delia's own window, not keyboard or mouse input.
 pub const WM_SPIKE_OPEN: u32 = WM_APP + 2;
 pub const WM_SPIKE_QUIT: u32 = WM_APP + 3;
+/// Shows and hides the island, as the recorder or the detector would.
+pub const WM_SPIKE_ISLAND_SHOW: u32 = WM_APP + 4;
+pub const WM_SPIKE_ISLAND_HIDE: u32 = WM_APP + 5;
 const MENU_OPEN: usize = 1;
 const MENU_QUIT: usize = 2;
 
@@ -39,11 +53,15 @@ const ICON_PNG: &[u8] = include_bytes!("../../../../shared/brand/tray/delia-tray
 pub enum Command {
     Open,
     Quit,
+    Island(bool),
 }
 
 thread_local! {
-    static HOOK: Cell<HHOOK> = const { Cell::new(null_mut()) };
     static MAIN: Cell<HWND> = const { Cell::new(null_mut()) };
+    static ISLAND: Cell<HWND> = const { Cell::new(null_mut()) };
+    /// The island stays hidden until it is styled and asked to show.
+    static ISLAND_HIDDEN: Cell<bool> = const { Cell::new(true) };
+    static ISLAND_BLOCKED: Cell<u32> = const { Cell::new(0) };
     static TRAY: Cell<HWND> = const { Cell::new(null_mut()) };
     /// While set, the WinUI window is kept from showing: Reactor activates it on mount.
     static HIDDEN: Cell<bool> = const { Cell::new(true) };
@@ -62,12 +80,17 @@ fn wide(text: &str) -> Vec<u16> {
 pub fn watch_main_window(start_hidden: bool) {
     HIDDEN.set(start_hidden);
     // SAFETY: a thread-local hook on this thread, with a procedure that lives for the whole program.
-    let hook = unsafe { SetWindowsHookExW(WH_CBT, Some(cbt), null_mut(), GetCurrentThreadId()) };
-    HOOK.set(hook);
+    unsafe { SetWindowsHookExW(WH_CBT, Some(cbt), null_mut(), GetCurrentThreadId()) };
 }
 
+/// The hook stays for the whole run: the first WinUI window is the main window, the next one the island, and the
+/// island must never be activated (Reactor calls Activate on every window it mounts).
 unsafe extern "system" fn cbt(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == HCBT_CREATEWND as i32 && MAIN.get().is_null() {
+    if code == HCBT_ACTIVATE as i32 && !ISLAND.get().is_null() && wparam as HWND == ISLAND.get() {
+        ISLAND_BLOCKED.set(ISLAND_BLOCKED.get() + 1);
+        return 1; // prevents the activation
+    }
+    if code == HCBT_CREATEWND as i32 && (MAIN.get().is_null() || ISLAND.get().is_null()) {
         let hwnd = wparam as HWND;
         let mut class = [0u16; 64];
         // SAFETY: `class` is a writable buffer of the length passed.
@@ -76,16 +99,115 @@ unsafe extern "system" fn cbt(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRES
         // SAFETY: for HCBT_CREATEWND, lparam points at a CBT_CREATEWNDW with a valid CREATESTRUCTW.
         let top_level = unsafe { (*(*create).lpcs).hwndParent.is_null() };
         if top_level && String::from_utf16_lossy(&class[..len as usize]) == "WinUIDesktopWin32WindowClass" {
-            MAIN.set(hwnd);
-            // SAFETY: the subclass procedure lives for the whole program; the window is ours.
-            unsafe { SetWindowSubclass(hwnd, Some(main_proc), 1, 0) };
-            // SAFETY: the hook handle came from SetWindowsHookExW on this thread.
-            unsafe { UnhookWindowsHookEx(HOOK.replace(null_mut())) };
+            if MAIN.get().is_null() {
+                MAIN.set(hwnd);
+                // SAFETY: the subclass procedure lives for the whole program; the window is ours.
+                unsafe { SetWindowSubclass(hwnd, Some(main_proc), 1, 0) };
+            } else {
+                ISLAND.set(hwnd);
+                // SAFETY: as above.
+                unsafe { SetWindowSubclass(hwnd, Some(island_proc), 2, 0) };
+            }
             return 0;
         }
     }
     // SAFETY: passes the hook on unchanged.
     unsafe { CallNextHookEx(null_mut(), code, wparam, lparam) }
+}
+
+/// Keeps the island from showing until it is styled, and from ever taking activation or focus.
+unsafe extern "system" fn island_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    match msg {
+        WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+        WM_WINDOWPOSCHANGING => {
+            // SAFETY: for WM_WINDOWPOSCHANGING, lparam points at a writable WINDOWPOS.
+            let pos = unsafe { &mut *(lparam as *mut WINDOWPOS) };
+            pos.flags |= SWP_NOACTIVATE;
+            if ISLAND_HIDDEN.get() {
+                pos.flags &= !SWP_SHOWWINDOW;
+            }
+        }
+        WM_ACTIVATE if (wparam & 0xffff) as u32 != WA_INACTIVE => {
+            eprintln!("island: WM_ACTIVATE {wparam:#x} (it was activated)");
+        }
+        WM_SETFOCUS => eprintln!("island: WM_SETFOCUS (it took focus)"),
+        _ => {}
+    }
+    // SAFETY: the next procedure in the chain, WinUI's own.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+/// Makes the island a borderless, topmost, non-activating tool window of `width` x `height` DIPs at the top centre of
+/// the primary monitor's work area, `top` DIPs down. Reactor 0.100.0 has none of this, so it is Win32 on the HWND.
+pub fn style_island(width: f64, height: f64, top: f64) -> bool {
+    let hwnd = ISLAND.get();
+    if hwnd.is_null() {
+        return false;
+    }
+    // SAFETY: our own window; plain Win32 calls with valid out pointers.
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        let style = (style & !(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) | WS_POPUP;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style as isize);
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let ex = (ex & !WS_EX_APPWINDOW) | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex as isize);
+        let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(monitor, &mut info);
+        let scale = f64::from(GetDpiForWindow(hwnd).max(96)) / 96.0;
+        let (w, h) = ((width * scale).round() as i32, (height * scale).round() as i32);
+        let area = info.rcWork;
+        let x = area.left + (area.right - area.left - w) / 2;
+        let y = area.top + (top * scale).round() as i32;
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    true
+}
+
+pub fn show_island() {
+    ISLAND_HIDDEN.set(false);
+    // SAFETY: our own window.
+    unsafe {
+        ShowWindow(ISLAND.get(), SW_SHOWNOACTIVATE);
+        SetWindowPos(ISLAND.get(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+    }
+}
+
+pub fn hide_island() {
+    ISLAND_HIDDEN.set(true);
+    // SAFETY: our own window.
+    unsafe { ShowWindow(ISLAND.get(), SW_HIDE) };
+}
+
+/// How many times the hook refused to activate the island.
+pub fn island_activations_blocked() -> u32 {
+    ISLAND_BLOCKED.get()
+}
+
+/// Registers and unregisters a test chord on the tray window, twice for the register, so the refusal of a chord
+/// already taken shows too. Nothing presses it.
+fn try_hotkey(hwnd: HWND) {
+    let modifiers = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
+    // SAFETY: our own window; GetLastError right after each call.
+    unsafe {
+        let first = RegisterHotKey(hwnd, 1, modifiers, u32::from(VK_F11));
+        let first_error = GetLastError();
+        let second = RegisterHotKey(hwnd, 2, modifiers, u32::from(VK_F11));
+        let second_error = GetLastError();
+        let unregistered = UnregisterHotKey(hwnd, 1);
+        eprintln!(
+            "hotkey Ctrl+Alt+Shift+F11: register={first} (error {first_error}), again={second} (error {second_error}), unregister={unregistered}"
+        );
+    }
 }
 
 unsafe extern "system" fn main_proc(
@@ -150,6 +272,7 @@ pub fn create(tooltip: &str, open: &str, quit: &str, on_command: impl Fn(Command
         CreateWindowExW(0, class, class, WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), instance, null_mut())
     };
     TRAY.set(hwnd);
+    try_hotkey(hwnd);
     let size = unsafe { GetSystemMetrics(SM_CXSMICON) };
     // SAFETY: CreateIconFromResourceEx reads a PNG resource of the length given (Vista and later).
     let icon = unsafe {
@@ -200,6 +323,9 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
         },
         WM_SPIKE_OPEN => run(Command::Open),
         WM_SPIKE_QUIT => run(Command::Quit),
+        WM_SPIKE_ISLAND_SHOW => run(Command::Island(true)),
+        WM_SPIKE_ISLAND_HIDE => run(Command::Island(false)),
+        WM_HOTKEY => eprintln!("hotkey: WM_HOTKEY {wparam} arrived"),
         _ => {}
     }
     // SAFETY: default handling for our own window.

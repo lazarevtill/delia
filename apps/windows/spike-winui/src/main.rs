@@ -5,8 +5,12 @@
 //!
 //! Flags, so it can be driven without keyboard or mouse input:
 //! `--show` opens the window at launch (else it starts hidden in the tray), `--page home|notes|settings` picks the
-//! first page, `--record-for <seconds>` records that long and stops.
+//! first page, `--record-for <seconds>` records that long and stops, `--island shown|hidden` opens the island window,
+//! `--island-keep-canvas` keeps its animation in the tree while hidden, `--notes-words <n>` fills the notes editor of
+//! a note without a saved notes file with n words, `--notes-textbox` uses a multi-line TextBox for it instead of the
+//! RichEditBox.
 
+mod island;
 mod tray;
 #[allow(dead_code)] // the shell's whole catalogue; the spike shows a few
 #[path = "../../shell/src/strings.rs"]
@@ -49,6 +53,10 @@ struct Options {
     record_for: Option<u64>,
     language: Language,
     data: String,
+    island: Option<bool>,
+    island_keep_canvas: bool,
+    notes_words: Option<usize>,
+    textbox_editor: bool,
 }
 
 enum Msg {
@@ -61,7 +69,15 @@ enum Msg {
     Stopped(Result<(), String>),
     Open,
     Quit,
+    OpenIsland,
+    Island(bool),
+    NotesText(String),
+    SaveTick,
+    Saved(Result<usize, String>),
 }
+
+/// shortcut: the spike's save delay for the notes editor; a port reads it from shared/config.
+const SAVE_AFTER: Duration = Duration::from_millis(700);
 
 struct Root {
     page: String,
@@ -79,6 +95,17 @@ struct Root {
     can_record: bool,
     record_for: Option<u64>,
     language: Language,
+    /// The "My notes" text of `notes_owner`, as the editor reported it.
+    my_notes: String,
+    notes_owner: Option<String>,
+    notes_changed_at: Option<Instant>,
+    /// A save timer is running; there is never more than one.
+    save_timer: bool,
+    notes_words: Option<usize>,
+    notes_dir: std::path::PathBuf,
+    island: Option<bool>,
+    island_keep_canvas: bool,
+    textbox_editor: bool,
 }
 
 /// Waits on a pool thread for the next events and hands them to `update` as one message; `update` then waits again.
@@ -97,7 +124,59 @@ impl Root {
         (self.notes, self.unreadable) = notes().list();
         self.detail = self.selected.as_deref().and_then(|id| notes().get(id)).map(Rc::new);
         self.revision += 1;
+        if self.notes_owner != self.selected {
+            self.load_my_notes();
+        }
     }
+
+    /// Takes the selected note's "My notes" from its file, or the generated words of `--notes-words`.
+    /// shortcut: read on the UI thread; a port reads in the background.
+    fn load_my_notes(&mut self) {
+        self.notes_owner = self.selected.clone();
+        self.notes_changed_at = None;
+        self.my_notes = match &self.selected {
+            None => String::new(),
+            Some(id) => std::fs::read_to_string(self.notes_dir.join(format!("{id}.txt")))
+                .ok()
+                .or_else(|| self.notes_words.map(words))
+                .unwrap_or_default(),
+        };
+        eprintln!("[{} ms] my notes loaded: {} bytes", since_launch(), self.my_notes.len());
+    }
+
+    /// Writes the notes text in the background, with LF line endings (the editor reports CR).
+    fn save_my_notes(&self, context: &ComponentContext<Self>) {
+        let Some(id) = self.notes_owner.clone() else {
+            return;
+        };
+        let path = self.notes_dir.join(format!("{id}.txt"));
+        let text = lf(&self.my_notes);
+        context.spawn_background(move |_| {
+            let written = path
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(&path, text.as_bytes()))
+                .map(|()| text.len())
+                .map_err(|e| e.to_string());
+            Msg::Saved(written)
+        });
+    }
+}
+
+/// The text with LF line ends and no trailing line ends: the form saved, and the form two texts are compared in.
+fn lf(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n").trim_end_matches('\n').to_string()
+}
+
+/// `n` words of filler in lines of 12, for the notes editor's memory measurement.
+fn words(n: usize) -> String {
+    const WORDS: [&str; 8] = ["agenda", "release", "Friday", "budget", "заметка", "follow-up", "owner", "review"];
+    let mut text = String::new();
+    for i in 0..n {
+        text.push_str(WORDS[i % WORDS.len()]);
+        text.push(if (i + 1) % 12 == 0 { '\n' } else { ' ' });
+    }
+    text
 }
 
 impl Component for Root {
@@ -110,11 +189,15 @@ impl Component for Root {
             sender.send(match command {
                 tray::Command::Open => Msg::Open,
                 tray::Command::Quit => Msg::Quit,
+                tray::Command::Island(show) => Msg::Island(show),
             });
         });
         listen(context);
         if options.record_for.is_some() {
             context.sender().send(Msg::Record);
+        }
+        if options.island.is_some() {
+            context.sender().send(Msg::OpenIsland);
         }
         let (list, unreadable) = notes().list();
         Root {
@@ -131,6 +214,15 @@ impl Component for Root {
             can_record: notes().engines_installed(options.language),
             record_for: options.record_for,
             language: options.language,
+            my_notes: String::new(),
+            notes_owner: None,
+            notes_changed_at: None,
+            save_timer: false,
+            notes_words: options.notes_words,
+            notes_dir: std::path::PathBuf::from(&options.data).join("spike-my-notes"),
+            island: options.island,
+            island_keep_canvas: options.island_keep_canvas,
+            textbox_editor: options.textbox_editor,
         }
     }
 
@@ -139,6 +231,9 @@ impl Component for Root {
             Msg::Page(Some(page)) => self.page = page,
             Msg::Page(None) => {}
             Msg::Select(index) => {
+                if self.save_timer {
+                    self.save_my_notes(context); // the last edits of the note being left
+                }
                 self.selected = index.and_then(|i| self.notes.get(i)).map(|n| n.id.clone());
                 self.refresh();
             }
@@ -230,9 +325,57 @@ impl Component for Root {
             Msg::Quit => {
                 // R22: Quit during a call stops it as Stop does. shortcut: blocks the UI thread for the stop.
                 let _ = notes().stop();
+                if self.save_timer {
+                    self.save_my_notes(context);
+                }
+                island::send(island::IslandMsg::Close);
                 tray::allow_close();
                 let _ = context.window().request_close();
             }
+            Msg::OpenIsland => {
+                let opened = context.open_window(View::component::<island::Island>(island::IslandInput {
+                    visible: self.island == Some(true),
+                    keep_canvas: self.island_keep_canvas,
+                    label: s::app_name(),
+                }));
+                eprintln!("[{} ms] island window requested: {opened}", since_launch());
+            }
+            Msg::Island(show) => {
+                let sent = island::send(if show { island::IslandMsg::Show } else { island::IslandMsg::Hide });
+                eprintln!("[{} ms] island show={show} sent={sent}", since_launch());
+            }
+            Msg::NotesText(text) => {
+                // The editor reports its own form of the same text (CR line ends, a final CR): not an edit. The text
+                // is still kept as reported, so handing it back to the editor sets nothing.
+                let same = lf(&text) == lf(&self.my_notes);
+                self.my_notes = text;
+                if same {
+                    return;
+                }
+                eprintln!("[{} ms] my notes changed: {} bytes", since_launch(), self.my_notes.len());
+                self.notes_changed_at = Some(Instant::now());
+                if !self.save_timer {
+                    self.save_timer = true;
+                    context.spawn_background(|_| {
+                        std::thread::sleep(SAVE_AFTER);
+                        Msg::SaveTick
+                    });
+                }
+            }
+            Msg::SaveTick => {
+                let quiet = self.notes_changed_at.map_or(SAVE_AFTER, |t| t.elapsed());
+                if quiet < SAVE_AFTER {
+                    let left = SAVE_AFTER - quiet;
+                    context.spawn_background(move |_| {
+                        std::thread::sleep(left);
+                        Msg::SaveTick
+                    });
+                } else {
+                    self.save_timer = false;
+                    self.save_my_notes(context);
+                }
+            }
+            Msg::Saved(result) => eprintln!("[{} ms] my notes saved: {result:?}", since_launch()),
         }
     }
 
@@ -348,7 +491,8 @@ impl Root {
             None => TextBlock::new()
                 .text(if self.notes.is_empty() { s::notes_empty() } else { s::notes_select() })
                 .into(),
-            Some(note) => ScrollViewer::new().content(StackPanel::new().spacing(6.0).children((
+            Some(note) => Grid::new().columns([GridLength::STAR, GridLength::STAR]).column_spacing(16.0).children((
+                ScrollViewer::new().grid_column(0).content(StackPanel::new().spacing(6.0).children((
                 TextBlock::new()
                     .text(note.title.clone())
                     .font_size(22.0)
@@ -379,7 +523,33 @@ impl Root {
                         }
                     },
                 )),
-            ))),
+                ))),
+                // Phase 2's "My notes": the editor reports its whole text on each change; the text is kept as it
+                // reports it (CR line ends), so handing it back never resets the caret, and saved after a quiet spell.
+                // shortcut: label and name not in the string catalog.
+                if self.textbox_editor {
+                    TextBox::new()
+                        .grid_column(1)
+                        .accepts_return(true)
+                        .text_wrapping(TextWrapping::Wrap)
+                        .automation_id("my-notes")
+                        .automation_name("My notes")
+                        .placeholder_text("My notes")
+                        .text(self.my_notes.clone())
+                        .on_text_changed(context.callback(Msg::NotesText))
+                        .into()
+                } else {
+                    View::from(
+                        RichEditBox::new()
+                            .grid_column(1)
+                            .automation_id("my-notes")
+                            .automation_name("My notes")
+                            .placeholder_text("My notes")
+                            .text(self.my_notes.clone())
+                            .on_text_changed(context.callback(Msg::NotesText)),
+                    )
+                },
+            )),
         };
         Grid::new()
             .columns([GridLength::Pixel(300.0), GridLength::STAR])
@@ -469,11 +639,19 @@ fn main() {
     let mut show = false;
     let mut page = "home".to_string();
     let mut record_for = None;
+    let mut island = None;
+    let mut island_keep_canvas = false;
+    let mut notes_words = None;
+    let mut textbox_editor = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--show" => show = true,
             "--page" => page = args.next().expect("--page needs a page"),
             "--record-for" => record_for = Some(args.next().and_then(|v| v.parse().ok()).expect("--record-for needs seconds")),
+            "--island" => island = Some(args.next().expect("--island needs shown or hidden") == "shown"),
+            "--island-keep-canvas" => island_keep_canvas = true,
+            "--notes-words" => notes_words = Some(args.next().and_then(|v| v.parse().ok()).expect("--notes-words needs a count")),
+            "--notes-textbox" => textbox_editor = true,
             other => panic!("unknown argument {other}"),
         }
     }
@@ -501,7 +679,16 @@ fn main() {
     eprintln!("[{} ms] notes open on main thread {}", since_launch(), thread());
 
     tray::watch_main_window(!show);
-    let options = Options { page, record_for, language, data: dir.root().display().to_string() };
+    let options = Options {
+        page,
+        record_for,
+        language,
+        data: dir.root().display().to_string(),
+        island,
+        island_keep_canvas,
+        notes_words,
+        textbox_editor,
+    };
     let result = App::run_component::<Root>(options);
     tray::remove();
     eprintln!("[{} ms] exit {result:?}", since_launch());
