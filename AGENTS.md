@@ -22,6 +22,7 @@ Start at [docs/README.md](docs/README.md): every doc, one line each. The design 
   - UI run check, against a test launch with the WebView2 DevTools port: `node scripts/ui-check.mjs` ([Windows](docs/platforms/windows.md))
   - hardware tests (play audio, load models): `$env:DELIA_HW_TESTS=1; cargo test -p <crate> --locked -- --ignored --nocapture <name>` ([Hardware tests](docs/development/hardware-tests.md))
 - Mac, from the repository root ([Mac](docs/platforms/mac.md)):
+  - every check, before every pull request (there is no macOS CI): `apps/mac/scripts/check-all.sh`
   - package tests: `swift test --package-path apps/mac/Packages/DeliaCore` and `swift test --package-path apps/mac/Packages/DeliaKit`
   - the Xcode project, after a change to `apps/mac/project.yml` or a source file added or removed: `xcodegen --spec apps/mac/project.yml`
   - debug build of `Delia.app` into `DerivedData` in `apps/mac`: `xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build`

@@ -2,7 +2,7 @@
 
 How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `tools/delia.py`.
 
-CI runs the Linux checks on every pull request and the rest by hand: [CI](ci.md).
+CI runs the Linux checks on every pull request and the Windows checks by hand; the Mac checks run only on the owner's Mac: [CI](ci.md).
 
 ## Both apps
 
@@ -66,7 +66,15 @@ brew pin xcodegen
 xcodegen --version
 ```
 
-The last command must print the XcodeGen version in [Dependencies](../architecture/dependencies.md). Then, from the repository root:
+The last command must print the XcodeGen version in [Dependencies](../architecture/dependencies.md).
+
+From the repository root, every check of the repository and the Mac app, stopping at the first that fails. It also fails when a package passed no test, so deleting a package's tests can't leave the run green, and when `xcodegen --version` names another version.
+
+```
+apps/mac/scripts/check-all.sh
+```
+
+It runs the two commands of both apps above, then:
 
 ```
 swift test --package-path apps/mac/Packages/DeliaCore
