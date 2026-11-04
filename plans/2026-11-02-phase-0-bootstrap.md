@@ -26,7 +26,7 @@
 - **[Owner]** is a person's action.
 - The Mac tasks start after task 9 is pushed. They may trail Windows (design §9).
 
-**Status:** the Windows Tasks 1–9 and Task 14 are done. The Mac Tasks 10–12 and the owner's Task 13 are open.
+**Status:** the Windows Tasks 1–9 and Task 14 are done, and the owner's Task 13 is open. The Mac Tasks 10–12 are replaced by `plans/2026-11-04-phase-0-mac.md`, which follows `plans/delia-mac-design.md`.
 
 ## Global Constraints
 
@@ -606,109 +606,15 @@ pub fn free_bytes(path: &std::path::Path) -> std::io::Result<u64>;
 
 ### Task 10 [Mac]: `DeliaCore` in Swift, on the same fixtures
 
-**Files:**
-- Create:
-  - `apps/mac/Packages/DeliaCore/Package.swift` (swift-tools-version 6.0, platform macOS 15)
-  - `apps/mac/Packages/DeliaCore/Sources/DeliaCore/{SetupRunner.swift, Version.swift}`
-  - `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/FixtureTests.swift`
-- Modify:
-  - `shared/fixtures/pending.json` (remove `mac`; delete the `setup` entry)
-  - `docs/architecture/overview.md`
-
-**Interfaces (Produces):** the same model as Task 6, in Swift:
-
-```swift
-public struct StepDef: Sendable { public let id: String; public let needsUser: Bool; public let dependsOn: [String] }
-public enum StepState: Equatable, Sendable { case pending, running, waitingForUser, done, failed(String), skipped }
-public enum SetupEvent: Sendable { case start, finished(String), failed(String, String), userCompleted(String), userSkipped(String), retry(String), rerun(String) }
-public enum SetupEffect: Equatable, Sendable { case startStep(String) }
-public struct SetupRunner: Sendable {
-    public init(steps: [StepDef], maxParallel: Int, saved: [String: StepState]) throws
-    public mutating func handle(_ event: SetupEvent) -> [SetupEffect]
-    public var states: [(String, StepState)] { get }   // definition order
-    public var isComplete: Bool { get }
-}
-public func versionAtLeast(_ actual: String, _ min: String) -> Bool?
-```
-
-- [ ] **Step 1: Write the failing test** `FixtureTests.swift`:
-  - It finds the repo root from `#filePath` and reads `shared/fixtures/setup/*.json`, decoding them with `Codable` structs private to the test.
-  - It replays every trace exactly as Task 6 does, and runs `versions.json`.
-  - Tag: `// spec: setup R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11`.
-- [ ] **Step 2: Run it; it fails.** Run `swift test --package-path apps/mac/Packages/DeliaCore`. Expected: the build fails because the types are missing.
-- [ ] **Step 3: Implement** `SetupRunner.swift` and `Version.swift`, mirroring Task 6's behaviour, with no Foundation-only shortcuts that change the semantics.
-- [ ] **Step 4: Run it; it passes.** Remove the `setup` entry from `pending.json`, then run `python3 tools/delia.py check`; it passes.
-- [ ] **Step 5: Commit.** Message: `Add the setup step runner and version check in Swift, run on the shared fixtures`. Push to `phase-0`.
+Replaced by Task 1 of `plans/2026-11-04-phase-0-mac.md`.
 
 ### Task 11 [Mac]: `DeliaKit/Store`
 
-**Files:**
-- Create:
-  - `apps/mac/Packages/DeliaKit/Package.swift` (it depends on `../DeliaCore`)
-  - `apps/mac/Packages/DeliaKit/Sources/DeliaKit/Store/{DataDir.swift, AtomicWrite.swift, Clock.swift, SetupStateStore.swift, Disk.swift}`
-  - `apps/mac/Packages/DeliaKit/Tests/DeliaKitTests/StoreTests.swift`
-- Modify: `docs/architecture/overview.md`.
-
-**Interfaces (Produces):** mirrors Task 7.
-- `DataDir.system() throws -> DataDir`: the Application Support folder plus the identifier from a copy of `shared/config/app.json` that the package carries as a resource.
-  - `python3 tools/delia.py config --write` makes the copy at `apps/mac/Packages/DeliaKit/Sources/DeliaKit/Resources/app.json`.
-  - `check`'s `config` step verifies it is identical.
-- `DataDir.at(_ root: URL) throws -> DataDir`.
-- `writeAtomic(_ data: Data, to url: URL) throws`.
-- `nowMs() -> Int64`.
-- `loadSetupState(_ dir: DataDir) -> [String: StepState]` and `saveSetupState(_ dir: DataDir, _ states: [(String, StepState)]) throws`, with the same file format and the same `.bad` rule as Task 7.
-- `freeBytes(_ url: URL) throws -> Int64`, from `volumeAvailableCapacityForImportantUsageKey`.
-
-- [ ] **Step 1: Write the failing tests** with the same names and cases as Task 7, in camelCase:
-  - `savesOnlyDoneAndSkippedAndReloadsThem`
-  - `corruptStateIsMovedAsideAndSetupStartsFresh`, tagged `spec: setup R7`
-  - `atomicWriteReplacesWholeFile`
-  - `freeBytesOfDataFolderIsPositive`
-  - `dataDirUnderAFileIsAnError`
-- [ ] **Step 2: Run them; they fail.** Run `swift test --package-path apps/mac/Packages/DeliaKit`.
-- [ ] **Step 3: Implement.** Add `config --write` and the copy check to `tools/delialib/config.py`, with the test `test_app_json_copy_is_checked` in `tools/tests/test_config.py`.
-- [ ] **Step 4: Run them; they pass,** then run `python3 tools/delia.py check`.
-- [ ] **Step 5: Commit.** Message: `Add the Mac data folder, atomic writes and saved setup state`. Push.
+Replaced by Task 2 of `plans/2026-11-04-phase-0-mac.md`.
 
 ### Task 12 [Mac]: The Mac app: menu bar, main window, pages and the guided setup
 
-**Files:**
-- Create:
-  - `apps/mac/project.yml` (XcodeGen; target `Delia`, macOS 15.0, `PRODUCT_BUNDLE_IDENTIFIER: cloud.lazarev.delia`, `LSUIElement: true`, local packages DeliaCore and DeliaKit, `configFiles` → `Base.xcconfig`)
-  - `apps/mac/Base.xcconfig` (holds `#include? "Signing.xcconfig"`)
-  - `apps/mac/Signing.example.xcconfig` (`DEVELOPMENT_TEAM = <your team id>`; `CODE_SIGN_STYLE = Automatic`)
-  - `apps/mac/App/{DeliaApp.swift, AppState.swift}`
-  - `apps/mac/App/Setup/{SetupController.swift, SetupPage.swift}`
-  - `apps/mac/App/Pages/{HomePage.swift, NotesPage.swift, SettingsPage.swift}`
-  - `docs/platforms/mac.md`
-- Delete: the gate step "Check that the Mac project exists" (`id: project`) in `mac.yml`, and the `if:` line of each later step.
-- Modify: `AGENTS.md` (the Mac commands), `docs/architecture/overview.md`.
-
-**Behaviour:** mirrors Task 8.
-- **Menu bar and window:**
-  - `MenuBarExtra` whose label is the brand's solid tray art: `delia-tray-solid-18.png` and `delia-tray-solid-18@2x.png` from `shared/brand/tray/`, bundled as resources and loaded into one `NSImage` of 18 × 18 points with `isTemplate = true`. Its menu holds `S.trayOpen` and `S.trayQuit`.
-  - A `Window` with id `main`. It has a sidebar with Home, Notes, Settings and Setup, and the same page content as Windows.
-  - While the window is open, the activation policy is `.regular`. When it closes, it goes back to `.accessory`.
-- **Startup:** if `DataDir.system()` fails, show an `NSAlert` with `S.errorDataFolder(path, error)` and terminate.
-- **`SetupController`** (`@MainActor`, `ObservableObject`):
-  - It owns the `SetupRunner`.
-  - It runs the effects in `Task`s:
-    - `os-version` uses `ProcessInfo.processInfo.operatingSystemVersion` formatted as `major.minor.patch`, compared with `minVersions.macos`.
-    - `disk-space` uses `freeBytes(dataDir)`.
-  - It saves the state after every event.
-  - On launch, if setup is not complete, it opens the window on Setup.
-- **Icon:** `shared/brand/icons/macos/Delia.icns`, bundled as a resource through `project.yml`, with `CFBundleIconFile: Delia`. Nothing is generated or copied.
-- **Signing:** the owner copies `Signing.example.xcconfig` to `Signing.xcconfig` (git-ignored) with their personal team id. Without it, the build is unsigned and still runs locally.
-
-- [ ] **Step 1: Generate and build.** `xcodegen --spec apps/mac/project.yml`, then `xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug build` succeeds. Then `python3 tools/delia.py check` passes, with every string key used.
-- [ ] **Step 2: Run check on the Mac (no desktop input):**
-  1. Launch the built app with `HOME` unchanged.
-  2. The window `Delia` appears on Setup, and both steps show Done within 10 s (screenshot the window with `screencapture -l <windowid>`, saved under `_prive/`).
-  3. `~/Library/Application Support/cloud.lazarev.delia/setup-state.json` holds both steps as `done`.
-  4. Quit from the menu-bar menu, by the owner or via AppleScript `quit app "Delia"`.
-  5. Relaunch: no window appears.
-- [ ] **Step 3: Write `docs/platforms/mac.md`** (identity, data folder, activation policy, signing setup, build commands) and the `AGENTS.md` Mac commands. Run `python3 tools/delia.py docs --write && python3 tools/delia.py check`.
-- [ ] **Step 4: Commit.** Message: `Add the Mac app with menu bar, pages and the automatic guided setup`. Push. Then run `gh workflow run mac.yml --ref phase-0` and check that the run succeeds.
+Replaced by Tasks 3 and 4 of `plans/2026-11-04-phase-0-mac.md`.
 
 ### Task 13 [Owner]: Ask IT about Google Calendar access
 
