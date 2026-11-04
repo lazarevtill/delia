@@ -398,24 +398,30 @@ fn keep_or_sweep(inner: &Inner) -> std::io::Result<()> {
     })
 }
 
-/// R33: the voices come from the computer's sound when it holds at least `callWords` words; else from the microphone
-/// when it holds at least `roomWords` words and more than one voice; else nothing is diarized. The diarizer takes the
-/// whole recording of that source at once. Its turns are merged (voice-prints R2) and kept for saving.
+/// R33: the voices come from the source `voices_source` picks, and from the microphone only when it holds more than
+/// one voice; else nothing is diarized. The speech engine is released first, and the diarizer takes the whole
+/// recording of that source at once. Its turns are merged (voice-prints R2) and kept for saving.
 fn diarize(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> Option<Ev> {
-    let (call_words, room_words) = delia_speech::speaker_words();
-    let source = if state.words[slot(SourceKind::System)].len() >= call_words {
-        SourceKind::System
-    } else if state.words[slot(SourceKind::Microphone)].len() >= room_words {
-        SourceKind::Microphone
-    } else {
+    state.decoder = None;
+    let total_ms = |source: SourceKind| {
+        plan.kinds
+            .iter()
+            .position(|kind| *kind == source)
+            .and_then(|i| plan.totals_ms.get(i).copied())
+            .unwrap_or(0)
+    };
+    let heard = |source: SourceKind| {
+        (
+            state.words[slot(source)].len(),
+            total_ms(source) as f64 / 1000.0,
+        )
+    };
+    let Some(source) =
+        delia_speech::voices_source(heard(SourceKind::System), heard(SourceKind::Microphone))
+    else {
         return Some(Ev::Diarized);
     };
-    let total_ms = plan
-        .kinds
-        .iter()
-        .position(|kind| *kind == source)
-        .and_then(|i| plan.totals_ms.get(i).copied())
-        .unwrap_or(0);
+    let total_ms = total_ms(source);
     inner.progress(id, ProgressStage::Speakers, 0, total_ms);
     let samples = match read_wav(&inner.store.audio_path(id, source)) {
         Ok(samples) => samples,

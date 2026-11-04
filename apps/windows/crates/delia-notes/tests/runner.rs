@@ -12,7 +12,7 @@ use delia_speech::EngineKind;
 use delia_store::notes::NoteStore;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 /// A decoder that returns one word per chunk, and none for a chunk that only holds quiet noise (below 0.05), as a
@@ -65,6 +65,10 @@ struct FakeEngines {
     diarizer: Mutex<Option<Result<Vec<Turn>, String>>>,
     /// The sample count of each recording the diarizer was given.
     diarized: Mutex<Vec<usize>>,
+    /// Every decoder built, to tell whether one is still loaded.
+    built: Mutex<Vec<Weak<dyn Decoder>>>,
+    /// How many decoders were still loaded at each diarizer call.
+    loaded_at_diarize: Mutex<Vec<usize>>,
 }
 
 impl FakeEngines {
@@ -82,6 +86,8 @@ impl FakeEngines {
             decodes: Arc::new(AtomicUsize::new(0)),
             diarizer: Mutex::new(None),
             diarized: Mutex::new(Vec::new()),
+            built: Mutex::new(Vec::new()),
+            loaded_at_diarize: Mutex::new(Vec::new()),
         })
     }
 }
@@ -103,12 +109,14 @@ impl Engines for FakeEngines {
             EngineKind::GigaAm => "gigaam",
         });
         let fail_on = self.fail_next.lock().unwrap().take();
-        Ok(Arc::new(FakeDecoder {
+        let decoder: Arc<dyn Decoder> = Arc::new(FakeDecoder {
             kind,
             fail_on,
             calls: AtomicUsize::new(0),
             decodes: Arc::clone(&self.decodes),
-        }))
+        });
+        self.built.lock().unwrap().push(Arc::downgrade(&decoder));
+        Ok(decoder)
     }
 
     fn diarizer_installed(&self) -> bool {
@@ -117,6 +125,14 @@ impl Engines for FakeEngines {
 
     fn diarize(&self, samples: &[f32]) -> Result<Vec<Turn>, String> {
         self.diarized.lock().unwrap().push(samples.len());
+        let loaded = self
+            .built
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|decoder| decoder.strong_count() > 0)
+            .count();
+        self.loaded_at_diarize.lock().unwrap().push(loaded);
         self.diarizer
             .lock()
             .unwrap()
@@ -569,6 +585,11 @@ fn call_audio_is_diarized_from_the_computers_sound() {
         [150 * SAMPLE_RATE as usize],
         "the computer's sound is diarized"
     );
+    assert_eq!(
+        *engines.loaded_at_diarize.lock().unwrap(),
+        [0],
+        "the speech model is released before the diarizer loads"
+    );
     let model = Some("fake-embedding".to_string());
     assert_eq!(
         prints(&done),
@@ -639,6 +660,45 @@ fn a_room_with_one_voice_stays_me() {
     let done = notes.get(&id).unwrap();
     assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
     assert_eq!(prints(&done), [("me".to_string(), true, None)]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R33
+#[test]
+fn too_few_words_on_either_source_are_not_diarized() {
+    let (root, store) = temp_store("diarize-few");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // One word on the microphone, under roomWords; three on the computer's sound, under callWords.
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 3.0, 0.2);
+    write_wav(&store.audio_path(&id, SourceKind::System), 60.0, 0.2);
+    let engines = FakeEngines::new();
+    *engines.diarizer.lock().unwrap() = Some(Err("must not be called".into()));
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert!(engines.diarized.lock().unwrap().is_empty());
+    let others: Vec<&str> = done
+        .lines
+        .iter()
+        .filter(|l| l.speaker != "me")
+        .map(|l| l.speaker.as_str())
+        .collect();
+    assert_eq!(
+        done.lines
+            .iter()
+            .filter(|l| l.speaker != "me")
+            .map(|l| l.text.split_whitespace().count())
+            .sum::<usize>(),
+        3,
+        "every word of the computer's sound is kept"
+    );
+    assert!(
+        others.windows(2).all(|w| w[0] == w[1]),
+        "one voice shared by the others: {others:?}"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 

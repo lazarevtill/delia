@@ -6,6 +6,7 @@
 
 use crate::engine::threads;
 use crate::{SAMPLE_RATE, config, samples};
+use delia_core::note::SourceKind;
 use delia_core::transcript::Turn;
 use delia_core::voice::{FragmentParams, unit};
 use sherpa_onnx::{
@@ -46,10 +47,19 @@ pub fn fragment_params() -> FragmentParams {
     }
 }
 
-/// Recording R33: `(callWords, roomWords)`, how many words make the computer's sound a call and the microphone a room.
-pub fn speaker_words() -> (usize, usize) {
+/// Recording R33: the source whose voices are told apart, from the (words, seconds) of the computer's sound and of
+/// the microphone: the computer's sound with at least `callWords` words, else the microphone with at least
+/// `roomWords`; none when neither has enough or that source is longer than `maxSeconds`.
+pub fn voices_source(system: (usize, f64), microphone: (usize, f64)) -> Option<SourceKind> {
     let d = &config().diarizer;
-    (d.call_words, d.room_words)
+    let (source, (_, seconds)) = if system.0 >= d.call_words {
+        (SourceKind::System, system)
+    } else if microphone.0 >= d.room_words {
+        (SourceKind::Microphone, microphone)
+    } else {
+        return None;
+    };
+    (seconds <= d.max_seconds).then_some(source)
 }
 
 fn model(models_dir: &Path, file: &str) -> PathBuf {
@@ -142,9 +152,41 @@ pub fn turn_prints(
 
 #[cfg(test)]
 mod tests {
-    use super::{diarize, diarizer_installed, diarizer_set, fragment_params, turn_prints};
+    use super::{
+        diarize, diarizer_installed, diarizer_set, fragment_params, turn_prints, voices_source,
+    };
+    use crate::config;
+    use delia_core::note::SourceKind;
     use delia_core::voice::{centroid, merging_fragments};
     use std::path::{Path, PathBuf};
+
+    // spec: recording R33
+    #[test]
+    fn the_voices_come_from_a_call_then_a_room_and_never_from_a_source_too_long() {
+        let d = &config().diarizer;
+        let (call, room, max) = (d.call_words, d.room_words, d.max_seconds);
+        let few = (1, 60.0);
+        assert_eq!(
+            voices_source((call, 60.0), (room, 60.0)),
+            Some(SourceKind::System)
+        );
+        assert_eq!(
+            voices_source((call - 1, 60.0), (room, 60.0)),
+            Some(SourceKind::Microphone)
+        );
+        assert_eq!(voices_source((call - 1, 60.0), (room - 1, 60.0)), None);
+        assert_eq!(voices_source((call, max), few), Some(SourceKind::System));
+        assert_eq!(
+            voices_source((call, max + 0.1), (room, 60.0)),
+            None,
+            "a long call is not diarized, nor its microphone"
+        );
+        assert_eq!(
+            voices_source(few, (room, max)),
+            Some(SourceKind::Microphone)
+        );
+        assert_eq!(voices_source(few, (room, max + 0.1)), None);
+    }
 
     /// The two-voice reference: four LibriSpeech utterances of two readers, in turn.
     #[test]
