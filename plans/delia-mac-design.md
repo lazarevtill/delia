@@ -155,7 +155,7 @@ Delia stays invisible until she is useful. At rest only the menu-bar icon exists
 - Below 24 pt only the still triangle, the eyes and the dot (`docs/brand/identity.md`); the tray uses its tuned PNGs.
 
 **The main window: Granola's document feel.**
-- SwiftUI `NavigationSplitView`: a sidebar (Home, Notes grouped by day, Settings, and Setup until setup is complete) and the note as a document. macOS 26 gives the sidebar and toolbar Liquid Glass; the content uses the brand's `bg` and `surface` tokens and follows the system appearance.
+- SwiftUI `NavigationSplitView`: a sidebar (Home, Notes grouped by day, Settings, and Setup while setup was not complete at launch; the row stays until the next launch, so a page never vanishes under the user) and the note as a document. macOS 26 gives the sidebar and toolbar Liquid Glass; the content uses the brand's `bg` and `surface` tokens and follows the system appearance.
 - **First launch:** the window opens on Setup while setup is incomplete (setup R13); Settings → Setup always reruns it (R14). The setup runner lives in the app, not in the window.
 - **The note page, final shape:** title, date and attendees at the top; "My notes | Enhanced" (the summary phase); the transcript in a right-hand `.inspector`, with the speakers in the note file's colours. A Transcript toggle in the toolbar and the View menu; a resizable inspector; in a narrow window the transcript moves into the document area, keeping the reading position.
 - **The note page in Phase 1:** My notes as a plain text editor in the document area, autosaved into the note, with the transcript in the inspector, and the status, progress, warnings, language, Pause/Resume, Retry, Re-transcribe and Export. The first launch opens a blank note with the cursor in it (§12).
@@ -236,7 +236,7 @@ The goal: from opening Delia for the first time to a note being taken, the only 
    - Detection (Phase 2) is on and only prompts. Auto-recording stays off until the user opts in: one optional card, "Record Zoom, Teams and FaceTime calls automatically?", Yes or Not now, which never blocks anything.
    - Launch at login is on by default (owner, 2026-11-04). Delia registers `SMAppService.mainApp` once setup is complete, so macOS's notice does not arrive with the permission dialogs. The switch in Settings shows `SMAppService.status` itself, refreshed when Delia becomes active; "requires approval" gets a card that opens Login Items (`openSystemSettingsLoginItems()`); a user who turns it off in System Settings is never re-registered.
    - The calendar (Phase 4) is requested once with the system's own dialog when that phase lands; refused, notes take their names from the app instead.
-9. When everything is done, Home says "Ready" once, and Setup leaves the sidebar; Settings → Setup keeps it (R14).
+9. When everything is done, Home says "Ready" once, and Setup leaves the sidebar at the next launch; Settings → Setup keeps it (R14).
 
 **Clicks.** On top of installing the app (and Gatekeeper's confirmation on the very first launch): opening Delia, 1; the first recording, Allow, Allow (asked at launch), then Record; a Russian call, Record and Stop; a browser call, the Record in its prompt; a native meeting app after the one-time opt-in, none; a denied permission, the card's button and the switch in System Settings; an AI app over MCP, 2 or 3 (below).
 
