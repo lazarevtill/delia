@@ -45,10 +45,10 @@ public func transcribe(
     return words
 }
 
-/// Loads nothing more, but makes the engine decode 0.3 s of near-silence once, so its first real chunk finds it ready
-/// (Mac design 4: Record preloads the live engine). A first decode that gives no result is `loadFailed`.
-public func warmUp(_ engine: some SpeechEngine) async throws(SpeechError) {
-    guard await engine.decode([Float](repeating: 0.001, count: samples(0.3)), at: 0) != nil else {
+/// Decodes near-silence once at the engine's configured floor, passed as `SpeechConfig.minDecodeSamples(_:)`, so
+/// its first real chunk finds it ready (Mac design 4). A first decode that gives no result is `loadFailed`.
+public func warmUp(_ engine: some SpeechEngine, minDecodeSamples: Int) async throws(SpeechError) {
+    guard await engine.decode([Float](repeating: 0.001, count: minDecodeSamples), at: 0) != nil else {
         throw .loadFailed("the first decode gave no result")
     }
 }

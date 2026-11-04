@@ -1,5 +1,5 @@
 // The Mac's reading of `shared/config/speech.json` (docs/specs/speech.md, Settings and defaults): the thread count,
-// the chunk cut and the Mac engines' keys; and of `shared/config/models.json`, the rows of each model set, so a set
+// the chunk cut and the Mac engines' keys; and of `shared/config/models-mac.json`, the rows of each model set, so a set
 // counts as present only with every file at its manifest size (docs/specs/models.md R6). The app passes both files'
 // bytes from its bundle; tests read the checkout.
 
@@ -97,13 +97,13 @@ public struct SpeechConfig: Decodable, Sendable {
     }
 }
 
-/// One row of `shared/config/models.json`: the path under the set and the size the file must have.
+/// One row of `shared/config/models-mac.json`: the path under the set and the size the file must have.
 public struct ModelFile: Equatable, Sendable {
     public let path: String
     public let size: Int
 }
 
-/// The model manifest, `shared/config/models.json`, as far as the engines need it (models R6).
+/// The model manifest, `shared/config/models-mac.json`, as far as the engines need it (models R6).
 public struct ModelManifest: Sendable {
     private struct Row: Decodable {
         let name: String

@@ -14,7 +14,7 @@ func speechConfig() throws -> SpeechConfig {
     try SpeechConfig(json: Data(contentsOf: checkout.appending(path: "shared/config/speech.json")))
 }
 
-/// `shared/config/models.json` of the checkout.
+/// `shared/config/models-mac.json` of the checkout.
 func modelManifest() throws -> ModelManifest {
     try ModelManifest(json: Data(contentsOf: checkout.appending(path: "shared/config/models-mac.json")))
 }
@@ -73,7 +73,7 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
     #expect(threads(configured: 4, available: 0) == 1)
 }
 
-/// Every file each engine loads is a row, or a folder of rows, of `shared/config/models.json`, under its set, and
+/// Every file each engine loads is a row, or a folder of rows, of `shared/config/models-mac.json`, under its set, and
 /// every row of the set is one the engine loads.
 // spec: speech R6
 @Test func theEngineFilesAreInTheModelManifest() throws {
@@ -188,11 +188,36 @@ private struct FakeEngine: SpeechEngine {
     #expect(shrinking == nil, "a recording that shrank between planning and decoding gives nil")
 }
 
-// spec: speech R3
-@Test func warmUpFailsWhenTheFirstDecodeGivesNoResult() async {
+/// Records every warm-up decode without loading a model.
+private actor WarmUpEngine: SpeechEngine {
+    nonisolated let chunkPlan: ChunkPlan
+    private(set) var calls: [(count: Int, offset: Double)] = []
+
+    init(chunkPlan: ChunkPlan) {
+        self.chunkPlan = chunkPlan
+    }
+
+    func decode(_ samples: [Float], at offset: Double) async -> [TimedWord]? {
+        calls.append((samples.count, offset))
+        return []
+    }
+}
+
+// spec: speech R3 R4
+@Test func warmUpFailsWhenTheFirstDecodeGivesNoResult() async throws {
+    let config = try speechConfig()
+    let minDecodeSeconds = try #require(config.engine(.parakeet).minDecodeSeconds)
     let plan = ChunkPlan(maxSamples: 32_000, quietWindow: 1_600, search: 0)
-    let ready = FakeEngine(chunkPlan: plan) { chunk, _ in [TimedWord(text: "\(chunk.count)", start: 0, end: 0)] }
-    await #expect(throws: Never.self) { try await warmUp(ready) }
+    let ready = WarmUpEngine(chunkPlan: plan)
+    await #expect(throws: Never.self) { try await warmUp(ready, minDecodeSamples: config.minDecodeSamples(.parakeet)) }
+    let calls = await ready.calls
+    #expect(calls.count == 1)
+    let call = try #require(calls.first)
+    #expect(call.count == Int(minDecodeSeconds * 16_000))
+    #expect(call.count == 4_800)
+    #expect(call.offset == 0)
     let broken = FakeEngine(chunkPlan: plan) { _, _ in nil }
-    await #expect(throws: SpeechError.loadFailed("the first decode gave no result")) { try await warmUp(broken) }
+    await #expect(throws: SpeechError.loadFailed("the first decode gave no result")) {
+        try await warmUp(broken, minDecodeSamples: config.minDecodeSamples(.parakeet))
+    }
 }
