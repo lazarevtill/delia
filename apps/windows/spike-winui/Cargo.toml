@@ -5,4 +5,20 @@ edition = "2024"
 publish = false
 
 [dependencies]
+delia-audio = { path = "../crates/delia-audio" }
+delia-core = { path = "../crates/delia-core" }
+delia-notes = { path = "../crates/delia-notes" }
+delia-store = { path = "../crates/delia-store" }
 windows-reactor = "=0.100.0"
+# Already in the workspace (the shell's): windows-reactor 0.100.0 has no tray, hidden start or close-to-tray, so those
+# are raw Win32, and the shell's generated strings call GetUserDefaultUILanguage.
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

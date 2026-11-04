@@ -3869,7 +3869,12 @@ dependencies = [
 name = "spike-winui"
 version = "0.1.0"
 dependencies = [
+ "delia-audio",
+ "delia-core",
+ "delia-notes",
+ "delia-store",
  "windows-reactor",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
