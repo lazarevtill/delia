@@ -1,6 +1,8 @@
-// Parakeet TDT 0.6B v3 through FluidAudio's Core ML model (Mac design 4): one FluidAudio pass per chunk of at most
-// `maxChunkSeconds`, so FluidAudio's own chunker and seam repair never run, and the words timed by R5 over the
-// tokens' start times, never by FluidAudio's `buildWordTimings`.
+// Parakeet TDT 0.6B v3 through FluidAudio's Core ML model (Mac design 4): one transcribe call per chunk of at most
+// `maxChunkSeconds`, avoiding FluidAudio's chunker and seam repair. FluidAudio 0.18.2 can retry a qualifying blank
+// decode five times: encoderFull, preprocessorFull, trimmedTail, trimmedTail+encoderFull, trimmedTail+preprocessorFull.
+// The last three silence the tail (0.2 s, rounded down to an encoder-frame boundary with a 2 s floor), never the
+// head. R5 uses the returned attempt's token start times at the unchanged chunk origin, never `buildWordTimings`.
 
 import DeliaCore
 import FluidAudio
@@ -21,12 +23,18 @@ public actor ParakeetEngine: SpeechEngine {
     private let lastWord: Double
     private let manager: AsrManager
 
-    /// FluidAudio's own logger writes model paths at info level to the unified log and, in Debug builds, to stderr.
-    /// Delia keeps paths out of logs (Mac design 8), so before any FluidAudio call its logger is raised to `.fault`
-    /// and its console mirror turned off. Delia's own error codes are logged as usual.
-    public static func silenceFluidAudio() {
+    /// Swift initializes this once, synchronously and thread-safely. These are Delia's only writes to FluidAudio's
+    /// process-wide settings; its hub's backing storage is nonisolated(unsafe), so loaders must never rewrite it.
+    private static let fluidAudioSetup: Void = {
+        ModelHub.offlineMode = true
         AppLogger.minimumLevel = .fault
         AppLogger.mirrorsToConsole = false
+    }()
+
+    /// Initializes FluidAudio's offline hub and logger before any loader or decoder call. Its logger otherwise
+    /// writes model paths at info level and mirrors to stderr in Debug builds (Mac design 8).
+    public static func silenceFluidAudio() {
+        _ = fluidAudioSetup
     }
 
     /// Whether FluidAudio's logger is silenced as `silenceFluidAudio` leaves it.
@@ -51,13 +59,22 @@ public actor ParakeetEngine: SpeechEngine {
     /// Parakeet from `modelsDir/<set>/`, after the set's presence check (R6), loaded with `loadLocal` and
     /// FluidAudio's hub offline, so FluidAudio never downloads.
     public static func load(modelsDir: URL, config: SpeechConfig, manifest: ModelManifest) throws -> ParakeetEngine {
+        try load(modelsDir: modelsDir, config: config, manifest: manifest, loadModels: { dir, version in
+            try AsrModels.loadLocal(from: dir, version: version, encoderPrecision: .int8)
+        })
+    }
+
+    /// The loader seam lets tests observe privacy settings at the dependency boundary without real models.
+    static func load(
+        modelsDir: URL, config: SpeechConfig, manifest: ModelManifest,
+        loadModels: (URL, AsrModelVersion) throws -> AsrModels
+    ) throws -> ParakeetEngine {
         let (version, set) = try variant(config)
         let dir = try setDir(modelsDir, set: set, manifest: manifest)
         silenceFluidAudio()
-        ModelHub.offlineMode = true
         let models: AsrModels
         do {
-            models = try AsrModels.loadLocal(from: dir, version: version, encoderPrecision: .int8)
+            models = try loadModels(dir, version)
         } catch {
             throw SpeechError.loadFailed("FluidAudio could not load the models from \(dir.path(percentEncoded: false)): \(error)")
         }
@@ -76,7 +93,7 @@ public actor ParakeetEngine: SpeechEngine {
     public func decode(_ samples: [Float], at offset: Double) async -> [TimedWord]? {
         guard samples.count <= chunkPlan.maxSamples else {
             // Longer audio would make FluidAudio cut it with its own chunker.
-            log.error("a chunk is longer than one Parakeet pass")
+            log.error("a chunk exceeds the Parakeet length limit")
             return nil
         }
         // A fresh decoder state per chunk: each chunk stands alone, as it does on Windows.
@@ -88,8 +105,12 @@ public actor ParakeetEngine: SpeechEngine {
             log.error("Parakeet gave no result for a chunk")
             return nil
         }
-        let timings = result.tokenTimings ?? []
+        return Self.words(from: result.tokenTimings ?? [], at: offset, length: seconds(samples.count), lastWord: lastWord)
+    }
+
+    /// Tail recovery preserves the input origin; no retry offset is added to the returned token times.
+    static func words(from timings: [TokenTiming], at offset: Double, length: Double, lastWord: Double) -> [TimedWord] {
         // The real length, not the padded one: no word starts or ends after the audio does.
-        return wordsFromTokens(timings.map(\.token), times: timings.map(\.startTime), offset: offset, length: seconds(samples.count), lastWord: lastWord)
+        wordsFromTokens(timings.map(\.token), times: timings.map(\.startTime), offset: offset, length: length, lastWord: lastWord)
     }
 }

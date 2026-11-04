@@ -2,6 +2,7 @@
 // transcription of a recording through a fake engine (docs/specs/speech.md R1, R2, R3, R4, R6, R8).
 
 import DeliaCore
+import FluidAudio
 import Foundation
 import Testing
 @testable import DeliaSpeech
@@ -42,7 +43,7 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
     #expect(config.withParakeet(version: "ultra").parakeetVariant?.set == "parakeet-ultra-coreml")
     #expect(config.withParakeet(version: "v2").parakeetVariant == nil)
     #expect(config.engine(.gigaam).set == "gigaam-v3-e2e-rnnt")
-    // One FluidAudio pass is 15 s; 14.96 s is 187 encoder frames of 1280 samples, so nothing is cut twice.
+    // FluidAudio's input window is 15 s; 14.96 s is 187 encoder frames of 1280 samples, avoiding its chunker.
     #expect(config.chunkPlan(.parakeet).maxSamples == 239_360)
     #expect(config.chunkPlan(.gigaam).maxSamples == 320_000)
     #expect(config.chunkPlan(.parakeet).quietWindow == 1_600 && config.chunkPlan(.parakeet).search == 128_000)
@@ -139,6 +140,69 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
 @Test func fluidAudioLoggingIsSilenced() {
     ParakeetEngine.silenceFluidAudio()
     #expect(ParakeetEngine.fluidAudioIsSilenced)
+}
+
+/// A fresh process keeps other tests from initializing FluidAudio before these concurrent callers.
+// spec: speech R1
+@Test func fluidAudioSetupIsReadyForConcurrentCallers() async {
+    await #expect(processExitsWith: .success) {
+        DispatchQueue.concurrentPerform(iterations: 16) { _ in
+            ParakeetEngine.silenceFluidAudio()
+            #expect(AppLogger.minimumLevel == .fault)
+            #expect(!AppLogger.mirrorsToConsole)
+            #expect(ModelHub.offlineMode)
+        }
+    }
+}
+
+private enum LoaderProbe: Error { case stop }
+
+/// Observe the globals at the first dependency call in a fresh process, without loading a Core ML model.
+// spec: speech R1 R6
+@Test func fluidAudioIsSetUpBeforeTheLoaderCall() async {
+    await #expect(processExitsWith: .success) {
+        let tmp = try tempDir("loader-boundary")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let config = try speechConfig()
+        let manifest = try modelManifest()
+        let set = try #require(config.parakeetVariant?.set)
+        try writeSet(set, in: tmp, manifest: manifest)
+        var observed: (level: AppLogger.Level, mirrors: Bool, offline: Bool)?
+        var calls = 0
+        #expect(throws: SpeechError.self) {
+            try ParakeetEngine.load(modelsDir: tmp, config: config, manifest: manifest, loadModels: { dir, version in
+                observed = (AppLogger.minimumLevel, AppLogger.mirrorsToConsole, ModelHub.offlineMode)
+                calls += 1
+                #expect(dir == tmp.appending(path: set, directoryHint: .isDirectory))
+                #expect(version == .v3)
+                throw LoaderProbe.stop
+            })
+        }
+        #expect(calls == 1)
+        let settings = try #require(observed)
+        #expect(settings.level == .fault)
+        #expect(!settings.mirrors)
+        #expect(settings.offline)
+    }
+}
+
+/// FluidAudio's recovery trims the tail, so its returned token times still start at the chunk's origin.
+// spec: speech R5
+@Test func parakeetReturnedTokenTimesKeepTheChunkOrigin() throws {
+    let lastWord = try speechConfig().lastWordSeconds
+    let recovered = [
+        TokenTiming(token: "▁first", tokenId: 1, startTime: 0, endTime: 0.08, confidence: 1),
+        TokenTiming(token: "▁last", tokenId: 2, startTime: 2.72, endTime: 2.8, confidence: 1),
+    ]
+    let words = ParakeetEngine.words(from: recovered, at: 10, length: 3.04, lastWord: lastWord)
+    #expect(words == [
+        TimedWord(text: "first", start: 10, end: 12.72),
+        TimedWord(text: "last", start: 12.72, end: 12.72 + lastWord),
+    ], "tail recovery adds no head offset; R5 uses returned starts and the recording offset once")
+    let padded = [TokenTiming(token: "▁short", tokenId: 3, startTime: 0.24, endTime: 0.32, confidence: 1)]
+    #expect(ParakeetEngine.words(from: padded, at: 10, length: 0.1, lastWord: lastWord) == [
+        TimedWord(text: "short", start: 10.1, end: 10.1),
+    ], "the real length bounds the word, even when inference saw padding")
 }
 
 /// An engine that answers from a closure and records where each chunk starts.
