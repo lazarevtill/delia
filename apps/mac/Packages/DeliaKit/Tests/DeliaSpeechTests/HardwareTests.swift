@@ -108,16 +108,34 @@ extension KeyedDecodingContainer<Key> {
 }
 
 /// Start offsets of exact matches in a minimum-edit alignment, using R7's normalized words and scalar equality.
-/// Keep the full Levenshtein table to backtrace across any number of insertions, deletions or substitutions.
+/// Break edit-distance ties by the smallest sum of matched words' absolute start offsets. Keep the chosen steps
+/// to backtrace across any number of insertions, deletions or substitutions without losing that tie-break.
 private func wordTimeOffsets(_ words: [TimedWord], reference: [(text: String, start: Double)]) -> [Double] {
+    enum Step { case diagonal, deletion, insertion }
     let decoded = words.flatMap { word in normalizedWords(word.text).map { (text: $0, start: word.start) } }
-    var distance = Array(repeating: Array(repeating: 0, count: decoded.count + 1), count: reference.count + 1)
-    for i in 0...reference.count { distance[i][0] = i }
-    for j in 0...decoded.count { distance[0][j] = j }
+    var costs = Array(repeating: Array(repeating: (edits: 0, timeOffset: 0.0), count: decoded.count + 1), count: reference.count + 1)
+    var steps = Array(repeating: Array(repeating: Step.diagonal, count: decoded.count + 1), count: reference.count + 1)
+    for i in 1..<costs.count {
+        costs[i][0] = (i, 0)
+        steps[i][0] = .deletion
+    }
+    for j in 1..<costs[0].count {
+        costs[0][j] = (j, 0)
+        steps[0][j] = .insertion
+    }
     for i in reference.indices {
         for j in decoded.indices {
             let same = reference[i].text.unicodeScalars.elementsEqual(decoded[j].text.unicodeScalars)
-            distance[i + 1][j + 1] = min(distance[i][j] + (same ? 0 : 1), distance[i][j + 1] + 1, distance[i + 1][j] + 1)
+            var best = (edits: costs[i][j].edits + (same ? 0 : 1),
+                        timeOffset: costs[i][j].timeOffset + (same ? abs(decoded[j].start - reference[i].start) : 0))
+            var step = Step.diagonal
+            let deletion = (edits: costs[i][j + 1].edits + 1, timeOffset: costs[i][j + 1].timeOffset)
+            let insertion = (edits: costs[i + 1][j].edits + 1, timeOffset: costs[i + 1][j].timeOffset)
+            // Tuple comparison keeps edit distance primary and compares time only when the edit counts tie.
+            if deletion < best { best = deletion; step = .deletion }
+            if insertion < best { best = insertion; step = .insertion }
+            costs[i + 1][j + 1] = best
+            steps[i + 1][j + 1] = step
         }
     }
 
@@ -125,19 +143,15 @@ private func wordTimeOffsets(_ words: [TimedWord], reference: [(text: String, st
     var j = decoded.count
     var offsets: [Double] = []
     while i > 0 || j > 0 {
-        if i > 0, j > 0 {
+        switch steps[i][j] {
+        case .diagonal:
             let same = reference[i - 1].text.unicodeScalars.elementsEqual(decoded[j - 1].text.unicodeScalars)
-            // Prefer the diagonal on ties; only an exact match contributes a time offset.
-            if distance[i][j] == distance[i - 1][j - 1] + (same ? 0 : 1) {
-                if same { offsets.append(abs(decoded[j - 1].start - reference[i - 1].start)) }
-                i -= 1
-                j -= 1
-                continue
-            }
-        }
-        if i > 0, distance[i][j] == distance[i - 1][j] + 1 {
+            if same { offsets.append(abs(decoded[j - 1].start - reference[i - 1].start)) }
             i -= 1
-        } else {
+            j -= 1
+        case .deletion:
+            i -= 1
+        case .insertion:
             j -= 1
         }
     }
@@ -180,6 +194,22 @@ struct AccuracyValidationTests {
         let offsets = wordTimeOffsets(words, reference: reference)
         #expect(offsets.count == 122)
         #expect(offsets.allSatisfy { $0 == 0 }, "the remaining words keep their exact reference starts")
+    }
+
+    // spec: speech R7 R11
+    @Test func wordMatchingKeepsTheSurvivingRepeatedWordAtItsReferenceTime() throws {
+        let fixture = try JSONDecoder().decode(WordFixture.self, from: Data(contentsOf: fixtures.appending(path: "librispeech-6930-75918.words.json")))
+        let reference = fixture.words.map { (text: normalizedWords($0.text).joined(), start: Double($0.startMs) / 1000) }
+        // Drop words 8–9 (one-based), keeping every surviving word's original timestamps.
+        try #require(fixture.words[7...8].map(\.text) == ["tents", "the"])
+        let words = fixture.words.enumerated().filter { !(7...8).contains($0.offset) }.map { _, word in
+            TimedWord(text: word.text, start: Double(word.startMs) / 1000, end: Double(word.endMs) / 1000)
+        }
+        #expect(wordDistance(reference.map(\.text), normalizedWords(text(words))) == 2)
+        let offsets = wordTimeOffsets(words, reference: reference)
+        #expect(offsets.count == 124)
+        #expect(offsets.max() == 0, "the surviving repeated word must match its own occurrence")
+        #expect(offsets.allSatisfy { $0 == 0 }, "every remaining word keeps its exact reference start")
     }
 
     // spec: speech R5 R11
