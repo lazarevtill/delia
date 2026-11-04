@@ -13,14 +13,17 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 
 - The data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\`, found through the `LOCALAPPDATA` environment variable and created at startup. It is never under the roaming `%APPDATA%`.
 - If it cannot be created, a native error dialog names the folder and the OS error, and Delia exits with code 1.
-- It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `settings.json`, `notes\` ([Note file](../specs/note.md)), `models\` ([Model downloads](../specs/models.md)), `delia.log`, `delia.previous.log` and `EBWebView\`, the WebView2 profile ([Storage](../architecture/storage.md)). A tray app has no console, so error lines go to `delia.log`, created anew at each launch; the log of the launch before is kept as `delia.previous.log`, so a restart after a crash keeps its lines. Tauri finds the folder for the profile through the Windows known folder for local app data, not through `LOCALAPPDATA`.
+- It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `settings.json`, `notes\` ([Note file](../specs/note.md)), `models\` ([Model downloads](../specs/models.md)), `delia.log`, `delia.previous.log` and `EBWebView\`, the WebView2 profile ([Storage](../architecture/storage.md)). A tray app has no console, so error lines go to `delia.log`, created anew at each launch; the log of the launch before is kept as `delia.previous.log`, so a restart after a crash keeps its lines. The shell names the data folder to WebView2 as its user data folder, and WebView2 puts its profile in `EBWebView\` there, so a launch with another `LOCALAPPDATA` keeps its profile under that one too.
 
 ## The main window
 
-- There is one window, `main`. Its size comes from `tauri.conf.json`, and it is created hidden at startup.
-- At launch, if setup is not complete, the window is shown on the Setup page. Otherwise it stays hidden, and only the tray icon shows.
-- Closing the window hides it; Delia keeps running in the tray. Quit is in the tray menu. Quit during a call stops the recording as Stop does, and its transcript runs at the next launch ([Recording and transcription](../specs/recording.md) R22).
-- A sidebar leads to Home, Notes, Settings and Setup, and every page works during setup. The page is the URL hash: the window opens on `#setup` while setup is not complete.
+- There is at most one window, `main`, and it exists only while it is open. Its size comes from `tauri.conf.json`.
+- At launch, if setup is not complete, the window opens on the Setup page. Otherwise only the tray icon shows, and the window is made at the first Open.
+- Closing the window destroys it and its WebView2, whose processes usually exit within half a second; Delia keeps running in the tray. At rest there, Delia is `delia.exe` alone, about 7 MB of private memory in one process. With the window open it is 170 to 200 MB in seven processes, most of them WebView2's.
+- Open, from the tray or a second launch, makes the window again: it shows in about two thirds of a second, with the selected note in it within about a second. It opens at the URL of the window last closed, so it comes back on the same page with the same note selected, and at its place as Windows keeps it (`GetWindowPlacement`): maximized if it was shown maximized or minimized from maximized, and Restore going back to the position and size it last had restored, wherever it was moved last, also when it was closed maximized or minimized. When that place is on no monitor any more, Windows moves the new window onto the screen. The shell keeps all this in memory, never on disk.
+- Recording, transcription, live lines and setup steps go on with no window, and the events they send then go nowhere. A new window listens first, then asks for the steps, the note list, the recorder's status and the selected note, so it shows the current state at once.
+- Quit is in the tray menu. Quit during a call stops the recording as Stop does, and its transcript runs at the next launch ([Recording and transcription](../specs/recording.md) R22).
+- A sidebar leads to Home, Notes, Settings and Setup, and every page works during setup. The page is the URL hash and the selected note the query, `?note=<id>` (`apps/windows/ui/src/lib/view.ts`), so a reload keeps both. Back and Forward change the page, not the note shown, and the URL keeps naming the note shown. With no window closed yet, the window opens on `#setup` while setup is not complete, else on Home.
 - Colours come from the brand tokens, `shared/brand/tokens/delia-colours.css`, built into the front end. The `data-theme` attribute on `<html>` follows the system's light or dark mode, also when it changes while Delia runs.
 - Texts are in the system UI language ([Strings](../development/strings.md)), and `lang` on `<html>` names it.
 
@@ -34,7 +37,7 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 
 ## Single instance
 
-Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window.
+Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window, making it again if it was closed. The second launch waits for that, up to 10 s, before it exits.
 
 ## Setup on Windows
 
@@ -117,11 +120,14 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 ### The UI run check
 
-`scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized. The whole check, from `apps/windows/` after `npm run tauri build -- --debug --no-bundle`:
+`scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. With `--selected` it clicks nothing and waits for the Notes page with the note already selected, as a window made again after a close shows it. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized, and UI Automation is used only through its patterns. The whole check, from `apps/windows/` after `npm run tauri build -- --debug --no-bundle`, with no other Delia running, since a second launch hands over to it:
 
 1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with every step done or skipped, so nothing downloads and no device opens.
-2. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` and start `target\debug\delia.exe`. Setup is complete, so it stays in the tray.
-3. Start it a second time: the second copy hands over to the first, which shows its window, and exits.
+2. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` and start `target\debug\delia.exe`. Setup is complete, so it makes no window and stays in the tray.
+3. Start it a second time: the second copy hands over to the first, which makes and shows its window, and exits.
 4. Find the window through UI Automation by the first copy's process id; its name is `Delia`.
-5. Run `node scripts/ui-check.mjs --port <port> --note 1762070400000 --line "Ставим релиз на пятницу." --shot <png>`, then stop the first copy by its process id. Non-ASCII lines go through `--line-file <utf8 file>`, whose first line is the one waited for, because Windows PowerShell 5.1 passes arguments in the system code page.
-6. `delia.log` is in the data folder, empty when nothing failed.
+5. Run `node scripts/ui-check.mjs --port <port> --note 1762070400000 --line "Ставим релиз на пятницу." --shot <png>`. Non-ASCII lines go through `--line-file <utf8 file>`, whose first line is the one waited for, because Windows PowerShell 5.1 passes arguments in the system code page.
+6. Every `msedgewebview2.exe` of the launch names the temporary data folder's `EBWebView\` in its `--user-data-dir`.
+7. The reopen check, when the change touches the window: move and resize the window through UI Automation's TransformPattern, then close it through its WindowPattern. Within a few seconds no `msedgewebview2.exe` names that `EBWebView\` any more, and `delia.exe` still runs. Start `delia.exe` again: UI Automation finds the window at the same bounds and the selected note's lines in it, and `node scripts/ui-check.mjs --port <port> --note 1762070400000 --line "Ставим релиз на пятницу." --shot <png> --selected` passes. Moved and resized again, maximized through the WindowPattern, closed and started again, the window comes back maximized, and restoring it gives the bounds it was last moved to.
+8. Two Opens while the window is made, when the change touches the window: with setup complete and Delia in the tray, start `delia.exe` twice 100 ms apart. The window shows, both launches hand over and exit, a third launch hands over too, and Delia still answers.
+9. Stop the first copy by its process id. `delia.log` is in the data folder, empty when nothing failed.

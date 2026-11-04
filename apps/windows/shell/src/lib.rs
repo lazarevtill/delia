@@ -12,10 +12,18 @@ use delia_store::DataDir;
 use setup::Setup;
 use std::os::windows::io::IntoRawHandle;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use strings::s;
-use tauri::{App, AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
+    WindowEvent,
+};
 use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
-use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetWindowPlacement, MB_ICONERROR, MB_OK, MessageBoxW, SW_HIDE, SW_SHOWMAXIMIZED,
+    SW_SHOWMINIMIZED, SetWindowPlacement, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+};
 
 /// The log in the data folder: Delia's error lines, a new file at each launch.
 const LOG_FILE: &str = "delia.log";
@@ -46,10 +54,10 @@ pub fn run() {
             notes::notes_retranscribe,
         ])
         .on_window_event(|window, event| {
-            // Closing the window only hides it; Delia stays in the tray.
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+            // Closing destroys the window and its WebView2, which hold about 170 MB even hidden; Delia stays in the
+            // tray, and Open makes the window again where this one was.
+            if let WindowEvent::CloseRequested { .. } = event {
+                keep_closed(window);
             }
         })
         .setup(|app| {
@@ -62,24 +70,35 @@ pub fn run() {
             let store = delia_store::notes::NoteStore::open(&dir)?;
             let models = dir.root().join("models");
             let notes_dir = delia_store::DataDir::at(dir.root().to_path_buf())?;
+            app.manage(MainWindow {
+                data: dir.root().to_path_buf(),
+                closed: Mutex::default(),
+                building: AtomicBool::new(false),
+            });
             let setup = Setup::new(dir)?;
             let complete = setup.is_complete();
             app.manage(setup);
             // The notes open after the setup state: their runner then finds the models setup reports installed.
             app.manage(notes::open(app.handle(), models, store, notes_dir));
-            main_window(app, !complete)?;
+            // While setup is not complete the window opens at launch (setup R13); otherwise only the tray icon shows.
+            if !complete && let Some(window) = main_window(app.handle())? {
+                window.show()?;
+            }
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("the Tauri app builds")
         .run(|app, event| {
-            if let RunEvent::ExitRequested { .. } = event
-                && let Some(notes) = app.try_state::<notes::NotesState>()
-            {
-                // Quit during a call stops it as Stop does: the WAVs are finished and the note is saved as
-                // processing, so its transcript runs at the next launch (R22).
-                let _ = notes.notes.stop();
+            if let RunEvent::ExitRequested { code, api, .. } = &event {
+                if code.is_none() {
+                    // The last window closed: Delia stays in the tray. Quit (`app.exit(0)`) carries a code.
+                    api.prevent_exit();
+                } else if let Some(notes) = app.try_state::<notes::NotesState>() {
+                    // Quit during a call stops it as Stop does: the WAVs are finished and the note is saved as
+                    // processing, so its transcript runs at the next launch (R22).
+                    let _ = notes.notes.stop();
+                }
             }
         });
 }
@@ -102,31 +121,134 @@ fn new_log(dir: &Path) -> std::io::Result<std::fs::File> {
     std::fs::File::create(log)
 }
 
-/// The window from tauri.conf.json, hidden; while setup is not complete it opens on the Setup page (setup R13).
-fn main_window(app: &App, show: bool) -> tauri::Result<()> {
-    let mut config = app.config().app.windows[0].clone();
-    config.visible = show;
-    if show {
-        config.url = WebviewUrl::App("index.html#setup".into());
+/// The main window's WebView2 profile folder, and what a closed window leaves for the next one, in memory only.
+struct MainWindow {
+    /// The data folder. Tauri's default is the same folder in normal use, but found through the known folder rather
+    /// than `LOCALAPPDATA`, so a test launch with its own `LOCALAPPDATA` would write its profile into the real one.
+    data: PathBuf,
+    closed: Mutex<Closed>,
+    /// Whether a window is being made. WebView2 runs Windows messages while it starts, so a second Open can come in
+    /// on the same thread in the middle; a second build there would wait forever on the first.
+    building: AtomicBool,
+}
+
+/// What the window last closed leaves for the next one.
+#[derive(Clone, Default)]
+struct Closed {
+    /// Its URL: its page in the hash and its selected note in the query (`apps/windows/ui/src/lib/view.ts`).
+    url: Option<Url>,
+    /// Its place from Windows: where it stood restored, in workspace coordinates, which Restore takes it back to also
+    /// when it was closed maximized or minimized.
+    placement: Option<WINDOWPLACEMENT>,
+    /// Whether it was shown maximized, or minimized from maximized.
+    maximized: bool,
+}
+
+/// Keeps the URL of the window being closed and its place, for the next one.
+fn keep_closed(window: &Window) {
+    let webview = window.app_handle().get_webview_window(window.label());
+    let url = webview.and_then(|webview| webview.url().ok());
+    let state = window.state::<MainWindow>();
+    let mut closed = state.closed.lock().unwrap();
+    if url.is_some() {
+        closed.url = url;
     }
+    if let Some(placement) = placement_of(window) {
+        closed.maximized = shown_maximized(&placement);
+        closed.placement = Some(placement);
+    }
+}
+
+fn placement_of(window: &Window) -> Option<WINDOWPLACEMENT> {
+    let hwnd = window.hwnd().ok()?;
+    // SAFETY: a zeroed WINDOWPLACEMENT is valid plain data, and GetWindowPlacement only writes into it.
+    let mut placement: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+    placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+    // SAFETY: the handle is this live window's, and the struct carries its own length.
+    (unsafe { GetWindowPlacement(hwnd.0, &mut placement) } != 0).then_some(placement)
+}
+
+/// Whether a window with this placement was shown maximized, or minimized from maximized.
+fn shown_maximized(placement: &WINDOWPLACEMENT) -> bool {
+    placement.showCmd == SW_SHOWMAXIMIZED as u32
+        || (placement.showCmd == SW_SHOWMINIMIZED as u32
+            && placement.flags & WPF_RESTORETOMAXIMIZED != 0)
+}
+
+/// A new main window, hidden; `None` when one is already being made, which then shows itself as its caller does.
+fn main_window(app: &AppHandle) -> tauri::Result<Option<WebviewWindow>> {
+    let state = app.state::<MainWindow>();
+    if state.building.swap(true, Ordering::SeqCst) {
+        return Ok(None);
+    }
+    let made = make_window(app, &state);
+    state.building.store(false, Ordering::SeqCst);
+    made.map(Some)
+}
+
+/// The window from tauri.conf.json, hidden, where the closed one was: at its URL (`window_path`), and at its place on
+/// the screen. Its WebView2 profile, `EBWebView`, goes in the data folder.
+fn make_window(app: &AppHandle, state: &MainWindow) -> tauri::Result<WebviewWindow> {
+    let closed = state.closed.lock().unwrap().clone();
+    let path = window_path(closed.url.as_ref(), app.state::<Setup>().is_complete());
+    let mut config = app.config().app.windows[0].clone();
+    config.url = WebviewUrl::App(path.into());
     // The page words itself in the shell's language (docs/development/strings.md), not the WebView's own.
-    WebviewWindowBuilder::from_config(app, &config)?
+    let window = WebviewWindowBuilder::from_config(app, &config)?
         .title(s::app_name())
         .initialization_script(format!(
             "globalThis.deliaLanguage = {};",
             serde_json::Value::from(s::app_language())
         ))
+        .data_directory(state.data.clone())
         .build()?;
-    Ok(())
+    if let (Some(mut placement), Ok(hwnd)) = (closed.placement, window.hwnd()) {
+        // Still hidden: shown later where it stood. Windows moves a place on a monitor unplugged since the close back
+        // onto the screen.
+        placement.showCmd = SW_HIDE as u32;
+        placement.flags = 0;
+        // SAFETY: the handle is the window just built, and the placement came from GetWindowPlacement.
+        unsafe { SetWindowPlacement(hwnd.0, &placement) };
+    }
+    // A hidden window takes this when it is shown.
+    if closed.maximized {
+        window.maximize()?;
+    }
+    Ok(window)
 }
 
-/// Shows, restores and focuses the main window: from the tray, and when Delia is launched a second time.
-fn show_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+/// Where a new window opens: at the closed window's query and hash, so on its page with its note selected; with no
+/// window closed yet, on Setup while setup is not complete (setup R13), else on Home.
+fn window_path(closed: Option<&Url>, setup_complete: bool) -> String {
+    match closed {
+        Some(url) => {
+            let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
+            let hash = url.fragment().map(|f| format!("#{f}")).unwrap_or_default();
+            format!("index.html{query}{hash}")
+        }
+        None if setup_complete => "index.html".into(),
+        None => "index.html#setup".into(),
     }
+}
+
+/// Shows, restores and focuses the main window, made again if it was closed: from the tray, and when Delia is
+/// launched a second time.
+fn show_main(app: &AppHandle) {
+    let window = match app.get_webview_window("main") {
+        Some(window) => window,
+        None => match main_window(app) {
+            Ok(Some(window)) => window,
+            // Another Open is making the window, and shows it when it is made.
+            Ok(None) => return,
+            Err(e) => {
+                eprintln!("could not open the window: {e}");
+                return;
+            }
+        },
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
 }
 
 /// Nothing works without the data folder: name it and the OS error in a native dialog, then quit (design 7.11).
@@ -152,8 +274,53 @@ fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
 
 #[cfg(test)]
 mod tests {
-    use super::{LOG_FILE, PREVIOUS_LOG_FILE, new_log};
+    use super::{LOG_FILE, PREVIOUS_LOG_FILE, new_log, shown_maximized, window_path};
     use std::io::Write;
+    use tauri::Url;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+    };
+
+    // A window closed maximized, or minimized from maximized, comes back maximized; Restore then takes it to the
+    // placement's restored place, kept whatever the window's state at the close.
+    #[test]
+    fn a_window_closed_maximized_comes_back_maximized() {
+        let placement = |show: i32, flags: u32| {
+            // SAFETY: plain data, as GetWindowPlacement fills it.
+            let mut p: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+            p.showCmd = show as u32;
+            p.flags = flags;
+            p
+        };
+        assert!(shown_maximized(&placement(SW_SHOWMAXIMIZED, 0)));
+        assert!(shown_maximized(&placement(
+            SW_SHOWMINIMIZED,
+            WPF_RESTORETOMAXIMIZED
+        )));
+        assert!(!shown_maximized(&placement(SW_SHOWMINIMIZED, 0)));
+        assert!(!shown_maximized(&placement(SW_SHOWNORMAL, 0)));
+    }
+
+    // The page keeps its page in the hash and the selected note in the query (ui/src/lib/view.ts).
+    #[test]
+    fn a_window_made_again_opens_where_the_closed_one_was() {
+        let closed =
+            Url::parse("http://tauri.localhost/index.html?note=1762070400000#notes").unwrap();
+        assert_eq!(
+            window_path(Some(&closed), true),
+            "index.html?note=1762070400000#notes"
+        );
+        assert_eq!(
+            window_path(Some(&closed), false),
+            "index.html?note=1762070400000#notes",
+            "the closed window's page, not Setup"
+        );
+        let home = Url::parse("http://tauri.localhost/").unwrap();
+        assert_eq!(window_path(Some(&home), false), "index.html");
+        // No window was closed yet: Setup while setup is not complete (setup R13), else Home.
+        assert_eq!(window_path(None, false), "index.html#setup");
+        assert_eq!(window_path(None, true), "index.html");
+    }
 
     #[test]
     fn a_launch_keeps_the_log_of_the_launch_before() {
