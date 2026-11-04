@@ -15,11 +15,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use strings::s;
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, Url, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Window, WindowEvent,
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
+    WindowEvent,
 };
 use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
-use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetWindowPlacement, MB_ICONERROR, MB_OK, MessageBoxW, SW_HIDE, SW_SHOWMAXIMIZED,
+    SW_SHOWMINIMIZED, SetWindowPlacement, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+};
 
 /// The log in the data folder: Delia's error lines, a new file at each launch.
 const LOG_FILE: &str = "delia.log";
@@ -129,12 +132,14 @@ struct MainWindow {
 struct Closed {
     /// Its URL: its page in the hash and its selected note in the query (`apps/windows/ui/src/lib/view.ts`).
     url: Option<Url>,
-    /// Its outer position and inner size the last time it was closed neither minimized nor maximized.
-    normal: Option<(PhysicalPosition<i32>, PhysicalSize<u32>)>,
+    /// Its place from Windows: where it stood restored, in workspace coordinates, which Restore takes it back to also
+    /// when it was closed maximized or minimized.
+    placement: Option<WINDOWPLACEMENT>,
+    /// Whether it was shown maximized, or minimized from maximized.
     maximized: bool,
 }
 
-/// Keeps the URL of the window being closed and its place on the screen, for the next one.
+/// Keeps the URL of the window being closed and its place, for the next one.
 fn keep_closed(window: &Window) {
     let webview = window.app_handle().get_webview_window(window.label());
     let url = webview.and_then(|webview| webview.url().ok());
@@ -143,15 +148,26 @@ fn keep_closed(window: &Window) {
     if url.is_some() {
         closed.url = url;
     }
-    // A minimized window's position is off screen, so it tells nothing of where the window was shown.
-    if let Ok(false) = window.is_minimized() {
-        closed.maximized = window.is_maximized().unwrap_or(false);
-        if !closed.maximized
-            && let (Ok(position), Ok(size)) = (window.outer_position(), window.inner_size())
-        {
-            closed.normal = Some((position, size));
-        }
+    if let Some(placement) = placement_of(window) {
+        closed.maximized = shown_maximized(&placement);
+        closed.placement = Some(placement);
     }
+}
+
+fn placement_of(window: &Window) -> Option<WINDOWPLACEMENT> {
+    let hwnd = window.hwnd().ok()?;
+    // SAFETY: a zeroed WINDOWPLACEMENT is valid plain data, and GetWindowPlacement only writes into it.
+    let mut placement: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+    placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+    // SAFETY: the handle is this live window's, and the struct carries its own length.
+    (unsafe { GetWindowPlacement(hwnd.0, &mut placement) } != 0).then_some(placement)
+}
+
+/// Whether a window with this placement was shown maximized, or minimized from maximized.
+fn shown_maximized(placement: &WINDOWPLACEMENT) -> bool {
+    placement.showCmd == SW_SHOWMAXIMIZED as u32
+        || (placement.showCmd == SW_SHOWMINIMIZED as u32
+            && placement.flags & WPF_RESTORETOMAXIMIZED != 0)
 }
 
 /// The window from tauri.conf.json, hidden, where the closed one was: at its URL (`window_path`), and at its place on
@@ -171,14 +187,13 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         ))
         .data_directory(state.data.clone())
         .build()?;
-    if let Some((position, size)) = closed.normal {
-        // On a monitor unplugged since the close the window would be off screen; Windows places it instead.
-        let x = f64::from(position.x) + f64::from(size.width) / 2.0;
-        let y = f64::from(position.y) + f64::from(size.height) / 2.0;
-        if window.monitor_from_point(x, y)?.is_some() {
-            window.set_position(position)?;
-        }
-        window.set_size(size)?;
+    if let (Some(mut placement), Ok(hwnd)) = (closed.placement, window.hwnd()) {
+        // Still hidden: shown later where it stood. Windows moves a place on a monitor unplugged since the close back
+        // onto the screen.
+        placement.showCmd = SW_HIDE as u32;
+        placement.flags = 0;
+        // SAFETY: the handle is the window just built, and the placement came from GetWindowPlacement.
+        unsafe { SetWindowPlacement(hwnd.0, &placement) };
     }
     // A hidden window takes this when it is shown.
     if closed.maximized {
@@ -242,9 +257,32 @@ fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
 
 #[cfg(test)]
 mod tests {
-    use super::{LOG_FILE, PREVIOUS_LOG_FILE, new_log, window_path};
+    use super::{LOG_FILE, PREVIOUS_LOG_FILE, new_log, shown_maximized, window_path};
     use std::io::Write;
     use tauri::Url;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+    };
+
+    // A window closed maximized, or minimized from maximized, comes back maximized; Restore then takes it to the
+    // placement's restored place, kept whatever the window's state at the close.
+    #[test]
+    fn a_window_closed_maximized_comes_back_maximized() {
+        let placement = |show: i32, flags: u32| {
+            // SAFETY: plain data, as GetWindowPlacement fills it.
+            let mut p: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+            p.showCmd = show as u32;
+            p.flags = flags;
+            p
+        };
+        assert!(shown_maximized(&placement(SW_SHOWMAXIMIZED, 0)));
+        assert!(shown_maximized(&placement(
+            SW_SHOWMINIMIZED,
+            WPF_RESTORETOMAXIMIZED
+        )));
+        assert!(!shown_maximized(&placement(SW_SHOWMINIMIZED, 0)));
+        assert!(!shown_maximized(&placement(SW_SHOWNORMAL, 0)));
+    }
 
     // The page keeps its page in the hash and the selected note in the query (ui/src/lib/view.ts).
     #[test]
