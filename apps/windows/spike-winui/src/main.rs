@@ -17,6 +17,7 @@ use delia_notes::{Labels, Notes, NotesEvent, ProgressStage, RecorderStatus, Spee
 use delia_store::DataDir;
 use delia_store::notes::NoteStore;
 use delia_store::settings::load_settings;
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -67,7 +68,9 @@ struct Root {
     notes: Vec<Note>,
     unreadable: usize,
     selected: Option<String>,
-    detail: Option<Note>,
+    detail: Option<Rc<Note>>,
+    /// Grows with each new `detail`, so the virtualized lines rebuild their keys.
+    revision: u64,
     status: RecorderStatus,
     progress: Option<String>,
     /// A start or a stop is running.
@@ -92,7 +95,8 @@ fn listen(context: &ComponentContext<Root>) {
 impl Root {
     fn refresh(&mut self) {
         (self.notes, self.unreadable) = notes().list();
-        self.detail = self.selected.as_deref().and_then(|id| notes().get(id));
+        self.detail = self.selected.as_deref().and_then(|id| notes().get(id)).map(Rc::new);
+        self.revision += 1;
     }
 }
 
@@ -119,6 +123,7 @@ impl Component for Root {
             unreadable,
             selected: None,
             detail: None,
+            revision: 0,
             status: RecorderStatus::default(),
             progress: None,
             busy: false,
@@ -336,11 +341,9 @@ impl Root {
                     ))),
             )
         });
-        let unreadable: View = if self.unreadable > 0 {
-            TextBlock::new().text(s::notes_unreadable(&self.unreadable.to_string())).into()
-        } else {
-            View::empty()
-        };
+        let unreadable = TextBlock::new()
+            .grid_row(0)
+            .text(if self.unreadable > 0 { s::notes_unreadable(&self.unreadable.to_string()) } else { String::new() });
         let detail: View = match &self.detail {
             None => TextBlock::new()
                 .text(if self.notes.is_empty() { s::notes_empty() } else { s::notes_select() })
@@ -355,26 +358,39 @@ impl Root {
                 TextBlock::new()
                     .text(format!("{} · {} · {}", note.start_local, status_text(note.status), note.lines.len()))
                     .automation_id("detail-meta"),
-                StackPanel::new().spacing(4.0).keyed_children(note.lines.iter().map(|line| {
-                    (
-                        line.id.clone(),
-                        TextBlock::new()
-                            .text(format!("[{}] {}: {}", clock(line.start_ms), speaker(note, &line.speaker), line.text))
-                            .text_wrapping(TextWrapping::Wrap)
-                            .is_text_selection_enabled(true)
-                            .automation_id(format!("line-{}", line.id)),
-                    )
-                })),
+                // Virtualized: only the lines in view are built, so an hour-long transcript stays cheap.
+                ItemsRepeater::new().virtual_source(VirtualSource::new(
+                    self.revision,
+                    note.lines.len(),
+                    {
+                        let note = Rc::clone(note);
+                        move |i| note.lines[i].id.clone()
+                    },
+                    {
+                        let note = Rc::clone(note);
+                        move |i| {
+                            let line = &note.lines[i];
+                            TextBlock::new()
+                                .text(format!("[{}] {}: {}", clock(line.start_ms), speaker(&note, &line.speaker), line.text))
+                                .text_wrapping(TextWrapping::Wrap)
+                                .is_text_selection_enabled(true)
+                                .margin(Thickness::xy(0.0, 2.0))
+                                .automation_id(format!("line-{}", line.id))
+                        }
+                    },
+                )),
             ))),
         };
         Grid::new()
             .columns([GridLength::Pixel(300.0), GridLength::STAR])
             .column_spacing(16.0)
             .children((
-                StackPanel::new().grid_column(0).children((
+                Grid::new().grid_column(0).rows([GridLength::Auto, GridLength::STAR]).children((
                     unreadable,
                     ListView::new()
+                        .grid_row(1)
                         .automation_id("notes-list")
+                        .automation_name(s::page_notes())
                         .selected_index(selected)
                         .on_selection_changed(context.callback(Msg::Select))
                         .collection_slot(ListViewSlot::Items, items),
