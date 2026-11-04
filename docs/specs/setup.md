@@ -115,6 +115,7 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 
 ## Code
 
+- Mac: `apps/mac/Packages/DeliaCore`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/SetupRunner.swift`, R11 in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Version.swift`, the fixture test in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/SetupTests.swift`.
 - Windows: `apps/windows/crates/delia-core`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/windows/crates/delia-core/src/setup.rs`, R11 in `apps/windows/crates/delia-core/src/version.rs`, the fixture test in `apps/windows/crates/delia-core/tests/fixtures.rs`.
 - Windows: `apps/windows/crates/delia-audio`: the device test of R16 in `apps/windows/crates/delia-audio/src/probe.rs`.
 - Windows: `apps/windows/crates/delia-store`: the saved state in `apps/windows/crates/delia-store/src/setup_state.rs` and the free space of R12 in `apps/windows/crates/delia-store/src/disk.rs`.
