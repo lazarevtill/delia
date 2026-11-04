@@ -1,10 +1,11 @@
 // Spec: docs/specs/voice-prints.md
 // Ported from Coucou windows/src-tauri/src/notes/builder.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
 //! Voice prints: which part of a turn a print is taken from and when an embedding makes one (R1), a voice's centroid
-//! (R3), the merging of a call's fragment voices into its solid ones (R2, R5), and the print as a note stores it (R4).
+//! (R3), the merging of a call's fragment voices into its solid ones (R2, R5), the print as a note stores it (R4), and
+//! the voices of a long source diarized in parts joined into persons (R6).
 
 use crate::transcript::{Turn, distance};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// R2: when a voice is solid, from `shared/config/speech.json`.
 #[derive(Clone, Debug, PartialEq)]
@@ -126,6 +127,61 @@ pub fn merging_fragments(turns: Vec<Turn>, params: &FragmentParams) -> Vec<Turn>
             turn
         })
         .collect()
+}
+
+/// R6: the turns of a source diarized in parts, each part's voices already merged (R2), as one list with one voice per
+/// person, named `<part>:<voice>` after the part it first speaks in. Part by part, each voice with a centroid joins the
+/// earlier voice whose centroid over all its turns so far is most alike, when their cosine is at least
+/// `min_similarity`: pairs are taken most alike first, ties by name, and an earlier voice takes at most one voice of
+/// each part, which the diarizer already told apart. Any other voice is a person of its own. Turn times and prints
+/// never change.
+pub fn linking_parts(parts: Vec<Vec<Turn>>, min_similarity: f64) -> Vec<Turn> {
+    let names = |turns: &[Turn]| {
+        let mut names: Vec<String> = turns.iter().map(|t| t.speaker.clone()).collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    };
+    let mut all: Vec<Turn> = Vec::new();
+    for (index, part) in parts.into_iter().enumerate() {
+        let (voices, earlier) = (names(&part), names(&all));
+        let earlier: Vec<(&String, Vec<f32>)> = earlier
+            .iter()
+            .filter_map(|e| centroid(&all, e).map(|c| (e, c)))
+            .collect();
+        let mut pairs: Vec<(f64, &String, &String)> = Vec::new();
+        for voice in &voices {
+            let Some(c) = centroid(&part, voice) else {
+                continue;
+            };
+            for (e, ec) in &earlier {
+                let score = cosine(&c, ec);
+                if score >= min_similarity {
+                    pairs.push((score, voice, e));
+                }
+            }
+        }
+        pairs.sort_by(|a, b| {
+            b.0.total_cmp(&a.0)
+                .then_with(|| a.1.cmp(b.1))
+                .then_with(|| a.2.cmp(b.2))
+        });
+        let mut joined: HashMap<String, String> = HashMap::new();
+        let mut taken: HashSet<&String> = HashSet::new();
+        for (_, voice, e) in pairs {
+            if !joined.contains_key(voice) && taken.insert(e) {
+                joined.insert(voice.clone(), e.clone());
+            }
+        }
+        for mut turn in part {
+            turn.speaker = joined
+                .get(&turn.speaker)
+                .cloned()
+                .unwrap_or_else(|| format!("{index}:{}", turn.speaker));
+            all.push(turn);
+        }
+    }
+    all
 }
 
 /// R4: a unit vector as a note stores it: each component × 32767, rounded half away from zero.

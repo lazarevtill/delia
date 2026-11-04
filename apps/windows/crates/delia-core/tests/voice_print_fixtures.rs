@@ -1,9 +1,9 @@
 //! Replays every shared fixture in `shared/fixtures/voice-prints/` (docs/specs/voice-prints.md, section Fixtures).
-// spec: voice-prints R1 R2 R3 R4 R5
+// spec: voice-prints R1 R2 R3 R4 R5 R6
 
 use delia_core::transcript::Turn;
 use delia_core::voice::{
-    FragmentParams, centroid, merging_fragments, print_of, print_span, quantize_q15,
+    FragmentParams, centroid, linking_parts, merging_fragments, print_of, print_span, quantize_q15,
 };
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -87,6 +87,16 @@ struct EmbeddingCase {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct LinkFixture {
+    #[serde(rename = "rules")]
+    _rules: IgnoredAny,
+    min_similarity: f64,
+    parts: Vec<Vec<FixtureTurn>>,
+    expected: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Q15Fixture {
     #[serde(rename = "rules")]
     _rules: IgnoredAny,
@@ -129,6 +139,7 @@ fn every_fixture_file_is_replayed() {
         .collect();
     names.sort();
     let mut merged = 0;
+    let mut linked = 0;
     for name in &names {
         match name.as_str() {
             "centroid.json" => {
@@ -174,6 +185,21 @@ fn every_fixture_file_is_replayed() {
                     assert_eq!(print_of(&embedding), case.print, "{name}: {embedding:?}");
                 }
             }
+            link if link.starts_with("link-") => {
+                let fixture: LinkFixture = read(name);
+                let before: Vec<Vec<Turn>> = fixture.parts.iter().map(|part| turns(part)).collect();
+                let after = linking_parts(before.clone(), fixture.min_similarity);
+                let speakers: Vec<&str> = after.iter().map(|t| t.speaker.as_str()).collect();
+                assert_eq!(speakers, fixture.expected, "{name}");
+                for (a, b) in after.iter().zip(before.iter().flatten()) {
+                    assert_eq!(
+                        (a.start, a.end, &a.print),
+                        (b.start, b.end, &b.print),
+                        "{name}: turns keep their times and prints"
+                    );
+                }
+                linked += 1;
+            }
             "q15.json" => {
                 let fixture: Q15Fixture = read(name);
                 for case in &fixture.cases {
@@ -207,5 +233,5 @@ fn every_fixture_file_is_replayed() {
             }
         }
     }
-    assert_eq!(merged, 6, "{names:?}");
+    assert_eq!((merged, linked), (6, 4), "{names:?}");
 }

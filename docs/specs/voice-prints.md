@@ -6,6 +6,7 @@ How the voices of a call are told apart and merged, and the voice print each spe
 
 - A transcript names each voice of the computer's sound as Person 2, Person 3, …, and the user's microphone as Me; a room recording, with everyone on the microphone, names them Person 1, Person 2, … ([Recording and transcription](recording.md) R33).
 - A short burst of a voice, such as a cough or a word said over someone else, joins the voice it belongs to instead of becoming a person of its own.
+- In a long call told apart in parts, the same person keeps one name across the parts when their voice matches.
 - A person of a ready note keeps a voice print when at least one of their turns was long enough to print (R1, R4), stored in the note file, for recognizing the same person in later calls. Me never has one.
 
 ## Rules
@@ -19,6 +20,7 @@ How the voices of a call are told apart and merged, and the voice print each spe
 - **R3** A voice's centroid is the mean of its turns' prints, weighted by turn length and scaled to unit length. A voice with no printed turn has no centroid.
 - **R4** A speaker's stored print is its centroid in `q15`: each component × 32767, rounded half away from zero, saved with the embedding model's sha256. Me never gets one; a room recording has no Me, so each of its persons can, the user included.
 - **R5** Single turns are never compared with each other. Matching is always against a centroid.
+- **R6** A source diarized in parts ([Recording and transcription](recording.md) R33) has its parts' voices, each part merged by R2 first, joined into persons. Part by part, each voice with a centroid joins the earlier voice whose centroid over all its turns so far is most alike, when their cosine is at least `linkSimilarity`. Pairs are taken most alike first, ties by name, and an earlier voice takes at most one voice of each part, since the diarizer already told that part's voices apart. Any other voice, including one with no centroid, is a person of its own. Turn times and prints never change.
 
 ## Settings and defaults
 
@@ -52,9 +54,18 @@ The diarizer's own settings are in [Speech to text](speech.md); when a call is d
 | `merge-solid-by-total.json` | R2 | B has only 2.5 s turns, 20 s in all: solid by its total, so it keeps them, and a printed fragment near its print joins it. |
 | `merge-by-centroid.json` | R2 R3 R5 | A 0–10 s `[1, 0]`; B 10–20 s `[0, 1]` and 20–21 s `[0.8, 0.6]`; a fragment 30–31.6 s `[0.9, 0.436]` goes to A: its centroid is nearer than B's, though B's single 1 s turn is nearer still. |
 
+The link files (R6) are `{"rules", "min_similarity", "parts": [[turns of a part]], "expected": [the voice of each turn, part by part]}`; voices come out as `<part>:<voice>`. With 0.5:
+
+| File | Rules | Case |
+|---|---|---|
+| `link-same-voices.json` | R6 | Part 0 has A `[1, 0]` and B `[0, 1]`; part 1's X `[0.9, 0.1]` and Y `[0.1, 0.9]` join A and B. |
+| `link-new-voices.json` | R6 | Part 1's Z `[-1, 0]` is like no earlier voice, and W has no print: both are new persons. |
+| `link-one-per-part.json` | R6 | Part 1's X `[0.95, 0.05]` and Y `[0.9, 0.3]` are both most like A: X, the more alike, joins it, and Y is a new person. |
+| `link-centroid-so-far.json` | R3 R6 | X `[0.6, 0.8]` joins A `[1, 0]` in part 1; Z `[0.2, 0.98]` in part 2 joins A through the centroid of both, though it is unlike A's first turn. |
+
 `prints.json` (R1) is `{"rules", "params": {"min_print_s", "print_max_s"}, "spans": [{"start", "end", "span": [start, end] | null}], "embeddings": [{"embedding", "print": [..] | null}]}`: with 1.5 and 10, a 1.4 s turn has no span, a 1.5 s or 5 s turn spans all of it and a 26 s turn its first 10 s; `[3, 4]` prints as `[0.6, 0.8]`, and an embedding with a `null` component, standing for a NaN, gives no print. `centroid.json` (R3) is `{"rules", "cases": [{"speaker", "turns", "expected": [..] | null}]}`: turns of 2 s `[1, 0]` and 6 s `[0, 1]` give `[0.316228, 0.948683]`, compared within 1e-6, and a voice with no printed turn has none. `q15.json` (R4) is `{"rules", "cases": [{"unit", "q15"}]}`: `[0.6, 0.8]` is `[19660, 26214]`, `[1, 0]` is `[32767, 0]` and `[-0.6, -0.8]` is `[-19660, -26214]`.
 
 ## Code
 
-- Windows: `apps/windows/crates/delia-core`: the rules (R1 to R5) in `apps/windows/crates/delia-core/src/voice.rs`, the fixture test in `apps/windows/crates/delia-core/tests/voice_print_fixtures.rs`.
+- Windows: `apps/windows/crates/delia-core`: the rules (R1 to R6) in `apps/windows/crates/delia-core/src/voice.rs`, the fixture test in `apps/windows/crates/delia-core/tests/voice_print_fixtures.rs`.
 - Windows: `apps/windows/crates/delia-speech`: the diarizer and the extractor that makes each turn's print (R1) in `apps/windows/crates/delia-speech/src/diarize.rs`, with the hardware test `diarizer_tells_two_voices_apart` on `shared/fixtures/speech/two-voices.wav` ([Hardware tests](../development/hardware-tests.md)).
