@@ -4,7 +4,7 @@ Every pinned toolchain and dependency, why it is needed and when it was checked 
 
 | Name | Pinned version | Why | Checked |
 |---|---|---|---|
-| Rust toolchain | 1.99.1 | Builds and tests the Windows crates and the shell. Pinned in `apps/windows/rust-toolchain.toml`. | 2026-11-03 |
+| Rust toolchain | 1.99.1 | Builds and tests the Windows crates and the shell. Pinned in `apps/windows/rust-toolchain.toml`. | 2026-11-04 |
 | Node.js | 26.13.0 | Runs the front-end build, its tests and the Tauri CLI. The latest LTS release, pinned in `apps/windows/.nvmrc`. | 2026-11-03 |
 | serde | =1.0.229 | Dependency of `delia-audio`: derives the reading of `shared/config/recording.json`. Dependency of `delia-net`: derives the reading of `shared/config/models.json` and `shared/config/net.json`. Dependency of `delia-speech`: derives the reading of `shared/config/speech.json`. Dependency of `delia-store`: derives the reading and writing of the note file `note.json`. Dependency of the shell: serializes the setup steps, the notes, the recorder's status and the events it sends to the window, and reads `shared/config/setup.json`. Dev-dependency of `delia-core`: derives the types its fixture test reads the shared JSON fixtures into. | 2026-11-03 |
 | serde_json | =1.0.154 | Dependency of `delia-audio`: parses `shared/config/recording.json`. Dependency of `delia-net`: parses `shared/config/models.json` and `shared/config/net.json`. Dependency of `delia-speech`: parses `shared/config/speech.json`. Dependency of `delia-store`: reads the identifier in `shared/config/app.json` and the retry timings in `shared/config/storage.json`, reads and writes `setup-state.json`, and reads and writes the note file `note.json` in its canonical form. Dependency of the shell: parses `shared/config/setup.json`, sends the note file to the window as JSON and names the shell's language to the page. Dev-dependency of `delia-core`: parses the shared JSON fixtures in its fixture test. | 2026-11-03 |
@@ -15,15 +15,15 @@ Every pinned toolchain and dependency, why it is needed and when it was checked 
 | sherpa-onnx | =2.0.1 | Dependency of `delia-speech`: runs Parakeet and GigaAM, each as a `nemo_transducer`, on the CPU through the sherpa-onnx C API. Default features are off; the feature `static` links sherpa-onnx and onnxruntime into the binary, so no DLL ships with them. Its `sherpa-onnx-sys` build script unpacks the static archive below from `SHERPA_ONNX_ARCHIVE_DIR`; its build-time crates `tar`, `bzip2`, `zip` and `ureq` 2 are in `apps/windows/Cargo.lock` for that, and `ureq` 2 downloads only when the variable is not set. Its `serde` and `serde_json` resolve to the pins above. | 2026-11-03 |
 | sherpa-onnx static archive | v2.0.1 | The prebuilt static libraries sherpa-onnx 2.0.1 links on Windows x64: `sherpa-onnx-v2.0.1-win-x64-static-MT-Release-lib.tar.bz2` from the k2-fsa GitHub release, 122,863,596 bytes, sha256 `23e7b986b197eda0bbc47ff3d7d5c87afd6ef2b9077214ba26b0f1ec52ef0e66`. `.github/workflows/windows.yml` downloads it and checks the sha256; on the dev PC, [Build](../operations/build.md) says how. Built against the static C runtime (`/MT`). | 2026-11-03 |
 | windows-sys | =0.61.2 | Dependency of `delia-store`: `GetDiskFreeSpaceExW`, the free space on the data folder's volume. Dependency of the shell: `GetUserDefaultUILanguage` for the strings, `RtlGetVersion` for the `os-version` step, `GetLocalTime` for a new note's local start time, `RegGetValueW` for the taskbar theme, `MessageBoxW` for the data-folder error and `SetStdHandle` for `delia.log`, with the features `Win32_Globalization`, `Wdk_System_SystemServices`, `Win32_System_Console`, `Win32_System_SystemInformation`, `Win32_System_Registry` and `Win32_UI_WindowsAndMessaging`. | 2026-11-03 |
-| tauri | =2.12.5 | The shell: the main window and its webview, the commands and events, and the tray icon (feature `tray-icon`), whose PNG art it decodes (feature `image-png`). Its minor version matches `@tauri-apps/api` and `@tauri-apps/cli`. | 2026-11-03 |
-| tauri-build | =2.7.4 | Build dependency of the shell: reads `tauri.conf.json` and the capabilities and puts the app icon into `delia.exe`. The release that goes with tauri 2.12.5. | 2026-11-03 |
-| tauri-plugin-single-instance | =2.5.5 | The shell: a second launch shows the running Delia's window instead of starting another copy. | 2026-11-03 |
-| @tauri-apps/api | 2.12.4 | The front end calls the setup, notes and settings commands and listens for the `setup-changed`, `notes-changed`, `notes-progress` and `recorder-status` events. | 2026-11-03 |
-| @tauri-apps/cli | 2.12.4 | `npm run tauri`: builds and runs the app with its front end. | 2026-11-03 |
-| svelte | 5.57.3 | The front-end framework. | 2026-11-03 |
+| tauri | =2.12.5 | The shell: the main window and its webview, the commands and events, and the tray icon (feature `tray-icon`), whose PNG art it decodes (feature `image-png`). Its minor version matches `@tauri-apps/api` and `@tauri-apps/cli`. | 2026-11-04 |
+| tauri-build | =2.7.4 | Build dependency of the shell: reads `tauri.conf.json` and the capabilities and puts the app icon into `delia.exe`. The release that goes with tauri 2.12.5. | 2026-11-04 |
+| tauri-plugin-single-instance | =2.5.5 | The shell: a second launch shows the running Delia's window instead of starting another copy. | 2026-11-04 |
+| @tauri-apps/api | 2.12.4 | The front end calls the setup, notes and settings commands and listens for the `setup-changed`, `notes-changed`, `notes-progress` and `recorder-status` events. | 2026-11-04 |
+| @tauri-apps/cli | 2.12.4 | `npm run tauri`: builds and runs the app with its front end. | 2026-11-04 |
+| svelte | 5.57.3 | The front-end framework. | 2026-11-04 |
 | @sveltejs/vite-plugin-svelte | 7.3.1 | Compiles the Svelte components in the Vite build. Its `deepmerge` dependency is overridden with the compatible replacement below. | 2026-11-04 |
 | @stackline/deepmerge | 1.1.2 | Overrides `deepmerge` for the Svelte plugin in `apps/windows/package.json`. This maintained [replacement](https://github.com/alexandroit/stackline-deepmerge) blocks prototype poisoning (GHSA-gcqx-w48m-w2h4) and preserves the default import and `arrayMerge` callback the plugin uses. `apps/windows/scripts/deepmerge.test.mjs` checks hostile target and source keys, nested merges, array replacement, callbacks and the plugin's resolved options. | 2026-11-04 |
-| vite | 8.3.5 | Builds the front end and serves it while developing. | 2026-11-03 |
+| vite | 8.3.5 | Builds the front end and serves it while developing. | 2026-11-04 |
 | svelte-check | 4.7.8 | Type-checks the front end and its tests. | 2026-11-03 |
 | typescript | 6.0.3 | The type checker that svelte-check runs. TypeScript 7.0.2 is newer, but svelte-check 4.7.8 supports TypeScript 5 and 6 only; 6.0.3 is the latest 6. | 2026-11-03 |
 | @types/node | 26.6.6 | Types for `node:test` and `node:assert` in the front-end tests, matching Node 26. | 2026-11-03 |
@@ -34,3 +34,32 @@ Every pinned toolchain and dependency, why it is needed and when it was checked 
 | Python (CI) | 3.9.25 and 3.15.2 | Run `tools/delia.py` and its tests in `.github/workflows/shared.yml`, one job each. 3.9.25 is the last 3.9 release, the floor set by the system `python3` of macOS; it runs on `ubuntu-24.04`, because setup-python has no 3.9 build for `ubuntu-latest` (Ubuntu 26.04). 3.15.2 is the latest stable release and runs on `ubuntu-latest`. The tool needs 3.9 or later. | 2026-11-03 |
 | Xcode | 27.2 | Its Swift 6.4.2 builds and tests the Mac packages and the app in the Swift 6 language mode; each `Package.swift` declares `swift-tools-version: 6.4`. Xcode comes from the App Store and pins nothing itself; `xcodebuild -version` names the one in use. | 2026-11-04 |
 | XcodeGen | 2.46.0 | Generates `Delia.xcodeproj` from `apps/mac/project.yml`. Installed on the Mac with Homebrew, whose formula is this release, and held there with `brew pin xcodegen` ([Build](../operations/build.md)). `apps/mac/scripts/check-all.sh` stops when `xcodegen --version` names another. | 2026-11-04 |
+
+## Tauri's unresolved GLib advisory
+
+[GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html) remains in `apps/windows/Cargo.lock`: `glib` 0.18.5 is affected; the fix starts at 0.20.0. The latest stable Tauri, 2.12.5, requires `gtk ^0.18`, whose latest compatible release, 0.18.2, requires `glib ^0.18`. Updating GLib alone to either 0.20.0 or 0.22.10 cannot satisfy that constraint.
+
+These transitive dependencies are locked in `apps/windows/Cargo.lock`. The latest stable versions and dependency constraints are checked against crates.io and upstream on 2026-11-04.
+
+| Name | Locked version | Latest stable | Why and constraint | Checked |
+|---|---|---|---|---|
+| [wry](https://crates.io/crates/wry) | 0.57.1 | 0.57.1 | Tauri's webview engine; requires `gtk ^0.18` and `webkit2gtk =2.0.2`. | 2026-11-04 |
+| [tao](https://crates.io/crates/tao) | 0.37.2 | 0.37.2 | Tauri's window and event loop; requires `gtk ^0.18`. | 2026-11-04 |
+| [gtk](https://crates.io/crates/gtk) | 0.18.2 | 0.19.0 | Linux widgets for the Tauri stack. Version 0.18.2 requires `glib ^0.18`; 0.19.0 requires `glib ^0.22`, outside Tauri's allowed GTK range. | 2026-11-04 |
+| [webkit2gtk](https://crates.io/crates/webkit2gtk) | 2.0.2 | 2.0.2 | Linux webview bindings; requires `gtk ^0.18.0` and `glib ^0.18.0`. | 2026-11-04 |
+| [glib](https://crates.io/crates/glib) | 0.18.5 | 0.22.10 | GLib bindings for the Linux UI stack. The locked release is affected by the advisory above. | 2026-11-04 |
+
+The coordinated GTK 0.19 update is still open in [Wry #1843](https://github.com/tauri-apps/wry/pull/1843), [Tao #1332](https://github.com/tauri-apps/tao/pull/1332) and [WebKitGTK #167](https://github.com/tauri-apps/webkit2gtk-rs/pull/167). Tauri tracks the incompatible GLib constraint in [#16264](https://github.com/tauri-apps/tauri/issues/16264); its alternative GTK4 migration, [#14684](https://github.com/tauri-apps/tauri/pull/14684), is also open. No published stable Tauri 2 update removes this advisory.
+
+## Other unresolved RustSec findings
+
+The full audit on 2026-11-04 uses cargo-audit 0.22.2 and RustSec revision `965bf9ad083b58e6340d65829d85217b18be9290` (1,403 advisories) for all 541 packages in `apps/windows/Cargo.lock`, with no target filter or ignored advisories. `cargo audit --deny warnings` fails on GLib above and these four unmaintained-crate advisories. There are no other reported findings.
+
+| Name | Locked and latest standalone version | Why and upgrade constraint | Checked |
+|---|---|---|---|
+| proc-macro-error | 1.0.4 | Macro diagnostics used by `glib-macros` 0.18.5 and `gtk3-macros` 0.18.2. [RUSTSEC-2024-0370](https://rustsec.org/advisories/RUSTSEC-2024-0370.html) has no patched release; removing it requires the GTK/GLib parent upgrades above. | 2026-11-04 |
+| zbus_names | 4.3.5 | D-Bus names for single-instance's zbus 5.19.0. [RUSTSEC-2026-0371](https://rustsec.org/advisories/RUSTSEC-2026-0371.html): merged into zbus 6, with no further standalone releases. | 2026-11-04 |
+| zvariant | 5.15.1 | D-Bus serialization for zbus 5.19.0. [RUSTSEC-2026-0370](https://rustsec.org/advisories/RUSTSEC-2026-0370.html): merged into zbus 6, with no further standalone releases. | 2026-11-04 |
+| zvariant_derive | 5.15.1 | Derives for zvariant's D-Bus serialization. [RUSTSEC-2026-0372](https://rustsec.org/advisories/RUSTSEC-2026-0372.html): merged into zbus 6, with no further standalone releases. | 2026-11-04 |
+
+The latest stable `tauri-plugin-single-instance`, 2.5.5, requires `zbus ^5.9`; it cannot resolve the latest zbus, 6.2.1. The standalone crates' migration is documented in [zbus #2043](https://github.com/z-galaxy/zbus/issues/2043). The plugin's zbus 6 update remains unmerged in [plugins-workspace #3759](https://github.com/tauri-apps/plugins-workspace/pull/3759), tracked by [#3716](https://github.com/tauri-apps/plugins-workspace/issues/3716). These findings remain unresolved.
