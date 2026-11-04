@@ -259,6 +259,15 @@ class Modules(DocsTree):
         )
         self.assertEqual(self.errors(), [])
 
+    def test_each_swift_target_is_a_module(self):
+        (self.root / "apps/mac/Packages/DeliaKit/Sources/DeliaStore").mkdir(parents=True)
+        self.write("docs/architecture/a.md", "# A\n\nScope.\n\nThe package `DeliaKit`.\n")
+        errors = self.errors()
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("apps/mac/Packages/DeliaKit/Sources/DeliaStore", errors[0])
+        self.write("docs/architecture/a.md", "# A\n\nScope.\n\nThe package `DeliaKit` and its target `DeliaStore`.\n")
+        self.assertEqual(self.errors(), [])
+
     def test_no_modules_passes(self):
         self.assertEqual(self.errors(), [])
 

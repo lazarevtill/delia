@@ -9,7 +9,7 @@ from urllib.parse import unquote
 FOLDERS = ("specs", "architecture", "platforms", "operations", "development", "brand")
 INDEX_SCOPE = "Every doc in this repository, one line each: its title and what it covers."
 STALE = "docs/README.md is stale; run: python tools/delia.py docs --write"
-MODULE_GLOBS = ("apps/windows/crates/*", "apps/windows/shell", "apps/mac/Packages/*", "apps/mac/App")
+MODULE_GLOBS = ("apps/windows/crates/*", "apps/windows/shell", "apps/mac/Packages/*", "apps/mac/Packages/*/Sources/*", "apps/mac/App")
 MODULE_DOC_FOLDERS = ("specs", "architecture")
 
 TITLE = re.compile(r"# (?=\S)")
