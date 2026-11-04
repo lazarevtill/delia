@@ -6,3 +6,4 @@ The design and the phase plans. These are not current-state docs; `docs/` descri
 - `delia-mac-design.md`: the Mac app's design (structure, capture, speech, presence, power, tests); it wins over `delia-design.md` for the Mac where they differ.
 - One plan per phase, named `<date>-phase-<n>-<name>.md`. A phase's plan is deleted once its phase lands; git keeps it.
   - `2026-11-02-phase-0-bootstrap.md`: the Windows Tasks 1–9 and Task 14 are done and the owner's Task 13 is open; its Mac Tasks 10–12 were replaced by the Mac phase 0 plan, which has landed (git keeps it).
+  - `2026-11-04-phase-1-mac-speech-gate.md`: Mac Phase 1, first of four plans: the speech gate's engine stage (Parakeet v3 or Ultra on Core ML, Russian with Parakeet or GigaAM), following `delia-mac-design.md`; open.
