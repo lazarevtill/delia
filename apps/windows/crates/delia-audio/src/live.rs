@@ -2,6 +2,8 @@
 //! The live buffer of one source (recording R34): the newest audio on the recording's timeline, at most `keepSeconds`
 //! of it, handed out a stretch at a time for the live transcript. The WAV keeps everything.
 
+use std::collections::VecDeque;
+
 /// R34 in samples, from `live` of `shared/config/recording.json`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LiveParams {
@@ -19,19 +21,29 @@ pub(crate) struct LiveParams {
 pub(crate) struct LiveBuffer {
     /// The timeline position of `samples[0]`.
     start: usize,
-    samples: Vec<f32>,
+    /// A ring, so dropping the oldest samples moves none of the rest.
+    samples: VecDeque<f32>,
     /// The first position not yet handed out or skipped.
     next: usize,
 }
 
 impl LiveBuffer {
-    pub(crate) fn append(&mut self, samples: &[f32]) {
-        self.samples.extend_from_slice(samples);
+    pub(crate) fn append(&mut self, samples: &[f32], p: &LiveParams) {
+        self.samples.extend(samples);
+        self.trim(p);
     }
 
-    /// Digital silence the WAV got for a gap on the timeline.
-    pub(crate) fn append_silence(&mut self, count: usize) {
-        self.samples.resize(self.samples.len() + count, 0.0);
+    /// Digital silence the WAV got for a gap on the timeline. Silence older than the newest `keep` samples is never
+    /// held, however long the gap.
+    pub(crate) fn append_silence(&mut self, count: usize, p: &LiveParams) {
+        let dropped = count.saturating_sub(p.keep);
+        if dropped > 0 {
+            self.start = self.end() + dropped;
+            self.samples.clear();
+        }
+        self.samples
+            .resize(self.samples.len() + count - dropped, 0.0);
+        self.trim(p);
     }
 
     /// The timeline position after the newest sample.
@@ -44,8 +56,13 @@ impl LiveBuffer {
         self.samples.len()
     }
 
+    #[cfg(test)]
+    pub(crate) fn capacity(&self) -> usize {
+        self.samples.capacity()
+    }
+
     /// Keeps at most `keep` samples, dropping the oldest, whether handed out or not.
-    pub(crate) fn trim(&mut self, p: &LiveParams) {
+    fn trim(&mut self, p: &LiveParams) {
         if self.samples.len() > p.keep {
             let dropped = self.samples.len() - p.keep;
             self.samples.drain(..dropped);
@@ -67,10 +84,11 @@ impl LiveBuffer {
     /// at its quietest point, so neither piece starts or ends inside a word. A stretch under `quiet_peak` throughout
     /// is skipped.
     pub(crate) fn take(&mut self, p: &LiveParams) -> Option<(usize, Vec<f32>)> {
+        let samples = &*self.samples.make_contiguous();
         loop {
             let from = self.next.max(self.start);
             self.next = from;
-            let pending = &self.samples[from - self.start..];
+            let pending = &samples[from - self.start..];
             if pending.len() < p.min.max(1) {
                 return None;
             }
@@ -114,25 +132,25 @@ mod tests {
         let p = params();
         let mut live = LiveBuffer::default();
         // 2 s of speech: no pause at its end yet, so it waits.
-        live.append(&vec![0.2; RATE * 2]);
+        live.append(&vec![0.2; RATE * 2], &p);
         assert_eq!(live.take(&p), None);
         // 0.6 s of quiet ends it: the stretch is the speech and the pause.
-        live.append(&vec![0.0; RATE * 6 / 10]);
+        live.append(&vec![0.0; RATE * 6 / 10], &p);
         let (start, chunk) = live.take(&p).expect("a stretch that ends on a pause");
         assert_eq!((start, chunk.len()), (0, RATE * 26 / 10));
         assert_eq!(live.take(&p), None, "taken once");
 
         // 13 s of speech with no pause long enough: at the limit it is cut in the middle of its quietest 0.1 s, a dip
         // 9 s in, and the rest waits for its pause.
-        live.append(&vec![0.2; RATE * 9]);
-        live.append(&vec![0.001; RATE / 5]);
-        live.append(&vec![0.2; RATE * 38 / 10]);
+        live.append(&vec![0.2; RATE * 9], &p);
+        live.append(&vec![0.001; RATE / 5], &p);
+        live.append(&vec![0.2; RATE * 38 / 10], &p);
         let (start, chunk) = live.take(&p).expect("a stretch at the limit");
         assert_eq!((start, chunk.len()), (RATE * 26 / 10, RATE * 9 + RATE / 20));
         assert_eq!(live.take(&p), None, "the rest does not end on a pause yet");
 
         // The rest ends on the pause that follows it, which goes with it.
-        live.append(&vec![0.0; RATE * 3]);
+        live.append(&vec![0.0; RATE * 3], &p);
         let (start, chunk) = live.take(&p).expect("the rest, ended by the pause");
         assert_eq!(
             (start, chunk.len()),
@@ -142,14 +160,14 @@ mod tests {
             )
         );
         // A stretch that stays quiet throughout is skipped, and the next one starts after it.
-        live.append(&vec![0.005; RATE * 2]);
+        live.append(&vec![0.005; RATE * 2], &p);
         assert_eq!(
             live.take(&p),
             None,
             "quiet noise under quietPeak is skipped too"
         );
-        live.append(&vec![0.2; RATE * 2]);
-        live.append(&vec![0.0; RATE]);
+        live.append(&vec![0.2; RATE * 2], &p);
+        live.append(&vec![0.0; RATE], &p);
         let (start, chunk) = live.take(&p).expect("speech after the quiet");
         assert_eq!(start, RATE * 26 / 10 + RATE * 13 + RATE * 3 + RATE * 2);
         assert_eq!(chunk.len(), RATE * 3);
@@ -161,8 +179,7 @@ mod tests {
         let p = params();
         let mut live = LiveBuffer::default();
         for _ in 0..60 {
-            live.append(&vec![0.2; RATE]);
-            live.trim(&p);
+            live.append(&vec![0.2; RATE], &p);
         }
         assert!(live.len() <= p.keep, "{} samples held", live.len());
         // What was dropped before it was taken is gone; the newest stretch starts where the buffer does.
@@ -172,5 +189,9 @@ mod tests {
         // A rewind after a failed write drops what the WAV no longer holds.
         live.rewind(RATE * 50);
         assert_eq!(live.end(), RATE * 50);
+        // A gap longer than `keep` holds only its newest `keep` of silence, which is skipped.
+        live.append_silence(RATE * 100, &p);
+        assert_eq!((live.len(), live.end()), (p.keep, RATE * 150));
+        assert_eq!(live.take(&p), None);
     }
 }

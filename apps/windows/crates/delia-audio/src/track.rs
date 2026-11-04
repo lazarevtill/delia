@@ -115,6 +115,7 @@ impl Channel {
             self.total = writer.written();
             lock(&self.live).rewind(self.total);
         }
+        let live_params = live_params();
         let target = (at.as_secs_f64() * SAMPLE_RATE as f64).round() as usize;
         let tolerance = (config().align_tolerance_ms * u64::from(SAMPLE_RATE) / 1000) as usize;
         if self.total == 0 || target > self.total + tolerance {
@@ -123,7 +124,7 @@ impl Channel {
                 let n = (target - self.total).min(silence.len());
                 writer.write(&silence[..n])?;
                 self.total += n;
-                lock(&self.live).append_silence(n);
+                lock(&self.live).append_silence(n, &live_params);
             }
         }
         let overlap = if self.total > target + tolerance {
@@ -133,9 +134,7 @@ impl Channel {
         };
         writer.write(&samples[overlap..])?;
         self.total += samples.len() - overlap;
-        let mut live = lock(&self.live);
-        live.append(&samples[overlap..]);
-        live.trim(&live_params());
+        lock(&self.live).append(&samples[overlap..], &live_params);
         Ok(())
     }
 
@@ -471,6 +470,32 @@ mod tests {
             60 * rate,
             "the WAV keeps everything"
         );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R34
+    #[test]
+    fn a_long_gap_keeps_the_live_buffer_within_keep_seconds() {
+        let path = temp_path("live-gap.wav");
+        let mut channel = Channel::new(&path).unwrap();
+        let rate = SAMPLE_RATE as usize;
+        channel.push_at(&vec![0.2; rate], Duration::ZERO).unwrap();
+        // Nothing plays for two minutes: the WAV gets the whole gap as silence, the live buffer only its newest
+        // `keepSeconds`.
+        channel
+            .push_at(&vec![0.2; rate], Duration::from_secs(121))
+            .unwrap();
+        let keep = (config().live.keep_seconds * rate as f64) as usize;
+        let live = crate::lock(&channel.live);
+        assert!(
+            live.capacity() <= 2 * keep,
+            "{} samples allocated to hold at most {keep}",
+            live.capacity()
+        );
+        assert_eq!(live.end(), 122 * rate, "on the WAV's timeline");
+        drop(live);
+        channel.close().unwrap();
+        assert_eq!(read_wav(&path).unwrap().len(), 122 * rate);
         std::fs::remove_file(path).unwrap();
     }
 
