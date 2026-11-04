@@ -473,7 +473,10 @@ fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
             build(&words[0], &words[1], turns, &params, &labels.me, &person),
             Some(turns),
         ),
-        Some(Voices::Room(turns)) => (build_room(&words[0], turns, &params, &person), Some(turns)),
+        Some(Voices::Room(turns)) => (
+            build_room(&words[0], &words[1], turns, &params, &person),
+            Some(turns),
+        ),
         None => (
             build(&words[0], &words[1], &[], &params, &labels.me, &person),
             None,

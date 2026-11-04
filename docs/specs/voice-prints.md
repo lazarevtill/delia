@@ -17,7 +17,7 @@ How the voices of a call are told apart and merged, and the voice print each spe
 
   Turn times never change.
 - **R3** A voice's centroid is the mean of its turns' prints, weighted by turn length and scaled to unit length. A voice with no printed turn has no centroid.
-- **R4** A speaker's stored print is its centroid in `q15`: each component × 32767, rounded half away from zero, saved with the embedding model's sha256. The user's own microphone speaker never gets one.
+- **R4** A speaker's stored print is its centroid in `q15`: each component × 32767, rounded half away from zero, saved with the embedding model's sha256. Me never gets one; a room recording has no Me, so each of its persons can, the user included.
 - **R5** Single turns are never compared with each other. Matching is always against a centroid.
 
 ## Settings and defaults

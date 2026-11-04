@@ -225,19 +225,33 @@ pub fn build(
     }
 }
 
-/// R33: a room recording, where everyone is on the microphone: its words go to the voices of `turns`, and the
-/// speakers are Person 1, Person 2, … in the order they first speak, with no Me.
+/// R33: a room recording, where everyone is on the microphone: each microphone word goes to the voice whose turn
+/// contains its midpoint, else to the nearest turn however far; the computer's words are one more voice, shared by
+/// the others, and microphone lines that echo them are dropped (R20). The speakers are Person 1, Person 2, … in the
+/// order they first speak, with no Me.
 pub fn build_room(
-    words: &[TimedWord],
+    mic: &[TimedWord],
+    system: &[TimedWord],
     turns: &[Turn],
     params: &BuildParams,
     person_name: &dyn Fn(usize) -> String,
 ) -> Transcript {
+    let room_lines = lines(&assign(mic, turns, f64::INFINITY), params);
+    let their_lines = lines(
+        &system
+            .iter()
+            .map(|w| (OTHERS.to_string(), w.clone()))
+            .collect::<Vec<_>>(),
+        params,
+    );
+    let mut all = removing_echo(&room_lines, &their_lines, params);
+    all.extend(their_lines);
+    all.sort_by(|a, b| a.start.total_cmp(&b.start));
     let mut speakers: Vec<Speaker> = Vec::new();
     let mut ids: HashMap<String, String> = HashMap::new();
     let mut voices: Vec<(String, String)> = Vec::new();
     let mut renamed = Vec::new();
-    for mut line in lines(&assign(words, turns, params.assign_within_s), params) {
+    for mut line in all {
         let id = match ids.get(&line.speaker) {
             Some(id) => id.clone(),
             None => {
@@ -327,6 +341,42 @@ mod tests {
         )
     }
 
+    // spec: recording R20 R33
+    #[test]
+    fn a_room_keeps_the_computers_words_and_gives_every_microphone_word_a_person() {
+        let mic = [
+            w("hello", 0.0, 0.5),
+            w("hi", 3.0, 3.4),
+            // 3 s from the nearest turn, past assignWithinSeconds: still one of the voices heard.
+            w("far", 10.0, 10.4),
+            // The computer's word heard again by the microphone.
+            w("ding", 20.1, 20.4),
+        ];
+        let system = [w("ding", 20.0, 20.3)];
+        let turns = [t("S0", 0.0, 2.0), t("S1", 2.5, 4.0), t("S0", 5.5, 7.0)];
+        let room = build_room(&mic, &system, &turns, &params(), &person);
+        let names: Vec<&str> = room.speakers.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Person 1", "Person 2", "Person 3"]);
+        let lines: Vec<(&str, &str)> = room
+            .lines
+            .iter()
+            .map(|l| (l.speaker.as_str(), l.text.as_str()))
+            .collect();
+        assert_eq!(
+            lines,
+            [("p1", "hello"), ("p2", "hi"), ("p1", "far"), ("p3", "ding")],
+            "the computer's word is one more person, and its echo is dropped"
+        );
+        assert_eq!(
+            room.voices,
+            [
+                ("S0".to_string(), "p1".to_string()),
+                ("S1".to_string(), "p2".to_string()),
+                ("others".to_string(), "p3".to_string())
+            ]
+        );
+    }
+
     // spec: recording R33
     #[test]
     fn a_room_recording_numbers_everyone_from_1() {
@@ -337,7 +387,7 @@ mod tests {
             w("again", 6.0, 6.5),
         ];
         let turns = [t("S0", 0.0, 2.0), t("S1", 2.5, 4.0), t("S0", 5.5, 7.0)];
-        let room = build_room(&words, &turns, &params(), &person);
+        let room = build_room(&words, &[], &turns, &params(), &person);
         let speakers: Vec<(&str, &str, bool)> = room
             .speakers
             .iter()
