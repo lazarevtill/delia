@@ -4,7 +4,7 @@ How a recording becomes words with their times on the computer: the engines, the
 
 ## What the user sees
 
-The Mac Parakeet and GigaAM engines and app transcription pipeline are not built yet. Its config and manifest readers, model presence check, engine interface, chunked transcription through a reader and warm-up are tested with fake engines.
+The Mac Parakeet module implements local model loading and chunk decoding through FluidAudio. Its variant selection, model presence check and logger settings are tested without models; real-model transcription is not yet validated on the Mac. Its engine interface, chunked transcription through a reader and warm-up are tested with fake engines. The Mac GigaAM engine and app transcription pipeline are not built yet.
 
 The user-facing behaviour below is implemented on Windows:
 
@@ -15,11 +15,11 @@ The user-facing behaviour below is implemented on Windows:
 
 ## Rules
 
-- **R1** On Windows, speech runs on the CPU through sherpa-onnx, with `threads` threads but never more than the logical processors. The Mac module has a thread-cap helper with the same cap and a minimum of one; no Mac engine consumes it yet.
-- **R2** Audio longer than the engine's `maxChunkSeconds` is cut into chunks of at most that length. Each cut falls at the quietest `quietWindowSeconds` window in the last `searchSeconds` before the limit. The chunks cover the audio exactly, with no gap and no overlap.
+- **R1** On Windows, speech runs on the CPU through sherpa-onnx, with `threads` threads but never more than the logical processors. On the Mac, Parakeet runs through FluidAudio's Core ML models, using the `v3` or `ultra` variant and model set selected by the config. FluidAudio's model hub is offline before local loading; its logger is raised to `.fault` with the console mirror off before model loading or decoding. The Mac module has a thread-cap helper with the same cap and a minimum of one; no Mac engine consumes it yet.
+- **R2** Audio longer than the engine's `maxChunkSeconds` is cut into chunks of at most that length. Each cut falls at the quietest `quietWindowSeconds` window in the last `searchSeconds` before the limit. The chunks cover the audio exactly, with no gap and no overlap. Mac Parakeet decodes each chunk in one FluidAudio pass with a fresh decoder state; a chunk longer than its configured limit returns `nil` before decoding.
 - **R3** A chunk is silent when every sample is exactly 0.0, and a silent chunk is never decoded (recording R3). The Mac transcription helper reads one chunk's worth of audio at a time. A short read while planning throws `ShortReadError`; a short read when a chunk is read again for decoding, or a decode that gives no result, returns `nil` for the whole transcription. Its warm-up decodes 0.3 s once and throws `loadFailed` if that decode gives no result.
-- **R4** A chunk shorter than `minDecodeSeconds` is padded with digital silence to that length before decoding; it is never dropped.
-- **R5** Words carry times on the recording's timeline: the chunk's offset plus the token's time. The Mac's word helper first clamps the token's time to the chunk's real audio, before any padding (R4), so a word never starts or ends outside it; Windows does not apply that initial clamp.
+- **R4** A chunk shorter than `minDecodeSeconds` is padded with digital silence to that length before decoding; it is never dropped. Mac Parakeet uses its own configured floor of 0.3 s.
+- **R5** Words carry times on the recording's timeline: the chunk's offset plus the token's time. The Mac's word helper first clamps the token's time to the chunk's real audio, before any padding (R4), so a word never starts or ends outside it; Windows does not apply that initial clamp. Mac Parakeet passes FluidAudio's token start times to this helper with the chunk offset once and its real, unpadded length; it does not use FluidAudio's `buildWordTimings`.
   - A token that starts with a space or `▁` starts a word.
   - A word ends where the next word starts. The last word ends at most 0.25 s after its last token (`lastWordSeconds` on the Mac; a constant in the Windows code), and within the chunk.
 - **R6** A missing model file gives `model-missing`. A recognizer that can't be created gives `decode-failed`, with the reason. The Mac presence helper requires every row of the set to be a regular file of its manifest size; a set with no rows is missing too.
@@ -46,9 +46,9 @@ GigaAM can't transcribe English, which comes out as Latin-script nonsense. Engli
 | `engines.parakeet.maxChunkSeconds` | 28 | The longest chunk Parakeet takes at once (R2). |
 | `engines.gigaam.set` | `gigaam-v3-e2e-rnnt` | The Russian model set in `shared/config/models.json` (R8). |
 | `engines.gigaam.maxChunkSeconds` | 20 | The longest chunk GigaAM takes at once (R8). |
-| `engines.mac.parakeet.version` | `v3` | Configured Mac Parakeet variant, a key of `engines.mac.parakeetVariants`. |
-| `engines.mac.parakeet.maxChunkSeconds` | 14.96 | Configured Mac Parakeet chunk limit (R2): 239,360 samples at 16 kHz. |
-| `engines.mac.parakeet.minDecodeSeconds` | 0.3 | Configured Mac Parakeet padding floor (R4). The top-level `minDecodeSeconds` is the Windows sherpa engines' floor and the Mac config reader's fallback for GigaAM. |
+| `engines.mac.parakeet.version` | `v3` | Mac Parakeet variant passed to FluidAudio, a key of `engines.mac.parakeetVariants`. |
+| `engines.mac.parakeet.maxChunkSeconds` | 14.96 | Mac Parakeet chunk limit (R2): 239,360 samples at 16 kHz, within one FluidAudio pass. |
+| `engines.mac.parakeet.minDecodeSeconds` | 0.3 | Mac Parakeet padding floor (R4). The top-level `minDecodeSeconds` is the Windows sherpa engines' floor and the Mac config reader's fallback for GigaAM. |
 | `engines.mac.parakeetVariants.<version>.set` | `v3`: `parakeet-tdt-0.6b-v3-coreml`, `ultra`: `parakeet-ultra-coreml` | The Core ML set pinned for each variant in `shared/config/models-mac.json`. |
 | `engines.mac.gigaam.set`, `engines.mac.gigaam.maxChunkSeconds` | `gigaam-v3-e2e-rnnt`, 20 | Configured Mac GigaAM set and chunk limit, with the same values as Windows. |
 | `auto.detectSeconds` | 20 | How much microphone speech Auto reads before it decides the engine ([Recording and transcription](recording.md) R29). |
@@ -68,14 +68,14 @@ GigaAM can't transcribe English, which comes out as Latin-script nonsense. Engli
 
 On Windows the recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with the set's encoder, decoder, joiner and tokens: for Parakeet `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`; for GigaAM `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx` and `tokens.txt`.
 
-The Mac manifest, `shared/config/models-mac.json`, pins both Core ML Parakeet sets: each has `Preprocessor.mlmodelc`, `Encoder.mlmodelc`, `Decoder.mlmodelc`, `JointDecisionv3.mlmodelc` and `parakeet_vocab.json`, with each file pinned to a commit, size and SHA-256 ([Model downloads](models.md)). Offline model loading and engine logging suppression are not implemented on the Mac.
+The Mac manifest, `shared/config/models-mac.json`, pins both Core ML Parakeet sets: each has `Preprocessor.mlmodelc`, `Encoder.mlmodelc`, `Decoder.mlmodelc`, `JointDecisionv3.mlmodelc` and `parakeet_vocab.json`, with each file pinned to a commit, size and SHA-256 ([Model downloads](models.md)). Mac Parakeet checks the selected set's presence and loads it with `AsrModels.loadLocal` and the `int8` encoder setting, with FluidAudio's hub offline and its logger silenced (R1). It never calls FluidAudio's download or automatic recovery methods.
 
 ## Failure and privacy
 
 - A set counts as present when every file is there with its manifest size ([Model downloads](models.md) R6). Otherwise loading fails with `model-missing`, naming the set (R6).
 - sherpa-onnx gives no reason when it cannot create a recognizer, so the reason names the model folder (R6).
 - A chunk that gives no result fails the whole transcription: nothing is returned, so the run fails and never saves a partial transcript as complete ([Recording and transcription](recording.md) R7).
-- Audio and text never leave the computer. sherpa-onnx runs inside Delia and opens no connection.
+- Audio and text never leave the computer. sherpa-onnx runs inside Delia and opens no connection. Mac Parakeet uses local Core ML models with FluidAudio's model hub offline.
 
 ## Fixtures
 
@@ -94,6 +94,6 @@ R7 allows 7 word errors in 126, about twice the 2.65 % Parakeet scored on LibriS
 ## Code
 
 - Mac: `apps/mac/Packages/DeliaCore`: the sample rate in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Rate.swift`, the cut (R2) in `Cut.swift`, the chunks (R2 to R4) in `Chunks.swift`, the timed word and the words (R5) in `Words.swift`, the normalized words and the word distance (R7) in `Text.swift`, their tests in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/SpeechTests.swift`.
-- Mac: `apps/mac/Packages/DeliaKit`: the config and the manifest rows in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/SpeechConfig.swift`, the engine interface, the presence check (R6), the transcription of a recording (R3, R4) and the warm-up in `Engine.swift`; the tests in `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/SpeechTests.swift`.
+- Mac: `apps/mac/Packages/DeliaKit`: the config and the manifest rows in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/SpeechConfig.swift`, the engine interface, the presence check (R6), the transcription of a recording (R3, R4) and the warm-up in `Engine.swift`, Parakeet through FluidAudio (R1, R5) in `ParakeetEngine.swift`; the tests in `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/SpeechTests.swift`.
 - Windows: `apps/windows/crates/delia-speech`: the engines, the recognizer and the transcription of a recording (R1, R3, R4, R6) in `apps/windows/crates/delia-speech/src/engine.rs`, the chunks (R2 to R4) in `apps/windows/crates/delia-speech/src/chunks.rs`, with the cut itself in `apps/windows/crates/delia-core/src/cut.rs`, which the live transcript shares ([Recording and transcription](recording.md) R34), the words (R5) in `apps/windows/crates/delia-speech/src/words.rs`. The C runtime every binary links comes from `apps/windows/.cargo/config.toml` ([Build](../operations/build.md)).
 - Windows: `apps/windows/crates/delia-core`: the timed word and the transcript builder ([Recording and transcription](recording.md) R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, and the normalized words and the word distance (R7) in `apps/windows/crates/delia-core/src/text.rs`.

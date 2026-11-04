@@ -11,13 +11,20 @@ let package = Package(
         .library(name: "DeliaAudio", targets: ["DeliaAudio"]),
         .library(name: "DeliaSpeech", targets: ["DeliaSpeech"]),
     ],
-    dependencies: [.package(path: "../DeliaCore")],
+    dependencies: [
+        .package(path: "../DeliaCore"),
+        // Pinned exactly (docs/architecture/dependencies.md). No trait: Parakeet only, without FluidAudio's TTS,
+        // diarizer and text normalization.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.2", traits: []),
+    ],
     targets: [
         .target(name: "DeliaStore", dependencies: ["DeliaCore"]),
         .target(name: "DeliaAudio", dependencies: ["DeliaCore"]),
-        .target(name: "DeliaSpeech", dependencies: ["DeliaCore"]),
+        .target(name: "DeliaSpeech", dependencies: ["DeliaCore", .product(name: "FluidAudio", package: "FluidAudio")]),
         .testTarget(name: "DeliaStoreTests", dependencies: ["DeliaStore", "DeliaCore"]),
         .testTarget(name: "DeliaAudioTests", dependencies: ["DeliaAudio"]),
+        // The speech tests read the references as a recording's WAV is read and find the models folder, as the
+        // Windows crate's dev-dependencies do; the app never links speech to audio or store this way.
         .testTarget(name: "DeliaSpeechTests", dependencies: ["DeliaSpeech", "DeliaAudio", "DeliaStore", "DeliaCore"]),
     ]
 )

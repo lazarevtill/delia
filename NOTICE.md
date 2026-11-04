@@ -46,6 +46,12 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - License: MIT
 - Linked statically into Delia's binaries
 
+### FluidAudio 0.18.2
+
+- URL: https://github.com/FluidInference/FluidAudio
+- License: Apache-2.0
+- Linked statically into Delia's binaries
+
 ## Models
 
 ### parakeet-tdt-0.6b-v3-int8/encoder.int8.onnx

@@ -55,14 +55,15 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
 
 /// The Parakeet variant comes from the config: only `v3` and `ultra` are FluidAudio versions, and the version must
 /// name a variant with a set.
-// @Test func theParakeetVariantComesFromTheConfig() throws {
-//     let config = try speechConfig()
-//     #expect(try ParakeetEngine.variant(config.withParakeet(version: "v3")) == (.v3, "parakeet-tdt-0.6b-v3-coreml"))
-//     #expect(try ParakeetEngine.variant(config.withParakeet(version: "ultra")) == (.ultra, "parakeet-ultra-coreml"))
-//     #expect(throws: SpeechError.loadFailed("engines.mac.parakeet.version names no entry of engines.mac.parakeetVariants")) {
-//         try ParakeetEngine.variant(config.withParakeet(version: "v2"))
-//     }
-// }
+// spec: speech R1
+@Test func theParakeetVariantComesFromTheConfig() throws {
+    let config = try speechConfig()
+    #expect(try ParakeetEngine.variant(config.withParakeet(version: "v3")) == (.v3, "parakeet-tdt-0.6b-v3-coreml"))
+    #expect(try ParakeetEngine.variant(config.withParakeet(version: "ultra")) == (.ultra, "parakeet-ultra-coreml"))
+    #expect(throws: SpeechError.loadFailed("engines.mac.parakeet.version names no entry of engines.mac.parakeetVariants")) {
+        try ParakeetEngine.variant(config.withParakeet(version: "v2"))
+    }
+}
 
 // spec: speech R1
 @Test func threadsAreCappedByTheCpu() {
@@ -74,18 +75,19 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
 
 /// Every file each engine loads is a row, or a folder of rows, of `shared/config/models.json`, under its set, and
 /// every row of the set is one the engine loads.
+// spec: speech R6
 @Test func theEngineFilesAreInTheModelManifest() throws {
     let manifest = try modelManifest()
     let config = try speechConfig()
     for (version, variant) in config.engines.mac.parakeetVariants {
         let parakeet = manifest.files(of: variant.set).map(\.path)
         #expect(parakeet.count == (version == "v3" ? 21 : 18), "\(version) has \(parakeet.count) rows")
-//         for file in ParakeetEngine.files {
-//             #expect(parakeet.contains { $0 == file || $0.hasPrefix(file + "/") }, "\(version): \(file) has no row")
-//         }
-//         for path in parakeet {
-//             #expect(ParakeetEngine.files.contains { path == $0 || path.hasPrefix($0 + "/") }, "\(path) is a row the engine never loads")
-//         }
+        for file in ParakeetEngine.files {
+            #expect(parakeet.contains { $0 == file || $0.hasPrefix(file + "/") }, "\(version): \(file) has no row")
+        }
+        for path in parakeet {
+            #expect(ParakeetEngine.files.contains { path == $0 || path.hasPrefix($0 + "/") }, "\(path) is a row the engine never loads")
+        }
     }
     #expect(manifest.files(of: "no-such-set").isEmpty)
 }
@@ -119,24 +121,25 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
 }
 
 // spec: speech R6
-// @Test func missingModelIsModelMissing() throws {
-//     let tmp = try tempDir("missing")
-//     defer { try? FileManager.default.removeItem(at: tmp) }
-//     let config = try speechConfig()
-//     let manifest = try modelManifest()
-//     #expect(throws: SpeechError.modelMissing("parakeet-tdt-0.6b-v3-coreml")) {
-//         try ParakeetEngine.load(modelsDir: tmp, config: config, manifest: manifest)
-//     }
-//     #expect(throws: SpeechError.modelMissing("parakeet-ultra-coreml")) {
-//         try ParakeetEngine.load(modelsDir: tmp, config: config.withParakeet(version: "ultra"), manifest: manifest)
-//     }
-// }
+@Test func missingModelIsModelMissing() throws {
+    let tmp = try tempDir("missing")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let config = try speechConfig()
+    let manifest = try modelManifest()
+    #expect(throws: SpeechError.modelMissing("parakeet-tdt-0.6b-v3-coreml")) {
+        try ParakeetEngine.load(modelsDir: tmp, config: config, manifest: manifest)
+    }
+    #expect(throws: SpeechError.modelMissing("parakeet-ultra-coreml")) {
+        try ParakeetEngine.load(modelsDir: tmp, config: config.withParakeet(version: "ultra"), manifest: manifest)
+    }
+}
 
 /// FluidAudio's logger is silenced before any FluidAudio call, and stays so.
-// @Test func fluidAudioLoggingIsSilenced() {
-//     ParakeetEngine.silenceFluidAudio()
-//     #expect(ParakeetEngine.fluidAudioIsSilenced)
-// }
+// spec: speech R1
+@Test func fluidAudioLoggingIsSilenced() {
+    ParakeetEngine.silenceFluidAudio()
+    #expect(ParakeetEngine.fluidAudioIsSilenced)
+}
 
 /// An engine that answers from a closure and records where each chunk starts.
 private struct FakeEngine: SpeechEngine {
