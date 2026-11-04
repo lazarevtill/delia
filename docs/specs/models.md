@@ -21,6 +21,7 @@ Which model files Delia downloads and how it checks them: the manifest `shared/c
 |---|---|---|---|---|
 | `parakeet-tdt-0.6b-v3-int8` | `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt` | 670478772 | CC-BY-4.0, from the card of `nvidia/parakeet-tdt-0.6b-v3` | the setup step `model-parakeet` |
 | `gigaam-v3-e2e-rnnt` | `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx`, `tokens.txt` | 231897202 | MIT | the setup step `model-gigaam` |
+| `diarizer-pyannote3-campplus` | `segmentation.int8.onnx`, `embedding.onnx` | 29821670 | MIT for the segmentation, Apache-2.0 for the embedding | the setup step `model-diarizer` |
 
 ## Rules
 

@@ -11,10 +11,10 @@ The Setup page and the step runner behind it: the steps, the rules both apps imp
 
 ## Steps
 
-Six steps are defined, all automatic:
+Seven steps are defined, all automatic:
 
 - `os-version` and `disk-space`, with no dependencies.
-- `model-parakeet` and `model-gigaam`, which depend on `disk-space`. Each runs `install_set` for the set its engine names in `shared/config/speech.json` ([Speech to text](speech.md)): `parakeet-tdt-0.6b-v3-int8` and `gigaam-v3-e2e-rnnt` ([Model downloads](models.md)). Each shows how far it is in percent while it runs.
+- `model-parakeet`, `model-gigaam` and `model-diarizer`, which depend on `disk-space`. Each runs `install_set` for the set `shared/config/speech.json` names for its engine or for the diarizer ([Speech to text](speech.md)): `parakeet-tdt-0.6b-v3-int8`, `gigaam-v3-e2e-rnnt` and `diarizer-pyannote3-campplus` ([Model downloads](models.md)). Each shows how far it is in percent while it runs.
 - `mic-test` and `system-audio-test`, with no dependencies. Each opens the device a recording would use ([Recording and transcription](recording.md) R15) for `probeSeconds` (R16).
 
 ## Rules

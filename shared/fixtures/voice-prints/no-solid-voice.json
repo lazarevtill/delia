@@ -1,0 +1,28 @@
+{
+  "rules": [
+    "R2"
+  ],
+  "params": {
+    "longest_s": 3,
+    "total_s": 20,
+    "share": 0.1
+  },
+  "turns": [
+    {
+      "speaker": "A",
+      "start": 0,
+      "end": 2,
+      "print": null
+    },
+    {
+      "speaker": "B",
+      "start": 2.5,
+      "end": 4.5,
+      "print": null
+    }
+  ],
+  "expected": [
+    "A",
+    "B"
+  ]
+}

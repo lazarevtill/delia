@@ -25,6 +25,7 @@ const STEPS: &[(&str, bool, &[&str])] = &[
     ("disk-space", false, &[]),
     ("model-parakeet", false, &["disk-space"]),
     ("model-gigaam", false, &["disk-space"]),
+    ("model-diarizer", false, &["disk-space"]),
     ("mic-test", false, &[]),
     ("system-audio-test", false, &[]),
 ];
@@ -35,6 +36,7 @@ fn model_set(id: &str) -> Option<&'static str> {
     match id {
         "model-parakeet" => Some(delia_speech::EngineKind::Parakeet.set()),
         "model-gigaam" => Some(delia_speech::EngineKind::GigaAm.set()),
+        "model-diarizer" => Some(delia_speech::diarizer_set()),
         _ => None,
     }
 }

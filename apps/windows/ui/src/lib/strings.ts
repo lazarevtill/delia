@@ -268,6 +268,11 @@ export const S = {
     const ru = "Участник {0}";
     return fill(pick(en, ru), [a0]);
   },
+  notesSpeakerOthers(): string {
+    const en = "Others";
+    const ru = "Собеседники";
+    return pick(en, ru);
+  },
   notesStatusRecording(): string {
     const en = "Recording";
     const ru = "Идёт запись";
@@ -297,6 +302,11 @@ export const S = {
     const en = "Transcribing the computer's sound: {0} of {1}";
     const ru = "Расшифровка звука компьютера: {0} из {1}";
     return fill(pick(en, ru), [a0, a1]);
+  },
+  notesStageSpeakers(): string {
+    const en = "Telling voices apart";
+    const ru = "Разделение голосов";
+    return pick(en, ru);
   },
   notesStageSaving(): string {
     const en = "Saving";
@@ -401,6 +411,11 @@ export const S = {
   setupStepModelGigaam(): string {
     const en = "Downloading the Russian speech model";
     const ru = "Загрузка модели для русской речи";
+    return pick(en, ru);
+  },
+  setupStepModelDiarizer(): string {
+    const en = "Downloading the voice separation model";
+    const ru = "Загрузка модели разделения голосов";
     return pick(en, ru);
   },
   settingsMeetingLanguage(): string {

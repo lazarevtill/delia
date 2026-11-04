@@ -348,6 +348,12 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn notes_speaker_others() -> String {
+        let en = "Others";
+        let ru = "Собеседники";
+        pick(en, ru).to_string()
+    }
+
     pub fn notes_status_recording() -> String {
         let en = "Recording";
         let ru = "Идёт запись";
@@ -382,6 +388,12 @@ pub mod s {
         let en = "Transcribing the computer's sound: {0} of {1}";
         let ru = "Расшифровка звука компьютера: {0} из {1}";
         fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn notes_stage_speakers() -> String {
+        let en = "Telling voices apart";
+        let ru = "Разделение голосов";
+        pick(en, ru).to_string()
     }
 
     pub fn notes_stage_saving() -> String {
@@ -507,6 +519,12 @@ pub mod s {
     pub fn setup_step_model_gigaam() -> String {
         let en = "Downloading the Russian speech model";
         let ru = "Загрузка модели для русской речи";
+        pick(en, ru).to_string()
+    }
+
+    pub fn setup_step_model_diarizer() -> String {
+        let en = "Downloading the voice separation model";
+        let ru = "Загрузка модели разделения голосов";
         pick(en, ru).to_string()
     }
 

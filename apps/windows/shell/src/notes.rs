@@ -57,6 +57,7 @@ pub fn open(
         Labels {
             me: s::notes_speaker_me(),
             person: s::notes_speaker_person("{0}"),
+            others: s::notes_speaker_others(),
         },
         delia_audio::audio_retention_bytes(),
         emit,
@@ -139,6 +140,7 @@ fn progress_view(progress: &Progress) -> ProgressView {
         stage: match progress.stage {
             delia_notes::ProgressStage::Microphone => "microphone".into(),
             delia_notes::ProgressStage::System => "system".into(),
+            delia_notes::ProgressStage::Speakers => "speakers".into(),
             delia_notes::ProgressStage::Saving => "saving".into(),
         },
         done_ms: progress.done_ms,

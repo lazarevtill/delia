@@ -1,0 +1,28 @@
+{
+  "turns": [
+    {
+      "speaker": "6930",
+      "utterance": "6930-75918-0004",
+      "startMs": 0,
+      "endMs": 11065
+    },
+    {
+      "speaker": "1320",
+      "utterance": "1320-122617-0001",
+      "startMs": 11365,
+      "endMs": 25420
+    },
+    {
+      "speaker": "6930",
+      "utterance": "6930-75918-0005",
+      "startMs": 25720,
+      "endMs": 38880
+    },
+    {
+      "speaker": "1320",
+      "utterance": "1320-122617-0002",
+      "startMs": 39180,
+      "endMs": 52765
+    }
+  ]
+}

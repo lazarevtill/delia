@@ -1,0 +1,60 @@
+# Voice prints
+
+How the voices of a call are told apart and merged, and the voice print each speaker keeps: the rules in `apps/windows/crates/delia-core/src/voice.rs`, the diarizer and the prints in `apps/windows/crates/delia-speech/src/diarize.rs`, the settings in `shared/config/speech.json` and the fixtures in `shared/fixtures/voice-prints/`.
+
+## What the user sees
+
+- A transcript names each voice of the computer's sound as Person 2, Person 3, …, and the user's microphone as Me; a room recording, with everyone on the microphone, names them Person 1, Person 2, … ([Recording and transcription](recording.md) R33).
+- A short burst of a voice, such as a cough or a word said over someone else, joins the voice it belongs to instead of becoming a person of its own.
+- A person of a ready note keeps a voice print when at least one of their turns was long enough to print (R1, R4), stored in the note file, for recognizing the same person in later calls. Me never has one.
+
+## Rules
+
+- **R1** A voice print is the speaker embedding of a turn's first `printMaxSeconds` at most, scaled to unit length. A turn shorter than `minPrintSeconds` gets no print, nor does a turn whose embedding has a component that is not a finite number; such a turn's voice is never decided by print.
+- **R2** A voice is solid when one of its turns lasts at least `fragmentLongestSeconds`, or when its turns add up to at least the larger of `fragmentTotalSeconds` and `fragmentShare` of all speech. When there are both solid voices and voices that are not, each turn of a non-solid voice moves to a solid voice:
+  - by print, to the highest-cosine centroid, when the turn has a print and every solid voice has a centroid
+  - otherwise, to the solid voice whose turn is nearest in time
+
+  Turn times never change.
+- **R3** A voice's centroid is the mean of its turns' prints, weighted by turn length and scaled to unit length. A voice with no printed turn has no centroid.
+- **R4** A speaker's stored print is its centroid in `q15`: each component × 32767, rounded half away from zero, saved with the embedding model's sha256. Me never gets one; a room recording has no Me, so each of its persons can, the user included.
+- **R5** Single turns are never compared with each other. Matching is always against a centroid.
+
+## Settings and defaults
+
+`shared/config/speech.json`, under `diarizer`:
+
+| Key | Value | Meaning |
+|---|---|---|
+| `minPrintSeconds` | 1.5 | The shortest turn that gets a print (R1). |
+| `printMaxSeconds` | 10 | How much of a turn its print is taken from (R1). |
+| `fragmentLongestSeconds` | 3 | A voice with a turn this long is solid (R2). |
+| `fragmentTotalSeconds` | 20 | A voice whose turns add up to this much is solid (R2). |
+| `fragmentShare` | 0.1 | A voice whose turns add up to this share of all speech is solid (R2). |
+
+The diarizer's own settings are in [Speech to text](speech.md); when a call is diarized is [Recording and transcription](recording.md) R33.
+
+## Failure and privacy
+
+- A print is a list of numbers from which the voice can't be played back. It stays in the note file on the computer and is never sent anywhere.
+- A turn too short for a print keeps its voice by time (R2); a voice with no print stores none (R4).
+
+## Fixtures
+
+`shared/fixtures/voice-prints/` pins the rules for both apps. The merge files are `{"rules", "params": {"longest_s", "total_s", "share"}, "turns": [{"speaker", "start", "end", "print": [..] | null}], "expected": [the speaker of each turn after merging]}`, in seconds:
+
+| File | Rules | Case |
+|---|---|---|
+| `merge-by-print.json` | R2 R3 R5 | A 0–8 s `[1, 0]`; a fragment 19–20.6 s `[0.9, 0.1]`; B 20–28 s `[0, 1]`. The fragment goes to A by print, though B is nearer in time. |
+| `merge-by-time.json` | R1 R2 | A 1.0 s fragment with no print, next to B, goes to B. |
+| `merge-without-centroid.json` | R2 | A solid voice has no print, so a printed fragment goes by time, to it. |
+| `no-solid-voice.json` | R2 | Every turn is short: nothing changes. |
+| `merge-solid-by-total.json` | R2 | B has only 2.5 s turns, 20 s in all: solid by its total, so it keeps them, and a printed fragment near its print joins it. |
+| `merge-by-centroid.json` | R2 R3 R5 | A 0–10 s `[1, 0]`; B 10–20 s `[0, 1]` and 20–21 s `[0.8, 0.6]`; a fragment 30–31.6 s `[0.9, 0.436]` goes to A: its centroid is nearer than B's, though B's single 1 s turn is nearer still. |
+
+`prints.json` (R1) is `{"rules", "params": {"min_print_s", "print_max_s"}, "spans": [{"start", "end", "span": [start, end] | null}], "embeddings": [{"embedding", "print": [..] | null}]}`: with 1.5 and 10, a 1.4 s turn has no span, a 1.5 s or 5 s turn spans all of it and a 26 s turn its first 10 s; `[3, 4]` prints as `[0.6, 0.8]`, and an embedding with a `null` component, standing for a NaN, gives no print. `centroid.json` (R3) is `{"rules", "cases": [{"speaker", "turns", "expected": [..] | null}]}`: turns of 2 s `[1, 0]` and 6 s `[0, 1]` give `[0.316228, 0.948683]`, compared within 1e-6, and a voice with no printed turn has none. `q15.json` (R4) is `{"rules", "cases": [{"unit", "q15"}]}`: `[0.6, 0.8]` is `[19660, 26214]`, `[1, 0]` is `[32767, 0]` and `[-0.6, -0.8]` is `[-19660, -26214]`.
+
+## Code
+
+- Windows: `apps/windows/crates/delia-core`: the rules (R1 to R5) in `apps/windows/crates/delia-core/src/voice.rs`, the fixture test in `apps/windows/crates/delia-core/tests/voice_print_fixtures.rs`.
+- Windows: `apps/windows/crates/delia-speech`: the diarizer and the extractor that makes each turn's print (R1) in `apps/windows/crates/delia-speech/src/diarize.rs`, with the hardware test `diarizer_tells_two_voices_apart` on `shared/fixtures/speech/two-voices.wav` ([Hardware tests](../development/hardware-tests.md)).

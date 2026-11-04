@@ -204,6 +204,10 @@
       "en": "Person {0}",
       "ru": "Участник {0}"
     },
+    "notes.speaker.others": {
+      "en": "Others",
+      "ru": "Собеседники"
+    },
     "notes.status.recording": {
       "en": "Recording",
       "ru": "Идёт запись"
@@ -227,6 +231,10 @@
     "notes.stage.system": {
       "en": "Transcribing the computer's sound: {0} of {1}",
       "ru": "Расшифровка звука компьютера: {0} из {1}"
+    },
+    "notes.stage.speakers": {
+      "en": "Telling voices apart",
+      "ru": "Разделение голосов"
     },
     "notes.stage.saving": {
       "en": "Saving",
@@ -311,6 +319,10 @@
     "setup.step.model-gigaam": {
       "en": "Downloading the Russian speech model",
       "ru": "Загрузка модели для русской речи"
+    },
+    "setup.step.model-diarizer": {
+      "en": "Downloading the voice separation model",
+      "ru": "Загрузка модели разделения голосов"
     },
     "settings.meeting-language": {
       "en": "Meeting language",

@@ -8,6 +8,7 @@
 
 use crate::capture::{Capture, Warnings, levels, warn};
 use crate::device::{default_device, device_id};
+use crate::live::{LiveBuffer, LiveParams};
 use crate::{SAMPLE_RATE, Source, WavWriter, config, lock};
 use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
 use std::io;
@@ -59,13 +60,29 @@ struct Meter {
     last: Option<Instant>,
 }
 
-/// A WAV on the recording's timeline (R13).
+/// A WAV on the recording's timeline (R13), and the live buffer that holds its newest stretch (R34).
 struct Channel {
     writer: Option<WavWriter>,
     /// The samples written so far.
     total: usize,
     /// A write failed and the WAV has not been brought back yet (R17).
     broken: bool,
+    live: Arc<Mutex<LiveBuffer>>,
+}
+
+/// R34: `live` of `shared/config/recording.json`, in samples.
+fn live_params() -> LiveParams {
+    let live = &config().live;
+    let samples = |seconds: f64| (seconds * f64::from(SAMPLE_RATE)) as usize;
+    LiveParams {
+        min: samples(live.min_seconds),
+        quiet_tail: samples(live.quiet_tail_seconds),
+        quiet_peak: live.quiet_peak,
+        max: samples(live.max_seconds),
+        keep: samples(live.keep_seconds),
+        cut_window: samples(live.cut_window_seconds),
+        cut_search: samples(live.cut_search_seconds),
+    }
 }
 
 impl Channel {
@@ -74,6 +91,7 @@ impl Channel {
             writer: Some(WavWriter::create(path)?),
             total: 0,
             broken: false,
+            live: Arc::default(),
         })
     }
 
@@ -95,7 +113,9 @@ impl Channel {
         if self.broken {
             writer.recover()?;
             self.total = writer.written();
+            lock(&self.live).rewind(self.total);
         }
+        let live_params = live_params();
         let target = (at.as_secs_f64() * SAMPLE_RATE as f64).round() as usize;
         let tolerance = (config().align_tolerance_ms * u64::from(SAMPLE_RATE) / 1000) as usize;
         if self.total == 0 || target > self.total + tolerance {
@@ -104,6 +124,7 @@ impl Channel {
                 let n = (target - self.total).min(silence.len());
                 writer.write(&silence[..n])?;
                 self.total += n;
+                lock(&self.live).append_silence(n, &live_params);
             }
         }
         let overlap = if self.total > target + tolerance {
@@ -113,6 +134,7 @@ impl Channel {
         };
         writer.write(&samples[overlap..])?;
         self.total += samples.len() - overlap;
+        lock(&self.live).append(&samples[overlap..], &live_params);
         Ok(())
     }
 
@@ -141,6 +163,8 @@ pub struct Track {
     queue: Queue,
     writer: Option<JoinHandle<()>>,
     last_attempt: Instant,
+    /// R34: the newest audio of the WAV, for the live transcript.
+    live: Arc<Mutex<LiveBuffer>>,
 }
 
 impl Track {
@@ -172,6 +196,7 @@ impl Track {
     /// The track with its writer running and no device.
     fn new(source: Source, origin: Instant, wav: &Path) -> io::Result<Track> {
         let channel = Channel::new(wav)?;
+        let live = Arc::clone(&channel.live);
         let (queue, samples) = mpsc::sync_channel(config().writer_queue);
         let (warnings, meter) = (Warnings::default(), Arc::default());
         let writer = spawn_writer(channel, samples, Arc::clone(&meter), Arc::clone(&warnings))?;
@@ -188,7 +213,16 @@ impl Track {
             queue,
             writer: Some(writer),
             last_attempt: Instant::now(),
+            live,
         })
+    }
+
+    /// R34: the source's newest stretch for the live transcript, as (its start in seconds on the recording's timeline,
+    /// its samples), once it ends on a pause or reaches `maxSeconds`.
+    pub fn take_live_chunk(&self) -> Option<(f64, Vec<f32>)> {
+        lock(&self.live)
+            .take(&live_params())
+            .map(|(at, samples)| (at as f64 / f64::from(SAMPLE_RATE), samples))
     }
 
     fn open(&mut self, device: Option<cpal::Device>) {
@@ -273,16 +307,21 @@ impl Track {
         }
     }
 
-    /// Closes the device, waits for the queue to drain, pads the WAV to the stop and finishes it. Calling it
-    /// again only reports.
+    /// `stop_at` now, read before the device closes.
     pub fn stop(&mut self) -> TrackStatus {
+        self.stop_at(self.origin.elapsed())
+    }
+
+    /// Closes the device, waits for the queue to drain, pads the WAV to `at` on the recording's timeline and finishes
+    /// it. Calling it again only reports.
+    pub fn stop_at(&mut self, at: Duration) -> TrackStatus {
         self.capture = None;
         self.connected = false;
         if let Some(writer) = self.writer.take() {
             // R13: an empty packet at the stop pads the WAV to the stop time, so the file covers the whole call
             // and not only to its last packet. Queued after everything the closed capture delivered; blocks only
             // while the queue drains.
-            let _ = self.queue.send(Some((self.origin.elapsed(), Vec::new())));
+            let _ = self.queue.send(Some((at, Vec::new())));
             let _ = self.queue.send(None);
             let _ = writer.join();
         }
@@ -360,7 +399,7 @@ fn recovery_needed(
 mod tests {
     use super::{Channel, Track, TrackStatus, queue_sink, recovery_needed};
     use crate::wav::temp_path;
-    use crate::{SAMPLE_RATE, Source, read_wav};
+    use crate::{SAMPLE_RATE, Source, config, read_wav};
     use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
     use std::sync::{Arc, mpsc};
     use std::time::{Duration, Instant};
@@ -408,6 +447,60 @@ mod tests {
                 .all(|v| (*v - 0.25).abs() < 0.001)
         );
         assert!(samples[1760..].iter().all(|v| (*v - 1.0).abs() < 0.001));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R34
+    #[test]
+    fn live_preview_memory_is_bounded_without_truncating_the_saved_audio() {
+        let path = temp_path("live-bounded.wav");
+        let mut channel = Channel::new(&path).unwrap();
+        let rate = SAMPLE_RATE as usize;
+        for second in 0..60u64 {
+            channel
+                .push_at(&vec![0.2; rate], Duration::from_secs(second))
+                .unwrap();
+        }
+        let keep = (config().live.keep_seconds * rate as f64) as usize;
+        let held = crate::lock(&channel.live).len();
+        assert!(held <= keep, "{held} samples held, at most {keep}");
+        assert_eq!(
+            crate::lock(&channel.live).end(),
+            60 * rate,
+            "on the WAV's timeline"
+        );
+        channel.close().unwrap();
+        assert_eq!(
+            read_wav(&path).unwrap().len(),
+            60 * rate,
+            "the WAV keeps everything"
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R34
+    #[test]
+    fn a_long_gap_keeps_the_live_buffer_within_keep_seconds() {
+        let path = temp_path("live-gap.wav");
+        let mut channel = Channel::new(&path).unwrap();
+        let rate = SAMPLE_RATE as usize;
+        channel.push_at(&vec![0.2; rate], Duration::ZERO).unwrap();
+        // Nothing plays for two minutes: the WAV gets the whole gap as silence, the live buffer only its newest
+        // `keepSeconds`.
+        channel
+            .push_at(&vec![0.2; rate], Duration::from_secs(121))
+            .unwrap();
+        let keep = (config().live.keep_seconds * rate as f64) as usize;
+        let live = crate::lock(&channel.live);
+        assert!(
+            live.capacity() <= 2 * keep,
+            "{} samples allocated to hold at most {keep}",
+            live.capacity()
+        );
+        assert_eq!(live.end(), 122 * rate, "on the WAV's timeline");
+        drop(live);
+        channel.close().unwrap();
+        assert_eq!(read_wav(&path).unwrap().len(), 122 * rate);
         std::fs::remove_file(path).unwrap();
     }
 
@@ -504,6 +597,18 @@ mod tests {
                 .all(|v| *v == 0.0 || (*v - 0.5).abs() < 0.001),
             "what was lost reads as silence, never as a broken sample"
         );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R13
+    #[test]
+    fn a_track_stopped_at_an_instant_is_padded_to_that_instant() {
+        let path = temp_path("stop-at.wav");
+        let mut track = Track::start_on(Source::Microphone, Instant::now(), &path, None).unwrap();
+        // The stop click came 2 s in, though this track is stopped later, after another source closed.
+        track.stop_at(Duration::from_secs(2));
+        drop(track);
+        assert_eq!(read_wav(&path).unwrap().len(), 2 * SAMPLE_RATE as usize);
         std::fs::remove_file(path).unwrap();
     }
 

@@ -332,6 +332,12 @@ enum S {
         return fill(pick(en, ru), [a0])
     }
 
+    static func notesSpeakerOthers() -> String {
+        let en = "Others"
+        let ru = "Собеседники"
+        return pick(en, ru)
+    }
+
     static func notesStatusRecording() -> String {
         let en = "Recording"
         let ru = "Идёт запись"
@@ -366,6 +372,12 @@ enum S {
         let en = "Transcribing the computer's sound: {0} of {1}"
         let ru = "Расшифровка звука компьютера: {0} из {1}"
         return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func notesStageSpeakers() -> String {
+        let en = "Telling voices apart"
+        let ru = "Разделение голосов"
+        return pick(en, ru)
     }
 
     static func notesStageSaving() -> String {
@@ -491,6 +503,12 @@ enum S {
     static func setupStepModelGigaam() -> String {
         let en = "Downloading the Russian speech model"
         let ru = "Загрузка модели для русской речи"
+        return pick(en, ru)
+    }
+
+    static func setupStepModelDiarizer() -> String {
+        let en = "Downloading the voice separation model"
+        let ru = "Загрузка модели разделения голосов"
         return pick(en, ru)
     }
 

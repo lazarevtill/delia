@@ -118,6 +118,8 @@ export function progressLabel(stage: string, doneMs: number, totalMs: number): s
       return S.notesStageMicrophone(done, total);
     case "system":
       return S.notesStageSystem(done, total);
+    case "speakers":
+      return S.notesStageSpeakers();
     default:
       return S.notesStageSaving();
   }

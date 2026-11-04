@@ -41,7 +41,7 @@ Only one Delia runs at a time. A second launch exits with code 0 before it touch
 - Each automatic step runs on its own background thread. The state is saved to `setup-state.json` after every event.
 - A step that panics fails with the reason `setup.fail.crashed`, "The check stopped unexpectedly.", and its slot is freed (R4).
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
-- `model-parakeet` and `model-gigaam` each download their set through `delia-net` into `models\<set>\` and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event.
+- `model-parakeet`, `model-gigaam` and `model-diarizer` each download their set through `delia-net` into `models\<set>\` and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event.
 - `mic-test` and `system-audio-test` open their device, as below, for `probeSeconds` and keep only whether audio arrived and how loud it was.
 - `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
 - The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
@@ -79,7 +79,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | Event | Payload |
 |---|---|
 | `notes-changed` | `{"id"}`: a note changed in memory and on disk, or its audio was swept by the retention budget (R31). |
-| `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system` or `saving` (R2). Auto's detection reports the microphone's progress too; when it switches to GigaAM (R29), the progress starts over. |
+| `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). Auto's detection reports the microphone's progress too; when it switches to GigaAM (R29), the progress starts over. |
 | `recorder-status` | `{"seq", "recording", "elapsedMs", "canRecord", "needs", "sources", "progress"}`: the recording's id or `null`, whether Record is available and, if not, why (R30), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
 
 `ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`, and asks `notes_status()` again after a setup change, a note change and a language change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.

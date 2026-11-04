@@ -1,0 +1,114 @@
+{
+  "rules": [
+    "R2"
+  ],
+  "params": {
+    "longest_s": 3,
+    "total_s": 20,
+    "share": 0.1
+  },
+  "turns": [
+    {
+      "speaker": "A",
+      "start": 0,
+      "end": 8,
+      "print": [
+        1,
+        0
+      ]
+    },
+    {
+      "speaker": "B",
+      "start": 10.0,
+      "end": 12.5,
+      "print": [
+        0,
+        1
+      ]
+    },
+    {
+      "speaker": "B",
+      "start": 12.5,
+      "end": 15.0,
+      "print": [
+        0,
+        1
+      ]
+    },
+    {
+      "speaker": "B",
+      "start": 15.0,
+      "end": 17.5,
+      "print": [
+        0,
+        1
+      ]
+    },
+    {
+      "speaker": "B",
+      "start": 17.5,
+      "end": 20.0,
+      "print": [
+        0,
+        1
+      ]
+    },
+    {
+      "speaker": "B",
+      "start": 20.0,
+      "end": 22.5,
+      "print": [
+        0,
+        1
+      ]
+    },
+    {
+      "speaker": "B",
+      "start": 22.5,
+      "end": 25.0,
+      "print": [
+        0,
+        1
+      ]
+    },
+    {
+      "speaker": "B",
+      "start": 25.0,
+      "end": 27.5,
+      "print": [
+        0,
+        1
+      ]
+    },
+    {
+      "speaker": "B",
+      "start": 27.5,
+      "end": 30.0,
+      "print": [
+        0,
+        1
+      ]
+    },
+    {
+      "speaker": "C",
+      "start": 31,
+      "end": 32.6,
+      "print": [
+        0.1,
+        0.9
+      ]
+    }
+  ],
+  "expected": [
+    "A",
+    "B",
+    "B",
+    "B",
+    "B",
+    "B",
+    "B",
+    "B",
+    "B",
+    "B"
+  ]
+}

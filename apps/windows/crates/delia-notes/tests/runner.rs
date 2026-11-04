@@ -6,14 +6,13 @@ use delia_audio::{SAMPLE_RATE, WavWriter};
 use delia_core::note::{
     CaptureWarning, ErrorCode, Language, Line, Note, NoteStatus, SourceInfo, SourceKind, Speaker,
 };
-use delia_core::transcript::TimedWord;
+use delia_core::transcript::{TimedWord, Turn};
 use delia_notes::{ActionError, Decoder, Engines, Labels, Notes, NotesEvent};
 use delia_speech::EngineKind;
 use delia_store::notes::NoteStore;
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 /// A decoder that returns one word per chunk, and none for a chunk that only holds quiet noise (below 0.05), as a
@@ -22,16 +21,16 @@ use std::time::Duration;
 struct FakeDecoder {
     kind: EngineKind,
     fail_on: Option<usize>,
-    calls: Cell<usize>,
+    calls: AtomicUsize,
     /// Every chunk any decoder of the engines decoded.
     decodes: Arc<AtomicUsize>,
 }
 
 impl Decoder for FakeDecoder {
     fn decode(&self, chunk: &[f32], offset_seconds: f64) -> Option<Vec<TimedWord>> {
-        self.calls.set(self.calls.get() + 1);
+        let call = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
         self.decodes.fetch_add(1, Ordering::Relaxed);
-        if Some(self.calls.get()) == self.fail_on {
+        if Some(call) == self.fail_on {
             return None;
         }
         let loudest = chunk.iter().fold(0.0f32, |m, s| m.max(s.abs()));
@@ -62,6 +61,14 @@ struct FakeEngines {
     before: Mutex<Option<Box<dyn Fn() + Send>>>,
     seen: Mutex<Vec<&'static str>>,
     decodes: Arc<AtomicUsize>,
+    /// The diarizer: not installed while `None`, else what every call answers.
+    diarizer: Mutex<Option<Result<Vec<Turn>, String>>>,
+    /// The sample count of each recording the diarizer was given.
+    diarized: Mutex<Vec<usize>>,
+    /// Every decoder built, to tell whether one is still loaded.
+    built: Mutex<Vec<Weak<dyn Decoder>>>,
+    /// How many decoders were still loaded at each diarizer call.
+    loaded_at_diarize: Mutex<Vec<usize>>,
 }
 
 impl FakeEngines {
@@ -77,6 +84,10 @@ impl FakeEngines {
             before: Mutex::new(None),
             seen: Mutex::new(Vec::new()),
             decodes: Arc::new(AtomicUsize::new(0)),
+            diarizer: Mutex::new(None),
+            diarized: Mutex::new(Vec::new()),
+            built: Mutex::new(Vec::new()),
+            loaded_at_diarize: Mutex::new(Vec::new()),
         })
     }
 }
@@ -89,7 +100,7 @@ impl Engines for FakeEngines {
         }
     }
 
-    fn decoder(&self, kind: EngineKind) -> Result<Box<dyn Decoder>, String> {
+    fn decoder(&self, kind: EngineKind) -> Result<Arc<dyn Decoder>, String> {
         if let Some(before) = self.before.lock().unwrap().take() {
             before();
         }
@@ -98,12 +109,39 @@ impl Engines for FakeEngines {
             EngineKind::GigaAm => "gigaam",
         });
         let fail_on = self.fail_next.lock().unwrap().take();
-        Ok(Box::new(FakeDecoder {
+        let decoder: Arc<dyn Decoder> = Arc::new(FakeDecoder {
             kind,
             fail_on,
-            calls: Cell::new(0),
+            calls: AtomicUsize::new(0),
             decodes: Arc::clone(&self.decodes),
-        }))
+        });
+        self.built.lock().unwrap().push(Arc::downgrade(&decoder));
+        Ok(decoder)
+    }
+
+    fn diarizer_installed(&self) -> bool {
+        self.diarizer.lock().unwrap().is_some()
+    }
+
+    fn diarize(&self, samples: &[f32]) -> Result<Vec<Turn>, String> {
+        self.diarized.lock().unwrap().push(samples.len());
+        let loaded = self
+            .built
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|decoder| decoder.strong_count() > 0)
+            .count();
+        self.loaded_at_diarize.lock().unwrap().push(loaded);
+        self.diarizer
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| Err("not installed".into()))
+    }
+
+    fn embedding_model(&self) -> String {
+        "fake-embedding".into()
     }
 }
 
@@ -180,6 +218,7 @@ fn open_with_budget(store: NoteStore, engines: Arc<FakeEngines>, retention_bytes
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
+            others: "Others".into(),
         },
         retention_bytes,
         Arc::new(|_| ()),
@@ -340,7 +379,7 @@ fn a_failed_chunk_fails_the_run_and_retry_finishes_it() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-// spec: recording R6
+// spec: recording R6 R35
 #[test]
 fn failed_save_keeps_audio_and_previous_lines() {
     let (root, store) = temp_store("save-failed");
@@ -495,6 +534,197 @@ fn language_can_change_only_while_recording_or_failed() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+fn turn(speaker: &str, start: f64, end: f64, print: &[f32]) -> Turn {
+    Turn {
+        speaker: speaker.into(),
+        start,
+        end,
+        print: Some(print.to_vec()),
+    }
+}
+
+/// A speaker's id, whether it is Me, and its stored print as (model, q15).
+type PrintRow = (String, bool, Option<(String, Vec<i16>)>);
+
+fn prints(note: &Note) -> Vec<PrintRow> {
+    note.speakers
+        .iter()
+        .map(|s| {
+            (
+                s.id.clone(),
+                s.is_me,
+                s.voice_print
+                    .as_ref()
+                    .map(|p| (p.model.clone(), p.q15.clone())),
+            )
+        })
+        .collect()
+}
+
+// spec: recording R33 voice-prints R4
+#[test]
+fn call_audio_is_diarized_from_the_computers_sound() {
+    let (root, store) = temp_store("diarize-call");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // Me says one word; the computer's sound has one word per chunk, more than callWords.
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 3.0, 0.1);
+    write_wav(&store.audio_path(&id, SourceKind::System), 150.0, 0.2);
+    let engines = FakeEngines::new();
+    *engines.diarizer.lock().unwrap() = Some(Ok(vec![
+        turn("0", 0.0, 75.0, &[1.0, 0.0]),
+        turn("1", 75.0, 150.0, &[0.0, 1.0]),
+    ]));
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert_eq!(
+        *engines.diarized.lock().unwrap(),
+        [150 * SAMPLE_RATE as usize],
+        "the computer's sound is diarized"
+    );
+    assert_eq!(
+        *engines.loaded_at_diarize.lock().unwrap(),
+        [0],
+        "the speech model is released before the diarizer loads"
+    );
+    let model = Some("fake-embedding".to_string());
+    assert_eq!(
+        prints(&done),
+        [
+            ("me".to_string(), true, None),
+            (
+                "p2".to_string(),
+                false,
+                model.clone().map(|m| (m, vec![32767, 0]))
+            ),
+            ("p3".to_string(), false, model.map(|m| (m, vec![0, 32767]))),
+        ]
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R33 voice-prints R4
+#[test]
+fn room_audio_names_everyone_from_person_1() {
+    let (root, store) = temp_store("diarize-room");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // Only the microphone, with one word per chunk, more than roomWords.
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 440.0, 0.2);
+    let engines = FakeEngines::new();
+    *engines.diarizer.lock().unwrap() = Some(Ok(vec![
+        turn("A", 0.0, 220.0, &[1.0, 0.0]),
+        turn("B", 220.0, 440.0, &[0.0, 1.0]),
+    ]));
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert_eq!(
+        *engines.diarized.lock().unwrap(),
+        [440 * SAMPLE_RATE as usize]
+    );
+    let model = "fake-embedding".to_string();
+    assert_eq!(
+        prints(&done),
+        [
+            (
+                "p1".to_string(),
+                false,
+                Some((model.clone(), vec![32767, 0]))
+            ),
+            ("p2".to_string(), false, Some((model, vec![0, 32767]))),
+        ],
+        "everyone is on the microphone, from Person 1, with no Me"
+    );
+    assert_eq!(done.speakers[0].name, "Person 1");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R33
+#[test]
+fn a_room_with_one_voice_stays_me() {
+    let (root, store) = temp_store("diarize-room-one");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 440.0, 0.2);
+    let engines = FakeEngines::new();
+    *engines.diarizer.lock().unwrap() = Some(Ok(vec![turn("A", 0.0, 440.0, &[1.0, 0.0])]));
+    let notes = open(store, engines);
+    assert!(notes.wait_idle(IDLE));
+
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert_eq!(prints(&done), [("me".to_string(), true, None)]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R33
+#[test]
+fn too_few_words_on_either_source_are_not_diarized() {
+    let (root, store) = temp_store("diarize-few");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // One word on the microphone, under roomWords; three on the computer's sound, under callWords.
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 3.0, 0.2);
+    write_wav(&store.audio_path(&id, SourceKind::System), 60.0, 0.2);
+    let engines = FakeEngines::new();
+    *engines.diarizer.lock().unwrap() = Some(Err("must not be called".into()));
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert!(engines.diarized.lock().unwrap().is_empty());
+    let others: Vec<&str> = done
+        .lines
+        .iter()
+        .filter(|l| l.speaker != "me")
+        .map(|l| l.speaker.as_str())
+        .collect();
+    assert_eq!(
+        done.lines
+            .iter()
+            .filter(|l| l.speaker != "me")
+            .map(|l| l.text.split_whitespace().count())
+            .sum::<usize>(),
+        3,
+        "every word of the computer's sound is kept"
+    );
+    assert!(
+        others.windows(2).all(|w| w[0] == w[1]),
+        "one voice shared by the others: {others:?}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R6 R33
+#[test]
+fn a_diarizer_error_fails_the_run_and_keeps_audio() {
+    let (root, store) = temp_store("diarize-error");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 3.0, 0.1);
+    write_wav(&store.audio_path(&id, SourceKind::System), 150.0, 0.2);
+    let engines = FakeEngines::new();
+    *engines.diarizer.lock().unwrap() =
+        Some(Err("sherpa-onnx could not create the diarizer".into()));
+    let notes = open(store, engines);
+    assert!(notes.wait_idle(IDLE));
+
+    let failed = notes.get(&id).unwrap();
+    assert_eq!(failed.status, NoteStatus::Failed);
+    let error = failed.error.unwrap();
+    assert_eq!(error.code, ErrorCode::DiarizeFailed);
+    assert_eq!(error.detail, "", "Delia's own reason goes to the log");
+    assert!(root.join(&id).join("mic.wav").exists() && root.join(&id).join("system.wav").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R11 R22
 #[test]
 fn a_call_cut_off_while_recording_says_processing_while_it_waits_at_launch() {
@@ -520,6 +750,55 @@ fn a_call_cut_off_while_recording_says_processing_while_it_waits_at_launch() {
     release.send(()).unwrap();
     assert!(notes.wait_idle(IDLE));
     assert_eq!(notes.get(&older).unwrap().status, NoteStatus::Ready);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R35
+#[test]
+fn final_transcript_replaces_live_lines() {
+    let (root, store) = temp_store("live-replaced");
+    let id = store.create(1000).unwrap();
+    let mut recording = note(&id, NoteStatus::Recording);
+    let others = Speaker {
+        id: "others".into(),
+        name: "Others".into(),
+        color: 1,
+        is_me: false,
+        voice_print: None,
+    };
+    recording.speakers = vec![me_speaker(), others];
+    recording.lines = vec![
+        Line {
+            id: "live-1".into(),
+            speaker: "me".into(),
+            start_ms: 0,
+            end_ms: 900,
+            text: "a live guess".into(),
+        },
+        Line {
+            id: "live-2".into(),
+            speaker: "others".into(),
+            start_ms: 1000,
+            end_ms: 1900,
+            text: "another live guess".into(),
+        },
+    ];
+    store.save(&recording).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 2.0, 0.2);
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert!(
+        done.lines.iter().all(|l| !l.id.starts_with("live-")),
+        "{:?}",
+        done.lines
+    );
+    assert_eq!(done.lines.len(), 1);
+    assert_eq!(done.lines[0].text, "hello");
+    let ids: Vec<&str> = done.speakers.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["me"], "the final speakers, without Others");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -991,6 +1270,7 @@ fn a_sweep_after_a_run_tells_the_app_which_note_lost_its_audio() {
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
+            others: "Others".into(),
         },
         budget,
         Arc::new(move |event| {

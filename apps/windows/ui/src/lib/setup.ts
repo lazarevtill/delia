@@ -57,6 +57,8 @@ export function stepName(id: string): string {
       return S.setupStepDiskSpace();
     case "model-gigaam":
       return S.setupStepModelGigaam();
+    case "model-diarizer":
+      return S.setupStepModelDiarizer();
     case "model-parakeet":
 
       return S.setupStepModelParakeet();

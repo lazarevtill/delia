@@ -137,6 +137,7 @@ fn a_played_recording_comes_back_as_a_transcript() {
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
+            others: "Others".into(),
         },
         delia_audio::audio_retention_bytes(),
         std::sync::Arc::new(|_| ()),
@@ -152,6 +153,28 @@ fn a_played_recording_comes_back_as_a_transcript() {
     std::thread::sleep(Duration::from_secs(1));
     play(&samples).expect("the reference played");
     std::thread::sleep(Duration::from_millis(1500));
+    // R34: while it records, the live transcript has already put lines in the note.
+    let live: Vec<String> = notes
+        .get(&id)
+        .expect("the note")
+        .lines
+        .iter()
+        .filter(|line| line.id.starts_with("live-"))
+        .map(|line| format!("{} {}: {}", line.id, line.speaker, line.text))
+        .collect();
+    println!(
+        "{} live lines before Stop:
+{}",
+        live.len(),
+        live.join(
+            "
+"
+        )
+    );
+    assert!(
+        live.iter().any(|line| line.contains(" others: ")),
+        "the computer's sound shows live"
+    );
     notes.stop().unwrap();
     assert!(
         notes.wait_idle(Duration::from_secs(180)),
@@ -198,6 +221,103 @@ fn a_played_recording_comes_back_as_a_transcript() {
         wer_loop <= wer_direct + 0.03,
         "the loop scored {wer_loop:.2} against {wer_direct:.2} on the file"
     );
+    // R33: with the diarizer installed, the voices of the computer's sound are told apart and each keeps its print.
+    for speaker in &note.speakers {
+        println!(
+            "speaker {} {:?}: print {}",
+            speaker.id,
+            speaker.name,
+            speaker
+                .voice_print
+                .as_ref()
+                .map_or("none".to_string(), |p| format!(
+                    "{} values, model {}",
+                    p.q15.len(),
+                    p.model
+                ))
+        );
+    }
+    if delia_speech::diarizer_installed(&models) {
+        let people: Vec<_> = note.speakers.iter().filter(|s| !s.is_me).collect();
+        assert!(!people.is_empty(), "the reader is a person of the call");
+        // Voice-prints R4: a voice with a centroid keeps a print; the voice shared by the others (recording R19), for
+        // words far from every turn, has none.
+        let prints: Vec<_> = people
+            .iter()
+            .filter_map(|s| s.voice_print.as_ref())
+            .collect();
+        assert!(!prints.is_empty(), "the reader's voice keeps a print");
+        assert!(
+            prints
+                .iter()
+                .all(|p| p.model == delia_speech::embedding_model()),
+            "every print is of the embedding model"
+        );
+    }
+    let _ = std::fs::remove_dir_all(temp);
+}
+
+// spec: recording R11 R34
+#[test]
+#[ignore = "hardware: records the microphone and the computer's sound for a moment and loads Parakeet; DELIA_HW_TESTS=1"]
+fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
+    assert!(
+        std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
+        "stop_while_the_live_engine_loads_ends_the_recording_at_the_click opens the audio devices: set DELIA_HW_TESTS=1 to run it"
+    );
+    let models: PathBuf = std::env::var_os("DELIA_MODELS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            delia_store::DataDir::system()
+                .expect("the data folder")
+                .root()
+                .join("models")
+        });
+    assert!(
+        delia_net_probe(&models),
+        "Parakeet is not installed in {}",
+        models.display()
+    );
+    let temp = std::env::temp_dir().join(format!("delia-hw-stop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    let notes = Notes::open(
+        NoteStore::at(temp.clone()).unwrap(),
+        std::sync::Arc::new(SpeechEngines { models_dir: models }),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        delia_audio::audio_retention_bytes(),
+        std::sync::Arc::new(|_| ()),
+    );
+    let id = notes
+        .start(
+            "hw stop".into(),
+            "2026-11-04 00:00".into(),
+            delia_core::note::Language::Auto,
+        )
+        .unwrap_or_else(|e| panic!("recording did not start: {e:?}"));
+    // Stop while the live thread is still loading the engine.
+    std::thread::sleep(Duration::from_millis(200));
+    let clicked_ms = delia_store::now_ms();
+    notes.stop().unwrap();
+    let returned_ms = delia_store::now_ms();
+    let end_ms = notes
+        .get(&id)
+        .expect("the note")
+        .end_ms
+        .expect("Stop pinned the end");
+    println!(
+        "Stop returned {} ms after the click; the recording ends {} ms after it",
+        returned_ms - clicked_ms,
+        end_ms - clicked_ms
+    );
+    assert!(
+        end_ms - clicked_ms < 500,
+        "the recording ends at the click, not when the engine finished loading"
+    );
+    assert!(notes.wait_idle(Duration::from_secs(120)));
     let _ = std::fs::remove_dir_all(temp);
 }
 

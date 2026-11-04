@@ -8,11 +8,12 @@
 
 use crate::Inner;
 use crate::engines::Decoder;
-use delia_audio::{SAMPLE_RATE, read_wav_range, wav_len};
+use delia_audio::{SAMPLE_RATE, read_wav, read_wav_range, wav_len};
 use delia_core::language::{heard_enough, sounds_russian};
-use delia_core::note::{ErrorCode, Language, NoteStatus, SourceKind};
+use delia_core::note::{ErrorCode, Language, NoteStatus, SourceKind, VoicePrint};
 use delia_core::pipeline::{Pipeline, PipelineEffect as Fx, PipelineEvent as Ev};
-use delia_core::transcript::{TimedWord, build};
+use delia_core::transcript::{TimedWord, Turn, build, build_room};
+use delia_core::voice::{centroid, merging_fragments, quantize_q15};
 use delia_speech::{Chunk, EngineKind, plan_chunks_from, transcript_params};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,6 +32,8 @@ pub(crate) enum Job {
 pub enum ProgressStage {
     Microphone,
     System,
+    /// R33: telling the voices apart.
+    Speakers,
     Saving,
 }
 
@@ -71,14 +74,23 @@ fn slot(kind: SourceKind) -> usize {
     }
 }
 
-/// What one run keeps between chunks: the decoder, loaded once, and the words so far. Audio is read one chunk at a
-/// time.
+/// R33: whose voices the diarizer told apart, merged (voice-prints R2).
+enum Voices {
+    /// The computer's sound: its voices are the others, and the microphone stays Me.
+    Call(Vec<Turn>),
+    /// The microphone: everyone is on it.
+    Room(Vec<Turn>),
+}
+
+/// What one run keeps between chunks: the decoder, loaded once, the words so far and the voices once told apart. Audio
+/// is read one chunk at a time.
 struct RunState {
-    decoder: Option<Box<dyn Decoder>>,
+    decoder: Option<Arc<dyn Decoder>>,
     words: [Vec<TimedWord>; 2],
     /// R29: the words Auto's detection heard, by microphone chunk, which the run takes when it stays on Parakeet
     /// instead of decoding those chunks again.
     detected: HashMap<usize, Vec<TimedWord>>,
+    voices: Option<Voices>,
 }
 
 /// One pipeline run over a note's audio, from Stop or Retry to Done or Failed.
@@ -118,6 +130,7 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
         decoder: None,
         words: [Vec::new(), Vec::new()],
         detected: HashMap::new(),
+        voices: None,
     };
     loop {
         let effects = pipeline.handle(event);
@@ -150,15 +163,11 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
                     }
                     step
                 }
-                // Telling the voices apart is not part of this phase; `prepare` never asks for it.
-                Fx::Diarize => Some(Ev::StepFailed {
-                    code: ErrorCode::DiarizeFailed,
-                    detail: String::new(),
-                }),
+                Fx::Diarize => diarize(inner, id, &plan, &mut state),
                 Fx::SaveReady => {
                     let total_ms = plan.totals_ms.first().copied().unwrap_or(0);
                     inner.progress(id, ProgressStage::Saving, total_ms, total_ms);
-                    save_ready(inner, id, &state.words)
+                    save_ready(inner, id, &state)
                 }
                 Fx::DeleteAudio => match keep_or_sweep(inner) {
                     Ok(()) => Some(Ev::AudioDeleted),
@@ -252,7 +261,7 @@ fn prepare(
         .collect();
     Some(Ev::AudioPrepared {
         silent,
-        diarize: false,
+        diarize: inner.engines.diarizer_installed(),
     })
 }
 
@@ -265,7 +274,7 @@ fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut Run
         return false;
     };
     if state.decoder.is_none() {
-        state.decoder = inner.engines.decoder(EngineKind::Parakeet).ok();
+        state.decoder = inner.shared_decoder(EngineKind::Parakeet).ok();
     }
     let Some(decoder) = state.decoder.as_ref() else {
         return false;
@@ -351,7 +360,7 @@ fn decode(
         }
     };
     if state.decoder.is_none() {
-        match inner.engines.decoder(kind) {
+        match inner.shared_decoder(kind) {
             Ok(found) => state.decoder = Some(found),
             Err(reason) => {
                 eprintln!("could not create the decoder: {reason}");
@@ -389,13 +398,104 @@ fn keep_or_sweep(inner: &Inner) -> std::io::Result<()> {
     })
 }
 
+/// R33: the voices come from the source `voices_source` picks, and from the microphone only when it holds more than
+/// one voice; else nothing is diarized. The speech engine is released first, and the diarizer takes the whole
+/// recording of that source at once. Its turns are merged (voice-prints R2) and kept for saving.
+fn diarize(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> Option<Ev> {
+    state.decoder = None;
+    let total_ms = |source: SourceKind| {
+        plan.kinds
+            .iter()
+            .position(|kind| *kind == source)
+            .and_then(|i| plan.totals_ms.get(i).copied())
+            .unwrap_or(0)
+    };
+    let heard = |source: SourceKind| {
+        (
+            state.words[slot(source)].len(),
+            total_ms(source) as f64 / 1000.0,
+        )
+    };
+    let Some(source) =
+        delia_speech::voices_source(heard(SourceKind::System), heard(SourceKind::Microphone))
+    else {
+        return Some(Ev::Diarized);
+    };
+    let total_ms = total_ms(source);
+    inner.progress(id, ProgressStage::Speakers, 0, total_ms);
+    let samples = match read_wav(&inner.store.audio_path(id, source)) {
+        Ok(samples) => samples,
+        Err(e) => {
+            return Some(Ev::StepFailed {
+                code: ErrorCode::AudioUnreadable,
+                detail: crate::os_detail(
+                    &format!("could not read the {} audio", source.as_str()),
+                    &e,
+                ),
+            });
+        }
+    };
+    let turns = match inner.engines.diarize(&samples) {
+        Ok(turns) => turns,
+        Err(reason) => {
+            eprintln!("could not tell the voices of note {id} apart: {reason}");
+            return Some(Ev::StepFailed {
+                code: ErrorCode::DiarizeFailed,
+                detail: String::new(),
+            });
+        }
+    };
+    drop(samples);
+    let turns = merging_fragments(turns, &delia_speech::fragment_params());
+    state.voices = match source {
+        SourceKind::System => Some(Voices::Call(turns)),
+        SourceKind::Microphone => {
+            let mut voices: Vec<&str> = turns.iter().map(|t| t.speaker.as_str()).collect();
+            voices.sort_unstable();
+            voices.dedup();
+            // One voice on the microphone is the user alone: Me, as without the diarizer.
+            (voices.len() > 1).then_some(Voices::Room(turns))
+        }
+    };
+    Some(Ev::Diarized)
+}
+
 /// R5, R6: the completed note is saved before its audio is released; memory takes the ready note only after the
-/// save succeeds, so a failed save keeps the audio and the earlier lines.
-fn save_ready(inner: &Inner, id: &str, words: &[Vec<TimedWord>; 2]) -> Option<Ev> {
+/// save succeeds, so a failed save keeps the audio and the earlier lines. R33, voice-prints R4: each person whose voice
+/// has a centroid keeps it as a print.
+fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
     let labels = &inner.labels;
     let params = transcript_params();
     let person = |n: usize| labels.person.replace("{0}", &n.to_string());
-    let transcript = build(&words[0], &words[1], &[], &params, &labels.me, &person);
+    let words = &state.words;
+    let (mut transcript, turns) = match &state.voices {
+        Some(Voices::Call(turns)) => (
+            build(&words[0], &words[1], turns, &params, &labels.me, &person),
+            Some(turns),
+        ),
+        Some(Voices::Room(turns)) => (
+            build_room(&words[0], &words[1], turns, &params, &person),
+            Some(turns),
+        ),
+        None => (
+            build(&words[0], &words[1], &[], &params, &labels.me, &person),
+            None,
+        ),
+    };
+    if let Some(turns) = turns {
+        let model = inner.engines.embedding_model();
+        for (voice, speaker_id) in &transcript.voices {
+            let Some(centroid) = centroid(turns, voice) else {
+                continue;
+            };
+            if let Some(speaker) = transcript.speakers.iter_mut().find(|s| &s.id == speaker_id) {
+                speaker.voice_print = Some(VoicePrint {
+                    model: model.clone(),
+                    q15: quantize_q15(&centroid),
+                });
+            }
+        }
+    }
     let saved = inner.update_saved(id, |note| {
         note.status = NoteStatus::Ready;
         note.error = None;
