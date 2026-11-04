@@ -200,7 +200,7 @@ All of it runs on the owner's MacBook.
 ## 10. Phases and order
 
 The phases of the whole product, in the new order (design §9 is amended to match):
-0. **Bootstrap.** Windows done. Mac: Tasks 10–12 of the phase 0 plan, amended by this design (macOS 26, module targets, no copied `app.json`, no CI).
+0. **Bootstrap.** Windows done. Mac done, as amended by this design (macOS 26, module targets, no copied `app.json`, no CI).
 1. **Record and transcribe.** Windows done. Mac: capture, the speech gate, Parakeet and GigaAM, diarization and prints, the note store, the notes list and page, Markdown export, the recording island with the mascot, and, ahead of Windows: the first run of §12, a plain My notes editor, Pause and Resume, and recording that never waits for a model.
 2. **Meeting detection,** the one-click prompt and opt-in auto-recording (moved up from Phase 3).
 3. **The Granola core:** the summary engines (MLX compared here as a candidate), Apple's on-device model, My notes and Enhanced, to-dos, one-click follow-ups, templates, and the local MCP server for AI apps (§12).

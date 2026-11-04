@@ -26,7 +26,7 @@
 - **[Owner]** is a person's action.
 - The Mac tasks start after task 9 is pushed. They may trail Windows (design §9).
 
-**Status:** the Windows Tasks 1–9 and Task 14 are done, and the owner's Task 13 is open. The Mac Tasks 10–12 are replaced by `plans/2026-11-04-phase-0-mac.md`, which follows `plans/delia-mac-design.md`.
+**Status:** the Windows Tasks 1–9 and Task 14 are done, and the owner's Task 13 is open. The Mac Tasks 10–12 were replaced by the Mac phase 0 plan, which followed `plans/delia-mac-design.md`.
 
 ## Global Constraints
 
@@ -606,15 +606,15 @@ pub fn free_bytes(path: &std::path::Path) -> std::io::Result<u64>;
 
 ### Task 10 [Mac]: `DeliaCore` in Swift, on the same fixtures
 
-Replaced by Task 1 of `plans/2026-11-04-phase-0-mac.md`.
+Replaced by Task 1 of the Mac phase 0 plan, which has landed (git keeps it).
 
 ### Task 11 [Mac]: `DeliaKit/Store`
 
-Replaced by Task 2 of `plans/2026-11-04-phase-0-mac.md`.
+Replaced by Task 2 of the Mac phase 0 plan, which has landed (git keeps it).
 
 ### Task 12 [Mac]: The Mac app: menu bar, main window, pages and the guided setup
 
-Replaced by Tasks 3 and 4 of `plans/2026-11-04-phase-0-mac.md`.
+Replaced by Tasks 3 and 4 of the Mac phase 0 plan, which has landed (git keeps it).
 
 ### Task 13 [Owner]: Ask IT about Google Calendar access
 
