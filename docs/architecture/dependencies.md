@@ -21,7 +21,8 @@ Every pinned toolchain and dependency, why it is needed and when it was checked 
 | @tauri-apps/api | 2.12.4 | The front end calls the setup, notes and settings commands and listens for the `setup-changed`, `notes-changed`, `notes-progress` and `recorder-status` events. | 2026-11-03 |
 | @tauri-apps/cli | 2.12.4 | `npm run tauri`: builds and runs the app with its front end. | 2026-11-03 |
 | svelte | 5.57.3 | The front-end framework. | 2026-11-03 |
-| @sveltejs/vite-plugin-svelte | 7.3.1 | Compiles the Svelte components in the Vite build. | 2026-11-03 |
+| @sveltejs/vite-plugin-svelte | 7.3.1 | Compiles the Svelte components in the Vite build. Its `deepmerge` dependency is overridden with the compatible replacement below. | 2026-11-04 |
+| @stackline/deepmerge | 1.1.2 | Overrides `deepmerge` for the Svelte plugin in `apps/windows/package.json`. This maintained [replacement](https://github.com/alexandroit/stackline-deepmerge) blocks prototype poisoning (GHSA-gcqx-w48m-w2h4) and preserves the default import and `arrayMerge` callback the plugin uses. `apps/windows/scripts/deepmerge.test.mjs` checks hostile target and source keys, nested merges, array replacement, callbacks and the plugin's resolved options. | 2026-11-04 |
 | vite | 8.3.5 | Builds the front end and serves it while developing. | 2026-11-03 |
 | svelte-check | 4.7.8 | Type-checks the front end and its tests. | 2026-11-03 |
 | typescript | 6.0.3 | The type checker that svelte-check runs. TypeScript 7.0.2 is newer, but svelte-check 4.7.8 supports TypeScript 5 and 6 only; 6.0.3 is the latest 6. | 2026-11-03 |
