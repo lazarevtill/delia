@@ -20,6 +20,11 @@ func modelManifest() throws -> ModelManifest {
     try ModelManifest(json: Data(contentsOf: checkout.appending(path: "shared/config/models-mac.json")))
 }
 
+/// Both supported version mappings, independent of the model set retained in the repository.
+private func configWithBothParakeetVariants() throws -> SpeechConfig {
+    try SpeechConfig(json: Data(#"{"threads": 4, "minDecodeSeconds": 0.25, "lastWordSeconds": 0.25, "cut": {"quietWindowSeconds": 0.1, "searchSeconds": 8}, "engines": {"mac": {"parakeet": {"version": "v3", "maxChunkSeconds": 14.96, "minDecodeSeconds": 0.3}, "parakeetVariants": {"v3": {"set": "parakeet-tdt-0.6b-v3-coreml"}, "ultra": {"set": "parakeet-ultra-coreml"}}, "gigaam": {"set": "gigaam-v3-e2e-rnnt", "maxChunkSeconds": 20}}}}"#.utf8))
+}
+
 func tempDir(_ name: String) throws -> URL {
     let url = FileManager.default.temporaryDirectory.appending(path: "delia-speech-\(getpid())-\(name)-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -38,10 +43,16 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
 
 // spec: speech R2 R4 R8
 @Test func theConfigReadsTheMacEngineKeys() throws {
+    let synthetic = try configWithBothParakeetVariants()
+    #expect(synthetic.parakeetVariant?.version == "v3" && synthetic.parakeetVariant?.set == "parakeet-tdt-0.6b-v3-coreml")
+    #expect(synthetic.withParakeet(version: "ultra").parakeetVariant?.set == "parakeet-ultra-coreml")
+    #expect(synthetic.withParakeet(version: "v2").parakeetVariant == nil)
+
     let config = try speechConfig()
-    #expect(config.parakeetVariant?.version == "v3" && config.parakeetVariant?.set == "parakeet-tdt-0.6b-v3-coreml")
-    #expect(config.withParakeet(version: "ultra").parakeetVariant?.set == "parakeet-ultra-coreml")
-    #expect(config.withParakeet(version: "v2").parakeetVariant == nil)
+    let retained = try #require(config.parakeetVariant)
+    #expect(config.engines.mac.parakeetVariants.count == 1, "only the selected variant is retained")
+    #expect(config.engines.mac.parakeet.version == retained.version)
+    #expect(synthetic.withParakeet(version: retained.version).parakeetVariant?.set == retained.set)
     #expect(config.engine(.gigaam).set == "gigaam-v3-e2e-rnnt")
     // FluidAudio's input window is 15 s; 14.96 s is 187 encoder frames of 1280 samples, avoiding its chunker.
     #expect(config.chunkPlan(.parakeet).maxSamples == 239_360)
@@ -58,7 +69,7 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
 /// name a variant with a set.
 // spec: speech R1
 @Test func theParakeetVariantComesFromTheConfig() throws {
-    let config = try speechConfig()
+    let config = try configWithBothParakeetVariants()
     #expect(try ParakeetEngine.variant(config.withParakeet(version: "v3")) == (.v3, "parakeet-tdt-0.6b-v3-coreml"))
     #expect(try ParakeetEngine.variant(config.withParakeet(version: "ultra")) == (.ultra, "parakeet-ultra-coreml"))
     #expect(throws: SpeechError.loadFailed("engines.mac.parakeet.version names no entry of engines.mac.parakeetVariants")) {
@@ -80,6 +91,11 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
 @Test func theEngineFilesAreInTheModelManifest() throws {
     let manifest = try modelManifest()
     let config = try speechConfig()
+    let retained = try #require(config.parakeetVariant)
+    struct Row: Decodable { let name: String }
+    let rows = try JSONDecoder().decode([Row].self, from: Data(contentsOf: checkout.appending(path: "shared/config/models-mac.json")))
+    #expect(!rows.isEmpty)
+    #expect(rows.allSatisfy { $0.name.hasPrefix(retained.set + "/") }, "the discarded variant has no manifest rows")
     for (version, variant) in config.engines.mac.parakeetVariants {
         let parakeet = manifest.files(of: variant.set).map(\.path)
         #expect(parakeet.count == (version == "v3" ? 21 : 18), "\(version) has \(parakeet.count) rows")
@@ -127,11 +143,14 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
     defer { try? FileManager.default.removeItem(at: tmp) }
     let config = try speechConfig()
     let manifest = try modelManifest()
-    #expect(throws: SpeechError.modelMissing("parakeet-tdt-0.6b-v3-coreml")) {
+    let retained = try #require(config.parakeetVariant)
+    #expect(throws: SpeechError.modelMissing(retained.set)) {
         try ParakeetEngine.load(modelsDir: tmp, config: config, manifest: manifest)
     }
-    #expect(throws: SpeechError.modelMissing("parakeet-ultra-coreml")) {
-        try ParakeetEngine.load(modelsDir: tmp, config: config.withParakeet(version: "ultra"), manifest: manifest)
+    for (version, variant) in config.engines.mac.parakeetVariants {
+        #expect(throws: SpeechError.modelMissing(variant.set)) {
+            try ParakeetEngine.load(modelsDir: tmp, config: config.withParakeet(version: version), manifest: manifest)
+        }
     }
 }
 
@@ -166,6 +185,7 @@ private enum LoaderProbe: Error { case stop }
         let config = try speechConfig()
         let manifest = try modelManifest()
         let set = try #require(config.parakeetVariant?.set)
+        let expectedVersion = try ParakeetEngine.variant(config).0
         try writeSet(set, in: tmp, manifest: manifest)
         var observed: (level: AppLogger.Level, mirrors: Bool, offline: Bool)?
         var calls = 0
@@ -174,7 +194,7 @@ private enum LoaderProbe: Error { case stop }
                 observed = (AppLogger.minimumLevel, AppLogger.mirrorsToConsole, ModelHub.offlineMode)
                 calls += 1
                 #expect(dir == tmp.appending(path: set, directoryHint: .isDirectory))
-                #expect(version == .v3)
+                #expect(version == expectedVersion)
                 throw LoaderProbe.stop
             })
         }

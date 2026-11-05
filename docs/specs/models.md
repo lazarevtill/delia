@@ -24,8 +24,7 @@ Each platform has its own manifest with one row per file, `{"name", "url", "sha2
 | `models.json` | `parakeet-tdt-0.6b-v3-int8` | `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt` | 670478772 | CC-BY-4.0, from the card of `nvidia/parakeet-tdt-0.6b-v3` | the setup step `model-parakeet` |
 | `models.json` | `gigaam-v3-e2e-rnnt` | `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx`, `tokens.txt` | 231897202 | MIT | the setup step `model-gigaam` |
 | `models.json` | `diarizer-pyannote3-campplus` | `segmentation.int8.onnx`, `embedding.onnx` | 29821670 | MIT for the segmentation, Apache-2.0 for the embedding | the setup step `model-diarizer` |
-| `models-mac.json` | `parakeet-tdt-0.6b-v3-coreml` | `Preprocessor.mlmodelc`, `Encoder.mlmodelc`, `Decoder.mlmodelc`, `JointDecisionv3.mlmodelc` (each a folder) and `parakeet_vocab.json`, 21 rows | 483105645 | CC-BY-4.0, from the card of `nvidia/parakeet-tdt-0.6b-v3`; the Core ML conversion by FluidInference | the Mac: `python3 tools/delia.py models <set>`; no app downloader |
-| `models-mac.json` | `parakeet-ultra-coreml` | the same five, 18 rows | 632162964 | CC-BY-4.0, from the cards of `moondream/parakeet-ultra` and `FluidInference/parakeet-ultra-coreml` | the Mac: the same command; no app downloader |
+| `models-mac.json` | `parakeet-ultra-coreml` | `Preprocessor.mlmodelc`, `Encoder.mlmodelc`, `Decoder.mlmodelc`, `JointDecisionv3.mlmodelc` (each a folder) and `parakeet_vocab.json`, 18 rows | 632162964 | CC-BY-4.0, from the cards of `moondream/parakeet-ultra` and `FluidInference/parakeet-ultra-coreml` | the Mac: `python3 tools/delia.py models <set>`; no app downloader |
 
 ## Rules
 

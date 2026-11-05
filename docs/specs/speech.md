@@ -6,7 +6,7 @@ Windows integrates speech into recording and notes. Mac implements Parakeet infe
 
 ## What the user sees
 
-The Mac Parakeet module implements local model loading and chunk decoding through FluidAudio. Its variant selection, model presence check, concurrent setup, privacy settings at the loader boundary and token-time mapping are tested without models. Opt-in hardware tests check English and Spanish accuracy and English word times for both variants, and measure Russian accuracy, enforcing R9 when `DELIA_RUSSIAN_ENGINE=parakeet`. Its engine interface, chunked transcription through a reader and warm-up are tested with fake engines. The Mac GigaAM engine and app transcription pipeline are not built yet.
+The Mac Parakeet module implements local model loading and chunk decoding through FluidAudio. Its variant selection, model presence check, concurrent setup, privacy settings at the loader boundary and token-time mapping are tested without models. Opt-in hardware tests check English and Spanish accuracy and English word times for the retained Ultra variant, and measure Russian accuracy, enforcing R9 when `DELIA_RUSSIAN_ENGINE=parakeet`. Its engine interface, chunked transcription through a reader and warm-up are tested with fake engines. The Mac GigaAM engine and app transcription pipeline are not built yet.
 
 The user-facing behaviour below is implemented on Windows:
 
@@ -17,7 +17,7 @@ The user-facing behaviour below is implemented on Windows:
 
 ## Rules
 
-- **R1** On Windows, speech runs on the CPU through sherpa-onnx, with `threads` capped at the available logical processors and then raised to at least one. If the processor count cannot be read, the cap is one. On the Mac, Parakeet runs through FluidAudio's Core ML models, using the `v3` or `ultra` variant and model set selected by the config. Before the first model-loading call, a thread-safe, process-wide initializer sets FluidAudio's model hub offline and raises its logger to `.fault` with the console mirror off. These settings are written once, including when engines load concurrently. The Mac module has a thread-cap helper with the same cap and a minimum of one; no Mac engine consumes it yet.
+- **R1** On Windows, speech runs on the CPU through sherpa-onnx, with `threads` capped at the available logical processors and then raised to at least one. If the processor count cannot be read, the cap is one. On the Mac, Parakeet runs through FluidAudio's Core ML models, using the `ultra` variant and `parakeet-ultra-coreml` set selected by the config. Before the first model-loading call, a thread-safe, process-wide initializer sets FluidAudio's model hub offline and raises its logger to `.fault` with the console mirror off. These settings are written once, including when engines load concurrently. The Mac module has a thread-cap helper with the same cap and a minimum of one; no Mac engine consumes it yet.
 - **R2** Audio longer than the engine's `maxChunkSeconds` is cut into chunks of at most that length. Each cut falls at the middle of the quietest `quietWindowSeconds` window in the last `searchSeconds` before the limit. Windows are tested half a window apart; the first tied minimum wins. If no window fits, the cut is at the limit. The chunks cover the audio exactly, with no gap and no overlap. Mac Parakeet calls FluidAudio once per chunk with a fresh decoder state, within its input window so its chunker and seam repair do not run; a chunk longer than its configured limit returns `nil` before decoding. FluidAudio 0.18.2 can make up to five additional inference attempts after a qualifying blank decode (see Blank-decode recovery below).
 - **R3** A chunk is silent when every sample is exactly 0.0, and a silent chunk is never decoded (recording R3). The Mac transcription helper reads one chunk's worth of audio at a time. A short read while planning throws `ShortReadError`; a short read when a chunk is read again for decoding, or a decode that gives no result, returns `nil` for the whole transcription. Its warm-up decodes the engine's configured `minDecodeSeconds` of near-silence once at offset 0 (0.3 s for Mac Parakeet, from `engines.mac.parakeet.minDecodeSeconds`) and throws `loadFailed` if that decode gives no result.
 - **R4** A chunk shorter than `minDecodeSeconds` is padded with digital silence to that length before decoding; it is never dropped. Mac Parakeet uses its own configured floor of 0.3 s.
@@ -27,14 +27,14 @@ The user-facing behaviour below is implemented on Windows:
   - The last word ends at `max(word.start, min(lastToken + tail, chunkEnd))`, where `tail` is `lastWordSeconds` on Mac and a 0.25 s constant on Windows. Windows does not validate token times against the chunk, so an out-of-range start can also put its end outside it; Mac clamps starts to the real, unpadded chunk.
 - **R6** A missing model file gives `model-missing`. A recognizer that can't be created gives `decode-failed`, with the reason. The Mac presence helper requires every row of the set to be a regular file of its manifest size; a set with no rows is missing too.
 - **R7** On the English reference (`shared/fixtures/speech/`), Parakeet's word error rate is at most 6 %, counted on `normalized_words`.
-- **R8** On Windows, Russian uses GigaAM v3 e2e_rnnt through sherpa-onnx, like Parakeet, in chunks of at most 20 s.
-- **R9** On the Russian reference (`shared/fixtures/speech/fleurs-ru.wav`), GigaAM's word error rate on Windows is at most 12 %. On the Mac, the Parakeet hardware test measures both variants and enforces the same limit only with `DELIA_RUSSIAN_ENGINE=parakeet`; `pending` and `gigaam` report the rate without enforcing it. The Mac GigaAM engine is not built yet.
+- **R8** On Windows, Russian uses GigaAM v3 e2e_rnnt through sherpa-onnx, like Parakeet, in chunks of at most 20 s. On the Mac, the selected Russian engine is Parakeet Ultra through Core ML, with the same 14.96 s chunk limit as English and Spanish; the app transcription pipeline is not built yet.
+- **R9** On the Russian reference (`shared/fixtures/speech/fleurs-ru.wav`), GigaAM's word error rate on Windows is at most 12 %. On the Mac, the Parakeet hardware test measures the retained Ultra variant and enforces the same limit only with `DELIA_RUSSIAN_ENGINE=parakeet`; `pending` and `gigaam` report the rate without enforcing it. The Mac GigaAM engine is not built yet.
 - **R10** On the Spanish reference (`shared/fixtures/speech/fleurs-es.wav`), Parakeet's word error rate is at most 10 %.
 - **R11** On the English reference's word times (`shared/fixtures/speech/librispeech-6930-75918.words.json`), at least 90 % of the reference words are found in the decoded words in order, and every one of them starts within 0.5 s of its reference start. The Mac test matches normalized words by Levenshtein alignment, so insertions and deletions do not prevent later matches. Among alignments with the same minimum edit count, it chooses the smallest sum of absolute start-time differences for matched words. Every decoded word has finite times with `0 <= start <= end <= audio duration` (R5). Adjacency is checked separately: each word ends no later than the next starts.
 
 ## Known limits
 
-Windows selects an engine for both recording sources; it does not switch languages within a chunk. Its speech accuracy tests use English and Russian references. Mac accuracy tests cover English, Spanish and Russian, plus English word times, for each Parakeet variant. These reference tests do not establish arbitrary meeting, punctuation or mixed-language accuracy. The separate meeting and energy measurements, with their tested revisions and validation limits, are in [Mac](../platforms/mac.md).
+Windows selects an engine for both recording sources; it does not switch languages within a chunk. Its speech accuracy tests use English and Russian references. Mac accuracy tests cover English, Spanish and Russian, plus English word times, for the retained Ultra variant. These reference tests do not establish arbitrary meeting, punctuation or mixed-language accuracy. The separate meeting and energy measurements, with their tested revisions and validation limits, are in [Mac](../platforms/mac.md).
 
 ## Settings and defaults
 
@@ -51,10 +51,10 @@ Windows selects an engine for both recording sources; it does not switch languag
 | `engines.parakeet.maxChunkSeconds` | 28 | The longest chunk Parakeet takes at once (R2). |
 | `engines.gigaam.set` | `gigaam-v3-e2e-rnnt` | The Russian model set in `shared/config/models.json` (R8). |
 | `engines.gigaam.maxChunkSeconds` | 20 | The longest chunk GigaAM takes at once (R8). |
-| `engines.mac.parakeet.version` | `v3` | Mac Parakeet variant passed to FluidAudio, a key of `engines.mac.parakeetVariants`. |
+| `engines.mac.parakeet.version` | `ultra` | Mac Parakeet variant passed to FluidAudio, a key of `engines.mac.parakeetVariants`. |
 | `engines.mac.parakeet.maxChunkSeconds` | 14.96 | Mac Parakeet chunk limit (R2): 239,360 samples at 16 kHz, within FluidAudio's input window. |
 | `engines.mac.parakeet.minDecodeSeconds` | 0.3 | Mac Parakeet padding floor (R4). The top-level `minDecodeSeconds` is the Windows sherpa engines' floor and the Mac config reader's fallback for GigaAM. |
-| `engines.mac.parakeetVariants.<version>.set` | `v3`: `parakeet-tdt-0.6b-v3-coreml`, `ultra`: `parakeet-ultra-coreml` | The Core ML set pinned for each variant in `shared/config/models-mac.json`. |
+| `engines.mac.parakeetVariants.<version>.set` | `ultra`: `parakeet-ultra-coreml` | The Core ML set pinned for each variant in `shared/config/models-mac.json`. |
 | `engines.mac.gigaam.set`, `engines.mac.gigaam.maxChunkSeconds` | `gigaam-v3-e2e-rnnt`, 20 | Configured Mac GigaAM set and chunk limit, with the same values as Windows. |
 | `energy.runs` | 3 | Paired Mac energy bench and quiet-baseline captures per variant. |
 | `energy.baselineSeconds` | 60 | Quiet baseline duration before each energy run. |
@@ -79,7 +79,7 @@ Windows selects an engine for both recording sources; it does not switch languag
 
 On Windows the recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with the set's encoder, decoder, joiner and tokens: for Parakeet `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`; for GigaAM `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx` and `tokens.txt`.
 
-The Mac manifest, `shared/config/models-mac.json`, pins both Core ML Parakeet sets: each has `Preprocessor.mlmodelc`, `Encoder.mlmodelc`, `Decoder.mlmodelc`, `JointDecisionv3.mlmodelc` and `parakeet_vocab.json`, with each file pinned to a commit, size and SHA-256 ([Model downloads](models.md)). Mac Parakeet checks the selected set's presence and loads it with `AsrModels.loadLocal` and the `int8` encoder setting, with FluidAudio's hub offline and its logger silenced (R1). It never calls FluidAudio's download or model-loading automatic recovery methods.
+The Mac manifest, `shared/config/models-mac.json`, pins the Core ML Parakeet Ultra set: it has `Preprocessor.mlmodelc`, `Encoder.mlmodelc`, `Decoder.mlmodelc`, `JointDecisionv3.mlmodelc` and `parakeet_vocab.json`, with each file pinned to a commit, size and SHA-256 ([Model downloads](models.md)). Mac Parakeet checks the selected set's presence and loads it with `AsrModels.loadLocal` and the `int8` encoder setting, with FluidAudio's hub offline and its logger silenced (R1). It never calls FluidAudio's download or model-loading automatic recovery methods.
 
 ## Blank-decode recovery
 
