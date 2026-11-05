@@ -19,8 +19,8 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 
 - There is at most one window, `main`, and it exists only while it is open. Its size comes from `tauri.conf.json`.
 - At launch, if setup is not complete, the window opens on the Setup page. Otherwise only the tray icon shows, and the window is made at the first Open.
-- Closing the window destroys it and its WebView2, whose processes usually exit within half a second; Delia keeps running in the tray. At rest there, Delia is `delia.exe` alone, about 7 MB of private memory in one process. With the window open it is 170 to 200 MB in seven processes, most of them WebView2's.
-- Open, from the tray or a second launch, makes the window again: it shows in about two thirds of a second, with the selected note in it within about a second. It opens at the URL of the window last closed, so it comes back on the same page with the same note selected, and at its place as Windows keeps it (`GetWindowPlacement`): maximized if it was shown maximized or minimized from maximized, and Restore going back to the position and size it last had restored, wherever it was moved last, also when it was closed maximized or minimized. When that place is on no monitor any more, Windows moves the new window onto the screen. The shell keeps all this in memory, never on disk.
+- Closing the window destroys it and its WebView2; Delia keeps running in the tray. Process exit timing and memory use depend on the runtime and workload.
+- Open, from the tray or a second launch, makes the window again. It opens at the URL of the window last closed, so it comes back on the same page with the same note selected, and at its place as Windows keeps it (`GetWindowPlacement`): maximized if it was shown maximized or minimized from maximized, and Restore going back to the position and size it last had restored, wherever it was moved last, also when it was closed maximized or minimized. When that place is on no monitor any more, Windows moves the new window onto the screen. The shell keeps all this in memory, never on disk.
 - Recording, transcription, live lines and setup steps go on with no window, and the events they send then go nowhere. A new window listens first, then asks for the steps, the note list, the recorder's status and the selected note, so it shows the current state at once.
 - Quit is in the tray menu. Quit during a call stops the recording as Stop does, and its transcript runs at the next launch ([Recording and transcription](../specs/recording.md) R22).
 - A sidebar leads to Home, Notes, Settings and Setup, and every page works during setup. The page is the URL hash and the selected note the query, `?note=<id>` (`apps/windows/ui/src/lib/view.ts`), so a reload keeps both. Back and Forward change the page, not the note shown, and the URL keeps naming the note shown. With no window closed yet, the window opens on `#setup` while setup is not complete, else on Home.
@@ -41,7 +41,7 @@ Only one Delia runs at a time. A second launch exits with code 0 before it touch
 
 ## Setup on Windows
 
-- Each automatic step runs on its own background thread. The state is saved to `setup-state.json` after every event.
+- Each automatic step runs on its own background thread. After every event it attempts to save `setup-state.json`, unless reading the saved state failed at launch. A save error is logged; it does not roll back the runner.
 - A step that panics fails with the reason `setup.fail.crashed`, "The check stopped unexpectedly.", and its slot is freed (R4).
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
 - `model-parakeet`, `model-gigaam` and `model-diarizer` each download their set through `delia-net` into `models\<set>\` and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event.
@@ -63,12 +63,12 @@ The window shows the steps only from `setup-changed`, because events and command
 
 ## Notes commands and events
 
-The window talks to the recorder, the notes and the settings through these commands, in `apps/windows/shell/src/notes.rs`. Every one runs off the main thread. A refused or failed command answers with a sentence in the UI language, which the window shows as it is.
+The window talks to the recorder, the notes and the settings through these commands, in `apps/windows/shell/src/notes.rs`. Every one runs off the main thread. Note action errors are localized and shown by the action controls. Initial list/detail/status requests do not have a user-facing error handler.
 
 | Command | What it does |
 |---|---|
 | `notes_list()` | Returns `{"notes", "unreadable"}`: every note newest first as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept"}`, and how many note files could not be opened at launch. |
-| `notes_get(id)` | Returns the note file as it is stored ([Note file](../specs/note.md)), or `null`. |
+| `notes_get(id)` | Returns the in-memory note in the file schema ([Note file](../specs/note.md)), or `null`. |
 | `notes_status()` | Returns the recorder's status, the same shape as `recorder-status`. |
 | `notes_start()` | Starts a recording in the meeting language and returns the new note's id ([Recording and transcription](../specs/recording.md) R25, R30). |
 | `notes_stop()` | Stops the recording and hands the note to the runner. |
@@ -81,18 +81,18 @@ The window talks to the recorder, the notes and the settings through these comma
 
 | Event | Payload |
 |---|---|
-| `notes-changed` | `{"id"}`: a note changed in memory and on disk, or its audio was swept by the retention budget (R31). |
+| `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). Auto's detection reports the microphone's progress too; when it switches to GigaAM (R29), the progress starts over. |
 | `recorder-status` | `{"seq", "recording", "elapsedMs", "canRecord", "needs", "sources", "progress"}`: the recording's id or `null`, whether Record is available and, if not, why (R30), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
 
-`ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`, and asks `notes_status()` again after a setup change, a note change and a language change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.
+`ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`. The shell allocates this number while serializing a status, after the recorder snapshot was read, so it orders serialization rather than capture. The window asks `notes_status()` again after a setup change, a note change and a language change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.
 
 ## Audio devices
 
 - Delia records through WASAPI in shared mode, with cpal, in each device's own format, and turns it into 16 kHz mono.
 - The microphone is the default communications capture device, else the default capture device. The computer's sound is the loopback of the default communications playback device, else of the default playback device ([Recording and transcription](../specs/recording.md) R15). There is no device picker.
 - The loopback hears the playback mix before the master volume. Whether it still hears it while the output is muted or at zero volume is not verified.
-- While nothing plays, the loopback delivers no audio at all. The recording's timeline fills that time with silence (R13), and `system-audio-test` passes once the loopback opens.
+- While nothing plays, the loopback delivers no audio at all. The recording's timeline fills that time with silence (R13), and `system-audio-test` passes if the loopback opens and reports no stream error during the probe.
 - WASAPI flags the first packet of every stream as a discontinuity. It is not an `interrupted` warning, because nothing came before it. A loopback that starts delivering again after `loopbackIdleMs` or more with no packet was idle — nothing was playing — so its discontinuity is not a warning either; a discontinuity while packets were flowing stays `interrupted`.
 - While recording, each source's device is checked every `monitorIntervalMs`. A stream error, a device that is gone or a default that moved reopens the source on the current default (R16).
 - The microphone needs Windows Settings → Privacy & security → Microphone: "Microphone access" and "Let desktop apps access your microphone" on. With either off, the microphone is expected not to open — that path is not verified on real hardware — and `mic-test` then fails with `setup.fail.mic`, which names that page; Retry works once access is on. The computer's sound needs no permission.
@@ -120,9 +120,9 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 ### The UI run check
 
-`scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. With `--selected` it clicks nothing and waits for the Notes page with the note already selected, as a window made again after a close shows it. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized, and UI Automation is used only through its patterns. The whole check, from `apps/windows/` after `npm run tauri build -- --debug --no-bundle`, with no other Delia running, since a second launch hands over to it:
+`scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. With `--selected` it clicks nothing and waits for the Notes page with the note already selected, as a window made again after a close shows it. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized, and the script does not use UI Automation. The separate window checks below use UI Automation patterns. The whole check, from `apps/windows/` after `npm run tauri build -- --debug --no-bundle`, with no other Delia running, since a second launch hands over to it:
 
-1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with every step done or skipped, so nothing downloads and no device opens.
+1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with all seven steps `skipped`, so nothing downloads and no device opens. A model step marked `done` runs again when its model files are missing.
 2. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` and start `target\debug\delia.exe`. Setup is complete, so it makes no window and stays in the tray.
 3. Start it a second time: the second copy hands over to the first, which makes and shows its window, and exits.
 4. Find the window through UI Automation by the first copy's process id; its name is `Delia`.
@@ -131,3 +131,5 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 7. The reopen check, when the change touches the window: move and resize the window through UI Automation's TransformPattern, then close it through its WindowPattern. Within a few seconds no `msedgewebview2.exe` names that `EBWebView\` any more, and `delia.exe` still runs. Start `delia.exe` again: UI Automation finds the window at the same bounds and the selected note's lines in it, and `node scripts/ui-check.mjs --port <port> --note 1762070400000 --line "Ставим релиз на пятницу." --shot <png> --selected` passes. Moved and resized again, maximized through the WindowPattern, closed and started again, the window comes back maximized, and restoring it gives the bounds it was last moved to.
 8. Two Opens while the window is made, when the change touches the window: with setup complete and Delia in the tray, start `delia.exe` twice 100 ms apart. The window shows, both launches hand over and exit, a third launch hands over too, and Delia still answers.
 9. Stop the first copy by its process id. `delia.log` is in the data folder, empty when nothing failed.
+
+The shell does not change the tray art while recording. The UI shows the recording state in Record/Stop and its source meters. There is no release packaging or signing command in the repository workflows; the documented build uses `--no-bundle`.

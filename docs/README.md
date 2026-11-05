@@ -5,8 +5,8 @@ Every doc in this repository, one line each: its title and what it covers.
 ## specs
 
 - [Model downloads](specs/models.md) — Which model files Delia downloads and how it checks them: the manifest `shared/config/models.json`, the client settings in `shared/config/net.json` and the code in `apps/windows/crates/delia-net`.
-- [Note file](specs/note.md) — The note file `notes/<id>/note.json` and its Markdown export: the schema, the rules both apps implement, and the fixtures in `shared/fixtures/note/`.
-- [Recording and transcription](specs/recording.md) — Recording a call and turning it into a saved transcript: what the user sees, the pipeline state machine both apps implement, and its fixtures in `shared/fixtures/recording/`.
+- [Note file](specs/note.md) — The Windows note schema and Markdown export in `apps/windows/crates/delia-store`, `apps/windows/crates/delia-core` and `apps/windows/shell`, with fixtures in `shared/fixtures/note/`.
+- [Recording and transcription](specs/recording.md) — Windows recording and transcription in `apps/windows/crates/delia-notes`, `apps/windows/crates/delia-audio` and `apps/windows/crates/delia-core`, with fixtures in `shared/fixtures/recording/`.
 - [Guided setup](specs/setup.md) — The Setup page and the step runner behind it: the steps, the rules both apps implement, the settings in `shared/config/setup.json`, the saved state in `setup-state.json` and the fixtures in `shared/fixtures/setup/`.
 - [Speech to text](specs/speech.md) — How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`.
 - [Voice prints](specs/voice-prints.md) — How the voices of a call are told apart and merged, and the voice print each speaker keeps: the rules in `apps/windows/crates/delia-core/src/voice.rs`, the diarizer and the prints in `apps/windows/crates/delia-speech/src/diarize.rs`, the settings in `shared/config/speech.json` and the fixtures in `shared/fixtures/voice-prints/`.

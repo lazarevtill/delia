@@ -36,7 +36,7 @@ On the Mac two steps are defined, both automatic and with no dependencies: `os-v
 - **R13 (manual)** The app is usable during setup. Setup is a page, never a modal, and the first launch opens on it.
 - **R14 (manual)** Settings → Setup lists every step with its state, Retry or Skip on a failed step, and Run again on a done or skipped step.
 - **R15** At launch, a model step saved as done whose set is not installed is run again (`rerun`), before `start` (R1).
-- **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds` that is not all exact digital silence, which a muted microphone sends (`setup.fail.mic-muted`). `system-audio-test` passes when the loopback opens. Neither keeps any audio. A failure names its cause.
+- **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds` that is not all exact digital silence, which a muted microphone sends (`setup.fail.mic-muted`). `system-audio-test` passes when the loopback opens. Both probes fail if the stream reports an error during the probe. Neither keeps any audio. A failure names its cause.
 
 ## Settings and defaults
 
@@ -47,7 +47,7 @@ On the Mac two steps are defined, both automatic and with no dependencies: `os-v
 | `maxParallel` | 3 | How many automatic steps run at once (R1, R2). |
 | `minFreeDiskBytes` | 5000000000 | The free bytes `disk-space` needs (R12). |
 | `minVersions` | `windows` 10.0.22000, `macos` 26.0 | The lowest system version `os-version` accepts on each platform (R11). |
-| `progressIntervalMs` | 250 | The shortest time between two progress reports of a running step. |
+| `progressIntervalMs` | 250 | The shortest time between Windows model-download progress reports. Mac does not read this field. |
 
 `probeSeconds` in `shared/config/recording.json` (2) is how long the device tests listen (R16).
 
@@ -55,9 +55,11 @@ On the Mac two steps are defined, both automatic and with no dependencies: `os-v
 
 The data folder holds `setup-state.json`: `{"version": 1, "steps": {"<id>": "done" | "skipped"}}`.
 
-- After every event the app saves the steps that are done or skipped, and no other state.
+- After every event the app attempts to save the steps that are done or skipped, and no other state, unless saving was disabled at launch.
 - A missing file starts setup fresh.
-- A file that cannot be read or is invalid, including any version other than 1, is moved aside to `setup-state.json.bad` (replacing an earlier one), and setup starts fresh (R7).
+- A file that was read but is invalid, including any version other than 1, triggers an attempt to rename it to `setup-state.json.bad`, replacing an earlier one. Setup starts fresh even if that rename fails.
+- A file that cannot be read is left in place. Windows retries access/share/lock errors; Mac reports the read error immediately. Both run setup from an empty saved state and disable saving for that launch (R7).
+- A save error is logged. The runner and UI keep the new state, so the next launch can repeat work that was not saved.
 
 ## Failure and privacy
 
