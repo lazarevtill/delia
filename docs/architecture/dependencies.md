@@ -1,8 +1,8 @@
 # Dependencies
 
-Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-audio/Cargo.toml`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-net/Cargo.toml`, `apps/windows/crates/delia-notes/Cargo.toml`, `apps/windows/crates/delia-speech/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `apps/mac/Packages/DeliaCore/Package.swift`, `apps/mac/Packages/DeliaKit/Package.swift`, `apps/mac/Packages/DeliaKit/Package.resolved`, `apps/mac/project.yml`, `apps/mac/scripts/check-all.sh`, `.github/workflows/shared.yml` and `.github/workflows/windows.yml`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
+Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-audio/Cargo.toml`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-net/Cargo.toml`, `apps/windows/crates/delia-notes/Cargo.toml`, `apps/windows/crates/delia-speech/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `apps/mac/Packages/DeliaCore/Package.swift`, `apps/mac/Packages/DeliaKit/Package.swift`, `apps/mac/Packages/DeliaKit/Package.resolved`, `apps/mac/project.yml`, `apps/mac/scripts/check-all.sh`, `.github/workflows/shared.yml` and `.github/workflows/windows.yml`, the reference-only wheel lock `shared/config/gigaam-reference-requirements.txt`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
 
-Never adopt a package version published less than 14 days ago, or a replacement package from an unknown single maintainer to fix an advisory; choose the latest compatible stable release that meets these rules. The one exception is FluidAudio 0.18.2, published 2026-11-01. The owner chose it on 2026-11-05: it comes from the engine's own upstream, is pinned to an exact version and commit, and the speech gate measures its accuracy and energy before anything builds on it.
+Never adopt a package version published less than 14 days ago, or a replacement package from an unknown single maintainer to fix an advisory; choose the latest compatible stable release that meets these rules. The product exception is FluidAudio 0.18.2, published 2026-11-01. The owner chose it on 2026-11-05: it comes from the engine's own upstream, is pinned to an exact version and commit, and the speech gate measures its accuracy and energy before anything builds on it.
 
 | Name | Pinned version | Why | Checked |
 |---|---|---|---|
@@ -37,6 +37,17 @@ Never adopt a package version published less than 14 days ago, or a replacement 
 | FluidAudio | 0.18.2 | Dependency of `DeliaSpeech`: runs Parakeet through its Core ML models (`AsrModels.loadLocal`, `AsrManager.transcribe`), as `AsrModelVersion.v3` (NVIDIA's parakeet-tdt-0.6b-v3, converted by FluidInference) or `.ultra` (moondream's Parakeet Ultra, converted by FluidInference), with its model hub offline so it never downloads and its `AppLogger` raised to `.fault` with the console mirror off so it never writes a model path. Pinned `exact: "0.18.2"` with no trait, so its text normalization, TTS and diarizer are not built; locked in `apps/mac/Packages/DeliaKit/Package.resolved`; listed in `shared/config/libraries.json` for `NOTICE.md`. Apache-2.0. The latest release on 2026-11-04. | 2026-11-04 |
 | Xcode | 27.2 | Its Swift 6.4.2 builds and tests the Mac packages and the app in the Swift 6 language mode; each `Package.swift` declares `swift-tools-version: 6.4`. Xcode comes from the App Store and pins nothing itself; `xcodebuild -version` names the one in use. | 2026-11-04 |
 | XcodeGen | 2.46.0 | Generates `Delia.xcodeproj` from `apps/mac/project.yml`. Installed on the Mac with Homebrew, whose formula is this release, and held there with `brew pin xcodegen` ([Build](../operations/build.md)). `apps/mac/scripts/check-all.sh` stops when `xcodegen --version` names another. | 2026-11-04 |
+
+## GigaAM reference environment
+
+The isolated Python environment uses [sherpa-onnx 2.0.1](https://pypi.org/project/sherpa-onnx/2.0.1/) and its only declared dependency, [sherpa-onnx-core 2.0.1](https://pypi.org/project/sherpa-onnx-core/2.0.1/). PyPI metadata and downloaded wheel hashes were checked on 2026-11-05. Both wheels were published on 2026-10-27, less than 14 days before that check; the explicit reference version requirement takes precedence for this isolated benchmark. The product's FluidAudio exception above is unchanged.
+
+| Name | Pinned version | Why | Checked |
+|---|---|---|---|
+| sherpa-onnx, reference wheel | 2.0.1 | `tools/gigaam-meetings.py` decodes Delia's exported GigaAM chunks using `OfflineRecognizer.from_transducer`, `nemo_transducer`, CPU and greedy search. CPython 3.15, macOS 11+ arm64 wheel; import verified on Python 3.15.2 / arm64. | 2026-11-05 |
+| sherpa-onnx-core, reference wheel | 2.0.1 | Native runtime required by that wheel; Python 3, macOS 11+ arm64 wheel. Neither wheel is linked to the Mac app or its Swift packages. | 2026-11-05 |
+
+The complete dependency closure is locked with wheel SHA-256 values in `shared/config/gigaam-reference-requirements.txt`. The [hardware recipe](../development/hardware-tests.md) uses `--only-binary=:all: --require-hashes`; no source build or unconstrained dependency resolution is permitted. Python's standard library reads PCM16, so NumPy is not needed by this runner.
 
 ## Tauri's unresolved GLib advisory
 

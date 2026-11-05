@@ -1,6 +1,6 @@
 # Hardware tests
 
-Every opt-in test that needs real devices, the downloaded models or the network: what it plays, records or reads, its variables and how to run it. Code: `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`, `apps/windows/crates/delia-speech/src/diarize.rs`, `apps/windows/crates/delia-notes/tests/hw_loopback.rs`, `apps/windows/crates/delia-net/src/download.rs`, `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/HardwareTests.swift`.
+Every opt-in test that needs real devices, the downloaded models or the network: what it plays, records or reads, its variables and how to run it. Code: `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`, `apps/windows/crates/delia-speech/src/diarize.rs`, `apps/windows/crates/delia-notes/tests/hw_loopback.rs`, `apps/windows/crates/delia-net/src/download.rs`, `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/HardwareTests.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench/main.swift` and `tools/gigaam-meetings.py`.
 
 These tests are marked `#[ignore = "hardware: …"]`, so `cargo test --workspace --locked` skips them. Each one fails with a message saying so unless `DELIA_HW_TESTS=1` is set. They run on a Windows PC from `apps/windows/`. The audio tests need a microphone and a playback device; the loopback proof plays about 47 s of speech aloud. The speech tests need the models that guided setup downloads, in `DELIA_MODELS_DIR`, else in `%LOCALAPPDATA%\cloud.lazarev.delia\models`; without them they fail with "run Delia's setup first".
 
@@ -36,6 +36,218 @@ DELIA_HW_TESTS=1 DELIA_RUSSIAN_ENGINE=pending swift test --package-path apps/mac
 ```
 
 Preserve the pipeline's exit status. Never overwrite an indexed artifact: give a rerun a new name. `_prive/gate/evidence.json` has `schema: 1`, a `measurements` list and a `decision` object. Each entry records the engine, variant, actual `testedSHA`, relative `artifact` path, `artifactSha256`, input and model-manifest hashes, and `russianDecision` at capture time. Validate the hashes before using an entry. R7, R10 or R11 failure makes that variant ineligible. A Russian rate above 12 % is recorded separately; it does not reject a possible GigaAM branch. The variant and Russian engine decision remain pending. Record the measured results and evidence map in [Mac](../platforms/mac.md), with the tested SHA separate from the documentation commit.
+
+## Mac speech bench
+
+From a committed, pushed implementation with a clean tree, set up the executable and artifact folder:
+
+```sh
+set -euo pipefail
+root="$PWD"
+test -z "$(git status --porcelain)"
+tested_sha="$(git rev-parse HEAD)"
+gate="$root/_prive/gate/$tested_sha"
+mkdir -p "$gate"
+swift build --package-path apps/mac/Packages/DeliaKit -c release --product delia-speech-bench
+bench="$(swift build --package-path apps/mac/Packages/DeliaKit -c release --show-bin-path)/delia-speech-bench"
+models="${DELIA_MODELS_DIR:-$HOME/Library/Application Support/cloud.lazarev.delia/models}"
+test -z "$(git status --porcelain)"
+python3 -I -m json.tool _prive/gate/evidence.json > /dev/null
+pmset -g batt
+```
+
+Use battery power and a quiet machine for load, hour and energy comparisons. Never replace an existing artifact. The real-time factor is audio seconds divided by decode seconds: larger is faster. The CPU and wall durations and `phys_footprint` are process measurements; swap usage is system-wide. Preferred operation assignment from Core ML is a placement plan, not a measurement of exclusive Neural Engine execution.
+
+`delia-speech-bench`, the executable product of `apps/mac/Packages/DeliaKit` (`apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench/main.swift`), measures what a test must not: it is built once in Release (`swift build --package-path apps/mac/Packages/DeliaKit -c release --product delia-speech-bench`; `--show-bin-path` names its folder) and run as the binary, one run per process. Its work runs in one detached task at the `.utility` priority of the run after Stop, which nothing awaits, and the JSON records the priority seen while decoding; a run at another priority fails. The meeting-mode commands, isolated GigaAM runner, venv lock and fetch recipe below are also part of this bench; single-file mode keeps its original arguments. `delia-speech-bench <engine> <mode> <wav> <models folder> <checkout> <output.json> [--reference <txt>] [--hour] [--variant <v3|ultra>]`, every path absolute and checked before anything else; engine `parakeet-coreml`; modes `transcribe` (load, warm up with 0.3 s of near-silence, then transcribe the WAV through a reader, one chunk in memory at a time; `--hour` refuses a WAV under 3,600 s; `--reference` adds the WER), `load` (load twice and warm up after each: load time, first-decode readiness, and the same-process second load) and `placement` (`parakeet-coreml` only: per Core ML model, from `MLComputePlan` with FluidAudio's compute units, the operations with a preferred device, their share per device in percent, and the unassigned operations apart). `--variant` selects the Parakeet variant over `engines.mac.parakeet.version`. The JSON holds the wall time, the CPU time from `getrusage`, the peak and current footprint from `proc_pid_rusage` (`footprintSource` says `phys_footprint`), the swap in use from `sysctl vm.swapusage` before and after, the load and readiness times, the words, the real-time factor, and the WER when a reference is given; a first decode that gives no result, a memory or swap reading that fails, or a decode at another priority fails the run, and a failed run writes no JSON. Cold load means the bench's own Core ML cache removed first: `rm -rf ~/Library/Caches/delia-speech-bench/com.apple.e5rt.e5bundlecache` (that folder only; macOS keys the compiled-model cache by the executable's name); cached means a new process with that cache present; the same-process load is the second one in a `load` run. Every run writes its JSON under `_prive/gate/<full tested SHA>/`, named by variant, input and run number; the baseline in [Mac](../platforms/mac.md) reads those files and names the SHA. When `MLComputePlan` cannot read a model, the owner profiles a run with Instruments' Core ML template instead and the baseline says so.
+
+The engine stage's runs, from the repository root with `bench`, `root`, `models` and `gate="$root/_prive/gate/$(git rev-parse HEAD)"` set as above and the hour-long WAVs below built:
+
+```
+for variant in v3 ultra; do
+  rm -rf ~/Library/Caches/delia-speech-bench/com.apple.e5rt.e5bundlecache
+  "$bench" parakeet-coreml load "$root/shared/fixtures/speech/librispeech-6930-75918.wav" "$models" "$root" "$gate/parakeet-$variant-load-cold.json" --variant "$variant"
+  "$bench" parakeet-coreml load "$root/shared/fixtures/speech/librispeech-6930-75918.wav" "$models" "$root" "$gate/parakeet-$variant-load-cached.json" --variant "$variant"
+  for name in librispeech-6930-75918 fleurs-es fleurs-ru; do
+    "$bench" parakeet-coreml transcribe "$root/shared/fixtures/speech/$name.wav" "$models" "$root" "$gate/parakeet-$variant-$name.json" --variant "$variant" --reference "$root/shared/fixtures/speech/$name.txt"
+  done
+  "$bench" parakeet-coreml placement "$root/shared/fixtures/speech/fleurs-ru.wav" "$models" "$root" "$gate/parakeet-$variant-placement.json" --variant "$variant"
+  for run in 1 2 3; do "$bench" parakeet-coreml transcribe "$root/_prive/hour/english-hour.wav" "$models" "$root" "$gate/parakeet-$variant-en-hour-run$run.json" --variant "$variant" --hour; done
+  for run in 1 2 3; do "$bench" parakeet-coreml transcribe "$root/_prive/hour/russian-hour.wav" "$models" "$root" "$gate/parakeet-$variant-ru-hour-run$run.json" --variant "$variant" --hour; done
+done
+```
+
+The hour-long audio of the speed and energy runs lives in `_prive/hour/`, which git ignores. `english-hour.wav` is LibriSpeech test-clean (CC-BY-4.0): download `https://www.openslr.org/resources/12/test-clean.tar.gz` (346,663,984 bytes, sha256 `39fde525e59672dc6d1551919b1478f724438a95aa55f874b576be21967e6c23`) into `_prive/librispeech/`, unpack it, and write the utterances in sorted order, each converted with `afconvert -f WAVE -d LEI16@16000 -c 1` and followed by 0.3 s of silence, until 3600 s are reached: 452 utterances, 3603.57 s. `russian-hour.wav` is the FLEURS ru_ru test split (CC-BY-4.0): `https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ru_ru/audio/test.tar.gz` (433,142,634 bytes, sha256 `8a0d6a0d23c3421f50c575bcf65d875cd19dadae2f7cabb415024f81b65178b1`) into `_prive/fleurs-ru/`, its float32 clips converted the same way and joined in sorted order with 0.3 s of silence each until 3600 s. Both are built by this Python, with the standard library's `wave` module, run in `_prive/hour/`:
+
+```
+import pathlib, subprocess, wave
+root = pathlib.Path("../librispeech/LibriSpeech/test-clean")   # or "../fleurs-ru/test", with "*.wav" below
+out = wave.open("english-hour.wav", "wb")                       # or "russian-hour.wav"
+out.setnchannels(1); out.setsampwidth(2); out.setframerate(16000)
+total = 0
+for clip in sorted(root.rglob("*.flac")):
+    subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", str(clip), "one.wav"], check=True)
+    w = wave.open("one.wav", "rb")
+    out.writeframes(w.readframes(w.getnframes()) + b"\0" * 9600)
+    total += w.getnframes() + 4800
+    if total >= 3600 * 16000:
+        break
+out.close()
+```
+
+## Meeting corpus and reference comparison
+
+The meeting set in `_prive/meetings/` is rebuilt with `bash _prive/meetings/fetch.sh` from pinned public inputs. Its `README.md`, `provenance.json`, `alignment.json`, `verification.json` and `SHA256SUMS` retain sources, licences, cut boundaries and hashes. It has 57 items, 80.34 minutes and 11,359 manifest words: two English AMI meetings (verbatim), two Russian Kremlin meetings (edited official transcripts), and 53 Spanish single-speaker excerpts from European Parliament debates (edited VoxPopuli text). Spanish includes training-split material; these comparisons cannot establish unseen-data accuracy. Edited references, numerical conventions and overlapping AMI speech also limit ordinary WER. The WAV is already the excerpt; the bench never trims it again.
+
+Each manifest item has `id`, `language`, `title`, `sourceUrl`, `license`, `attribution`, `startSeconds`, `endSeconds`, `speakers`, `referenceKind`, `words` and `seconds`. The bench retains this metadata. Alongside the manifest, each id names a WAV and a UTF-8 text reference. It rejects an empty list, unsafe or duplicate ids (including case collisions), missing or empty metadata, unsupported language keys, missing files, noncanonical or truncated WAVs, an empty normalized reference and a duration mismatch beyond one sample. WAVs must be complete canonical 16 kHz mono PCM16. Known language keys are `en`, `es`, `ru`, `de`, `fr`.
+
+```text
+delia-speech-bench parakeet-coreml transcribe <models folder> <checkout> <output.json> --manifest <path> [--variant <v3|ultra>]
+delia-speech-bench gigaam-reference transcribe <models folder> <checkout> <output.json> --manifest <path> --export-chunks <jobs.json>
+delia-speech-bench gigaam-reference transcribe <models folder> <checkout> <output.json> --manifest <path> --hypotheses <json>
+```
+
+All raw paths must be absolute before URLs are constructed. Meeting mode omits the positional WAV and rejects `--reference`, `--hour`, `--energy-ready`, `load` and `placement`. The two GigaAM switches are exclusive, require meeting mode, reject `--variant`, and load no engine. Unknown and repeated options fail. Existing output paths are refused. The final JSON is written atomically only after every item succeeds.
+
+Parakeet loads and warms once. Every item runs in manifest order through the reader-based Delia transcriber with the engine's own chunk plan; each read checks utility QoS and Swift priority. JSON retains manifest, WAV and text SHA-256 values. Each item records normalized reference words, word distance and WER. Manifest `words` remains metadata: the denominator comes from DeliaCore's `normalizedWords`. Each language's WER is its sum of errors divided by its sum of normalized reference words. `threeLanguageMean` is the equal-weight arithmetic mean of English, Spanish and Russian WER; German and French are reported when present but never change that mean. `wordWeightedWER` pools all reference words. WERs in JSON are fractions; multiply by 100 for displayed percentages and percentage-point comparisons. Never average the 57 item percentages to select a variant.
+
+The GigaAM export uses `config.chunkPlan(.gigaam)` and `planChunks(total:plan:read:)` on Russian items. It writes each non-silent chunk as unpadded PCM16 next to the jobs JSON in `<jobs stem>.chunks/`; jobs retain sequence, offset, real sample count, configured minimum decode samples, chunk hashes, source input hashes and speech-config hash. A silent item has an empty chunk list. `tools/gigaam-meetings.py` verifies those hashes and model pins before loading, pads only to the exported minimum, uses a fresh stream for every chunk, and joins the chunk texts in order. The worker count comes from shared speech config and is capped by logical processors. A failed validation or decode exits nonzero with no hypotheses artifact. The runner retains every chunk, including the last partial one, plus the wheel version, model set and tested SHA; it never scores. Swift rejects missing, duplicate, extra or failed hypotheses and mismatched jobs/input/config/chunk hashes before scoring with DeliaCore.
+
+The model `gigaam-v3-e2e-rnnt` uses the unchanged Windows pin in `shared/config/models.json`. The informational `gigaam-v3-rnnt` pin is separate in `_prive/gate/gigaam-rnnt-models.json`, created with the following recipe before its fetch. It never enters the app manifest or decides the Russian branch:
+
+```sh
+python3 -I - <<'PY'
+import json, pathlib
+revision = "0424d62637b37d8b7b1eb0f75a04d78dec55fdcc"
+source = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-giga-am-v3-russian-2025-12-16"
+files = [
+    ("encoder.int8.onnx", 224570814, "0ec54e5f130a91c0f228d21795ede10b31c992a1f73e45dcd827e843a71a9b50"),
+    ("decoder.onnx", 3331651, "5d1cfef155d8e07f213bd2f3229b5f6c5c29355c7fa5c1b9eb62cb1925725254"),
+    ("joiner.onnx", 1440448, "fd1d02f45c2ad3d6b67cc149811ad794ab4b020ed49a0a9e2790a8619d1cddd8"),
+    ("tokens.txt", 196, "17cc514451bcceac9c280068c71502f8448f99e9fb1456b8d0761651fd0392f2"),
+]
+rows = [{"name": "gigaam-v3-rnnt/" + name, "url": source + "/resolve/" + revision + "/" + name,
+         "size": size, "sha256": digest, "license": "MIT",
+         "origin": "GigaAM v3 rnnt by ai-sage; sherpa-onnx ONNX conversion by k2-fsa/csukuangfj, " + source,
+         "allowedRedirectHosts": ["huggingface.co", "*.hf.co"]} for name, size, digest in files]
+path = pathlib.Path("_prive/gate/gigaam-rnnt-models.json")
+path.parent.mkdir(parents=True, exist_ok=True)
+expected = json.dumps(rows, indent=2) + "\n"
+if path.exists():
+    assert path.read_text() == expected, "an existing reference pin differs"
+else:
+    path.write_text(expected)
+PY
+```
+
+Use the committed lock `shared/config/gigaam-reference-requirements.txt` on CPython 3.15 / Apple Silicon. It pins the complete wheel dependency closure:
+
+```text
+sherpa-onnx==2.0.1 --hash=sha256:44f5622063c97a7035ba3b26722b4fa060a4c5a08ea634d49fa79762c6888ed1
+sherpa-onnx-core==2.0.1 --hash=sha256:82ab505a835e616f568ba6804555969e1b5699341d2b18eb27f0083b068b61ff
+```
+
+The environment remains under `_prive/`; no activation or product sherpa build is needed. From the repository root:
+
+```bash
+set -euo pipefail
+root="$PWD"
+test -z "$(git status --porcelain)"
+tested_sha="$(git rev-parse HEAD)"
+gate="$root/_prive/gate/$tested_sha"
+mkdir -p "$gate"
+python3 -I -m json.tool _prive/gate/evidence.json > /dev/null
+bash _prive/meetings/fetch.sh
+swift build --package-path apps/mac/Packages/DeliaKit -c release --product delia-speech-bench
+bench="$(swift build --package-path apps/mac/Packages/DeliaKit -c release --show-bin-path)/delia-speech-bench"
+models="${DELIA_MODELS_DIR:-$HOME/Library/Application Support/cloud.lazarev.delia/models}"
+test -z "$(git status --porcelain)"
+for variant in v3 ultra; do
+  "$bench" parakeet-coreml transcribe "$models" "$root" "$gate/meetings-$variant.json" --manifest "$root/_prive/meetings/manifest.json" --variant "$variant"
+done
+python3 -m venv _prive/gigaam-venv
+# The committed lock pins every wheel and hash.
+_prive/gigaam-venv/bin/python -m pip install --only-binary=:all: --require-hashes -r shared/config/gigaam-reference-requirements.txt
+_prive/gigaam-venv/bin/python -m pip freeze > "$gate/gigaam-venv.txt"
+python3 tools/delia.py models gigaam-v3-e2e-rnnt --manifest shared/config/models.json --dir "$models"
+python3 tools/delia.py models gigaam-v3-rnnt --manifest _prive/gate/gigaam-rnnt-models.json --dir "$models"
+"$bench" gigaam-reference transcribe "$models" "$root" "$gate/russian-chunks.json" --manifest "$root/_prive/meetings/manifest.json" --export-chunks "$gate/russian-jobs.json"
+for set in gigaam-v3-e2e-rnnt gigaam-v3-rnnt; do
+  _prive/gigaam-venv/bin/python tools/gigaam-meetings.py --jobs "$gate/russian-jobs.json" --models "$models" --set "$set" --output "$gate/$set-hypotheses.json"
+  "$bench" gigaam-reference transcribe "$models" "$root" "$gate/meetings-$set.json" --manifest "$root/_prive/meetings/manifest.json" --hypotheses "$gate/$set-hypotheses.json"
+done
+```
+
+Preserve the manifest, fetch script and input hashes with the artifacts. Index per-item and per-language WER, both means, Python and package versions, every artifact path, SHA-256 and actual tested SHA. Validate older entries before use and append new entries without relabelling earlier results.
+
+Selection requires passing English R7, Spanish R10 and word-time R11. Among eligible variants, choose the lower three-language meeting mean; when the difference is within 0.5 percentage points, choose the lower median net energy on the hour of English. An exact energy tie retains v3. For the selected variant only, Russian remains on Parakeet when its Russian meeting WER is at most the e2e_rnnt reference WER plus 2 percentage points and its FLEURS Russian WER is at most 12 %. Record both operands and evidence entries. Missing required energy evidence leaves the decision pending. The informational unpunctuated rnnt result never participates in selection. Product GigaAM integration and its R9 test are not built.
+
+For the bench's energy handshake, `--energy-ready <absolute path>` is available only in single-file mode. After flushing complete JSON to stdout the bench atomically writes `ready`, then stays alive reading stdin. Only `sampled` permits the final atomic JSON; EOF or any other line fails without that artifact. Swift tests exercise the order and a real blocked child process. The energy sampler must acknowledge only after its terminal sample is complete and must reject a failed child, dead sampler or truncated sample. The root sampler and its integration tests are not implemented here; no energy result is claimed. `powermetrics` measurements are owner-run.
+
+The refusal checks, with no pre-existing `refused.json`, are:
+
+```sh
+"$bench" parakeet-coreml transcribe "$root/shared/fixtures/speech/fleurs-ru.wav" "$models" "$root" "$gate/refused.json" --hour; echo "exit $?"
+"$bench" parakeet-coreml transcribe relative.wav "$models" "$root" "$gate/refused.json"; echo "exit $?"
+ls "$gate/refused.json"
+```
+
+Run these expected failures without `set -e`; each bench command must exit 1 and no `refused.json` may exist.
+
+## Rebuild the hour inputs
+
+These commands download only public corpus data into ignored folders. Verify the archive hashes against the values above before using their audio. Run the English recipe first, from the repository root:
+
+```sh
+mkdir -p _prive/hour _prive/librispeech && cd _prive/librispeech
+curl -fsSL -o test-clean.tar.gz "https://www.openslr.org/resources/12/test-clean.tar.gz"
+shasum -a 256 test-clean.tar.gz
+tar xzf test-clean.tar.gz
+cd ../hour && python3 -I - <<'EOF'
+import pathlib, subprocess, wave
+root = pathlib.Path("../librispeech/LibriSpeech/test-clean")
+out = wave.open("english-hour.wav", "wb")
+out.setnchannels(1); out.setsampwidth(2); out.setframerate(16000)
+total, n = 0, 0
+for flac in sorted(root.rglob("*.flac")):
+    subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", str(flac), "one.wav"], check=True)
+    w = wave.open("one.wav", "rb")
+    out.writeframes(w.readframes(w.getnframes()) + b"\0" * 9600)
+    total += w.getnframes() + 4800
+    n += 1
+    if total >= 3600 * 16000:
+        break
+out.close()
+print(n, "utterances,", total, "samples,", total / 16000, "s")
+EOF
+rm one.wav && cd ../..
+```
+
+Then build Russian, again from the repository root:
+
+```sh
+mkdir -p _prive/fleurs-ru && cd _prive/fleurs-ru
+curl -fsSL "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ru_ru/audio/test.tar.gz" -o test.tar.gz
+shasum -a 256 test.tar.gz
+tar xzf test.tar.gz
+cd ../hour && python3 -I - <<'EOF'
+import pathlib, subprocess, wave
+root = pathlib.Path("../fleurs-ru/test")
+out = wave.open("russian-hour.wav", "wb")
+out.setnchannels(1); out.setsampwidth(2); out.setframerate(16000)
+total, n = 0, 0
+for clip in sorted(root.glob("*.wav")):
+    subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", str(clip), "one.wav"], check=True)
+    w = wave.open("one.wav", "rb")
+    out.writeframes(w.readframes(w.getnframes()) + b"\0" * 9600)
+    total += w.getnframes() + 4800
+    n += 1
+    if total >= 3600 * 16000:
+        break
+out.close()
+print(n, "clips,", total, "samples,", total / 16000, "s")
+EOF
+rm one.wav && cd ../..
+```
 
 ## Rebuild the Spanish reference
 
