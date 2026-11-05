@@ -242,7 +242,9 @@ def _swift(items):
             "    }",
             "",
         ]
-    return out[:-1] + ["}"]
+    if out[-1] == "":
+        out.pop()
+    return out + ["}"]
 
 
 def _rust(items):
@@ -253,7 +255,9 @@ def _rust(items):
         out += [f"    pub fn {snake(key)}({params}) -> String {{"]
         out += [f"        let en = {_lit(en)};", f"        let ru = {_lit(ru)};"]
         out += [f"        {value}", "    }", ""]
-    return out[:-1] + ["}"]
+    if out[-1] == "":
+        out.pop()
+    return out + ["}"]
 
 
 def _render(catalog):

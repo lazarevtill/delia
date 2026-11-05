@@ -2,6 +2,30 @@ import DeliaCore
 import Foundation
 import Testing
 
+// Public note payloads must be constructible through ordinary import DeliaCore.
+@Test func notePayloadsCanBeConstructedOutsideDeliaCore() {
+    let voicePrint = StoredVoicePrint(model: "test-model", q15: [-120, 0, 340])
+    #expect(voicePrint.model == "test-model")
+    #expect(voicePrint.q15 == [-120, 0, 340])
+
+    let speaker = NoteSpeaker(id: "speaker-1", name: "Person 1", color: 3, isMe: false, voicePrint: voicePrint)
+    #expect(speaker.id == "speaker-1")
+    #expect(speaker.name == "Person 1")
+    #expect(speaker.color == 3)
+    #expect(!speaker.isMe)
+    #expect(speaker.voicePrint == voicePrint)
+    let me = NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)
+    #expect(me.isMe)
+    #expect(me.voicePrint == nil)
+
+    let line = NoteLine(id: "line-1", speaker: speaker.id, startMs: 120, endMs: 450, text: "Hello")
+    #expect(line.id == "line-1")
+    #expect(line.speaker == "speaker-1")
+    #expect(line.startMs == 120)
+    #expect(line.endMs == 450)
+    #expect(line.text == "Hello")
+}
+
 private let checkout = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent()

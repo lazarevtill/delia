@@ -31,6 +31,7 @@ A key becomes one function. Dots and hyphens are word breaks: `tray.open` is `tr
 
 - TypeScript exports `S` as a `const` object, Swift declares `enum S` with static functions, and Rust declares `pub mod s`.
 - Generation filters entries by platform: TypeScript and Rust include `windows`, and Swift includes `mac`. Unscoped entries keep their previous output byte for byte; adding a Mac-only entry leaves both Windows generated files byte-identical.
+- When filtering leaves a platform with no entries, its generated file still contains the full helper prelude and an empty accessor container. On Mac, the Python regressions parse the Swift output from both Mac-only and Windows-only catalogs with `swiftc -parse`.
 - Each accessor holds both texts. A placeholder is replaced in one pass, so an argument that contains `{1}` is shown as it is.
 - `lang`, `pick` and `fill` are the helpers inside the generated code; no key may produce one of those names.
 - The Rust file calls the `windows-sys` crate and needs its `Win32_Globalization` feature. It carries `#[rustfmt::skip]`, because the generator owns its layout.

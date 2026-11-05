@@ -48,6 +48,7 @@ public struct NoteFailure: Codable, Sendable, Equatable {
 public struct StoredVoicePrint: Codable, Sendable, Equatable {
     public var model: String
     public var q15: [Int]
+    public init(model: String, q15: [Int]) { self.model = model; self.q15 = q15 }
 }
 public struct NoteSpeaker: Codable, Sendable, Equatable {
     public var id: String
@@ -55,6 +56,9 @@ public struct NoteSpeaker: Codable, Sendable, Equatable {
     public var color: Int
     public var isMe: Bool
     public var voicePrint: StoredVoicePrint?
+    public init(id: String, name: String, color: Int, isMe: Bool, voicePrint: StoredVoicePrint? = nil) {
+        self.id = id; self.name = name; self.color = color; self.isMe = isMe; self.voicePrint = voicePrint
+    }
 }
 public struct NoteLine: Codable, Sendable, Equatable {
     public var id: String
@@ -62,6 +66,9 @@ public struct NoteLine: Codable, Sendable, Equatable {
     public var startMs: Int64
     public var endMs: Int64
     public var text: String
+    public init(id: String, speaker: String, startMs: Int64, endMs: Int64, text: String) {
+        self.id = id; self.speaker = speaker; self.startMs = startMs; self.endMs = endMs; self.text = text
+    }
 }
 public struct NoteBody: Codable, Sendable, Equatable {
     public var myNotes = ""
