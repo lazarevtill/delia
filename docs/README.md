@@ -13,9 +13,11 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## architecture
 
+- [Shared configuration](architecture/configuration.md) — The files in `shared/config/`, their readers in `apps/windows`, `apps/mac/App` and `tools/delialib`, and their defaults.
 - [Dependencies](architecture/dependencies.md) — Every pinned toolchain and dependency, why it is needed and when it was checked against its latest stable upstream release: `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/crates/delia-audio/Cargo.toml`, `apps/windows/crates/delia-core/Cargo.toml`, `apps/windows/crates/delia-net/Cargo.toml`, `apps/windows/crates/delia-notes/Cargo.toml`, `apps/windows/crates/delia-speech/Cargo.toml`, `apps/windows/crates/delia-store/Cargo.toml`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `apps/mac/Packages/DeliaCore/Package.swift`, `apps/mac/Packages/DeliaKit/Package.swift`, `apps/mac/project.yml`, `apps/mac/scripts/check-all.sh`, `.github/workflows/shared.yml` and `.github/workflows/windows.yml`, locked in `apps/windows/Cargo.lock` and `apps/windows/package-lock.json`.
-- [Architecture overview](architecture/overview.md) — The modules of the two apps and which may use which, as far as the code exists: `apps/windows/crates/delia-audio`, `apps/windows/crates/delia-core`, `apps/windows/crates/delia-net`, `apps/windows/crates/delia-notes`, `apps/windows/crates/delia-speech`, `apps/windows/crates/delia-store`, `apps/windows/shell` with `apps/windows/ui`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit` and `apps/mac/App`.
+- [Architecture overview](architecture/overview.md) — The modules and dependency graph in `apps/windows/crates`, `apps/windows/shell`, `apps/windows/ui`, `apps/mac/Packages` and `apps/mac/App`.
 - [Privacy and network](architecture/privacy.md) — Every host Delia contacts and what each one receives. Only `apps/windows/crates/delia-net` goes on the network.
+- [Repository areas](architecture/repository.md) — The source and support files in `apps/windows`, `apps/mac`, `shared/`, `tools/` and `.github/`.
 - [Storage](architecture/storage.md) — What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`, `apps/windows/crates/delia-net` and `apps/mac/Packages/DeliaKit`.
 
 ## platforms
@@ -27,7 +29,7 @@ Every doc in this repository, one line each: its title and what it covers.
 
 - [Build](operations/build.md) — How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `tools/delia.py`.
 - [CI](operations/ci.md) — What GitHub Actions runs, on which runner and when, and why only the Linux checks run on their own. Code: `.github/workflows/shared.yml`, `.github/workflows/windows.yml`, `apps/windows/scripts/check-all.mjs`, `apps/mac/scripts/check-all.sh`.
-- [Google Calendar access](operations/google-calendar-access.md) — How to get the Google Workspace approval that Delia's calendar features need, on Windows and on the Mac. No code reads a calendar yet; the calendar features can't connect until IT approves.
+- [Calendar access](operations/google-calendar-access.md) — Calendar support is absent from `apps/windows/shell`, `apps/windows/ui`, `apps/mac/App` and `shared/config/`.
 
 ## development
 

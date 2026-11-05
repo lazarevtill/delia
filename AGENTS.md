@@ -1,8 +1,10 @@
 # Delia
 
-Delia is a desktop meeting notetaker for Windows and Mac. It records a call (microphone plus system audio), transcribes it on the device, names it from the calendar and builds the summary around the user's own notes. No bot joins the meeting, and audio never leaves the computer.
+Repository rules for `apps/windows`, `apps/mac`, `shared/` and `tools/`.
 
-Start at [docs/README.md](docs/README.md): every doc, one line each. The design and the phase plans are in [plans/](plans/README.md).
+Delia records and transcribes calls locally on Windows. The Mac app provides its window, menu-bar icon and guided setup. Neither app reads calendars or generates summaries. No bot joins the meeting, and audio never leaves the computer.
+
+Start at [docs/README.md](docs/README.md): every doc, one line each.
 
 ## Hosts
 
@@ -11,7 +13,8 @@ Start at [docs/README.md](docs/README.md): every doc, one line each. The design 
 
 ## Commands
 
-- Every check: `python tools/delia.py check`
+- Shared repository checks: `python tools/delia.py check`
+- Tool tests: `python -m unittest discover -s tools/tests`
 - Regenerate the string accessors after editing `shared/strings/catalog.json`: `python tools/delia.py strings`
 - Windows, from `apps/windows/` ([Windows](docs/platforms/windows.md)):
   - every check, before every pull request (CI runs only the Linux checks on its own): `node scripts/check-all.mjs`
