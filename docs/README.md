@@ -42,5 +42,5 @@ Every doc in this repository, one line each: its title and what it covers.
 
 - [Brand colours](brand/colours.md) — The colour tokens for dark and light mode, the mascot gradient and their checked contrast. Tokens: `shared/brand/tokens/delia-colours.json`, with the same values in `shared/brand/tokens/delia-colours.css` and `shared/brand/tokens/delia-colours.csv`.
 - [Brand identity](brand/identity.md) — Delia's look: the mascot, the app and tray icons and the wordmarks, where each asset lives and how to use it at small sizes. Assets: `shared/brand/mascot/`, `shared/brand/icons/`, `shared/brand/tray/`, `shared/brand/wordmarks/`.
-- [Mascot motion](brand/motion.md) — How Delia moves in each state: the timings, the limits at small sizes and the reduced-motion behaviour. References: `shared/brand/mascot/`.
-- [Sounds](brand/sounds.md) — The six UI sound cues and exactly how each one is synthesized. Parameters: `shared/brand/tokens/delia-sounds.json`. No sound file is rendered yet.
+- [Mascot motion](brand/motion.md) — The static states and three animated SVG references in `shared/brand/mascot/`, and their reduced-motion branches.
+- [Sounds](brand/sounds.md) — The six sound recipes stored as parameters in `shared/brand/tokens/delia-sounds.json`. There are no rendered sound files, synthesizer or app playback calls.

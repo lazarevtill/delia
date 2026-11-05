@@ -15,7 +15,7 @@ Delia is a quiet rounded delta: an equilateral triangle softened at its three co
 
 ## App icons
 
-- **Mac:** `shared/brand/icons/macos/` is a Big Sur-style dark squircle: a 100-unit inset on a 1024 canvas, an 824-unit continuous-corner silhouette and a restrained offset shadow. It has SVG masters and PNGs at 16, 24, 32, 48, 64, 128, 256, 512 and 1024 px, plus `Delia.iconset` and `Delia.icns`.
+- **Mac:** `shared/brand/icons/macos/` is a Big Sur-style dark squircle: a 100-unit inset on a 1024 canvas, an 824-unit continuous-corner silhouette and an offset shadow at sizes 48 px and larger; the 16, 24 and 32 px masters omit it. It has SVG masters and PNGs at 16, 24, 32, 48, 64, 128, 256, 512 and 1024 px, plus `Delia.iconset` and `Delia.icns`.
 - **Windows:** `shared/brand/icons/windows/` is a flat dark plate with no shadow, at the same sizes, plus the multi-frame `Delia.ico`.
 - Both plates have transparent margins. The SVG masters keep the 1024-unit design space; the size in a file name is the optical size it is tuned for, and each PNG has exactly that many pixels.
 
@@ -33,9 +33,11 @@ Delia is a quiet rounded delta: an equilateral triangle softened at its three co
 - **Files:** `delia-tray-<variant>.svg` is the 22 px master (viewBox 0 0 128 128). `delia-tray-<variant>-<size>.svg` and `.png` are tuned for 16, 18, 20, 22, 24, 32, 40, 48 and 64 px. The 16 to 22 px sizes also have an `@2x.png`, named by logical size.
 - **Recording:** the body is scaled to 88 % and lowered, leaving a detached dot at the top. Shape and position carry the state, not colour.
 - **Mac:** load the image as an `NSImage`, set its size to the logical point size and `isTemplate = true`, with both 1x and 2x representations. macOS tints it for the menu bar; never bake in a background or force a colour.
-- **Windows:** pick the asset for the monitor's DPI. The nominal 16 px is 20, 24, 32, 40, 48 and 64 px at 125, 150, 200, 250, 300 and 400 %. The art is black, so a dark taskbar needs a light version of it. Tray art never includes the app icon's plate.
+- **Windows:** pick the asset for the monitor's DPI. The nominal 16 px is 20, 24, 32, 40, 48 and 64 px at 125, 150, 200, 250, 300 and 400 %. The app reads the primary monitor scale and taskbar theme at startup, then inverts the black art for a dark taskbar. Tray art never includes the app icon's plate.
 
 ![Tray icons on a light and a dark background](previews/tray-preview.png)
+
+Both apps currently load only the solid tray variant. Recording, outline and mascot-state assets are not selected by app state.
 
 ## Wordmarks
 
