@@ -18,6 +18,7 @@ import os
     private(set) var pending: [ResumeCandidate] = []
     private var note: StoredNote?
     private var session: CaptureSession?
+    private var incompleteSessions: [CaptureSession] = []
     private var stopTick: UInt64?
     private(set) var generation = ""
     private var sequence = 0
@@ -55,6 +56,10 @@ import os
     }
     private func begin(clock: CaptureClock, startMs: Int64, token: String) async {
         do {
+            for capture in incompleteSessions {
+                _ = try? await stopCapture(capture, at: clock.origin)
+            }
+            guard current(token) else { return }
             let date = Date(timeIntervalSince1970: Double(startMs) / 1000)
             let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
@@ -72,15 +77,15 @@ import os
                         await self.statusChanged(value)
                     }
             }.value
-            guard current(token, id: id) else { _ = try? await capture.stop(at: mach_continuous_time()); return }
+            guard current(token, id: id) else { _ = try? await stopCapture(capture, at: mach_continuous_time()); return }
             await configure(capture)
-            guard current(token, id: id) else { _ = try? await capture.stop(at: mach_continuous_time()); return }
+            guard current(token, id: id) else { _ = try? await stopCapture(capture, at: mach_continuous_time()); return }
             session = capture
             if let tick = stopTick { await finish(at: tick); return }
             let opened = await capture.start()
             guard current(token, id: id), session === capture, state != .stopping else { return }
             guard opened else {
-                _ = try await capture.stop(at: stopTick ?? mach_continuous_time())
+                _ = try await stopCapture(capture, at: stopTick ?? mach_continuous_time())
                 guard current(token, id: id), state != .stopping else { return }
                 let failed = try await store.load(id)
                 guard current(token, id: id), state != .stopping else { return }
@@ -92,7 +97,7 @@ import os
             if let tick = stopTick { await finish(at: tick) } else { state = .recording }
         } catch {
             guard current(token) else { return }
-            if let session { _ = try? await session.stop(at: stopTick ?? mach_continuous_time()) }
+            if let session { _ = try? await stopCapture(session, at: stopTick ?? mach_continuous_time()) }
             guard current(token) else { return }
             session = nil; state = .idle; message = S.captureSaveFailed()
         }
@@ -119,6 +124,13 @@ import os
         stopTick = tick
         if session != nil { state = .stopping; Task { await finish(at: tick) } }
     }
+    private func stopCapture(_ capture: CaptureSession, at tick: UInt64) async throws -> CaptureResult {
+        // Keep the retry owner even if Stop throws or a late open still owns its source lease.
+        if !incompleteSessions.contains(where: { $0 === capture }) { incompleteSessions.append(capture) }
+        let result = try await Task.detached(priority: .userInitiated) { try await capture.stop(at: tick) }.value
+        if result.isComplete { incompleteSessions.removeAll { $0 === capture } }
+        return result
+    }
     private func finish(at tick: UInt64) async {
         guard let capture = session, let existing = note else { return }
         let token = generation, id = existing.header.id
@@ -129,7 +141,7 @@ import os
         catch { if current(token, id: id) { message = S.captureSaveFailed() } }
         guard current(token, id: id) else { return }
         do {
-            let result = try await capture.stop(at: tick)
+            let result = try await stopCapture(capture, at: tick)
             guard current(token, id: id) else { return }
             snapshots = result.sources
             let persisted = try await store.load(id)

@@ -223,8 +223,15 @@ private final class ControllerOpenBarrier: @unchecked Sendable {
     controller.stop(); try await waitFor { controller.state == .idle }
 }
 
-// spec: recording R17 R25
-@MainActor @Test func incompleteTeardownCannotBecomeProcessing() async throws {
+private final class ControllerCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func increment() -> Int { lock.withLock { count += 1; return count } }
+}
+
+// spec: recording R16 R17 R25
+@MainActor @Test(arguments: [1, 2]) func failedTapCleanupIsRetriedBeforeTheNextRecording(failures: Int) async throws {
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -232,17 +239,19 @@ private final class ControllerOpenBarrier: @unchecked Sendable {
     let config = try JSONDecoder().decode(CaptureConfig.self,
         from: Data(contentsOf: root.appending(path: "shared/config/recording.json")))
     let controller = RecordingController(store: store, config: config, name: "test")
-    controller.allowed = { [.microphone] }
+    let gate = SourceOpenGate(), destroys = ControllerCounter(), opens = ControllerCounter()
+    let prototype = try controllerHandle(.system)
+    var calls = HALCalls()
+    calls.destroyTap = { _ in
+        #expect(!Thread.isMainThread)
+        return destroys.increment() <= failures ? kAudioHardwareUnspecifiedError : noErr
+    }
+    let handle = HALDevice(testSource: .system, format: prototype.format, ring: prototype.ring, calls: calls, tap: 7)
+    defer { _ = handle.close() }
+    controller.allowed = { [.system] }
     controller.configure = { session in
-        await session.useOpening { source, _, _, _ in
-            let f = AudioStreamBasicDescription(mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
-                mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4, mFramesPerPacket: 1,
-                mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
-            return HALDevice(testSource: source, format: f, ring: try PacketRing(slots: 4, frames: 16, format: f, number: 1))
-        }
-        await session.useClosing { handle in
-            _ = handle.close()
-            return [HALCleanupFailure(operation: .stop, object: 1, status: kAudioHardwareUnspecifiedError)]
+        await session.useOpening(gate: gate) { source, _, _, _ in
+            opens.increment() == 1 ? handle : try controllerHandle(source)
         }
     }
     controller.record(); try await waitFor { controller.state == .recording }
@@ -250,8 +259,23 @@ private final class ControllerOpenBarrier: @unchecked Sendable {
     controller.stop(); try await waitFor { controller.state == .idle }
     let note = try await store.load(id)
     let samples = try #require(note.header.stopSamples)
-    #expect(try recordedSampleCount(store.folder(id).appending(path: "mic.wav")) == samples)
+    #expect(try recordedSampleCount(store.folder(id).appending(path: "system.wav")) == samples)
     #expect(note.header.status == .failed)
     #expect(controller.pending.isEmpty)
     #expect(controller.message == S.captureSaveFailed())
+    #expect(destroys.value == 1 && gate.claim(.system) == nil)
+    for attempt in 1...failures {
+        controller.record(); try await waitFor { controller.state != .starting }
+        #expect(destroys.value == attempt + 1)
+        if attempt < failures {
+            #expect(controller.state == .idle && opens.value == 1)
+            #expect(gate.claim(.system) == nil, "a failed retry must retain the source lease")
+        }
+    }
+    #expect(controller.state == .recording && opens.value == 2)
+    #expect(gate.claim(.system) == nil, "the new recording owns the same source")
+    controller.stop(); try await waitFor { controller.state == .idle }
+    #expect(gate.claim(.system) != nil)
+    #expect(try await store.load(id).header.stopSamples == samples)
+    #expect(destroys.value == failures + 1)
 }
