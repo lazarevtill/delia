@@ -53,6 +53,11 @@ GigaAM can't transcribe English, which comes out as Latin-script nonsense. Engli
 | `engines.mac.parakeet.minDecodeSeconds` | 0.3 | Mac Parakeet padding floor (R4). The top-level `minDecodeSeconds` is the Windows sherpa engines' floor and the Mac config reader's fallback for GigaAM. |
 | `engines.mac.parakeetVariants.<version>.set` | `v3`: `parakeet-tdt-0.6b-v3-coreml`, `ultra`: `parakeet-ultra-coreml` | The Core ML set pinned for each variant in `shared/config/models-mac.json`. |
 | `engines.mac.gigaam.set`, `engines.mac.gigaam.maxChunkSeconds` | `gigaam-v3-e2e-rnnt`, 20 | Configured Mac GigaAM set and chunk limit, with the same values as Windows. |
+| `energy.runs` | 3 | Paired Mac energy bench and quiet-baseline captures per variant. |
+| `energy.baselineSeconds` | 60 | Quiet baseline duration before each energy run. |
+| `energy.sampleIntervalSeconds` | 1 | Delay between requests for complete powermetrics samples. Actual printed elapsed times determine energy. |
+| `energy.pollIntervalSeconds` | 0.1 | Polling delay while discovering the sampler, awaiting a sample or stopping a child. |
+| `energy.timeoutSeconds` | 10 | Bound for sampler discovery, sample completion, bench acknowledgement exit, and each graceful/forced shutdown wait. |
 | `auto.detectSeconds` | 20 | How much microphone speech Auto reads before it decides the engine ([Recording and transcription](recording.md) R29). |
 | `auto.cyrillicShare` | 0.6 | The share of Cyrillic letters that switches Auto to GigaAM ([Recording and transcription](recording.md) R29). |
 | `transcript.pauseSeconds` | 1.4 | Words of one speaker further apart than this start a new line ([Recording and transcription](recording.md) R18). |

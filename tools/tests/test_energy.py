@@ -1,4 +1,5 @@
 import io
+import re
 import sys
 import tempfile
 import unittest
@@ -62,6 +63,11 @@ Combined Power (CPU + GPU + ANE): 310 mW
 
 *** Sampled system activity (Tue Nov  4 20:58:01 2026 +0100) (1000.00ms elapsed) ***
 
+*** Running tasks ***
+
+Name                               ID     CPU ms/s  samp ms/s  User%
+kernel_task                        0      10.00     0.00       0.00
+
 **** Processor usage ****
 
 CPU Power: 100 mW
@@ -73,6 +79,60 @@ DELIA_CAPTURE_OK
 
 
 class Energy(unittest.TestCase):
+    # spec: speech R1; hardware-tests.md energy capture contract.
+    def test_every_sample_requires_a_complete_tasks_section(self):
+        for source in (RUN, BASELINE):
+            heads = list(energy.SAMPLE.finditer(source))
+            for index, head in enumerate(heads):
+                end = heads[index + 1].start() if index + 1 < len(heads) else len(source)
+                sample = source[head.start():end]
+                mutations = [
+                    re.sub(r"\*\*\* Running tasks \*\*\*.*?(?=\*\*\*\* Processor usage)", "", sample, flags=re.S),
+                    sample.replace("*** Running tasks ***", ""),
+                    re.sub(r"^Name.*\n", "", sample, flags=re.M),
+                    sample.replace("**** Processor usage ****", ""),
+                    re.sub(r"^\S+\s+-?\d+.*\n", "", sample, flags=re.M),
+                ]
+                for mutation in mutations:
+                    with self.subTest(source=source[:85], sample=index + 1, mutation=mutation):
+                        with self.assertRaisesRegex(ValueError, f"sample {index + 1}.*tasks"):
+                            energy.parse(source[:head.start()] + mutation + source[end:])
+
+    def test_terminal_sample_must_attribute_the_bench_even_if_an_earlier_one_did(self):
+        start = list(energy.SAMPLE.finditer(RUN))[-1].start()
+        run = RUN[:start] + RUN[start:].replace("delia-speech-bench", "other-process")
+        lines, errors = energy.report(self.write("run.txt", run), self.write("baseline.txt", BASELINE))
+        self.assertEqual(lines, [])
+        self.assertIn("terminal sample", errors[0])
+        self.assertIn("no tasks row for delia-speech-bench", errors[0])
+
+    def test_sanitized_real_samples_keep_elapsed_power_and_normalized_cpu(self):
+        fixtures = TOOLS.parent / "shared/fixtures/speech"
+        text = (fixtures / "energy-run.txt").read_text()
+        joules, seconds, cpu = energy.parse(text)
+        self.assertAlmostEqual(seconds, 1.80548 + 0.15537)
+        self.assertAlmostEqual(joules["CPU"], 5.533 * 1.80548 + 4.834 * 0.15537)
+        self.assertAlmostEqual(joules["GPU"], 0.331 * 1.80548)
+        self.assertAlmostEqual(joules["ANE"], 0.097 * 1.80548 + 1.204 * 0.15537)
+        self.assertAlmostEqual(cpu["delia-speech-bench"], 0.25487 * 1.80548 + 0.85784 * 0.15537)
+        baseline = fixtures / "energy-baseline.txt"
+        self.assertAlmostEqual(energy.parse(baseline.read_text())[0]["CPU"], 2.510 * 1.84631)
+        lines, errors = energy.report(fixtures / "energy-run.txt", baseline)
+        self.assertEqual(errors, [])
+        self.assertEqual(lines[-1], "total: raw 11.7 J, baseline 5.4 J, net 6.3 J")
+        with self.assertRaises(ValueError):
+            energy.parse(text.replace("DELIA_CAPTURE_OK", "DELIA_CAPTURE_FAILED"))
+        for fixture in (text, baseline.read_text()):
+            names = re.findall(r"^(\S+)\s+-?\d+\s+\d", fixture, re.M)
+            self.assertTrue(all(name in ("delia-speech-bench", "kernel_task") or re.fullmatch(r"process-\d+", name)
+                                for name in names))
+
+    def test_real_terminal_sample_without_bench_invalidates_the_recorded_success_marker(self):
+        fixtures = TOOLS.parent / "shared/fixtures/speech"
+        lines, errors = energy.report(fixtures / "energy-terminal-unattributed.txt", fixtures / "energy-baseline.txt")
+        self.assertEqual(lines, [])
+        self.assertEqual(errors, ["terminal sample has no tasks row for delia-speech-bench"])
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

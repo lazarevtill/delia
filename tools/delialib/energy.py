@@ -1,7 +1,6 @@
 """The energy command: joules per subsystem from a powermetrics capture of one delia-speech-bench run, with the quiet
 baseline captured for that run subtracted, and the median over the runs (Mac design 7,
 docs/development/hardware-tests.md)."""
-import json
 import re
 from pathlib import Path
 
@@ -10,11 +9,11 @@ SAMPLE = re.compile(r"\*\*\* Sampled system activity .*?\((\d+(?:\.\d+)?)ms elap
 POWER = {part: re.compile(part + r" Power: (\d+(?:\.\d+)?) mW") for part in SUBSYSTEMS}
 
 
-def parse(text):
+def parse(text, *, terminal_process=None):
     """({subsystem: joules}, elapsed seconds, {process name: cpu seconds}) from a powermetrics capture with the
     cpu_power, gpu_power, ane_power and tasks samplers. Each sample's power is integrated over the elapsed time
-    powermetrics prints for it, the last partial sample included. Raises ValueError when a sample lacks a subsystem,
-    or the capture has no sample."""
+    powermetrics prints for it, the last partial sample included. Every sample needs a complete tasks table and all
+    power subsystems. When terminal_process is given, the last sample must attribute that process."""
     if "DELIA_CAPTURE_FAILED" in text:
         raise ValueError("the run failed; not a measurement")
     heads = list(SAMPLE.finditer(text))
@@ -36,13 +35,23 @@ def parse(text):
             joules[part] += float(m.group(1)) / 1000 * seconds
         # With --show-process-samp-norm the columns are CPU ms/s, then samp ms/s.
         # Only samp ms/s is normalized to this sample's actual interval.
-        header = re.search(r"^Name\s+ID\s+CPU ms/s\s+samp ms/s\s", sample, re.MULTILINE)
-        if "*** Running tasks ***" in sample and not header:
+        tasks = re.search(r"^\*\*\* Running tasks \*\*\*\s*\n(.*?)^\*\*\*\* Processor usage \*\*\*\*", sample, re.MULTILINE | re.DOTALL)
+        if not tasks:
+            raise ValueError(f"sample {i + 1} has no complete tasks section")
+        header = re.search(r"^Name[^\S\n]+ID[^\S\n]+CPU ms/s[^\S\n]+samp ms/s[^\S\n]+[^\n]*\n", tasks.group(1), re.MULTILINE)
+        if not header:
             raise ValueError(f"sample {i + 1} has no sample-normalized tasks header")
-        if header:
-            table = sample[header.end():].split("**** Processor usage ****", 1)[0]
-            for row in re.finditer(r"^(\S+)\s+(-?\d+)\s+\d+(?:\.\d+)?\s+(\d+(?:\.\d+)?)\s", table, re.MULTILINE):
-                cpu[row.group(1)] = cpu.get(row.group(1), 0.0) + float(row.group(3)) / 1000 * seconds
+        table = tasks.group(1)[header.end():]
+        rows = list(re.finditer(r"^(.+?)\s+(-?\d+)\s+\d+(?:\.\d+)?\s+(\d+(?:\.\d+)?)\s+[^\n]+$", table, re.MULTILINE))
+        if not rows:
+            raise ValueError(f"sample {i + 1} has no tasks rows")
+        names = set()
+        for row in rows:
+            name = row.group(1).strip()
+            names.add(name)
+            cpu[name] = cpu.get(name, 0.0) + float(row.group(3)) / 1000 * seconds
+        if i == len(heads) - 1 and terminal_process is not None and terminal_process not in names:
+            raise ValueError(f"terminal sample has no tasks row for {terminal_process}")
     return joules, elapsed, cpu
 
 
@@ -55,7 +64,7 @@ def report(run_path, baseline_path, process="delia-speech-bench"):
         for text in texts:
             if not text.rstrip().endswith("DELIA_CAPTURE_OK"):
                 raise ValueError("capture has no successful completion handshake; not a measurement")
-        run, run_seconds, cpu = parse(texts[0])
+        run, run_seconds, cpu = parse(texts[0], terminal_process=process)
         baseline, baseline_seconds, _ = parse(texts[1])
     except OSError as e:
         return [], [f"{e.filename}: {e.strerror}"]

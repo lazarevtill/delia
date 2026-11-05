@@ -2,25 +2,104 @@
 # Release speech runs, each with a quiet baseline. The owner authenticates before this script; it never prompts.
 # Usage: speech-energy.sh <parakeet-coreml-v3|parakeet-coreml-ultra|parakeet-sherpa|gigaam> <hour.wav> [models folder]
 set -euo pipefail
+load_settings() {
+    local settings
+    settings=$(python3 -I -c '
+import json, math, pathlib, sys
+config = pathlib.Path(sys.argv[1]) / "shared/config"
+identifier = json.loads((config / "app.json").read_text())["identifier"]
+energy = json.loads((config / "speech.json").read_text())["energy"]
+keys = ("runs", "baselineSeconds", "sampleIntervalSeconds", "pollIntervalSeconds", "timeoutSeconds")
+values = [energy[key] for key in keys]
+if not isinstance(identifier, str) or not identifier or any(c.isspace() for c in identifier):
+    raise ValueError("app identifier must be a nonempty identifier")
+if any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in values):
+    raise ValueError("energy settings must be finite positive numbers")
+if type(values[0]) is not int or type(values[-1]) is not int:
+    raise ValueError("energy runs and timeoutSeconds must be positive integers")
+print(identifier, *values, sep="\t")
+' "$1") || fail "cannot read measurement settings"
+    IFS=$'\t' read -r identifier runs seconds_baseline sample_interval poll_interval timeout_seconds <<< "$settings"
+}
+# Only wait(1) for a child after it has stopped; every polling wait has one shared deadline.
+await_exit() {
+    local deadline=$((SECONDS + timeout_seconds)) pid alive
+    while :; do
+        alive=0
+        for pid in "$@"; do
+            if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then alive=1; fi
+        done
+        [ "$alive" -ne 0 ] || return 0
+        [ "$SECONDS" -lt "$deadline" ] || return 1
+        sleep "$poll_interval"
+    done
+}
+stop_sampler() {
+    local target=${pmpid:-$pm} status=0 pid
+    [ -n "$pm" ] || return 0
+    if kill -0 "$target" 2> /dev/null; then
+        if ! sampler_control kill -INT "$target"; then
+            echo "speech-energy.sh: sampler SIGINT failed for PID $target" >&2
+            status=1
+        fi
+    fi
+    if ! await_exit "$pmpid" "$pm"; then
+        echo "speech-energy.sh: sampler did not terminate within $timeout_seconds s; sending SIGKILL" >&2
+        status=1
+        # Signal the child first, then sudo as the fallback even when discovery failed.
+        for pid in "$pmpid" "$pm"; do
+            if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then
+                if ! sampler_control kill -KILL "$pid"; then
+                    echo "speech-energy.sh: sampler SIGKILL failed for PID $pid" >&2
+                fi
+            fi
+        done
+        if ! await_exit "$pmpid" "$pm"; then
+            echo "speech-energy.sh: sampler termination failed (sudo PID $pm, powermetrics PID ${pmpid:-unknown})" >&2
+        fi
+    fi
+    if ! kill -0 "$pm" 2> /dev/null; then
+        if ! wait "$pm"; then
+            echo "speech-energy.sh: powermetrics exited with an error" >&2
+            status=1
+        fi
+    fi
+    pm=""; pmpid=""
+    return "$status"
+}
 cleanup() {
+    local status=$?
+    trap - EXIT INT TERM HUP
     if [ -n "$worker" ]; then
-        kill "$worker" 2> /dev/null || true
-        wait "$worker" 2> /dev/null || true
+        if kill -0 "$worker" 2> /dev/null; then
+            kill -TERM "$worker" || echo "speech-energy.sh: worker SIGTERM failed for PID $worker" >&2
+        fi
+        if ! await_exit "$worker"; then
+            echo "speech-energy.sh: worker did not terminate within $timeout_seconds s; sending SIGKILL" >&2
+            status=1
+            kill -KILL "$worker" || echo "speech-energy.sh: worker SIGKILL failed for PID $worker" >&2
+            if ! await_exit "$worker"; then
+                echo "speech-energy.sh: worker termination failed (PID $worker)" >&2
+            fi
+        fi
+        if ! kill -0 "$worker" 2> /dev/null; then
+            if ! wait "$worker"; then status=1; fi
+        fi
     fi
-    if [ -n "$pm" ]; then
-        [ -z "$pmpid" ] || sampler_control kill -INT "$pmpid" 2> /dev/null || true
-        wait "$pm" 2> /dev/null || true
-    fi
+    if ! stop_sampler; then status=1; fi
     if [ -n "$active_capture" ]; then printf '\nDELIA_CAPTURE_FAILED\n' >> "$active_capture"; fi
     [ -z "$ready" ] || rm -f "$ready" "$release"
+    exit "$status"
 }
 initialize_capture() {
     pm=""; pmpid=""; worker=""; active_capture=""; ready=""; release=""
     trap cleanup EXIT
     trap 'exit 1' INT TERM HUP
 }
-# Tests replace this command boundary; normal runs keep the owner's noninteractive sudo contract.
-sampler_control() { sudo -n "$@"; }
+# The background launcher becomes sudo itself, keeping its PID available even if discovery fails.
+sampler_control() {
+    if [ "$1" = powermetrics ]; then exec sudo -n "$@"; else sudo -n "$@"; fi
+}
 fail() { echo "speech-energy.sh: $*" >&2; exit 1; }
 # sudo does not pass SIGINFO on to its child, so samples are requested from powermetrics itself,
 # found among the descendants of the sudo process that started it.
@@ -36,27 +115,29 @@ find_sampler() {
 # The Combined line closes the tasks + CPU/GPU/ANE sample; a header alone is not a complete sample.
 complete_samples() { grep -c '^Combined Power (CPU + GPU + ANE):' "$1" 2> /dev/null || true; }
 take_sample() {
-    local before waited=0
+    local before deadline=$((SECONDS + timeout_seconds))
     before=$(complete_samples "$active_capture")
     sampler_control kill -INFO "$pmpid" || fail "cannot request a sample"
     while [ "$(complete_samples "$active_capture")" -le "$before" ]; do
         kill -0 "$pm" 2> /dev/null || fail "sampler died before a complete sample"
-        sleep 0.1
-        waited=$((waited + 1))
-        [ "$waited" -lt 100 ] || fail "no complete sample after SIGINFO"
+        sleep "$poll_interval"
+        [ "$SECONDS" -lt "$deadline" ] || fail "no complete sample after SIGINFO"
     done
 }
 sample() {
-    local kind=$1 capture=$2
+    local kind=$1 capture=$2 deadline
     shift 2
     [ ! -e "$capture" ] || fail "capture already exists: $capture"
     active_capture=$capture
     : > "$capture"
     sampler_control powermetrics --samplers "$samplers" --show-process-samp-norm -b 0 -i 0 -o "$capture" &
     pm=$!
-    sleep 1
-    kill -0 "$pm" 2> /dev/null || fail "powermetrics did not start"
-    pmpid=$(find_sampler "$pm") || fail "powermetrics did not start"
+    deadline=$((SECONDS + timeout_seconds))
+    until pmpid=$(find_sampler "$pm"); do
+        kill -0 "$pm" 2> /dev/null || fail "powermetrics did not start"
+        [ "$SECONDS" -lt "$deadline" ] || fail "cannot discover powermetrics PID"
+        sleep "$poll_interval"
+    done
     if [ "$kind" = bench ]; then
         ready="$capture.ready"; release="$capture.release"
         [ ! -e "$ready" ] && [ ! -e "$release" ] || fail "stale handshake files"
@@ -66,14 +147,17 @@ sample() {
         worker=$!
         while [ ! -f "$ready" ]; do
             kill -0 "$worker" 2> /dev/null || fail "bench exited before its ready signal"
-            sleep 1
+            sleep "$sample_interval"
             if [ ! -f "$ready" ]; then take_sample; fi
         done
         # The bench has flushed its result and is blocked on the FIFO. Its PID remains attributable.
         kill -0 "$worker" 2> /dev/null || fail "bench died before its terminal sample"
         take_sample
+        # Validate the terminal tasks attribution before releasing the bench's result.
+        validate_capture "$capture" bench
         printf 'sampled\n' >&3
         exec 3>&-
+        await_exit "$worker" || fail "bench did not exit after acknowledgement"
         wait "$worker" || fail "bench failed after its terminal sample"
         worker=""
         rm -f "$ready" "$release"
@@ -81,24 +165,24 @@ sample() {
     else
         "$@" &
         worker=$!
-        while kill -0 "$worker" 2> /dev/null; do sleep 1; take_sample; done
+        while kill -0 "$worker" 2> /dev/null; do sleep "$sample_interval"; take_sample; done
         wait "$worker" || fail "baseline command failed"
         worker=""
         take_sample
     fi
-    sampler_control kill -INT "$pmpid" || fail "cannot stop sampler"
-    wait "$pm" || fail "powermetrics exited with an error"
-    pm=""; pmpid=""
-    # Parsing also rejects a truncated sample, a missing subsystem or a missing normalized header.
-    python3 - "$capture" <<'PY'
+    stop_sampler || fail "sampler termination failed"
+    validate_capture "$capture" "$kind"
+    printf '\nDELIA_CAPTURE_OK\n' >> "$capture"
+    active_capture=""
+}
+validate_capture() {
+    python3 - "$1" "$2" <<'PY'
 import sys
 from pathlib import Path
 sys.path.insert(0, "tools")
 from delialib.energy import parse
-parse(Path(sys.argv[1]).read_text())
+parse(Path(sys.argv[1]).read_text(), terminal_process="delia-speech-bench" if sys.argv[2] == "bench" else None)
 PY
-    printf '\nDELIA_CAPTURE_OK\n' >> "$capture"
-    active_capture=""
 }
 main() {
     cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
@@ -121,9 +205,8 @@ if sys.argv[2] in ("parakeet-sherpa", "gigaam"):
 PY
     wav="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
     gate="$root/_prive/gate/$(git rev-parse HEAD)"
-    models="${3:-${DELIA_MODELS_DIR:-$HOME/Library/Application Support/cloud.lazarev.delia/models}}"
-    runs=3
-    seconds_baseline=60
+    load_settings "$root"
+    models="${3:-${DELIA_MODELS_DIR:-$HOME/Library/Application Support/$identifier/models}}"
     samplers=cpu_power,gpu_power,ane_power,tasks
     if ! sudo -n true 2> /dev/null; then
         echo "speech-energy.sh: powermetrics needs root; run 'sudo -v' first, then this script within its grace period" >&2

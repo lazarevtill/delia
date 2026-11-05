@@ -1,0 +1,16 @@
+*** Sampled system activity (Thu Nov  5 02:04:53 2026 +0100) (1846.31ms elapsed) ***
+
+*** Running tasks ***
+
+Name                               ID     CPU ms/s  samp ms/s  User%  Deadlines (<2 ms, 2-5 ms)  Wakeups (Intr, Pkg idle)
+process-01                         -1     461.40    461.40     12.36  2.17    0.00               3.79    0.00
+kernel_task                        0      181.97    182.07     0.00   608.45  1.08               2210.79 156.99
+process-02                          -2     3152.16   3152.16    59.07  1351.34 20.04              5268.34 225.31
+
+**** Processor usage ****
+
+CPU Power: 2510 mW
+GPU Power: 223 mW
+ANE Power: 0 mW
+Combined Power (CPU + GPU + ANE): 2734 mW
+DELIA_CAPTURE_OK

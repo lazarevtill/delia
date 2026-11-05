@@ -1,5 +1,7 @@
 """Exercise the sampler/child handshake without root, models or hardware."""
+import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -17,8 +19,11 @@ def sample(*_):
         sys.exit(7)
     with capture.open("a") as out:
         out.write("*** Sampled system activity (test) (500.00ms elapsed) ***\n")
-        out.write("*** Running tasks ***\nName ID CPU ms/s samp ms/s User%\n")
-        out.write("delia-speech-bench 4242 100 100 95\n**** Processor usage ****\nCPU Power: 100 mW\n")
+        if mode != "missing-tasks":
+            out.write("*** Running tasks ***\nName ID CPU ms/s samp ms/s User%\n")
+            name = "other-process" if mode == "missing-bench" else "delia-speech-bench"
+            out.write(f"{name} 4242 100 100 95\n")
+        out.write("**** Processor usage ****\nCPU Power: 100 mW\n")
         out.flush()
         if mode == "truncated":
             return
@@ -30,6 +35,7 @@ def sample(*_):
         out.flush()
 signal.signal(signal.SIGUSR1, sample)
 signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
+pathlib.Path(os.environ["TEST_ROOT"], "sampler.pid").write_text(str(os.getpid()))
 while True:
     signal.pause()
 '''
@@ -52,19 +58,43 @@ if mode == "failed-after-ready":
 pathlib.Path(output).write_text('{"complete": true}\n')
 '''
 
+# PATH fakes exercise the real sudo command boundary and a separate sudo/child PID.
+SUDO = r'''
+import os, pathlib, signal, subprocess, sys
+root = pathlib.Path(os.environ["TEST_ROOT"])
+assert sys.argv[1] == "-n", "sudo must never prompt"
+args = sys.argv[2:]
+if args[0] == "powermetrics":
+    root.joinpath("sudo.pid").write_text(str(os.getpid()))
+    child = subprocess.Popen([sys.executable, str(root / "sampler.py"), str(root / "capture.txt"),
+                              str(root / "events.txt"), os.environ["TEST_MODE"]])
+    signal.signal(signal.SIGINT, lambda *_: child.send_signal(signal.SIGINT))
+    sys.exit(child.wait())
+assert args[0] == "kill"
+with root.joinpath("signals.txt").open("a") as stream:
+    stream.write(" ".join(args[1:]) + "\n")
+if os.environ["TEST_MODE"] == "shutdown-refused" and args[1] in ("-INT", "-KILL"):
+    sys.exit(1)
+if os.environ["TEST_MODE"] == "shutdown-stuck" and args[1] == "-INT":
+    sys.exit(0)
+sig = {"-INFO": signal.SIGUSR1, "-INT": signal.SIGINT, "-KILL": signal.SIGKILL}[args[1]]
+try:
+    os.kill(int(args[2]), sig)
+except ProcessLookupError:
+    sys.exit(1)
+'''
+
 HARNESS = r'''
 source "$1"
 initialize_capture
-# These replacements never invoke sudo or powermetrics.
-sampler_control() {
-    if [ "$1" = powermetrics ]; then
-        exec "$TEST_PYTHON" "$TEST_ROOT/sampler.py" "$TEST_ROOT/capture.txt" "$TEST_ROOT/events.txt" "$TEST_MODE"
-    else
-        if [ "$2" = -INFO ]; then builtin kill -USR1 "$3"; else builtin kill "${@:2}"; fi
-    fi
+find_sampler() {
+    [ "$TEST_MODE" != discovery-failed ] || return 1
+    [ -f "$TEST_ROOT/sampler.pid" ] && cat "$TEST_ROOT/sampler.pid"
 }
-find_sampler() { echo "$1"; }
 samplers=cpu_power,gpu_power,ane_power,tasks
+sample_interval=0.05
+poll_interval=0.02
+timeout_seconds=2
 sample bench "$TEST_ROOT/capture.txt" "$TEST_PYTHON" "$TEST_ROOT/child.py" "$TEST_MODE" "$TEST_ROOT/capture.txt" "$TEST_ROOT/events.txt" "$TEST_ROOT/result.json"
 '''
 
@@ -76,12 +106,81 @@ class SpeechEnergyCapture(unittest.TestCase):
         root = Path(tmp.name)
         (root / "sampler.py").write_text(SAMPLER)
         (root / "child.py").write_text(CHILD)
-        env = dict(os.environ, TEST_ROOT=str(root), TEST_MODE=mode, TEST_PYTHON=sys.executable)
-        result = subprocess.run(["bash", "-c", HARNESS, "test", str(SCRIPT)], cwd=ROOT,
-                                env=env, capture_output=True, text=True, timeout=20)
+        sudo = root / "sudo"
+        sudo.write_text(f"#!{sys.executable}\n" + SUDO)
+        sudo.chmod(0o755)
+        env = dict(os.environ, TEST_ROOT=str(root), TEST_MODE=mode, TEST_PYTHON=sys.executable,
+                   PATH=str(root) + os.pathsep + os.environ["PATH"])
+        # A deliberately unterminated child must not keep communicate()'s pipes open after the script exits.
+        with (root / "stdout.txt").open("w") as out, (root / "stderr.txt").open("w") as err:
+            process = subprocess.Popen(["bash", "-c", HARNESS, "test", str(SCRIPT)], cwd=ROOT,
+                                       env=env, stdout=out, stderr=err, start_new_session=True)
+            try:
+                process.wait(timeout=15)
+                result = subprocess.CompletedProcess(process.args, process.returncode,
+                    (root / "stdout.txt").read_text(), (root / "stderr.txt").read_text())
+                if mode != "shutdown-refused":
+                    for pid_file in (root / "sudo.pid", root / "sampler.pid"):
+                        if pid_file.exists():
+                            with self.assertRaises(ProcessLookupError, msg=f"live process: {pid_file.name}"):
+                                os.kill(int(pid_file.read_text()), 0)
+            except subprocess.TimeoutExpired:
+                self.fail("capture/cleanup did not finish within 15 seconds")
+            finally:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=5)
         capture = root / "capture.txt"
         self.assertTrue(capture.exists(), result.stderr)
         return root, result, capture.read_text()
+
+    # spec: speech R1; hardware-tests.md bounded sampler shutdown contract.
+    def test_discovery_failure_stops_sudo_without_a_sampler_pid(self):
+        root, result, capture = self.run_capture("discovery-failed")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DELIA_CAPTURE_FAILED", capture)
+        self.assertIn("-INT " + (root / "sudo.pid").read_text(), (root / "signals.txt").read_text())
+
+    def test_shutdown_timeout_escalates_to_kill_and_rejects_the_capture(self):
+        root, result, capture = self.run_capture("shutdown-stuck")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DELIA_CAPTURE_FAILED", capture)
+        self.assertNotIn("DELIA_CAPTURE_OK", capture)
+        self.assertIn("-KILL " + (root / "sampler.pid").read_text(), (root / "signals.txt").read_text())
+        self.assertIn("did not terminate", result.stderr)
+
+    def test_shutdown_signal_failure_is_reported_and_cannot_wait_forever(self):
+        _, result, capture = self.run_capture("shutdown-refused")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DELIA_CAPTURE_FAILED", capture)
+        self.assertIn("termination failed", result.stderr)
+
+    def test_complete_power_without_tasks_or_terminal_bench_never_acknowledges(self):
+        for mode in ("missing-tasks", "missing-bench"):
+            with self.subTest(mode=mode):
+                root, result, capture = self.run_capture(mode)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("DELIA_CAPTURE_FAILED", capture)
+                self.assertFalse((root / "result.json").exists())
+                self.assertNotIn("ack", (root / "events.txt").read_text())
+
+    def test_measurement_settings_and_identity_come_from_config(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            config = root / "shared/config"
+            config.mkdir(parents=True)
+            (config / "app.json").write_text(json.dumps({"identifier": "example.energy-test"}))
+            (config / "speech.json").write_text(json.dumps({"energy": {
+                "runs": 5, "baselineSeconds": 7, "sampleIntervalSeconds": 0.4,
+                "pollIntervalSeconds": 0.03, "timeoutSeconds": 2}}))
+            result = subprocess.run(["bash", "-c",
+                'source "$1"; load_settings "$2"; printf "%s\\n" "$identifier" "$runs" "$seconds_baseline" '
+                '"$sample_interval" "$poll_interval" "$timeout_seconds"', "test", str(SCRIPT), str(root)],
+                capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), ["example.energy-test", "5", "7", "0.4", "0.03", "2"])
 
     def test_acknowledgement_waits_for_a_complete_terminal_sample(self):
         root, result, capture = self.run_capture("complete")
