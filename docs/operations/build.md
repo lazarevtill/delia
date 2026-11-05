@@ -79,9 +79,12 @@ It runs the tool tests, then the shared check, then:
 ```
 swift test --package-path apps/mac/Packages/DeliaCore
 swift test --package-path apps/mac/Packages/DeliaKit
+python3 apps/mac/scripts/check-audio-rt.py --self-test
 xcodegen --spec apps/mac/project.yml
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
 ```
+
+The package tests remain mandatory. `check-audio-rt.py` builds every dedicated real-time C object in Debug and Release and runs `nm -u -j` before linking or dead stripping. Only `_memcpy`, `___memcpy_chk`, `_mach_absolute_time` and `_mach_continuous_time` are allowed; control-thread allocation is a separate target. The mandatory self-test builds malloc, external `musttail` helper and real Swift `@_cdecl` export call variants in both configurations: all six must fail the same checker for their expected symbol. A compile/tool failure does not count as rejection. Objects, symbol listings, checker logs, tail assembly/relocations and Swift export evidence are saved under `_prive/capture/rt/`.
 
 It then builds the standalone `StartupTests` bundle in Debug and Release with `xcodebuild build-for-testing` and runs each with `xcrun xctest`, enforcing a nonzero Swift Testing result. Finally it builds the Release app. The isolated process checks stay separate: `python3 apps/mac/scripts/instance-check.py` requires both app builds and no Delia already running.
 

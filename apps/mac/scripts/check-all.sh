@@ -1,6 +1,7 @@
 #!/bin/bash
 # Every Mac check, before every pull request (docs/operations/build.md): the shared checks, the tests of both Swift
-# packages, then the Xcode project, Debug/Release startup tests and both app builds. It stops at the first failure.
+# packages, the real-time object allowlist/self-tests, then the Xcode project, Debug/Release startup tests and both
+# app builds. It stops at the first failure.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
@@ -15,6 +16,7 @@ python3 -m unittest discover -s tools/tests
 python3 tools/delia.py check
 swift_test apps/mac/Packages/DeliaCore
 swift_test apps/mac/Packages/DeliaKit
+python3 apps/mac/scripts/check-audio-rt.py --self-test
 if [ "$(xcodegen --version)" != "Version: $xcodegen_version" ]; then
     echo "check-all.sh: XcodeGen $xcodegen_version is needed; docs/operations/build.md says how to install it" >&2
     exit 1

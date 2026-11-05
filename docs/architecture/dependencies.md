@@ -41,6 +41,18 @@ The direct Cargo and npm versions below agree with their manifests and lockfiles
 | Xcode / Swift | Not pinned | The packages declare a Swift tools floor of 6.4 and macOS 26. The app uses Swift 6 language mode. The selected Xcode supplies the compiler and SDK; the build script does not enforce an exact Xcode or Swift version. | No exact pin |
 | XcodeGen | 2.46.0 | Generates `Delia.xcodeproj` from `apps/mac/project.yml`. The local installation must supply this version and can be held with `brew pin xcodegen` ([Build](../operations/build.md)). `apps/mac/scripts/check-all.sh` stops when `xcodegen --version` names another. | 2026-11-04 |
 
+## Mac audio system dependencies
+
+The buffer/converter/WAV consumers in `apps/mac/Packages/DeliaKit/Sources/DeliaAudio`, `apps/mac/Packages/DeliaKit/Sources/DeliaAudioRT` and `apps/mac/Packages/DeliaKit/Sources/DeliaAudioControl` use only the installed Apple SDK. The SDK is supplied by the selected Xcode and is not separately pinned. No new third-party package, version pin or notice is required.
+
+| System dependency | Current consumer |
+|---|---|
+| CoreAudio | Audio formats, buffer lists, timestamps and the plain C callback signatures. No HAL registration is wired. |
+| AVFoundation | Per-generation AVAudioConverter after explicit equal-weight mono mixing in `SourceConverter.swift`. |
+| Accelerate | RMS and peak levels on the writer side. |
+| Foundation and Darwin | FileHandle/Data WAV I/O, exclusive nonsymlink file creation, durable flushing and absolute/continuous Mach clocks. |
+| Apple Clang C11 atomics and command-line tools | Lock-free SPSC publication in DeliaAudioRT; separate allocation/destruction objects in DeliaAudioControl. `apps/mac/scripts/check-audio-rt.py` uses SwiftPM native Debug/Release builds, `xcrun nm -u -j` before linking and `otool` for tail-call evidence. |
+
 ## GigaAM reference environment
 
 The isolated Python environment uses [sherpa-onnx 1.13.8](https://pypi.org/project/sherpa-onnx/1.13.8/) and its only declared dependency, [sherpa-onnx-core 1.13.8](https://pypi.org/project/sherpa-onnx-core/1.13.8/). Their macOS arm64 wheels were uploaded on 2026-09-10 at 15:19:02 UTC (CPython 3.14) and 14:20:49 UTC (core). PyPI release metadata and downloaded hashes were checked on 2026-11-05: these are the newest stable wheels at least 14 days old. The 2.0.0 and 2.0.1 arm64 wheels were uploaded on October 23 and 27 and are not yet eligible. FluidAudio 0.18.2 is the only owner-authorized age exception.
