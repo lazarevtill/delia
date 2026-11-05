@@ -5,20 +5,20 @@ How the voices of a call are told apart and merged, and the voice print each spe
 ## What the user sees
 
 - A transcript names each voice of the computer's sound as Person 2, Person 3, …, and the user's microphone as Me; a room recording, with everyone on the microphone, names them Person 1, Person 2, … ([Recording and transcription](recording.md) R33).
-- A short burst of a voice, such as a cough or a word said over someone else, joins the voice it belongs to instead of becoming a person of its own.
+- A short voice fragment joins a solid voice by embedding similarity or time (R2). This is an automatic grouping, not a verified identity.
 - In a long call told apart in parts, the same person keeps one name across the parts when their voice matches.
-- A person of a ready note keeps a voice print when at least one of their turns was long enough to print (R1, R4), stored in the note file, for recognizing the same person in later calls. Me never has one.
+- A person of a ready note keeps a voice print when at least one of their turns was long enough to print (R1, R4), stored in the note file. No code matches it against later calls or names a person from it. Me never has one. Extraction can also return no print when the embedding stream is not ready.
 
 ## Rules
 
-- **R1** A voice print is the speaker embedding of a turn's first `printMaxSeconds` at most, scaled to unit length. A turn shorter than `minPrintSeconds` gets no print, nor does a turn whose embedding has a component that is not a finite number; such a turn's voice is never decided by print.
+- **R1** A voice print is the speaker embedding of a turn's first `printMaxSeconds` at most, scaled to unit length unless its norm is zero. A zero or empty finite vector is accepted unchanged. A turn shorter than `minPrintSeconds` gets no print, nor does a turn whose embedding has a component that is not a finite number; such a turn's voice is never decided by print.
 - **R2** A voice is solid when one of its turns lasts at least `fragmentLongestSeconds`, or when its turns add up to at least the larger of `fragmentTotalSeconds` and `fragmentShare` of all speech. When there are both solid voices and voices that are not, each turn of a non-solid voice moves to a solid voice:
   - by print, to the highest-cosine centroid, when the turn has a print and every solid voice has a centroid
-  - otherwise, to the solid voice whose turn is nearest in time
+  - otherwise, to the solid voice whose turn is nearest to the fragment's midpoint
 
   Turn times never change.
-- **R3** A voice's centroid is the mean of its turns' prints, weighted by turn length and scaled to unit length. A voice with no printed turn has no centroid.
-- **R4** A speaker's stored print is its centroid in `q15`: each component × 32767, rounded half away from zero, saved with the embedding model's sha256. Me never gets one; a room recording has no Me, so each of its persons can, the user included.
+- **R3** A voice's centroid is the mean of its turns' prints, weighted by turn length and scaled to unit length unless the resulting vector is zero. A voice with no printed turn has no centroid.
+- **R4** A speaker's stored print is its centroid in `q15`: each component × 32767, rounded half away from zero and clamped to −32767…32767, saved with the embedding model's sha256. Me never gets one; a room recording has no Me, so each of its persons can, the user included.
 - **R5** Single turns are never compared with each other. Matching is always against a centroid.
 - **R6** A source diarized in parts ([Recording and transcription](recording.md) R33) has its parts' voices, each part merged by R2 first, joined into persons. Part by part, each voice with a centroid joins the earlier voice whose centroid over all its turns so far is most alike, when their cosine is at least `linkSimilarity`. Pairs are taken most alike first, ties by name, and an earlier voice takes at most one voice of each part, since the diarizer already told that part's voices apart. Any other voice, including one with no centroid, is a person of its own. Turn times and prints never change.
 
@@ -31,20 +31,20 @@ How the voices of a call are told apart and merged, and the voice print each spe
 | `minPrintSeconds` | 1.5 | The shortest turn that gets a print (R1). |
 | `printMaxSeconds` | 10 | How much of a turn its print is taken from (R1). |
 | `fragmentLongestSeconds` | 3 | A voice with a turn this long is solid (R2). |
-| `fragmentTotalSeconds` | 20 | A voice whose turns add up to this much is solid (R2). |
-| `fragmentShare` | 0.1 | A voice whose turns add up to this share of all speech is solid (R2). |
-| `linkSimilarity` | 0.5 | How alike, as a cosine, two voices of different parts must be to be one person (R6). Across the real 30-minute boundary of a 36.8-minute meeting it put 96.0 % of the single-speaker speech on the right person. |
+| `fragmentTotalSeconds` | 20 | Minimum total duration for the total-duration branch of R2; the share threshold must also be met. |
+| `fragmentShare` | 0.1 | Minimum share for the total-duration branch of R2; the duration threshold must also be met. |
+| `linkSimilarity` | 0.5 | How alike, as a cosine, two voices of different parts must be to be one person (R6). |
 
 The diarizer's own settings are in [Speech to text](speech.md); when a call is diarized is [Recording and transcription](recording.md) R33.
 
 ## Failure and privacy
 
-- A print is a list of numbers from which the voice can't be played back. It stays in the note file on the computer and is never sent anywhere.
+- A print is a speaker embedding, not a WAV. It is voice-derived data, not an anonymity guarantee. It stays in the note file on the computer and is never sent anywhere.
 - A turn too short for a print keeps its voice by time (R2); a voice with no print stores none (R4).
 
 ## Fixtures
 
-`shared/fixtures/voice-prints/` pins the rules for both apps. The merge files are `{"rules", "params": {"longest_s", "total_s", "share"}, "turns": [{"speaker", "start", "end", "print": [..] | null}], "expected": [the speaker of each turn after merging]}`, in seconds:
+`shared/fixtures/voice-prints/` pins the Windows rules. Mac has no consumer; `shared/fixtures/pending.json` records that gap. The merge files are `{"rules", "params": {"longest_s", "total_s", "share"}, "turns": [{"speaker", "start", "end", "print": [..] | null}], "expected": [the speaker of each turn after merging]}`, in seconds:
 
 | File | Rules | Case |
 |---|---|---|

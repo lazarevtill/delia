@@ -2,22 +2,24 @@
 
 How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`.
 
+Speech inference is implemented only on Windows. Mac has no speech target or fixture consumer.
+
 ## What the user sees
 
 - Nothing to set up beyond guided setup, which downloads the models ([Model downloads](models.md)).
 - After Stop, each source of the recording is transcribed on the computer, and the note shows its progress ([Recording and transcription](recording.md)).
-- A recording is transcribed by Parakeet TDT 0.6B v3, which knows 25 European languages, English and Russian among them, or by GigaAM v3 e2e_rnnt when the meeting language is Russian, or when it is Auto, GigaAM is installed and Parakeet writes the first microphone speech mostly in Cyrillic ([Recording and transcription](recording.md) R29).
+- A recording is transcribed by Parakeet TDT 0.6B v3, or by GigaAM v3 e2e_rnnt when the meeting language is Russian, or when it is Auto, GigaAM is installed and Parakeet writes the first microphone speech mostly in Cyrillic ([Recording and transcription](recording.md) R29).
 - A note whose model is missing fails with `model-missing`, and Retry works once setup has downloaded it.
 
 ## Rules
 
-- **R1** Speech runs on the CPU through sherpa-onnx, with `threads` threads but never more than the logical processors.
-- **R2** Audio longer than the engine's `maxChunkSeconds` is cut into chunks of at most that length. Each cut falls at the quietest `quietWindowSeconds` window in the last `searchSeconds` before the limit. The chunks cover the audio exactly, with no gap and no overlap.
+- **R1** Speech runs on the CPU through sherpa-onnx, with `threads` capped at the available logical processors and then raised to at least one. If the processor count cannot be read, the cap is one.
+- **R2** Audio longer than the engine's `maxChunkSeconds` is cut into chunks of at most that length. Each cut falls at the middle of the quietest `quietWindowSeconds` window in the last `searchSeconds` before the limit. Windows are tested half a window apart; the first tied minimum wins. If no window fits, the cut is at the limit. The chunks cover the audio exactly, with no gap and no overlap.
 - **R3** A chunk is silent when every sample is exactly 0.0, and a silent chunk is never decoded (recording R3).
 - **R4** A chunk shorter than `minDecodeSeconds` is padded with digital silence to that length before decoding; it is never dropped.
 - **R5** Words carry times on the recording's timeline: the chunk's offset plus the token's time.
   - A token that starts with a space or `▁` starts a word.
-  - A word ends where the next word starts. The last word ends at most 0.25 s after its last token, and within the chunk.
+  - A word ends at the next word's start, but not before its own start. The last word ends at `max(word.start, min(lastToken + 0.25, chunkEnd))`. Missing token timestamps default to zero. Timestamps are not validated against the chunk, so an out-of-range start can also put its end outside it.
 - **R6** A missing model file gives `model-missing`. A recognizer that can't be created gives `decode-failed`, with the reason.
 - **R7** On the English reference (`shared/fixtures/speech/`), Parakeet's word error rate is at most 6 %, counted on `normalized_words`.
 - **R8** Russian uses GigaAM v3 e2e_rnnt through sherpa-onnx, like Parakeet, in chunks of at most 20 s.
@@ -25,7 +27,7 @@ How a recording becomes words with their times on the computer: the engines, the
 
 ## Known limits
 
-GigaAM can't transcribe English, which comes out as Latin-script nonsense. English terms inside Russian speech come out the same way. Punctuation and number style differ between the two engines.
+The code selects an engine for both sources; it does not switch languages within a chunk. The reference tests measure the two bundled clips, not arbitrary meetings, punctuation or mixed-language accuracy.
 
 ## Settings and defaults
 
@@ -43,17 +45,18 @@ GigaAM can't transcribe English, which comes out as Latin-script nonsense. Engli
 | `engines.gigaam.maxChunkSeconds` | 20 | The longest chunk GigaAM takes at once (R8). |
 | `auto.detectSeconds` | 20 | How much microphone speech Auto reads before it decides the engine ([Recording and transcription](recording.md) R29). |
 | `auto.cyrillicShare` | 0.6 | The share of Cyrillic letters that switches Auto to GigaAM ([Recording and transcription](recording.md) R29). |
-| `transcript.pauseSeconds` | 1.4 | Words of one speaker further apart than this start a new line ([Recording and transcription](recording.md) R18). |
-| `transcript.maxLineSeconds` | 40 | A line never gets longer than this ([Recording and transcription](recording.md) R18). |
-| `transcript.assignWithinSeconds` | 2.0 | How far a word of the computer's sound may sit from the nearest turn and still join it ([Recording and transcription](recording.md) R19). |
+| `transcript.pauseSeconds` | 1.4 | Words of one speaker this far apart or further start a new line ([Recording and transcription](recording.md) R18). |
+| `transcript.maxLineSeconds` | 40 | Joining a word must leave the line strictly shorter than this; a single word is not split ([Recording and transcription](recording.md) R18). |
+| `transcript.assignWithinSeconds` | 2.0 | A word outside every turn must be strictly nearer than this to join the nearest turn ([Recording and transcription](recording.md) R19). |
 | `transcript.echoMarginSeconds` | 1.5 | How far a system line may sit from a microphone line of two words or more and still prove it echo ([Recording and transcription](recording.md) R20). |
 | `transcript.echoMarginOneWordSeconds` | 0.8 | The same for a single-word microphone line ([Recording and transcription](recording.md) R20). |
 | `transcript.echoShare` | 0.6 | The share of a line's words the computer's sound must repeat for it to be echo ([Recording and transcription](recording.md) R20). |
 | `diarizer.set` | `diarizer-pyannote3-campplus` | The diarizer's model set in `shared/config/models.json`: pyannote's segmentation and the CAM++ speaker embedding. |
-| `diarizer.clusterDistance` | 0.9 | How far apart two turns' embeddings may be and still be one voice, the diarizer's clustering threshold, with the number of voices left open. On 7 labelled real English recordings it put 79.7 % of single-speaker speech on the right person, against 64.5 % at 0.6. |
+| `diarizer.clusterDistance` | 0.9 | How far apart two turns' embeddings may be and still be one voice, the diarizer's clustering threshold, with the number of voices left open. |
 | `diarizer.minSeconds` | 2 | A recording shorter than this is not diarized. |
 | `diarizer.callWords`, `diarizer.roomWords` | 5, 20 | When a call is diarized from the computer's sound or from the microphone ([Recording and transcription](recording.md)). |
 | `diarizer.partSeconds` | 1800 | The most of a source the diarizer reads at once; a longer source is diarized in parts ([Recording and transcription](recording.md) R33). |
+| `diarizer.linkSimilarity` | 0.5 | Minimum cosine for linking voices across parts ([Voice prints](voice-prints.md) R6). |
 | `diarizer.minPrintSeconds`, `diarizer.printMaxSeconds`, `diarizer.fragmentLongestSeconds`, `diarizer.fragmentTotalSeconds`, `diarizer.fragmentShare` | 1.5, 10, 3, 20, 0.1 | The voice prints and the fragment merge ([Voice prints](voice-prints.md)). |
 
 The recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with the set's encoder, decoder, joiner and tokens: for Parakeet `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`; for GigaAM `encoder.int8.onnx`, `decoder.onnx`, `joiner.onnx` and `tokens.txt`.
@@ -77,7 +80,7 @@ The recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with th
 - `ami-es2004a.wav`: 150 s of the AMI meeting ES2004a, headset mix, from 285 s to 435 s, four people. 16 kHz mono PCM16, CC-BY-4.0. `ami-es2004a.json` holds its true turns, `{"source", "turns": [{"speaker", "startMs", "endMs"}]}`, from the AMI annotations. The hardware test `diarizer_keeps_the_people_of_a_meeting_apart` reads it.
 - `source.json`: for each WAV, by file name, where it comes from: `{"dataset", "config", "split", "utterances", "license", "attribution"}`; for the AMI clip, `split` holds the part of the meeting it is cut from. The LibriSpeech and AMI clips are CC-BY-4.0.
 
-R7 allows 7 word errors in 126, about twice the 2.65 % Parakeet scored on LibriSpeech test-clean in the NPU spike (design 7.8). The hardware test `parakeet_reads_the_reference` reads the reference ([Hardware tests](../development/hardware-tests.md)).
+R7 allows at most 7 word errors in 126. Normalization lowercases letters, maps `ё` to `е`, replaces non-alphanumeric characters with spaces and splits on whitespace. Word error count is Levenshtein distance. The hardware test `parakeet_reads_the_reference` reads the reference ([Hardware tests](../development/hardware-tests.md)).
 
 ## Code
 
