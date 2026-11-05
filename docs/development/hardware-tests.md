@@ -100,6 +100,8 @@ for clip in sorted(root.rglob("*.flac")):
 out.close()
 ```
 
+Sampler existence checks use `ps`, including for a root-owned process. Shutdown confirms both the launcher and sampler have exited before clearing their PIDs; failed termination retains them and fails the capture after bounded waits.
+
 ## Meeting corpus and reference comparison
 
 The meeting set in `_prive/meetings/` is rebuilt with `bash _prive/meetings/fetch.sh` from pinned public inputs. Its `README.md`, `provenance.json`, `alignment.json`, `verification.json` and `SHA256SUMS` retain sources, licences, cut boundaries and hashes. It has 57 items, 80.34 minutes and 11,359 manifest words: two English AMI meetings (verbatim), two Russian Kremlin meetings (edited official transcripts), and 53 Spanish single-speaker excerpts from European Parliament debates (edited VoxPopuli text). Spanish includes training-split material; these comparisons cannot establish unseen-data accuracy. Edited references, numerical conventions and overlapping AMI speech also limit ordinary WER. The WAV is already the excerpt; the bench never trims it again.

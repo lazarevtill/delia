@@ -87,6 +87,17 @@ except ProcessLookupError:
 HARNESS = r'''
 source "$1"
 initialize_capture
+kill() {
+    if [ "$TEST_MODE" = root-owned ] && [ "$1" = -0 ]; then
+        for file in "$TEST_ROOT/sudo.pid" "$TEST_ROOT/sampler.pid"; do
+            if [ -f "$file" ] && [ "$2" = "$(cat "$file")" ]; then
+                echo "kill: ($2) - Operation not permitted (EPERM)" >&2
+                return 1
+            fi
+        done
+    fi
+    builtin kill "$@"
+}
 find_sampler() {
     [ "$TEST_MODE" != discovery-failed ] || return 1
     [ -f "$TEST_ROOT/sampler.pid" ] && cat "$TEST_ROOT/sampler.pid"
@@ -137,6 +148,12 @@ class SpeechEnergyCapture(unittest.TestCase):
         return root, result, capture.read_text()
 
     # spec: speech R1; hardware-tests.md bounded sampler shutdown contract.
+    def test_root_owned_sampler_is_stopped_when_kill_zero_returns_eperm(self):
+        root, result, capture = self.run_capture("root-owned")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("DELIA_CAPTURE_OK", capture)
+        self.assertIn("-INT " + (root / "sampler.pid").read_text(), (root / "signals.txt").read_text())
+
     def test_discovery_failure_stops_sudo_without_a_sampler_pid(self):
         root, result, capture = self.run_capture("discovery-failed")
         self.assertNotEqual(result.returncode, 0)
