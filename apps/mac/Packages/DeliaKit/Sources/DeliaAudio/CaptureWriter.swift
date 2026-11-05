@@ -3,6 +3,7 @@ import Foundation
 import Darwin
 
 public struct SourceSnapshot: Sendable {
+    public var cleanupFailures: [HALCleanupFailure] = []
     public var packets = 0
     public var generation = 0
     public var requiresReopen = false
@@ -10,6 +11,7 @@ public struct SourceSnapshot: Sendable {
     public var connected: Bool
     public var level: Float
 }
+typealias CaptureFileFactory = @Sendable (URL, CaptureConfig) throws -> TimelineFile
 private final class WriterState {
     struct Input { let handle: HALDevice; let converter: SourceConverter }
     let clock: CaptureClock
@@ -20,9 +22,10 @@ private final class WriterState {
         ($0, SourceSnapshot(info: SourceInfo($0), connected: false, level: 0))
     })
     var lastPacket: [CaptureSource: UInt64] = [:]
-    init(folder: URL, clock: CaptureClock, config: CaptureConfig) throws {
+    init(folder: URL, clock: CaptureClock, config: CaptureConfig,
+         makeFile: CaptureFileFactory = { try TimelineFile(url: $0, config: $1) }) throws {
         self.clock = clock; self.config = config
-        for source in CaptureSource.allCases { files[source] = try TimelineFile(url: folder.appending(path: source.file), config: config) }
+        for source in CaptureSource.allCases { files[source] = try makeFile(folder.appending(path: source.file), config) }
     }
     func warn(_ source: CaptureSource, _ kind: CaptureWarning) { status[source]!.info.warn(kind, limit: config.maxWarningsPerSource) }
     func write(_ source: CaptureSource, _ chunks: [(Int, [Float])]) {
@@ -34,20 +37,36 @@ private final class WriterState {
             status[source]!.info.peakPermille = max(status[source]!.info.peakPermille, Int(min(1, measured.peak) * 1000))
         }
     }
-    func drain(_ source: CaptureSource) {
-        guard let input = inputs[source] else { return }
+    private func invalidated(_ source: CaptureSource, _ input: Input) -> Bool {
         let flags = input.handle.ring.takeFlags()
         if flags & 1 != 0 { warn(source, .overrun) }
         if flags & 8 != 0 { warn(source, .interrupted) }
-        if flags & (2 | 4 | 16) != 0 { warn(source, .disconnected); status[source]!.requiresReopen = true }
+        guard flags & (2 | 4 | 16) != 0 else { return inputs[source] == nil }
+        warn(source, .disconnected)
+        status[source]!.requiresReopen = true
+        status[source]!.connected = false; status[source]!.level = 0
+        input.handle.ring.enable(false)
+        // No queued packet proves which format produced its bytes. Do not flush this converter either.
+        inputs.removeValue(forKey: source)
+        input.converter.reset()
+        return true
+    }
+    func drain(_ source: CaptureSource) {
+        guard let input = inputs[source] else { return }
+        guard !invalidated(source, input) else { return }
         do {
-            while try input.handle.ring.pop({ stamp, raw, stride in
+            while try inputs[source] != nil && input.handle.ring.pop({ stamp, raw, stride in
+                guard !invalidated(source, input) else { return }
                 let at = clock.position(stamp, maxLatencyMs: config.maxCaptureLatencyMs)
+                var chunks: [(Int, [Float])] = []
                 if let expected = input.converter.expectedPosition,
                    abs(at - expected) > config.alignToleranceMs * sampleRate / 1000 {
-                    write(source, try input.converter.finish()); input.converter.reset(); warn(source, .interrupted)
+                    chunks = try input.converter.finish(); input.converter.reset(); warn(source, .interrupted)
                 }
-                write(source, try input.converter.feed(stamp, raw: raw, stride: stride, at: at))
+                chunks += try input.converter.feed(stamp, raw: raw, stride: stride, at: at)
+                // A notification received during conversion also discards its tentative output.
+                guard !invalidated(source, input) else { return }
+                write(source, chunks)
                 status[source]!.packets += 1; status[source]!.info.received = true; lastPacket[source] = stamp.arrivalContinuous
             }) {}
         } catch { warn(source, .interrupted); input.converter.reset() }
@@ -71,16 +90,23 @@ final class CaptureWriter: @unchecked Sendable {
     private var paused = false
     private let state: WriterState
     private var thread: Thread?
-    init(folder: URL, clock: CaptureClock, config: CaptureConfig) throws {
-        state = try WriterState(folder: folder, clock: clock, config: config)
+    private var halted: [CheckedContinuation<Void, Never>] = []
+    init(folder: URL, clock: CaptureClock, config: CaptureConfig,
+         makeFile: CaptureFileFactory = { try TimelineFile(url: $0, config: $1) }) throws {
+        state = try WriterState(folder: folder, clock: clock, config: config, makeFile: makeFile)
     }
     func start() {
         let thread = Thread { [self] in run() }
         thread.name = "Delia audio writer"; thread.qualityOfService = .userInitiated
-        self.thread = thread; thread.start()
+        condition.lock(); precondition(self.thread == nil)
+        running = true; self.thread = thread; condition.unlock(); thread.start()
     }
     private func run() {
-        defer { thread = nil }
+        defer {
+            condition.lock(); thread = nil
+            let completions = halted; halted.removeAll(); condition.unlock()
+            for completion in completions { completion.resume() }
+        }
         while true {
             condition.lock()
             while jobs.isEmpty && running {
@@ -115,6 +141,9 @@ final class CaptureWriter: @unchecked Sendable {
         }
     }
     func detach(_ handle: HALDevice) async throws { try await submit { $0.detach(handle.source, matching: handle) } }
+    func cleanupFailures(_ source: CaptureSource, _ failures: [HALCleanupFailure]) async throws {
+        try await submit { $0.status[source]!.cleanupFailures = failures }
+    }
     func warn(_ source: CaptureSource, _ warning: CaptureWarning) async throws { try await submit { $0.warn(source, warning) } }
     func snapshot(now: UInt64) async throws -> [SourceSnapshot] {
         try await submit { state in
@@ -139,14 +168,26 @@ final class CaptureWriter: @unchecked Sendable {
         try await submit { state in state.files.mapValues { $0.live.snapshot() } }
     }
     func park(_ parked: Bool) { condition.lock(); paused = parked; condition.signal(); condition.unlock() }
-    func halt() { condition.lock(); running = false; condition.signal(); condition.unlock() }
-    func finish(at position: Int) async throws -> [SourceSnapshot] {
+    func halt() async {
+        await withCheckedContinuation { continuation in
+            condition.lock()
+            guard thread != nil else { condition.unlock(); continuation.resume(); return }
+            halted.append(continuation); running = false; condition.signal(); condition.unlock()
+        }
+    }
+    struct Finalization: Sendable {
+        let sources: [SourceSnapshot]
+        let incomplete: [CaptureSource]
+    }
+    func finish(at position: Int) async throws -> Finalization {
         let result = try await submit { state in
+            var incomplete: [CaptureSource] = []
             for source in CaptureSource.allCases {
                 state.detach(source)
-                do { try state.files[source]!.end(at: position) } catch { state.warn(source, .writeFailed) }
+                do { try state.files[source]!.end(at: position) }
+                catch { state.warn(source, .writeFailed); incomplete.append(source) }
             }
-            return CaptureSource.allCases.map { state.status[$0]! }
+            return Finalization(sources: CaptureSource.allCases.map { state.status[$0]! }, incomplete: incomplete)
         }
         return result
     }

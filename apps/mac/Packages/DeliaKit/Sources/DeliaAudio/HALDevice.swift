@@ -14,6 +14,24 @@ func halRead<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
     try withUnsafeMutablePointer(to: &value) { try halCheck(AudioObjectGetPropertyData(id, &address, 0, nil, &size, $0)) }
     return value
 }
+public struct HALCleanupFailure: Sendable, Equatable {
+    public enum Operation: String, Sendable { case stop, destroyIOProc, destroyAggregate, destroyTap, removeListener }
+    public let operation: Operation
+    public let object: AudioObjectID
+    public let status: OSStatus
+}
+struct HALCalls: Sendable {
+    var stop: @Sendable (AudioObjectID, AudioDeviceIOProcID) -> OSStatus = { AudioDeviceStop($0, $1) }
+    var destroyIOProc: @Sendable (AudioObjectID, AudioDeviceIOProcID) -> OSStatus = { AudioDeviceDestroyIOProcID($0, $1) }
+    var destroyAggregate: @Sendable (AudioObjectID) -> OSStatus = { AudioHardwareDestroyAggregateDevice($0) }
+    var destroyTap: @Sendable (AudioObjectID) -> OSStatus = { AudioHardwareDestroyProcessTap($0) }
+    var addListener: @Sendable (AudioObjectID, UnsafePointer<AudioObjectPropertyAddress>, AudioObjectPropertyListenerProc, UnsafeMutableRawPointer) -> OSStatus = {
+        AudioObjectAddPropertyListener($0, $1, $2, $3)
+    }
+    var removeListener: @Sendable (AudioObjectID, UnsafePointer<AudioObjectPropertyAddress>, AudioObjectPropertyListenerProc, UnsafeMutableRawPointer) -> OSStatus = {
+        AudioObjectRemovePropertyListener($0, $1, $2, $3)
+    }
+}
 /// Control-side exclusion only; never called by an IOProc or property callback.
 /// A slot is retained through opening, use and the end of close, including timed-out probes.
 final class SourceOpenGate: @unchecked Sendable {
@@ -26,10 +44,15 @@ final class SourceOpenGate: @unchecked Sendable {
         let source: CaptureSource
         fileprivate init(gate: SourceOpenGate, source: CaptureSource) { self.gate = gate; self.source = source }
         func open(_ opening: () throws -> HALDevice) throws -> HALDevice {
-            let handle = try opening()
-            // The handle retains the lease until close has finished; errors release it with the worker.
-            handle.releaseOpenSlot = { withExtendedLifetime(self) {} }
-            return handle
+            do {
+                let handle = try opening()
+                handle.resources.releaseOpenSlot = { withExtendedLifetime(self) {} }
+                return handle
+            } catch let failure as HALOpenFailure {
+                // Even a partially constructed handle can still own callbacks or a tap.
+                failure.resources.releaseOpenSlot = { withExtendedLifetime(self) {} }
+                throw failure
+            }
         }
         deinit { gate.release(source) }
     }
@@ -48,31 +71,28 @@ final class HALDevice: @unchecked Sendable {
     let format: AudioStreamBasicDescription
     let name: String
     let ring: PacketRing
-    private var device: AudioObjectID
-    private var tap: AudioObjectID
-    private let closeLock = NSLock()
-    private let listeners = HALListeners()
-    private var closeAction: (@Sendable () -> Void)?
-    fileprivate var releaseOpenSlot: (@Sendable () -> Void)?
-    private var closed = false
-    private var startAllowed = true
-    private var proc: AudioDeviceIOProcID?
-    private init(source: CaptureSource, watched: AudioObjectID, format: AudioStreamBasicDescription,
-                 name: String, ring: PacketRing, device: AudioObjectID, tap: AudioObjectID) {
-        self.source = source; self.format = format
-        self.name = name; self.ring = ring; self.device = device; self.tap = tap
+    let resources: HALResources
+    private var device: AudioObjectID { resources.device }
+    private var tap: AudioObjectID { resources.tap }
+    private var listeners: HALListeners { resources.listeners }
+    private init(source: CaptureSource, format: AudioStreamBasicDescription,
+                 name: String, ring: PacketRing, resources: HALResources) {
+        self.source = source; self.format = format; self.name = name; self.ring = ring
+        self.resources = resources; resources.ring = ring
     }
     convenience init(testSource: CaptureSource, format: AudioStreamBasicDescription, ring: PacketRing,
-                     closing: @escaping @Sendable () -> Void = {}) {
-        self.init(source: testSource, watched: 0, format: format, name: "synthetic", ring: ring, device: 0, tap: 0)
-        closeAction = closing
+                     closing: @escaping @Sendable () -> Void = {}, calls: HALCalls = HALCalls(),
+                     device: AudioObjectID = 0, tap: AudioObjectID = 0, proc: AudioDeviceIOProcID? = nil) {
+        let resources = HALResources(source: testSource, calls: calls)
+        resources.device = device; resources.tap = tap; resources.proc = proc; resources.closeAction = closing
+        self.init(source: testSource, format: format, name: "synthetic", ring: ring, resources: resources)
     }
-    func disable() { closeLock.withLock { startAllowed = false; ring.enable(false) } }
+    func disable() { resources.lock.withLock { resources.startAllowed = false; ring.enable(false) } }
     func start() throws {
-        try closeLock.withLock {
-            guard startAllowed, !closed else { throw CaptureRuleError.invalid }; ring.enable(true)
+        try resources.lock.withLock {
+            guard resources.startAllowed, !resources.closed else { throw CaptureRuleError.invalid }; ring.enable(true)
         }
-        if device != 0 { try halCheck(AudioDeviceStart(device, proc)) }
+        if device != 0 { try halCheck(AudioDeviceStart(device, resources.proc)) }
     }
     static func open(_ source: CaptureSource, config: CaptureConfig, number: Int, name: String) throws -> HALDevice {
         if source == .microphone && AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
@@ -83,6 +103,7 @@ final class HALDevice: @unchecked Sendable {
         guard current != 0 else { throw HALFailure(status: kAudioHardwareBadDeviceError) }
         let deviceName: CFString = try halRead(current, kAudioObjectPropertyName, initial: "" as CFString)
         var tap: AudioObjectID = 0, device = current
+        let resources = HALResources(source: source)
         var desc: CATapDescription?
         do {
             let format: AudioStreamBasicDescription
@@ -128,8 +149,8 @@ final class HALDevice: @unchecked Sendable {
             let mapping = try bufferMapping(source: source, format: format, layout: layout, firstChannel: Int(firstChannel))
             let ring = try PacketRing(slots: config.writerQueue, frames: config.mac.ringFrames, format: format, number: number,
                 mapping: mapping, totalBuffers: layout.count)
-            let handle = HALDevice(source: source, watched: current, format: format, name: deviceName as String,
-                ring: ring, device: device, tap: tap)
+            resources.device = device; resources.tap = tap
+            let handle = HALDevice(source: source, format: format, name: deviceName as String, ring: ring, resources: resources)
             // Ownership has transferred: on a start failure the handle cleans itself up exactly once.
             device = 0; tap = 0
             // Device listeners are installed before the IOProc is registered or started. Their C callbacks only set flags.
@@ -137,7 +158,7 @@ final class HALDevice: @unchecked Sendable {
                 try handle.listeners.add(watch.id, watch.selector, scope: watch.scope, kind: watch.kind,
                     flags: DeliaRTRingFlags(ring.raw))
             }
-            try halCheck(AudioDeviceCreateIOProcID(handle.device, DeliaAudioRTIOProc, UnsafeMutableRawPointer(ring.raw), &handle.proc))
+            try halCheck(AudioDeviceCreateIOProcID(handle.device, DeliaAudioRTIOProc, UnsafeMutableRawPointer(ring.raw), &resources.proc))
             // Close both the default-change and format-change races across registration.
             let latest: AudioObjectID = try halRead(AudioObjectID(kAudioObjectSystemObject), selector, initial: UInt32(0))
             let latestFormat: AudioStreamBasicDescription = try source == .system
@@ -148,26 +169,84 @@ final class HALDevice: @unchecked Sendable {
             withExtendedLifetime(desc) {}
             return handle
         } catch {
-            if source == .system && device != 0 && device != current { AudioHardwareDestroyAggregateDevice(device) }
-            if tap != 0 { AudioHardwareDestroyProcessTap(tap) }
+            if source == .system && device != 0 && device != current { resources.device = device }
+            if tap != 0 { resources.tap = tap }
+            let failures = resources.close()
+            if !failures.isEmpty { throw HALOpenFailure(underlying: error, resources: resources, failures: failures) }
             throw error
         }
     }
-    func close() {
-        closeLock.lock(); defer { closeLock.unlock() }
-        guard !closed else { return }; closed = true
-        ring.enable(false)
-        listeners.remove()
-        closeAction?()
-        if let proc { AudioDeviceStop(device, proc); AudioDeviceDestroyIOProcID(device, proc) }
-        proc = nil
-        if source == .system && device != 0 { AudioHardwareDestroyAggregateDevice(device) }
-        if tap != 0 { AudioHardwareDestroyProcessTap(tap) }
-        device = 0; tap = 0
-        releaseOpenSlot?(); releaseOpenSlot = nil
-    }
-    deinit { close() }
+    @discardableResult func close() -> [HALCleanupFailure] { resources.close() }
+    deinit { if !resources.cleanupAttempted { resources.close() } }
 }
+struct HALOpenFailure: Error {
+    let underlying: Error
+    let resources: HALResources
+    let failures: [HALCleanupFailure]
+}
+/// Failed cleanup has an explicit owner even after an open fails or the Swift handle is released.
+/// Retrying is control-side only; no background polling or real-time allocation is introduced.
+protocol HALPendingCleanup: AnyObject, Sendable {
+    func close() -> [HALCleanupFailure]
+}
+final class HALCleanupRetainer: @unchecked Sendable {
+    static let shared = HALCleanupRetainer()
+    private let lock = NSLock()
+    private var pending: [ObjectIdentifier: any HALPendingCleanup] = [:]
+    func update(_ resource: any HALPendingCleanup, failed: Bool) {
+        lock.withLock { pending[ObjectIdentifier(resource)] = failed ? resource : nil }
+    }
+    func retry(_ id: ObjectIdentifier) -> [HALCleanupFailure] {
+        let resource = lock.withLock { pending[id] }
+        return resource?.close() ?? []
+    }
+}
+final class HALResources: HALPendingCleanup, @unchecked Sendable {
+    let lock = NSLock()
+    let source: CaptureSource
+    let calls: HALCalls
+    let listeners: HALListeners
+    var ring: PacketRing?
+    var device: AudioObjectID = 0
+    var tap: AudioObjectID = 0
+    var proc: AudioDeviceIOProcID?
+    var stopped = false
+    var startAllowed = true
+    var closed = false
+    var cleanupAttempted = false
+    var closeAction: (@Sendable () -> Void)?
+    var releaseOpenSlot: (@Sendable () -> Void)?
+    init(source: CaptureSource, calls: HALCalls = HALCalls()) {
+        self.source = source; self.calls = calls; listeners = HALListeners(calls: calls)
+    }
+    @discardableResult func close() -> [HALCleanupFailure] {
+        lock.lock(); defer { lock.unlock() }
+        guard !closed else { return [] }
+        cleanupAttempted = true
+        startAllowed = false; ring?.enable(false)
+        var failures = listeners.remove()
+        func checked(_ status: OSStatus, _ operation: HALCleanupFailure.Operation, _ object: AudioObjectID) -> Bool {
+            if status == noErr { return true }
+            failures.append(HALCleanupFailure(operation: operation, object: object, status: status)); return false
+        }
+        closeAction?(); closeAction = nil
+        if let proc {
+            if !stopped { stopped = checked(calls.stop(device, proc), .stop, device) }
+            if stopped && checked(calls.destroyIOProc(device, proc), .destroyIOProc, device) { self.proc = nil }
+        }
+        // Never destroy an object while a registration still references its callback context.
+        if self.proc == nil && listeners.isEmpty {
+            if source != .system { device = 0 }
+            else if device != 0 && checked(calls.destroyAggregate(device), .destroyAggregate, device) { device = 0 }
+            if device == 0 && tap != 0 && checked(calls.destroyTap(tap), .destroyTap, tap) { tap = 0 }
+        }
+        closed = failures.isEmpty && self.proc == nil && device == 0 && tap == 0 && listeners.isEmpty
+        HALCleanupRetainer.shared.update(self, failed: !closed)
+        if closed { releaseOpenSlot?(); releaseOpenSlot = nil }
+        return failures
+    }
+}
+
 struct HALWatch {
     let id: AudioObjectID
     let selector: AudioObjectPropertySelector
@@ -209,8 +288,10 @@ func halLayout(_ device: AudioObjectID) throws -> [UInt32] {
 }
 /// All property callbacks, including overload and abnormal-stop, are plain C and only set a flag.
 final class HALListeners: @unchecked Sendable {
-    let flags: OpaquePointer = DeliaRTCreateFlags()!
-    private var entries: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerProc, OpaquePointer)] = []
+    private let storage: HALListenerStorage
+    var flags: OpaquePointer { storage.flags }
+    var isEmpty: Bool { storage.entries.isEmpty }
+    init(calls: HALCalls = HALCalls()) { storage = HALListenerStorage(calls: calls) }
     func add(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
              scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
              kind: Int = 0, flags supplied: OpaquePointer? = nil) throws {
@@ -220,15 +301,28 @@ final class HALListeners: @unchecked Sendable {
         else if kind == 2 { proc = DeliaAudioRTAbnormal }
         else { proc = DeliaAudioRTChanged }
         let context = supplied ?? flags
-        try halCheck(AudioObjectAddPropertyListener(id, &address, proc, UnsafeMutableRawPointer(context)))
-        entries.append((id, address, proc, context))
+        try halCheck(storage.calls.addListener(id, &address, proc, UnsafeMutableRawPointer(context)))
+        storage.entries.append((id, address, proc, context))
     }
     func takeFlags() -> UInt32 { DeliaRTTakeFlags(flags) }
-    func remove() {
-        for (id, var address, proc, context) in entries {
-            AudioObjectRemovePropertyListener(id, &address, proc, UnsafeMutableRawPointer(context))
+    @discardableResult func remove() -> [HALCleanupFailure] { storage.close() }
+    deinit { storage.close() }
+}
+private final class HALListenerStorage: HALPendingCleanup, @unchecked Sendable {
+    let flags: OpaquePointer = DeliaRTCreateFlags()!
+    let calls: HALCalls
+    var entries: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerProc, OpaquePointer)] = []
+    init(calls: HALCalls) { self.calls = calls }
+    @discardableResult func close() -> [HALCleanupFailure] {
+        var failures: [HALCleanupFailure] = []
+        entries = entries.filter { id, address, proc, context in
+            var address = address
+            let status = calls.removeListener(id, &address, proc, UnsafeMutableRawPointer(context))
+            if status != noErr { failures.append(HALCleanupFailure(operation: .removeListener, object: id, status: status)) }
+            return status != noErr
         }
-        entries.removeAll()
+        HALCleanupRetainer.shared.update(self, failed: !entries.isEmpty)
+        return failures
     }
-    deinit { remove(); DeliaRTDestroyFlags(flags) }
+    deinit { DeliaRTDestroyFlags(flags) }
 }

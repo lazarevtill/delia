@@ -68,9 +68,11 @@ final class TimelineFile {
     let url: URL
     var live: LiveTail
     let tolerance: Int
-    init(url: URL, config: CaptureConfig) throws {
+    init(url: URL, config: CaptureConfig,
+         write: @escaping (FileHandle, Data) throws -> Void = { try $0.write(contentsOf: $1) },
+         truncate: @escaping (FileHandle, UInt64) throws -> Void = { try $0.truncate(atOffset: $1) }) throws {
         self.url = url
-        wav = try WavWriter(url); live = LiveTail(capacity: Int(config.live.keepSeconds * Double(sampleRate)))
+        wav = try WavWriter(url, write: write, truncate: truncate); live = LiveTail(capacity: Int(config.live.keepSeconds * Double(sampleRate)))
         tolerance = config.alignToleranceMs * sampleRate / 1000
     }
     func append(_ samples: [Float], at position: Int) throws {
