@@ -6,6 +6,84 @@ import CoreAudio
 import Testing
 
 extension CaptureTests {
+private final class ProbeProducer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var active = true
+    private var packets = 0
+    let firstPacket = CloseBarrier()
+    let delay: Double
+    init(delay: Double) { self.delay = delay }
+    var consumed: Int { lock.withLock { packets } }
+    func stop() { lock.withLock { active = false } }
+    func refill(_ ring: PacketRing) {
+        let first = lock.withLock {
+            packets += 1
+            if active { RefillingRing.push(ring) }
+            return packets == 1
+        }
+        if first { firstPacket.block() }
+        if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+    }
+}
+
+// spec: setup R16 recording R16 R25
+@Test(arguments: [0.0, 0.01]) static func continuouslyRefilledProbeKeepsDeadlineYieldsAndReleasesLease(packetDelay: Double) async throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf:
+        root.appending(path: "shared/config/recording.json"))) as? [String: Any])
+    json["probeSeconds"] = 0.1; json["deviceAnswerMs"] = 1000
+    let config = try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
+    let probes = PermissionProbes(), gate = SourceOpenGate(), prototype = try syntheticHandle(.system)
+    let producer = ProbeProducer(delay: packetDelay), completed = CounterForTest(), queued = CounterForTest()
+    let opened = CounterForTest(), closed = CounterForTest()
+    let ring = try PacketRing(slots: 64, frames: 16, format: prototype.format, number: 1,
+        consumedForTest: { producer.refill($0) })
+    let handle = HALDevice(testSource: .system, format: prototype.format, ring: ring, closing: { closed.increment() })
+    defer { producer.stop(); producer.firstPacket.release(); _ = handle.close() }
+    await probes.useOpening(gate: gate) { source, _, _, _ in
+        if source == .system {
+            opened.increment()
+            if opened.value == 1 {
+                ring.enable(true); RefillingRing.push(ring); RefillingRing.push(ring)
+                return handle
+            }
+        } else {
+            #expect(producer.consumed <= ring.capacity, "the first pass must yield after at most one ring capacity")
+            #expect(completed.value == 0 && gate.isProbing(.system), "another source must run while the first probe is sampling")
+        }
+        return try syntheticHandle(source)
+    }
+    let first = Task {
+        let result = await probes.run(.system, config: config, name: "test")
+        completed.increment(); return result
+    }
+    try await until { producer.firstPacket.entered }
+    // Queue actor work while the first packet is held, then keep the ring nonempty at every pop.
+    let other = Task {
+        queued.increment()
+        return await probes.run(.microphone, config: config, name: "test")
+    }
+    try await until { queued.value == 1 }
+    producer.firstPacket.release()
+    let deadline = ContinuousClock.now + .seconds(config.probeSeconds) + .milliseconds(250)
+    while completed.value == 0 && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(2))
+    }
+    #expect(completed.value == 1, "sampling must finish within its deadline plus one packet, polling and scheduling tolerance")
+    #expect(closed.value == 1 && !gate.isProbing(.system), "completion must release the source lease despite continuous refill")
+    if packetDelay == 0 { #expect(producer.consumed > ring.capacity, "exercise more than one bounded pass") }
+    else { #expect(producer.consumed < ring.capacity, "check the deadline between packets, before the pass is exhausted") }
+    // Unblock the old infinite drain only after recording its failures, so RED itself terminates.
+    producer.stop()
+    let result = await first.value
+    #expect(result.state == .opened && result.received && result.peak > 0)
+    #expect(await other.value.state == .muted)
+    #expect(await probes.run(.system, config: config, name: "test").state == .opened)
+    #expect(opened.value == 2 && !gate.isProbing(.system))
+}
+
 // spec: setup R16 recording R16 R25
 @Test(arguments: [false, true]) static func sourceReleaseNotifiesOnceEvenIfReleasedBeforeRegistration(releaseFirst: Bool) throws {
     let gate = SourceOpenGate(), notifications = CounterForTest()

@@ -17,8 +17,10 @@ struct PacketStamp: Sendable {
 final class PacketRing: @unchecked Sendable {
     let raw: OpaquePointer
     let capacity: Int
+    private let consumedForTest: (@Sendable (PacketRing) -> Void)?
     init(slots: Int, frames: Int, format: AudioStreamBasicDescription, number: Int,
-         mapping: [UInt32]? = nil, totalBuffers: Int? = nil) throws {
+         mapping: [UInt32]? = nil, totalBuffers: Int? = nil,
+         consumedForTest: (@Sendable (PacketRing) -> Void)? = nil) throws {
         let planar = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
         let count = planar ? Int(format.mChannelsPerFrame) : 1
         let indices = mapping ?? Array(0..<UInt32(count))
@@ -26,7 +28,7 @@ final class PacketRing: @unchecked Sendable {
         precondition(indices.count == count)
         guard let ring = DeliaRTCreate(UInt32(slots), UInt32(frames), UInt32(count), format.mBytesPerFrame,
             UInt32(totalBuffers ?? count), indices, channels, UInt32(number)) else { throw POSIXError(.ENOMEM) }
-        raw = ring; capacity = slots
+        raw = ring; capacity = slots; self.consumedForTest = consumedForTest
     }
     deinit { DeliaRTDestroy(raw) }
     func enable(_ enabled: Bool) { DeliaRTEnable(raw, enabled) }
@@ -39,7 +41,8 @@ final class PacketRing: @unchecked Sendable {
     func pop(_ body: (PacketStamp, UnsafeRawPointer, Int) throws -> Void) rethrows -> Bool {
         var stamp = DeliaRTStamp(), data: UnsafeRawPointer?, stride = 0
         guard DeliaRTPeek(raw, &stamp, &data, &stride) else { return false }
-        defer { DeliaRTConsume(raw) }
+        // Consumer-side injection only; the real-time C producer never calls Swift.
+        defer { DeliaRTConsume(raw); consumedForTest?(self) }
         try body(PacketStamp(host: stamp.host, hostValid: stamp.hostValid,
             arrivalHost: stamp.arrivalHost, arrivalContinuous: stamp.arrivalContinuous,
             frames: Int(stamp.frames), formatNumber: Int(stamp.formatNumber)), data!, stride)

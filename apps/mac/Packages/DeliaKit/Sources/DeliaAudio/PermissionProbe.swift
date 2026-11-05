@@ -120,18 +120,21 @@ actor PermissionProbes {
                         }
                     }
                     try checkStream()
-                    let begin = ContinuousClock.now // only after authorization and successful device start
+                    let deadline = ContinuousClock.now + .seconds(config.probeSeconds) // after authorization and device start
                     var received = false, peak: Float = 0
-                    while ContinuousClock.now - begin < .seconds(config.probeSeconds) {
+                    while ContinuousClock.now < deadline {
                         try checkStream()
-                        while try handle.ring.pop({ stamp, raw, stride in
+                        // HAL can replenish every consumed slot. Bound the pass and check time
+                        // between packets so sampling still suspends and releases its source on time.
+                        var remaining = handle.ring.capacity
+                        while try remaining > 0 && ContinuousClock.now < deadline && handle.ring.pop({ stamp, raw, stride in
                             try checkStream()
                             received = true
                             for (_, samples) in try converter.feed(stamp, raw: raw, stride: stride, at: 0) {
                                 peak = max(peak, levels(samples).peak)
                             }
                             try checkStream() // Discard tentative samples if their stream changed during conversion.
-                        }) {}
+                        }) { remaining -= 1 }
                         try await Task.sleep(for: .milliseconds(config.mac.writerPollMs))
                     }
                     try checkStream()
