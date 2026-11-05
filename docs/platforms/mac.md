@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER and bench observations. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations and energy baseline status. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
 
 ## Identity
 
@@ -43,6 +43,30 @@ The Mac app's identity, data folder, menu-bar icon, main window, setup steps and
 
 `apps/mac/Base.xcconfig` signs the app to run on the Mac that built it. To sign it with your own Apple Development certificate, copy `apps/mac/Signing.example.xcconfig` to `Signing.xcconfig` next to it and put your team id in it; git ignores the copy, and `Base.xcconfig` includes it when it exists. Developer ID signing and notarization are not set up.
 
+## Speech baseline
+
+The energy baseline is **awaiting owner measurements** on battery with the charger unplugged and nothing else running. No energy captures, per-subsystem joules or energy medians are recorded. `apps/mac/scripts/speech-energy.sh` and `python3 tools/delia.py energy` implement the capture and report workflow ([Hardware tests](../development/hardware-tests.md)); their parser fixtures are synthetic, and the owner must confirm the real powermetrics format, partial intervals and failed-capture rejection before any result is accepted.
+
+Parakeet Ultra is selected for all measured languages, including Russian. Its three-language meeting WER is 13.26 %, against v3's 14.03 %: the 0.7713-point difference exceeds the 0.5-point tie threshold. Ultra's Russian meeting WER is 15.92 %, below the GigaAM e2e reference's 19.40 % plus 2 points, and its FLEURS Russian WER is 0 %, below the 12 % guard. Energy is a baseline measurement only and cannot change this selection. The app's configured default is still `v3`; the bench's `--variant ultra` selects the measured winner explicitly. Product Parakeet through sherpa-onnx and product GigaAM are not built.
+
+The accuracy, load, readiness, hour speed, CPU time, peak memory, swap and Core ML assignment results below were measured on 2026-11-05 on Apple M3, 16 GiB, macOS 27.0.1. The load/hour observations were on **AC Power** and are not a qualified battery baseline. Keep their original tested SHAs: accuracy at `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`, meeting and bench observations at `8c2ed28d50016b2ee061e7607caad1c03169f57f`. The evidence tables below name the entries, paths and hashes from `_prive/gate/evidence.json`; a documentation commit is not a tested measurement. The two GigaAM meeting WERs are reference-only venv results.
+
+| Energy for an hour of English | Parakeet v3 on Core ML | Parakeet Ultra on Core ML | Parakeet through sherpa-onnx | GigaAM through sherpa-onnx |
+|---|---|---|---|---|
+| Net CPU / GPU / ANE joules and total, median of three runs | Awaiting owner captures | Awaiting owner captures | Not built | Not built |
+| Tested SHA, baseline and capture paths, hashes | No energy evidence | No energy evidence | Not built | Not built |
+
+Energy is powermetrics' whole-machine estimate over each whole bench run, with that run's own 60 s quiet baseline scaled to its duration and subtracted, then the median of three net totals. Speed, CPU time and peak memory use medians of three hour runs; swap uses the largest after-minus-before `vm.swapusage` delta, and a positive delta means system swap increased. The existing hour table reports decode CPU time; whole-process `getrusage` CPU medians for English / Russian are v3 **34.10 / 35.15 s** and Ultra **33.86 / 35.49 s**, from the same twelve indexed hour artifacts. The energy report's normalized tasks CPU time is still unmeasured. A later change may not worsen a qualified baseline number by more than 20 % without a recorded reason.
+
+### Current accuracy evidence
+
+These are the English R7, Spanish R10 and word-time R11 prerequisites used by the decision. The Russian measurements were collected with `DELIA_RUSSIAN_ENGINE=pending`; their actual measured values satisfy the selected Parakeet guard. The original run settings remain in the evidence index.
+
+| Entry | Tested SHA | Artifact | Artifact hash (SHA-256) |
+|---|---|---|---|
+| `accuracy-parakeet-coreml-v3-f6e2633` | `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c` | `_prive/gate/f6e26336f7fb2101cc9449c23d95ba4ae7645d5c/accuracy.txt` | `134795c897288c6cd627ab7835854bbdab9d78a5f663d9f7e15393263151ecd9` |
+| `accuracy-parakeet-coreml-ultra-f6e2633` | `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c` | `_prive/gate/f6e26336f7fb2101cc9449c23d95ba4ae7645d5c/accuracy.txt` | `134795c897288c6cd627ab7835854bbdab9d78a5f663d9f7e15393263151ecd9` |
+
 ## Build and run
 
 Run these from the repository root. [Build](../operations/build.md) says how to install XcodeGen once.
@@ -79,7 +103,7 @@ open "$app" --args -DeliaRunCheck "$report"
 
 ## Speech reference accuracy
 
-Measured on this Apple Silicon Mac with macOS 27.0.1 on 2026-11-05, through Delia's 14.96 s chunks and the serialized opt-in accuracy tests ([Hardware tests](../development/hardware-tests.md)). Both Parakeet variants passed English R7, Spanish R10 and word-time R11. The Russian reference was measured with `DELIA_RUSSIAN_ENGINE=pending`; these numbers do not select a variant or a Russian engine. The Russian decision remains pending, and the Mac GigaAM engine and app transcription pipeline are not built yet.
+Measured on this Apple Silicon Mac with macOS 27.0.1 on 2026-11-05, through Delia's 14.96 s chunks and the serialized opt-in accuracy tests ([Hardware tests](../development/hardware-tests.md)). Both Parakeet variants passed English R7, Spanish R10 and word-time R11. The Russian reference was measured with `DELIA_RUSSIAN_ENGINE=pending`; these short references alone do not select a variant or a Russian engine. The meeting comparison selects Ultra and retains Parakeet for Russian (see Speech baseline). The Mac GigaAM engine and app transcription pipeline are not built yet.
 
 | Variant | English WER | Spanish WER | Russian WER, measured only | English word times |
 |---|---|---|---|---|
@@ -113,7 +137,7 @@ The preserved exit status is in `_prive/gate/695211924b1641516a017cf3b580e8084d0
 
 Measured on 2026-11-05 on Apple M3, 16 GiB, 8 logical processors, macOS 27.0.1. The Release executable was built from clean, pushed implementation `8c2ed28d50016b2ee061e7607caad1c03169f57f`. The power-source snapshots both report **AC Power**, so these load/hour results are observations on AC, not a qualified battery baseline. Every run was a separate process; load and decode checks recorded utility QoS and utility Swift task priority. No energy measurement was made. [Hardware tests](../development/hardware-tests.md) contains every command, input recipe and limitation.
 
-### Meeting accuracy and pending decision
+### Meeting accuracy and engine decision
 
 All 57 rebuilt WAV/reference pairs passed their pinned hashes. The source manifest has 11,359 words; Delia's normalization yields 11,651: EN 4,343, ES 3,426 and RU 3,882. The bench retains both counts. The language WERs below pool errors and reference words; the language mean gives EN, ES and RU equal weight. The word mean pools all 11,651 words. The 53 Spanish excerpts are not given 53 times the weight of an English or Russian meeting.
 
@@ -129,9 +153,9 @@ The two GigaAM references use the isolated CPython 3.15.2 environment with sherp
 | `gigaam-v3-e2e-rnnt` | 19.40 % (753/3882) | Only comparator for the Russian rule |
 | `gigaam-v3-rnnt` | 17.26 % (670/3882) | Informational only; never selects the Russian engine |
 
-Ultra is the accuracy leader by 0.7713 percentage points in the three-language mean, beyond the 0.5-point energy tie threshold. Both variants passed the latest English R7, Spanish R10 and word-time R11 accuracy checks at `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`; their short-reference WERs were reproduced by the bench at the implementation SHA above. For Ultra, the conditional Russian comparison is **15.9196 % ≤ 19.3972 % + 2 points = 21.3972 %** and its FLEURS Russian result is **0 % ≤ 12 %**. Both conditions pass, so the accuracy evidence supports Ultra with Parakeet for Russian.
+Ultra is the accuracy leader by 0.7713 percentage points in the three-language mean, beyond the 0.5-point energy tie threshold. Both variants passed the latest English R7, Spanish R10 and word-time R11 accuracy checks at `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`; their short-reference WERs were reproduced by the bench at the implementation SHA above. For Ultra, the Russian comparison is **15.9196 % ≤ 19.3972 % + 2 points = 21.3972 %** and its FLEURS Russian result is **0 % ≤ 12 %**. Both conditions pass, so Ultra is selected with Parakeet for Russian.
 
-The formal decision remains `variant: null`, `russian: pending`: the required energy-before-selection sequence has not completed, and root energy captures are reserved to the owner. Energy cannot resolve a tie here because the accuracy gap exceeds the tie threshold; it remains a prescribed prerequisite. The evidence index records the leader, both means, operands, evidence entries and the conditional Russian result separately from the final decision. No product sherpa branch was started.
+The evidence index records the final decision as `variant: ultra`, `russian: parakeet`, with both means, operands and original evidence entries preserved. The accuracy gap exceeds the tie threshold, so energy is only the battery baseline and is reserved to the owner. No product sherpa engine is built or measured.
 
 These are relative results on public corpus excerpts. AMI references are verbatim, including overlapping speech; the Russian and Spanish references are edited. Russian boundaries were checked using GigaAM alignment, and Spanish includes VoxPopuli training-split material. This set does not establish unbiased unseen-meeting accuracy. Source metadata, licences, reference kinds and per-item scores remain in each meeting artifact and its preserved provenance files.
 

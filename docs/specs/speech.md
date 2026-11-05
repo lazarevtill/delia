@@ -4,7 +4,7 @@ How a recording becomes words with their times on the computer: the engines, the
 
 ## What the user sees
 
-The Mac Parakeet module implements local model loading and chunk decoding through FluidAudio. Its variant selection, model presence check, concurrent setup, privacy settings at the loader boundary and token-time mapping are tested without models. Opt-in hardware tests check English and Spanish accuracy and English word times for both variants, and measure Russian accuracy while the Russian engine decision is pending. Its engine interface, chunked transcription through a reader and warm-up are tested with fake engines. The Mac GigaAM engine and app transcription pipeline are not built yet.
+The Mac Parakeet module implements local model loading and chunk decoding through FluidAudio. Its variant selection, model presence check, concurrent setup, privacy settings at the loader boundary and token-time mapping are tested without models. Opt-in hardware tests check English and Spanish accuracy and English word times for both variants, and measure Russian accuracy, enforcing R9 when `DELIA_RUSSIAN_ENGINE=parakeet`. Its engine interface, chunked transcription through a reader and warm-up are tested with fake engines. The Mac GigaAM engine and app transcription pipeline are not built yet.
 
 The user-facing behaviour below is implemented on Windows:
 
