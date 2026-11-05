@@ -1,6 +1,6 @@
 # Storage
 
-What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`, `apps/windows/crates/delia-net`, `apps/mac/Packages/DeliaKit` and `tools/delialib/models.py`.
+What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`, `apps/windows/crates/delia-net`, `apps/mac/Packages/DeliaKit`, `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteCodec.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteStore.swift` and `tools/delialib/models.py`.
 
 ## Data folder
 
@@ -15,7 +15,7 @@ On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](.
 - `models/<set>/`: the files of each model set in `shared/config/models.json`, downloaded by `apps/windows/crates/delia-net/src/download.rs` ([Model downloads](../specs/models.md)). A file being downloaded is `<file>.part` until its size and sha256 match.
 - `EBWebView\`: the WebView2 profile of the main window.
 
-On the Mac the data folder is `~/Library/Application Support/cloud.lazarev.delia/` ([Mac](../platforms/mac.md)). It holds `setup-state.json` (and a `.bad` file if an invalid file was successfully set aside), written by `apps/mac/Packages/DeliaKit/Sources/DeliaStore/SetupState.swift` in the same format and with the same rule for a file that is not valid.
+On the Mac the data folder is `~/Library/Application Support/cloud.lazarev.delia/` ([Mac](../platforms/mac.md)). The app writes `setup-state.json` (and a `.bad` file if an invalid file was successfully set aside) through `apps/mac/Packages/DeliaKit/Sources/DeliaStore/SetupState.swift`, in the same format and with the same rule for a file that is not valid. The note-store package provides `notes/<id>/note.json`, an optional `note.json.bad`, and `mic.wav` and `system.wav` in each note folder. The app does not yet instantiate that store.
 
 The Mac model-fetching tool also defaults to `models/<set>/` there; `DELIA_MODELS_DIR` or `--dir` selects another folder. `shared/config/models-mac.json` lists every file under each compiled Core ML model folder, so a row's path may have several parts. The tool stages each file as `<file>.part` and checks its size and sha256. The Mac app has no model-download setup step. Speech tests and the bench load the local files; bench measurements and private meeting inputs are kept outside tracked source under `_prive/` ([Hardware tests](../development/hardware-tests.md)).
 
@@ -28,17 +28,25 @@ The Mac model-fetching tool also defaults to `models/<set>/` there; `DELIA_MODEL
 | `heldAttempts` | 10 | How many times a whole-file write tries to rename its temp file over a file another program holds, and a read of `setup-state.json` or `settings.json` tries to read it. |
 | `heldRetryMs` | 50 | How long it waits between two tries. |
 
-On the Mac, `apps/mac/Packages/DeliaKit/Sources/DeliaStore/AtomicWrite.swift` writes `setup-state.json` the same way, flushing it with `F_FULLFSYNC` (falling back to file synchronization on ENOTSUP, EINVAL or ENOTTY), and at launch removes the temp files a killed write left in the data folder. macOS has no share modes, so no other program holds a file the way it can on Windows: nothing is tried again, and a `setup-state.json` that cannot be read is an error at once and is left where it is. Only Windows reads `heldAttempts` and `heldRetryMs`.
+On the Mac, `apps/mac/Packages/DeliaKit/Sources/DeliaStore/AtomicWrite.swift` writes `setup-state.json` and each `note.json` the same way, flushing it with `F_FULLFSYNC` (falling back to file synchronization on ENOTSUP, EINVAL or ENOTTY), and removes owned temp files a killed write left in the data folder at launch and in each note folder when the store is initialized. Cleanup must run after acquiring the instance lease. macOS has no share modes, so no other program holds a file the way it can on Windows: nothing is tried again, and a `setup-state.json` that cannot be read is an error at once and is left where it is. Only Windows reads `heldAttempts` and `heldRetryMs`.
 
 The Windows app writes a model file to `<file>.part` and flushes it to disk, then renames it into place only when its size and sha256 match. The `models` tool closes its `.part` before renaming it after the same size and sha256 checks; it does not explicitly flush it to disk.
 
 The Windows retry helper retries only OS errors 5, 32 and 33. Model-file renames do not use it: a failed rename fails the download and attempts to delete the `.part`. Cached valid models return before stale `.part` cleanup. Temp cleanup removes regular files matching `<name>.<digits>.<digits>.tmp`; it is best effort.
 
-## Save boundaries
+## Windows save boundaries
 
 A new Windows recording is saved before capture opens. The final ready note and global meeting-language setting update memory only after a successful save. Other note changes keep their memory state when saving fails, and setup save failures also leave the runner changed. [Recording](../specs/recording.md) describes what can be lost at restart.
 
-Retention can delete one WAV while the other is locked. Re-transcription is offered when either WAV path exists; it does not check that all original sources remain. [Recording](../specs/recording.md) R31 and R32 describe the sweep and replacement transcript.
+Windows retention can delete one WAV while the other is locked. Re-transcription is offered when either WAV path exists; it does not check that all original sources remain. [Recording](../specs/recording.md) R31 and R32 describe the sweep and replacement transcript.
+
+## Mac notes
+
+DeliaStore owns notes through a serial NoteStore actor. Each notes/id folder contains note.json and the capture WAVs. A save validates the complete note, writes a same-directory temporary file, flushes and atomically renames it with writeAtomic. Only owned stale temp files are cleaned after the instance lease. The Mac envelope and quarantine rules are in [Note file](../specs/note.md).
+
+list returns ListedNote headers and audioKept, never transcripts, speaker arrays or My notes. load reads one full note. update is an available mutation API that reads the latest note and atomically applies the supplied change under the store actor, preserving other fields. create persists the recording before returning its id. participate durably enrolls each prepared source before its IOProc starts. captureStatus accepts only the recording generation and a newer sequence while the note is still recording. recover(length:reconcile:) preserves participation, persists the exact target, reconciles every expected WAV, persists processing and returns ResumeCandidate(id:endMs:); missing audio is recorded as failed instead. The caller supplies both WAV functions, so storage has no audio-module dependency.
+
+saveReadyThenSweep saves first and invokes retention only on success. sweep counts bytes of ready-note WAVs, including partial leftovers, deletes oldest first and continues when deletion fails. It returns affected ids for list invalidation. Recording, processing and failed audio is never budget-deleted. audioKept requires every recorded source, including a silent open source. A full-note parse error discovered during recovery is surfaced rather than silently losing that note.
 
 ## Clocks
 

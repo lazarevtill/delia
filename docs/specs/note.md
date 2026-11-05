@@ -1,8 +1,8 @@
 # Note file
 
-The Windows note schema and Markdown export in `apps/windows/crates/delia-store`, `apps/windows/crates/delia-core` and `apps/windows/shell`, with fixtures in `shared/fixtures/note/`.
+The Windows note schema and Markdown export in `apps/windows/crates/delia-store`, `apps/windows/crates/delia-core` and `apps/windows/shell`, with Windows fixtures in `shared/fixtures/note/`, and the Mac note contracts in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/CaptureTypes.swift`, codec and store in `apps/mac/Packages/DeliaKit/Sources/DeliaStore`, and fixtures in `shared/fixtures/mac-note/`.
 
-Mac has no note store or export implementation. The rules below describe Windows.
+The Mac package provides the note codec and store described below; its app does not yet use them and has no export implementation. User-facing behaviour and the unqualified schema/rules below describe Windows.
 
 ## What the user sees
 
@@ -14,7 +14,7 @@ Mac has no note store or export implementation. The rules below describe Windows
 
 ## Schema
 
-The writer emits keys in this order. The reader accepts other key orders and whitespace. All keys are required, and numeric fields accept only integers. Unix times are signed 64-bit values, line times are unsigned 64-bit values, and colour indices are unsigned 32-bit values.
+The Windows schema is shown below. Its writer emits keys in this order. The reader accepts other key orders and whitespace. All keys are required, and numeric fields accept only integers. Unix times are signed 64-bit values, line times are unsigned 64-bit values, and colour indices are unsigned 32-bit values.
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -33,9 +33,17 @@ The writer emits keys in this order. The reader accepts other key orders and whi
 
 The pipeline's error codes are listed in [Recording and transcription](recording.md#fixtures). The reader checks the print's component range, but not its length, norm or model hash format. It does not require unique speaker/line ids or validate `startLocal` as a date. Names such as Me and Person 2 are automatic source/voice labels, not verified identities.
 
+### Mac envelope
+
+On the Mac, note.json is a single JSON object with header and body. The header holds schemaVersion, id, title, startMs, optional endMs and exact stopSamples, startLocal, status, language, sources and recorded (the explicitly enrolled source kinds). Optional captureGeneration and captureSequence identify status updates. The body holds required myNotes (plain text, initially empty), optional error, speakers and lines. Shared field meanings and enum spellings in the Windows table apply except for the explicit Mac differences here. Mac nil values are omitted. Windows keeps its existing schema and has no compatibility requirement with this format.
+
+Mac R1 uses compact JSON with sorted keys within header and body, unescaped non-ASCII and slashes, LF, and a final newline. The first line is {"header": followed by the complete encoded header and a comma; the second line is "body": followed by the body and the outer closing brace. Header size is bounded by recording.mac.headerLimitBytes. Mac R2 replays shared/fixtures/mac-note; Windows keeps shared/fixtures/note. Mac R3 rejects duplicate keys at every depth, unknown fields, non-integer numbers and the same invalid values listed above; myNotes is required. The envelope version is inspected before current-version integer/schema validation. A newer schema version with fractional fields or a different body is preserved and reported separately.
+
+Mac R6: listing reads only the first line and reports unreadable headers; selecting a note validates its body. A malformed current-version full note is moved to note.json.bad, replacing an older .bad, only after it has been read successfully. An I/O failure, a newer version or a failed quarantine never permits a replacement with defaults. Listing itself never moves files. A body error can therefore be discovered on selection after its valid header appeared in the list.
+
 ## Rules
 
-- **R1** A note file is UTF-8 JSON in canonical form:
+- **R1** A Windows note file is UTF-8 JSON in canonical form:
   - 2-space indentation, `": "` after a key and `,` at the end of a line
   - the keys in schema order
   - `[]` for an empty list and `{}` for an empty object
@@ -44,8 +52,8 @@ The pipeline's error codes are listed in [Recording and transcription](recording
   - only `"`, `\` and U+0000–U+001F escaped, as `\"`, `\\`, `\b`, `\t`, `\n`, `\f`, `\r`, and otherwise `\u00xx` with lowercase hex
 
   This is exactly Python's `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` and Rust's `serde_json::to_vec_pretty` plus `"\n"`.
-- **R2** Every file in `shared/fixtures/note/valid/` is read and written back byte-for-byte identical.
-- **R3** A file is rejected, and every file in `shared/fixtures/note/invalid/` is rejected, when any of these holds:
+- **R2** On Windows, every file in `shared/fixtures/note/valid/` is read and written back byte-for-byte identical. Mac R1–R3 use the [Mac envelope](#mac-envelope) and its separate fixtures.
+- **R3** On Windows, a file is rejected, and every file in `shared/fixtures/note/invalid/` is rejected, when any of these holds (Mac R3: [Mac envelope](#mac-envelope)):
   - it is not UTF-8 JSON
   - `schemaVersion` is missing, not an integer, or not 1; a higher version reports "made by a newer Delia"
   - a key is missing or unknown, or a value has the wrong type or is a non-integer number
@@ -59,7 +67,7 @@ The pipeline's error codes are listed in [Recording and transcription](recording
   Saving a note that would be rejected is refused: nothing is written, and a note file already on disk stays as it was.
 - **R4** The Markdown export is exactly the algorithm below. Each JSON fixture in `shared/fixtures/note/export/` names a valid note and the labels, and the `.md` file it names is the expected output, byte for byte.
 - **R5** A note's folder name equals its `id`. A file whose `id` differs is not loaded.
-- **R6** A note file that can't be read is never changed, moved or deleted. It is not listed, and the Notes page says how many notes could not be opened.
+- **R6** On Windows, a note file that can't be read is never changed, moved or deleted. It is not listed, and the Notes page says how many notes could not be opened. Mac header listing and full-note quarantine follow the [Mac envelope](#mac-envelope); a valid listed header does not prove a valid body.
 - **R7** At load, notes sort by descending `(startMs, id length, id)`. The id order is numeric for the positive decimal ids Delia creates, but the reader also accepts letters and hyphens. New recordings are inserted at the front without re-sorting; a backward wall-clock change can leave the in-memory list out of timestamp order until restart.
 - **R8** A new note's id is its `startMs` in decimal. While a path of that name exists, the number goes up by one.
 - **R9** Export asks where to save with the Windows Save As dialog, which confirms before overwriting. The file is written whole, through a temp file `<name>.<pid>.<n>.tmp` beside it: a write that fails leaves a file it was replacing as it was, and a kill during the write can leave the temp file there, as Delia never clears the user's folders. Cancelling writes no file, and exporting never changes the stored note.
@@ -96,7 +104,7 @@ The schema version is the constant `SCHEMA_VERSION` in `apps/windows/crates/deli
 
 ## Fixtures
 
-Windows tests read every fixture in `shared/fixtures/note/`. Mac has no consumer, as recorded in `shared/fixtures/pending.json`. `python tools/delia.py check` checks only the formatting part of R1, on the `.json` files in `shared/fixtures/note/valid/`: each must be byte-identical to `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` of its own content. It checks neither the key order nor the schema.
+Windows tests read every fixture in `shared/fixtures/note/`. Mac has no consumer for that Windows family, as recorded in `shared/fixtures/pending.json`. `python tools/delia.py check` checks only the formatting part of R1, on the `.json` files in `shared/fixtures/note/valid/`: each must be byte-identical to `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` of its own content. It checks neither the key order nor the schema.
 
 - `valid/` (R1, R2):
   - `recording.json`: status recording, `endMs` null, two sources with no devices, `received` false, peak 0 and no warnings; no speakers, no lines.
@@ -111,7 +119,11 @@ Windows tests read every fixture in `shared/fixtures/note/`. Mac has no consumer
   - `no-speech-ru.json`: `valid/no-speech.json` with labels `{"transcript": "Расшифровка", "minutes": "мин"}` and `export/no-speech-ru.md`; the output has no transcript section.
   - `trailing-whitespace.json`: `valid/trailing-whitespace.json` with the English labels and `export/trailing-whitespace.md`; the title and the line are right-trimmed and keep their emoji.
 
+Mac tests replay every file in `shared/fixtures/mac-note/`: `valid.json` round-trips byte for byte and `duplicate.json` is rejected. Windows is pending for this Mac-only format; the Windows note family remains pending on Mac until its applicable semantics and exports have a consumer.
+
 ## Code
+
+- Mac: `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteCodec.swift` implements the strict envelope (R1–R3), `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteStore.swift` owns serial saves, listing and quarantine (R3, R5–R8), and `apps/mac/Packages/DeliaKit/Tests/DeliaStoreTests/NoteTests.swift` replays the Mac fixtures and exercises listing, invalid saves and newer-version preservation.
 
 - Windows: the note types with their file spellings in `apps/windows/crates/delia-core/src/note.rs`, the Markdown export (R4) in `apps/windows/crates/delia-core/src/markdown.rs`, the note file reader and writer (R1 to R3) in `apps/windows/crates/delia-store/src/note_file.rs`, the note store (the refused save of R3, R5 to R8) in `apps/windows/crates/delia-store/src/notes.rs`, and the fixture test in `apps/windows/crates/delia-store/tests/note_fixtures.rs`.
 - Windows: the export command and the file name it offers (R9) in `apps/windows/shell/src/notes.rs`, and the Save As dialog on its own COM apartment in `apps/windows/shell/src/export.rs`.

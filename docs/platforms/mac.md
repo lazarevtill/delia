@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations and the battery energy baseline with its validation limits. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, setup steps, note-store module and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations and the battery energy baseline with its validation limits. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
 
 ## Identity
 
@@ -14,7 +14,7 @@ The Mac app's identity, data folder, menu-bar icon, main window, setup steps and
 - The data folder is `~/Library/Application Support/cloud.lazarev.delia/`, created after acquiring the instance lease, with the identifier from the bundled `app.json`.
 - Ordinary startup failures show a generic localized unexpected-error alert with the error description, then Delia exits with code 1. Test-launch failures, invalid test-data paths, Release test-data arguments and unacknowledged secondary launches log a public error code and exit 1 without an alert. A requested run-check file receives `error <code>`.
 - Debug test launches may use `-DeliaCheckData <folder>` only for an absolute path strictly inside the resolved `_prive/` of the checkout that built the executable. Before opening or creating application data, Delia rejects symlinks in the original path, resolves it and checks component-wise containment. Release rejects the argument before acquiring a lease or opening application data; it never falls back to Application Support.
-- It holds `setup-state.json` ([Storage](../architecture/storage.md)).
+- The app writes `setup-state.json`; the note-store module provides `notes/<id>/note.json` and per-source WAV paths ([Storage](../architecture/storage.md)).
 - Errors go to the unified log as error codes only, with the bundle identifier as the subsystem: `/usr/bin/log show --last 1h --predicate 'subsystem == "cloud.lazarev.delia"'`. Delia writes no log file of its own.
 
 ## Single instance
@@ -41,7 +41,15 @@ The isolated check is `python3 apps/mac/scripts/instance-check.py`, after Debug 
   - Settings has a Setup section with the same step list as the Setup page: each step's state and reason, Retry and Skip on a failed step, and Run again on a done or skipped one.
 - Fonts and colours are the system's, light or dark as the system is. Texts are in the system UI language ([Strings](../development/strings.md)).
 
-Home has no content after setup completes. The app has no recording, transcription, model download, note storage or export implementation.
+Home has no content after setup completes. The app has no recording, transcription, model download or export implementation and does not instantiate a note store or recorder.
+
+## Note store module
+
+`apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteCodec.swift` validates a strict, independent Mac header/body envelope with required plain-text `myNotes` and omitted nil fields. `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteStore.swift` serializes note mutations. `create` persists a recording before returning, `update` applies a change to the latest saved note, `beginCapture` sets its generation, `participate` durably enrolls a prepared source, and `captureStatus` rejects stale generations and sequences. `removeUnstarted` only removes a recording with no enrolled sources.
+
+`list` returns headers and audio availability without decoding the body. `load` validates the full note and quarantines malformed current-version files only after reading them successfully; newer versions and I/O failures preserve the original. `recover(length:reconcile:)` preserves the enrolled sources, persists an exact stop target, reconciles all expected WAVs through caller-supplied functions, saves processing and returns resume candidates. It starts no decoder. `audioKept` requires every enrolled source's regular, nonsymlink WAV of at least 44 bytes. `saveReadyThenSweep` saves before retention, and `sweep` counts partial ready-note WAV leftovers and reports affected ids.
+
+The app does not instantiate a note store or recorder. A store must be initialized after the instance lease because initialization cleans per-note stale temp files. Package tests in `apps/mac/Packages/DeliaKit/Tests/DeliaStoreTests/NoteTests.swift` exercise these APIs and the Mac fixtures. [Note file](../specs/note.md#mac-envelope) and [Storage](../architecture/storage.md#mac-notes) describe the contracts.
 
 ## Setup on the Mac
 
