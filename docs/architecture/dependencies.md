@@ -1,6 +1,6 @@
 # Dependencies
 
-The direct dependencies, toolchain settings and selected transitive dependencies in `apps/windows/Cargo.toml`, `apps/windows/crates`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `apps/windows/Cargo.lock`, `apps/windows/package-lock.json`, `apps/mac/Packages`, `apps/mac/project.yml`, `apps/mac/scripts/check-all.sh`, `apps/mac/Packages/DeliaKit/Package.resolved`, `shared/config/libraries.json`, `shared/config/gigaam-reference-requirements.txt` and `.github/workflows/`.
+The direct dependencies, toolchain settings and selected transitive dependencies in `apps/windows/Cargo.toml`, `apps/windows/crates`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `apps/windows/Cargo.lock`, `apps/windows/package-lock.json`, `apps/mac/Packages`, `apps/mac/project.yml`, `apps/mac/scripts/check-all.sh`, `apps/mac/Packages/DeliaKit/Package.resolved`, `shared/config/libraries.json`, `shared/config/gigaam-reference-requirements.txt`, `shared/config/meetings.json`, `tools/meetings-fetch.sh` and `.github/workflows/`.
 
 Never adopt a package version published less than 14 days ago, or a replacement package from an unknown single maintainer to fix an advisory; the repository rule is to choose the latest stable release at least 14 days old and pin it exactly. The table describes the versions actually selected. FluidAudio 0.18.2 is an owner-authorized exception to the 14-day minimum: it is pinned to its exact upstream version and commit; the accuracy and energy evidence is in [Mac](../platforms/mac.md).
 
@@ -52,6 +52,12 @@ The isolated Python environment uses [sherpa-onnx 1.13.8](https://pypi.org/proje
 
 The complete dependency closure is locked with wheel SHA-256 values in `shared/config/gigaam-reference-requirements.txt`. The [hardware recipe](../development/hardware-tests.md) uses `--only-binary=:all: --require-hashes`; no source build or unconstrained dependency resolution is permitted. Python's standard library reads PCM16, so NumPy is not needed by this runner.
 
+
+## Meeting corpus converter
+
+| Name | Recipe version | Why | Checked |
+|---|---|---|---|
+| FFmpeg | 9.0.2 | Decodes the pinned public corpus inputs to mono 16 kHz PCM16 for `tools/meetings-fetch.sh`. The version is recorded in `shared/config/meetings.json`; every rebuilt WAV must match its exact SHA-256. [Upstream](https://ffmpeg.org/download.html) lists 9.0.2, released 2026-09-18, as the latest stable release; it meets the 14-day rule. The tool reports the local converter version and rejects differing output bytes. | 2026-11-05 |
 
 ## Pin boundaries
 

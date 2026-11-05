@@ -149,23 +149,34 @@ open "$app" --args -DeliaRunCheck "$report"
 
 ### Retained engine acceptance
 
-The clean selection commit `377d97bb3cde26f0734d0945ad6f52400c584f21` passed the complete `apps/mac/scripts/check-all.sh` with exit 0 and no warnings: 131 Python tool tests, the shared repository checks, both Swift packages, Xcode project generation and the Debug app build. The tree stayed clean after the checks and accuracy run.
+The clean implementation `88aa9ee603113e96d0d21b8ab1aa632d5e1a3d98` passed the complete `apps/mac/scripts/check-all.sh` with exit 0 and no warnings: 132 Python tool tests, the shared checks, 16 DeliaCore tests, 62 DeliaKit tests, Xcode project generation and the Debug app build. The tree stayed clean after the checks and measurements.
 
-With `DELIA_HW_TESTS=1 DELIA_RUSSIAN_ENGINE=parakeet`, the final accuracy suite passed all 13 tests, including the pure validation regressions and one Ultra case for each hardware test. English R7 is **0.00 % (0/126)**, Spanish R10 **1.92 % (1/52)** and Russian R9 **0.00 % (0/60)**. R11 matched **126/126** words, all within 0.5 s, with worst offset **0.29 s**; every decoded word also passed ordering and audio-bound checks. All 18 retained Ultra model files passed their pinned size and SHA-256 checks.
+With `DELIA_HW_TESTS=1 DELIA_RUSSIAN_ENGINE=parakeet`, the accuracy suite passed all 13 tests, including the pure validation regressions and one Ultra case for each hardware test. English R7 is **0.00 % (0/126)**, Spanish R10 **1.92 % (1/52)** and Russian R9 **0.00 % (0/60)**. R11 matched **126/126** words, all within 0.5 s, with worst offset **0.29 s**; every decoded word passed ordering and audio-bound checks. All 18 retained Ultra model files passed their pinned size and SHA-256 checks. The three Release single-file reference runs reproduced those WERs. All 57 meeting item scores and aggregates match the preceding measurements: Ultra remains at **13.26 %** mean language WER and **15.92 %** Russian WER.
 
-The evidence entry is `accuracy-parakeet-coreml-ultra-377d97b`. Every artifact below is under `_prive/gate/377d97bb3cde26f0734d0945ad6f52400c584f21/` and retains that actual tested SHA in `_prive/gate/evidence.json`:
+The evidence entries are `accuracy-parakeet-coreml-ultra-88aa9ee` and `meetings-ultra-88aa9ee`. Every artifact below is under `_prive/gate/88aa9ee603113e96d0d21b8ab1aa632d5e1a3d98/`, with that actual tested SHA in `_prive/gate/evidence.json`:
 
 | Artifact | SHA-256 |
 |---|---|
-| `accuracy.txt` | `db08ede6f8d7dca2bab58d815dbe710ea8042e549d5f1a98d885bc9c5f956e7b` |
-| `accuracy.exit-status.txt` | `9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa` |
-| `check-all.txt` | `ce00c24577f4b59ec916267ec13b72b7aa661dce2cefabc7c4649940e9e8fb0d` |
-| `check-all.exit-status.txt` | `9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa` |
-| `model-verification.json` | `fc46a69e33fd449ee9dfc65ea106adce9b69ac75d848cd526cf7485c6d75ae53` |
+| `accuracy.stdout.txt` | `4395d242c653c06a649251e5570b331ffd9c5daf11287f939b863249f3267e8b` |
+| `accuracy.exit.txt` | `9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa` |
+| `check-all.txt` | `1ccfd2748788bf37a507fb52494cc0c064c8f0608770cd8c1680a30c69dd95f6` |
+| `check-all.exit.txt` | `9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa` |
+| `model-verification.json` | `0f9013b02bcd97730995bf347d0e5c726f0eabef99adff67df00db458c9df083` |
+| `meetings-ultra.json` | `b63e3421d567ec83483d3934f33a202ce070061c0d149e883080bde138ddd258` |
+| `hour-summary.json` | `f54076ba3319d2409f55084098bcd83ccbd5deb4d2605473f7f1a86262d48b4e` |
 
-Earlier meeting and baseline evidence still applies to the selected engine. The speech engine, DeliaCore sources, bench and dependency pins are unchanged from `e432aa2028f1165ccdefa62aa74654dfab2a49ba`; the retained Ultra model rows and inference settings are identical. Selection changes only the default to the already-measured Ultra and removes v3. The additional energy settings configure the capture wrapper, not inference. The same-item GigaAM reference and the older load, hour and placement observations retain their original SHA and power-source limits.
+The same clean implementation repeated three English-hour and three Russian-hour runs on **AC Power** after single-file WAV validation was added. Each row is the median of three runs; swap is the largest system-wide after-minus-before change. All runs used utility QoS and task priority. These are timing and memory observations, not battery energy measurements.
 
-The owner's energy evidence remains attributed to `a9c9142f51da1e6a9c1385de783071ead3acadb6`. The current parser reproduces the accepted Ultra report byte for byte. The later bench changes isolate decode timing and reject failed CPU reads, without changing successful inference or the whole-process power integral; the sampler changes strengthen capture validation. No new energy value is claimed for the selection commit. The acceptance documentation changes no measured implementation, so it requires no further accuracy, meeting, bench or energy run.
+| Ultra audio | Decode s | Decode CPU s | Real-time factor | Peak MB | Largest swap delta, bytes |
+|---|---:|---:|---:|---:|---:|
+| en | 33.43 | 30.11 | 107.8× | 214.1 | 128385024 |
+| ru | 31.68 | 31.50 | 113.7× | 203.3 | -25165824 |
+
+The English swap increase cannot be attributed solely to the bench; Russian swap decreased in every run. Median decode/CPU times improved over the earlier AC observations and peak footprints stayed within 1 %. The input WAV hashes are unchanged. The committed meeting recipe rebuilt all 114 audio/reference files plus the manifest, provenance and alignment byte for byte; its checksum file also matches.
+
+The eligible-wheel GigaAM references are under `_prive/gate/58ffa34a11273662f4cb250da02981bf14f877e8/`, entries `meetings-gigaam-v3-e2e-rnnt-58ffa34` and `meetings-gigaam-v3-rnnt-58ffa34`. Their 1.13.8 runner and scorer are unchanged by the later single-file format check. They remain **19.40 %** and **17.26 %**; the Russian decision still passes **15.9196 % ≤ 19.3972 % + 2 points**. Older reference entries retain their actual versions and SHAs.
+
+Earlier cold/cached load and compute-placement evidence still applies: model loading, compute configuration, FluidAudio, retained Ultra model files and inference settings have not changed. The owner's accepted energy evidence retains SHA `a9c9142f51da1e6a9c1385de783071ead3acadb6` and median **195.8 J**. The sampler now detects root-owned processes without `kill -0` and confirms bounded shutdown; valid earlier power integrals are unchanged. Fresh privileged sampler/battery captures are owner-run and have not been taken with the revised wrapper. No new energy value is claimed. The acceptance documentation changes no measured implementation, so its final commit needs no further accuracy, meeting, bench or energy run.
 
 ### Variant comparison
 
@@ -201,7 +212,7 @@ The preserved exit status is in `_prive/gate/695211924b1641516a017cf3b580e8084d0
 
 ## Speech bench measurements
 
-Measured on 2026-11-05 on Apple M3, 16 GiB, 8 logical processors, macOS 27.0.1. The load, short-reference, hour, placement and GigaAM reference results use the Release executable built from clean, pushed implementation `8c2ed28d50016b2ee061e7607caad1c03169f57f`. The Parakeet meeting measurements below use `e432aa2028f1165ccdefa62aa74654dfab2a49ba`. The power-source snapshots report **AC Power**, so these are observations on AC, not a qualified battery baseline. Every run was a separate process; load and decode checks recorded utility QoS and utility Swift task priority. These bench runs do not measure energy. [Hardware tests](../development/hardware-tests.md) contains every command, input recipe and limitation.
+Measured on 2026-11-05 on Apple M3, 16 GiB, 8 logical processors, macOS 27.0.1. The original load, short-reference, hour, placement and GigaAM reference results use the Release executable built from clean, pushed implementation `8c2ed28d50016b2ee061e7607caad1c03169f57f`. The Parakeet meeting measurements below use `e432aa2028f1165ccdefa62aa74654dfab2a49ba`. The power-source snapshots report **AC Power**, so these are observations on AC, not a qualified battery baseline. Every run was a separate process; load and decode checks recorded utility QoS and utility Swift task priority. These bench runs do not measure energy. [Hardware tests](../development/hardware-tests.md) contains every command, input recipe and limitation.
 
 ### Meeting accuracy and engine decision
 
