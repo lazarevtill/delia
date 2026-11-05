@@ -41,12 +41,13 @@ while True:
 '''
 
 CHILD = r'''
-import pathlib, sys
+import os, pathlib, sys, time
 mode, capture, events, output = sys.argv[1:5]
 if mode == "failed-child":
     sys.exit(7)
 ready = pathlib.Path(sys.argv[sys.argv.index("--energy-ready") + 1])
 print('{"complete": true}', flush=True)
+time.sleep(float(os.environ["TEST_CHILD_DELAY"]))
 ready.write_text("ready\n")
 ack = sys.stdin.readline()
 with pathlib.Path(events).open("a") as event:
@@ -111,7 +112,7 @@ sample bench "$TEST_ROOT/capture.txt" "$TEST_PYTHON" "$TEST_ROOT/child.py" "$TES
 
 
 class SpeechEnergyCapture(unittest.TestCase):
-    def run_capture(self, mode):
+    def run_capture(self, mode, child_delay=0):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -121,7 +122,7 @@ class SpeechEnergyCapture(unittest.TestCase):
         sudo.write_text(f"#!{sys.executable}\n" + SUDO)
         sudo.chmod(0o755)
         env = dict(os.environ, TEST_ROOT=str(root), TEST_MODE=mode, TEST_PYTHON=sys.executable,
-                   PATH=str(root) + os.pathsep + os.environ["PATH"])
+                   TEST_CHILD_DELAY=str(child_delay), PATH=str(root) + os.pathsep + os.environ["PATH"])
         # A deliberately unterminated child must not keep communicate()'s pipes open after the script exits.
         with (root / "stdout.txt").open("w") as out, (root / "stderr.txt").open("w") as err:
             process = subprocess.Popen(["bash", "-c", HARNESS, "test", str(SCRIPT)], cwd=ROOT,
@@ -200,11 +201,15 @@ class SpeechEnergyCapture(unittest.TestCase):
             self.assertEqual(result.stdout.splitlines(), ["example.energy-test", "5", "7", "0.4", "0.03", "2"])
 
     def test_acknowledgement_waits_for_a_complete_terminal_sample(self):
-        root, result, capture = self.run_capture("complete")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((root / "events.txt").read_text().splitlines(), ["complete", "ack"])
-        self.assertTrue((root / "result.json").exists())
-        self.assertTrue(capture.rstrip().endswith("DELIA_CAPTURE_OK"))
+        for delay in (0, 0.2):  # Include readiness later than the 50 ms sampling interval.
+            with self.subTest(child_delay=delay):
+                root, result, capture = self.run_capture("complete", child_delay=delay)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                events = (root / "events.txt").read_text().splitlines()
+                self.assertEqual(events[-2:], ["complete", "ack"])
+                self.assertTrue(all(event == "complete" for event in events[:-2]), events)
+                self.assertTrue((root / "result.json").exists())
+                self.assertTrue(capture.rstrip().endswith("DELIA_CAPTURE_OK"))
 
     def test_a_failed_child_is_rejected_before_and_after_ready(self):
         for mode in ("failed-child", "failed-after-ready"):
