@@ -25,7 +25,7 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 | Area | Contents and documentation |
 |---|---|
 | `apps/mac/App` | SwiftUI entry point, AppKit menu/window integration, setup executor, five page/view files and generated strings. [Mac](../platforms/mac.md). |
-| `apps/mac/Packages/DeliaCore` | Product and target `DeliaCore`; test target `DeliaCoreTests`. Setup runner, version and disk-space rules, plus sample/time conversion, quiet cuts, chunk planning, timed words and word-error comparison. [Guided setup](../specs/setup.md), [Speech](../specs/speech.md). |
+| `apps/mac/Packages/DeliaCore` | Product and target `DeliaCore`; test target `DeliaCoreTests`. Setup runner, version and disk-space rules, plus sample/time conversion, quiet cuts, chunk planning, timed words and word-error comparison. Capture and note data contracts, configuration validation, pure timeline alignment and retention ordering. [Guided setup](../specs/setup.md), [Speech](../specs/speech.md), [Recording](../specs/recording.md). |
 | `apps/mac/Packages/DeliaKit` | Library products and targets `DeliaStore`, `DeliaAudio` and `DeliaSpeech`, each with its own test target; executable target `DeliaSpeechBench` (product `delia-speech-bench`) and `DeliaSpeechBenchTests`. Store provides data-folder, atomic-write, setup-state, disk and clock helpers. Audio reads WAVs. Speech loads local Parakeet Ultra/v3 through FluidAudio; the bench measures and scores speech, exports reference chunks and scores verified GigaAM hypotheses. The app links only DeliaStore from this package. [Storage](storage.md), [Speech](../specs/speech.md), [Hardware tests](../development/hardware-tests.md). |
 | `apps/mac/Packages/DeliaKit/Package.resolved` | FluidAudio 0.18.2's exact revision; `Package.swift` selects the exact version with no traits. [Dependencies](dependencies.md). |
 | `apps/mac/project.yml` | XcodeGen application target, local package dependencies, shared bundle resources, macOS floor, arm64 and Swift 6 language mode. [Mac](../platforms/mac.md). |
@@ -37,22 +37,23 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 
 | Area | Contents and readers |
 |---|---|
-| `shared/config` | Ten JSON files, including `models-mac.json`, plus the hash-pinned GigaAM reference wheel requirements. [Shared configuration](configuration.md) lists each reader, speech defaults and energy settings. |
+| `shared/config` | Twelve JSON files, including `models-mac.json` and `mac-capture-checks.json`, plus the hash-pinned GigaAM reference wheel requirements. [Shared configuration](configuration.md) lists each reader, speech defaults and energy settings. |
 | `shared/strings/catalog.json` | English and Russian text. Generates TypeScript, Rust and Swift accessors. [Strings](../development/strings.md). |
 | `shared/fixtures/setup` | Setup traces and version comparisons, read by Rust and Swift tests. [Guided setup](../specs/setup.md). |
 | `shared/fixtures/recording` | Pipeline traces, Auto language decisions and retention ordering. [Recording](../specs/recording.md). |
+| `shared/fixtures/mac-capture` | Pure timeline alignment cases replayed by Mac tests, with Windows pending. [Recording](../specs/recording.md). |
 | `shared/fixtures/note` | Valid and invalid JSON notes and exact Markdown exports. [Note file](../specs/note.md). |
 | `shared/fixtures/models` | Redirect URL and host cases. [Model downloads](../specs/models.md). |
 | `shared/fixtures/speech` | Five WAV references, English/Spanish/Russian transcripts, English word times, speaker truth and provenance; sanitized energy captures and source hashes for parser tests. [Speech](../specs/speech.md), [Hardware tests](../development/hardware-tests.md). |
 | `shared/fixtures/voice-prints` | Print normalization, centroids, fragment merge, quantization and links between parts. [Voice prints](../specs/voice-prints.md). |
-| `shared/fixtures/pending.json` | Lists Mac recording, note, models, speech and voice prints as incomplete. Mac speech tests already read the accuracy references and word times, but do not replay the diarization fixtures; their composed path is not matched by the fixture check. All six areas have Windows consumers. |
+| `shared/fixtures/pending.json` | Lists Mac recording, note, models, speech and voice prints as incomplete, and Mac capture as pending on Windows. Mac replays only the recording retention subset, so the full recording family stays pending. Mac speech tests already read the accuracy references and word times, but do not replay the diarization fixtures; their composed path is not matched by the fixture check. The other six areas have Windows consumers. |
 | `shared/brand` | Mascot, app icons, tray art, wordmarks and colour/sound tokens. [Identity](../brand/identity.md), [Colours](../brand/colours.md), [Motion](../brand/motion.md), [Sounds](../brand/sounds.md). |
 
 ## Tools and automation
 
 `tools/delia.py` dispatches the six checks to `tools/delialib/docs.py`, `strings.py`, `rules.py`, `fixtures.py`, `notice.py` and `config.py`; the `models` and `energy` commands use `models.py` and `energy.py`. The models tool fetches a selected manifest's set with size/hash checks. The energy parser validates captures, integrates CPU/GPU/ANE power over actual elapsed intervals, subtracts paired baselines and reports the median net total. `tools/delialib/__init__.py` marks the package. [The tool reference](../development/tools.md) describes commands and limits.
 
-`tools/gigaam-meetings.py` validates exported chunk, input, configuration and model hashes, decodes with the isolated sherpa-onnx wheels and writes hypotheses for Swift scoring. It is a reference tool, not an app engine. The eleven files in `tools/tests/` cover the shared checks, model fetching, energy parsing, reference runner and sampler/worker handshake; the capture tests use fake processes without root or hardware. [Hardware tests](../development/hardware-tests.md) gives the meeting and energy commands.
+`tools/gigaam-meetings.py` validates exported chunk, input, configuration and model hashes, decodes with the isolated sherpa-onnx wheels and writes hypotheses for Swift scoring. It is a reference tool, not an app engine. The Python tests in `tools/tests/` cover the shared checks, platform-scoped string generation, model fetching, energy parsing, reference runner and sampler/worker handshake; the capture tests use fake processes without root or hardware. [Hardware tests](../development/hardware-tests.md) gives the meeting and energy commands.
 
 `.github/workflows/shared.yml` runs Python checks on pull requests or manual dispatch. `.github/workflows/windows.yml` runs Windows checks only on manual dispatch. Neither workflow publishes a release. There is no Mac workflow, updater or signing/notarization automation. [CI](../operations/ci.md).
 

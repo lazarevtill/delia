@@ -1,8 +1,8 @@
 # Recording and transcription
 
-Windows recording and transcription in `apps/windows/crates/delia-notes`, `apps/windows/crates/delia-audio` and `apps/windows/crates/delia-core`, the Mac WAV reader in `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/Wav.swift`, and fixtures in `shared/fixtures/recording/`.
+Windows recording and transcription in `apps/windows/crates/delia-notes`, `apps/windows/crates/delia-audio` and `apps/windows/crates/delia-core`, Mac capture contracts and pure rules in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/CaptureTypes.swift`, the Mac WAV reader in `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/Wav.swift`, and fixtures in `shared/fixtures/recording/` and `shared/fixtures/mac-capture/`.
 
-The Mac app has no recording or transcription pipeline. Its packages implement the WAV reader described under Code and a separate [speech module](speech.md) used by tests and the bench. The rules below describe Windows, with Mac's WAV-reader coverage noted separately.
+The Mac app has no recording or transcription pipeline. Its packages provide capture and note data contracts, pure timeline alignment and retention ordering, the WAV reader described under Code and a separate [speech module](speech.md) used by tests and the bench. The rules below describe Windows, with Mac's pure-rule and WAV-reader coverage noted separately.
 
 ## What the user sees
 
@@ -93,6 +93,24 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 | `live.cutWindowSeconds`, `live.cutSearchSeconds` | 0.1, 8 | Where a stretch at the limit is cut: the middle of its quietest window this long, in its last 8 s (R34). |
 | `live.keepSeconds` | 30 | The most audio of a source the live buffer holds (R34). |
 
+**Mac configuration contracts**
+
+These keys in `shared/config/recording.json` are decoded by `CaptureConfig` from supplied bytes. There is no runtime capture consumer.
+
+| Key | Default | Contract |
+|---|---|---|
+| `mac.ringFrames` | 4096 | Frame capacity of a capture packet. |
+| `mac.ringChannels` | 8 | Channel capacity of a capture packet. |
+| `mac.writerPollMs` | 10 | Writer polling interval in milliseconds. |
+| `mac.headerLimitBytes` | 262144 | Note header size limit in bytes. |
+| `mac.instanceWaitMs` | 10000 | Instance wait limit in milliseconds. |
+| `mac.instanceRetryMs` | 100 | Instance retry interval in milliseconds. |
+| `mac.microphoneSettings` | `x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone` | Microphone privacy Settings URL string. |
+| `mac.systemAudioSettings` | `x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture` | System-audio privacy Settings URL string. |
+| `mac.activityReason` | `recording` | Activity reason string. |
+
+`CaptureConfig.validate()` requires `writerQueue > 1`; positive ring capacities, writer polling, header limit, instance wait/retry, reopen delay, device answer time, capture latency, warning limit, monitor interval, probe duration and `live.keepSeconds`; and nonnegative `alignToleranceMs` and `audioRetentionBytes`. The Settings URLs and activity reason are decoded strings, not URL-validated. Decoding alone does not call `validate()`.
+
 The speech settings, from the chunk length to the threads and the transcript build, are in `shared/config/speech.json`: [Speech to text](speech.md).
 
 ## Failure and privacy
@@ -103,7 +121,7 @@ The speech settings, from the chunk length to the threads and the transcript bui
 
 ## Fixtures
 
-The Windows tests replay every file in `shared/fixtures/recording/`. Mac has no consumer, as recorded in `shared/fixtures/pending.json`. A pipeline fixture looks like this:
+The Windows tests replay every file in `shared/fixtures/recording/`. Mac replays only its `retention.json` cases for pure retention ordering (R31); the complete recording family remains pending on Mac in `shared/fixtures/pending.json` because there is no pipeline replay. The separate `shared/fixtures/mac-capture/` family contains `timeline.json`, replayed by Mac for pure timeline alignment (R13), with Windows explicitly pending. This does not claim complete recording coverage or a shared storage format. A pipeline fixture looks like this:
 
 ```json
 {
@@ -161,6 +179,7 @@ Two files pin pure rules outside the state machine. These two and `start-stages.
 
 ## Code
 
+- Mac: `apps/mac/Packages/DeliaCore/Sources/DeliaCore/CaptureTypes.swift`: capture/source/warning and note data contracts, supplied-byte configuration with explicit validation, timeline alignment (R13) and retention ordering (R31). `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/CaptureRuleTests.swift` replays the timeline family and the retention subset. These contracts do not implement runtime capture or note storage.
 - Mac: `apps/mac/Packages/DeliaKit`: the WAV reader (R14) in `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/Wav.swift`, its tests in `apps/mac/Packages/DeliaKit/Tests/DeliaAudioTests/WavTests.swift`.
 - Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the transcript builder (R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, Auto's decision (R29) in `apps/windows/crates/delia-core/src/language.rs`, the retention sweep's order (R31) in `apps/windows/crates/delia-core/src/retention.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
 - Windows: `apps/windows/crates/delia-notes`: the recorder (R22, R25, R26) in `apps/windows/crates/delia-notes/src/recorder.rs` and `src/lib.rs`, the runner (R2 to R9, R22 to R24, R33, R35) in `src/runner.rs`, the engines behind a trait in `src/engines.rs`, and the runner tests in `apps/windows/crates/delia-notes/tests/runner.rs`.

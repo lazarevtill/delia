@@ -1,0 +1,137 @@
+import Foundation
+
+public enum CaptureSource: String, Codable, Sendable, CaseIterable {
+    case microphone, system
+    public var file: String { self == .microphone ? "mic.wav" : "system.wav" }
+}
+public enum CaptureWarning: String, Codable, Sendable, CaseIterable {
+    case interrupted, disconnected, unavailable, overrun
+    case writeFailed = "write-failed"
+}
+public struct SourceInfo: Codable, Sendable, Equatable {
+    public var kind: CaptureSource
+    public var devices: [String] = []
+    public var received = false
+    public var peakPermille = 0
+    public var warnings: [CaptureWarning] = []
+    public init(_ kind: CaptureSource) { self.kind = kind }
+    public mutating func warn(_ warning: CaptureWarning, limit: Int) {
+        if !warnings.contains(warning) && warnings.count < limit { warnings.append(warning) }
+    }
+}
+public enum NoteStatus: String, Codable, Sendable { case recording, processing, ready, failed }
+public enum MeetingLanguage: String, Codable, Sendable { case auto, ru }
+public struct NoteHeader: Codable, Sendable, Equatable, Identifiable {
+    public var schemaVersion = 1
+    public var id: String
+    public var title: String
+    public var startMs: Int64
+    public var endMs: Int64?
+    public var stopSamples: Int?
+    public var captureGeneration: String?
+    public var captureSequence: Int?
+    public var startLocal: String
+    public var status: NoteStatus = .recording
+    public var language: MeetingLanguage = .auto
+    public var sources = CaptureSource.allCases.map(SourceInfo.init)
+    /// Successful opens, including a silent source; never inferred from `received`.
+    public var recorded: [CaptureSource] = []
+    public init(id: String, title: String, startMs: Int64, startLocal: String) {
+        self.id = id; self.title = title; self.startMs = startMs; self.startLocal = startLocal
+    }
+}
+public struct NoteFailure: Codable, Sendable, Equatable {
+    public var code: String
+    public var detail: String
+    public init(code: String, detail: String = "") { self.code = code; self.detail = detail }
+}
+public struct StoredVoicePrint: Codable, Sendable, Equatable {
+    public var model: String
+    public var q15: [Int]
+}
+public struct NoteSpeaker: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var color: Int
+    public var isMe: Bool
+    public var voicePrint: StoredVoicePrint?
+}
+public struct NoteLine: Codable, Sendable, Equatable {
+    public var id: String
+    public var speaker: String
+    public var startMs: Int64
+    public var endMs: Int64
+    public var text: String
+}
+public struct NoteBody: Codable, Sendable, Equatable {
+    public var myNotes = ""
+    public var error: NoteFailure?
+    public var speakers: [NoteSpeaker] = []
+    public var lines: [NoteLine] = []
+    public init() {}
+}
+public struct StoredNote: Codable, Sendable, Equatable {
+    public var header: NoteHeader
+    public var body: NoteBody
+    public init(header: NoteHeader, body: NoteBody = NoteBody()) { self.header = header; self.body = body }
+}
+public struct CaptureConfig: Decodable, Sendable {
+    public struct Live: Decodable, Sendable { public let keepSeconds: Double }
+    public struct Mac: Decodable, Sendable {
+        public let ringFrames: Int
+        public let ringChannels: Int
+        public let writerPollMs: Int
+        public let headerLimitBytes: Int
+        public let instanceWaitMs: Int
+        public let instanceRetryMs: Int
+        public let microphoneSettings: String
+        public let systemAudioSettings: String
+        public let activityReason: String
+    }
+    public let reopenAfterMs: Int
+    public let deviceAnswerMs: Int
+    public let writerQueue: Int
+    public let alignToleranceMs: Int
+    public let maxCaptureLatencyMs: Int
+    public let maxWarningsPerSource: Int
+    public let monitorIntervalMs: Int
+    public let probeSeconds: Double
+    public let audioRetentionBytes: Int64
+    public let live: Live
+    public let mac: Mac
+    public func validate() throws {
+        guard writerQueue > 1, mac.ringFrames > 0, mac.ringChannels > 0,
+              mac.writerPollMs > 0, mac.headerLimitBytes > 0, mac.instanceWaitMs > 0,
+              mac.instanceRetryMs > 0, reopenAfterMs > 0, deviceAnswerMs > 0,
+              maxCaptureLatencyMs > 0, alignToleranceMs >= 0, maxWarningsPerSource > 0,
+              monitorIntervalMs > 0, probeSeconds > 0, live.keepSeconds > 0,
+              audioRetentionBytes >= 0 else { throw CaptureRuleError.invalid }
+    }
+}
+public enum CaptureRuleError: Error { case invalid }
+public struct RetainedAudio: Sendable {
+    public var id: String
+    public var startMs: Int64
+    public var status: NoteStatus
+    public var bytes: Int64
+    public var stuck: Bool
+    public init(id: String, startMs: Int64, status: NoteStatus, bytes: Int64, stuck: Bool = false) {
+        self.id = id; self.startMs = startMs; self.status = status; self.bytes = bytes; self.stuck = stuck
+    }
+}
+// spec: recording R31
+public func retentionOrder(_ notes: [RetainedAudio], budget: Int64) -> [String] {
+    let ready = notes.filter { $0.status == .ready }
+    var total = ready.reduce(Int64(0)) { $0 + $1.bytes }
+    var result: [String] = []
+    for n in ready.sorted(by: { ($0.startMs, $0.id) < ($1.startMs, $1.id) }) where total > budget && n.bytes > 0 && !n.stuck {
+        result.append(n.id); total -= n.bytes
+    }
+    return result
+}
+// spec: recording R13
+public func alignedWrite(end: Int, at: Int, count: Int, tolerance: Int) -> (silence: Int, drop: Int) {
+    let gap = end == 0 || at > end + tolerance ? max(0, at - end) : 0
+    let prefix = at < 0 ? min(count, -at) : 0
+    return (gap, max(prefix, end > at + tolerance ? min(count, end - at) : 0))
+}

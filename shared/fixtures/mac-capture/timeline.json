@@ -1,0 +1,11 @@
+{
+  "rules": ["R13"],
+  "cases": [
+    {"end": 0, "at": 32000, "count": 1600, "tolerance": 320, "silence": 32000, "drop": 0},
+    {"end": 1600, "at": 1760, "count": 160, "tolerance": 320, "silence": 0, "drop": 0},
+    {"end": 1760, "at": 960, "count": 1000, "tolerance": 320, "silence": 0, "drop": 800},
+    {"end": 16000, "at": 64000, "count": 1600, "tolerance": 320, "silence": 48000, "drop": 0},
+    {"end": 10000, "at": 0, "count": 1000, "tolerance": 320, "silence": 0, "drop": 1000},
+    {"end": 0, "at": -2, "count": 4, "tolerance": 5, "silence": 0, "drop": 2}
+  ]
+}

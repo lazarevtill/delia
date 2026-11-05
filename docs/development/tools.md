@@ -49,14 +49,15 @@ It reads `shared/strings/catalog.json` and the three generated files named in [S
 
 - A catalog that cannot be read, is not valid JSON, repeats a key, or does not declare `"languages": ["en", "ru"]` and a `"strings"` object.
 - A key that is not lowercase dotted words, or whose accessor name is reserved or is also another key's.
-- A key with a missing or empty text in a language, or an unknown language.
+- A key with a missing or empty English or Russian text, or an unknown language field other than the optional `platforms` metadata.
+- A `platforms` value that is not a nonempty list of unique strings drawn from `windows` and `mac`. An omitted value defaults to both platforms; generation filters accessors accordingly.
 - A text with a control character, a brace that is not a placeholder, or placeholders that skip a number.
 - A key whose placeholders differ between the two languages.
 - A generated file that is missing, or that differs from what the generator writes. The comparison is by bytes, so a file with CRLF line endings is stale.
 - A key with no literal accessor match in a source file under apps/: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` do not count.
 - A generated file when `shared/strings/catalog.json` is missing. With neither the catalog nor a generated file, the check passes.
 
-After catalog errors, the other strings rules do not run; fix the catalog first. Accessor matching scans raw source, including comments and tests. It does not detect hardcoded UI text or prove that a call is reachable. Generation validates before writing, but an I/O failure can leave only some output files updated.
+After catalog errors, the other strings rules do not run; fix the catalog first. Accessor matching scans raw source across apps, including comments and tests, without platform-specific use scanning. It does not detect hardcoded UI text or prove that a call is reachable. Generation validates before writing, but an I/O failure can leave only some output files updated.
 
 ## The rules check
 
