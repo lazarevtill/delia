@@ -212,7 +212,7 @@ private actor FakeBenchEngine: SpeechEngine {
     #expect(jobs.items[0].chunks.last!.samples < config.chunkPlan(.gigaam).maxSamples)
     let hypotheses: [String: Any] = ["jobs": jobsURL.path, "jobsSha256": try fileSHA256(jobsURL),
         "manifestSha256": jobs.manifestSha256, "inputHashes": jobs.inputHashes, "speechConfigSha256": jobs.speechConfigSha256,
-        "testedSHA": jobs.testedSHA, "modelSet": "gigaam-v3-e2e-rnnt", "wheelVersion": "2.0.1",
+        "testedSHA": jobs.testedSHA, "modelSet": "gigaam-v3-e2e-rnnt", "wheelVersion": "1.13.8",
         "items": jobs.items.map { item in
             ["id": item.id, "text": item.chunks.map { $0.sequence == 0 ? "еж" : "" }.joined(separator: " "), "chunks": item.chunks.map { chunk in
                 ["sequence": chunk.sequence, "offset": chunk.offset, "samples": chunk.samples,

@@ -43,12 +43,12 @@ The direct Cargo and npm versions below agree with their manifests and lockfiles
 
 ## GigaAM reference environment
 
-The isolated Python environment uses [sherpa-onnx 2.0.1](https://pypi.org/project/sherpa-onnx/2.0.1/) and its only declared dependency, [sherpa-onnx-core 2.0.1](https://pypi.org/project/sherpa-onnx-core/2.0.1/). PyPI metadata and downloaded wheel hashes were checked on 2026-11-05. Both wheels were published on 2026-10-27, less than 14 days before that check; the explicit reference version requirement takes precedence for this isolated benchmark. The product's FluidAudio exception above is unchanged.
+The isolated Python environment uses [sherpa-onnx 1.13.8](https://pypi.org/project/sherpa-onnx/1.13.8/) and its only declared dependency, [sherpa-onnx-core 1.13.8](https://pypi.org/project/sherpa-onnx-core/1.13.8/). Their macOS arm64 wheels were uploaded on 2026-09-10 at 15:19:02 UTC (CPython 3.14) and 14:20:49 UTC (core). PyPI release metadata and downloaded hashes were checked on 2026-11-05: these are the newest stable wheels at least 14 days old. The 2.0.0 and 2.0.1 arm64 wheels were uploaded on October 23 and 27 and are not yet eligible. FluidAudio 0.18.2 is the only owner-authorized age exception.
 
 | Name | Pinned version | Why | Checked |
 |---|---|---|---|
-| sherpa-onnx, reference wheel | 2.0.1 | `tools/gigaam-meetings.py` decodes Delia's exported GigaAM chunks using `OfflineRecognizer.from_transducer`, `nemo_transducer`, CPU and greedy search. CPython 3.15, macOS 11+ arm64 wheel; import verified on Python 3.15.2 / arm64. | 2026-11-05 |
-| sherpa-onnx-core, reference wheel | 2.0.1 | Native runtime required by that wheel; Python 3, macOS 11+ arm64 wheel. Neither wheel is linked to the Mac app or its Swift packages. | 2026-11-05 |
+| sherpa-onnx, reference wheel | 1.13.8 | `tools/gigaam-meetings.py` decodes Delia's exported GigaAM chunks using `OfflineRecognizer.from_transducer`, `nemo_transducer`, CPU and greedy search. CPython 3.14, macOS 11+ arm64 wheel; import verified on Python 3.14 / arm64. | 2026-11-05 |
+| sherpa-onnx-core, reference wheel | 1.13.8 | Native runtime required by that wheel; Python 3, macOS 11+ arm64 wheel. Neither wheel is linked to the Mac app or its Swift packages. | 2026-11-05 |
 
 The complete dependency closure is locked with wheel SHA-256 values in `shared/config/gigaam-reference-requirements.txt`. The [hardware recipe](../development/hardware-tests.md) uses `--only-binary=:all: --require-hashes`; no source build or unconstrained dependency resolution is permitted. Python's standard library reads PCM16, so NumPy is not needed by this runner.
 

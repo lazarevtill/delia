@@ -147,11 +147,11 @@ else:
 PY
 ```
 
-Use the committed lock `shared/config/gigaam-reference-requirements.txt` on CPython 3.15 / Apple Silicon. It pins the complete wheel dependency closure:
+Use the committed lock `shared/config/gigaam-reference-requirements.txt` on CPython 3.14 / Apple Silicon. It pins the complete wheel dependency closure:
 
 ```text
-sherpa-onnx==2.0.1 --hash=sha256:44f5622063c97a7035ba3b26722b4fa060a4c5a08ea634d49fa79762c6888ed1
-sherpa-onnx-core==2.0.1 --hash=sha256:82ab505a835e616f568ba6804555969e1b5699341d2b18eb27f0083b068b61ff
+sherpa-onnx==1.13.8 --hash=sha256:7fa6ec595a8b4bba2b91e6f8e58647777050ac4eb9845f5a5026c20636c0e2be
+sherpa-onnx-core==1.13.8 --hash=sha256:9312bbd46c93e31cecd3abda9cc8e71881d86cc3da3c35c7445ab04025b9fc3e
 ```
 
 The environment remains under `_prive/`; no activation or product sherpa build is needed. From the repository root:
@@ -172,7 +172,7 @@ test -z "$(git status --porcelain)"
 for variant in ultra; do
   "$bench" parakeet-coreml transcribe "$models" "$root" "$gate/meetings-$variant.json" --manifest "$root/_prive/meetings/manifest.json" --variant "$variant"
 done
-python3 -m venv _prive/gigaam-venv
+python3.14 -m venv _prive/gigaam-venv
 # The committed lock pins every wheel and hash.
 _prive/gigaam-venv/bin/python -m pip install --only-binary=:all: --require-hashes -r shared/config/gigaam-reference-requirements.txt
 _prive/gigaam-venv/bin/python -m pip freeze > "$gate/gigaam-venv.txt"

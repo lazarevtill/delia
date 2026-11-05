@@ -75,7 +75,7 @@ class GigaamMeetings(unittest.TestCase):
         self.jobs_path.write_text(json.dumps(self.jobs))
         fake = fake or FakeRecognizer()
         runner.run(self.jobs_path, self.models, "gigaam-v3-e2e-rnnt", self.output,
-                   recognizer_factory=lambda **kw: (fake.kwargs.update(kw) or fake), wheel_version="2.0.1", processors=2)
+                   recognizer_factory=lambda **kw: (fake.kwargs.update(kw) or fake), wheel_version="1.13.8", processors=2)
         return fake, json.loads(self.output.read_text())
 
     # spec: speech R1 R2 R3 R4
@@ -94,7 +94,7 @@ class GigaamMeetings(unittest.TestCase):
         self.assertEqual(result["inputHashes"], self.jobs["inputHashes"])
         self.assertEqual(result["testedSHA"], self.jobs["testedSHA"])
         self.assertEqual(result["jobsSha256"], sha(self.jobs_path))
-        self.assertEqual(result["wheelVersion"], "2.0.1")
+        self.assertEqual(result["wheelVersion"], "1.13.8")
         self.assertEqual([c["samples"] for c in result["items"][0]["chunks"]], [3, 1])
 
     # spec: speech R6

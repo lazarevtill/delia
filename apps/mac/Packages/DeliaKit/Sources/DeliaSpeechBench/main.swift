@@ -526,7 +526,7 @@ func scoreHypotheses(_ set: MeetingSet, hypothesesURL: URL, configURL: URL) thro
     guard hypotheses.jobs.hasPrefix("/") else { throw BenchError(description: "jobs path must be absolute") }
     let jobsURL = URL(filePath: hypotheses.jobs)
     let jobs = try JSONDecoder().decode(ReferenceJobs.self, from: Data(contentsOf: jobsURL))
-    guard jobs.schema == 1, hypotheses.wheelVersion == "2.0.1",
+    guard jobs.schema == 1, hypotheses.wheelVersion == "1.13.8",
         ["gigaam-v3-e2e-rnnt", "gigaam-v3-rnnt"].contains(hypotheses.modelSet),
         hypotheses.jobsSha256 == (try fileSHA256(jobsURL)), hypotheses.testedSHA == jobs.testedSHA,
         hypotheses.manifestSha256 == set.manifestSha256, jobs.manifestSha256 == set.manifestSha256,

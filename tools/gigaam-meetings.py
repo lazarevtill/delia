@@ -134,8 +134,8 @@ def run(jobs_path, models, model_set, output, *, recognizer_factory=None, wheel_
         model_hashes[name] = row["sha256"]
     if wheel_version is None:
         wheel_version = importlib.metadata.version("sherpa-onnx")
-    if wheel_version != "2.0.1":
-        raise ValueError("the reference requires sherpa-onnx==2.0.1")
+    if wheel_version != "1.13.8":
+        raise ValueError("the reference requires sherpa-onnx==1.13.8")
     if recognizer_factory is None:
         import sherpa_onnx
         recognizer_factory = sherpa_onnx.OfflineRecognizer.from_transducer
