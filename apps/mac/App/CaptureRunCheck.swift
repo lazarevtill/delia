@@ -4,6 +4,7 @@ import DeliaAudio
 import DeliaCore
 import DeliaStore
 import Foundation
+import os
 
 struct CaptureCheckConfig: Decodable {
     let stopLimitMs: Int64
@@ -12,12 +13,16 @@ struct CaptureCheckConfig: Decodable {
     let pollMs: Int
     let pauseSeconds: Double
 }
+struct CaptureCheckOutcome {
+    let report: URL
+    let exitStatus: Int32
+}
 @MainActor enum CaptureRunCheck {
-    static func run(runtime: AppRuntime, report: URL, show: () -> Void) async {
-        do {
-            guard report.standardizedFileURL.pathComponents.contains("_prive") else { throw CaptureRuleError.invalid }
-            let config: CaptureCheckConfig = try bundled("mac-capture-checks")
-            let capture = runtime.recording
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "capture-check")
+    static func run(recording capture: RecordingController, report: URL,
+                    config loadConfig: () throws -> CaptureCheckConfig, show: () -> Void) async -> CaptureCheckOutcome {
+        await execute(report: report) {
+            let config = try loadConfig()
             guard capture.state == .idle else { throw CaptureRuleError.invalid }
             show()
             capture.record()
@@ -40,8 +45,30 @@ struct CaptureCheckConfig: Decodable {
             for window in NSApp.windows where window.isVisible { window.performClose(nil) }
             show()
             guard NSApp.windows.contains(where: { $0.isVisible }) else { throw CaptureRuleError.invalid }
-            try writeAtomic(Data("PASS Record Stop note WAV close reopen\n".utf8), to: report)
-        } catch { try? writeAtomic(Data("FAIL capture check\n".utf8), to: report) }
+        }
+    }
+    static func execute(report directory: URL, write: (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
+                        check: () async throws -> Void) async -> CaptureCheckOutcome {
+        let folder = directory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let report = folder.appending(path: "result.txt")
+        do {
+            guard directory.standardizedFileURL.pathComponents.contains("_prive") else { throw CaptureRuleError.invalid }
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try write(Data("RUNNING capture check\n".utf8), report)
+        } catch {
+            log.error("capture-check-report-write")
+            return CaptureCheckOutcome(report: report, exitStatus: 1)
+        }
+        let passed: Bool
+        do { try await check(); passed = true }
+        catch { passed = false; log.error("capture-check-failed") }
+        do {
+            try write(Data((passed ? "PASS Record Stop note WAV close reopen\n" : "FAIL capture check\n").utf8), report)
+        } catch {
+            log.error("capture-check-report-write")
+            return CaptureCheckOutcome(report: report, exitStatus: 1)
+        }
+        return CaptureCheckOutcome(report: report, exitStatus: passed ? 0 : 1)
     }
 }
 #endif

@@ -65,6 +65,8 @@ CaptureSession starts one writer per recording and independently opens microphon
 
 Pause removes property listeners, cancels recovery, closes both devices and parks the writer; Resume installs listeners and opens current devices on the same note and continuous timeline before clearing the explicit pause. Installation errors propagate, and a false result means reopening did not complete; both preserve explicit pause for a later Resume retry. Reopening has its own state, so a later Pause invalidates that Resume and suspends pending opens; late handles are closed without starting capture. The willSleep/didWake entry points use the same suspend/reopen path and never undo an explicit pause; the app forwards workspace sleep/wake notifications to the active recording. Pause remains a logical recording, so the userInitiated activity ends at Stop. monitorIntervalMs reports levels/status only while recording; it never polls devices and is cancelled at Pause/Stop. Stop ends the activity and writer and cancels retry/status tasks. Failed HAL cleanup and late opens keep their resources until cleanup succeeds, with cleanupPendingSources identifying the sources; they prevent isComplete from reporting success. CaptureResult.finalization is complete only when both WAVs and live tails reach the first Stop target. A failed padding, truncation, flush or tail rebuild returns incomplete with its sources after cleanup; samples still names the requested boundary. A failed or short tail read keeps the previous live tail intact; only a complete replacement read publishes the rebuilt tail. Stop does not cache an incomplete result, and another Stop retries against the retained first target without reopening devices. LiveSlice advances over confirmed silence while disconnected or paused and reaches the exact Stop boundary only after successful finalization; it is a sample offset plus at most live.keepSeconds samples; the transcription consumer owns its own cursor and chunk decisions.
 
+PermissionProbe retains failed close and partial-open resources and retries their cleanup on the next probe before another open. It returns cleanup operation/status codes and logs only those codes; no idle cleanup timer runs. Activation probes distinguish a CaptureSession lease from unavailable hardware, preserving source health and completed setup steps while recording. The app schedules the deferred recheck when recording returns to idle. Launch retention failures appear as safe codes in the existing status message and code-only logs while recovered processing ids remain available.
+
 ## Setup on the Mac
 
 - Two automatic checks, `os-version` and `disk-space`, plus two external permission steps, `mic-test` and `system-audio-test`, all without dependencies ([Guided setup](../specs/setup.md)). The automatic checks start as soon as Delia does, whether the window is open or not, and run off the main thread. Permission steps use no automatic worker slot and become done only after their probe passes; Skip remains available. After every event, the main actor attempts to save the state synchronously. A save error is logged and does not roll back the runner.
@@ -176,14 +178,19 @@ The owner grants permissions to this app and closes other Delia instances first.
 
 ```bash
 mkdir -p _prive/capture/run-check
+capture_run=$(mktemp -d "$PWD/_prive/capture/run-check/run.XXXXXX")
 app=apps/mac/DerivedData/Build/Products/Debug/Delia.app
-open -n "$app" --args -DeliaCheckData "$PWD/_prive/capture/run-check/data" -DeliaCaptureCheck "$PWD/_prive/capture/run-check/result.txt" -DeliaRunCheck "$PWD/_prive/capture/run-check/window.txt"
-cat _prive/capture/run-check/result.txt
+"$app/Contents/MacOS/Delia" -DeliaCheckData "$capture_run/data" -DeliaCaptureCheck "$capture_run/reports" -DeliaRunCheck "$capture_run/window.txt"
+capture_status=$?
+cat "$capture_run"/reports/*/result.txt
+test "$capture_status" -eq 0
 ```
+
+`-DeliaCaptureCheck` takes a report directory. Each invocation creates a fresh UUID subdirectory with `result.txt`, writes RUNNING before the check, then PASS or FAIL. The process exits 0 only after a passing check and a successful final report write; a failed check or either report write exits 1 with a code-only diagnostic. A missing or RUNNING result is never a pass. Use only the new `capture_run` directory and require both its PASS and exit 0; earlier runs remain separate.
 
 Wait for this check to finish before reading its result. The required result is `PASS Record Stop note WAV close reopen`; any FAIL is a failure. CaptureRunCheck calls the same Record/Stop functions as the buttons, checks the actual persisted processing note and every enrolled WAV, and closes/reopens the app's own window with AppKit actions. The stop delay is 0.2 s and the maximum note duration 500 ms, from bundled mac-capture-checks.json. Every WAV must match stopSamples and fit within rounded endMs. No final transcript is expected.
 
-Quit with `osascript -e 'quit app "Delia"'`, then run `python3 apps/mac/scripts/instance-check.py`. Both checks use isolated data and no generated keyboard or mouse input; they never remove the owner's setup state.
+The check exits after verifying the reopened window. Then run `python3 apps/mac/scripts/instance-check.py`. Both checks use isolated data and no generated keyboard or mouse input; they never remove the owner's setup state.
 
 ## Speech reference accuracy
 

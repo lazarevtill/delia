@@ -369,9 +369,14 @@ After the owner grants both permissions and closes other Delia instances, from t
 
 ```bash
 mkdir -p _prive/capture/run-check
+capture_run=$(mktemp -d "$PWD/_prive/capture/run-check/run.XXXXXX")
 app=apps/mac/DerivedData/Build/Products/Debug/Delia.app
-open -n "$app" --args -DeliaCheckData "$PWD/_prive/capture/run-check/data" -DeliaCaptureCheck "$PWD/_prive/capture/run-check/result.txt" -DeliaRunCheck "$PWD/_prive/capture/run-check/window.txt"
-cat _prive/capture/run-check/result.txt
+"$app/Contents/MacOS/Delia" -DeliaCheckData "$capture_run/data" -DeliaCaptureCheck "$capture_run/reports" -DeliaRunCheck "$capture_run/window.txt"
+capture_status=$?
+cat "$capture_run"/reports/*/result.txt
+test "$capture_status" -eq 0
 ```
 
-Wait for the one bounded check. It must write `PASS Record Stop note WAV close reopen`, proving a persisted processing note, Stop within 500 ms of Record and every enrolled WAV at stopSamples, no longer than endMs. Any FAIL is a failure, not a hardware skip. The transcript remains absent. Quit with `osascript -e 'quit app "Delia"'`, then `python3 apps/mac/scripts/instance-check.py` must pass. Both checks call app actions and use isolated data, with no generated mouse/keyboard input and no deletion of the owner's setup state.
+`-DeliaCaptureCheck` takes a report directory. Each invocation creates a fresh UUID subdirectory with `result.txt`, writes RUNNING before the check, then PASS or FAIL. The process exits 0 only after a passing check and a successful final report write; a failed check or either report write exits 1 with a code-only diagnostic. A missing or RUNNING result is never a pass. Use only the new `capture_run` directory and require both its PASS and exit 0; earlier runs remain separate.
+
+Wait for the one bounded check. It must write `PASS Record Stop note WAV close reopen`, proving a persisted processing note, Stop within 500 ms of Record and every enrolled WAV at stopSamples, no longer than endMs. Any FAIL is a failure, not a hardware skip. The transcript remains absent. The check exits after verifying the reopened window; then `python3 apps/mac/scripts/instance-check.py` must pass. Both checks call app actions and use isolated data, with no generated mouse/keyboard input and no deletion of the owner's setup state.

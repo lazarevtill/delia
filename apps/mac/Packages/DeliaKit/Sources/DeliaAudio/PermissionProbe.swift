@@ -2,12 +2,17 @@ import AVFoundation
 import CoreAudio
 import DeliaCore
 import Foundation
+import os
 
 public struct PermissionProbeResult: Sendable {
-    public enum State: Sendable { case opened, muted, denied, unavailable }
+    public enum State: Sendable { case opened, muted, denied, unavailable, occupied }
     public let state: State
     public let received: Bool
     public let peak: Float
+    public let cleanupFailures: [HALCleanupFailure]
+    public init(state: State, received: Bool, peak: Float, cleanupFailures: [HALCleanupFailure] = []) {
+        self.state = state; self.received = received; self.peak = peak; self.cleanupFailures = cleanupFailures
+    }
 }
 public enum SourceAuthorization: Sendable { case unknown, authorized, denied }
 public struct SourceAccess: Sendable {
@@ -17,11 +22,12 @@ public struct SourceAccess: Sendable {
     public var mayRecord: Bool { authorization == .authorized }
     public var needsSettings: Bool { authorization == .denied }
     public mutating func apply(_ result: PermissionProbeResult) {
+        guard result.state != .occupied else { return }
         health = result.state
         switch result.state {
         case .opened, .muted: authorization = .authorized
         case .denied: authorization = .denied
-        case .unavailable: break // A disconnected authorized device stays authorized.
+        case .unavailable, .occupied: break // A disconnected authorized device stays authorized.
         }
     }
 }
@@ -34,16 +40,28 @@ actor PermissionProbes {
         let deadline: Task<Void, Never>
     }
     private var attempts: [CaptureSource: Attempt] = [:]
+    private var pendingCleanup: [CaptureSource: HALResources] = [:]
+    private var cleaning = Set<CaptureSource>()
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "permission-probe")
     private var openGate = SourceOpenGate.shared
     var opening: @Sendable (CaptureSource, CaptureConfig, Int, String) throws -> HALDevice = {
         try HALDevice.open($0, config: $1, number: $2, name: $3)
     }
     func useOpening(gate: SourceOpenGate = SourceOpenGate(),
                     _ value: @escaping @Sendable (CaptureSource, CaptureConfig, Int, String) throws -> HALDevice) {
-        precondition(attempts.isEmpty); opening = value; openGate = gate
+        precondition(attempts.isEmpty && pendingCleanup.isEmpty && cleaning.isEmpty); opening = value; openGate = gate
     }
     func run(_ source: CaptureSource, config: CaptureConfig, name: String) async -> PermissionProbeResult {
-        guard attempts[source] == nil, let lease = openGate.claim(source, probe: true) else { return Self.unavailable }
+        guard attempts[source] == nil, !cleaning.contains(source) else { return Self.unavailable }
+        if let resource = pendingCleanup[source] {
+            cleaning.insert(source)
+            let failures = await close(resource)
+            cleaning.remove(source)
+            if !failures.isEmpty { return Self.failedCleanup(failures) }
+        }
+        guard let lease = openGate.claim(source, probe: true) else {
+            return PermissionProbeResult(state: openGate.isProbing(source) ? .unavailable : .occupied, received: false, peak: 0)
+        }
         let id = UUID(), opening = opening
         return await withCheckedContinuation { continuation in
             let deadline = Task {
@@ -54,13 +72,34 @@ actor PermissionProbes {
             Thread.detachNewThread {
                 let result = Result {
                     let handle = try lease.open { try opening(source, config, 0, name) }
-                    try handle.start(); return handle
+                    do { try handle.start(); return handle }
+                    catch {
+                        let failures = handle.close()
+                        if !failures.isEmpty { throw HALOpenFailure(underlying: error, resources: handle.resources, failures: failures) }
+                        throw error
+                    }
                 }
                 Task { await self.opened(source, id: id, config: config, result: result) }
             }
         }
     }
     private static var unavailable: PermissionProbeResult { PermissionProbeResult(state: .unavailable, received: false, peak: 0) }
+    private static func failedCleanup(_ failures: [HALCleanupFailure]) -> PermissionProbeResult {
+        PermissionProbeResult(state: .unavailable, received: false, peak: 0, cleanupFailures: failures)
+    }
+    private func retain(_ resource: HALResources, failures: [HALCleanupFailure]) {
+        pendingCleanup[resource.source] = failures.isEmpty ? nil : resource
+        for failure in failures {
+            log.error("\(failure.operation.rawValue, privacy: .public) \(failure.status, privacy: .public)")
+        }
+    }
+    private func close(_ resource: HALResources) async -> [HALCleanupFailure] {
+        let failures = await withCheckedContinuation { continuation in
+            Thread.detachNewThread { continuation.resume(returning: resource.close()) }
+        }
+        retain(resource, failures: failures)
+        return failures
+    }
     private func timedOut(_ source: CaptureSource, id: UUID) {
         guard attempts[source]?.id == id else { return }
         attempts[source]?.waiter?.resume(returning: Self.unavailable); attempts[source]?.waiter = nil
@@ -92,9 +131,11 @@ actor PermissionProbes {
                 } catch {}
             }
             // Even an expired successful open retains its handle until its late cleanup finishes.
-            await withCheckedContinuation { continuation in
-                Thread.detachNewThread { handle.close(); continuation.resume() }
-            }
+            let failures = await close(handle.resources)
+            if !failures.isEmpty { answer = Self.failedCleanup(failures) }
+        } else if case .failure(let failure as HALOpenFailure) = result {
+            retain(failure.resources, failures: failure.failures)
+            answer = Self.failedCleanup(failure.failures)
         } else if case .failure(let error as HALFailure) = result, error.status == kAudioDevicePermissionsError {
             answer = PermissionProbeResult(state: .denied, received: false, peak: 0)
         }

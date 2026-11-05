@@ -13,6 +13,10 @@ import Observation
     private let config: CaptureConfig
     private let name: String
     private var running = false
+    private var recheckAfterRecording = false
+    private var recordingEndedWhileChecking = false
+    var authorizationStatus: () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .audio) }
+    var probe: (CaptureSource, CaptureConfig, String) async -> PermissionProbeResult = { await probeSource($0, config: $1, name: $2) }
     var update: ((CaptureSource, State) -> Void)?
     init(config: CaptureConfig, name: String) { self.config = config; self.name = name }
     var allowed: Set<CaptureSource> {
@@ -26,27 +30,54 @@ import Observation
         guard microphone != .pending, system != .pending else { return }
         await check(request: false)
     }
+    func recordingEnded() async {
+        if running { recordingEndedWhileChecking = true; return }
+        guard recheckAfterRecording else { return }
+        recheckAfterRecording = false
+        await check(request: false)
+    }
     private func check(request: Bool) async {
-        guard !running else { return }; running = true; defer { running = false }
-        let auth = AVCaptureDevice.authorizationStatus(for: .audio)
+        guard !running else { return }; running = true
+        defer {
+            running = false
+            if recordingEndedWhileChecking {
+                recordingEndedWhileChecking = false
+                Task { await recordingEnded() }
+            }
+        }
+        let auth = authorizationStatus()
         // Clear stale authorization before any suspension in a not-determined OS request.
         microphoneAccess.authorization = auth == .authorized ? .authorized : (auth == .notDetermined ? .unknown : .denied)
         var granted = auth == .authorized
         if request && auth == .notDetermined { granted = await requestMicrophone() }
         microphoneAccess.authorization = granted ? .authorized : (auth == .notDetermined && !request ? .unknown : .denied)
         if granted {
-            microphone = .checking
-            let result = await probeSource(.microphone, config: config, name: name)
-            microphoneAccess.apply(result); microphone = state(result)
-        } else { microphone = microphoneAccess.needsSettings ? .denied : .pending }
-        update?(.microphone, microphone)
-        system = .checking
-        let result = await probeSource(.system, config: config, name: name)
-        systemAccess.apply(result); system = state(result)
-        update?(.system, system)
+            await checkSource(.microphone)
+        } else {
+            microphone = microphoneAccess.needsSettings ? .denied : .pending
+            update?(.microphone, microphone)
+        }
+        await checkSource(.system)
     }
-    private func state(_ result: PermissionProbeResult) -> State {
-        switch result.state { case .opened: .available; case .muted: .muted; case .denied: .denied; case .unavailable: .unavailable }
+    private func checkSource(_ source: CaptureSource) async {
+        let previous = source == .microphone ? microphone : system
+        if previous == .pending {
+            if source == .microphone { microphone = .checking } else { system = .checking }
+        }
+        let result = await probe(source, config, name)
+        guard let state = state(result) else {
+            if source == .microphone { microphone = previous } else { system = previous }
+            recheckAfterRecording = true
+            return // Capture owns this source; do not change health, warnings or completed setup steps.
+        }
+        if source == .microphone { microphoneAccess.apply(result); microphone = state }
+        else { systemAccess.apply(result); system = state }
+        update?(source, state)
+    }
+    private func state(_ result: PermissionProbeResult) -> State? {
+        switch result.state {
+        case .opened: .available; case .muted: .muted; case .denied: .denied; case .unavailable: .unavailable; case .occupied: nil
+        }
     }
     func openSettings(_ source: CaptureSource) {
         let text = source == .microphone ? config.mac.microphoneSettings : config.mac.systemAudioSettings

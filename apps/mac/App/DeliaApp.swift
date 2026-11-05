@@ -37,6 +37,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let setup = try SetupController(dir: dir, config: bundled("setup"))
             let recording = RecordingController(store: store, config: config, name: app.displayName)
             recording.allowed = { permissions.allowed }
+            recording.didBecomeIdle = { Task { await permissions.recordingEnded() } }
             permissions.update = { source, state in
                 setup.permissionChanged(source, state: state)
                 recording.permissionsChanged(permissions.allowed)
@@ -106,7 +107,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             await runtime.permissions.firstLaunch()
             #if DEBUG
             if let file = UserDefaults.standard.string(forKey: "DeliaCaptureCheck") {
-                await CaptureRunCheck.run(runtime: runtime, report: URL(filePath: file), show: showWindow)
+                let outcome = await CaptureRunCheck.run(recording: runtime.recording, report: URL(filePath: file),
+                    config: { try bundled("mac-capture-checks") }, show: showWindow)
+                exit(outcome.exitStatus)
             }
             #endif
         }

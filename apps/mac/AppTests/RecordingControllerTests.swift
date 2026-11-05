@@ -5,6 +5,87 @@ import DeliaStore
 import Foundation
 import Testing
 
+private func controllerConfig(retentionBudget: Int64? = nil) throws -> CaptureConfig {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/config/recording.json"))) as? [String: Any])
+    json["probeSeconds"] = 0.01
+    if let retentionBudget { json["audioRetentionBytes"] = retentionBudget }
+    return try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
+}
+private func controllerHandle(_ source: CaptureSource) throws -> HALDevice {
+    let f = AudioStreamBasicDescription(mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
+        mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4, mFramesPerPacket: 1,
+        mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
+    return HALDevice(testSource: source, format: f, ring: try PacketRing(slots: 4, frames: 16, format: f, number: 1))
+}
+
+// spec: recording R22 R31
+@MainActor @Test func launchReportsRetentionCodesAndKeepsRecoveredNotes() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(retentionBudget: 0)
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    for id in 1...4 {
+        var note = try await store.create(startMs: Int64(id), title: "private-title", startLocal: "test")
+        note.header.status = id == 4 ? .recording : .ready; note.header.recorded = [.microphone]
+        try await store.save(note)
+        let writer = try WavWriter(store.folder(note.header.id).appending(path: "mic.wav"))
+        try writer.append([0.25]); try writer.end(at: 1)
+    }
+    let corrupt = try store.folder("1").appending(path: "note.json")
+    let encoded = try String(contentsOf: corrupt, encoding: .utf8)
+    try Data(encoded.replacingOccurrences(of: "\"myNotes\":\"\",", with: "").utf8).write(to: corrupt)
+    let blocked = try store.folder("2")
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: blocked.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path) }
+    let controller = RecordingController(store: store, config: config, name: "test")
+    try await controller.launch()
+    #expect(controller.message == S.errorUnexpected("delete-failed, note-invalid"))
+    #expect(controller.pending.map(\.id) == ["4"])
+    #expect(try await store.load("4").header.status == .processing)
+    #expect(!FileManager.default.fileExists(atPath: try store.folder("3").appending(path: "mic.wav").path))
+    #expect(FileManager.default.fileExists(atPath: blocked.appending(path: "mic.wav").path))
+}
+
+// spec: setup R16 recording R16 R25
+@MainActor @Test func activationWhileRecordingPreservesOccupiedSourcesAndSetup() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), gate = SourceOpenGate(), probes = PermissionProbes()
+    let setup = try SetupController(dir: dir, config: SetupConfig(maxParallel: 2, minFreeDiskBytes: 0,
+        minVersions: .init(macos: "26.0.0")))
+    setup.start()
+    try await waitFor { setup.states.filter { !$0.0.hasSuffix("-test") }.allSatisfy { $0.1 == .done } }
+    let permissions = PermissionController(config: config, name: "test")
+    permissions.authorizationStatus = { .authorized }
+    permissions.probe = { _, _, _ in PermissionProbeResult(state: .opened, received: true, peak: 1) }
+    var updates = 0
+    permissions.update = { source, state in updates += 1; setup.permissionChanged(source, state: state) }
+    await permissions.firstLaunch()
+    #expect(setup.states.filter { $0.0.hasSuffix("-test") }.allSatisfy { $0.1 == .done })
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { permissions.allowed }
+    controller.didBecomeIdle = { Task { await permissions.recordingEnded() } }
+    controller.configure = { session in
+        await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) }
+    }
+    await probes.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) }
+    permissions.probe = { source, config, name in await probes.run(source, config: config, name: name) }
+    controller.record(); try await waitFor { controller.state == .recording }
+    updates = 0
+    await permissions.becameActive()
+    #expect(permissions.microphone == .available && permissions.system == .available)
+    #expect(permissions.microphoneAccess.health == .opened && permissions.systemAccess.health == .opened)
+    #expect(permissions.allowed == Set(CaptureSource.allCases))
+    #expect(updates == 0)
+    #expect(setup.states.filter { $0.0.hasSuffix("-test") }.allSatisfy { $0.1 == .done })
+    controller.stop(); try await waitFor { controller.state == .idle }
+    try await waitFor { updates == 2 }
+    #expect(permissions.microphone == .muted && permissions.system == .available)
+    #expect(permissions.allowed == Set(CaptureSource.allCases))
+    #expect(setup.states.first { $0.0 == "system-audio-test" }?.1 == .done)
+}
+
 private actor ReplyGate {
     var waiting: CheckedContinuation<Void, Never>?
     var entered = false

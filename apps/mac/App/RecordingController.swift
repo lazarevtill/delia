@@ -4,10 +4,14 @@ import DeliaStore
 import Foundation
 import Observation
 import Darwin
+import os
 
 @MainActor @Observable final class RecordingController {
     enum State { case idle, starting, recording, stopping }
-    private(set) var state: State = .idle
+    private(set) var state: State = .idle {
+        didSet { if state == .idle && oldValue != .idle { didBecomeIdle?() } }
+    }
+    var didBecomeIdle: (() -> Void)?
     private(set) var message = ""
     private(set) var snapshots: [SourceSnapshot] = []
     private(set) var lastID: String?
@@ -17,6 +21,7 @@ import Darwin
     private var stopTick: UInt64?
     private(set) var generation = ""
     private var sequence = 0
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "recording")
     let store: NoteStore
     let config: CaptureConfig
     let name: String
@@ -33,7 +38,10 @@ import Darwin
     }
     func launch() async throws {
         pending = try await store.recover(length: { try recordedSampleCount($0) }, reconcile: { try reconcileRecordedWav($0, samples: $1) })
-        _ = try await store.sweep(budget: config.audioRetentionBytes)
+        let retention = try await store.sweep(budget: config.audioRetentionBytes)
+        let codes = Set(retention.failures.map(\.code)).sorted()
+        for code in codes { log.error("\(code, privacy: .public)") }
+        if !codes.isEmpty { message = S.errorUnexpected(codes.joined(separator: ", ")) }
     }
     func record() {
         guard state == .idle else { return }

@@ -2,9 +2,42 @@
 import DeliaCore
 import Foundation
 import Darwin
+import CoreAudio
 import Testing
 
 extension CaptureTests {
+// spec: setup R16 recording R16 R17
+@Test(arguments: [false, true]) static func failedProbeCloseIsRetriedBeforeAnotherOpen(partialOpen: Bool) async throws {
+    let probes = PermissionProbes(), gate = SourceOpenGate(), closes = CounterForTest(), opens = CounterForTest()
+    let config = try fastConfig(), prototype = try syntheticHandle(.system)
+    var calls = HALCalls()
+    calls.destroyTap = { _ in
+        closes.increment(); return closes.value <= 2 ? kAudioHardwareUnspecifiedError : noErr
+    }
+    let handle = HALDevice(testSource: .system, format: prototype.format, ring: prototype.ring, calls: calls, tap: 7)
+    defer { _ = handle.close(); _ = handle.close(); _ = handle.close() }
+    await probes.useOpening(gate: gate) { source, _, _, _ in
+        opens.increment()
+        if opens.value > 1 { return try syntheticHandle(source) }
+        if partialOpen {
+            throw HALOpenFailure(underlying: HALFailure(status: kAudioHardwareBadDeviceError),
+                resources: handle.resources, failures: handle.close())
+        }
+        return handle
+    }
+    let failed = await probes.run(.system, config: config, name: "test")
+    #expect(failed.state == .unavailable)
+    #expect(failed.cleanupFailures.map(\.operation) == [.destroyTap])
+    #expect(failed.cleanupFailures.map(\.status) == [kAudioHardwareUnspecifiedError])
+    #expect(gate.isProbing(.system))
+    #expect(await probes.run(.system, config: config, name: "test").state == .unavailable)
+    #expect(opens.value == 1 && closes.value == 2)
+    #expect(gate.isProbing(.system))
+    #expect(await probes.run(.system, config: config, name: "test").state == .opened)
+    #expect(opens.value == 2 && closes.value == 3)
+    #expect(!gate.isProbing(.system))
+}
+
 // spec: setup R16 recording R16
 @Test static func timedOutAuthorizedProbeAllowsSystemAndCleansUpItsSingleLateHandle() async throws {
     let probes = PermissionProbes(), barrier = CloseBarrier(), attempts = CounterForTest(), closed = CounterForTest()
