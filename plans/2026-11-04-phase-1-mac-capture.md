@@ -4,20 +4,20 @@
 
 **Goal:** Record and Stop in the Mac app produce a recoverable note and aligned microphone/system WAVs. Capture supports Pause/Resume, independent device recovery, bounded live audio, permissions and a single instance. Storage supplies headers-only listing, atomic mutation, launch recovery and save-before-sweep. The English loopback proof finishes the capture portion of the system speech gate.
 
-**Architecture:** `DeliaCore` owns value types and pure timeline/retention rules. `DeliaAudio` gains HAL capture backed by the plain-C `DeliaAudioRT` target, one preallocated SPSC ring per open source generation, one writer thread per recording, persistent converters and a crash-readable WAV writer. `DeliaStore` owns note mutation through one actor. The app owns permission orchestration and Record/Stop; its instance lease is acquired before any data-directory access. The audio module never imports storage, speech, SwiftUI or AppKit. A separate hardware-test target may compose audio, storage and plan 1's file transcription.
+**Architecture:** `DeliaCore` owns value types and pure timeline/retention rules. `DeliaAudio` gains HAL capture backed by the plain-C `DeliaAudioRT` target, one preallocated SPSC ring per open source generation, one writer thread per recording, persistent converters and a crash-readable WAV writer. `DeliaStore` owns note mutation through one actor. The app owns permission orchestration and Record/Stop; its instance lease is acquired before any data-directory access. The audio module never imports storage, speech, SwiftUI or AppKit. A separate hardware-test target may compose audio, storage and the committed `DeliaSpeech` reader-based transcription.
 
-**Tech Stack:** the installed Swift 6.4.2 / Xcode 27.2, Swift 6 strict concurrency, macOS 26+ on Apple Silicon; CoreAudio, AVFoundation, Accelerate, C11 stdatomic, Darwin, Foundation, AppKit, SwiftUI and Swift Testing. XcodeGen stays at the repository's exact pin. No new third-party dependency or package resolution is introduced here.
+**Tech Stack:** the installed Swift 6.4.2 / Xcode 27.2, Swift 6 strict concurrency, macOS 26+ on Apple Silicon; CoreAudio, AVFoundation, Accelerate, C11 stdatomic, Darwin, Foundation, AppKit, SwiftUI and Swift Testing. XcodeGen stays at the repository's exact pin. No new third-party dependency or lockfile change is introduced here.
 
 **Spec:** `plans/delia-mac-design.md` §§3, 6–12 wins for Mac; `docs/specs/recording.md` R5, R13–R17, R22–R27, R30–R31, R34 and new R36; `docs/specs/note.md`; `docs/specs/setup.md`; `docs/platforms/mac.md`; Windows single-instance semantics in `docs/platforms/windows.md`. The owner's 2026-11-04 decisions in this brief supersede cross-platform compatibility wording.
 
-**Status:** draft for implementation after the engine stage of plan 1 passes. The denied-system-audio permission matrix in Task 6 is a mandatory acceptance gate, not a claim this draft has proved denial detection. No transcription, model download implementation, real note page, editor, island, mascot, shortcut, detection or launch-at-login work is included.
+**Status:** accepted implementation plan, reconciled on 2026-11-05 against `main` at `f59718c` (the engine stage landed through PR 15, merge `a72f61c`). The selected engine is Parakeet Ultra through FluidAudio/Core ML; capture implementation is still pending. The denied-system-audio permission matrix in Task 6 is a mandatory acceptance gate, not a claim this draft has proved denial detection. No transcription, model download implementation, real note page, editor, island, mascot, shortcut, detection or launch-at-login work is included.
 
 ## Global Constraints
 
 - All implementation and verification run on the owner's Mac. No macOS CI, sudo by an agent, desktop input, dialog automation, secrets, telemetry or external audio transfer. Owner-only powermetrics commands below are instructions for the owner, not commands run while drafting.
-- During drafting, write only this plan in the repository. Never edit the speech-gate plan, commit, push or change branches. All compilation, tests and probe output used for drafting belong to the supplied `capture-fix2` scratch directory (the earlier probes remain in `capture-draft` and `capture-fix`).
+- During this reconciliation, change only this plan in the repository, commit it on `main` and push `main` as requested. Compile and test prospective implementation changes only under `/private/tmp/claude-501/-Users-lazarevtill-Documents-GitHub-delia/51c4aa50-2f79-4a62-bc50-50e7446f72e1/scratchpad/capture-reconcile/`. Preserve other agents' files, including locally excluded drafts. The later implementation commands below are not part of reconciliation.
 - During later implementation, use `mac/phase-1-capture`, small imperative commits, no trailers, no force push and no `--no-verify`. Finish with `--no-ff`, push main and immediately delete the feature branch locally and on origin. The final task gives the exact commands.
-- Identity and display name come from bundled `shared/config/app.json`. Mac data stays in Application Support, under that identifier. Limits/timings/settings URLs come from shared config. `sampleRate` is declared only by plan 1 in `DeliaCore`.
+- Identity and display name come from bundled `shared/config/app.json`. Mac data stays in Application Support, under that identifier. Limits/timings/settings URLs come from shared config. `sampleRate` is already declared in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Rate.swift`; do not redeclare it.
 - Never modify a Windows source or generated Windows file. Task 1 adds platform-scoped catalog entries so Mac-only strings do not change Windows outputs. Existing catalog entries remain byte-for-byte compatible with the generator.
 - Mac files need no Windows compatibility. The Mac note is still a single UTF-8 JSON object but uses a header/body envelope. The first line is sufficient for listing; there is no index and no full-note cache. Nil fields are omitted on Mac. `myNotes` is required in the body and initially empty. The spec gets explicit platform lines; existing Windows fixtures stay unchanged.
 - Source audio counts as kept only if every expected recorded source has a regular, nonsymlink WAV of at least 44 bytes. Open-but-silent counts as recorded. Physical leftovers count against ready-note retention even when one source is missing.
@@ -26,8 +26,8 @@
 - Listeners and retries are recording-scoped. Each source has at most one in-flight open and one cancellable delayed retry. A timeout does not permit another thread while the timed-out OS call is still outstanding. The delay begins after completion, not at the beginning of an attempt.
 - `mach_continuous_time` is read at Record and synchronously at Stop. Each packet carries a contemporaneous absolute/continuous pair, so sleep does not remap already queued packets. WAV sample counts use the click; integral `endMs` rounds upward by at most one millisecond so a WAV never exceeds the note's duration.
 - Pause closes both devices, removes listeners, cancels retries and parks the writer; Resume uses the original clock and note. Stop works during opening, pause and recovery. A FIFO transition gate serializes operations across suspension points; each source keeps its opening/attached/closing generation, and cleanup matches the actual handle. Sleep/wake preserves the explicit paused state.
-- Tests precede implementation; tags use `// spec: <spec> R<n>`. Shared fixtures are read relative to `#filePath`. The partial retention replay does not claim the complete recording family; its pending entry remains until plan 3. Mac-only fixture families are explicitly marked unimplemented on Windows, not a promise of format compatibility.
-- Every behavioural commit includes its current-state docs and regenerates `docs/README.md`. Docs describe current consumers and interfaces only; they never mention plans, tasks or handoffs. Do not change dependency pins while applying it. Do not overwrite plan 1's Package.swift wholesale.
+- Tests precede implementation; tags use `// spec: <spec> R<n>`. Shared fixtures are read relative to `#filePath`. The partial retention replay does not claim the complete recording family; its pending entry remains until the final transcription pipeline is implemented. Mac-only fixture families are explicitly marked unimplemented on Windows, not a promise of format compatibility.
+- Every behavioural commit includes its current-state docs and regenerates `docs/README.md`. Docs describe current consumers and interfaces only; they never mention plans, tasks or handoffs. Do not change dependency pins while applying it. Extend the committed `apps/mac/Packages/DeliaKit/Package.swift` selectively, retaining the speech bench and both speech test targets as well as the pinned FluidAudio dependency.
 - Every task ends with `python3 tools/delia.py check` and `apps/mac/scripts/check-all.sh` passing before its commit, including documentation-only cleanup. The controller runs reviews; no implementer review step is required.
 - Every status envelope contains recording id, recording generation and monotonic sequence; each source snapshot also contains its source generation. Reject stale envelopes before persistence and again after every suspension.
 - Measurements and checks produce named artifacts under `_prive/capture/`; fixture audio is synthetic or the approved public reference. App checks use the app's actions and isolated data, never keyboard/mouse input or the owner's notes.
@@ -55,11 +55,21 @@ The following earlier evidence remains under `capture-fix/`:
 - `_prive/core-tests.txt`, `_prive/package-tests.txt`, `_prive/controller-tests.txt` and `_prive/app-typecheck.txt`: the committed speech/WAV/Core interfaces plus the revised capture/store C and Swift sources compiled; pure/package tests and the actual controller's late-snapshot test ran. Hardware-test code compiled against the committed speech engine and Parakeet adapter; the ordinary scorer regression exercised the real reader/transcribe seam with a synthetic engine.
 - `_prive/red-storage-timeline.txt`, `mutation-summary.txt`, `controller-red-summary.txt` and `red-02.txt` through `red-16.txt` (the code findings only) preserve failing-first/mutant evidence. Reintroducing stale detach, wrong layout acceptance, lost open-time default changes, unbounded probe waits, permission/health conflation, participation loss, rounded-only recovery, premature schema validation, ignored rollback, pre-origin shifting, a stationary live tail, an empty-capture PASS or the apostrophe tokenizer makes its named regression fail. Restored sources pass.
 - `_prive/hardware-first-observed.txt` records an earlier tool-observed dual-source run: actual packets, successful Pause/Resume and exact Stop lengths. The final rebuild was refused microphone access (`hardware-final-mic-denied.txt`), so it is not a final dual-source proof. `_prive/hardware-real.txt` runs the final code on the authorized system source, including Pause/Resume and a 0.2 s Stop with 0.75 s injected teardown delay and exact lengths. The failed microphone gate remains explicit. No agent answered a dialog or sent desktop input.
-- **Not run as acceptance:** the production app/run check or two-process lease check, the external-tone leading-silence test, full model-backed R27 loopback WER, the 10,000-note scale measurement, denial/revocation matrix, unplug/AirPods/sleep or power measurements. The ordinary tests' opt-in skips are not acceptance. The owner gates below remain mandatory. The revision uses no sudo, commit, push or branch switch.
+- **Not run as acceptance:** the production app/run check or two-process lease check, the external-tone leading-silence test, full model-backed R27 loopback WER, the 10,000-note scale measurement, denial/revocation matrix, unplug/AirPods/sleep or power measurements. The ordinary tests' opt-in skips are not acceptance. The owner gates below remain mandatory. Those earlier probe sessions ran no sudo, commit, push or branch switch; the current reconciliation delivery is authorized separately above.
 
-### Plan 1 contract
+### Reconciliation evidence on main
 
-Verified with `git show mac/phase-1-speech-gate:<path>` at `beb1fa62243f6b44ff33d2bc39f70353261043f5` on 2026-11-05, without switching branches or editing that branch's files. These are committed interfaces, including the speech engine and Parakeet loader; none of the interfaces used here still requires an unlanded declaration. If later engine-gate work changes its selected adapter, reconcile against the newly committed code before execution; take any genuinely unlanded requirement's shape from `plans/2026-11-04-phase-1-mac-speech-gate.md` and label it unlanded, never silently invent it.
+On 2026-11-05, a fresh `git archive` of `f59718c8c0049682716c9af73270c3367bfd422c` was expanded to `/private/tmp/claude-501/-Users-lazarevtill-Documents-GitHub-delia/51c4aa50-2f79-4a62-bc50-50e7446f72e1/scratchpad/capture-reconcile/repo/`. The plan's code blocks were extracted in task order into that copy; no implementation file was changed in the working checkout. Evidence paths below are relative to `capture-reconcile/`.
+
+- `logs/task-1-shared.txt` through `task-8-shared.txt` and `logs/task-1-check-all.txt` through `task-8-check-all.txt`, with matching `.exit` files: both required commands exit 0 at every simulated task boundary. This includes the intermediate Task 2 shell, final app build, controller regression, C objects in Debug/Release and all six negative checker cases. Task 8 also removes the plan and its plans-index entry in the scratch copy. The documentation overlays exercise each boundary's module names, R36, configuration paths and regenerated index; the full prose instructions and anchors were separately checked against main's current sections. They are instructions for future doc edits, not claims that capture docs or measurements have landed.
+- The baseline tool suite passes 132 tests; each task replay passes 133 after adding test_mac_strings.py. All tracked Windows bytes and DeliaKit's dependency lock remain unchanged. The final Debug bundle contains both localized InfoPlist.strings resources. The real-time checker deliberately selects SwiftPM's native object layout; Swift 6.4.2 warns that this build-system option is deprecated, but the checker and its negative cases pass. A later migration must retain the per-object checks.
+- `logs/task-2-check-all-before-fix.txt` records the Swift 6 compile error when Notification crosses into MainActor.assumeIsolated. The reconciled SingleInstance snippet extracts its Sendable String token before that boundary; the subsequent full Task 2 check passes. One retry encountered an unchanged main bench test stuck in Foundation Process.waitUntilExit (`logs/testing-helper-sample.txt`, `logs/task-2-existing-bench-wait.txt`); that test process was terminated, and the same full check passed on retry without changing the bench.
+- Task 7 compiles the complete R27 hardware target against main's actual DeliaSpeech/FluidAudio dependency. Its ordinary word-normalization and wrong-WAV-format scorer tests pass. `logs/scorer-format-red.txt` shows the wrong-format regression failing when only the scorer is temporarily reverted to the permissive wavSampleCount call; the strict scorer is restored and passes again in Task 8. `logs/syntax-and-reference-format.json` records shell/Python/JSON snippet parsing; the committed English reference also matches the fixed PCM16 format used by recordedSampleCount.
+- No real capture, permission dialog, model-backed R27, scale or power acceptance was run for this reconciliation. Hardware and scale opt-ins were unset for the replay. The app was built but not launched; no sudo, keyboard or mouse input was used. The owner gates remain required during implementation.
+
+### Committed main contract
+
+Checked against the tracked files at `main` commit `f59718c` on 2026-11-05. Paths below are relative to `apps/mac/Packages/`; these are existing declarations, not additions to make during capture implementation.
 
 ```swift
 // DeliaCore/Sources/DeliaCore/Rate.swift and Text.swift:
@@ -71,15 +81,29 @@ Verified with `git show mac/phase-1-speech-gate:<path>` at `beb1fa62243f6b44ff33
 // public func readWav(_ url: URL, offset: Int, count: Int) throws -> [Float]
 // public func wavSampleCount(_ url: URL) throws -> Int
 // DeliaKit/Sources/DeliaSpeech/Engine.swift:
+// public protocol SpeechEngine: Sendable {
+//     var chunkPlan: ChunkPlan { get }
+//     func decode(_ samples: [Float], at offset: Double) async -> [TimedWord]?
+// }
 // public func transcribe(total: Int, with engine: some SpeechEngine,
 //     read: (_ offset: Int, _ count: Int) throws -> [Float]) async throws -> [TimedWord]?
+// public func warmUp(_ engine: some SpeechEngine, minDecodeSamples: Int) async throws(SpeechError)
 // DeliaKit/Sources/DeliaSpeech/ParakeetEngine.swift:
 // public static func load(modelsDir: URL, config: SpeechConfig, manifest: ModelManifest) throws -> ParakeetEngine
+// DeliaKit/Sources/DeliaSpeech/SpeechConfig.swift:
+// public init(json: Data) throws // SpeechConfig and ModelManifest
+// public var parakeetVariant: (version: String, set: String)? { get }
+// public func minDecodeSamples(_ kind: EngineKind) -> Int
+// public func files(of set: String) -> [ModelFile] // ModelManifest
 ```
 
-The reader throws `CocoaError(.fileReadInvalidFileName)` for a negative offset/count and `CocoaError(.fileReadCorruptFile)` for a file shorter than 44 bytes or lacking RIFF. Other I/O errors propagate. Chunk planning throws `DeliaCore.ShortReadError` on a short read; decode failure or a decode-time short read returns nil. `SpeechError.modelMissing(String)` maps to `model-missing`; `SpeechError.loadFailed(String)` maps to `decode-failed`. Capture stores only the defined note error codes; it does not log the associated model/path details.
+`readWav(_:offset:count:)` rejects negative offset/count with `CocoaError(.fileReadInvalidFileName)` before range arithmetic. Both WAV reader entry points require at least 44 bytes and RIFF, otherwise `CocoaError(.fileReadCorruptFile)`; they read whole samples to physical EOF and do not validate the remaining format fields. Other I/O errors propagate. Reader-based chunk planning throws `DeliaCore.ShortReadError` on a short read; a decode-time short read or a nil engine result returns nil. A thrown read error propagates even during decoding. `warmUp` decodes near-silence once at the supplied floor and throws `SpeechError.loadFailed` if that decode returns nil. `SpeechError.modelMissing(String)` maps to `model-missing`; `SpeechError.loadFailed(String)` maps to `decode-failed`. Capture stores only the defined note error codes and never logs the associated model/path details.
 
-`SpeechConfig(json:)`, `ModelManifest(json:)`, `speech.json`, `models-mac.json`, `python3 tools/delia.py models` and `DELIA_MODELS_DIR` are committed by plan 1. Task 4's `recordedSampleCount` additionally validates Delia's recording format and refuses symlinks; it is distinct from the general physical-EOF reader. The hardware scorer uses committed `wavSampleCount` and the exact argument order `transcribe(total:with:read:)`, then `normalizedWords` and `wordDistance` for both decodes. Model selection comes from the config.
+`shared/config/speech.json` selects `engines.mac.parakeet.version = "ultra"`; `engines.mac.parakeetVariants` contains only `ultra`, whose `set` is `parakeet-ultra-coreml`. Its maximum chunk is 14.96 s and padding/warm-up floor is 0.3 s (4,800 samples). `shared/config/models-mac.json` contains the 18 Ultra rows only. `engines.mac.gigaam` still describes reference chunking, but there is no product GigaAM engine or GigaAM set in the Mac manifest. The adapter retains support for a v3 version value; that does not make v3 an installed or selectable set in the committed configuration. Do not restore a variant, override the configured selection or add sherpa for R27.
+
+`ParakeetEngine.load` is synchronous and throwing. It selects `config.parakeetVariant`, checks every manifest file's size, initializes FluidAudio's offline hub and silenced logger once through its static initializer, and calls `AsrModels.loadLocal`. The capture test must not rewrite process-wide FluidAudio settings. Load one engine, then `try await warmUp(engine, minDecodeSamples: speech.minDecodeSamples(.parakeet))`, and reuse it for both file and captured-WAV scoring. Hash validation belongs to `python3 tools/delia.py models <set> --dir <models-root>`; the loader's presence check is size-based.
+
+Task 4's `recordedSampleCount` additionally checks Delia's fixed recording format and refuses symlinks. Task 7 uses it before the general reader, then the exact argument order `transcribe(total:with:read:)`, `normalizedWords` and `wordDistance`. The bench's strict single-file WAV parser in `DeliaSpeechBench/main.swift` is private to that executable; it is not a `DeliaAudio` API to import or copy into capture. Keep the existing bench tests, `apps/mac/scripts/speech-energy.sh`, `tools/gigaam-meetings.py`, `tools/meetings-fetch.sh`, their configs and measured results intact. The speech acceptance and energy evidence are in `docs/platforms/mac.md#speech-baseline` and `docs/platforms/mac.md#retained-engine-acceptance`; measurement commands are in `docs/development/hardware-tests.md`.
 
 ### Coucou comparison
 
@@ -97,13 +121,30 @@ The output audio device is an **audio main subdevice**, not an `AudioClockDevice
 
 **Permission ruling:** use public APIs only. Microphone permission has an explicit completion callback. System audio has an attempted tap/aggregate/start and OSStatus, not a public equivalent of AVCaptureDevice.authorizationStatus. The code reports a permission denial when Core Audio returns `kAudioDevicePermissionsError`; other failures are unavailable, and a silent successful source is not declared denied. The owner must prove the deny/revoke behaviour on the release floor as well as this Mac. If denial returns silent successful buffers or the dialog remains pending after Start returns, Task 6 fails acceptance: do not label permission granted from silence, add a private TCC call, ask for Screen Recording, or quietly count dialog time. Bring that concrete result back for a controller ruling before calling the feature complete.
 
+### Checks at each implementation commit
+
+The main docs checker discovers 15 modules, including DeliaSpeechBench. Tasks 1–3 keep 15; Task 4 adds DeliaAudioRT and DeliaAudioControl for 17; Tasks 5–8 keep 17. Test targets do not count as Sources modules. Keep all existing module rows and add each new module in specs/architecture in the same commit as its directory. No MODULE_GLOBS change is needed. `tools/tests/test_docs.py`'s synthetic-tree error-count assertions (including four in `Check.test_check_exit_codes_and_one_error_per_line`) are unrelated to the repository module total and stay unchanged. The baseline has 132 Python tests; Task 1 adds one, so 133 is the expected count until further tool tests are deliberately added. `check-all.sh` only requires nonzero Swift tests; never replace that guard with a guessed fixed count.
+
+| Task boundary | Additional prerequisites for both required checks |
+|---|---|
+| 1 | Add only mac-capture/windows to pending; retain recording/mac and note/mac. Keep R36 out of tests/fixtures until Task 5. Document the twelfth JSON config and scoped strings, preserve generated Windows bytes. |
+| 2 | Build the intermediate AppRuntime/SingleInstance shell against existing MainWindow/SetupController. Keep the `-DeliaRunCheck` page/closed contract and update the isolated recipe. |
+| 3 | Add only mac-note/windows to pending; no rewrite of Windows note fixtures. Document the envelope, store APIs and platform-qualified rules. |
+| 4 | Add both C target rows and dependency edges before docs generation; keep all four existing DeliaKit products and both speech test targets. Run the C checker after package tests, with six negative cases. |
+| 5 | Add R36 and its fixture/test tags together. Document module capture separately from the still-unwired app. |
+| 6 | Generate accessors and localized privacy resources before checks, add DeliaAudio to the app, and run the controller checker after the C checker. Preserve energy/meeting tooling and measured speech docs. |
+| 7 | Append only DeliaCaptureHardwareTests to the manifest. Pure scoring/format tests run normally; all device/model and scale checks remain opt-in. |
+| 8 | Final interface docs and eventual plan/index cleanup introduce no module or rule changes. Both checks remain required for each commit. |
+
+Every documentation edit below targets the current section named, preserves the surrounding Windows and speech/energy text, and updates the scope line only with paths that exist in that task's commit. Run `python3 tools/delia.py docs --write` after the prose edits; do not hand-edit the generated index or adjust a failing checker count to hide a missing module.
+
 ## Task 1 [Mac]: Contracts, platform rules, config and catalog scoping
 
-**Rules restated:** Mac and Windows storage/settings need not match. `sampleRate` comes from plan 1. Pure rules use shared fixtures, invalid config fails startup, platform-only strings must not change Windows output. The pure timeline and retention contracts are added here; the capture, setup and app behaviours and their docs land in their implementing tasks below.
+**Rules restated:** Mac and Windows storage/settings need not match. `sampleRate` comes from the committed DeliaCore Rate.swift. Pure rules use shared fixtures, invalid config fails startup, platform-only strings must not change Windows output. The pure timeline and retention contracts are added here; the capture, setup and app behaviours and their docs land in their implementing tasks below.
 
-**Files:** create `CaptureTypes.swift`, `CaptureRuleTests.swift`, `shared/fixtures/mac-capture/timeline.json`, `shared/config/mac-capture-checks.json`, `tools/tests/test_mac_strings.py`; modify `shared/config/recording.json`, `shared/fixtures/pending.json`, `tools/delialib/strings.py`, the recording config documentation, the Mac design's Windows follow-ups, strings docs and generated docs index. Do not change Windows files.
+**Files:** create `CaptureTypes.swift`, `CaptureRuleTests.swift`, `shared/fixtures/mac-capture/timeline.json`, `shared/config/mac-capture-checks.json`, `tools/tests/test_mac_strings.py`; modify `shared/config/recording.json`, `shared/fixtures/pending.json`, `tools/delialib/strings.py`, the recording config documentation, the Mac design's Windows follow-ups, strings/tools/configuration/overview/repository docs and generated docs index. Do not change Windows files.
 
-- [ ] **1. Establish the implementation branch after plan 1 lands.** These commands are for the implementer, never the drafting session.
+- [ ] **1. Establish the implementation branch from main.** These commands are for the implementer, never the drafting session.
 
 ```bash
 git status --short
@@ -112,7 +153,7 @@ git pull --ff-only
 git switch -c mac/phase-1-capture
 ```
 
-Expected: a clean tree before switching, fast-forward or already up to date, and `Switched to a new branch 'mac/phase-1-capture'`. If other work is present, preserve it and stop this branch setup; never stash or discard another agent's draft automatically. Confirm plan 1's engine-stage decision is recorded and its promised interfaces build.
+Expected: a clean tree before switching, fast-forward or already up to date, and `Switched to a new branch 'mac/phase-1-capture'`. If other work is present, preserve it and stop this branch setup; never stash or discard another agent's draft automatically. Confirm `docs/platforms/mac.md#speech-baseline` still selects Ultra and the committed interfaces above build. Preserve the locally excluded transcription draft; a clean `git status` does not imply no ignored files exist.
 
 - [ ] **2. Add the failing pure tests and catalog test.**
 
@@ -434,7 +475,13 @@ def _render(catalog):
 
 - [ ] **6. Document only the contracts implemented in this commit.**
 
-Under Settings and defaults in `docs/specs/recording.md`, list the `mac` config keys from Step 4 as validated configuration fields: ring frame/channel bounds, writer wait, header byte limit, second-launch deadline/retry, and Settings URLs with manual paths. Describe their types, bounds and defaults without claiming runtime consumers. In `docs/development/strings.md`, document optional `platforms`, default both, and the generated platform filtering. Localized InfoPlist generation is documented with its implementation in Task 6. Regenerate the docs index.
+In `docs/specs/recording.md#settings-and-defaults`, append a separate **Mac configuration contracts** table after the existing Windows defaults table. List every new `mac` key from Step 4, including `activityReason`, with the exact defaults. State that `CaptureConfig.validate()` checks positive numeric bounds (writerQueue > 1, nonnegative alignment/retention), while the Settings URLs and activity reason are decoded strings, not URL-validated. No runtime capture consumer exists in this commit. Under `#code`, name `apps/mac/Packages/DeliaCore/Sources/DeliaCore/CaptureTypes.swift` and its `CaptureRuleTests.swift` test path. Under `#fixtures`, keep the complete recording family pending on Mac and distinguish the partial retention replay from the new `shared/fixtures/mac-capture` family.
+
+In `docs/development/strings.md#the-catalog`, add optional `platforms`, a nonempty unique list drawn from `windows` and `mac`, defaulting to both, while retaining the English/Russian requirement. Under `#the-accessors`, describe filtering and byte-identical Windows generation for Mac-only additions. In `docs/development/tools.md#the-strings-check`, amend the unknown-language bullet to allow `platforms` and describe its validation. Do not claim platform-specific use scanning: `_unused` still scans literal accessor names across apps. Localized InfoPlist generation lands in Task 6.
+
+In `docs/architecture/configuration.md#files-and-readers`, extend the recording.json row with `CaptureConfig`'s supplied-byte contract, and add `shared/config/mac-capture-checks.json` with its complete Step 4 defaults and **no runtime reader yet**. Add consumers only in the task that creates them: instance-check.py in Task 2; CaptureRunCheck.swift in Task 6; CaptureHardwareTests.swift and NoteScaleTests.swift in Task 7. The quiet measurement shell commands use its `quietSamples` and `quietIntervalMs` in Task 7. The app still reads only app.json/setup.json until Task 2 adds recording.json for its lease. Preserve all speech, energy, meeting and model rows.
+
+In `docs/architecture/overview.md#mac-modules`, extend the DeliaCore row with CaptureTypes.swift and its pure rules/tests. In `docs/architecture/repository.md#shared-data`, replace the stale “Ten JSON files” with **twelve JSON files**, counted on current main (eleven) plus mac-capture-checks.json. Add the Mac capture fixture row with Windows pending and retain every existing family. In `#tools-and-automation`, replace “The eleven files in tools/tests/” with “The Python tests in tools/tests/”; do not carry a stale count into the new test file's commit. Regenerate the docs index.
 
 Keep capture and setup behaviour out of Task 1's current-state docs. The storage rules are added in Task 3, the buffer/converter/WAV APIs in Task 4, the device/lifecycle rules in Task 5, and the permission/setup/Record/Stop rules in Task 6, in each implementing commit. R36 and its test/fixture annotations are introduced together in Task 5; earlier pure timeline tests name the existing R13 only.
 
@@ -464,7 +511,7 @@ Expected: both exit 0 before this task's commit. The controller runs the reviews
 
 **Rules restated:** the second process must show/restore/recreate the primary window, then exit 0 before data-folder access. Simultaneous cold launches need atomic exclusion. No desktop input; the app creates/closes its own windows. Only test launches may override the data directory, and only under `_prive`. A primary waiting on startup must not acknowledge a request before it can show its window.
 
-**Files:** create `apps/mac/App/SingleInstance.swift`, `apps/mac/scripts/instance-check.py`; replace `apps/mac/App/DeliaApp.swift` with the intermediate shell below; update `docs/platforms/mac.md` and generated docs index. The existing MainWindow, setup controller and pages remain unchanged in this task.
+**Files:** create `apps/mac/App/SingleInstance.swift`, `apps/mac/scripts/instance-check.py`; replace `apps/mac/App/DeliaApp.swift` with the intermediate shell below; update Mac, overview, repository and configuration docs and the generated index. The existing MainWindow, setup controller and pages remain unchanged in this task.
 
 - [ ] **1. Add the two-process check and its complete isolated shell.** This shell intentionally references the instance gate before that type exists. The first failure is a build failure, so the check cannot accidentally launch Phase 0 against the owner's data.
 
@@ -638,10 +685,12 @@ import Darwin
         self.descriptor = descriptor
         name = Notification.Name(identifier + ".show")
         observer = DistributedNotificationCenter.default().addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+            // Notification is not Sendable; extract its String payload before entering the main actor.
+            let token = notification.object as? String
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.pending = true
-                if let token = notification.object as? String { self.tokens.append(token) }
+                if let token { self.tokens.append(token) }
                 self.deliver()
             }
         }
@@ -694,7 +743,7 @@ python3 apps/mac/scripts/instance-check.py
 Expected: build exits 0; check prints `PASS secondary exit 0, data untouched, primary window reopened`. `_prive/capture/instance/<run UUID>/result.json` contains exit 0, dataUntouched true and window setup. The UUID is generated by the code, not a value to fill in. If another Delia runs, the check refuses before launching anything; the owner closes it first.
 
 
-- [ ] **3. Document and commit.** In `docs/platforms/mac.md`, add `SingleInstance.swift` and `instance-check.py` to the scope line and add:
+- [ ] **3. Document and commit.** In `docs/platforms/mac.md`, extend the scope with `apps/mac/App/SingleInstance.swift` and `apps/mac/scripts/instance-check.py`. In `#data-folder`, change “created at startup” to “created after acquiring the instance lease”; describe the Debug-only `-DeliaCheckData` override restricted to `_prive`. Replace the existing startup-alert promise that it always names the data folder with the intermediate shell's generic localized error alert and exit 1; the old Launch/errorDataFolder path is replaced. Under `#the-main-window`, replace the named SwiftUI `main` window description with one delegate-owned NSWindow that is recreated on demand; retain setup-first launch, Dock/hide and run-check behaviour. Add this section before `## The menu-bar icon`:
 
 ```markdown
 ## Single instance
@@ -704,13 +753,15 @@ Before opening the data folder, Delia takes a process-lifetime flock on its own 
 The isolated check is `python3 apps/mac/scripts/instance-check.py`, after a Debug build, with no other Delia running. It launches two actual processes, proves the secondary did not create its requested data folder, and checks the primary's own window report. Artifacts are under `_prive/capture/instance/`. Debug-only DeliaCheckData requires an `_prive` path and is rejected in Release. It never changes the owner's setup file.
 ```
 
+In `docs/architecture/overview.md#mac-modules`, update the App row for the instance lease and delegate-owned window; its dependency graph stays DeliaCore/DeliaStore. In repository's Mac table, add instance-check.py and update the App description. In configuration's Files and readers, add instance-check.py as a mac-capture-checks.json consumer and the app as a recording.json consumer for the lease; update the paragraph that currently says the app decodes only app.json/setup.json. No capture consumer exists yet. Keep `docs/platforms/mac.md#the-run-check` and its page/closed reporting contract, but replace its real Application Support setup-state deletion recipe with an isolated Debug launch using `-DeliaCheckData` under `_prive`; all state removal in that recipe must be confined to that test folder.
+
 Run `python3 tools/delia.py docs --write`, `python3 tools/delia.py check`, then `apps/mac/scripts/check-all.sh`. Expected exit 0. Stage this task's files and `git commit -m "Guard Mac startup with a single instance lease"`. Do not add a timer to the primary to service activation requests.
 
 ## Task 3 [Mac]: The strict note codec and serial note store
 
 **Rules restated:** Mac format is independent of Windows. Header/body are a single JSON object, required myNotes is additive, nil is omitted, duplicate/unknown/non-integer data is rejected. Invalid saves leave the previous file unchanged. Listing reads headers only, orders newest first and reports failures. Current-version malformed full notes get `.bad` only after a successful read; newer or unreadable files remain untouched. Create uses startMs with atomic mkdir collision increments. Recording is persisted before audio opens. Recovery persists processing before returning work. Sweep sees only ready notes and runs only after a successful final save. audioKept requires all recorded source WAVs; partial leftovers still consume the budget.
 
-**Files:** create `NoteCodec.swift`, `NoteStore.swift`, `NoteTests.swift`, `shared/fixtures/mac-note/valid.json`, `duplicate.json`; modify pending.json, note/recording specs, storage/overview/Mac docs and docs index. The app does not instantiate this store until Task 6, after Task 2's lease.
+**Files:** create `NoteCodec.swift`, `NoteStore.swift`, `NoteTests.swift`, `shared/fixtures/mac-note/valid.json`, `duplicate.json`; modify pending.json, note/recording specs, storage/overview/repository/Mac docs and docs index. The app does not instantiate this store until Task 6, after Task 2's lease.
 
 - [ ] **1. Add the tests and the Mac fixtures first.**
 
@@ -1219,10 +1270,10 @@ Expected: all note, recovery and newer-version regressions pass; invalid save do
 
 
 - [ ] **3. Put the format and storage contract in the current docs.**
-In `docs/specs/note.md`, add under Schema:
+In `docs/specs/note.md`, extend the scope line with `apps/mac/Packages/DeliaCore/Sources/DeliaCore/CaptureTypes.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaStore` and `shared/fixtures/mac-note/`. Replace “Mac has no note store or export implementation. The rules below describe Windows.” with “The Mac package provides the note codec and store described below; its app does not yet use them and has no export implementation. User-facing behaviour and the unqualified schema/rules below describe Windows.” Keep `## Schema` as the anchor; label its existing table Windows and append a `### Mac envelope` subsection after the existing schema explanation:
 
 ```markdown
-On the Mac, note.json is a single JSON object with header and body. The header holds schemaVersion, id, title, startMs, optional endMs and exact stopSamples, startLocal, status, language, sources and recorded (the explicitly enrolled source kinds). Optional captureGeneration and captureSequence identify status updates. The body holds required myNotes (plain text, initially empty), optional error, speakers and lines. Other field meanings and enum spellings above apply. Mac nil values are omitted. Windows keeps its existing schema and has no compatibility requirement with this format.
+On the Mac, note.json is a single JSON object with header and body. The header holds schemaVersion, id, title, startMs, optional endMs and exact stopSamples, startLocal, status, language, sources and recorded (the explicitly enrolled source kinds). Optional captureGeneration and captureSequence identify status updates. The body holds required myNotes (plain text, initially empty), optional error, speakers and lines. Shared field meanings and enum spellings in the Windows table apply except for the explicit Mac differences here. Mac nil values are omitted. Windows keeps its existing schema and has no compatibility requirement with this format.
 
 Mac R1 uses compact JSON with sorted keys within header and body, unescaped non-ASCII and slashes, LF, and a final newline. The first line is {"header": followed by the complete encoded header and a comma; the second line is "body": followed by the body and the outer closing brace. Header size is bounded by recording.mac.headerLimitBytes. Mac R2 replays shared/fixtures/mac-note; Windows keeps shared/fixtures/note. Mac R3 rejects duplicate keys at every depth, unknown fields, non-integer numbers and the same invalid values listed above; myNotes is required. The envelope version is inspected before current-version integer/schema validation. A newer schema version with fractional fields or a different body is preserved and reported separately.
 
@@ -1230,7 +1281,9 @@ Mac R6: listing reads only the first line and reports unreadable headers; select
 ```
 
 
-In `docs/architecture/storage.md`, add the new code paths to the scope line and this section:
+In note's Rules, explicitly qualify the existing R1 canonical format and R2/R3 fixture paths as Windows; point to `#mac-envelope` for Mac R1–R3 and R6 rather than adding duplicate rule numbers. Add the Mac fixture/codec/test paths under Fixtures and Code while retaining the existing note/mac pending entry and Windows exports. Do not claim that a good header proves a valid body.
+
+In `docs/architecture/storage.md`, extend the scope with NoteCodec.swift/NoteStore.swift. Under Data folder, replace the Mac “It holds setup-state.json” sentence with the setup-state and notes layouts, while retaining the following model-tool paragraph and its default/override paths. Under Writes, extend the Mac atomic-write paragraph to notes and per-note temp cleanup after the lease; retain the Windows retry details. Scope the current Save boundaries/retention paragraphs to Windows. Add:
 
 ```markdown
 ## Mac notes
@@ -1242,7 +1295,7 @@ list returns ListedNote headers and audioKept, never transcripts, speaker arrays
 saveReadyThenSweep saves first and invokes retention only on success. sweep counts bytes of ready-note WAVs, including partial leftovers, deletes oldest first and continues when deletion fails. It returns affected ids for list invalidation. Recording, processing and failed audio is never budget-deleted. audioKept requires every recorded source, including a silent open source. A full-note parse error discovered during recovery is surfaced rather than silently losing that note.
 ```
 
-In `docs/specs/recording.md`, add the following storage rules under the existing numbered rules, retaining the Windows text. These describe the implemented store APIs; app wiring is documented when it lands.
+In `docs/specs/recording.md#rules`, insert the two Mac paragraphs below immediately after R22 and R31 respectively, retaining each existing Windows rule and all its qualifications. These describe the implemented store APIs; app wiring is documented when it lands. Extend the introduction from WAV-reader-only package coverage to WAV reader plus note-store APIs, while retaining that the Mac app has no recording/transcription pipeline.
 
 ```markdown
   Mac: R22 preserves the explicitly enrolled source set. Missing expected audio is audio-missing, never a smaller complete recording. Recovery persists an exact target (the saved stopSamples, or the longest participating physical WAV after a crash before Stop), reconciles every expected WAV to it, and only then persists processing and returns the note id/end in a resume queue. Finding that queue does not itself start a decoder. A processing or failed note's audio is never swept.
@@ -1250,13 +1303,13 @@ In `docs/specs/recording.md`, add the following storage rules under the existing
   Mac: R31 exposes audioKept only when every recorded source has its WAV, including a source that opened but remained silent. Partial ready-note leftovers still count toward the retention budget. Save the ready note before deleting any audio. Report each affected id even when only one file was removed.
 ```
 
-In overview's Mac package paragraph name the new store files and their actor ownership. In recording Code add the storage R5/R22/R25/R31 implementation/test paths. In the Mac doc describe the available store APIs; the app does not instantiate the store yet, and there is no editor or recorder consumer in this commit. Regenerate docs, then rerun `python3 tools/delia.py check` and `apps/mac/scripts/check-all.sh`; both exit 0 before the commit. Commit `Add the Mac note codec and recoverable note store`.
+In `docs/architecture/overview.md#mac-modules`, extend the DeliaStore table row with NoteCodec.swift, NoteStore.swift, NoteTests.swift and actor ownership; there is no “Mac package paragraph” to replace. Its dependency graph remains DeliaStore → DeliaCore. Extend repository's DeliaKit row and add the mac-note fixture row with Windows pending. In recording's Code section add the store R5/R22/R25/R31 implementation/test paths and scope, preserving its existing WAV-reader and speech-module links. In the Mac doc add a **Note store module** section describing these package APIs; retain the statement that the app does not instantiate a note store or recorder until Task 6. Regenerate docs, then rerun `python3 tools/delia.py check` and `apps/mac/scripts/check-all.sh`; both exit 0 before the commit. Commit `Add the Mac note codec and recoverable note store`.
 
 ## Task 4 [Mac]: The bounded audio path, timeline and WAV writer
 
 **Rules restated:** R13 keeps both sources on the continuous Record-to-Stop timeline, fills gaps and drops overlap outside tolerance; R14 requires a flushed header before the first sample and a reader to physical EOF; R17 keeps a warning after a partial write and recovers to a whole-sample boundary; R34 holds only the newest configured 30 s in memory. Conversion is off the callback thread, equal-weight mono first, one persistent converter per source generation, with buffered output anchored to the first input position and capped at its true duration.
 
-**Files:** create `CaptureBuffers.swift`, `WavWriter.swift`, `SourceConverter.swift`, the timeline/ring regression tests in `CaptureTests.swift`, `Sources/DeliaAudioRT/DeliaAudioRT.c`, `Sources/DeliaAudioRT/include/DeliaAudioRT.h`, the C-only layout header and explicit module map, `Sources/DeliaAudioControl/DeliaAudioControl.c` and its public header, and `apps/mac/scripts/check-audio-rt.py`; add DeliaAudioRT and DeliaAudioControl as DeliaAudio dependencies and DeliaCore to DeliaAudioTests, plus recording/Mac/overview/dependencies docs and index. Keep plan 1's `Wav.swift` and its tests.
+**Files:** create `CaptureBuffers.swift`, `WavWriter.swift`, `SourceConverter.swift`, the timeline/ring regression tests in `CaptureTests.swift`, `Sources/DeliaAudioRT/DeliaAudioRT.c`, `Sources/DeliaAudioRT/include/DeliaAudioRT.h`, the C-only layout header and explicit module map, `Sources/DeliaAudioControl/DeliaAudioControl.c` and its public header, and `apps/mac/scripts/check-audio-rt.py`; add DeliaAudioRT and DeliaAudioControl as DeliaAudio dependencies and DeliaCore to DeliaAudioTests, plus recording/Mac/overview/dependencies/repository/configuration/build docs and index. Keep the committed `Wav.swift`, its negative-range regressions, and all speech/bench tests.
 
 - [ ] **1. Add the failing tests.** Replace the existing DeliaAudioTests target entry with `.testTarget(name: "DeliaAudioTests", dependencies: ["DeliaAudio", "DeliaCore"]),`, preserving every other target. The test file at this point is exactly:
 
@@ -2138,13 +2191,15 @@ swift test --package-path apps/mac/Packages/DeliaKit --filter 'timelineCrash|hos
 Expected: all timeline, mapping, ring and converter tests pass. The converter test asserts exactly 16,000 samples and contiguous positions, including drain. The partial-write test deliberately writes three bytes then fails, and verifies rollback to the original 44-byte header.
 
 
-- [ ] **3. Document and commit.** In recording Code and overview name both C targets/headers, the C-only layout and module map, the three Swift source files, the undefined-symbol checker and CaptureTests.swift. State that DeliaAudio depends on DeliaCore, DeliaAudioRT and DeliaAudioControl, and that the two C targets separate real-time operations from control-thread allocation. In `docs/platforms/mac.md`, add:
+- [ ] **3. Document and commit.** In recording's introduction and Code section extend the existing reader/store package coverage with bounded buffers/conversion/writer APIs and their tests, retaining the existing Wav.swift limitations and the absence of app capture at this stage. In overview's Mac modules table extend DeliaAudio and add separate backticked `DeliaAudioRT` and `DeliaAudioControl` rows **in this commit**; name their headers, C-only layout and module map, the three Swift files, check-audio-rt.py and CaptureTests.swift. The docs check discovers every Sources target; mentioning these only in platforms/mac.md does not satisfy it. State that DeliaAudio depends on DeliaCore, DeliaAudioRT and DeliaAudioControl, and that the two C targets separate real-time operations from control-thread allocation. In `docs/platforms/mac.md`, add a `## Audio capture module` section:
 
 ```markdown
 The audio path uses preallocated per-generation C11-atomic SPSC rings in DeliaAudioRT. The target provides a plain C IOProc and property callbacks; registration is not wired yet. Swift runs only on the control/writer side, and DeliaAudioControl creates/destroys the preallocated storage. check-audio-rt.py checks every dedicated real-time C object with nm -u -j in Debug and Release against an explicit copy/clock allowlist and proves rejection of malloc, external tail calls and Swift-export calls. Release/acquire publication transfers samples and their host/arrival timestamps to one writer. The writer explicitly averages channels, converts through a persistent AVAudioConverter, fills gaps, drops overlap and owns a 16 kHz mono PCM16 writer. The WAV header is flushed at creation, so an empty crash recording is readable; finalization flushes the header and exact requested length. The live tail holds at most recording.live.keepSeconds and never limits the saved WAV. Converter drain output is capped to the accepted input duration; it is not allowed to extend the note.
 ```
 
-In dependencies, document these current buffer/WAV consumers as using only platform frameworks from the pinned SDK, with no new third-party dependency. Document the implemented ring bounds, writer buffer settings and timeline APIs here; HAL device registration, recording lifecycle and app Stop behaviour are documented with their later implementations.
+In dependencies, document these current buffer/WAV consumers as using only the installed Apple SDK frameworks (the repository does not pin the SDK separately), with no new third-party dependency. Document the implemented ring bounds, writer buffer settings and timeline APIs here; HAL device registration, recording lifecycle and app Stop behaviour are documented with their later implementations.
+
+In overview's Dependency graph add `Mac DeliaAudioRT | None` and `Mac DeliaAudioControl | DeliaAudioRT`, and update DeliaAudio's edge; preserve DeliaSpeech, DeliaSpeechBench and their test-only edges. Extend the I/O paragraph from WAV reading to writing. In repository's DeliaKit/scripts rows add the C targets and checker. In configuration name the current buffer/writer consumers of recording.json. In dependencies add the Apple SDK frameworks/C11 tooling as system dependencies, with no new package/pin or third-party notice. In `docs/operations/build.md#mac` insert `python3 apps/mac/scripts/check-audio-rt.py --self-test` after the two package-test commands; describe Debug/Release objects and the six rejected self-test variants. The package tests stay mandatory.
 
 Regenerate the docs index, run the audio tests, then `python3 tools/delia.py check` and `apps/mac/scripts/check-all.sh`; both exit 0 before the commit. Commit `Write aligned Mac WAVs through bounded capture buffers`.
 
@@ -2152,7 +2207,7 @@ Regenerate the docs index, run the audio tests, then `python3 tools/delia.py che
 
 **Rules restated:** default input via HAL; default output UID-bound tap excluding Delia, unmuted; private aggregate with the output main subdevice as clock, tap drift compensation on, tapautostart off, and the tap's buffers last. Rebuild on output/format changes. Only the writer converts, writes, measures with Accelerate and updates live audio. Default-device, alive, abnormal-stop, sample-rate, stream-format and overload listeners exist only while recording. Source recovery is independent; one in-flight attempt and one retry, late results disposed after Stop. Pause closes devices and parks the writer; wake respects explicit pause. Recording holds a userInitiated activity until Stop, including its logical paused interval. No speech engine or network is involved.
 
-**Files:** create `HALDevice.swift`, `CaptureWriter.swift`, `CaptureSession.swift`; append the lifecycle, listener and successful-open interleaving tests below to CaptureTests.swift; add the R36 annotations to the timeline fixture and CaptureRuleTests in Step 3; update recording/Mac/overview and hardware docs/index. No additional third-party dependency; HALDevice registers the C target from Task 4.
+**Files:** create `HALDevice.swift`, `CaptureWriter.swift`, `CaptureSession.swift`; append the lifecycle, listener and successful-open interleaving tests below to CaptureTests.swift; add the R36 annotations to the timeline fixture and CaptureRuleTests in Step 3; update recording/Mac/overview/repository/configuration and hardware docs/index. No additional third-party dependency; HALDevice registers the C target from Task 4.
 
 - [ ] **1. Append the failing lifecycle tests.**
 
@@ -3065,10 +3120,10 @@ public actor CaptureSession {
 swift test --package-path apps/mac/Packages/DeliaKit --filter DeliaAudioTests
 ```
 
-Expected: all listed audio regressions and plan 1's reader tests pass. The timeout fake permits exactly two blocked calls, one per source; the successful-open tests also block close, interleave Pause/Resume/Stop, replace a handle and inject a default change during opening. The timeout fake observes no new worker before their return and no retry after Stop. No hardware is opened by this test.
+Expected: all listed audio regressions and the existing WAV reader tests pass. The timeout fake permits exactly two blocked calls, one per source; the successful-open tests also block close, interleave Pause/Resume/Stop, replace a handle and inject a default change during opening. The timeout fake observes no new worker before their return and no retry after Stop. No hardware is opened by this test.
 
 
-- [ ] **3. Add the lifecycle docs in the same commit.** Add these Mac paragraphs under the existing rules in `docs/specs/recording.md`, retaining Windows text, and introduce R36 here:
+- [ ] **3. Add the lifecycle docs in the same commit.** In `docs/specs/recording.md#rules`, insert the following Mac paragraphs immediately after their named R15/R16/R17/R34 Windows rules (R17 after its warning list), and add R36 after R35 before Settings and defaults. Keep the existing rule labels unique:
 
 ```markdown
   Mac: R15 selects the default input device and default output device. System capture is a private, unmuted process tap bound to the output UID, excluding Delia. The output is the aggregate's main subdevice, tap drift compensation is on and tapautostart is off. A default-output change rebuilds the tap and aggregate.
@@ -3082,7 +3137,7 @@ Expected: all listed audio regressions and plan 1's reader tests pass. The timeo
 - **R36** On the Mac, Pause closes both devices completely, removes their property listeners, cancels retries and parks the writer. The same note and continuous-time origin survive. Resume reopens the current devices; the pause is digital silence. Stop during a pause ends at its own click. Wake never resumes an explicitly paused recording. The UI and detection integration are separate; Windows does not implement this rule yet.
 ```
 
-Now add R36 to the `shared/fixtures/mac-capture/timeline.json` rules list and the matching `sharedCaptureTimelineCases` assertion, and append R36 to that test and the Task 4 timeline/live-tail tests' spec tags. The fixture inputs and expected results do not change; the rule and annotations land with the lifecycle implementation. In the Mac audio section add:
+Now add R36 to the `shared/fixtures/mac-capture/timeline.json` rules list and the matching `sharedCaptureTimelineCases` assertion, and append R36 to that test and the Task 4 timeline/live-tail tests' spec tags. The fixture inputs and expected results do not change; the rule and annotations land with the lifecycle implementation. In `docs/platforms/mac.md#audio-capture-module` (created in Task 4) add:
 
 ```markdown
 CaptureSession starts one writer per recording and independently opens microphone and system sources. HALDevice registers the C IOProc with AudioDeviceCreateIOProcID. A shared per-source control-side lease covers opening, active use and completed close; it also excludes permission probes once those are added. It is reserved synchronously before any open worker is spawned and survives timeouts until late cleanup ends. Core Audio callbacks are plain C, copy into fixed storage and atomically mark overflow; they do not allocate, convert, lock or dispatch. HALDevice closes resources in reverse order and keeps the ring alive through IOProc destruction. CaptureSession bounds the caller's open wait, retains an outstanding attempt until the OS returns, rejects late results and schedules only one retry after an attempt ends. Recording-scoped default listeners are installed before opens. Device listeners watch the actual microphone input, or the capture aggregate and tap; bindings and formats are revalidated after IOProc registration. A FIFO transition gate keeps opening, attached and closing generations ordered; writer detach and cleanup require the same handle. Device and format changes close/rebuild the affected source.
@@ -3090,7 +3145,7 @@ CaptureSession starts one writer per recording and independently opens microphon
 Pause removes property listeners, cancels recovery, closes both devices and parks the writer; Resume opens the current devices on the same note and continuous timeline. Workspace sleep/wake notifications use the same suspend/reopen path and never undo an explicit pause. Pause remains a logical recording, so the userInitiated activity ends at Stop. monitorIntervalMs reports levels/status only while recording; it never polls devices and is cancelled at Pause/Stop. The activity, writer, listeners and retry/status tasks are absent after Stop. LiveSlice advances over confirmed silence while disconnected or paused and is finalized to the exact Stop boundary; it is a sample offset plus at most live.keepSeconds samples; the transcription consumer owns its own cursor and chunk decisions.
 ```
 
-Add hardware-test documentation rows for the three owner checks below now, with status manual/required, not passed:
+Extend recording's scope/Code and overview's DeliaAudio row with HALDevice.swift, CaptureWriter.swift and CaptureSession.swift; replace the capture-not-implemented sentence for the module, while retaining that the app is not wired yet. In configuration's recording.json row and recording's Settings and defaults, distinguish Mac event-driven device listeners from Windows monitor polling: on Mac monitorIntervalMs reports status only, reopenAfterMs runs from completion, and loopbackIdleMs/live decoding keys are not consumed here. Update repository's audio description. Add a `## Mac capture checks` section at the end of `docs/development/hardware-tests.md`, leaving its existing table and accuracy/bench/meeting/energy recipes intact. Put the following owner-check rows there with status manual/required, not passed:
 
 | Check | Owner action and required result | Artifact |
 |---|---|---|
@@ -3102,9 +3157,9 @@ Agents never perform those desktop actions. A blocked driver close is a hardware
 
 ## Task 6 [Mac] + [Owner]: First-launch permissions and the minimal Record/Stop app
 
-**Rules restated:** ask microphone access with AVCaptureDevice, then actually construct/start the system tap and aggregate. Authorization waiting is distinct from bounded driver opening. Authorized-device probes run on a dedicated worker, allow one outstanding attempt per source, and retain expired results until cleanup. The probe interval begins only after the permission operation has completed; no Delia card precedes the OS dialog. Denial has one Settings card for that source and activation rechecks it. Permission descriptions and Settings URLs are catalog/config data. Authorization and device health are separate: mayRecord requires .authorized; unknown/not-determined never admits capture. A disconnected authorized source remains authorized through .unavailable and eligible for recovery, while an outstanding probe blocks every other open of that source through its late cleanup. Only authorization denial produces a Settings card. Record/Stop on the menu and existing pages share the controller, save before opening, and capture Stop time synchronously even while opening. Stop saves processing for plan 3, never starts a speech engine. Failed pre-close persistence must still close devices. No note editor, transcript page, island, model download or Pause/Resume UI lands here.
+**Rules restated:** ask microphone access with AVCaptureDevice, then actually construct/start the system tap and aggregate. Authorization waiting is distinct from bounded driver opening. Authorized-device probes run on a dedicated worker, allow one outstanding attempt per source, and retain expired results until cleanup. The probe interval begins only after the permission operation has completed; no Delia card precedes the OS dialog. Denial has one Settings card for that source and activation rechecks it. Permission descriptions and Settings URLs are catalog/config data. Authorization and device health are separate: mayRecord requires .authorized; unknown/not-determined never admits capture. A disconnected authorized source remains authorized through .unavailable and eligible for recovery, while an outstanding probe blocks every other open of that source through its late cleanup. Only authorization denial produces a Settings card. Record/Stop on the menu and existing pages share the controller, save before opening, and capture Stop time synchronously even while opening. Stop saves processing for a future transcription consumer, never starts a speech engine. Failed pre-close persistence must still close devices. No note editor, transcript page, island, model download or Pause/Resume UI lands here.
 
-**Files:** create `Tests/DeliaAudioTests/PermissionProbeTests.swift`, `AppTests/RecordingControllerTests.swift`, `apps/mac/scripts/check-capture-controller.py`, `PermissionProbe.swift`, `PermissionController.swift`, `RecordingController.swift`, `CaptureControls.swift`, `CaptureRunCheck.swift`, `apps/mac/scripts/privacy-strings.py` and generated localized InfoPlist.strings; replace `DeliaApp.swift`, `MainWindow.swift`, `SetupController.swift`, `Pages/StepList.swift`; add catalog entries; add the DeliaAudio product to project.yml; modify the Mac/setup/recording/strings/build/hardware docs/index. SingleInstance.swift stays as Task 2 wrote it.
+**Files:** create `Tests/DeliaAudioTests/PermissionProbeTests.swift`, `AppTests/RecordingControllerTests.swift`, `apps/mac/scripts/check-capture-controller.py`, `PermissionProbe.swift`, `PermissionController.swift`, `RecordingController.swift`, `CaptureControls.swift`, `CaptureRunCheck.swift`, `apps/mac/scripts/privacy-strings.py` and generated localized InfoPlist.strings; replace `DeliaApp.swift`, `MainWindow.swift`, `SetupController.swift`, `Pages/StepList.swift`; add catalog entries; add the DeliaAudio product to project.yml; modify the Mac/setup/recording/strings/build/hardware/overview/dependencies/repository/configuration/storage docs/index. SingleInstance.swift stays as Task 2 wrote it.
 
 - [ ] **1. Add the run check first.** It calls the same Record/Stop functions as the buttons and checks actual persisted note/WAV results, then uses AppKit actions to close and reopen the app's own window.
 
@@ -3357,7 +3412,7 @@ swift test --package-path apps/mac/Packages/DeliaKit --filter 'timedOutAuthorize
 python3 apps/mac/scripts/check-capture-controller.py
 ```
 
-Expected before implementation: missing `PermissionProbes`, `SourceAccess` and the recording-status interfaces. With the implementation below, both pass. In `check-all.sh`, after the package tests and C undefined-symbol check, add `python3 apps/mac/scripts/check-capture-controller.py`. The bounded-probe test proves that an authorized microphone's blocked driver does not prevent the system probe, does not spawn a second worker, and closes its late successful handle. Before changing the existing permission implementation, run the new unknown-authorization and unresolved-probe regressions and capture actual failed expectations, not merely missing-type build errors. The unresolved-probe test must fail if a capture worker is admitted during either the outstanding open or its late close; after restoration it permits exactly one capture open once cleanup releases the shared source lease. The isolated test hooks share an injected gate; production probes and sessions use the same process-wide gate.
+Expected before implementation: missing `PermissionProbes`, `SourceAccess` and the recording-status interfaces. With the implementation below, both pass. In `check-all.sh`, after the package tests and C undefined-symbol check, add `python3 apps/mac/scripts/check-capture-controller.py`. The bounded-probe test proves that an authorized microphone's blocked driver does not prevent the system probe, does not spawn a second worker, and closes its late successful handle. Main has no permission-probe implementation to regress yet. The initial missing-type failure is only the interface red. After adding the implementation below, verify the unknown-authorization and unresolved-probe regressions with temporary bad-policy mutations in a scratch copy (admit unknown authorization; release a timed-out probe lease before cleanup); preserve the failed expectations, restore the exact implementation and rerun green. Do not claim a missing-type failure proves those policies. The unresolved-probe test must fail if a capture worker is admitted during either the outstanding open or its late close; after restoration it permits exactly one capture open once cleanup releases the shared source lease. The isolated test hooks share an injected gate; production probes and sessions use the same process-wide gate.
 
 - [ ] **2. Implement the off-thread permission probe and the app controllers.**
 
@@ -4341,11 +4396,13 @@ Expected: `PASS Record Stop note WAV close reopen` after the configured check de
 Quit that test launch through its own menu as an owner action or an Apple-event `osascript -e 'quit app "Delia"'` (not keyboard/mouse input). Then `python3 apps/mac/scripts/instance-check.py` must still pass with the final shell. The instance check refuses if any Delia remains running.
 
 
-- [ ] **7. Update current docs and commit.** In Mac's setup section replace the two-step-only wording with the two automatic checks plus the two external permission probes implemented here; document first-launch ordering, activation recheck, manual Settings paths, the unresolved-denial gate until its evidence is recorded, and localized usage descriptions. In the menu and existing-pages sections add Record/Stop, source status/level/warnings and pending-transcription text. Do not document Pause UI or a full note page as implemented.
+- [ ] **7. Update current docs and commit.** In `docs/platforms/mac.md#setup-on-the-mac` replace “Two steps, both automatic” with two automatic checks plus two external permission probes; document first-launch ordering, activation recheck, manual Settings paths, denial evidence and localized usage descriptions. Under `#the-menu-bar-icon` extend the current Open/Quit-only menu. Under `#the-main-window` add Record/Stop, source status/levels/warnings and pending-transcription text, replacing “Home has no content after setup completes” and the obsolete no-recording/no-note-storage sentence. Keep Notes as its current placeholder page; no Pause UI, editor, transcript runner or export is implemented. Under Data folder describe the now-instantiated note store and launch recovery. Preserve every existing Speech baseline, Energy evidence, Speech reference accuracy and Speech bench measurements section, their measured SHAs and acceptance limits. Add capture measurements separately in Task 7.
 
-In the Mac Steps paragraph of `docs/specs/setup.md`, specify two automatic steps (os-version, disk-space) and two external permission steps (mic-test, system-audio-test), with no dependencies. They take no automatic worker slot, remain waiting while the OS dialog or missing permission is unresolved, and become done only after the probe passes. A muted microphone remains unresolved and shows setup.fail.mic-muted; it is still available to Record. These external steps replace the automatic-step failure/retry presentation on Mac only. First-launch OS requests start automatically and in microphone-then-system order. Denial shows one Settings card per source; activation rechecks without a timer or Retry. Do not claim R13's blank first note or downloads are implemented.
+Revise `#the-run-check`'s two-step setup expectation: completing os-version/disk-space no longer completes setup without both permission probes. Use the isolated-data app command from Step 6 for capture acceptance and keep `-DeliaRunCheck` for page/closed reports; remove the old claim that a second launch necessarily opens no window after only the automatic checks. The owner resolves permission dialogs; the check never answers one.
 
-Add the following Mac rules under the existing recording rules in this same app implementation commit:
+In `docs/specs/setup.md#steps`, replace the current Mac two-step paragraph and, under R14/R16, qualify the existing automatic retry controls as Windows and add the external Mac permission behaviour. In particular, specify two automatic steps (os-version, disk-space) and two external permission steps (mic-test, system-audio-test), with no dependencies. They take no automatic worker slot, remain waiting while the OS dialog or missing permission is unresolved, and become done only after the probe passes. A muted microphone remains unresolved and shows setup.fail.mic-muted; it is still available to Record. These external steps replace the automatic-step failure/retry presentation on Mac only. First-launch OS requests start automatically and in microphone-then-system order. Denial shows one Settings card per source; activation rechecks without a timer or Retry. Keep setup R13 scoped to usable, nonmodal setup. A blank first note is a separate Mac design requirement, not part of the current R13; neither it nor app model downloads is implemented here.
+
+In recording's Rules, place the following paragraphs under R13 and under both R25/R30 (split the second paragraph by its named rule); retain the Windows text and do not duplicate rule labels:
 
 ```markdown
   Mac: R13 uses mach_continuous_time, which includes sleep. Each packet maps its host time with its own callback-arrival absolute/continuous pair. Invalid, future or over-latency host times use arrival time. Stop reads its tick before asynchronous work and saves stopSamples before teardown; every expected WAV is reconciled to that exact sample in Stop and crash recovery. endMs rounds the duration upward to the next millisecond. Signed packet positions trim the pre-Record prefix, including a packet which straddles Record.
@@ -4355,13 +4412,17 @@ Add the following Mac rules under the existing recording rules in this same app 
 
 Document that `mayRecord` requires `.authorized`, unknown/not-determined is ineligible, `.unavailable` preserves prior authorization, and an outstanding probe holds its source lease through late cleanup, preventing all competing opens. Record rechecks eligibility; the shared lease also closes the race between an eligibility snapshot and the worker start. Document the implemented Settings URLs/manual paths, and `monitorIntervalMs` as recording status/level reporting only.
 
-In recording's Code section name RecordingController, CaptureSession, PermissionProbe and CaptureRunCheck. State that the controller persists exact stopSamples and rounded endMs before driver teardown, applies recording/generation/sequence checks on both sides of store suspension, and exposes processing ids without starting a decoder. In hardware-tests add the app run check row and commands from Step 6, noting no generated desktop input. In build/strings docs add `python3 apps/mac/scripts/privacy-strings.py` after accessor generation. Run `python3 tools/delia.py docs --write`, `python3 tools/delia.py check`, `apps/mac/scripts/check-all.sh` and the instance check; all must exit 0. Commit `Connect Mac permissions and Record Stop to the note store` only with the owner matrix passing.
+In recording's introduction replace “The Mac app has no recording or transcription pipeline” with its actual Record/Stop capture scope and no transcription runner; explicitly scope What the user sees, Pipeline order, Failure and privacy to Windows except for the Mac additions. In Code name RecordingController, CaptureSession, PermissionProbe and CaptureRunCheck. State that Stop persists exact stopSamples and rounded endMs before teardown, rejects stale status on both sides of suspension, and exposes processing ids without starting a decoder.
+
+In overview's introduction, Mac modules table, dependency graph and I/O paragraph, update the app to DeliaCore/DeliaStore/DeliaAudio, keeping speech and bench unlinked; audio still does not depend on store or speech. In dependencies' Pin boundaries replace the app's old two-package dependency claim with its three product dependencies. Update repository's App/DeliaKit/scripts rows, add the controller/privacy generators, and name generated localized resources. In configuration's scope, recording.json row and bundle-consumer paragraph add the actual app/audio consumers; add CaptureRunCheck.swift as a mac-capture-checks.json reader. Stored user settings still has no Mac preference beyond setup state; a note's language field is not a newly implemented settings UI. In storage replace the “available package API” wording with the actual app recovery/Record/Stop consumers.
+
+In hardware-tests' Mac capture checks section add the app run-check and permission matrix commands, noting no generated desktop input. In `docs/operations/build.md#mac` add the controller checker after the C checker and privacy-strings.py immediately before xcodegen, matching check-all.sh exactly. In build's Both apps paragraph and strings' Adding or changing a string, run `python3 apps/mac/scripts/privacy-strings.py` after accessor generation on Mac and before regenerating Xcode; the generator also updates project.yml. Describe NSMicrophoneUsageDescription/NSAudioCaptureUsageDescription and generated InfoPlist.strings in strings' Accessors section. Extend Mac's Build and run table with these commands. Regenerate the index, run `python3 tools/delia.py check`, `apps/mac/scripts/check-all.sh` and the instance check; all must exit 0. Commit `Connect Mac permissions and Record Stop to the note store` only with the owner matrix passing.
 
 ## Task 7 [Mac] + [Owner]: Hardware proof, scale and quiet power
 
-**Rules restated:** hardware tests run only with DELIA_HW_TESTS=1 and must not silently pass when their sources/models are missing. afplay is a separate process because the system tap excludes Delia's process; playing the test tone/reference is permitted, changing system volume or generating input is not. A two-source test proves leading silence until a tone; Stop 0.2 s after Record proves click timing. R27 compares the captured system.wav with the same selected plan-1 engine on the original file and allows at most 0.03 extra WER. This test does not build the final transcript pipeline. Live latency and Stop-to-ready remain plan 3. Large-library listing remains headers-only, with no index until measurements justify one. Quiet means all setup, capture and processing work is finished; there must be no wakeup from a Delia timer or worker.
+**Rules restated:** hardware tests run only with DELIA_HW_TESTS=1 and must not silently pass when their sources/models are missing. afplay is a separate process because the system tap excludes Delia's process; playing the test tone/reference is permitted, changing system volume or generating input is not. A two-source test proves leading silence until a tone; Stop 0.2 s after Record proves click timing. R27 compares the captured system.wav with the same configured Parakeet Ultra engine on the original file and allows at most 0.03 extra WER. This test does not build the final transcript pipeline. Live latency and Stop-to-ready remain future transcription work. Large-library listing remains headers-only, with no index until measurements justify one. Quiet means all setup, capture and processing work is finished; there must be no wakeup from a Delia timer or worker.
 
-**Files:** create `Tests/DeliaCaptureHardwareTests/CaptureHardwareTests.swift`, `Tests/DeliaStoreTests/NoteScaleTests.swift`; add the hardware test target to DeliaKit/Package.swift; update hardware-tests, Mac and overview docs/index. No app dependency on DeliaSpeech, no production downloader and no Windows edit.
+**Files:** create `Tests/DeliaCaptureHardwareTests/CaptureHardwareTests.swift`, `Tests/DeliaStoreTests/NoteScaleTests.swift`; add the hardware test target to DeliaKit/Package.swift; update hardware-tests, Mac, recording, overview, repository and configuration docs/index. No app dependency on DeliaSpeech, no production downloader and no Windows edit.
 
 - [ ] **1. Add the scale acceptance test, then establish its expected failure on the pre-headers implementation if one exists.** The current implementation's deterministic failing-first proof is Task 3's corrupted-body listing test: an eager full-note loader cannot list that header. The scale test itself is a measurement, not an excuse to fabricate a red result or weaken the limit.
 
@@ -4571,13 +4632,16 @@ struct CaptureHardwareTests {
         let modelRoot = try #require(ProcessInfo.processInfo.environment["DELIA_MODELS_DIR"])
         let speech = try SpeechConfig(json: Data(contentsOf: root.appending(path: "shared/config/speech.json")))
         let manifest = try ModelManifest(json: Data(contentsOf: root.appending(path: "shared/config/models-mac.json")))
+        let variant = try #require(speech.parakeetVariant)
         let engine = try ParakeetEngine.load(modelsDir: URL(filePath: modelRoot), config: speech, manifest: manifest)
+        try await warmUp(engine, minDecodeSamples: speech.minDecodeSamples(.parakeet))
         let reference = normalizedWords(try String(contentsOf: root.appending(path: checks.referenceText), encoding: .utf8))
         try #require(!reference.isEmpty)
         let fileRate = try await scoreFile(root.appending(path: checks.referenceWav), reference: reference, engine: engine)
         let capturedRate = try await scoreFile(dir.appending(path: "system.wav"), reference: reference, engine: engine)
         try #require(capturedRate <= fileRate + checks.werMargin)
-        try JSONSerialization.data(withJSONObject: ["fileWER": fileRate, "systemWER": capturedRate, "margin": checks.werMargin], options: [.sortedKeys])
+        try JSONSerialization.data(withJSONObject: ["variant": variant.version, "set": variant.set,
+            "fileWER": fileRate, "systemWER": capturedRate, "margin": checks.werMargin], options: [.sortedKeys])
             .write(to: dir.appending(path: "wer.json"))
     }
 }
@@ -4590,7 +4654,7 @@ private func requireCaptured(_ result: CaptureResult, at samples: Int) throws {
 }
 private func scoreFile(_ url: URL, reference: [String], engine: some SpeechEngine) async throws -> Double {
     guard !reference.isEmpty else { throw CaptureRuleError.invalid }
-    let words = try await transcribe(total: wavSampleCount(url), with: engine,
+    let words = try await transcribe(total: recordedSampleCount(url), with: engine,
         read: { try readWav(url, offset: $0, count: $1) })
     let hypothesis = normalizedWords(try #require(words).map(\.text).joined(separator: " "))
     return Double(wordDistance(reference, hypothesis)) / Double(reference.count)
@@ -4615,15 +4679,29 @@ private struct ScoringEngine: SpeechEngine {
     try wave(Array(repeating: 0.25, count: 1600), to: url)
     #expect(try await scoreFile(url, reference: normalizedWords("don t"), engine: ScoringEngine()) == 0)
 }
+// spec: recording R14 R27
+@Test func loopbackScoringRejectsTheWrongWavFormat() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appending(path: "wrong-format.wav")
+    try wave(Array(repeating: 0.25, count: 1600), to: url)
+    var data = try Data(contentsOf: url)
+    data[22] = 2 // A stereo header must not be interpreted as mono samples.
+    try data.write(to: url)
+    await #expect(throws: CocoaError.self) {
+        try await scoreFile(url, reference: normalizedWords("don t"), engine: ScoringEngine())
+    }
+}
 ```
 
-Add this one entry to the existing targets array in DeliaKit/Package.swift, preserving every plan-1 pin, product, target and platform:
+Add this one entry to the existing targets array in DeliaKit/Package.swift, preserving every committed pin, product, target and platform:
 
 ```swift
 .testTarget(name: "DeliaCaptureHardwareTests", dependencies: ["DeliaAudio", "DeliaStore", "DeliaSpeech", "DeliaCore"]),
 ```
 
-The committed interfaces were verified above. Before executing on a later branch head, recheck the same shapes: reader signature, Parakeet load signature and manifest path. The hardware check always reads the engine selection from speech.json; it never pins v3, Ultra or sherpa independently. If the gate selected another Parakeet implementation, use its landed public file-transcription entry point with the same reader and WER assertions; record the exact interface adjustment in the commit and do not edit the speech plan. This is a dependency reconciliation, not permission to invent a different test.
+Use the committed main contract above: `SpeechConfig(json:)`, `ModelManifest(json:)`, synchronous `ParakeetEngine.load`, then asynchronous `warmUp` at `speech.minDecodeSamples(.parakeet)`. Both decodes use that one instance and the reader-based `transcribe(total:with:read:)`. The selected variant and set come only from speech.json; the current selection is Ultra. Recheck these declarations if main changes before implementation, without changing model choice as part of capture. The capture test has no dependency on the bench executable or its private WAV validator.
 
 ```bash
 swift test --package-path apps/mac/Packages/DeliaKit
@@ -4639,15 +4717,19 @@ DELIA_HW_TESTS=1 swift test --package-path apps/mac/Packages/DeliaKit --filter '
 
 Expected: all three tests pass. No PASS artifact is written until every throwing assertion succeeds. Artifacts live under their generated `_prive/capture/dual-...` and `stop-...` and `pause-...` run folders: source WAVs and result.txt. If another application plays sound before the test tone, the leading-silence assertion fails; the owner makes the environment quiet and reruns it. Do not lower the assertion to hide competing audio.
 
-- [ ] **3. Run R27 using the models already prepared by plan 1.** This check requires DELIA_MODELS_DIR to point to the verified selected engine models. The following command deliberately requires the variable rather than guessing a private path or downloading through the app. Preparing model files, if needed, uses plan 1's `python3 tools/delia.py models` command and the set selected in its config.
+- [ ] **3. Run R27 using the selected models already verified for main.** `DELIA_MODELS_DIR` names the models root containing the selected set directory, not the set directory itself. Derive the set from the committed config and use the existing hash-checking models tool (it skips matching local files, and downloads only missing/mismatched model files). No app download or call-audio transfer is involved.
 
 ```bash
-test -n "$DELIA_MODELS_DIR"
+: "${DELIA_MODELS_DIR:?Set DELIA_MODELS_DIR to the verified models root}"
+export DELIA_MODELS_DIR
+model_set=$(python3 -c 'import json; m=json.load(open("shared/config/speech.json"))["engines"]["mac"]; print(m["parakeetVariants"][m["parakeet"]["version"]]["set"])')
+python3 tools/delia.py models "$model_set" --dir "$DELIA_MODELS_DIR" --manifest shared/config/models-mac.json
+mkdir -p _prive/capture
 set -o pipefail
 DELIA_HW_TESTS=1 swift test --package-path apps/mac/Packages/DeliaKit --filter loopbackWERIsWithinThreePointsOfTheSameEngineOnFile 2>&1 | tee _prive/capture/loopback.txt
 ```
 
-Expected: the test passes and `_prive/capture/loopback-.../wer.json` records fileWER, systemWER and margin 0.03. Both WAVs remain local for inspection. No claim about live latency, diarization, transcript lines or Stop-to-ready follows from this result.
+Expected: the test passes and `_prive/capture/loopback-.../wer.json` records the configured variant/set (currently ultra/parakeet-ultra-coreml), fileWER, systemWER and margin 0.03. Both WAVs remain local for inspection. No claim about live latency, diarization, transcript lines or Stop-to-ready follows from this result.
 
 - [ ] **4. Measure 10,000 headers and a two-hour note.** Fixture generation is outside the measured region; list and selected-note load are timed separately. Run it once to establish the baseline; do not add an index without this evidence.
 
@@ -4667,8 +4749,10 @@ mkdir -p _prive/capture/power
 pid=$(pgrep -x Delia)
 test "$(printf '%s
 ' "$pid" | wc -l | tr -d ' ')" = 1
+quiet_samples=$(python3 -c 'import json; print(json.load(open("shared/config/mac-capture-checks.json"))["quietSamples"])')
+quiet_seconds=$(python3 -c 'import json; print(json.load(open("shared/config/mac-capture-checks.json"))["quietIntervalMs"] / 1000)')
 for run in 1 2 3; do
-  top -l 600 -s 1 -pid "$pid" -stats pid,cpu,time,idlew > "_prive/capture/power/quiet-$run-top.txt"
+  top -l "$quiet_samples" -s "$quiet_seconds" -pid "$pid" -stats pid,cpu,time,idlew > "_prive/capture/power/quiet-$run-top.txt"
 done
 ```
 
@@ -4678,8 +4762,10 @@ Expected: three 10-minute top artifacts. The app PID remains the same and CPU ti
 
 ```bash
 mkdir -p _prive/capture/power
+quiet_samples=$(python3 -c 'import json; print(json.load(open("shared/config/mac-capture-checks.json"))["quietSamples"])')
+quiet_interval_ms=$(python3 -c 'import json; print(json.load(open("shared/config/mac-capture-checks.json"))["quietIntervalMs"])')
 for run in 1 2 3; do
-  sudo powermetrics --samplers tasks --show-process-samp-norm -i 1000 -n 600 > "_prive/capture/power/quiet-$run-powermetrics.txt"
+  sudo powermetrics --samplers tasks --show-process-samp-norm -i "$quiet_interval_ms" -n "$quiet_samples" > "_prive/capture/power/quiet-$run-powermetrics.txt"
 done
 ```
 
@@ -4688,7 +4774,7 @@ Expected: three real captures with Delia task samples. The owner inspects any De
 Write `_prive/capture/power/summary.md` with the three CPU-time deltas, three idle-wakeup observations, the median, system-notification attribution, OS/build/configuration and whether each pass was quiet. Put the actual measured baseline and artifact paths into the Mac doc. The owner collects the wakeup evidence; the implementation need not and must not install a privileged helper. One-hour processing/engine energy comparisons remain in the speech/pipeline work.
 
 
-- [ ] **8. Update the hardware catalog and commit.** Add source paths to its scope line, and these rows (with exact command names from this task):
+- [ ] **8. Update the hardware catalog and commit.** Add source paths to its scope line, and merge these rows into the Mac capture checks section created in Task 5 (update the app/owner rows already added, rather than duplicating them). Retain the existing four-column Windows/speech table and every bench/meeting/energy recipe. The capture table has its own four columns:
 
 | Test | Opt-in and prerequisite | What it proves | Output |
 |---|---|---|---|
@@ -4703,7 +4789,7 @@ Write `_prive/capture/power/summary.md` with the three CPU-time deltas, three id
 | Unplug / AirPods / sleep | owner only | recovery and continuous timeline on actual devices | manual Markdown artifacts |
 | Quiet power | three 10-minute runs on battery; sudo only by owner | CPU baseline and no self-driven idle wakeup | power captures and summary.md |
 
-In Mac docs record actual gate outcomes and scale/power baselines. Do not fill measurements with predicted numbers. In overview name the hardware-test target as nonshipping; app dependencies remain core/store/audio. Regenerate docs, then run `python3 tools/delia.py check` and `apps/mac/scripts/check-all.sh`; both must pass before the commit. Commit `Verify Mac capture on hardware and record its baseline` only after the required measurements/checks are real.
+In Mac docs add a **Capture acceptance** section with actual gate outcomes and scale/quiet-power baselines, preserving all measured speech sections. Do not fill measurements with predicted numbers. In recording R27 add a Mac paragraph explicitly limiting this proof to captured-system-WAV versus file WER; it does not prove the Windows rule's saved transcript, live lines or note-pipeline completion. In overview's Mac modules table describe DeliaCaptureHardwareTests as a nonshipping test target, with test-only dependencies on DeliaAudio/DeliaStore/DeliaSpeech/DeliaCore; app dependencies remain core/store/audio. Update repository's DeliaKit row and configuration's mac-capture-checks.json consumers. No new Sources target is introduced in this task. Regenerate docs, then run `python3 tools/delia.py check` and `apps/mac/scripts/check-all.sh`; both must pass before the commit. Commit `Verify Mac capture on hardware and record its baseline` only after the required measurements/checks are real.
 
 ## Task 8 [Mac] + [Owner]: Verify current interfaces and finish the branch
 
@@ -4739,7 +4825,7 @@ git diff --check
 
 Expected: all exit 0. Repeat the app capture run check and required hardware tests when their code has changed since the recorded passing run. No need to rerun unrelated long measurements absent a relevant change. The baseline must correspond to the reviewed code.
 
-- [ ] **3. Remove the temporary plan on the feature branch once it has been carried out.** Remove only this plan, update `plans/README.md` so it has no dangling entry, and leave the speech-gate plan untouched. `python3 tools/delia.py check`, `apps/mac/scripts/check-all.sh` and `git diff --check` must pass before the cleanup commit. Commit `Remove the completed Mac capture plan`. This cleanup is part of the feature's history; no orphan cleanup branch remains.
+- [ ] **3. Remove the temporary plan on the feature branch once it has been carried out.** Remove only this plan, update `plans/README.md` so it has no dangling entry, and preserve every other plan, including locally excluded drafts. `python3 tools/delia.py check`, `apps/mac/scripts/check-all.sh` and `git diff --check` must pass before the cleanup commit. Commit `Remove the completed Mac capture plan`. This cleanup is part of the feature's history; no orphan cleanup branch remains.
 
 - [ ] **4. Merge, verify and immediately delete the feature branch.** The owner's brief authorizes this later delivery sequence; none of it is run while drafting. Abort rather than force-pushing if main or origin has advanced incompatibly. If a merge changes code, rerun the affected evidence before pushing.
 
