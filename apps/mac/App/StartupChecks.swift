@@ -14,7 +14,7 @@ enum StartupFailure: String, Error {
     case startupFailed = "startup-failed"
 }
 
-func checkDataURL(_ path: String?, supplied: Bool = false) throws -> URL? {
+func checkDataURL(_ path: String?, supplied: Bool = false, checkout: URL? = nil) throws -> URL? {
     #if DEBUG
     guard let path else {
         if supplied { throw StartupFailure.checkDataInvalid }
@@ -33,9 +33,16 @@ func checkDataURL(_ path: String?, supplied: Bool = false) throws -> URL? {
         }
     }
     // This Debug-only anchor belongs to the checkout that built the executable, never the launch cwd.
-    let checkout = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent().resolvingSymlinksInPath()
-    let allowed = checkout.appending(path: "_prive").resolvingSymlinksInPath().pathComponents
+    let checkout = (checkout ?? URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()).resolvingSymlinksInPath()
+    let anchor = checkout.appending(path: "_prive")
+    var info = stat()
+    if lstat(anchor.path, &info) == 0 {
+        guard info.st_mode & S_IFMT != S_IFLNK else { throw StartupFailure.checkDataInvalid }
+    } else if errno != ENOENT {
+        throw StartupFailure.checkDataInvalid
+    }
+    let allowed = anchor.pathComponents
     let candidate = URL(filePath: path).resolvingSymlinksInPath().standardizedFileURL
     guard candidate.pathComponents.count > allowed.count,
           candidate.pathComponents.starts(with: allowed) else { throw StartupFailure.checkDataInvalid }

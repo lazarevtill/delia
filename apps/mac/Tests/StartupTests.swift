@@ -22,6 +22,37 @@ import Testing
     }
 
     #if DEBUG
+    @Test func checkDataRejectsSymlinkedCheckoutAnchor() throws {
+        let base = try folder()
+        let checkout = base.appending(path: "checkout")
+        let outside = base.appending(path: "owner-data")
+        try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: checkout.appending(path: "_prive"), withDestinationURL: outside)
+        // The canonical destination contains no symlink; the checkout's anchor does.
+        let candidate = outside.appending(path: "data")
+        #expect(throws: StartupFailure.checkDataInvalid) { try checkDataURL(candidate.path, checkout: checkout) }
+        #expect(!FileManager.default.fileExists(atPath: candidate.path))
+    }
+
+    @Test func checkDataRejectsSymlinkedAncestorInTemporaryCheckout() throws {
+        let base = try folder()
+        let checkout = base.appending(path: "checkout")
+        let anchor = checkout.appending(path: "_prive")
+        let outside = base.appending(path: "owner-data")
+        try FileManager.default.createDirectory(at: anchor, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let link = anchor.appending(path: "capture")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        #expect(throws: StartupFailure.checkDataInvalid) {
+            try checkDataURL(link.appending(path: "nested/data").path, checkout: checkout)
+        }
+        #expect(!FileManager.default.fileExists(atPath: outside.appending(path: "nested").path))
+        let valid = anchor.appending(path: "new/data")
+        #expect(try checkDataURL(valid.path, checkout: checkout) == valid)
+        #expect(!FileManager.default.fileExists(atPath: valid.path))
+    }
+
     @Test func checkDataRejectsSymlinkOutsideCheckout() throws {
         let base = try folder()
         let outside = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
