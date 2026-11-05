@@ -13,7 +13,7 @@ import delia  # noqa: E402
 from delialib import docs, notice  # noqa: E402
 
 MODEL = {
-    "name": "Parakeet",
+    "name": "parakeet/encoder.onnx",
     "url": "https://example.org/parakeet.onnx",
     "sha256": "ab" * 32,
     "size": 123456,
@@ -136,6 +136,76 @@ class Notice(NoticeTree):
         self.assertEqual((code, out), (1, ""))
         self.assertEqual(err.splitlines(), notice.check(self.root))
         self.assertIn(notice.NOTICE, err)
+
+
+class MacManifest(NoticeTree):
+    def test_the_mac_manifest_is_validated_and_credited_apart(self):
+        self.manifests(models=[MODEL])
+        self.write(notice.MODELS_MAC, json.dumps([dict(MODEL, name="a-set/Encoder.mlmodelc/weights/weight.bin"), dict(MODEL, name="C:/x.bin")], ensure_ascii=False) + "\n")
+        _, errors = notice.render(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith(f"{notice.MODELS_MAC}[1]: name "), errors)
+        self.write(notice.MODELS_MAC, json.dumps([dict(MODEL, name="a-set/Encoder.mlmodelc/weights/weight.bin")], ensure_ascii=False) + "\n")
+        text, errors = notice.render(self.root)
+        self.assertEqual(errors, [])
+        self.assertIn("## Models (Mac)", text)
+        self.assertLess(text.index("### parakeet/encoder.onnx"), text.index("## Models (Mac)"))
+        self.assertIn("### a-set/Encoder.mlmodelc/weights/weight.bin", text)
+
+
+class ModelNames(NoticeTree):
+    # spec: models R3 R4
+    def test_both_manifests_reject_a_trailing_dot_or_space_in_any_component(self):
+        for manifest in (notice.MODELS, notice.MODELS_MAC):
+            for name in ("a/x.", "a/x ", "a./x", "a /x"):
+                with self.subTest(manifest=manifest, name=name):
+                    self.manifests()
+                    self.write(notice.MODELS_MAC, "[]\n")
+                    self.write(manifest, json.dumps([dict(MODEL, name=n) for n in ("a/x", name)]))
+                    errors = notice.check(self.root)
+                    self.assertEqual(len(errors), 1, errors)
+                    self.assertIn(f"{manifest}[1]: name {name!r}", errors[0])
+                    self.assertIsNotNone(notice.path_error(name), name)
+                    self.assertEqual(notice.write(self.root), errors)
+                    self.assertFalse((self.root / notice.NOTICE).exists())
+        self.assertIsNone(notice.path_error("a.set/my model.bin"))
+
+    # spec: models R3 R4
+    def test_both_manifests_reject_destination_and_staging_aliases_before_writing_notice(self):
+        pairs = (
+            ("a/x.part", "a/x"),
+            ("a/X", "a/x"),
+            ("a/X.PART", "a/x"),
+            ("a/\u00e9", "a/e\u0301"),
+            ("a/\u00c9.PART", "a/e\u0301"),
+            ("a/STRASSE", "a/stra\u00dfe"),
+        )
+        for manifest in (notice.MODELS, notice.MODELS_MAC):
+            for pair in pairs:
+                for names in (pair, pair[::-1]):
+                    with self.subTest(manifest=manifest, names=names):
+                        self.manifests()
+                        self.write(notice.MODELS_MAC, "[]\n")
+                        self.write(manifest, json.dumps([dict(MODEL, name=name) for name in names]))
+                        errors = notice.check(self.root)
+                        self.assertEqual(len(errors), 1, errors)
+                        self.assertIn(f"{manifest}[1]: name {names[1]!r}", errors[0])
+                        self.assertIn("row 0", errors[0])
+                        self.assertEqual(notice.write(self.root), errors)
+                        self.assertFalse((self.root / notice.NOTICE).exists())
+
+    def test_a_model_name_is_a_canonical_relative_path_and_names_one_file(self):
+        bad = ("a-set/../x.bin", "/a-set/x.bin", "a-set//x.bin", "a-set/./x.bin", "a-set\\x.bin", "x.bin", "C:/escape/x.bin", "c:\\escape\\x.bin", "\\\\server\\x.bin")
+        rows = [dict(MODEL, name=name) for name in bad + ("a-set/Encoder.mlmodelc/weights/weight.bin", "a-set/Encoder.mlmodelc/weights/weight.bin")]
+        self.manifests(models=rows)
+        _, errors = notice.render(self.root)
+        self.assertEqual(len(errors), len(bad) + 1, errors)
+        for i in range(len(bad)):
+            self.assertTrue(errors[i].startswith(f"{notice.MODELS}[{i}]: name "), errors[i])
+        self.assertIn("is already row 9", errors[-1])
+        for name in bad:
+            self.assertIsNotNone(notice.path_error(name), name)
+        self.assertEqual(notice.path_error("a-set/Encoder.mlmodelc/weights/weight.bin"), None)
 
 
 if __name__ == "__main__":

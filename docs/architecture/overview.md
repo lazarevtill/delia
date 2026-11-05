@@ -1,8 +1,8 @@
 # Architecture overview
 
-The modules and dependency graph in `apps/windows/crates`, `apps/windows/shell`, `apps/windows/ui`, `apps/mac/Packages` and `apps/mac/App`.
+The modules and dependency graph in `apps/windows/crates`, `apps/windows/shell`, `apps/windows/ui`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit` (DeliaStore, DeliaAudio, DeliaSpeech and DeliaSpeechBench) and `apps/mac/App`.
 
-Windows has recording, local transcription, speaker separation, note storage and Markdown export. Mac has its window, menu-bar icon, setup runner and setup store. Calendar, AI, meeting detection and MCP modules do not exist.
+Windows has recording, local transcription, speaker separation, note storage and Markdown export. The Mac app has its window, menu-bar icon, setup runner and setup store. Its packages also provide a WAV reader, pure speech rules, Parakeet Ultra and v3 inference through FluidAudio, and a separate speech bench; the app does not link audio or speech. Calendar, AI, meeting detection and MCP modules do not exist.
 
 ## Windows modules
 
@@ -25,11 +25,14 @@ The behaviour is in [Guided setup](../specs/setup.md), [Recording](../specs/reco
 
 | Module | Targets and source |
 |---|---|
-| `apps/mac/Packages/DeliaCore` | Library target `DeliaCore`, test target `DeliaCoreTests`. `Sources/DeliaCore/SetupRunner.swift` holds setup and disk-space rules. `Version.swift` compares versions. Tests replay the setup fixtures. |
-| `apps/mac/Packages/DeliaKit` | Library target `DeliaStore`, test target `DeliaStoreTests`. `Sources/DeliaStore/` holds `DataDir.swift`, `AtomicWrite.swift`, `Clock.swift`, `SetupState.swift` and `Disk.swift`. |
+| `apps/mac/Packages/DeliaCore` | Library target `DeliaCore`, test target `DeliaCoreTests`. `Sources/DeliaCore/SetupRunner.swift` holds setup and disk-space rules; `Version.swift` compares versions. `Rate.swift`, `Cut.swift`, `Chunks.swift`, `Words.swift` and `Text.swift` hold the sample rate, quiet cuts, chunk planning, timed words and word comparison. Tests replay setup fixtures and the Rust speech rules' unit cases. |
+| `apps/mac/Packages/DeliaKit/Sources/DeliaStore` | Library target `DeliaStore`, test target `DeliaStoreTests`. `DataDir.swift`, `AtomicWrite.swift`, `Clock.swift`, `SetupState.swift` and `Disk.swift` provide app persistence and the clock. |
+| `apps/mac/Packages/DeliaKit/Sources/DeliaAudio` | Library target `DeliaAudio`, test target `DeliaAudioTests`. `Wav.swift` reads PCM16 to the physical end regardless of the header length, rejecting negative offsets or counts before range arithmetic. Capture and WAV writing are not implemented here. |
+| `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech` | Library target `DeliaSpeech`, test target `DeliaSpeechTests`. `SpeechConfig.swift` reads shared speech settings and model manifest rows. `Engine.swift` defines the engine interface, size-based model presence check, reader-based chunked transcription and warm-up. `ParakeetEngine.swift` loads local Ultra or v3 Core ML models through FluidAudio with its hub offline and logger silenced, and maps token start times through DeliaCore. Mac GigaAM and diarization are not implemented. |
+| `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench` | Executable target `DeliaSpeechBench`, product `delia-speech-bench`, test target `DeliaSpeechBenchTests`. `main.swift` measures loading, decoding, footprint, swap and preferred Core ML operation assignment; scores meeting corpora; exports GigaAM reference chunks and scores verified hypotheses. The app does not link it. [Hardware tests](../development/hardware-tests.md). |
 | `apps/mac/App` | `DeliaApp.swift`: bundled config, startup and menu bar. `MainWindow.swift`: sidebar and run-check report. `SetupController.swift`: step definitions and execution. `Pages/`: Home, Notes, Settings, Setup and StepList. `Generated/Strings.swift`: generated accessors. |
 
-The local packages build independently with `swift test`. Neither has a third-party dependency or a `Package.resolved`. `apps/mac/project.yml` defines the application and bundles shared config and brand resources. [Mac](../platforms/mac.md) covers building, signing and running it.
+The local packages build independently with `swift test`. DeliaKit pins FluidAudio 0.18.2 in `Package.swift` and locks its commit in `Package.resolved`. `apps/mac/project.yml` defines the application and bundles shared config and brand resources. [Mac](../platforms/mac.md) covers building, signing and running it.
 
 ## Dependency graph
 
@@ -46,8 +49,11 @@ These are the current direct Delia dependencies, including test-only edges where
 | Windows shell | All six crates; only the shell uses Tauri. |
 | Mac DeliaCore | None |
 | Mac DeliaStore | DeliaCore |
+| Mac DeliaAudio | DeliaCore |
+| Mac DeliaSpeech | DeliaCore; tests also use DeliaAudio and DeliaStore. FluidAudio is its third-party dependency. |
+| Mac DeliaSpeechBench | DeliaSpeech, DeliaAudio, DeliaCore |
 | Mac app | DeliaCore, DeliaStore; only the app imports SwiftUI and AppKit. |
 
-Store owns the reusable persistence helpers, but it is not the only module with I/O. Audio writes WAVs; net writes model files; notes reads WAVs and file metadata. The Windows shell writes its log and reads the local clock. The Mac app reads bundled files and writes its optional run-check report through store.
+Store owns the reusable persistence helpers, but it is not the only module with I/O. Windows audio writes WAVs; net writes model files; notes reads WAVs and file metadata. The Windows shell writes its log and reads the local clock. Mac audio reads WAVs, speech reads models, and the bench reads checkout configuration and writes measurement artifacts and reference chunks. The Mac app reads bundled files and writes its optional run-check report through store. The isolated `tools/gigaam-meetings.py` runner uses pinned Python wheels for reference measurements and adds no app dependency.
 
 [Dependencies](dependencies.md) lists third-party dependencies and toolchains. [Repository areas](repository.md) covers scripts, build inputs, fixtures, brand assets and tools. [Shared configuration](configuration.md) names every configuration file and its readers.

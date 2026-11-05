@@ -1,6 +1,6 @@
 # Repository areas
 
-The source and support files in `apps/windows`, `apps/mac`, `shared/`, `tools/` and `.github/`.
+The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packages`, `apps/mac/scripts`, `shared/`, `tools/` and `.github/`.
 
 ## Windows
 
@@ -25,31 +25,35 @@ The source and support files in `apps/windows`, `apps/mac`, `shared/`, `tools/` 
 | Area | Contents and documentation |
 |---|---|
 | `apps/mac/App` | SwiftUI entry point, AppKit menu/window integration, setup executor, five page/view files and generated strings. [Mac](../platforms/mac.md). |
-| `apps/mac/Packages/DeliaCore` | Product and target `DeliaCore`; test target `DeliaCoreTests`. Setup runner, version and disk-space rules. [Guided setup](../specs/setup.md). |
-| `apps/mac/Packages/DeliaKit` | Product and target `DeliaStore`; test target `DeliaStoreTests`. Data folder, atomic writes, setup state, disk space and clock. [Storage](storage.md). |
+| `apps/mac/Packages/DeliaCore` | Product and target `DeliaCore`; test target `DeliaCoreTests`. Setup runner, version and disk-space rules, plus sample/time conversion, quiet cuts, chunk planning, timed words and word-error comparison. [Guided setup](../specs/setup.md), [Speech](../specs/speech.md). |
+| `apps/mac/Packages/DeliaKit` | Library products and targets `DeliaStore`, `DeliaAudio` and `DeliaSpeech`, each with its own test target; executable target `DeliaSpeechBench` (product `delia-speech-bench`) and `DeliaSpeechBenchTests`. Store provides data-folder, atomic-write, setup-state, disk and clock helpers. Audio reads WAVs. Speech loads local Parakeet Ultra/v3 through FluidAudio; the bench measures and scores speech, exports reference chunks and scores verified GigaAM hypotheses. The app links only DeliaStore from this package. [Storage](storage.md), [Speech](../specs/speech.md), [Hardware tests](../development/hardware-tests.md). |
+| `apps/mac/Packages/DeliaKit/Package.resolved` | FluidAudio 0.18.2's exact revision; `Package.swift` selects the exact version with no traits. [Dependencies](dependencies.md). |
 | `apps/mac/project.yml` | XcodeGen application target, local package dependencies, shared bundle resources, macOS floor, arm64 and Swift 6 language mode. [Mac](../platforms/mac.md). |
 | `apps/mac/Base.xcconfig`, `apps/mac/Signing.example.xcconfig` | Ad-hoc signing and an optional local Apple Development signing override. [Mac](../platforms/mac.md). |
 | `apps/mac/scripts/check-all.sh` | Shared checks, both package tests with a nonzero-test guard, XcodeGen version check, project generation and debug build. [Build](../operations/build.md). |
+| `apps/mac/scripts/speech-energy.sh` | Release bench and paired quiet-baseline captures with powermetrics; bounded sampler/worker shutdown and terminal process attribution. Reads shared speech energy settings. Hardware measurement is opt-in; the script requires the owner's existing root authorization. [Hardware tests](../development/hardware-tests.md). |
 
 ## Shared data
 
 | Area | Contents and readers |
 |---|---|
-| `shared/config` | Nine JSON files. [Shared configuration](configuration.md) lists each reader. |
+| `shared/config` | Ten JSON files, including `models-mac.json`, plus the hash-pinned GigaAM reference wheel requirements. [Shared configuration](configuration.md) lists each reader, speech defaults and energy settings. |
 | `shared/strings/catalog.json` | English and Russian text. Generates TypeScript, Rust and Swift accessors. [Strings](../development/strings.md). |
 | `shared/fixtures/setup` | Setup traces and version comparisons, read by Rust and Swift tests. [Guided setup](../specs/setup.md). |
 | `shared/fixtures/recording` | Pipeline traces, Auto language decisions and retention ordering. [Recording](../specs/recording.md). |
 | `shared/fixtures/note` | Valid and invalid JSON notes and exact Markdown exports. [Note file](../specs/note.md). |
 | `shared/fixtures/models` | Redirect URL and host cases. [Model downloads](../specs/models.md). |
-| `shared/fixtures/speech` | Four WAV references, transcripts, speaker truth and provenance. [Speech](../specs/speech.md). |
+| `shared/fixtures/speech` | Five WAV references, English/Spanish/Russian transcripts, English word times, speaker truth and provenance; sanitized energy captures and source hashes for parser tests. [Speech](../specs/speech.md), [Hardware tests](../development/hardware-tests.md). |
 | `shared/fixtures/voice-prints` | Print normalization, centroids, fragment merge, quantization and links between parts. [Voice prints](../specs/voice-prints.md). |
-| `shared/fixtures/pending.json` | Mac has no fixture consumer for recording, note, models, speech or voice prints. All six areas have Windows consumers. |
+| `shared/fixtures/pending.json` | Lists Mac recording, note, models, speech and voice prints as incomplete. Mac speech tests already read the accuracy references and word times, but do not replay the diarization fixtures; their composed path is not matched by the fixture check. All six areas have Windows consumers. |
 | `shared/brand` | Mascot, app icons, tray art, wordmarks and colour/sound tokens. [Identity](../brand/identity.md), [Colours](../brand/colours.md), [Motion](../brand/motion.md), [Sounds](../brand/sounds.md). |
 
 ## Tools and automation
 
-`tools/delia.py` dispatches to `tools/delialib/docs.py`, `strings.py`, `rules.py`, `fixtures.py`, `notice.py` and `config.py`. `tools/delialib/__init__.py` marks the package. The seven files in `tools/tests/` test those modules and the combined check. [The tool reference](../development/tools.md) describes their commands and limits.
+`tools/delia.py` dispatches the six checks to `tools/delialib/docs.py`, `strings.py`, `rules.py`, `fixtures.py`, `notice.py` and `config.py`; the `models` and `energy` commands use `models.py` and `energy.py`. The models tool fetches a selected manifest's set with size/hash checks. The energy parser validates captures, integrates CPU/GPU/ANE power over actual elapsed intervals, subtracts paired baselines and reports the median net total. `tools/delialib/__init__.py` marks the package. [The tool reference](../development/tools.md) describes commands and limits.
+
+`tools/gigaam-meetings.py` validates exported chunk, input, configuration and model hashes, decodes with the isolated sherpa-onnx wheels and writes hypotheses for Swift scoring. It is a reference tool, not an app engine. The eleven files in `tools/tests/` cover the shared checks, model fetching, energy parsing, reference runner and sampler/worker handshake; the capture tests use fake processes without root or hardware. [Hardware tests](../development/hardware-tests.md) gives the meeting and energy commands.
 
 `.github/workflows/shared.yml` runs Python checks on pull requests or manual dispatch. `.github/workflows/windows.yml` runs Windows checks only on manual dispatch. Neither workflow publishes a release. There is no Mac workflow, updater or signing/notarization automation. [CI](../operations/ci.md).
 
-`AGENTS.md` defines contributor rules; `CLAUDE.md` points to it. The root [README](../../README.md) describes the apps. [The documentation index](../README.md) is generated. `NOTICE.md` is generated from the three attribution manifests; `LICENSE` holds the MIT license. `.gitattributes` sets LF text endings and `.gitignore` excludes build output and local files.
+`AGENTS.md` defines contributor rules; `CLAUDE.md` points to it. The root [README](../../README.md) describes the apps. [The documentation index](../README.md) is generated. `NOTICE.md` is generated from the four attribution manifests, including `models-mac.json`; `LICENSE` holds the MIT license. `.gitattributes` sets LF text endings and `.gitignore` excludes build output and local files.

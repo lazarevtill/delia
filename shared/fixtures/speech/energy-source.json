@@ -1,0 +1,30 @@
+{
+  "testedSHA": "a9c9142f51da1e6a9c1385de783071ead3acadb6",
+  "description": "Real powermetrics samples: first baseline sample and first/terminal bench samples. Only tasks and power fields retained. All other process names replaced by numbered placeholders; numeric fields preserved. Other task rows and processor details omitted.",
+  "sources": {
+    "energy-baseline.txt": {
+      "artifact": "_prive/gate/a9c9142f51da1e6a9c1385de783071ead3acadb6/baseline-parakeet-coreml-v3-run1.txt",
+      "artifactSha256": "2dfd3f859a88228fe75158ffe6ce04901c9f58ede8fd295c0f82862c4f1844af",
+      "sampleIndices": [
+        0
+      ]
+    },
+    "energy-run.txt": {
+      "artifact": "_prive/gate/a9c9142f51da1e6a9c1385de783071ead3acadb6/powermetrics-parakeet-coreml-v3-run1.txt",
+      "artifactSha256": "40370832ee751dafa0f9227481a62f3e15604b2dcc88b27057f3ca12bd890bd1",
+      "sampleIndices": [
+        0,
+        -1
+      ]
+    },
+    "energy-terminal-unattributed.txt": {
+      "artifact": "_prive/gate/a9c9142f51da1e6a9c1385de783071ead3acadb6/powermetrics-parakeet-coreml-v3-run2.txt",
+      "artifactSha256": "978ff7ce46d6107ce4ae816382d711f88280197736375948c3636059cb83a407",
+      "sampleIndices": [
+        -2,
+        -1
+      ],
+      "expectedError": "terminal sample has no tasks row for delia-speech-bench"
+    }
+  }
+}

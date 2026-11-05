@@ -1,10 +1,10 @@
 # Privacy and network
 
-App-owned requests in `apps/windows/crates/delia-net/src/download.rs`, their destinations in `shared/config/models.json`, and the client settings in `shared/config/net.json`.
+App-owned requests in `apps/windows/crates/delia-net/src/download.rs`, the model-fetching tool `tools/delialib/models.py`, their manifests `shared/config/models.json` and `shared/config/models-mac.json`, Windows client settings in `shared/config/net.json`, and local Mac loading in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/ParakeetEngine.swift`.
 
 ## Destinations
 
-The Windows app's explicit HTTP client downloads models. It sends no call content, account id, telemetry or analytics. Mac has no network client. Neither app implements calendar access, summaries, update checks or an MCP server.
+The Windows app's explicit HTTP client downloads models. It sends no call content, account id, telemetry or analytics. The Mac app has no network client. Its separate speech module loads local models through FluidAudio with its model hub offline and its logger set once to `.fault` with the console mirror off, before loading. It never calls FluidAudio's download or automatic model-loading recovery methods. Neither app implements calendar access, summaries, update checks or an MCP server.
 
 | Host | When | What it receives |
 |---|---|---|
@@ -17,9 +17,13 @@ TLS validation uses the Windows certificate store through `RootCerts::PlatformVe
 
 This table describes Delia's own HTTP calls. It is not a process-level network filter or a measured inventory of OS and WebView2 traffic. Development also uses the Vite server, and the optional UI run check uses a local WebView2 DevTools port ([Windows](../platforms/windows.md)).
 
+## Model-fetching tool
+
+The `models` command in `tools/delialib/models.py` downloads files for hardware tests and the bench from the selected model manifest, defaulting to `shared/config/models-mac.json`. The checked-in manifests use the Hugging Face hosts above. The tool uses Python's standard `urllib` client and user agent, with its proxy and redirect behavior; it does not enforce the app's R2 redirect-host allowlist. It sends no call content.
+
 ## Proxies
 
-The client asks ureq for `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY`, falling back to the static Windows proxy settings. An automatic proxy script is not used. An ordinary tunnel sees the destination host while HTTPS protects the request. A TLS-inspecting proxy trusted by the Windows certificate store can also read the request and response.
+The Windows client asks ureq for `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY`, falling back to the static Windows proxy settings. An automatic proxy script is not used. An ordinary tunnel sees the destination host while HTTPS protects the request. A TLS-inspecting proxy trusted by the Windows certificate store can also read the request and response.
 
 ## Local data
 

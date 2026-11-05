@@ -1,8 +1,8 @@
 # Dependencies
 
-The direct dependencies, toolchain settings and selected transitive dependencies in `apps/windows/Cargo.toml`, `apps/windows/crates`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `apps/windows/Cargo.lock`, `apps/windows/package-lock.json`, `apps/mac/Packages`, `apps/mac/project.yml`, `apps/mac/scripts/check-all.sh`, `shared/config/libraries.json` and `.github/workflows/`.
+The direct dependencies, toolchain settings and selected transitive dependencies in `apps/windows/Cargo.toml`, `apps/windows/crates`, `apps/windows/shell/Cargo.toml`, `apps/windows/package.json`, `apps/windows/Cargo.lock`, `apps/windows/package-lock.json`, `apps/mac/Packages`, `apps/mac/project.yml`, `apps/mac/scripts/check-all.sh`, `apps/mac/Packages/DeliaKit/Package.resolved`, `shared/config/libraries.json`, `shared/config/gigaam-reference-requirements.txt`, `shared/config/meetings.json`, `tools/meetings-fetch.sh` and `.github/workflows/`.
 
-Never adopt a package version published less than 14 days ago, or a replacement package from an unknown single maintainer to fix an advisory; the repository rule is to choose the latest stable release at least 14 days old and pin it exactly. The table describes the versions actually selected.
+Never adopt a package version published less than 14 days ago, or a replacement package from an unknown single maintainer to fix an advisory; the repository rule is to choose the latest stable release at least 14 days old and pin it exactly. The table describes the versions actually selected. FluidAudio 0.18.2 is an owner-authorized exception to the 14-day minimum: it is pinned to its exact upstream version and commit; the accuracy and energy evidence is in [Mac](../platforms/mac.md).
 
 The direct Cargo and npm versions below agree with their manifests and lockfiles. The date column records the upstream checks already attached to these pins; lockfiles do not establish release dates or prove that a pin is still the newest eligible release. A local inventory comparison is not a fresh upstream release check.
 
@@ -37,12 +37,31 @@ The direct Cargo and npm versions below agree with their manifests and lockfiles
 | actions/setup-python | v7.1.0 | Installs Python for `tools/delia.py` and its tests in `.github/workflows/shared.yml`. Pinned by commit SHA. | 2026-11-03 |
 | Swatinem/rust-cache | v2.9.3 | Keeps the Rust build of `apps/windows` between runs of `.github/workflows/windows.yml`, under a key that changes each month. Pinned by commit SHA. | 2026-11-03 |
 | Python (CI) | 3.9.25 and 3.15.2 | Run `tools/delia.py` and its tests in `.github/workflows/shared.yml`, one job each. The 3.9.25 entry runs on `ubuntu-24.04`; 3.15.2 runs on `ubuntu-latest`. The tool needs 3.9 or later. | 2026-11-03 |
+| FluidAudio | 0.18.2 | Dependency of `DeliaSpeech`: runs Parakeet through its Core ML models (`AsrModels.loadLocal`, `AsrManager.transcribe`), as `AsrModelVersion.ultra` (moondream's Parakeet Ultra, converted by FluidInference), with its model hub offline so it never downloads and its `AppLogger` raised to `.fault` with the console mirror off so it never writes a model path. Pinned `exact: "0.18.2"` with no trait, so its text normalization, TTS and diarizer are not built; locked in `apps/mac/Packages/DeliaKit/Package.resolved`; listed in `shared/config/libraries.json` for `NOTICE.md`. Apache-2.0. The latest release on 2026-11-04. | 2026-11-04 |
 | Xcode / Swift | Not pinned | The packages declare a Swift tools floor of 6.4 and macOS 26. The app uses Swift 6 language mode. The selected Xcode supplies the compiler and SDK; the build script does not enforce an exact Xcode or Swift version. | No exact pin |
 | XcodeGen | 2.46.0 | Generates `Delia.xcodeproj` from `apps/mac/project.yml`. The local installation must supply this version and can be held with `brew pin xcodegen` ([Build](../operations/build.md)). `apps/mac/scripts/check-all.sh` stops when `xcodegen --version` names another. | 2026-11-04 |
 
+## GigaAM reference environment
+
+The isolated Python environment uses [sherpa-onnx 1.13.8](https://pypi.org/project/sherpa-onnx/1.13.8/) and its only declared dependency, [sherpa-onnx-core 1.13.8](https://pypi.org/project/sherpa-onnx-core/1.13.8/). Their macOS arm64 wheels were uploaded on 2026-09-10 at 15:19:02 UTC (CPython 3.14) and 14:20:49 UTC (core). PyPI release metadata and downloaded hashes were checked on 2026-11-05: these are the newest stable wheels at least 14 days old. The 2.0.0 and 2.0.1 arm64 wheels were uploaded on October 23 and 27 and are not yet eligible. FluidAudio 0.18.2 is the only owner-authorized age exception.
+
+| Name | Pinned version | Why | Checked |
+|---|---|---|---|
+| sherpa-onnx, reference wheel | 1.13.8 | `tools/gigaam-meetings.py` decodes Delia's exported GigaAM chunks using `OfflineRecognizer.from_transducer`, `nemo_transducer`, CPU and greedy search. CPython 3.14, macOS 11+ arm64 wheel; import verified on Python 3.14 / arm64. | 2026-11-05 |
+| sherpa-onnx-core, reference wheel | 1.13.8 | Native runtime required by that wheel; Python 3, macOS 11+ arm64 wheel. Neither wheel is linked to the Mac app or its Swift packages. | 2026-11-05 |
+
+The complete dependency closure is locked with wheel SHA-256 values in `shared/config/gigaam-reference-requirements.txt`. The [hardware recipe](../development/hardware-tests.md) uses `--only-binary=:all: --require-hashes`; no source build or unconstrained dependency resolution is permitted. Python's standard library reads PCM16, so NumPy is not needed by this runner.
+
+
+## Meeting corpus converter
+
+| Name | Recipe version | Why | Checked |
+|---|---|---|---|
+| FFmpeg | 9.0.2 | Decodes the pinned public corpus inputs to mono 16 kHz PCM16 for `tools/meetings-fetch.sh`. The version is recorded in `shared/config/meetings.json`; every rebuilt WAV must match its exact SHA-256. [Upstream](https://ffmpeg.org/download.html) lists 9.0.2, released 2026-09-18, as the latest stable release; it meets the 14-day rule. The tool reports the local converter version and rejects differing output bytes. | 2026-11-05 |
+
 ## Pin boundaries
 
-Cargo dependencies use exact `=x.y.z` versions; npm direct dependencies use exact versions. The local deepmerge override is a file dependency. Transitive resolutions are recorded in both lockfiles, not independently chosen by the direct-version rule. Mac has only local packages and no third-party Swift dependency.
+Cargo dependencies use exact `=x.y.z` versions; npm direct dependencies use exact versions. The local deepmerge override is a file dependency. Transitive resolutions are recorded in both lockfiles, not independently chosen by the direct-version rule. Mac DeliaKit selects FluidAudio with `exact: "0.18.2"` and no traits; `Package.resolved` locks revision `e396cf780c4abf8e395087467c0585d3b0d17f68`. DeliaCore has no dependency. The app links only DeliaCore and DeliaStore, while DeliaSpeech and the bench use FluidAudio.
 
 The Rust toolchain and Node version live in `apps/windows/rust-toolchain.toml` and `apps/windows/.nvmrc`. XcodeGen is checked against 2.46.0 by the Mac script. GitHub Actions use full commit SHAs with version comments; the workflow runner image labels still move. Xcode, the Swift compiler, Windows build tools/SDK, WebView2, rustup, Homebrew and local Python have no exact repository pin. `swift-tools-version: 6.4` is a minimum, not a compiler pin. These are limits of the current setup, not enforcement of the exact-toolchain rule.
 

@@ -1,8 +1,8 @@
 # Recording and transcription
 
-Windows recording and transcription in `apps/windows/crates/delia-notes`, `apps/windows/crates/delia-audio` and `apps/windows/crates/delia-core`, with fixtures in `shared/fixtures/recording/`.
+Windows recording and transcription in `apps/windows/crates/delia-notes`, `apps/windows/crates/delia-audio` and `apps/windows/crates/delia-core`, the Mac WAV reader in `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/Wav.swift`, and fixtures in `shared/fixtures/recording/`.
 
-Mac has no recording or transcription implementation. The rules below describe Windows.
+The Mac app has no recording or transcription pipeline. Its packages implement the WAV reader described under Code and a separate [speech module](speech.md) used by tests and the bench. The rules below describe Windows, with Mac's WAV-reader coverage noted separately.
 
 ## What the user sees
 
@@ -161,6 +161,7 @@ Two files pin pure rules outside the state machine. These two and `start-stages.
 
 ## Code
 
+- Mac: `apps/mac/Packages/DeliaKit`: the WAV reader (R14) in `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/Wav.swift`, its tests in `apps/mac/Packages/DeliaKit/Tests/DeliaAudioTests/WavTests.swift`.
 - Windows: `apps/windows/crates/delia-core`: the pipeline (R1 to R12) in `apps/windows/crates/delia-core/src/pipeline.rs`, the note statuses and error codes in their fixture spellings in `apps/windows/crates/delia-core/src/note.rs`, the transcript builder (R18 to R21) in `apps/windows/crates/delia-core/src/transcript.rs`, Auto's decision (R29) in `apps/windows/crates/delia-core/src/language.rs`, the retention sweep's order (R31) in `apps/windows/crates/delia-core/src/retention.rs`, the fixture test in `apps/windows/crates/delia-core/tests/pipeline_fixtures.rs`.
 - Windows: `apps/windows/crates/delia-notes`: the recorder (R22, R25, R26) in `apps/windows/crates/delia-notes/src/recorder.rs` and `src/lib.rs`, the runner (R2 to R9, R22 to R24, R33, R35) in `src/runner.rs`, the engines behind a trait in `src/engines.rs`, and the runner tests in `apps/windows/crates/delia-notes/tests/runner.rs`.
 - Windows: the commands and the events of `apps/windows/shell/src/notes.rs` (R22 to R25), and the Record control, the Notes list and detail of `apps/windows/ui/src/components/RecordControl.svelte` and `apps/windows/ui/src/pages/Notes.svelte` with their helpers in `apps/windows/ui/src/lib/notes.ts` (R26: the only start is the Record click), and the end-to-end loopback proof (R27) in `apps/windows/crates/delia-notes/tests/hw_loopback.rs`.

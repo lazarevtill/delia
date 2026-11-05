@@ -1,6 +1,6 @@
 # Storage
 
-What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`, `apps/windows/crates/delia-net` and `apps/mac/Packages/DeliaKit`.
+What the data folder holds and which code writes each file: `apps/windows/crates/delia-store`, `apps/windows/crates/delia-net`, `apps/mac/Packages/DeliaKit` and `tools/delialib/models.py`.
 
 ## Data folder
 
@@ -17,6 +17,8 @@ On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](.
 
 On the Mac the data folder is `~/Library/Application Support/cloud.lazarev.delia/` ([Mac](../platforms/mac.md)). It holds `setup-state.json` (and a `.bad` file if an invalid file was successfully set aside), written by `apps/mac/Packages/DeliaKit/Sources/DeliaStore/SetupState.swift` in the same format and with the same rule for a file that is not valid.
 
+The Mac model-fetching tool also defaults to `models/<set>/` there; `DELIA_MODELS_DIR` or `--dir` selects another folder. `shared/config/models-mac.json` lists every file under each compiled Core ML model folder, so a row's path may have several parts. The tool stages each file as `<file>.part` and checks its size and sha256. The Mac app has no model-download setup step. Speech tests and the bench load the local files; bench measurements and private meeting inputs are kept outside tracked source under `_prive/` ([Hardware tests](../development/hardware-tests.md)).
+
 ## Writes
 
 `setup-state.json`, `settings.json` and each `note.json` are written whole by `apps/windows/crates/delia-store/src/atomic.rs`: to a temp file `<name>.<pid>.<n>.tmp` in the same folder, flushed to disk, then renamed over the old file. When another program holds the old file for a moment, as a virus scanner, an indexer or a backup tool does, the rename is tried again, `heldAttempts` times in all, `heldRetryMs` apart; reading `setup-state.json` or `settings.json` at launch waits out such a program the same way. Delia runs once at a time, so at launch the temp files a killed write left behind are removed from the data folder and from each note's folder.
@@ -28,7 +30,7 @@ On the Mac the data folder is `~/Library/Application Support/cloud.lazarev.delia
 
 On the Mac, `apps/mac/Packages/DeliaKit/Sources/DeliaStore/AtomicWrite.swift` writes `setup-state.json` the same way, flushing it with `F_FULLFSYNC` (falling back to file synchronization on ENOTSUP, EINVAL or ENOTTY), and at launch removes the temp files a killed write left in the data folder. macOS has no share modes, so no other program holds a file the way it can on Windows: nothing is tried again, and a `setup-state.json` that cannot be read is an error at once and is left where it is. Only Windows reads `heldAttempts` and `heldRetryMs`.
 
-A model file is written to `<file>.part` and flushed to disk, then renamed into place only when its size and sha256 match.
+The Windows app writes a model file to `<file>.part` and flushes it to disk, then renames it into place only when its size and sha256 match. The `models` tool closes its `.part` before renaming it after the same size and sha256 checks; it does not explicitly flush it to disk.
 
 The Windows retry helper retries only OS errors 5, 32 and 33. Model-file renames do not use it: a failed rename fails the download and attempts to delete the `.part`. Cached valid models return before stale `.part` cleanup. Temp cleanup removes regular files matching `<name>.<digits>.<digits>.tmp`; it is best effort.
 

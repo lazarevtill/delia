@@ -1,0 +1,258 @@
+#!/bin/bash
+# Rebuild the public meeting corpus from the committed recipe; audio stays in _prive/meetings/.
+set -euo pipefail
+exec python3 - "$0" "$@" <<'DELIA_PYTHON'
+import json
+from pathlib import Path
+import sys
+ROOT = Path(sys.argv[1]).resolve().parents[1]
+RECIPE = json.loads((ROOT / 'shared/config/meetings.json').read_text(encoding='utf-8'))
+import argparse
+import concurrent.futures
+import csv
+import gzip
+import hashlib
+import io
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+import urllib.request
+import wave
+import xml.etree.ElementTree as ET
+import zipfile
+
+# Paths are resolved against the checkout, not the caller's working directory.
+p = argparse.ArgumentParser(description='Rebuild the pinned Delia meeting speech set; no ASR/model download is needed.')
+p.add_argument('--output', type=Path, default=ROOT / RECIPE["defaultOutput"])
+p.add_argument('--cache', type=Path, default=ROOT / RECIPE['defaultCache'])
+p.add_argument('--refresh', action='store_true', help='Download sources again even if the cache matches.')
+p.add_argument('--verify-only', action='store_true', help='Verify all WAVs, references and manifest without downloading.')
+args = p.parse_args(sys.argv[2:])
+out, cache = args.output.resolve(), args.cache.resolve()
+items = RECIPE['items']
+manifest = {'items': [x['manifest'] for x in items]}
+csv.field_size_limit(RECIPE['csvFieldSizeLimit'])
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        while block := f.read(RECIPE['download']['blockBytes']):
+            h.update(block)
+    return h.hexdigest()
+
+def word_count(text):
+    return len(re.findall(r"[^\W_]+(?:['’\-][^\W_]+)*", text))
+
+def verify():
+    actual = json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
+    if actual != manifest:
+        raise RuntimeError('manifest.json differs from the pinned recipe')
+    expected_ids = {x['manifest']['id'] for x in items}
+    assert {p.stem for p in out.glob('*.wav')} == expected_ids, 'Unexpected/missing WAVs'
+    assert {p.stem for p in out.glob('*.txt')} == expected_ids, 'Unexpected/missing references'
+    totals = {}
+    for spec in items:
+        m = spec['manifest']
+        for suffix, key in [('.wav', 'wavSha256'), ('.txt', 'textSha256')]:
+            path = out / (m['id'] + suffix)
+            if digest(path) != spec[key]:
+                raise RuntimeError(f'Checksum mismatch: {path}')
+        text = (out / (m['id'] + '.txt')).read_text(encoding='utf-8')
+        assert text.endswith('\n') and text.count('\n') == 1 and '\r' not in text
+        assert word_count(text) == m['words']
+        assert not re.search(r'[\[\]<>]|(?:Вопрос|В\.Путин|М\.Вялков|А\.Лихачёв|Г\.Никитин)\s*:', text)
+        with wave.open(str(out / (m['id'] + '.wav'))) as w:
+            assert (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getcomptype()) == (1, 2, 16000, 'NONE')
+            assert w.getnframes() == round(m['seconds'] * 16000)
+            assert w.getnframes() == round(m['endSeconds'] * 16000) - round(m['startSeconds'] * 16000)
+            assert len(w.readframes(w.getnframes())) == w.getnframes() * 2
+        t = totals.setdefault(m['language'], {'items': 0, 'seconds': 0, 'words': 0, 'meetings': set()})
+        t['items'] += 1
+        t['seconds'] += m['seconds']
+        t['words'] += m['words']
+        t['meetings'].add(spec.get('meeting', spec.get('session', spec.get('recordId'))))
+    for language in RECIPE['validation']['languages']:
+        t = totals[language]
+        limits = RECIPE['validation']
+        assert limits['minimumSeconds'] <= t['seconds'] <= limits['maximumSeconds']
+        assert t['words'] >= limits['minimumWords'] and len(t['meetings']) >= limits['minimumMeetings']
+        print(f"VERIFIED {language}: {t['items']} items, {len(t['meetings'])} meetings, {t['seconds']/60:.2f} minutes, {t['words']} words", flush=True)
+    print(f'All {len(items)} WAV and {len(items)} reference SHA-256 checks passed.', flush=True)
+
+if args.verify_only:
+    verify()
+    sys.exit(0)
+if not shutil.which('ffmpeg'):
+    sys.exit('ffmpeg is required (reference build: ' + RECIPE['ffmpegVersion'] + '). Install with: brew install ffmpeg')
+version = subprocess.check_output(['ffmpeg', '-version'], text=True).splitlines()[0]
+print(version, flush=True)
+print('Reference conversion version: FFmpeg ' + RECIPE['ffmpegVersion'] + '; exact output checksums are mandatory.', flush=True)
+out.mkdir(parents=True, exist_ok=True)
+cache.mkdir(parents=True, exist_ok=True)
+
+
+def fetch(s):
+    target = cache / s['path']
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not args.refresh and target.exists() and target.stat().st_size == s['bytes'] and digest(target) == s['sha256']:
+        print('Verified cache: ' + s['id'], flush=True)
+        return s['id'], target
+    headers = {'User-Agent': RECIPE['download']['userAgent']}
+    if 'byteRange' in s:
+        start, end = s['byteRange']
+        headers['Range'] = f'bytes={start}-{end}'
+    temp = target.with_name(target.name + '.part')
+    for attempt in range(RECIPE['download']['attempts']):
+        try:
+            request = urllib.request.Request(s['url'], headers=headers)
+            with urllib.request.urlopen(request, timeout=RECIPE['download']['timeoutSeconds']) as response:
+                if 'byteRange' in s:
+                    expected = f'bytes {start}-{end}/'
+                    if response.status != 206 or not response.headers.get('Content-Range', '').startswith(expected):
+                        raise RuntimeError(f"{s['id']}: server did not honor the exact byte range")
+                h = hashlib.sha256()
+                size = 0
+                with temp.open('wb') as f:
+                    while block := response.read(RECIPE['download']['blockBytes']):
+                        size += len(block)
+                        if size > s['bytes']:
+                            raise RuntimeError('Source is larger than pinned size: ' + s['id'])
+                        h.update(block)
+                        f.write(block)
+            if size != s['bytes'] or h.hexdigest() != s['sha256']:
+                raise RuntimeError('Source hash/size changed: ' + s['id'])
+            os.replace(temp, target)
+            print('Downloaded and verified: ' + s['id'], flush=True)
+            return s['id'], target
+        except Exception:
+            if attempt + 1 == RECIPE['download']['attempts']:
+                raise
+            time.sleep(attempt + 1)
+    raise AssertionError('unreachable')
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=RECIPE['download']['workers']) as pool:
+    paths = dict(pool.map(fetch, RECIPE['sources']))
+
+# Load only the selected source records. Source content is data, never executed.
+ru_ids = {x['recordId'] for x in items if x['kind'] == 'kremlin'}
+ru = {}
+with gzip.open(paths['kremlin-transcripts'], 'rt', encoding='utf-8', newline='') as f:
+    for row in csv.DictReader(f):
+        if row['doc_id'] in ru_ids:
+            ru[row['doc_id']] = row
+assert ru.keys() == ru_ids
+es_ids = {id for x in items if x['kind'] == 'voxpopuli' for id in x['rowIds']}
+es = {}
+with gzip.open(paths['voxpopuli-annotations'], 'rt', encoding='utf-8', newline='') as f:
+    for row in csv.DictReader(f, delimiter='|'):
+        if row['id_'] in es_ids:
+            assert row['split'] in ('train', 'dev', 'test')
+            es[row['id_']] = row
+assert es.keys() == es_ids
+annotations = zipfile.ZipFile(paths['ami-annotations'])
+
+def text_for(spec):
+    m = spec['manifest']
+    if spec['kind'] == 'ami':
+        words = []
+        for name in annotations.namelist():
+            if name.startswith('words/' + spec['meeting'] + '.'):
+                speaker = name.split('.')[1]
+                for node in ET.fromstring(annotations.read(name)):
+                    if node.tag != 'w' or 'starttime' not in node.attrib or node.get('punc') == 'true':
+                        continue
+                    start, end = float(node.get('starttime')), float(node.get('endtime'))
+                    assert not (start < m['startSeconds'] < end or start < m['endSeconds'] < end)
+                    if m['startSeconds'] <= start and end <= m['endSeconds']:
+                        words.append((start, speaker, end, node.text))
+        # Stable chronological serialization, retaining lexical fillers and repetitions.
+        words.sort(key=lambda w: (w[0], w[1], w[2]))
+        text = ' '.join(w[3] for w in words)
+    elif spec['kind'] == 'voxpopuli':
+        rows = [es[id] for id in spec['rowIds']]
+        assert all(x['session_id'] == spec['session'] for x in rows)
+        assert len({x['speaker_id'] for x in rows}) == 1
+        assert len({x['paragraph_id'] for x in rows}) == 1
+        assert all(abs(float(a['end_time']) - float(b['start_time'])) < .002 for a, b in zip(rows, rows[1:]))
+        import ast
+        vads = [ast.literal_eval(x['vad']) for x in rows]
+        assert all(len(x) == 1 for x in vads)
+        assert round(vads[0][0][0] * 16000) == round(m['startSeconds'] * 16000)
+        assert round(vads[-1][-1][1] * 16000) == round(m['endSeconds'] * 16000)
+        text = ' '.join(' '.join(x['original_text'].split()) for x in rows)
+    else:
+        text = ru[spec['recordId']]['text']
+        if spec['selection'] == 'press':
+            prefix = 'Начало ответов на вопросы журналистов '
+            assert text.startswith(prefix)
+            text = text[len(prefix):]
+        else:
+            assert text.count('В.Кулешова:') >= 1
+            text = text.split('В.Кулешова:')[0]
+            text = re.sub(r'Г\.Никитин Никитин[^:]+:', '', text)
+            text = re.sub(r'А\.Лихачёв Лихачёв[^:]+:', '', text)
+        text = re.sub(r'\([^)]*\)|\[[^]]*\]|<[^>]*>', '', text)
+        text = re.sub(r'\b(?:Вопрос|В\.Путин|Г\.Никитин|А\.Лихачёв|М\.Вялков)\s*:', '', text)
+        text = ' '.join(text.split())
+    assert word_count(text) == m['words'], m['id']
+    return (text + '\n').encode('utf-8')
+
+# Decode each original recording once; preserve every sample between its cut points.
+decoded = {}
+for source_id in dict.fromkeys(x['audioSource'] for x in items if x['kind'] != 'ami'):
+    relevant = [x for x in items if x['audioSource'] == source_id]
+    limit = math.ceil(max(x['manifest']['endSeconds'] for x in relevant) + RECIPE['decodePaddingSeconds'])
+    target = paths[source_id].parent / 'rebuild-decoded.pcm'
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(paths[source_id]), '-t', str(limit), '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 's16le', '-y', str(target)], check=True)
+    decoded[source_id] = target
+    print('Decoded: ' + source_id, flush=True)
+
+
+def put_checked(path, data, expected):
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise RuntimeError(f'Output hash differs: {path.name}; reference FFmpeg version is {RECIPE["ffmpegVersion"]}')
+    temp = path.with_name(path.name + '.tmp')
+    temp.write_bytes(data)
+    os.replace(temp, path)
+
+for spec in items:
+    m = spec['manifest']
+    nframes = round(m['endSeconds'] * 16000) - round(m['startSeconds'] * 16000)
+    pcm_path = paths[spec['audioSource']] if spec['kind'] == 'ami' else decoded[spec['audioSource']]
+    offset = 0 if spec['kind'] == 'ami' else round(m['startSeconds'] * 16000) * 2
+    with pcm_path.open('rb') as f:
+        f.seek(offset)
+        pcm = f.read(nframes * 2)
+    assert len(pcm) == nframes * 2, m['id']
+    buffer = io.BytesIO()
+    with wave.open(buffer, 'wb') as w:
+        w.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+        w.writeframes(pcm)
+    put_checked(out / (m['id'] + '.wav'), buffer.getvalue(), spec['wavSha256'])
+    put_checked(out / (m['id'] + '.txt'), text_for(spec), spec['textSha256'])
+annotations.close()
+(out / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+provenance = {k: RECIPE[k] for k in ('created', 'ffmpegVersion', 'sources', 'items', 'rejected', 'limitations')}
+(out / 'provenance.json').write_text(json.dumps(provenance, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+(out / 'alignment.json').write_text(json.dumps({'items': RECIPE['alignment']}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+checksums = []
+for spec in items:
+    for suffix, key in [('.wav', 'wavSha256'), ('.txt', 'textSha256')]:
+        checksums.append(f"{spec[key]}  {spec['manifest']['id']}{suffix}")
+for name in ('manifest.json', 'provenance.json', 'alignment.json'):
+    checksums.append(f'{digest(out / name)}  {name}')
+(out / 'SHA256SUMS').write_text('\n'.join(checksums) + '\n', encoding='utf-8')
+(out / 'README.md').write_text(RECIPE['readme'], encoding='utf-8')
+verify()
+# Verify metadata files too, without depending on platform-specific sha256sum commands.
+for line in (out / 'SHA256SUMS').read_text().splitlines():
+    expected, name = line.split('  ', 1)
+    assert digest(out / name) == expected, name
+print('Rebuild complete: ' + str(out), flush=True)
+
+DELIA_PYTHON
