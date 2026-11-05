@@ -53,10 +53,10 @@ Measured on battery on the owner's Mac (Apple M3, 16 GiB, macOS 27.0.1) on **202
 
 Energy is powermetrics' whole-machine CPU + GPU + ANE estimate over the whole bench process, with the paired quiet baseline scaled to that run's duration and subtracted. The table shows net joules; negative GPU net values mean the measured GPU power was below the scaled baseline. Values are rounded independently, so displayed subsystem sums can differ from the total by 0.1 J.
 
-| Variant / run | Net CPU J | Net GPU J | Net ANE J | Net total J | Terminal attribution |
+| Variant / run | Net CPU J | Net GPU J | Net ANE J | Net total J | Validation |
 |---|---:|---:|---:|---:|---|
 | v3 / 1 | 128.3 | 4.3 | 66.1 | 198.7 | Pass |
-| v3 / 2 | 104.9 | 2.0 | 66.0 | 172.9 | **Missing bench; rejected** |
+| v3 / 2 | 104.9 | 2.0 | 66.0 | 172.9 | **Not accepted** |
 | v3 / 3 | 92.2 | -0.3 | 66.0 | 157.9 | Pass |
 | Ultra / 1 | 128.6 | -0.2 | 67.5 | 195.8 | Pass |
 | Ultra / 2 | 95.6 | -1.7 | 67.4 | 161.3 | Pass |
@@ -64,10 +64,10 @@ Energy is powermetrics' whole-machine CPU + GPU + ANE estimate over the whole be
 
 | Median of three net totals | Joules | Subsystem split of the run with the median total (CPU / GPU / ANE) |
 |---|---:|---|
-| v3, recorded only; not accepted | 172.9 | 104.9 / 2.0 / 66.0 J (run 2; terminal bench missing) |
+| v3, recorded only; not accepted | 172.9 | 104.9 / 2.0 / 66.0 J (run 2) |
 | Ultra, accepted | 195.8 | 128.6 / -0.2 / 67.5 J (run 1) |
 
-The subsystem splits above belong to the median-total runs; they are not independent subsystem medians. The normalized tasks CPU times for runs 1 / 2 / 3 are v3 **28.9 / 30.4 / 29.1 s** (the second is incomplete at the terminal interval) and Ultra **29.1 / 30.3 / 31.0 s**. All six associated bench JSONs report a **0-byte swap delta**, including each variant's maximum over three runs. Swap is system-wide `vm.swapusage` after minus before; a positive delta means system swap increased. Product Parakeet through sherpa-onnx and product GigaAM are not built or measured.
+The subsystem splits above belong to the median-total runs; they are not independent subsystem medians. The normalized tasks CPU times for runs 1 / 2 / 3 are v3 **28.9 / 30.4 / 29.1 s** and Ultra **29.1 / 30.3 / 31.0 s**. All six associated bench JSONs report a **0-byte swap delta**, including each variant's maximum over three runs. Swap is system-wide `vm.swapusage` after minus before; a positive delta means system swap increased. Product Parakeet through sherpa-onnx and product GigaAM are not built or measured.
 
 Accuracy favors Ultra: its three-language meeting WER is 13.26 %, against v3's 14.03 %, a 0.7713-point lead beyond the 0.5-point energy tie threshold. Ultra's Russian meeting WER is 15.92 %, below the GigaAM e2e reference's 19.40 % plus 2 points, and its FLEURS Russian WER is 0 %, below the 12 % guard. The repository retains only `ultra` in the Mac variant configuration and only `parakeet-ultra-coreml` in the Mac model manifest. The module and bench use that default; the app does not link the speech module. The selected engine passes English R7, Spanish R10, Russian R9 and word-time R11 on the indexed references. The meeting, bench and accepted Ultra energy artifacts are all indexed. No product sherpa comparison was required or run, because Russian stays on Parakeet.
 
@@ -147,6 +147,28 @@ open "$app" --args -DeliaRunCheck "$report"
 
 ## Speech reference accuracy
 
+### Retained engine acceptance
+
+The clean selection commit `377d97bb3cde26f0734d0945ad6f52400c584f21` passed the complete `apps/mac/scripts/check-all.sh` with exit 0 and no warnings: 131 Python tool tests, the shared repository checks, both Swift packages, Xcode project generation and the Debug app build. The tree stayed clean after the checks and accuracy run.
+
+With `DELIA_HW_TESTS=1 DELIA_RUSSIAN_ENGINE=parakeet`, the final accuracy suite passed all 13 tests, including the pure validation regressions and one Ultra case for each hardware test. English R7 is **0.00 % (0/126)**, Spanish R10 **1.92 % (1/52)** and Russian R9 **0.00 % (0/60)**. R11 matched **126/126** words, all within 0.5 s, with worst offset **0.29 s**; every decoded word also passed ordering and audio-bound checks. All 18 retained Ultra model files passed their pinned size and SHA-256 checks.
+
+The evidence entry is `accuracy-parakeet-coreml-ultra-377d97b`. Every artifact below is under `_prive/gate/377d97bb3cde26f0734d0945ad6f52400c584f21/` and retains that actual tested SHA in `_prive/gate/evidence.json`:
+
+| Artifact | SHA-256 |
+|---|---|
+| `accuracy.txt` | `db08ede6f8d7dca2bab58d815dbe710ea8042e549d5f1a98d885bc9c5f956e7b` |
+| `accuracy.exit-status.txt` | `9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa` |
+| `check-all.txt` | `ce00c24577f4b59ec916267ec13b72b7aa661dce2cefabc7c4649940e9e8fb0d` |
+| `check-all.exit-status.txt` | `9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa` |
+| `model-verification.json` | `fc46a69e33fd449ee9dfc65ea106adce9b69ac75d848cd526cf7485c6d75ae53` |
+
+Earlier meeting and baseline evidence still applies to the selected engine. The speech engine, DeliaCore sources, bench and dependency pins are unchanged from `e432aa2028f1165ccdefa62aa74654dfab2a49ba`; the retained Ultra model rows and inference settings are identical. Selection changes only the default to the already-measured Ultra and removes v3. The additional energy settings configure the capture wrapper, not inference. The same-item GigaAM reference and the older load, hour and placement observations retain their original SHA and power-source limits.
+
+The owner's energy evidence remains attributed to `a9c9142f51da1e6a9c1385de783071ead3acadb6`. The current parser reproduces the accepted Ultra report byte for byte. The later bench changes isolate decode timing and reject failed CPU reads, without changing successful inference or the whole-process power integral; the sampler changes strengthen capture validation. No new energy value is claimed for the selection commit. The acceptance documentation changes no measured implementation, so it requires no further accuracy, meeting, bench or energy run.
+
+### Variant comparison
+
 Measured on this Apple Silicon Mac with macOS 27.0.1 on 2026-11-05, through Delia's 14.96 s chunks and the serialized opt-in accuracy tests ([Hardware tests](../development/hardware-tests.md)). The comparison measured both Parakeet variants; both passed English R7, Spanish R10 and word-time R11. Only Ultra is retained in the current configuration and manifest. The Russian reference was measured with `DELIA_RUSSIAN_ENGINE=pending`; these short references alone do not select a variant or a Russian engine. The meeting and energy evidence selects Ultra, and its Russian measurements pass both Parakeet guards (see Speech baseline). The Mac GigaAM engine and app transcription pipeline are not built yet.
 
 | Variant | English WER | Spanish WER | Russian WER, measured only | English word times |
@@ -197,7 +219,7 @@ The two GigaAM references use the isolated CPython 3.15.2 environment with sherp
 | `gigaam-v3-e2e-rnnt` | 19.40 % (753/3882) | Only comparator for the Russian rule |
 | `gigaam-v3-rnnt` | 17.26 % (670/3882) | Informational only; never selects the Russian engine |
 
-Ultra is the accuracy leader by 0.7713 percentage points in the three-language mean, beyond the 0.5-point energy tie threshold. Both variants passed the latest English R7, Spanish R10 and word-time R11 accuracy checks at `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`; their short-reference WERs were reproduced by the bench at `8c2ed28d50016b2ee061e7607caad1c03169f57f`. For Ultra, the Russian comparison is **15.9196 % ≤ 19.3972 % + 2 points = 21.3972 %** and its FLEURS Russian result is **0 % ≤ 12 %**. Both conditions pass for the accuracy-leading Ultra variant.
+Ultra is the accuracy leader by 0.7713 percentage points in the three-language mean, beyond the 0.5-point energy tie threshold. Both variants passed the comparison's English R7, Spanish R10 and word-time R11 accuracy checks at `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`; their short-reference WERs were reproduced by the bench at `8c2ed28d50016b2ee061e7607caad1c03169f57f`. For Ultra, the Russian comparison is **15.9196 % ≤ 19.3972 % + 2 points = 21.3972 %** and its FLEURS Russian result is **0 % ≤ 12 %**. Both conditions pass for the accuracy-leading Ultra variant.
 
 Both means, Russian operands and original evidence entries remain in the evidence index. The final selection is Ultra for all three languages, with the accepted battery baseline above. No product sherpa engine is built or measured.
 
