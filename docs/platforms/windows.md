@@ -13,7 +13,7 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 
 - The data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\`, found through the `LOCALAPPDATA` environment variable and created at startup. It is never under the roaming `%APPDATA%`.
 - If it cannot be created, a native error dialog names the folder and the OS error, and Delia exits with code 1.
-- It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `settings.json`, `notes\` ([Note file](../specs/note.md)), `models\` ([Model downloads](../specs/models.md)), `delia.log`, `delia.previous.log` and `EBWebView\`, the WebView2 profile ([Storage](../architecture/storage.md)). A tray app has no console, so error lines go to `delia.log`, created anew at each launch; the log of the launch before is kept as `delia.previous.log`, so a restart after a crash keeps its lines. The shell names the data folder to WebView2 as its user data folder, and WebView2 puts its profile in `EBWebView\` there, so a launch with another `LOCALAPPDATA` keeps its profile under that one too.
+- It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `settings.json`, `notes\` ([Note file](../specs/note.md)), `models\` ([Model downloads](../specs/models.md)), `delia.log`, `delia.previous.log` and `EBWebView\`, the WebView2 profile ([Storage](../architecture/storage.md)). A tray app has no console, so error lines go to `delia.log`, created anew at each launch; the log of the launch before is kept as `delia.previous.log`, so a successful rotation keeps its lines after restart. Rotation and log creation errors do not stop startup ([Storage](../architecture/storage.md)). The shell names the data folder to WebView2 as its user data folder, and WebView2 puts its profile in `EBWebView\` there, so a launch with another `LOCALAPPDATA` keeps its profile under that one too.
 
 ## The main window
 
@@ -67,7 +67,7 @@ The window talks to the recorder, the notes and the settings through these comma
 
 | Command | What it does |
 |---|---|
-| `notes_list()` | Returns `{"notes", "unreadable"}`: every note newest first as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept"}`, and how many note files could not be opened at launch. |
+| `notes_list()` | Returns `{"notes", "unreadable"}`: every cached note in list order (note R7), as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept"}`, and how many note files could not be opened at launch. |
 | `notes_get(id)` | Returns the in-memory note in the file schema ([Note file](../specs/note.md)), or `null`. |
 | `notes_status()` | Returns the recorder's status, the same shape as `recorder-status`. |
 | `notes_start()` | Starts a recording in the meeting language and returns the new note's id ([Recording and transcription](../specs/recording.md) R25, R30). |

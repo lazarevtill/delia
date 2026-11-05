@@ -37,3 +37,7 @@ The Windows retry helper retries only OS errors 5, 32 and 33. Model-file renames
 A new Windows recording is saved before capture opens. The final ready note and global meeting-language setting update memory only after a successful save. Other note changes keep their memory state when saving fails, and setup save failures also leave the runner changed. [Recording](../specs/recording.md) describes what can be lost at restart.
 
 Retention can delete one WAV while the other is locked. Re-transcription is offered when either WAV path exists; it does not check that all original sources remain. [Recording](../specs/recording.md) R31 and R32 describe the sweep and replacement transcript.
+
+## Clocks
+
+Windows `apps/windows/crates/delia-store/src/lib.rs` returns signed wall-clock Unix milliseconds, truncating sub-millisecond precision toward zero. Mac `apps/mac/Packages/DeliaKit/Sources/DeliaStore/Clock.swift` rounds Unix milliseconds down. Neither helper supplies a monotonic clock; Windows capture keeps its own `Instant` in the recorder.

@@ -54,4 +54,4 @@ Keys are literal. Write the accessor out where the text is shown, as in `S.trayO
 
 The check scans literal accessor names, including comments and tests; it does not prove runtime use or reject hardcoded text. A key that is only built at run time looks unused, and the check reports it.
 
-User text, model output, device names and OS errors do not come from the catalog. The export filename fallback `Delia notes` is also hardcoded in `apps/windows/shell/src/export.rs`; the catalog-only rule is not fully enforced.
+User text, model output, device names and OS errors do not come from the catalog. The export filename fallback `Delia notes` is also hardcoded in `apps/windows/shell/src/notes.rs`; the catalog-only rule is not fully enforced.
