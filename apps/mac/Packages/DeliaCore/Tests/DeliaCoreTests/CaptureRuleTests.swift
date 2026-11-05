@@ -29,14 +29,14 @@ import Testing
 private let checkout = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent()
-// spec: recording R13
+// spec: recording R13 R36
 @Test func sharedCaptureTimelineCases() throws {
     let folder = checkout.appending(path: "shared/fixtures/mac-capture")
     #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["timeline.json"])
     let raw = try Data(contentsOf: folder.appending(path: "timeline.json"))
     let root = try #require(JSONSerialization.jsonObject(with: raw) as? [String: Any])
     #expect(Set(root.keys) == ["rules", "cases"])
-    #expect(root["rules"] as? [String] == ["R13"])
+    #expect(root["rules"] as? [String] == ["R13", "R36"])
     let cases = try #require(root["cases"] as? [[String: Int]])
     #expect(!cases.isEmpty)
     for c in cases {

@@ -1,0 +1,321 @@
+import CoreAudio
+import DeliaAudioRT
+import DeliaCore
+import Foundation
+import Darwin
+
+public struct CaptureSnapshot: Sendable {
+    public let recordingID: String
+    public let generation: String
+    public let sequence: Int
+    public let sources: [SourceSnapshot]
+    public init(recordingID: String, generation: String, sequence: Int, sources: [SourceSnapshot]) {
+        self.recordingID = recordingID; self.generation = generation; self.sequence = sequence; self.sources = sources
+    }
+}
+public struct CaptureResult: Sendable {
+    public let samples: Int
+    public let sources: [SourceSnapshot]
+}
+public actor CaptureSession {
+    public nonisolated let clock: CaptureClock
+    private let config: CaptureConfig
+    private let name: String
+    private let recordingID: String
+    private let generation: String
+    private let writer: CaptureWriter
+    private let changed: @Sendable (CaptureSnapshot) async -> Void
+    private let participating: @Sendable (CaptureSource) async throws -> Void
+    private enum Phase { case opening(Int), attached(Int, HALDevice), closing(Int, HALDevice) }
+    private var prepared: [CaptureSource: HALDevice] = [:]
+    private var phases: [CaptureSource: Phase] = [:]
+    private var serial = 0
+    private var sequence = 0
+    private var epoch = 0
+    private var retry: [CaptureSource: Task<Void, Never>] = [:]
+    private var deadline: [CaptureSource: Task<Void, Never>] = [:]
+    private var waiting: [CaptureSource: CheckedContinuation<Bool, Never>] = [:]
+    private var expired = Set<CaptureSource>()
+    private var opening: @Sendable (CaptureSource, CaptureConfig, Int, String) throws -> HALDevice = {
+        try HALDevice.open($0, config: $1, number: $2, name: $3)
+    }
+    private var openGate = SourceOpenGate.shared
+    private var closing: @Sendable (HALDevice) -> Void = { $0.close() }
+    func useClosing(_ value: @escaping @Sendable (HALDevice) -> Void) { precondition(!started); closing = value }
+    private var defaults: [CaptureSource: HALListeners] = [:]
+    private var watchDefaults = true
+    private var permitted: Set<CaptureSource>
+    private var active = true
+    private var paused = false
+    private var suspended = false
+    private var started = false
+    private var monitor: Task<Void, Never>?
+    private var activity: NSObjectProtocol?
+    private var stopped: CaptureResult?
+    private var finalTails: [CaptureSource: LiveSlice] = [:]
+    // An actor alone is reentrant at await. This FIFO gate serializes complete transitions, including cleanup.
+    private var transitioning = false
+    private var transitions: [CheckedContinuation<Void, Never>] = []
+    func queuedTransitionsForTest() -> Int { transitions.count }
+    private func enter() async {
+        if !transitioning { transitioning = true; return }
+        await withCheckedContinuation { transitions.append($0) }
+    }
+    private func leave() {
+        if transitions.isEmpty { transitioning = false }
+        else { transitions.removeFirst().resume() }
+    }
+    func useOpening(gate: SourceOpenGate = SourceOpenGate(),
+                    _ opening: @escaping @Sendable (CaptureSource, CaptureConfig, Int, String) throws -> HALDevice) {
+        precondition(!started); self.opening = opening; openGate = gate; watchDefaults = false
+    }
+    public init(folder: URL, clock: CaptureClock, config: CaptureConfig, name: String,
+                recordingID: String = UUID().uuidString, generation: String = UUID().uuidString,
+                permitted: Set<CaptureSource> = Set(CaptureSource.allCases),
+                participating: @escaping @Sendable (CaptureSource) async throws -> Void = { _ in },
+                changed: @escaping @Sendable (CaptureSnapshot) async -> Void) throws {
+        try config.validate()
+        self.clock = clock; self.config = config; self.name = name; self.changed = changed
+        self.recordingID = recordingID; self.generation = generation; self.participating = participating
+        self.permitted = permitted; writer = try CaptureWriter(folder: folder, clock: clock, config: config)
+    }
+    private func installDefaults() throws {
+        guard defaults.isEmpty else { return }
+        var watches: [CaptureSource: HALListeners] = [:]
+        for source in CaptureSource.allCases {
+            let watch = HALListeners()
+            if watchDefaults {
+                let selector = source == .microphone
+                    ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice
+                try watch.add(AudioObjectID(kAudioObjectSystemObject), selector)
+            }
+            watches[source] = watch
+        }
+        defaults = watches // installed before either asynchronous open begins
+    }
+    func defaultChangedForTest(source: CaptureSource = .system) async throws {
+        guard let watch = defaults[source] else { throw CaptureRuleError.invalid }
+        var address = AudioObjectPropertyAddress()
+        _ = DeliaAudioRTChanged(0, 1, &address, UnsafeMutableRawPointer(watch.flags))
+        await publish()
+    }
+    public func start() async -> Bool {
+        await enter()
+        guard active, !started else { leave(); return false }
+        started = true; writer.start()
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: config.mac.activityReason)
+        do { try installDefaults() } catch { leave(); return false }
+        beginMonitor(); leave()
+        async let mic = open(.microphone)
+        async let system = open(.system)
+        let result = await (mic, system)
+        return result.0 || result.1
+    }
+    private func beginMonitor() {
+        monitor?.cancel()
+        let interval = config.monitorIntervalMs
+        monitor = Task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(interval)) } catch { return }
+                await self.publish()
+            }
+        }
+    }
+    private func open(_ source: CaptureSource) async -> Bool {
+        await enter()
+        guard active, !suspended, permitted.contains(source), phases[source] == nil else { leave(); return false }
+        guard let lease = openGate.claim(source) else { schedule(source); leave(); return false }
+        serial += 1
+        let number = serial, current = epoch, config = config, name = name, opening = opening
+        phases[source] = .opening(number); expired.remove(source)
+        return await withCheckedContinuation { continuation in
+            waiting[source] = continuation
+            // Dedicated OS worker, never a cooperative executor blocked in a driver.
+            Thread.detachNewThread {
+                let result = Result { try lease.open { try opening(source, config, number, name) } }
+                Task { await self.opened(source, number: number, epoch: current, result: result) }
+            }
+            deadline[source] = Task {
+                do { try await Task.sleep(for: .milliseconds(config.deviceAnswerMs)) } catch { return }
+                await self.timedOut(source, number: number)
+            }
+            leave()
+        }
+    }
+    private func timedOut(_ source: CaptureSource, number: Int) async {
+        await enter(); defer { leave() }
+        guard case .opening(let openingNumber) = phases[source], openingNumber == number else { return }
+        expired.insert(source); waiting.removeValue(forKey: source)?.resume(returning: false)
+        if active { try? await writer.warn(source, .unavailable) }
+        // Keep the opening generation occupied until its worker actually returns.
+    }
+    private func opened(_ source: CaptureSource, number: Int, epoch current: Int, result: Result<HALDevice, Error>) async {
+        await enter(); defer { leave() }
+        guard case .opening(let openingNumber) = phases[source], openingNumber == number else {
+            if case .success(let handle) = result { await closeOffThread(handle) }; return
+        }
+        let acceptable = active && !suspended && epoch == current && !expired.contains(source) && permitted.contains(source)
+        switch result {
+        case .success(let handle) where acceptable:
+            do {
+                // Enrollment is durable before the first callback can publish audio.
+                try await participating(source)
+                try await writer.attach(handle, generation: number)
+                prepared[source] = handle
+                Thread.detachNewThread {
+                    let started = Result { try handle.start() }
+                    Task { await self.activated(source, number: number, epoch: current, handle: handle, result: started) }
+                }
+                return // The open deadline still covers a driver blocked in AudioDeviceStart.
+
+            } catch {
+                phases[source] = .closing(number, handle)
+                await closeOffThread(handle); try? await writer.detach(handle)
+            }
+        case .success(let handle):
+            phases[source] = .closing(number, handle); await closeOffThread(handle)
+        case .failure: break
+        }
+        deadline.removeValue(forKey: source)?.cancel()
+        phases.removeValue(forKey: source); expired.remove(source)
+        waiting.removeValue(forKey: source)?.resume(returning: false)
+        if active { try? await writer.warn(source, .unavailable) }; schedule(source)
+    }
+    private func activated(_ source: CaptureSource, number: Int, epoch current: Int,
+                           handle: HALDevice, result: Result<Void, Error>) async {
+        await enter(); defer { leave() }
+        guard case .opening(let openingNumber) = phases[source], openingNumber == number,
+              prepared[source] === handle else { await closeOffThread(handle); return }
+        prepared.removeValue(forKey: source); deadline.removeValue(forKey: source)?.cancel()
+        if case .success = result, active, !suspended, epoch == current,
+           !expired.contains(source), permitted.contains(source) {
+            phases[source] = .attached(number, handle)
+            waiting.removeValue(forKey: source)?.resume(returning: true); return
+        }
+        phases[source] = .closing(number, handle)
+        await closeOffThread(handle)
+        if stopped == nil { try? await writer.detach(handle) }
+        if case .closing(let closingNumber, let closingHandle) = phases[source],
+           closingNumber == number, closingHandle === handle { phases.removeValue(forKey: source) }
+        expired.remove(source); waiting.removeValue(forKey: source)?.resume(returning: false)
+        if active { try? await writer.warn(source, .unavailable) }; schedule(source)
+    }
+    private func closeOffThread(_ handle: HALDevice) async {
+        let closing = closing
+        await withCheckedContinuation { continuation in
+            Thread.detachNewThread { closing(handle); continuation.resume() }
+        }
+    }
+    private func closeAttached(_ source: CaptureSource) async {
+        guard case .attached(let number, let handle) = phases[source] else { return }
+        phases[source] = .closing(number, handle); handle.disable()
+        await closeOffThread(handle)
+        // Both session and writer require the same generation's actual handle.
+        guard case .closing(let closingNumber, let closingHandle) = phases[source],
+              closingNumber == number, closingHandle === handle else { return }
+        try? await writer.detach(handle); phases.removeValue(forKey: source)
+    }
+    private func cancelWaiting() {
+        for task in retry.values { task.cancel() }; retry.removeAll()
+        for task in deadline.values { task.cancel() }; deadline.removeAll()
+        for source in waiting.keys { expired.insert(source) }
+        for continuation in waiting.values { continuation.resume(returning: false) }; waiting.removeAll()
+    }
+    private func schedule(_ source: CaptureSource) {
+        guard active, !suspended, permitted.contains(source), retry[source] == nil, phases[source] == nil else { return }
+        let current = epoch, delay = config.reopenAfterMs
+        retry[source] = Task {
+            do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+            await self.retryNow(source, epoch: current)
+        }
+    }
+    private func retryNow(_ source: CaptureSource, epoch current: Int) async {
+        await enter()
+        guard epoch == current else { leave(); return }
+        retry.removeValue(forKey: source); leave()
+        _ = await open(source)
+    }
+    public func setPermissions(_ allowed: Set<CaptureSource>) async {
+        await enter(); defer { leave() }
+        let removed = permitted.subtracting(allowed); permitted = allowed
+        for source in removed {
+            expired.insert(source); retry.removeValue(forKey: source)?.cancel()
+            await closeAttached(source)
+        }
+        for source in allowed { schedule(source) }
+    }
+    private func suspendLocked() async {
+        epoch += 1; suspended = true; monitor?.cancel(); monitor = nil
+        for watch in defaults.values { watch.remove() }; defaults.removeAll(); cancelWaiting()
+        // Stop both producers before the first potentially blocking close, including pending starts.
+        for phase in phases.values { if case .attached(_, let handle) = phase { handle.disable() } }
+        for handle in prepared.values { handle.disable() }
+        for source in CaptureSource.allCases { await closeAttached(source) }
+        writer.park(true)
+    }
+    public func pause() async {
+        await enter(); defer { leave() }
+        guard active, !paused else { return }; paused = true; await suspendLocked()
+    }
+    public func willSleep() async {
+        await enter(); defer { leave() }
+        if active && !suspended { await suspendLocked() }
+    }
+    public func resume() async {
+        await enter(); defer { leave() }
+        guard active, paused else { return }; paused = false; reopenLocked()
+    }
+    public func didWake() async {
+        await enter(); defer { leave() }
+        if active && suspended && !paused { reopenLocked() }
+    }
+    private func reopenLocked() {
+        do { try installDefaults() } catch { return }
+        suspended = false; writer.park(false); beginMonitor()
+        for source in CaptureSource.allCases { schedule(source) }
+    }
+    public func snapshot() async throws -> [SourceSnapshot] {
+        await enter(); defer { leave() }
+        if let stopped { return stopped.sources }
+        return try await writer.snapshot(now: mach_continuous_time())
+    }
+    public func live(_ source: CaptureSource) async throws -> LiveSlice {
+        await enter(); defer { leave() }
+        if let tail = finalTails[source] { return tail }
+        return try await writer.live(source, now: mach_continuous_time())
+    }
+    public func stop(at tick: UInt64) async throws -> CaptureResult {
+        await enter(); defer { leave() }
+        if let stopped { return stopped }
+        if !started { started = true; writer.start() }
+        active = false; await suspendLocked()
+        let samples = max(0, clock.position(tick))
+        let result = CaptureResult(samples: samples, sources: try await writer.finish(at: samples))
+        finalTails = try await writer.tails(); writer.halt()
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }; activity = nil
+        stopped = result; return result
+    }
+    private func publish() async {
+        await enter()
+        guard active, !suspended else { leave(); return }
+        let changedDefaults = Set(defaults.compactMap { source, watch in watch.takeFlags() != 0 ? source : nil })
+        for source in changedDefaults {
+            if case .opening = phases[source] {
+                expired.insert(source); waiting.removeValue(forKey: source)?.resume(returning: false)
+            }
+        }
+        if let values = try? await writer.snapshot(now: mach_continuous_time()) {
+            for value in values where changedDefaults.contains(value.info.kind) || value.requiresReopen {
+                if case .attached(let number, _) = phases[value.info.kind], number == value.generation {
+                    try? await writer.warn(value.info.kind, .disconnected)
+                    await closeAttached(value.info.kind); schedule(value.info.kind)
+                }
+            }
+        }
+        guard let values = try? await writer.snapshot(now: mach_continuous_time()) else { leave(); return }
+        sequence += 1
+        let snapshot = CaptureSnapshot(recordingID: recordingID, generation: generation, sequence: sequence, sources: values)
+        leave() // Never call application code with the transition gate held.
+        await changed(snapshot)
+    }
+}

@@ -1,6 +1,6 @@
 # Hardware tests
 
-Every opt-in test that needs real devices, the downloaded models or the network: what it plays, records or reads, its variables and how to run it. Code: `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`, `apps/windows/crates/delia-speech/src/diarize.rs`, `apps/windows/crates/delia-notes/tests/hw_loopback.rs`, `apps/windows/crates/delia-net/src/download.rs`, `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/HardwareTests.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench/main.swift`, `tools/gigaam-meetings.py`, `tools/meetings-fetch.sh`, `shared/config/meetings.json` and `apps/mac/scripts/speech-energy.sh`.
+Every opt-in test that needs real devices, the downloaded models or the network: what it plays, records or reads, its variables and how to run it. Code: `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/CaptureSession.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/HALDevice.swift`, `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`, `apps/windows/crates/delia-speech/src/diarize.rs`, `apps/windows/crates/delia-notes/tests/hw_loopback.rs`, `apps/windows/crates/delia-net/src/download.rs`, `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/HardwareTests.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench/main.swift`, `tools/gigaam-meetings.py`, `tools/meetings-fetch.sh`, `shared/config/meetings.json` and `apps/mac/scripts/speech-energy.sh`.
 
 The Windows tests are marked `#[ignore = "hardware: …"]`, except the model-host check, marked `network: …`, so `cargo test --workspace --locked` skips them. Each one fails with a message saying so unless `DELIA_HW_TESTS=1` is set. They run on a Windows PC from `apps/windows/`. The audio tests need a microphone and a playback device; the loopback proof plays about 47 s of speech aloud. The speech tests need the models that guided setup downloads, in `DELIA_MODELS_DIR`, else in `%LOCALAPPDATA%\cloud.lazarev.delia\models`; without them they fail with a missing-model assertion. None of these tests runs from the normal app checks.
 
@@ -337,3 +337,15 @@ cd ../.. && shasum -a 256 shared/fixtures/speech/librispeech-6930-75918.words.js
 ```
 
 The result has 126 words, exactly matching the lowercased English reference: first `concord` at 530–1190 ms, last `france` at 45985–46625 ms. Its SHA-256 is `e8e964708962eec0a078e74ccec1fe86fab51b2382336738177ce0721026acec`. The hardware test rejects unknown keys and an empty word list, checks the expected reference content and uses integer arithmetic for the 90 % matching threshold.
+
+## Mac capture checks
+
+Status: **manual/required** for every row below; none is reported as passed. The module exposes capture lifecycle APIs, but the app does not yet wire recording controls or workspace notifications.
+
+| Check | Owner action and required result | Artifact |
+|---|---|---|
+| Unplug/reconnect | Record both sources, unplug the active external device, reconnect or choose a new default. The other WAV continues; the changed source gains disconnected and its gap is silence; devices history records the new name once. Stop during the retry also closes it permanently. | `_prive/capture/manual-unplug.md` with measured gap and warning/result |
+| AirPods profile | During a call switch from output-only to the AirPods microphone profile. The format listener replaces the source converter and ring generation, both tracks remain aligned, no stale-frame interpretation or crash. | `_prive/capture/manual-airpods.md` with old/new rates/channels and results |
+| Sleep/wake | Record, force sleep, wake, then Stop. Both WAVs include sleep as silence; the note keeps its original start. Repeat while explicitly paused: wake must not reopen either device; Resume reopens on the same note. | `_prive/capture/manual-sleep.md` with observed sleep gap |
+
+Agents never perform those desktop actions. A blocked driver close is a hardware failure to report; it cannot move the saved Stop boundary.
