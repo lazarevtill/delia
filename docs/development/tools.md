@@ -8,7 +8,7 @@ Run every command from the repository root. The tool uses only the Python standa
 
 | Command | What it does |
 |---|---|
-| `python tools/delia.py check` | Runs every check. This is the one command to run before a commit. |
+| `python tools/delia.py check` | Runs the six shared repository checks, not app builds or test suites. Also run the tool tests before a commit. |
 | `python tools/delia.py docs` | Runs the docs check alone. |
 | `python tools/delia.py docs --write` | Regenerates `docs/README.md`, then runs the docs check. |
 | `python tools/delia.py strings` | Writes the three generated string files from `shared/strings/catalog.json`. If the catalog has errors, it prints them and writes nothing. See [Strings](strings.md). |
@@ -29,12 +29,12 @@ A file that a command cannot read or write, for example one that is locked or th
 
 It reads every `.md` file under `docs/` except `docs/README.md`. The extension is compared exactly, so `NOTES.MD` is not a doc. Each error names the file and, where it has one, the line.
 
-- Every doc sits directly inside one of the six folders listed under The index, because the index lists no other doc.
+- Every doc sits directly inside one of the six folders listed under The index, because the index lists no other doc. Files outside `docs/`, including `AGENTS.md`, the root `README.md` and `NOTICE.md`, are not checked here.
 - Every doc is UTF-8 without a BOM. A doc that is not is reported on its own line and skipped by the other rules.
 - Line 1 is `# <Title>`.
 - The first non-empty line after the title is the scope line: a plain paragraph line. A heading, a list item, a table row (a line that starts with `|`, or a line with a `|` whose next line is a `--- | ---` row), a quote (`>`), HTML or an HTML comment (`<`), a code fence or a horizontal rule (`---`, `***`, `___`) is not one.
 - Every relative Markdown link and image resolves, from the folder of the doc that holds it. This covers inline links, `[text](target)`, and the target of each reference definition, `[ref]: target`; a footnote, `[^1]: …`, is not a link. A target may hold balanced parentheses, as in `a_(b).md`. Letter case must match the file name exactly, because Linux is case-sensitive. A `#fragment` or `?query` is ignored. Links with a scheme (`https:`, `mailto:`) and links to a heading in the same doc are not checked.
-- Every backticked path that starts with apps/, shared/, tools/, docs/, plans/ or .github/ (in any letter case) exists with exactly that case. Only text with no space in it counts as a path; a command such as `python tools/delia.py check` is not read as one. A path is literal: wildcards and placeholders are reported as missing.
+- Every backticked path with one of the root prefixes accepted by `PATH` in `tools/delialib/docs.py` (in any letter case) exists with exactly that case. Only text with no space in it counts as a path; a command such as `python tools/delia.py check` is not read as one. A path is literal: wildcards and placeholders are reported as missing.
 - Fenced code blocks are skipped, and the text inside inline code is not read as a link. As in CommonMark, a fence closes only with a line of the same character, backtick or tilde, at least as many of them as opened it, and nothing else. A fence that is never closed is an error on the line that opens it, and the rest of the doc is not checked.
 - `docs/README.md` equals what `docs --write` generates, byte for byte: LF line endings and a trailing newline.
 - Every module is named in at least one doc in the `specs` or `architecture` folder of `docs/`. The modules are each folder in apps/windows/crates, apps/windows/shell, each folder in apps/mac/Packages, each target folder in the Sources folder of a Mac package, and apps/mac/App. A doc names a module with a backticked path to the module or to a file inside it, or with the module's folder name alone in backticks.
@@ -49,14 +49,14 @@ It reads `shared/strings/catalog.json` and the three generated files named in [S
 - A text with a control character, a brace that is not a placeholder, or placeholders that skip a number.
 - A key whose placeholders differ between the two languages.
 - A generated file that is missing, or that differs from what the generator writes. The comparison is by bytes, so a file with CRLF line endings is stale.
-- A key that no source file under apps/ uses: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` do not count.
+- A key with no literal accessor match in a source file under apps/: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` do not count.
 - A generated file when `shared/strings/catalog.json` is missing. With neither the catalog nor a generated file, the check passes.
 
-After the catalog errors, the other rules do not run; fix the catalog first.
+After catalog errors, the other strings rules do not run; fix the catalog first. Accessor matching scans raw source, including comments and tests. It does not detect hardcoded UI text or prove that a call is reachable. Generation validates before writing, but an I/O failure can leave only some output files updated.
 
 ## The rules check
 
-It ties each rule of a spec to the tests that pin it. The specs are the `.md` files directly inside the `specs` folder of `docs/`; the file name without `.md` is the spec's stem.
+It checks links between rule labels and test tags. It does not run tests or prove that an assertion covers a rule. A matching tag on either platform is enough. The specs are the `.md` files directly inside the `specs` folder of `docs/`; the file name without `.md` is the spec's stem.
 
 A rule is an unindented list item in the spec's `## Rules` section that starts `- **R<n>**`, for example `- **R3** A call ends the recording.` It is live unless a marker stands right after its label: `- **R3** (manual) …` or, inside the bold, `- **R3 (retired)** …`. The word `(manual)` or `(retired)` anywhere else in the text marks nothing. Indented sub-bullets, prose, and everything under other headings or inside fenced code blocks are not read as rules.
 
@@ -81,7 +81,7 @@ A spec with no `## Rules` section has no rules to check.
 
 ## The fixtures check
 
-Each folder directly inside `shared/fixtures` is a fixture area. Both test suites must read every area: at least one Rust test file under `apps/windows` and at least one Swift test file under `apps/mac` must hold `fixtures/<area>` inside a string literal, such as `"../../../../shared/fixtures/note"` or a Rust raw string `r#"…"#`. A mention in a comment does not count. A test file is one the rules check reads, with the suffix `.rs` or `.swift`. The area name must end there: `fixtures/note-v2` does not read `note`.
+Each folder directly inside `shared/fixtures` is a fixture area. For each area not marked pending, at least one Rust test file under `apps/windows` and at least one Swift test file under `apps/mac` must hold `fixtures/<area>` inside a string literal, such as `"../../../../shared/fixtures/note"` or a Rust raw string `r#"…"#`. A mention in a comment does not count. A matching literal does not prove that every fixture is executed. A test file is one the rules check reads, with the suffix `.rs` or `.swift`. The area name must end there: `fixtures/note-v2` does not read `note`.
 
 `shared/fixtures/pending.json` lists, per area, the platforms whose suite does not read it yet: `{"note": ["mac"]}`. The platforms are `windows` and `mac`. The file may be missing; that means nothing is pending. It reports:
 
@@ -99,7 +99,7 @@ The three manifests are JSON lists in `shared/config/`:
 
 - `ported.json`: `[{"path", "from", "license"}]`. `path` is the file in Delia and `from` is its source in Coucou.
 - `libraries.json`: `[{"name", "version", "license", "url"}]`. The libraries linked into Delia's binaries, statically or as the archive brings them.
-- `models.json`: `[{"name", "url", "sha256", "size", "license", "allowedRedirectHosts"}]`. `size` is an integer in bytes and `allowedRedirectHosts` is a list of host names.
+- `models.json`: `[{"name", "url", "sha256", "size", "license", "origin", "allowedRedirectHosts"}]`. `size` is an integer in bytes and `allowedRedirectHosts` is a list of host names.
 
 An entry must have exactly these fields, each of its type; anything else is an error line, and `notice` writes nothing. A missing manifest is an error, except in a tree that has no manifest and no `NOTICE.md`.
 
@@ -110,7 +110,7 @@ The app identity lives in `shared/config/app.json`: `identifier`, `displayName` 
 - The `tauri.conf.json` of the Windows shell: `identifier` equals `identifier` and `productName` equals `displayName`.
 - The `project.yml` of the Mac app: every `PRODUCT_BUNDLE_IDENTIFIER:` line equals `identifier`, with or without quotes around the value, and there is at least one. The value stands on the same line as the key.
 
-A file that does not exist yet is skipped, and so is `app.json` while neither of them exists. A file that cannot be read or parsed is an error line.
+A missing app config is skipped; `app.json` is not read while both app configs are absent. JSON must parse, but `project.yml` is scanned for identifier lines, not parsed as YAML. This check does not compare the Mac display name, repository coordinates, other settings, versions or dependency pins.
 
 ## The index
 

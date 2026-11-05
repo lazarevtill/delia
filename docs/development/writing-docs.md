@@ -1,6 +1,6 @@
 # Writing docs
 
-How a doc is shaped, how a spec numbers its rules and when docs change, as enforced by `tools/delialib/docs.py`.
+How a doc is shaped, how a spec numbers its rules and when docs change, with structural checks in `tools/delialib/docs.py` and rule-tag checks in `tools/delialib/rules.py`.
 
 A reader takes a short path, and each level says just enough to choose the next: `AGENTS.md`, then `docs/README.md` (every doc, one line each), then the doc, then the section, then the code paths the section names.
 
@@ -8,14 +8,14 @@ A reader takes a short path, and each level says just enough to choose the next:
 
 Each folder of `docs/` holds one kind of doc:
 
-- `specs`: behaviour both apps implement, one doc per feature.
+- `specs`: current behaviour, one doc per feature, stating which app implements it.
 - `architecture`: the overview, modules and dependencies, storage, privacy and network.
 - `platforms`: one doc per OS: APIs, permissions, packaging.
 - `operations`: build, CI, release, signing, versions, the update channel.
 - `development`: setup, the tools, testing, writing docs, strings, porting.
 - `brand`: identity, colours, motion and sounds of the mascot, icons and wordmarks.
 
-A doc sits directly inside one of these folders, has the extension `.md` in lower case and is saved as UTF-8 without a BOM. The check reports any other doc.
+A doc sits directly inside one of these folders, has the extension `.md` in lower case and is saved as UTF-8 without a BOM. The check reports misplaced lowercase `.md` files under `docs/`; other extensions are ignored.
 
 ## The shape of every doc
 
@@ -34,9 +34,9 @@ A spec is one file per feature in the `specs` folder, with these sections:
 - Settings and defaults, pointing at the files in `shared/`.
 - Failure and privacy behaviour.
 - Fixtures.
-- Code: the Mac and Windows paths that exist now. Later work adds its own paths.
+- Code: the Mac and Windows paths that exist now. State when an app has no implementation.
 
-Each module's header comment names its spec. Tests name the rules they pin, for example `spec: detection R3`. A rule only a person can check is marked `(manual)`.
+A module with a spec should name it in its header comment. This is an authoring rule, not a checked property. Tests name the rules they pin, for example `spec: detection R3`. A rule only a person can check is marked `(manual)`.
 
 ## Rule IDs
 
@@ -51,3 +51,5 @@ A behaviour change and its docs land in the same commit. The commit that creates
 ## No skills
 
 Repo knowledge lives in `docs/` and `tools/`, never in agent skills, so every harness and every person sees the same thing. `CLAUDE.md` only points at `AGENTS.md`.
+
+The checks do not verify factual accuracy, scope-line code paths, prose style, filename style or test semantics. Read the named implementation and its assertions when updating a doc. Keep design proposals outside `docs/`; docs state only implemented behaviour.

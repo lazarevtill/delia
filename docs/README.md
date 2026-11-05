@@ -34,9 +34,9 @@ Every doc in this repository, one line each: its title and what it covers.
 ## development
 
 - [Hardware tests](development/hardware-tests.md) — Every opt-in test that needs real devices, the downloaded models or the network: what it plays, records or reads, its variables and how to run it. Code: `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`, `apps/windows/crates/delia-speech/src/diarize.rs`, `apps/windows/crates/delia-notes/tests/hw_loopback.rs`, `apps/windows/crates/delia-net/src/download.rs`.
-- [Strings](development/strings.md) — Every text the apps show comes from the catalog `shared/strings/catalog.json`, in English and Russian, through the typed accessors that `python tools/delia.py strings` generates from it (generator: `tools/delialib/strings.py`).
+- [Strings](development/strings.md) — The English and Russian UI catalog `shared/strings/catalog.json` and the typed accessors that `python tools/delia.py strings` generates from it (generator: `tools/delialib/strings.py`).
 - [The delia.py tool](development/tools.md) — The commands of `tools/delia.py`, their exit codes and the rules of every check: docs, strings, rules, fixtures, notice and config. Code: `tools/delia.py`, `tools/delialib/`.
-- [Writing docs](development/writing-docs.md) — How a doc is shaped, how a spec numbers its rules and when docs change, as enforced by `tools/delialib/docs.py`.
+- [Writing docs](development/writing-docs.md) — How a doc is shaped, how a spec numbers its rules and when docs change, with structural checks in `tools/delialib/docs.py` and rule-tag checks in `tools/delialib/rules.py`.
 
 ## brand
 
