@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations and energy baseline status. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations and the battery energy baseline with its validation limits. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
 
 ## Identity
 
@@ -45,22 +45,62 @@ The Mac app's identity, data folder, menu-bar icon, main window, setup steps and
 
 ## Speech baseline
 
-The energy baseline is **awaiting owner measurements** on battery with the charger unplugged and nothing else running. No energy captures, per-subsystem joules or energy medians are recorded. `apps/mac/scripts/speech-energy.sh` and `python3 tools/delia.py energy` implement the capture and report workflow ([Hardware tests](../development/hardware-tests.md)); their parser fixtures are synthetic, and the owner must confirm the real powermetrics format, partial intervals and failed-capture rejection before any result is accepted.
+Measured on battery on the owner's Mac (Apple M3, 16 GiB, macOS 27.0.1) on **2026-11-05**, using the Release bench and `apps/mac/scripts/speech-energy.sh` from tested implementation `a9c9142f51da1e6a9c1385de783071ead3acadb6`. Battery power is owner-confirmed; these captures have no separate power-source snapshot. The English input is 3,603.5701875 s, SHA-256 `56ee4802e5839aff00a183152ea7716551ac952d25e84f02c8519f3b3b82afd6`. Each of the three runs per variant has its own preceding 60 s quiet-baseline command. Actual captured baseline durations are 61.0–61.7 s; integration uses every sample's printed elapsed time, including partial intervals, rather than assuming one second. The owner observed harmless `Second underflow occured.` messages on powermetrics stderr; typical sampling intervals are about 1.2 s.
 
-Parakeet Ultra is selected for all measured languages, including Russian. Its three-language meeting WER is 13.26 %, against v3's 14.03 %: the 0.7713-point difference exceeds the 0.5-point tie threshold. Ultra's Russian meeting WER is 15.92 %, below the GigaAM e2e reference's 19.40 % plus 2 points, and its FLEURS Russian WER is 0 %, below the 12 % guard. Energy is a baseline measurement only and cannot change this selection. The app's configured default is still `v3`; the bench's `--variant ultra` selects the measured winner explicitly. Product Parakeet through sherpa-onnx and product GigaAM are not built.
+**Ultra's accepted median net energy is 195.8 J. v3's recorded median is 172.9 J, pending a valid rerun.** All twelve captures carry a success marker and complete tasks/power sections. However, v3 run 2's final 173.63 ms sample has no `delia-speech-bench` row. The stricter parser rejects that run and its three-run median, even though the earlier report printed success. Its original report and numeric results below are retained with this qualification, not treated as an accepted baseline. Sanitized real fixtures pin both a valid 155.37 ms terminal sample and this rejection ([Hardware tests](../development/hardware-tests.md)). All three Ultra pairs pass the stricter parser and reproduce the saved report byte for byte.
 
-The accuracy, load, readiness, hour speed, CPU time, peak memory, swap and Core ML assignment results below were measured on 2026-11-05 on Apple M3, 16 GiB, macOS 27.0.1. The load/hour observations were on **AC Power** and are not a qualified battery baseline. Keep their original tested SHAs: accuracy at `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`, meeting and bench observations at `8c2ed28d50016b2ee061e7607caad1c03169f57f`. The evidence tables below name the entries, paths and hashes from `_prive/gate/evidence.json`; a documentation commit is not a tested measurement. The two GigaAM meeting WERs are reference-only venv results.
+Energy is powermetrics' whole-machine CPU + GPU + ANE estimate over the whole bench process, with the paired quiet baseline scaled to that run's duration and subtracted. The table shows net joules; negative GPU net values mean the measured GPU power was below the scaled baseline. Values are rounded independently, so displayed subsystem sums can differ from the total by 0.1 J.
 
-| Energy for an hour of English | Parakeet v3 on Core ML | Parakeet Ultra on Core ML | Parakeet through sherpa-onnx | GigaAM through sherpa-onnx |
-|---|---|---|---|---|
-| Net CPU / GPU / ANE joules and total, median of three runs | Awaiting owner captures | Awaiting owner captures | Not built | Not built |
-| Tested SHA, baseline and capture paths, hashes | No energy evidence | No energy evidence | Not built | Not built |
+| Variant / run | Net CPU J | Net GPU J | Net ANE J | Net total J | Terminal attribution |
+|---|---:|---:|---:|---:|---|
+| v3 / 1 | 128.3 | 4.3 | 66.1 | 198.7 | Pass |
+| v3 / 2 | 104.9 | 2.0 | 66.0 | 172.9 | **Missing bench; rejected** |
+| v3 / 3 | 92.2 | -0.3 | 66.0 | 157.9 | Pass |
+| Ultra / 1 | 128.6 | -0.2 | 67.5 | 195.8 | Pass |
+| Ultra / 2 | 95.6 | -1.7 | 67.4 | 161.3 | Pass |
+| Ultra / 3 | 137.3 | 4.4 | 67.1 | 208.8 | Pass |
 
-Energy is powermetrics' whole-machine estimate over each whole bench run, with that run's own 60 s quiet baseline scaled to its duration and subtracted, then the median of three net totals. Speed, CPU time and peak memory use medians of three hour runs; swap uses the largest after-minus-before `vm.swapusage` delta, and a positive delta means system swap increased. The existing hour table reports decode CPU time; whole-process `getrusage` CPU medians for English / Russian are v3 **34.10 / 35.15 s** and Ultra **33.86 / 35.49 s**, from the same twelve indexed hour artifacts. The energy report's normalized tasks CPU time is still unmeasured. A later change may not worsen a qualified baseline number by more than 20 % without a recorded reason.
+| Median of three net totals | Joules | Subsystem split of the run with the median total (CPU / GPU / ANE) |
+|---|---:|---|
+| v3, recorded only; not accepted | 172.9 | 104.9 / 2.0 / 66.0 J (run 2; terminal bench missing) |
+| Ultra, accepted | 195.8 | 128.6 / -0.2 / 67.5 J (run 1) |
+
+The subsystem splits above belong to the median-total runs; they are not independent subsystem medians. The normalized tasks CPU times for runs 1 / 2 / 3 are v3 **28.9 / 30.4 / 29.1 s** (the second is incomplete at the terminal interval) and Ultra **29.1 / 30.3 / 31.0 s**. All six associated bench JSONs report a **0-byte swap delta**, including each variant's maximum over three runs. Swap is system-wide `vm.swapusage` after minus before; a positive delta means system swap increased. Product Parakeet through sherpa-onnx and product GigaAM are not built or measured.
+
+Accuracy favors Ultra: its three-language meeting WER is 13.26 %, against v3's 14.03 %, a 0.7713-point lead beyond the 0.5-point energy tie threshold. Ultra's Russian meeting WER is 15.92 %, below the GigaAM e2e reference's 19.40 % plus 2 points, and its FLEURS Russian WER is 0 %, below the 12 % guard. Energy evidence is collected and indexed before the final engine decision is recorded; the invalid v3 terminal sample remains an acceptance gap. The app's configured default is still `v3`; the bench supports explicit `--variant ultra`.
+
+The older accuracy, load, readiness, hour speed, CPU time, peak memory, swap and Core ML assignment observations retain their original tested SHAs. Accuracy is from `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`, the original meeting and bench observations from `8c2ed28d50016b2ee061e7607caad1c03169f57f`, and the updated meeting decoding measurements from `e432aa2028f1165ccdefa62aa74654dfab2a49ba`. Those load/hour measurements were on **AC Power** and are not replaced by these battery energy runs. Their whole-process CPU medians for English / Russian remain v3 **34.10 / 35.15 s** and Ultra **33.86 / 35.49 s**; their separate hour table reports decode CPU time. The two GigaAM meeting WERs are reference-only venv results. A later change may not worsen an accepted baseline by more than 20 % without a recorded reason.
+
+### Energy evidence
+
+All paths below are relative to `_prive/gate/a9c9142f51da1e6a9c1385de783071ead3acadb6/`; every row has tested SHA `a9c9142f51da1e6a9c1385de783071ead3acadb6`. Its index entry is the filename without its extension plus `-a9c9142`. The six baseline captures, six bench captures, six bench JSONs and two original reports are appended to `_prive/gate/evidence.json`, preserving all earlier entries and the earlier decision metadata. The `energyBaseline` object records current validation separately; it does not finalize the engine decision. The documentation and parser-fix commits are not tested energy implementations. Original artifacts are unchanged, and new owner captures must use a new clean implementation SHA.
+
+| Artifact | SHA-256 |
+|---|---|
+| `baseline-parakeet-coreml-v3-run1.txt` | `2dfd3f859a88228fe75158ffe6ce04901c9f58ede8fd295c0f82862c4f1844af` |
+| `powermetrics-parakeet-coreml-v3-run1.txt` | `40370832ee751dafa0f9227481a62f3e15604b2dcc88b27057f3ca12bd890bd1` |
+| `parakeet-coreml-v3-hour-run1.json` | `bca6aebe3615a6d9a3aee362e9e5c47ee66aea61134ddfb70488cd18879e278e` |
+| `baseline-parakeet-coreml-v3-run2.txt` | `877b771fac47a7d3203d21d45d57ba994f5b5154f5aa93ba30eba8a1b0a43950` |
+| `powermetrics-parakeet-coreml-v3-run2.txt` | `978ff7ce46d6107ce4ae816382d711f88280197736375948c3636059cb83a407` |
+| `parakeet-coreml-v3-hour-run2.json` | `e29835e0ee430e7e6fffd62925c216bdcfda3e68fc3cf41f0ea05d16443e115b` |
+| `baseline-parakeet-coreml-v3-run3.txt` | `abd82a5e9b06dbae1cae9876b3ecdbb9f7db7a2d7330458f32ad71dddb281253` |
+| `powermetrics-parakeet-coreml-v3-run3.txt` | `24774da3d49c6f5e0b9acdd15524ebb453defef68800eb6ecc49a0db320b38c2` |
+| `parakeet-coreml-v3-hour-run3.json` | `2ff09090c5a41676a489b6ac4dbdcc0f74a38cdcc49ba0e1641a83bcbca2f54d` |
+| `energy-parakeet-coreml-v3.txt` | `605ea56505966d4dbeb6779cc99e323b6b8c3b62f1a293833f3d33b541d568d2` |
+| `baseline-parakeet-coreml-ultra-run1.txt` | `e2352b5d2afdd0edd4a53cac4a9ebdc012620f2fe29179156f8b0fa2bccb0753` |
+| `powermetrics-parakeet-coreml-ultra-run1.txt` | `0c49b4fe5380e292605ceea90e8966de12e5060137fb65218b98b9e25f87101a` |
+| `parakeet-coreml-ultra-hour-run1.json` | `1b75d799c934a9f01ec87e1d73fcdfedde32a38146b11240b5a690c57d7141f1` |
+| `baseline-parakeet-coreml-ultra-run2.txt` | `4ee6bfd7f6653c25abd54b6880f41cff03cb68fc4a5a082fda6822e5374870df` |
+| `powermetrics-parakeet-coreml-ultra-run2.txt` | `68399070b7f2b268796712f3e393f610182836abc531888e51e54c7be868420a` |
+| `parakeet-coreml-ultra-hour-run2.json` | `019f1a0317611f426269375dcfab77045de7020714f3fdd672391afbebf7bf18` |
+| `baseline-parakeet-coreml-ultra-run3.txt` | `cb07f2f2bba1975554601b8ff8b2c5796cd03e7aabed6c1a1a0af70e345ab6a7` |
+| `powermetrics-parakeet-coreml-ultra-run3.txt` | `732e5c672ffcdf03456039bf8480d0b4965d482e7f029aca7ecc28128ad59eb9` |
+| `parakeet-coreml-ultra-hour-run3.json` | `47dabfa1b94cd4e896f34238c568ac295f88a0d5ae404ae98fc6a50cafe9f585` |
+| `energy-parakeet-coreml-ultra.txt` | `a785cf3c8ed7949552f55ef65035e07c61da6372b51d8c537ad499280d999a81` |
 
 ### Current accuracy evidence
 
-These are the English R7, Spanish R10 and word-time R11 prerequisites used by the decision. The Russian measurements were collected with `DELIA_RUSSIAN_ENGINE=pending`; their actual measured values satisfy the selected Parakeet guard. The original run settings remain in the evidence index.
+These are the English R7, Spanish R10 and word-time R11 prerequisites used by the decision. The Russian measurements were collected with `DELIA_RUSSIAN_ENGINE=pending`; their measured values satisfy the Parakeet guard for the accuracy-leading Ultra variant. The original run settings remain in the evidence index.
 
 | Entry | Tested SHA | Artifact | Artifact hash (SHA-256) |
 |---|---|---|---|
@@ -103,7 +143,7 @@ open "$app" --args -DeliaRunCheck "$report"
 
 ## Speech reference accuracy
 
-Measured on this Apple Silicon Mac with macOS 27.0.1 on 2026-11-05, through Delia's 14.96 s chunks and the serialized opt-in accuracy tests ([Hardware tests](../development/hardware-tests.md)). Both Parakeet variants passed English R7, Spanish R10 and word-time R11. The Russian reference was measured with `DELIA_RUSSIAN_ENGINE=pending`; these short references alone do not select a variant or a Russian engine. The meeting comparison selects Ultra and retains Parakeet for Russian (see Speech baseline). The Mac GigaAM engine and app transcription pipeline are not built yet.
+Measured on this Apple Silicon Mac with macOS 27.0.1 on 2026-11-05, through Delia's 14.96 s chunks and the serialized opt-in accuracy tests ([Hardware tests](../development/hardware-tests.md)). Both Parakeet variants passed English R7, Spanish R10 and word-time R11. The Russian reference was measured with `DELIA_RUSSIAN_ENGINE=pending`; these short references alone do not select a variant or a Russian engine. The meeting comparison favors Ultra and its Russian measurements pass both Parakeet guards (see Speech baseline for energy validation). The Mac GigaAM engine and app transcription pipeline are not built yet.
 
 | Variant | English WER | Spanish WER | Russian WER, measured only | English word times |
 |---|---|---|---|---|
@@ -153,9 +193,9 @@ The two GigaAM references use the isolated CPython 3.15.2 environment with sherp
 | `gigaam-v3-e2e-rnnt` | 19.40 % (753/3882) | Only comparator for the Russian rule |
 | `gigaam-v3-rnnt` | 17.26 % (670/3882) | Informational only; never selects the Russian engine |
 
-Ultra is the accuracy leader by 0.7713 percentage points in the three-language mean, beyond the 0.5-point energy tie threshold. Both variants passed the latest English R7, Spanish R10 and word-time R11 accuracy checks at `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`; their short-reference WERs were reproduced by the bench at `8c2ed28d50016b2ee061e7607caad1c03169f57f`. For Ultra, the Russian comparison is **15.9196 % ≤ 19.3972 % + 2 points = 21.3972 %** and its FLEURS Russian result is **0 % ≤ 12 %**. Both conditions pass, so Ultra is selected with Parakeet for Russian.
+Ultra is the accuracy leader by 0.7713 percentage points in the three-language mean, beyond the 0.5-point energy tie threshold. Both variants passed the latest English R7, Spanish R10 and word-time R11 accuracy checks at `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`; their short-reference WERs were reproduced by the bench at `8c2ed28d50016b2ee061e7607caad1c03169f57f`. For Ultra, the Russian comparison is **15.9196 % ≤ 19.3972 % + 2 points = 21.3972 %** and its FLEURS Russian result is **0 % ≤ 12 %**. Both conditions pass for the accuracy-leading Ultra variant.
 
-The evidence index records the final decision as `variant: ultra`, `russian: parakeet`, with both means, operands and original evidence entries preserved. The accuracy gap exceeds the tie threshold, so energy is only the battery baseline and is reserved to the owner. No product sherpa engine is built or measured.
+Both means, Russian operands and original evidence entries remain in the evidence index. Record the final engine decision after the energy evidence is validated; the battery results and the v3 terminal-attribution gap are documented above. No product sherpa engine is built or measured.
 
 These are relative results on public corpus excerpts. AMI references are verbatim, including overlapping speech; the Russian and Spanish references are edited. Russian boundaries were checked using GigaAM alignment, and Spanish includes VoxPopuli training-split material. This set does not establish unbiased unseen-meeting accuracy. Source metadata, licences, reference kinds and per-item scores remain in each meeting artifact and its preserved provenance files.
 
