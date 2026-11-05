@@ -98,8 +98,11 @@ final class TimelineFile {
             // Stop can trim samples already handed to the writer; rebuild the bounded final tail from disk.
             let capacity = live.samples.count
             let start = max(0, target - capacity)
-            live = LiveTail(capacity: capacity); live.end = start
-            live.append(try readWav(url, offset: start, count: target - start))
+            var replacement = LiveTail(capacity: capacity); replacement.end = start
+            let samples = try readWav(url, offset: start, count: target - start)
+            guard samples.count == target - start else { throw CocoaError(.fileReadCorruptFile) }
+            replacement.append(samples)
+            live = replacement
         }
     }
 }

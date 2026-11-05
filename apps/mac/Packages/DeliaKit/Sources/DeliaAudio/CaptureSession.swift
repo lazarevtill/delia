@@ -61,6 +61,7 @@ public actor CaptureSession {
     private var permitted: Set<CaptureSource>
     private var active = true
     private var paused = false
+    private var reopening = false
     private var suspended = false
     private var started = false
     private var monitor: Task<Void, Never>?
@@ -303,7 +304,7 @@ public actor CaptureSession {
         for source in allowed { schedule(source) }
     }
     private func suspendLocked() async {
-        epoch += 1; suspended = true; monitor?.cancel(); monitor = nil
+        epoch += 1; suspended = true; reopening = false; monitor?.cancel(); monitor = nil
         for phase in phases.values { if case .attached(_, let handle) = phase { handle.disable() } }
         for handle in prepared.values { handle.disable() }
         for source in Array(defaults.keys) {
@@ -319,7 +320,7 @@ public actor CaptureSession {
     }
     public func pause() async {
         await enter(); defer { leave() }
-        guard active, !paused else { return }; paused = true; await suspendLocked()
+        guard active, !paused || reopening else { return }; paused = true; await suspendLocked()
     }
     public func willSleep() async {
         await enter(); defer { leave() }
@@ -327,8 +328,9 @@ public actor CaptureSession {
     }
     @discardableResult public func resume() async throws -> Bool {
         await enter()
-        guard active, paused else { leave(); return false }
+        guard active, paused, !reopening else { leave(); return false }
         do { try reopenLocked() } catch { await suspendLocked(); leave(); throw error }
+        reopening = true
         let current = epoch
         leave()
         async let mic = open(.microphone)
@@ -336,6 +338,7 @@ public actor CaptureSession {
         let result = await (mic, system)
         await enter(); defer { leave() }
         guard active, epoch == current, !suspended else { return false }
+        reopening = false
         if result.0 || result.1 || permitted.isEmpty { paused = false; return true }
         await suspendLocked() // No source reopened: preserve the explicit pause for another Resume.
         return false

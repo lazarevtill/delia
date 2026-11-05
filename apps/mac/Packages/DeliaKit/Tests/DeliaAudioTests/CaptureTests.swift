@@ -345,7 +345,8 @@ static func syntheticHandle(_ source: CaptureSource, closing: @escaping @Sendabl
     return HALDevice(testSource: source, format: format, ring: try PacketRing(slots: 4, frames: 16, format: format, number: 1), closing: closing)
 }
 static func until(_ predicate: () async throws -> Bool) async throws {
-    for _ in 0..<1000 {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+    while ContinuousClock.now < deadline {
         if try await predicate() { return }; try await Task.sleep(for: .milliseconds(2))
     }
     throw CaptureRuleError.invalid
@@ -625,11 +626,11 @@ actor EnrollmentBarrier {
     await session.useOpening(gate: gate) { _, _, _, _ in handle }
     let start = Task { let result = await session.start(); started.increment(); return result }
     try await until { await enrollment.entered }
-    // Four deviceAnswerMs intervals: neither completion may depend on releasing enrollment.
-    try await Task.sleep(for: .milliseconds(80))
+    // Wait for each event under a bounded deadline while enrollment remains suspended.
+    try await until { started.value == 1 }
     #expect(started.value == 1, "open deadline must fire while enrollment is suspended")
     let stop = Task { let result = try await session.stop(at: mach_continuous_time()); stopped.increment(); return result }
-    try await Task.sleep(for: .milliseconds(80))
+    try await until { stopped.value == 1 }
     #expect(stopped.value == 1, "Stop must finish while enrollment is still suspended")
     #expect(gate.claim(.system) == nil)
     await enrollment.release()
@@ -729,6 +730,96 @@ final class FinalizationFailureForTest: @unchecked Sendable {
     #expect(try await session.resume())
     #expect(openings.value == 3)
     _ = try await session.stop(at: mach_continuous_time())
+}
+
+// spec: recording R16 R36
+@Test static func pauseDuringResumeDiscardsBlockedOpens() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let barriers = [CaptureSource.microphone: CloseBarrier(), .system: CloseBarrier()]
+    defer { for barrier in barriers.values { barrier.release() } }
+    let attempts = CounterForTest(), closed = CounterForTest()
+    let handles = try Dictionary(uniqueKeysWithValues: CaptureSource.allCases.map { source in
+        (source, try syntheticHandle(source, closing: { closed.increment() }))
+    })
+    // Use the normal open deadline: only the barriers, not a short timeout, order this interleaving.
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: captureConfig(), name: "test") { _ in }
+    await session.useOpening { source, _, _, _ in
+        attempts.increment()
+        if attempts.value <= 2 { return try syntheticHandle(source) }
+        barriers[source]!.block()
+        return handles[source]!
+    }
+    try #require(await session.start())
+    await session.pause()
+    let resume = Task { try await session.resume() }
+    try await until { barriers.values.allSatisfy(\.entered) }
+    await session.pause()
+    for barrier in barriers.values { barrier.release() }
+    #expect(try await !resume.value, "a later Pause must invalidate the pending Resume")
+    try await until {
+        if closed.value == 2 { return true }
+        return try await session.snapshot().allSatisfy(\.connected)
+    }
+    #expect(closed.value == 2, "late opens must be discarded while paused")
+    for handle in handles.values {
+        var sample: Float = 0.5, time = AudioTimeStamp()
+        withUnsafeMutablePointer(to: &sample) { pointer in
+            var list = AudioBufferList(mNumberBuffers: 1,
+                mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: 4, mData: pointer))
+            handle.ring.push(&list, &time)
+        }
+    }
+    _ = try await session.snapshot() // Give the writer a drain cycle before observing the counters.
+    #expect(try await session.snapshot().allSatisfy { !$0.connected && $0.packets == 0 })
+    let result = try await session.stop(at: mach_continuous_time())
+    #expect(result.isComplete)
+    #expect(attempts.value == 4)
+    for source in CaptureSource.allCases {
+        #expect(try readWav(dir.appending(path: source.file)).allSatisfy { $0 == 0 })
+    }
+}
+
+// spec: recording R13 R14 R17 R34 R36
+@Test(arguments: [false, true]) static func failedTailReadOnRetryKeepsFinalizationIncomplete(shortRead: Bool) async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let failure = FinalizationFailureForTest(), clock = CaptureClock()
+    let session = try CaptureSession(folder: dir, clock: clock, config: captureConfig(), name: "test", permitted: [],
+        makeFile: { url, config in
+            let file = try TimelineFile(url: url, config: config, truncate: { handle, size in
+                if failure.fails && url.lastPathComponent == "mic.wav" { throw POSIXError(.EIO) }
+                try handle.truncate(atOffset: size)
+            })
+            if url.lastPathComponent == "mic.wav" { try file.append(Array(repeating: 0.5, count: 2 * sampleRate), at: 0) }
+            return file
+        }) { _ in }
+    let click = clock.origin + UInt64(1e9 / clock.nanosPerTick), target = clock.position(click)
+    let first = try await session.stop(at: click)
+    #expect(first.finalization == .incomplete([.microphone]))
+    let original = try await session.live(.microphone)
+    #expect(original.samples == Array(repeating: 0.5, count: 2 * sampleRate))
+    failure.recover()
+    let url = dir.appending(path: "mic.wav"), retained = dir.appending(path: "retained.wav")
+    // The writer still has its open descriptor; only rebuilding the tail through the path fails.
+    try FileManager.default.moveItem(at: url, to: retained)
+    if shortRead {
+        let short = try WavWriter(url)
+        try short.append(Array(repeating: 0.25, count: target / 2)); try short.end(at: target / 2)
+    }
+    for _ in 0..<2 {
+        let retry = try await session.stop(at: click + 1)
+        #expect(retry.finalization == .incomplete([.microphone]), "a failed tail rebuild must remain retryable")
+        #expect(!retry.isComplete && retry.samples == target)
+        let tail = try await session.live(.microphone)
+        #expect(tail.start == original.start && tail.samples == original.samples, "keep the previous tail until the full read succeeds")
+    }
+    if shortRead { try FileManager.default.removeItem(at: url) }
+    try FileManager.default.moveItem(at: retained, to: url)
+    let recovered = try await session.stop(at: click + 2)
+    #expect(recovered.isComplete && recovered.samples == target)
+    let tail = try await session.live(.microphone)
+    #expect(tail.start + tail.samples.count == target)
+    #expect(tail.samples == Array(repeating: 0.5, count: target))
+    #expect(tail.samples == (try readWav(url)))
 }
 
 }
