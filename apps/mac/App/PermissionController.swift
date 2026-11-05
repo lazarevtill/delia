@@ -13,10 +13,12 @@ import Observation
     private let config: CaptureConfig
     private let name: String
     private var running = false
-    private var recheckAfterRecording = false
-    private var recordingEndedWhileChecking = false
+    private var pendingSources = Set<CaptureSource>()
+    private var recheckSources = Set<CaptureSource>()
+    private var waitingForRelease = Set<CaptureSource>()
     var authorizationStatus: () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .audio) }
     var probe: (CaptureSource, CaptureConfig, String) async -> PermissionProbeResult = { await probeSource($0, config: $1, name: $2) }
+    var onSourceRelease: (CaptureSource, @escaping @Sendable () -> Void) -> Void = whenSourceReleased
     var update: ((CaptureSource, State) -> Void)?
     init(config: CaptureConfig, name: String) { self.config = config; self.name = name }
     var allowed: Set<CaptureSource> {
@@ -31,35 +33,41 @@ import Observation
         await check(request: false)
     }
     func recordingEnded() async {
-        if running { recordingEndedWhileChecking = true; return }
-        guard recheckAfterRecording else { return }
-        recheckAfterRecording = false
-        await check(request: false)
+        recheckSources.formUnion(pendingSources)
+        await recheckPending()
     }
-    private func check(request: Bool) async {
+    private func recheckPending() async {
+        guard !running else { return }
+        let sources = recheckSources.intersection(pendingSources)
+        recheckSources.removeAll()
+        guard !sources.isEmpty else { return }
+        await check(request: false, sources: sources)
+    }
+    private func check(request: Bool, sources: Set<CaptureSource> = Set(CaptureSource.allCases)) async {
         guard !running else { return }; running = true
         defer {
             running = false
-            if recordingEndedWhileChecking {
-                recordingEndedWhileChecking = false
-                Task { await recordingEnded() }
+            if !recheckSources.isEmpty { Task { await recheckPending() } }
+        }
+        if sources.contains(.microphone) {
+            pendingSources.remove(.microphone); recheckSources.remove(.microphone)
+            let auth = authorizationStatus()
+            // Clear stale authorization before any suspension in a not-determined OS request.
+            microphoneAccess.authorization = auth == .authorized ? .authorized : (auth == .notDetermined ? .unknown : .denied)
+            var granted = auth == .authorized
+            if request && auth == .notDetermined { granted = await requestMicrophone() }
+            microphoneAccess.authorization = granted ? .authorized : (auth == .notDetermined && !request ? .unknown : .denied)
+            if granted {
+                await checkSource(.microphone)
+            } else {
+                microphone = microphoneAccess.needsSettings ? .denied : .pending
+                update?(.microphone, microphone)
             }
         }
-        let auth = authorizationStatus()
-        // Clear stale authorization before any suspension in a not-determined OS request.
-        microphoneAccess.authorization = auth == .authorized ? .authorized : (auth == .notDetermined ? .unknown : .denied)
-        var granted = auth == .authorized
-        if request && auth == .notDetermined { granted = await requestMicrophone() }
-        microphoneAccess.authorization = granted ? .authorized : (auth == .notDetermined && !request ? .unknown : .denied)
-        if granted {
-            await checkSource(.microphone)
-        } else {
-            microphone = microphoneAccess.needsSettings ? .denied : .pending
-            update?(.microphone, microphone)
-        }
-        await checkSource(.system)
+        if sources.contains(.system) { await checkSource(.system) }
     }
     private func checkSource(_ source: CaptureSource) async {
+        pendingSources.remove(source); recheckSources.remove(source)
         let previous = source == .microphone ? microphone : system
         if previous == .pending {
             if source == .microphone { microphone = .checking } else { system = .checking }
@@ -67,7 +75,17 @@ import Observation
         let result = await probe(source, config, name)
         guard let state = state(result) else {
             if source == .microphone { microphone = previous } else { system = previous }
-            recheckAfterRecording = true
+            pendingSources.insert(source)
+            if waitingForRelease.insert(source).inserted {
+                onSourceRelease(source) { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        waitingForRelease.remove(source)
+                        recheckSources.insert(source)
+                        await recheckPending()
+                    }
+                }
+            }
             return // Capture owns this source; do not change health, warnings or completed setup steps.
         }
         if source == .microphone { microphoneAccess.apply(result); microphone = state }

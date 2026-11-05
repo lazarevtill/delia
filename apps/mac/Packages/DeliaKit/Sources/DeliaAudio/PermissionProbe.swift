@@ -145,6 +145,10 @@ actor PermissionProbes {
 }
 private let permissionProbes = PermissionProbes()
 public func sourceProbeOutstanding(_ source: CaptureSource) -> Bool { SourceOpenGate.shared.isProbing(source) }
+/// Run once after the current source lease ends, or immediately if it has already ended.
+public func whenSourceReleased(_ source: CaptureSource, _ retry: @escaping @Sendable () -> Void) {
+    SourceOpenGate.shared.whenReleased(source, retry)
+}
 public func probeSource(_ source: CaptureSource, config: CaptureConfig, name: String) async -> PermissionProbeResult {
     await permissionProbes.run(source, config: config, name: name)
 }

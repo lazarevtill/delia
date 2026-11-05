@@ -38,7 +38,17 @@ final class SourceOpenGate: @unchecked Sendable {
     static let shared = SourceOpenGate()
     private let lock = NSLock()
     private var slots: [CaptureSource: Bool] = [:] // true for a permission probe
+    private var releaseWaiters: [CaptureSource: [@Sendable () -> Void]] = [:]
     func isProbing(_ source: CaptureSource) -> Bool { lock.withLock { slots[source] == true } }
+    func whenReleased(_ source: CaptureSource, _ retry: @escaping @Sendable () -> Void) {
+        let available = lock.withLock {
+            guard slots[source] != nil else { return true }
+            releaseWaiters[source, default: []].append(retry)
+            return false
+        }
+        // Registration and the free-slot check are atomic, so a release cannot be missed.
+        if available { retry() }
+    }
     final class Lease: Sendable {
         let gate: SourceOpenGate
         let source: CaptureSource
@@ -63,7 +73,13 @@ final class SourceOpenGate: @unchecked Sendable {
             return Lease(gate: self, source: source)
         }
     }
-    private func release(_ source: CaptureSource) { lock.withLock { _ = slots.removeValue(forKey: source) } }
+    private func release(_ source: CaptureSource) {
+        let waiters = lock.withLock {
+            slots.removeValue(forKey: source)
+            return releaseWaiters.removeValue(forKey: source) ?? []
+        }
+        for retry in waiters { retry() } // Callers may claim the source; never call them under the lock.
+    }
 }
 /// Owned by one open/close worker. Its ring is shared with the writer and the HAL, never moved or resized.
 final class HALDevice: @unchecked Sendable {

@@ -5,11 +5,12 @@ import DeliaStore
 import Foundation
 import Testing
 
-private func controllerConfig(retentionBudget: Int64? = nil) throws -> CaptureConfig {
+private func controllerConfig(retentionBudget: Int64? = nil, deviceAnswerMs: Int? = nil) throws -> CaptureConfig {
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/config/recording.json"))) as? [String: Any])
     json["probeSeconds"] = 0.01
     if let retentionBudget { json["audioRetentionBytes"] = retentionBudget }
+    if let deviceAnswerMs { json["deviceAnswerMs"] = deviceAnswerMs }
     return try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
 }
 private func controllerHandle(_ source: CaptureSource) throws -> HALDevice {
@@ -57,6 +58,7 @@ private func controllerHandle(_ source: CaptureSource) throws -> HALDevice {
     setup.start()
     try await waitFor { setup.states.filter { !$0.0.hasSuffix("-test") }.allSatisfy { $0.1 == .done } }
     let permissions = PermissionController(config: config, name: "test")
+    permissions.onSourceRelease = gate.whenReleased
     permissions.authorizationStatus = { .authorized }
     permissions.probe = { _, _, _ in PermissionProbeResult(state: .opened, received: true, peak: 1) }
     var updates = 0
@@ -91,6 +93,81 @@ private actor ReplyGate {
     var entered = false
     func hold() async { entered = true; await withCheckedContinuation { waiting = $0 } }
     func release() { waiting?.resume(); waiting = nil }
+}
+private final class ControllerOpenBarrier: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var released = false
+    private var holding = false
+    var entered: Bool { condition.withLock { holding } }
+    func hold() {
+        condition.lock(); defer { condition.unlock() }
+        holding = true
+        while !released { condition.wait() }
+    }
+    func release() {
+        condition.lock(); released = true; condition.broadcast(); condition.unlock()
+    }
+}
+
+// spec: setup R16 recording R16 R25
+@MainActor @Test func leaseReleaseRechecksAnOccupiedProbeAfterStopOutlivesItsOpen() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(deviceAnswerMs: 40), gate = SourceOpenGate(), probes = PermissionProbes()
+    let opening = ControllerOpenBarrier(), closing = ControllerOpenBarrier()
+    defer { opening.release(); closing.release() }
+    let setup = try SetupController(dir: dir, config: SetupConfig(maxParallel: 2, minFreeDiskBytes: 0,
+        minVersions: .init(macos: "26.0.0")))
+    setup.start()
+    let permissions = PermissionController(config: config, name: "test")
+    permissions.onSourceRelease = gate.whenReleased
+    permissions.authorizationStatus = { .authorized }
+    permissions.probe = { _, _, _ in PermissionProbeResult(state: .opened, received: true, peak: 1) }
+    permissions.update = { source, state in setup.permissionChanged(source, state: state) }
+    await permissions.firstLaunch()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { permissions.allowed }
+    controller.didBecomeIdle = { Task { await permissions.recordingEnded() } }
+    controller.configure = { session in
+        await session.useOpening(gate: gate) { source, _, _, _ in
+            if source == .system { opening.hold() }
+            return try controllerHandle(source)
+        }
+        await session.useClosing { handle in
+            if handle.source == .system { closing.hold() }
+            return handle.close()
+        }
+    }
+    await probes.useOpening(gate: gate) { source, _, _, _ in
+        if source == .system { throw HALFailure(status: kAudioDevicePermissionsError) }
+        return try controllerHandle(source)
+    }
+    var occupiedWhileIdle = false, systemChecks = 0
+    permissions.probe = { source, config, name in
+        let result = await probes.run(source, config: config, name: name)
+        if source == .system {
+            systemChecks += 1
+            if controller.state == .idle && result.state == .occupied { occupiedWhileIdle = true }
+        }
+        return result
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    // start() has returned only after the blocked system open's deadline expired.
+    await permissions.becameActive()
+    #expect(systemChecks == 1 && permissions.system == .available)
+    controller.stop(); try await waitFor { controller.state == .idle && occupiedWhileIdle }
+    #expect(systemChecks == 2 && permissions.system == .available)
+    #expect(setup.states.first { $0.0 == "system-audio-test" }?.1 == .done)
+    opening.release()
+    // The late handle still holds the lease until close completes.
+    try await waitFor { closing.entered }
+    #expect((await probes.run(.system, config: config, name: "test")).state == .occupied)
+    closing.release()
+    try? await waitFor { permissions.system == .denied }
+    #expect(permissions.system == .denied)
+    #expect(systemChecks == 3)
+    #expect(permissions.systemAccess.needsSettings && !permissions.allowed.contains(.system))
+    #expect(setup.states.first { $0.0 == "system-audio-test" }?.1 == .waitingForUser)
 }
 @MainActor private func waitFor(_ predicate: () async throws -> Bool) async throws {
     for _ in 0..<1000 {

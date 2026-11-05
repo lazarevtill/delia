@@ -6,6 +6,30 @@ import CoreAudio
 import Testing
 
 extension CaptureTests {
+// spec: setup R16 recording R16 R25
+@Test(arguments: [false, true]) static func sourceReleaseNotifiesOnceEvenIfReleasedBeforeRegistration(releaseFirst: Bool) throws {
+    let gate = SourceOpenGate(), notifications = CounterForTest()
+    var lease = gate.claim(.system)
+    try #require(lease != nil)
+    if releaseFirst { lease = nil }
+    gate.whenReleased(.system) {
+        notifications.increment()
+        // Reentering the gate also proves notification runs outside its lock.
+        let next = gate.claim(.system)
+        #expect(next != nil)
+        withExtendedLifetime(next) {}
+    }
+    #expect(notifications.value == (releaseFirst ? 1 : 0))
+    withExtendedLifetime(lease) {}
+    lease = nil
+    #expect(notifications.value == 1)
+    var later = gate.claim(.system)
+    try #require(later != nil)
+    withExtendedLifetime(later) {}
+    later = nil
+    #expect(notifications.value == 1)
+}
+
 // spec: setup R16 recording R16 R17
 @Test(arguments: [false, true]) static func failedProbeCloseIsRetriedBeforeAnotherOpen(partialOpen: Bool) async throws {
     let probes = PermissionProbes(), gate = SourceOpenGate(), closes = CounterForTest(), opens = CounterForTest()
