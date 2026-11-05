@@ -68,6 +68,8 @@ private func controllerHandle(_ source: CaptureSource) throws -> HALDevice {
     #expect(setup.states.filter { $0.0.hasSuffix("-test") }.allSatisfy { $0.1 == .done })
     let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
     controller.allowed = { permissions.allowed }
+    controller.willStart = { permissions.recordingWillStart() }
+    controller.didFinishStarting = { permissions.recordingStartFinished() }
     controller.didBecomeIdle = { Task { await permissions.recordingEnded() } }
     controller.configure = { session in
         await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) }
@@ -128,6 +130,8 @@ private final class ControllerOpenBarrier: @unchecked Sendable {
     await permissions.firstLaunch()
     let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
     controller.allowed = { permissions.allowed }
+    controller.willStart = { permissions.recordingWillStart() }
+    controller.didFinishStarting = { permissions.recordingStartFinished() }
     controller.didBecomeIdle = { Task { await permissions.recordingEnded() } }
     controller.configure = { session in
         await session.useOpening(gate: gate) { source, _, _, _ in
@@ -350,4 +354,76 @@ func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSo
     #expect(gate.claim(.system) != nil)
     #expect(try await store.load(id).header.stopSamples == samples)
     #expect(destroys.value == failures + 1)
+}
+
+// spec: setup R16 recording R16 R17 R25
+@MainActor @Test(arguments: [true, false])
+func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: Bool) async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(deviceAnswerMs: 40), gate = SourceOpenGate(), probes = PermissionProbes()
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    let permissions = PermissionController(config: config, name: "test")
+    permissions.authorizationStatus = { .denied }
+    permissions.onSourceRelease = gate.whenReleased
+    permissions.probe = { _, _, _ in PermissionProbeResult(state: .opened, received: true, peak: 1) }
+    await permissions.firstLaunch()
+    try #require(permissions.allowed == [.system], "only system audio is authorized")
+
+    let controller = RecordingController(store: store, config: config, name: "test")
+    controller.allowed = { permissions.allowed }
+    controller.willStart = { permissions.recordingWillStart() }
+    controller.didFinishStarting = { permissions.recordingStartFinished() }
+    controller.didBecomeIdle = { Task { await permissions.recordingEnded() } }
+    let destroys = ControllerCounter(), opens = ControllerCounter(), probeOpens = ControllerCounter()
+    let probeOpening = ControllerOpenBarrier()
+    defer { probeOpening.release() }
+    let prototype = try controllerHandle(.system)
+    var calls = HALCalls()
+    calls.destroyTap = { _ in destroys.increment() == 1 ? kAudioHardwareUnspecifiedError : noErr }
+    let handle = HALDevice(testSource: .system, format: prototype.format, ring: prototype.ring, calls: calls, tap: 7)
+    defer { _ = handle.close() }
+    controller.configure = { session in
+        await session.useOpening(gate: gate) { source, _, _, _ in
+            if opens.increment() == 1 { return handle }
+            guard openSucceeds else { throw CaptureRuleError.invalid }
+            return try controllerHandle(source)
+        }
+    }
+    await probes.useOpening(gate: gate) { source, _, _, _ in
+        _ = probeOpens.increment()
+        if opens.value < 2 { probeOpening.hold() }
+        return try controllerHandle(source)
+    }
+    var checks: [(RecordingController.State, PermissionProbeResult.State)] = []
+    permissions.probe = { source, config, name in
+        let state = controller.state
+        let result = await probes.run(source, config: config, name: name)
+        checks.append((state, result.state))
+        return result
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    await permissions.becameActive()
+    try #require(checks.count == 1 && checks[0].1 == .occupied)
+    controller.stop(); try await waitFor { controller.state == .idle && checks.count == 2 }
+    try #require(checks[1].1 == .occupied && destroys.value == 1)
+    try #require(try await store.load(#require(controller.lastID)).header.status == .failed)
+
+    controller.record(); try await waitFor { controller.state != .starting }
+    try await waitFor { checks.count >= 3 }
+    #expect(destroys.value == 2, "the cleanup retry succeeds")
+    #expect(opens.value == 2, "Record must attempt to open the only authorized source")
+    if openSucceeds {
+        #expect(controller.state == .recording, "Record must open the only authorized source")
+        #expect(checks[2].0 == .recording && checks[2].1 == .occupied, "the release recheck runs after Record claims its source")
+        #expect(probeOpens.value == 0, "a deferred permission recheck must not take Record's source")
+    } else {
+        #expect(controller.state == .idle)
+        #expect(checks[2].0 == .idle && checks[2].1 == .opened, "the deferred recheck must also run after Record fails")
+        #expect(probeOpens.value == 1)
+    }
+
+    probeOpening.release()
+    controller.stop(); try await waitFor { controller.state == .idle }
+    try await waitFor { !gate.isProbing(.system) }
 }

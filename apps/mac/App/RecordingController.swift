@@ -12,6 +12,8 @@ import os
         didSet { if state == .idle && oldValue != .idle { didBecomeIdle?() } }
     }
     var didBecomeIdle: (() -> Void)?
+    var willStart: (() -> Void)?
+    var didFinishStarting: (() -> Void)?
     private(set) var message = ""
     private(set) var snapshots: [SourceSnapshot] = []
     private(set) var lastID: String?
@@ -49,12 +51,14 @@ import os
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
         generation = token; sequence = 0; note = nil; snapshots = []
         state = .starting; message = ""; stopTick = nil
+        willStart?()
         Task { await begin(clock: clock, startMs: startMs, token: token) }
     }
     private func current(_ token: String, id: String? = nil) -> Bool {
         generation == token && (id == nil || note?.header.id == id)
     }
     private func begin(clock: CaptureClock, startMs: Int64, token: String) async {
+        defer { didFinishStarting?() }
         do {
             for capture in incompleteSessions {
                 _ = try? await stopCapture(capture, at: clock.origin)

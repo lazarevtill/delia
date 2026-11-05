@@ -37,6 +37,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let setup = try SetupController(dir: dir, config: bundled("setup"))
             let recording = RecordingController(store: store, config: config, name: app.displayName)
             recording.allowed = { permissions.allowed }
+            recording.willStart = { permissions.recordingWillStart() }
+            recording.didFinishStarting = { permissions.recordingStartFinished() }
             recording.didBecomeIdle = { Task { await permissions.recordingEnded() } }
             permissions.update = { source, state in
                 setup.permissionChanged(source, state: state)

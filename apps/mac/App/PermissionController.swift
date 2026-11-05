@@ -13,6 +13,7 @@ import Observation
     private let config: CaptureConfig
     private let name: String
     private var running = false
+    private var recordingStarts = 0
     private var pendingSources = Set<CaptureSource>()
     private var recheckSources = Set<CaptureSource>()
     private var waitingForRelease = Set<CaptureSource>()
@@ -32,12 +33,17 @@ import Observation
         guard microphone != .pending, system != .pending else { return }
         await check(request: false)
     }
+    func recordingWillStart() { recordingStarts += 1 }
+    func recordingStartFinished() {
+        recordingStarts -= 1
+        if recordingStarts == 0 && !recheckSources.isEmpty { Task { await recheckPending() } }
+    }
     func recordingEnded() async {
         recheckSources.formUnion(pendingSources)
         await recheckPending()
     }
     private func recheckPending() async {
-        guard !running else { return }
+        guard !running, recordingStarts == 0 else { return }
         let sources = recheckSources.intersection(pendingSources)
         recheckSources.removeAll()
         guard !sources.isEmpty else { return }
@@ -67,6 +73,11 @@ import Observation
         if sources.contains(.system) { await checkSource(.system) }
     }
     private func checkSource(_ source: CaptureSource) async {
+        // Record owns the interval from its click through cleanup retries and source opens.
+        guard recordingStarts == 0 else {
+            pendingSources.insert(source); recheckSources.insert(source)
+            return
+        }
         pendingSources.remove(source); recheckSources.remove(source)
         let previous = source == .microphone ? microphone : system
         if previous == .pending {
