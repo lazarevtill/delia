@@ -16,6 +16,7 @@ struct PacketStamp: Sendable {
 /// Control/writer wrapper only. The registered IOProc receives `raw`, never a Swift object.
 final class PacketRing: @unchecked Sendable {
     let raw: OpaquePointer
+    let capacity: Int
     init(slots: Int, frames: Int, format: AudioStreamBasicDescription, number: Int,
          mapping: [UInt32]? = nil, totalBuffers: Int? = nil) throws {
         let planar = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
@@ -25,7 +26,7 @@ final class PacketRing: @unchecked Sendable {
         precondition(indices.count == count)
         guard let ring = DeliaRTCreate(UInt32(slots), UInt32(frames), UInt32(count), format.mBytesPerFrame,
             UInt32(totalBuffers ?? count), indices, channels, UInt32(number)) else { throw POSIXError(.ENOMEM) }
-        raw = ring
+        raw = ring; capacity = slots
     }
     deinit { DeliaRTDestroy(raw) }
     func enable(_ enabled: Bool) { DeliaRTEnable(raw, enabled) }

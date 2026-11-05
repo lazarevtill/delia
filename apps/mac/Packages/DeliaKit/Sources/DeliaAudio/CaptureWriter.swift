@@ -55,7 +55,10 @@ private final class WriterState {
         guard let input = inputs[source] else { return }
         guard !invalidated(source, input) else { return }
         do {
-            while try inputs[source] != nil && input.handle.ring.pop({ stamp, raw, stride in
+            // A producer may refill every consumed slot. Yield to the other source and mailbox
+            // after one capacity, even if this ring never becomes empty.
+            var remaining = input.handle.ring.capacity
+            while try remaining > 0 && inputs[source] != nil && input.handle.ring.pop({ stamp, raw, stride in
                 guard !invalidated(source, input) else { return }
                 let at = clock.position(stamp, maxLatencyMs: config.maxCaptureLatencyMs)
                 var chunks: [(Int, [Float])] = []
@@ -68,7 +71,7 @@ private final class WriterState {
                 guard !invalidated(source, input) else { return }
                 write(source, chunks)
                 status[source]!.packets += 1; status[source]!.info.received = true; lastPacket[source] = stamp.arrivalContinuous
-            }) {}
+            }) { remaining -= 1 }
         } catch { warn(source, .interrupted); input.converter.reset() }
     }
     func detach(_ source: CaptureSource, matching handle: HALDevice? = nil) {

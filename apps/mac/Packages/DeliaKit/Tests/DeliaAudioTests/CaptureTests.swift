@@ -344,6 +344,70 @@ static func syntheticHandle(_ source: CaptureSource, closing: @escaping @Sendabl
         mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
     return HALDevice(testSource: source, format: format, ring: try PacketRing(slots: 4, frames: 16, format: format, number: 1), closing: closing)
 }
+final class RefillingRing: @unchecked Sendable {
+    private let lock = NSLock()
+    let ring: PacketRing
+    let firstWrite = CloseBarrier()
+    private var active = false
+    private var writes = 0
+    init(_ ring: PacketRing) { self.ring = ring }
+    static func push(_ ring: PacketRing) {
+        var samples = [Float](repeating: 0.5, count: 16), time = AudioTimeStamp()
+        samples.withUnsafeMutableBytes { bytes in
+            var list = AudioBufferList(mNumberBuffers: 1,
+                mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+            ring.push(&list, &time)
+        }
+    }
+    func start() { lock.withLock { active = true; Self.push(ring); Self.push(ring) } }
+    func stop() { lock.withLock { active = false } }
+    func refill() {
+        let hold = lock.withLock {
+            guard active else { return false }
+            Self.push(ring); writes += 1
+            return writes == 1
+        }
+        if hold { firstWrite.block() }
+    }
+}
+
+// spec: recording R13 R16 R17
+@Test static func continuouslyRefilledRingStillServesSnapshotsOtherSourceAndStop() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let mic = try syntheticHandle(.microphone), system = try syntheticHandle(.system)
+    let producer = RefillingRing(mic.ring), completed = CounterForTest()
+    defer { producer.stop(); producer.firstWrite.release() }
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: captureConfig(), name: "test",
+        makeFile: { url, config in
+            try TimelineFile(url: url, config: config, write: { file, bytes in
+                try file.write(contentsOf: bytes)
+                if url.lastPathComponent == "mic.wav" { producer.refill() }
+            })
+        }) { _ in }
+    await session.useOpening { source, _, _, _ in source == .microphone ? mic : system }
+    try #require(await session.start())
+    producer.start()
+    try await until { producer.firstWrite.entered }
+    RefillingRing.push(system.ring)
+    // Hold a monitoring snapshot in the transition gate before queuing Stop.
+    // The second snapshot makes that ordering observable without a scheduler timing assumption.
+    let snapshot = Task { let value = try await session.snapshot(); completed.increment(); return value }
+    let another = Task { let value = try await session.snapshot(); completed.increment(); return value }
+    try await until { await session.queuedTransitionsForTest() >= 1 }
+    let stopping = Task { let value = try await session.stop(at: mach_continuous_time()); completed.increment(); return value }
+    try await until { await session.queuedTransitionsForTest() >= 2 }
+    producer.firstWrite.release()
+    try? await until { completed.value == 3 }
+    #expect(completed.value == 3, "snapshots and Stop must finish within two seconds while the producer keeps refilling")
+    // Release a broken implementation only after recording the deadline failure, so RED cannot hang.
+    producer.stop()
+    let values = try await snapshot.value
+    _ = try await another.value
+    let result = try await stopping.value
+    #expect(values.first { $0.info.kind == .microphone }!.packets > 0)
+    #expect(values.first { $0.info.kind == .system }!.packets > 0)
+    #expect(result.isComplete)
+}
 static func until(_ predicate: () async throws -> Bool) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(2))
     while ContinuousClock.now < deadline {
