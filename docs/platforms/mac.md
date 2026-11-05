@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER and bench observations. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`.
 
 ## Identity
 
@@ -108,3 +108,136 @@ The preserved exit status is in `_prive/gate/695211924b1641516a017cf3b580e8084d0
 | `shared/fixtures/speech/fleurs-es.txt` | `cf39b6a6ad2e83cc9f805edba9d8b7e9090e884320e3cd34eb6f2cbdb1ecbb1f` |
 | `shared/fixtures/speech/fleurs-ru.wav` | `c3d219248edb586762cf4b13eeca0c095bbbec1923f884b1a9947dc833b648b8` |
 | `shared/fixtures/speech/fleurs-ru.txt` | `3848676c26dfa9dce48accb160bc4180e73b15347ddbfdd65185ae71d9aad0fb` |
+
+## Speech bench measurements
+
+Measured on 2026-11-05 on Apple M3, 16 GiB, 8 logical processors, macOS 27.0.1. The Release executable was built from clean, pushed implementation `8c2ed28d50016b2ee061e7607caad1c03169f57f`. The power-source snapshots both report **AC Power**, so these load/hour results are observations on AC, not a qualified battery baseline. Every run was a separate process; load and decode checks recorded utility QoS and utility Swift task priority. No energy measurement was made. [Hardware tests](../development/hardware-tests.md) contains every command, input recipe and limitation.
+
+### Meeting accuracy and pending decision
+
+All 57 rebuilt WAV/reference pairs passed their pinned hashes. The source manifest has 11,359 words; Delia's normalization yields 11,651: EN 4,343, ES 3,426 and RU 3,882. The bench retains both counts. The language WERs below pool errors and reference words; the language mean gives EN, ES and RU equal weight. The word mean pools all 11,651 words. The 53 Spanish excerpts are not given 53 times the weight of an English or Russian meeting.
+
+| Variant | English WER | Spanish WER | Russian WER | Mean over languages | Mean over words |
+|---|---|---|---|---|---|
+| `v3` | 18.42 % (800/4343) | 6.33 % (217/3426) | 17.34 % (673/3882) | 14.03 % | 14.51 % |
+| `ultra` | 18.28 % (794/4343) | 5.58 % (191/3426) | 15.92 % (618/3882) | 13.26 % | 13.76 % |
+
+The two GigaAM references use the isolated CPython 3.15.2 environment with sherpa-onnx and sherpa-onnx-core 2.0.1, CPU greedy search and four threads. Each decoded all 129 exported Russian chunks (63 and 66), including the two last partial chunks. Swift scored every Russian item; no product GigaAM engine was built.
+
+| Reference | Russian WER | Role |
+|---|---|---|
+| `gigaam-v3-e2e-rnnt` | 19.40 % (753/3882) | Only comparator for the Russian rule |
+| `gigaam-v3-rnnt` | 17.26 % (670/3882) | Informational only; never selects the Russian engine |
+
+Ultra is the accuracy leader by 0.7713 percentage points in the three-language mean, beyond the 0.5-point energy tie threshold. Both variants passed the latest English R7, Spanish R10 and word-time R11 accuracy checks at `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`; their short-reference WERs were reproduced by the bench at the implementation SHA above. For Ultra, the conditional Russian comparison is **15.9196 % ≤ 19.3972 % + 2 points = 21.3972 %** and its FLEURS Russian result is **0 % ≤ 12 %**. Both conditions pass, so the accuracy evidence supports Ultra with Parakeet for Russian.
+
+The formal decision remains `variant: null`, `russian: pending`: the required energy-before-selection sequence has not completed, and root energy captures are reserved to the owner. Energy cannot resolve a tie here because the accuracy gap exceeds the tie threshold; it remains a prescribed prerequisite. The evidence index records the leader, both means, operands, evidence entries and the conditional Russian result separately from the final decision. No product sherpa branch was started.
+
+These are relative results on public corpus excerpts. AMI references are verbatim, including overlapping speech; the Russian and Spanish references are edited. Russian boundaries were checked using GigaAM alignment, and Spanish includes VoxPopuli training-split material. This set does not establish unbiased unseen-meeting accuracy. Source metadata, licences, reference kinds and per-item scores remain in each meeting artifact and its preserved provenance files.
+
+### Load and first-decode readiness
+
+Seconds; cold removes only the bench's own Core ML cache. Cached means a new process with that cache present. The second load and readiness are in the same process.
+
+| Variant | Cache | Load | Ready | Second load | Second ready |
+|---|---|---:|---:|---:|---:|
+| `v3` | cold | 17.212 | 17.277 | 0.094 | 0.136 |
+| `v3` | cached | 0.111 | 0.164 | 0.085 | 0.127 |
+| `ultra` | cold | 11.058 | 11.110 | 0.090 | 0.127 |
+| `ultra` | cached | 0.112 | 0.158 | 0.087 | 0.125 |
+
+### Hour observations
+
+Each row is the median of three runs for decode time, decode CPU time, speed and peak process footprint; the swap column is the largest after-minus-before change. Footprint is `phys_footprint`, in decimal MB. Swap is system-wide and was already in use; these observations alone do not attribute a change solely to the bench. All raw before/after values are in the artifacts.
+
+| Variant | Audio | Decode s | Decode CPU s | Real-time factor | Peak MB | Largest swap delta, bytes |
+|---|---|---:|---:|---:|---:|---:|
+| `v3` | en | 28.18 | 33.98 | 127.9× | 215.1 | 0 |
+| `v3` | ru | 28.65 | 35.01 | 125.7× | 205.7 | 0 |
+| `ultra` | en | 35.19 | 33.68 | 102.4× | 214.5 | 159383552 |
+| `ultra` | ru | 34.38 | 35.33 | 104.8× | 202.9 | 325779456 |
+
+The first Ultra English run took 54.95 s and its observed swap delta was +159,383,552 bytes; the next two took 33.98 and 35.19 s. That spread is retained, not discarded as an outlier. The English input is 3,603.5701875 s (57,657,123 samples), the Russian input 3,602.76 s (57,644,160 samples). The under-hour and relative-path refusal commands both exited 1 and produced no final JSON.
+
+### Core ML operation assignment
+
+Both variants gave the same plan with FluidAudio's compute units. This is `MLComputePlan` preferred assignment, not a runtime proof of exclusive ANE execution. No Instruments fallback was needed.
+
+| Model | Assigned | Neural Engine | CPU | GPU | Unassigned |
+|---|---:|---:|---:|---:|---:|
+| `Decoder.mlmodelc` | 24 | 0.0 % | 100.0 % | 0.0 % | 43 |
+| `Encoder.mlmodelc` | 1385 | 99.5 % | 0.5 % | 0.0 % | 2013 |
+| `JointDecisionv3.mlmodelc` | 24 | 0.0 % | 100.0 % | 0.0 % | 39 |
+| `Preprocessor.mlmodelc` | 51 | 0.0 % | 100.0 % | 0.0 % | 68 |
+
+### Speech bench evidence map
+
+This copies the measurement map from the ignored evidence index. Every filename below is relative to `_prive/gate/8c2ed28d50016b2ee061e7607caad1c03169f57f/`; that full SHA is the tested implementation for every row, not the later documentation commit. The accuracy prerequisites remain under their original SHA above. Existing accuracy entries were preserved without relabelling. Hashes are SHA-256.
+
+| Entry | Artifact | Hash |
+|---|---|---|
+| `meetings-gigaam-v3-e2e-rnnt-8c2ed28` | `meetings-gigaam-v3-e2e-rnnt.json` | `3d5f6a700dbc5b8be9ee78a1932f8c4722d374296ab29a6e7d08d49fc9ec9544` |
+| `meetings-gigaam-v3-rnnt-8c2ed28` | `meetings-gigaam-v3-rnnt.json` | `3bf2a81806ac7e4203c2c9eb3c5f81905fafcc28da4ab5896e5bbf4ee69bedd0` |
+| `meetings-ultra-8c2ed28` | `meetings-ultra.json` | `1fe92ab26962b8383192066eea6c0e2cc2ab2c95c397349c3ebf057ce1b31770` |
+| `meetings-v3-8c2ed28` | `meetings-v3.json` | `d1536dabd213aa0d1c09e10c47d92010a1722e5b09133e014688152c9e952b2a` |
+| `parakeet-ultra-en-hour-run1-8c2ed28` | `parakeet-ultra-en-hour-run1.json` | `85976e13f3a17cb98eb763b87e311b685d86f4a1155f4378520b91cc3df1d9da` |
+| `parakeet-ultra-en-hour-run2-8c2ed28` | `parakeet-ultra-en-hour-run2.json` | `42fd637c7f1e65cae5b861a34407a94f5b5ada2fe11f9474805bac7c7c55fd9e` |
+| `parakeet-ultra-en-hour-run3-8c2ed28` | `parakeet-ultra-en-hour-run3.json` | `7399e5eb3d3ca8ffa25c9e2a21f21e1e53ee371066d0139b72b9fa830005b26b` |
+| `parakeet-ultra-fleurs-es-8c2ed28` | `parakeet-ultra-fleurs-es.json` | `d436271a18f01cd80410eec352a5685c0f90c649b3eec7a77e935f7db101d1e3` |
+| `parakeet-ultra-fleurs-ru-8c2ed28` | `parakeet-ultra-fleurs-ru.json` | `e223de9de9efd248c154863658fee8c994a660bf9d0acfe0c94afe2828e19120` |
+| `parakeet-ultra-librispeech-6930-75918-8c2ed28` | `parakeet-ultra-librispeech-6930-75918.json` | `3b9d81f59b76a0fb42c544f971282056f7c96ef620f0f32c6f056a1a0f2686bb` |
+| `parakeet-ultra-load-cached-8c2ed28` | `parakeet-ultra-load-cached.json` | `21838d909667839bd8a9bf62f08db383826e4bb499e34f094459da9209c4d8d3` |
+| `parakeet-ultra-load-cold-8c2ed28` | `parakeet-ultra-load-cold.json` | `b9fee4491330c64837586002c4e93ce573a678f80383bf9c21db515c13bf7f7b` |
+| `parakeet-ultra-placement-8c2ed28` | `parakeet-ultra-placement.json` | `119284e2e4143f3e44037fc2ae134f3a813d57fffb02491d21578b0a5739bbe5` |
+| `parakeet-ultra-ru-hour-run1-8c2ed28` | `parakeet-ultra-ru-hour-run1.json` | `778ccd0c571c96ae4995def6560ee0c868654f0c17a20ec13b80a64d2026fbbd` |
+| `parakeet-ultra-ru-hour-run2-8c2ed28` | `parakeet-ultra-ru-hour-run2.json` | `345a5fdd0e2ce2875c340f0146859dc3e98b1547b7a61f2632e082c1a63c4744` |
+| `parakeet-ultra-ru-hour-run3-8c2ed28` | `parakeet-ultra-ru-hour-run3.json` | `8259ae82e5b91b0a0974ab05a0d20cc45075f0abdf8ce3191081e1e95ebad16f` |
+| `parakeet-v3-en-hour-run1-8c2ed28` | `parakeet-v3-en-hour-run1.json` | `e5349b34562822f45df0f9f5000baf2514843a0f4e613d5b8dfe04b4a5ffd9fb` |
+| `parakeet-v3-en-hour-run2-8c2ed28` | `parakeet-v3-en-hour-run2.json` | `89c70c15c8ea0e2a47707bb32d209a0a2b537340ac7f7b4a3fddf17fd91248ad` |
+| `parakeet-v3-en-hour-run3-8c2ed28` | `parakeet-v3-en-hour-run3.json` | `5dc0fd854c8d30a69de2b9c558da3df256f319f469b81d2fb511fae6a820da1a` |
+| `parakeet-v3-fleurs-es-8c2ed28` | `parakeet-v3-fleurs-es.json` | `aa5d89c3e204e5373de2fdf75a0cec5a66a50f3ea82058e3e7caca4ca8a542f3` |
+| `parakeet-v3-fleurs-ru-8c2ed28` | `parakeet-v3-fleurs-ru.json` | `7f70e750ff07b044cf5616ec0c2619dfecedd1f691b55865d26cccab3c2cf76e` |
+| `parakeet-v3-librispeech-6930-75918-8c2ed28` | `parakeet-v3-librispeech-6930-75918.json` | `f73928ceb8359c39717a018d4d2be9028ee3b9dd8d710e73dac4cde227171dc7` |
+| `parakeet-v3-load-cached-8c2ed28` | `parakeet-v3-load-cached.json` | `6e2fffef56d48c82625e7766131030aba72964d2abf4fd81c77eb7cade8de0fa` |
+| `parakeet-v3-load-cold-8c2ed28` | `parakeet-v3-load-cold.json` | `1b202c669ce848465da71f49f249fc176c14c63340c337fe8e6a686679bfc4d3` |
+| `parakeet-v3-placement-8c2ed28` | `parakeet-v3-placement.json` | `ec4d80206a199f239ed69d6f4eaeec0d35e785927061010d3b0e853130619275` |
+| `parakeet-v3-ru-hour-run1-8c2ed28` | `parakeet-v3-ru-hour-run1.json` | `61726524a79eb3e57f45ef63d1ae48719a8a76bd7b10f65b04055e2f0c28a106` |
+| `parakeet-v3-ru-hour-run2-8c2ed28` | `parakeet-v3-ru-hour-run2.json` | `83cb13c8960e9b24506f59c3a213cf6b6d786376b48e11b96e6283e51931fa81` |
+| `parakeet-v3-ru-hour-run3-8c2ed28` | `parakeet-v3-ru-hour-run3.json` | `6dc1a0136dfa0b300bf4f1e83cb7563a1fc23ea5ad6def164fa83c129f8f8050` |
+
+The source/configuration and environment artifacts below share that folder and tested SHA. `meeting-SHA256SUMS` retains every corpus input hash; `russian-jobs.json` retains every exported chunk path, hash, sequence, offset, real length and padding floor. The hypotheses retain model-file hashes and every decoded chunk. Individual JSON measurements also have their stdout logs, and the single-file runs have exit-status files, indexed with hashes. The two runner logs are empty (successful, silent execution).
+
+| Supporting artifact | Hash |
+|---|---|
+| `hour-inputs.json` | `519e5f6bc17dfd5c6daa871973a72a8ae114d99304621ba9f1ca617578b8a05d` |
+| `power-source-before.txt` | `1b1fd00b590dc73faaa338f8bf4ef10b2bba7ed2f06de941af044e04584f30e8` |
+| `power-source-after.txt` | `1b1fd00b590dc73faaa338f8bf4ef10b2bba7ed2f06de941af044e04584f30e8` |
+| `os.txt` | `4ef10a0fc370704ea84699cf3851e51488598c5f1ab35cb572eb6b96278a8e5c` |
+| `hardware.txt` | `42cf48a6192e7195acd99f54b1a2cb440921917a6746c10e7e37ad4935f3c406` |
+| `meeting-manifest.json` | `725d5c81f7e345dd4d149137bb0ffc81fb55cfce38db2ed35407b541a0456cbd` |
+| `meeting-fetch.sh` | `d1cb0c409a5bd9235e0dc22f2dae63c76a34d3bd733910d0bf3aa5381756432b` |
+| `meeting-README.md` | `7577101b1e62ca14c0c4db7a58b5ba87442ca34b9e6245d28eb4b52fa0a0ea5e` |
+| `meeting-provenance.json` | `7f4c4c7edfe58431b337fef43d1b3cfff14ec045ec425a775a674f9f0e3d6823` |
+| `meeting-alignment.json` | `b54bd0275bc5c1b54fcbfec9fd41494a025aceded8790b5e533113a0197845b0` |
+| `meeting-verification.json` | `b0071f8c49b2a5622bc346a36f282b0432d68883fa248e8bac498e8869f8fb5b` |
+| `meeting-SHA256SUMS` | `306b93069fca634bfe6f2a151898fd24a395486506c88e8b89faad37c554ee10` |
+| `meeting-fetch.txt` | `1386c73ac273d60832bcb05354eada5e4651a57cdb2ad8b21b1f3203c4fa8e7c` |
+| `gigaam-rnnt-models.json` | `4ff229fd5c86e460ed7dc9e3b7d0eb361c3a0387340c799a3e00805c10282b1d` |
+| `gigaam-venv.txt` | `87dd98ff2cd52850f26693652b971886f53f314a7b4cec460a094b6f8367d789` |
+| `gigaam-python.txt` | `812e42b516c1a4d3631c02faa25b73ed59a0d8e57b97e1aeca336ac8edc67aee` |
+| `russian-jobs.json` | `1b328c2d03c81107dacd7317236fd3274e8f302b9b5dbddf1c699c7d989442af` |
+| `russian-chunks.json` | `b96625f770cd78abdba15c09f280977f88800a6e65d5bc564e354a4f6e09e8d1` |
+| `gigaam-v3-e2e-rnnt-hypotheses.json` | `b7176526ee833a6db6e596b7cad2e9c4f89edf51afd2cc627c5e1975d3d6c0bf` |
+| `gigaam-v3-rnnt-hypotheses.json` | `2366f24df66c5a81f5ad42c7f56de075785923ef9e9b963f1b532c4e7419eea9` |
+| `refused-hour.txt` | `40ee6e993110c0894afd94a1872d1e5e477e8d8b827e7504ecad5df7d0857faa` |
+| `refused-relative.txt` | `4a5d7073643d4d10ffeb56c5319da1e7db9ec105cf9862d82076b1e4139960ec` |
+| `refused.exit-status.txt` | `6360c490c64f6624867db980bf619f0586381af54445098d47c4c2ee871a6455` |
+
+| Shared input | Hash |
+|---|---|
+| `shared/config/models-mac.json` | `846e2fd433b6c4162a7f7740c942413e00c459c37adb6a5d7a2f894b39757955` |
+| `shared/config/models.json` | `3134fa9c2e2bb5a306e05f2ed8a4a66c84c45018aa6adb94731cadca958b00d8` |
+| `shared/config/speech.json` | `1b6b229056d2f25161eb29f1be4c2fbeb3eb6e53c1929c516022af9afa2da895` |
+| `shared/config/gigaam-reference-requirements.txt` | `e3816160add0a358db67d72516ff1c06c0970048cfbecacbe93cccb5d35fac5e` |
+
+The informational rnnt pin comes from [the sherpa-onnx conversion](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-giga-am-v3-russian-2025-12-16/tree/0424d62637b37d8b7b1eb0f75a04d78dec55fdcc), revision `0424d62637b37d8b7b1eb0f75a04d78dec55fdcc`. Its URLs, sizes and hashes are preserved in the private manifest and the reproducible hardware recipe; the Windows manifest is unchanged.
