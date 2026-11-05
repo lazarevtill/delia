@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Delia records your microphone to transcribe your meetings on this Mac.";
+"NSAudioCaptureUsageDescription" = "Delia records the computer’s sound to transcribe your meetings on this Mac.";

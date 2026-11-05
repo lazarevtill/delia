@@ -73,7 +73,7 @@ The complete dependency closure is locked with wheel SHA-256 values in `shared/c
 
 ## Pin boundaries
 
-Cargo dependencies use exact `=x.y.z` versions; npm direct dependencies use exact versions. The local deepmerge override is a file dependency. Transitive resolutions are recorded in both lockfiles, not independently chosen by the direct-version rule. Mac DeliaKit selects FluidAudio with `exact: "0.18.2"` and no traits; `Package.resolved` locks revision `e396cf780c4abf8e395087467c0585d3b0d17f68`. DeliaCore has no dependency. The app links only DeliaCore and DeliaStore, while DeliaSpeech and the bench use FluidAudio.
+Cargo dependencies use exact `=x.y.z` versions; npm direct dependencies use exact versions. The local deepmerge override is a file dependency. Transitive resolutions are recorded in both lockfiles, not independently chosen by the direct-version rule. Mac DeliaKit selects FluidAudio with `exact: "0.18.2"` and no traits; `Package.resolved` locks revision `e396cf780c4abf8e395087467c0585d3b0d17f68`. DeliaCore has no dependency. The app links three local products: DeliaCore, DeliaStore and DeliaAudio. DeliaSpeech and the bench use FluidAudio and remain unlinked by the app.
 
 The Rust toolchain and Node version live in `apps/windows/rust-toolchain.toml` and `apps/windows/.nvmrc`. XcodeGen is checked against 2.46.0 by the Mac script. GitHub Actions use full commit SHAs with version comments; the workflow runner image labels still move. Xcode, the Swift compiler, Windows build tools/SDK, WebView2, rustup, Homebrew and local Python have no exact repository pin. `swift-tools-version: 6.4` is a minimum, not a compiler pin. These are limits of the current setup, not enforcement of the exact-toolchain rule.
 

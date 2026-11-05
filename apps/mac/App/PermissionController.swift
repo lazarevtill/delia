@@ -1,0 +1,55 @@
+import AppKit
+import AVFoundation
+import DeliaAudio
+import DeliaCore
+import Observation
+
+@MainActor @Observable final class PermissionController {
+    enum State { case pending, checking, available, muted, denied, unavailable }
+    private(set) var microphone: State = .pending
+    private(set) var system: State = .pending
+    private(set) var microphoneAccess = SourceAccess()
+    private(set) var systemAccess = SourceAccess()
+    private let config: CaptureConfig
+    private let name: String
+    private var running = false
+    var update: ((CaptureSource, State) -> Void)?
+    init(config: CaptureConfig, name: String) { self.config = config; self.name = name }
+    var allowed: Set<CaptureSource> {
+        var result = Set<CaptureSource>()
+        if microphoneAccess.mayRecord && !sourceProbeOutstanding(.microphone) { result.insert(.microphone) }
+        if systemAccess.mayRecord && !sourceProbeOutstanding(.system) { result.insert(.system) }
+        return result
+    }
+    func firstLaunch() async { await check(request: true) }
+    func becameActive() async {
+        guard microphone != .pending, system != .pending else { return }
+        await check(request: false)
+    }
+    private func check(request: Bool) async {
+        guard !running else { return }; running = true; defer { running = false }
+        let auth = AVCaptureDevice.authorizationStatus(for: .audio)
+        // Clear stale authorization before any suspension in a not-determined OS request.
+        microphoneAccess.authorization = auth == .authorized ? .authorized : (auth == .notDetermined ? .unknown : .denied)
+        var granted = auth == .authorized
+        if request && auth == .notDetermined { granted = await requestMicrophone() }
+        microphoneAccess.authorization = granted ? .authorized : (auth == .notDetermined && !request ? .unknown : .denied)
+        if granted {
+            microphone = .checking
+            let result = await probeSource(.microphone, config: config, name: name)
+            microphoneAccess.apply(result); microphone = state(result)
+        } else { microphone = microphoneAccess.needsSettings ? .denied : .pending }
+        update?(.microphone, microphone)
+        system = .checking
+        let result = await probeSource(.system, config: config, name: name)
+        systemAccess.apply(result); system = state(result)
+        update?(.system, system)
+    }
+    private func state(_ result: PermissionProbeResult) -> State {
+        switch result.state { case .opened: .available; case .muted: .muted; case .denied: .denied; case .unavailable: .unavailable }
+    }
+    func openSettings(_ source: CaptureSource) {
+        let text = source == .microphone ? config.mac.microphoneSettings : config.mac.systemAudioSettings
+        if let url = URL(string: text) { NSWorkspace.shared.open(url) }
+    }
+}

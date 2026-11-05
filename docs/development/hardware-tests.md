@@ -340,7 +340,7 @@ The result has 126 words, exactly matching the lowercased English reference: fir
 
 ## Mac capture checks
 
-Status: **manual/required** for every row below; none is reported as passed. The module exposes capture lifecycle APIs, but the app does not yet wire recording controls or workspace notifications.
+Status: **manual/required** for every row below; none is reported as passed. The app wires Record/Stop, source status and workspace notifications. Pause/Resume remains a module/test API, with no user control.
 
 | Check | Owner action and required result | Artifact |
 |---|---|---|
@@ -349,3 +349,29 @@ Status: **manual/required** for every row below; none is reported as passed. The
 | Sleep/wake | Record, force sleep, wake, then Stop. Both WAVs include sleep as silence; the note keeps its original start. Repeat while explicitly paused: wake must not reopen either device; Resume reopens on the same note. | `_prive/capture/manual-sleep.md` with observed sleep gap |
 
 Agents never perform those desktop actions. A blocked driver close is a hardware failure to report; it cannot move the saved Stop boundary.
+
+### Mac permission matrix
+
+The owner uses the installed/signed Debug Delia app, never a terminal probe's TCC identity, and changes permissions only in System Settings. Use a clean test account for fresh authorization if resetting the real account would disturb work. No agent changes TCC or generates desktop input. These rows are required and currently unverified.
+
+| State | Required observation | Artifact |
+|---|---|---|
+| Both undecided | Microphone dialog first, system audio second. Hold each beyond probeSeconds/deviceAnswerMs. Microphone authorization has no driver deadline. A timed-out system open stays unresolved with one outstanding attempt and late cleanup; activation after the answer re-probes. It grants/denies nothing from timeout. Full sampling interval follows an authorized open; no Settings card precedes the OS dialog. Record answer/probe times and OSStatus. | `_prive/capture/permission-fresh.md` |
+| Mic denied, system allowed | Exactly one mic card; its Settings link opens Microphone. System-only Record works, without a model gate or request loop. | `_prive/capture/permission-mic-denied.md` |
+| Mic allowed, system denied | Exactly one system card; mic-only Record works. Record tap/create/start statuses and callbacks; silence is never proof of permission. | `_prive/capture/permission-system-denied.md` |
+| Both denied | Two source cards, no extra modal. Record saves its provisional note, closes resources and removes only that unstarted note, with no orphan WAV folder. | `_prive/capture/permission-both-denied.md` |
+| Regrant in Settings | Returning to Delia rechecks, removes the card on success and permits the source without Retry. Check both configured pane URLs and manual paths. | `_prive/capture/permission-regrant.md` |
+| Revoke while recording/idle | The other source stays usable. Activation updates authorization and the next Record excludes the revoked source. | `_prive/capture/permission-revoke.md` |
+
+A successful silent stream on system denial, or Start returning while authorization still waits, fails permission acceptance and blocks merge. Preserve the evidence for a supported public-API decision; private TCC APIs, screen-capture authorization and inferred grant from silence are not supported fallbacks.
+
+After the owner grants both permissions and closes other Delia instances, from the repository root:
+
+```bash
+mkdir -p _prive/capture/run-check
+app=apps/mac/DerivedData/Build/Products/Debug/Delia.app
+open -n "$app" --args -DeliaCheckData "$PWD/_prive/capture/run-check/data" -DeliaCaptureCheck "$PWD/_prive/capture/run-check/result.txt" -DeliaRunCheck "$PWD/_prive/capture/run-check/window.txt"
+cat _prive/capture/run-check/result.txt
+```
+
+Wait for the one bounded check. It must write `PASS Record Stop note WAV close reopen`, proving a persisted processing note, Stop within 500 ms of Record and every enrolled WAV at stopSamples, no longer than endMs. Any FAIL is a failure, not a hardware skip. The transcript remains absent. Quit with `osascript -e 'quit app "Delia"'`, then `python3 apps/mac/scripts/instance-check.py` must pass. Both checks call app actions and use isolated data, with no generated mouse/keyboard input and no deletion of the owner's setup state.

@@ -38,6 +38,8 @@ struct StepList: View {
         switch id {
         case "os-version": S.setupStepOsVersion()
         case "disk-space": S.setupStepDiskSpace()
+        case "mic-test": S.setupStepMicTest()
+        case "system-audio-test": S.setupStepSystemAudioTest()
         default: id
         }
     }

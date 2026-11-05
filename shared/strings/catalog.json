@@ -423,6 +423,76 @@
     "unit.percent": {
       "en": "{0} %",
       "ru": "{0} %"
+    },
+    "capture.title": {
+      "en": "Meeting · {0}",
+      "ru": "Встреча · {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.pending": {
+      "en": "Transcription pending",
+      "ru": "Ожидает расшифровки",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.no-source": {
+      "en": "Neither audio source could be opened. Check audio permissions in Settings.",
+      "ru": "Не удалось открыть ни один источник звука. Проверьте разрешения в Настройках.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.save-failed": {
+      "en": "The recording could not be saved completely. Its audio has been kept.",
+      "ru": "Запись не удалось сохранить полностью. Аудиофайлы сохранены.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.mic-usage": {
+      "en": "Delia records your microphone to transcribe your meetings on this Mac.",
+      "ru": "Delia записывает микрофон, чтобы расшифровывать встречи на этом Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.system-usage": {
+      "en": "Delia records the computer’s sound to transcribe your meetings on this Mac.",
+      "ru": "Delia записывает звук компьютера, чтобы расшифровывать встречи на этом Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.open-settings": {
+      "en": "Open System Settings",
+      "ru": "Открыть Системные настройки",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.mic-denied": {
+      "en": "Microphone access is off. System Settings → Privacy & Security → Microphone.",
+      "ru": "Доступ к микрофону выключен. Системные настройки → Конфиденциальность и безопасность → Микрофон.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.system-denied": {
+      "en": "System audio is unavailable. System Settings → Privacy & Security → Screen & System Audio Recording.",
+      "ru": "Звук компьютера недоступен. Системные настройки → Конфиденциальность и безопасность → Запись экрана и системного аудио.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.source-state": {
+      "en": "{0}: {1}",
+      "ru": "{0}: {1}",
+      "platforms": [
+        "mac"
+      ]
     }
   }
 }

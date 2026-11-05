@@ -54,6 +54,9 @@ struct MainWindow: View {
             case .setup: SetupPage(setup: setup)
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            CaptureControls(recording: AppRuntime.shared.recording, permissions: AppRuntime.shared.permissions).padding()
+        }
         .onAppear {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate()

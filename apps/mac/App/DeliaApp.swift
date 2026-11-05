@@ -1,4 +1,5 @@
 import AppKit
+import DeliaAudio
 import DeliaCore
 import DeliaStore
 import SwiftUI
@@ -13,9 +14,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     static let shared = make()
     let gate: SingleInstance
     let setup: SetupController
-    let config: CaptureConfig
-    private init(gate: SingleInstance, setup: SetupController, config: CaptureConfig) {
-        self.gate = gate; self.setup = setup; self.config = config
+    let permissions: PermissionController
+    let recording: RecordingController
+    private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController) {
+        self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording
     }
     private static func make() -> AppRuntime {
         do {
@@ -28,11 +30,19 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
             // Application data is opened or created only after path validation and the instance lease.
             let dir: DataDir
-            if let candidate {
-                dir = try DataDir.at(candidate)
-            } else { dir = try DataDir.system(identifier: app.identifier) }
+            if let candidate { dir = try DataDir.at(candidate) }
+            else { dir = try DataDir.system(identifier: app.identifier) }
+            let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+            let permissions = PermissionController(config: config, name: app.displayName)
             let setup = try SetupController(dir: dir, config: bundled("setup"))
-            return AppRuntime(gate: gate, setup: setup, config: config)
+            let recording = RecordingController(store: store, config: config, name: app.displayName)
+            recording.allowed = { permissions.allowed }
+            permissions.update = { source, state in
+                setup.permissionChanged(source, state: state)
+                recording.permissionsChanged(permissions.allowed)
+            }
+            setup.permissionCheck = { Task { await permissions.firstLaunch() } }
+            return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -51,6 +61,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     init() { _ = AppRuntime.shared }
     var body: some Scene {
         MenuBarExtra {
+            CaptureControls(recording: AppRuntime.shared.recording, permissions: AppRuntime.shared.permissions)
+            Divider()
             Button(S.trayOpen()) { delegate.showWindow() }
             Button(S.trayQuit()) { NSApp.terminate(nil) }
         } label: { Image(nsImage: trayIcon) }
@@ -59,6 +71,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow?
     private var instanceCheckTask: Task<Void, Never>?
+    private var observers: [NSObjectProtocol] = []
     func applicationDidFinishLaunching(_ notification: Notification) {
         let runtime = AppRuntime.shared
         runtime.gate.install { [weak self] in self?.showWindow() }
@@ -68,13 +81,36 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {
             instanceCheckTask = Task {
                 defer { instanceCheckTask = nil }
-                await prepareInstanceCheck(config: runtime.config, close: { window?.performClose(nil) },
+                await prepareInstanceCheck(config: runtime.recording.config, close: { window?.performClose(nil) },
                     fail: { RunCheckReport.shared.fail($0) })
             }
         }
         #endif
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in await runtime.permissions.becameActive() }
+        })
+        let workspace = NSWorkspace.shared.notificationCenter
+        observers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in runtime.recording.willSleep() }
+        })
+        observers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in runtime.recording.didWake() }
+        })
+        Task {
+            do { try await runtime.recording.launch() }
+            catch {
+                showWindow()
+                let alert = NSAlert(); alert.messageText = S.appName(); alert.informativeText = S.errorUnexpected(error.localizedDescription)
+                alert.runModal(); NSApp.terminate(nil); return
+            }
+            await runtime.permissions.firstLaunch()
+            #if DEBUG
+            if let file = UserDefaults.standard.string(forKey: "DeliaCaptureCheck") {
+                await CaptureRunCheck.run(runtime: runtime, report: URL(filePath: file), show: showWindow)
+            }
+            #endif
+        }
     }
-
     func applicationWillTerminate(_ notification: Notification) {
         if let instanceCheckTask {
             // Termination may exit before the cancelled task gets another turn.
@@ -97,7 +133,16 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     func windowWillClose(_ notification: Notification) {
         window?.contentView = nil; window = nil; NSApp.hide(nil); NSApp.setActivationPolicy(.accessory)
     }
-
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let recording = AppRuntime.shared.recording
+        guard recording.state != .idle else { return .terminateNow }
+        recording.stop()
+        Task {
+            while recording.state != .idle { try? await Task.sleep(for: .milliseconds(recording.config.mac.writerPollMs)) }
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
 }
 @MainActor private let trayIcon: NSImage = {
     guard let image = NSImage(named: "delia-tray-solid-18") else { preconditionFailure("tray resource missing") }

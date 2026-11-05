@@ -1,6 +1,7 @@
 // The guided setup's executor (docs/specs/setup.md, design 7.11): the Mac's step list, what each step does and saving
 // the state after every event. `SetupRunner` decides which step starts; this runs it and reports back.
 
+import DeliaAudio
 import DeliaCore
 import DeliaStore
 import Foundation
@@ -27,6 +28,8 @@ final class SetupController {
     private static let steps = [
         StepDef(id: "os-version", needsUser: false, dependsOn: []),
         StepDef(id: "disk-space", needsUser: false, dependsOn: []),
+        StepDef(id: "mic-test", needsUser: true, dependsOn: []),
+        StepDef(id: "system-audio-test", needsUser: true, dependsOn: []),
     ]
 
     /// Whether setup was complete at launch, before any step ran: if not, the window opens on Setup (R13).
@@ -62,10 +65,23 @@ final class SetupController {
     /// The steps that are done or skipped (R8).
     var done: Int { runner.states.count(where: { $0.1 == .done || $0.1 == .skipped }) }
 
+    var permissionCheck: (() -> Void)?
+    func permissionChanged(_ source: CaptureSource, state: PermissionController.State) {
+        let id = source == .microphone ? "mic-test" : "system-audio-test"
+        switch state {
+        case .available: apply(.userCompleted(id))
+        case .muted, .denied, .unavailable:
+            if runner.states.first(where: { $0.0 == id })?.1 == .done { apply(.rerun(id)) }
+        case .pending, .checking: break
+        }
+    }
     func start() { apply(.start) }
     func retry(_ id: String) { apply(.retry(id)) }
     func skip(_ id: String) { apply(.userSkipped(id)) }
-    func rerun(_ id: String) { apply(.rerun(id)) }
+    func rerun(_ id: String) {
+        apply(.rerun(id))
+        if id == "mic-test" || id == "system-audio-test" { permissionCheck?() }
+    }
 
     /// Applies one event, saves the state, and runs each step the runner starts off the main actor; the step reports
     /// back with `finished` or `failed`.

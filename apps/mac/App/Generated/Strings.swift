@@ -661,4 +661,64 @@ enum S {
         let ru = "{0} %"
         return fill(pick(en, ru), [a0])
     }
+
+    static func captureTitle(_ a0: String) -> String {
+        let en = "Meeting · {0}"
+        let ru = "Встреча · {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func capturePending() -> String {
+        let en = "Transcription pending"
+        let ru = "Ожидает расшифровки"
+        return pick(en, ru)
+    }
+
+    static func captureNoSource() -> String {
+        let en = "Neither audio source could be opened. Check audio permissions in Settings."
+        let ru = "Не удалось открыть ни один источник звука. Проверьте разрешения в Настройках."
+        return pick(en, ru)
+    }
+
+    static func captureSaveFailed() -> String {
+        let en = "The recording could not be saved completely. Its audio has been kept."
+        let ru = "Запись не удалось сохранить полностью. Аудиофайлы сохранены."
+        return pick(en, ru)
+    }
+
+    static func captureMicUsage() -> String {
+        let en = "Delia records your microphone to transcribe your meetings on this Mac."
+        let ru = "Delia записывает микрофон, чтобы расшифровывать встречи на этом Mac."
+        return pick(en, ru)
+    }
+
+    static func captureSystemUsage() -> String {
+        let en = "Delia records the computer’s sound to transcribe your meetings on this Mac."
+        let ru = "Delia записывает звук компьютера, чтобы расшифровывать встречи на этом Mac."
+        return pick(en, ru)
+    }
+
+    static func captureOpenSettings() -> String {
+        let en = "Open System Settings"
+        let ru = "Открыть Системные настройки"
+        return pick(en, ru)
+    }
+
+    static func captureMicDenied() -> String {
+        let en = "Microphone access is off. System Settings → Privacy & Security → Microphone."
+        let ru = "Доступ к микрофону выключен. Системные настройки → Конфиденциальность и безопасность → Микрофон."
+        return pick(en, ru)
+    }
+
+    static func captureSystemDenied() -> String {
+        let en = "System audio is unavailable. System Settings → Privacy & Security → Screen & System Audio Recording."
+        let ru = "Звук компьютера недоступен. Системные настройки → Конфиденциальность и безопасность → Запись экрана и системного аудио."
+        return pick(en, ru)
+    }
+
+    static func captureSourceState(_ a0: String, _ a1: String) -> String {
+        let en = "{0}: {1}"
+        let ru = "{0}: {1}"
+        return fill(pick(en, ru), [a0, a1])
+    }
 }

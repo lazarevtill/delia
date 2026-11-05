@@ -17,7 +17,7 @@ On Windows seven steps are defined, all automatic:
 - `model-parakeet`, `model-gigaam` and `model-diarizer`, which depend on `disk-space`. Each runs `install_set` for the set `shared/config/speech.json` names for its engine or for the diarizer ([Speech to text](speech.md)): `parakeet-tdt-0.6b-v3-int8`, `gigaam-v3-e2e-rnnt` and `diarizer-pyannote3-campplus` ([Model downloads](models.md)). Each shows how far it is in percent while it runs.
 - `mic-test` and `system-audio-test`, with no dependencies. Each opens the device a recording would use ([Recording and transcription](recording.md) R15) for `probeSeconds` (R16).
 
-On the Mac two steps are defined, both automatic and with no dependencies: `os-version` and `disk-space`.
+On the Mac all four steps have no dependencies: automatic `os-version` and `disk-space`, and external permission steps `mic-test` and `system-audio-test`. The external steps use no automatic worker slot. They remain waiting while an OS dialog or missing permission is unresolved and become done only after a passing probe. First-launch OS requests start automatically, microphone first and system audio second. The app has no model downloads or blank first-note editor; a blank first note is a separate Mac design requirement, outside R13.
 
 ## Rules
 
@@ -34,9 +34,9 @@ On the Mac two steps are defined, both automatic and with no dependencies: `os-v
 - **R11** Versions compare as dotted numbers, with missing parts read as 0 (`15` = `15.0.0`). Each part is ASCII digits only, at most 18446744073709551615 (2^64 − 1). A version with any other part, such as a letter, a sign or an empty part, cannot be compared, and the check fails with `setup.fail.os-unknown`.
 - **R12** `disk-space` passes when the free bytes on the data folder's volume are at least `minFreeDiskBytes`. An error reading them fails the step with the OS error.
 - **R13 (manual)** The app is usable during setup. Setup is a page, never a modal, and the first launch opens on it.
-- **R14 (manual)** Settings → Setup lists every step with its state, Retry or Skip on a failed step, and Run again on a done or skipped step.
+- **R14 (manual)** Settings → Setup lists every step with its state. Windows automatic failures show Retry or Skip, and done or skipped steps show Run again. Mac automatic checks retain these controls; external permission steps show waiting and Skip until resolved, with Run again on done/skipped steps. Only authorization denial shows a source-specific Settings card. Activation rechecks automatically, without a timer or Retry.
 - **R15** At launch, a model step saved as done whose set is not installed is run again (`rerun`), before `start` (R1).
-- **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds` that is not all exact digital silence, which a muted microphone sends (`setup.fail.mic-muted`). `system-audio-test` passes when the loopback opens. Both probes fail if the stream reports an error during the probe. Neither keeps any audio. A failure names its cause.
+- **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds` that is not all exact digital silence, which a muted microphone sends (`setup.fail.mic-muted`). `system-audio-test` passes when the loopback opens. Both probes fail if the stream reports an error during the probe. Neither keeps any audio. A failure names its cause. Windows uses automatic failure/retry controls. Mac permission steps instead remain waiting on denial, unavailable hardware or mute; a muted microphone shows `setup.fail.mic-muted` and is still available to Record. A saved done permission returns to waiting when the current probe no longer passes. Microphone authorization waits separately from bounded driver opening; the system probe actually constructs/starts the tap and aggregate. Sampling starts after the permission operation and successful open, for the full probe interval. A timed-out open never grants or denies permission and retains its source lease through late cleanup. Denial has one Settings card per source, after the OS request; activation rechecks it.
 
 ## Settings and defaults
 
@@ -63,7 +63,7 @@ The data folder holds `setup-state.json`: `{"version": 1, "steps": {"<id>": "don
 
 ## Failure and privacy
 
-- Setup downloads only the pinned models, through `delia-net` ([Model downloads](models.md)).
+- Windows setup downloads only the pinned models, through `delia-net` ([Model downloads](models.md)).
 - A failed step shows its reason.
 - The device tests keep no audio: only whether audio arrived and its peak.
 
@@ -121,6 +121,7 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 
 - Mac: `apps/mac/Packages/DeliaCore`: the runner (R1 to R10) and the free-space comparison and the rounded-down gigabytes of R12 in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/SetupRunner.swift`, R11 in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Version.swift`, the fixture test in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/SetupTests.swift`.
 - Mac: `apps/mac/Packages/DeliaKit`: the saved state in `apps/mac/Packages/DeliaKit/Sources/DeliaStore/SetupState.swift` and the free space of R12 in `apps/mac/Packages/DeliaKit/Sources/DeliaStore/Disk.swift`.
+- Mac: `apps/mac/App/PermissionController.swift` and `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/PermissionProbe.swift`: ordered authorization, off-thread bounded opening and activation rechecks (R16), tested in `apps/mac/Packages/DeliaKit/Tests/DeliaAudioTests/PermissionProbeTests.swift`.
 - Mac: `apps/mac/App`: the step list, what each step does and saving after every event in `apps/mac/App/SetupController.swift`; opening the first launch on the Setup page (R13) in `apps/mac/App/DeliaApp.swift` and `apps/mac/App/MainWindow.swift`; the Setup page `apps/mac/App/Pages/SetupPage.swift`, the Setup section of `apps/mac/App/Pages/SettingsPage.swift` and the step list both show, `apps/mac/App/Pages/StepList.swift`.
 - Windows: `apps/windows/crates/delia-core`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/windows/crates/delia-core/src/setup.rs`, R11 in `apps/windows/crates/delia-core/src/version.rs`, the fixture test in `apps/windows/crates/delia-core/tests/fixtures.rs`.
 - Windows: `apps/windows/crates/delia-audio`: the device test of R16 in `apps/windows/crates/delia-audio/src/probe.rs`.
