@@ -158,7 +158,7 @@ func run() async throws {
     let wallStart = now()
     switch mode {
     case "transcribe":
-        let total = try wavSampleCount(wav)
+        let total = try strictWavSamples(wav)
         if hour && seconds(total) < 3600 {
             throw BenchError(description: "the hour run needs at least 3600 s of audio; the WAV holds \(seconds(total)) s")
         }
@@ -282,7 +282,7 @@ func strictWavSamples(_ url: URL) throws -> Int {
         u16(20) == 1, u16(22) == 1, u32(24) == 16000, u32(28) == 32000,
         u16(32) == 2, u16(34) == 16, ascii(36, "data"), size >= 44,
         UInt64(u32(4)) + 8 == size, UInt64(u32(40)) + 44 == size, u32(40) % 2 == 0
-    else { throw BenchError(description: "a meeting WAV must be complete canonical 16 kHz mono PCM16") }
+    else { throw BenchError(description: "a WAV must be complete canonical 16 kHz mono PCM16") }
     return Int(u32(40) / 2)
 }
 

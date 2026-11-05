@@ -114,6 +114,8 @@ delia-speech-bench gigaam-reference transcribe <models folder> <checkout> <outpu
 delia-speech-bench gigaam-reference transcribe <models folder> <checkout> <output.json> --manifest <path> --hypotheses <json>
 ```
 
+Single-file transcription validates the complete canonical 16 kHz mono PCM16 WAV before the hour-duration check and before loading a model. Stereo, a different sample rate, or a truncated file fails without a measurement artifact.
+
 All raw paths must be absolute before URLs are constructed. Meeting mode omits the positional WAV and rejects `--reference`, `--hour`, `--energy-ready`, `load` and `placement`. The two GigaAM switches are exclusive, require meeting mode, reject `--variant`, and load no engine. Unknown and repeated options fail. Existing output paths are refused. The final JSON is written atomically only after every item succeeds.
 
 Parakeet loads and warms once. Every item runs in manifest order through the reader-based Delia transcriber with the engine's own chunk plan; each read checks utility QoS and Swift priority. JSON retains manifest, WAV and text SHA-256 values. Each item records normalized reference words, word distance and WER. Manifest `words` remains metadata: the denominator comes from DeliaCore's `normalizedWords`. Each language's WER is its sum of errors divided by its sum of normalized reference words. `threeLanguageMean` is the equal-weight arithmetic mean of English, Spanish and Russian WER; German and French are reported when present but never change that mean. `wordWeightedWER` pools all reference words. WERs in JSON are fractions; multiply by 100 for displayed percentages and percentage-point comparisons. Never average the 57 item percentages to select a variant.

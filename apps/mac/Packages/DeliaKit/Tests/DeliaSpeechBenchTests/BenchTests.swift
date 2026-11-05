@@ -384,3 +384,37 @@ private actor FakeBenchEngine: SpeechEngine {
     #expect(benchDiagnostic(BenchError(description: "every path is absolute: relative.wav"))
         == "delia-speech-bench: every path is absolute: relative.wav\n")
 }
+
+// spec: speech R2 R6 R8
+@Test func singleFileBenchRejectsStereoAndWrongRateBeforeLoading() throws {
+    let package = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let checkout = package.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let bench = package.appending(path: ".build/debug/delia-speech-bench")
+    for (channels, rate) in [(UInt16(2), UInt32(16000)), (UInt16(1), UInt32(48000)), (UInt16(2), UInt32(48000))] {
+        let f = try Fixture(); defer { f.remove() }
+        _ = try f.item("input", "en", "one")
+        let wav = f.root.appending(path: "input.wav"), output = f.root.appending(path: "result.json")
+        var header = Data(try Data(contentsOf: wav).prefix(44))
+        func u16(_ offset: Int, _ n: UInt16) { header[offset] = UInt8(n & 255); header[offset + 1] = UInt8(n >> 8) }
+        func u32(_ offset: Int, _ n: UInt32) { u16(offset, UInt16(n & 65535)); u16(offset + 2, UInt16(n >> 16)) }
+        let bytes = 600 * rate * UInt32(channels) * 2
+        u32(4, bytes + 36); u16(22, channels); u32(24, rate)
+        u32(28, rate * UInt32(channels) * 2); u16(32, channels * 2); u32(40, bytes)
+        try header.write(to: wav)
+        let file = try FileHandle(forWritingTo: wav)
+        try file.truncate(atOffset: UInt64(bytes) + 44); try file.close()
+        for hour in [false, true] {
+            let child = Process(), errors = Pipe()
+            child.executableURL = bench
+            child.arguments = ["parakeet-coreml", "transcribe", wav.path, f.root.appending(path: "missing-models").path,
+                               checkout.path, output.path] + (hour ? ["--hour"] : [])
+            child.standardOutput = FileHandle.nullDevice; child.standardError = errors
+            try child.run()
+            let diagnostic = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            child.waitUntilExit()
+            #expect(child.terminationStatus == 1)
+            #expect(diagnostic.contains("complete canonical 16 kHz mono PCM16"), "format must precede model loading and the hour check: \(diagnostic)")
+            #expect(!FileManager.default.fileExists(atPath: output.path))
+        }
+    }
+}
