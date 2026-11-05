@@ -77,7 +77,7 @@ struct CaptureHardwareTests {
             try #require(player.terminationStatus == 0)
             try await Task.sleep(for: .seconds(checks.toneTailSeconds))
             let click = mach_continuous_time()
-            let result = try await session.stop(at: click)
+            let result = try await reportCaptureStop({ try await session.stop(at: click) }).get()
             try #require(result.sources.allSatisfy { $0.info.received && $0.packets > 0 },
                 "Both sources must supply actual packets; check permissions/devices: \(sourceState(result.sources))")
             try requireCaptured(result, at: clock.position(click))
@@ -89,8 +89,7 @@ struct CaptureHardwareTests {
             for source in CaptureSource.allCases { try #require(try recordedSampleCount(dir.appending(path: source.file)) == result.samples) }
             try Data("PASS two-source alignment\n".utf8).write(to: dir.appending(path: "result.txt"))
         } catch {
-            _ = try? await session.stop(at: mach_continuous_time())
-            throw error
+            try await cleanupAfterFailure(error, stop: { try await session.stop(at: mach_continuous_time()) })
         }
     }
     // spec: recording R13
@@ -106,7 +105,7 @@ struct CaptureHardwareTests {
             let starting = Task { await session.start() }
             try await Task.sleep(for: .seconds(checks.stopAfterSeconds))
             let click = mach_continuous_time()
-            let result = try await session.stop(at: click)
+            let result = try await reportCaptureStop({ try await session.stop(at: click) }).get()
             try #require(await starting.value)
             try #require(result.sources.allSatisfy { $0.info.received && $0.packets > 0 },
                 "Both sources must supply actual packets; check permissions/devices: \(sourceState(result.sources))")
@@ -117,8 +116,7 @@ struct CaptureHardwareTests {
             for source in CaptureSource.allCases { try #require(try recordedSampleCount(dir.appending(path: source.file)) == result.samples) }
             try Data("PASS stop at click\n".utf8).write(to: dir.appending(path: "result.txt"))
         } catch {
-            _ = try? await session.stop(at: mach_continuous_time())
-            throw error
+            try await cleanupAfterFailure(error, stop: { try await session.stop(at: mach_continuous_time()) })
         }
     }
     // spec: recording R34 R36
@@ -134,10 +132,22 @@ struct CaptureHardwareTests {
                 "Both sources must open and supply actual packets; check permissions/devices: \(sourceState(before))")
             await session.pause()
             try #require(try await session.snapshot().allSatisfy { !$0.connected })
-            let start = try await session.live(.system)
+            var pauseStarts: [CaptureSource: Int] = [:]
+            for source in CaptureSource.allCases {
+                let start = try await session.live(source)
+                pauseStarts[source] = start.start + start.samples.count
+            }
             try await Task.sleep(for: .seconds(checks.pauseSeconds))
-            let paused = try await session.live(.system)
-            try #require(paused.start + paused.samples.count > start.start + start.samples.count)
+            var pauseIntervals: [CaptureSource: Range<Int>] = [:]
+            for source in CaptureSource.allCases {
+                let paused = try await session.live(source)
+                let start = try #require(pauseStarts[source])
+                let end = paused.start + paused.samples.count
+                try #require(end > start)
+                let interval = start..<end
+                try requirePauseSilence(paused, in: interval)
+                pauseIntervals[source] = interval
+            }
             try #require(await session.resume())
             let deadline = ContinuousClock.now + .seconds(checks.timeoutSeconds)
             var after = try await session.snapshot()
@@ -145,15 +155,15 @@ struct CaptureHardwareTests {
                 try await Task.sleep(for: .milliseconds(checks.pollMs)); after = try await session.snapshot()
             }
             try #require(zip(before, after).allSatisfy { $1.connected && $1.packets > 0 && $1.generation > $0.generation })
-            let click = mach_continuous_time(), result = try await session.stop(at: click)
+            let click = mach_continuous_time(), result = try await reportCaptureStop({ try await session.stop(at: click) }).get()
             try #require(result.sources.allSatisfy { $0.info.received && $0.packets > 0 },
                 "Both sources must supply actual packets; check permissions/devices: \(sourceState(result.sources))")
             try requireCaptured(result, at: clock.position(click))
             for source in CaptureSource.allCases { try #require(try recordedSampleCount(dir.appending(path: source.file)) == result.samples) }
+            try requireFinalizedPauseSilence(dir, intervals: pauseIntervals)
             try Data("PASS real Pause Resume\n".utf8).write(to: dir.appending(path: "result.txt"))
         } catch {
-            _ = try? await session.stop(at: mach_continuous_time())
-            throw error
+            try await cleanupAfterFailure(error, stop: { try await session.stop(at: mach_continuous_time()) })
         }
     }
     // spec: recording R27
@@ -168,7 +178,7 @@ struct CaptureHardwareTests {
             await Task.detached { player.waitUntilExit() }.value
             try #require(player.terminationStatus == 0)
             try await Task.sleep(for: .seconds(checks.toneTailSeconds))
-            let result = try await session.stop(at: mach_continuous_time())
+            let result = try await reportCaptureStop({ try await session.stop(at: mach_continuous_time()) }).get()
             try #require(result.isComplete, "Stop must finalize both WAVs and close every hardware resource")
             let modelRoot = try #require(ProcessInfo.processInfo.environment["DELIA_MODELS_DIR"])
             let speech = try SpeechConfig(json: Data(contentsOf: root.appending(path: "shared/config/speech.json")))
@@ -185,8 +195,7 @@ struct CaptureHardwareTests {
                 "fileWER": fileRate, "systemWER": capturedRate, "margin": checks.werMargin], options: [.sortedKeys])
                 .write(to: dir.appending(path: "wer.json"))
         } catch {
-            _ = try? await session.stop(at: mach_continuous_time())
-            throw error
+            try await cleanupAfterFailure(error, stop: { try await session.stop(at: mach_continuous_time()) })
         }
     }
 }
@@ -256,4 +265,160 @@ private struct ScoringEngine: SpeechEngine {
     result.finalization = .complete
     result.cleanupPendingSources = [.microphone]
     #expect(throws: CaptureRuleError.self) { try requireCaptured(result, at: 3200) }
+}
+
+// Every Stop reports its own outcome before the caller checks it or retries cleanup.
+private func reportCaptureStop(_ stop: () async throws -> CaptureResult,
+                               report: (String) -> Void = { Issue.record(Comment(rawValue: $0)) }) async -> Result<CaptureResult, any Error> {
+    do {
+        let result = try await stop()
+        for source in result.sources {
+            for failure in source.cleanupFailures {
+                report("capture.cleanup.hal source=\(source.info.kind.rawValue) operation=\(failure.operation.rawValue) object=\(failure.object) status=\(failure.status)")
+            }
+        }
+        for source in result.cleanupPendingSources { report("capture.cleanup.pending source=\(source.rawValue)") }
+        if case .incomplete(let sources) = result.finalization {
+            report("capture.finalization.incomplete")
+            for source in sources { report("capture.finalization.pending source=\(source.rawValue)") }
+        }
+        return .success(result)
+    } catch {
+        // Do not interpolate an NSError, its domain, userInfo or localized description.
+        report("capture.cleanup.stop.failed")
+        return .failure(error)
+    }
+}
+private func cleanupAfterFailure(_ original: any Error, stop: () async throws -> CaptureResult,
+                                 report: (String) -> Void = { Issue.record(Comment(rawValue: $0)) }) async throws -> Never {
+    // The returned outcome has already been reported, independently of the primary failure.
+    _ = await reportCaptureStop(stop, report: report)
+    throw original
+}
+private enum HardwareTestFailure: Error { case original, stop }
+
+// spec: recording R17 R36
+@Test func cleanupReportsThrownStopWithoutReplacingTheOriginalFailure() async {
+    var codes: [String] = [], attempts = 0
+    do {
+        try await cleanupAfterFailure(HardwareTestFailure.original, stop: {
+            attempts += 1
+            throw HardwareTestFailure.stop
+        }, report: { codes.append($0) })
+    } catch {
+        #expect(error as? HardwareTestFailure == .original)
+    }
+    #expect(attempts == 1)
+    #expect(codes == ["capture.cleanup.stop.failed"])
+}
+
+// spec: recording R17 R36
+@Test func cleanupReportsEveryIncompleteResultWithoutReplacingTheOriginalFailure() async {
+    var source = SourceSnapshot(info: SourceInfo(.microphone), connected: false, level: 0)
+    source.cleanupFailures = [HALCleanupFailure(operation: .destroyIOProc, object: 17, status: -50),
+                              HALCleanupFailure(operation: .removeListener, object: 18, status: -51)]
+    let result = CaptureResult(finalization: .incomplete([.system, .microphone]),
+        cleanupPendingSources: [.microphone, .system], samples: 3200, sources: [source])
+    var codes: [String] = [], attempts = 0
+    do {
+        try await cleanupAfterFailure(HardwareTestFailure.original, stop: {
+            attempts += 1
+            return result
+        }, report: { codes.append($0) })
+    } catch {
+        #expect(error as? HardwareTestFailure == .original)
+    }
+    #expect(attempts == 1)
+    #expect(codes == [
+        "capture.cleanup.hal source=microphone operation=destroyIOProc object=17 status=-50",
+        "capture.cleanup.hal source=microphone operation=removeListener object=18 status=-51",
+        "capture.cleanup.pending source=microphone", "capture.cleanup.pending source=system",
+        "capture.finalization.incomplete", "capture.finalization.pending source=system",
+        "capture.finalization.pending source=microphone",
+    ])
+}
+
+// spec: recording R17 R36
+@Test func completeCleanupPreservesTheOriginalFailureWithoutExtraIssues() async {
+    var codes: [String] = []
+    do {
+        try await cleanupAfterFailure(HardwareTestFailure.original,
+            stop: { CaptureResult(samples: 3200, sources: []) }, report: { codes.append($0) })
+    } catch {
+        #expect(error as? HardwareTestFailure == .original)
+    }
+    #expect(codes.isEmpty)
+}
+
+private func requirePauseSilence(_ slice: LiveSlice, in interval: Range<Int>) throws {
+    guard !interval.isEmpty, interval.lowerBound >= slice.start,
+          interval.upperBound <= slice.start + slice.samples.count,
+          slice.samples[(interval.lowerBound - slice.start)..<(interval.upperBound - slice.start)].allSatisfy({ $0 == 0 })
+    else { throw CaptureRuleError.invalid }
+}
+
+// spec: recording R34 R36
+@Test func pauseSilenceRejectsNonzeroSamplesOnEitherSource() throws {
+    for source in CaptureSource.allCases {
+        let interval = 12..<15
+        let silent = LiveSlice(start: 10, samples: [0.25, -0.25, 0, 0, 0, 0.5])
+        try requirePauseSilence(silent, in: interval)
+        for index in interval {
+            for nonzero: Float in [0.25, -0.25, .nan] {
+                var samples = silent.samples
+                samples[index - silent.start] = nonzero
+                #expect(throws: CaptureRuleError.self, "source=\(source.rawValue)") {
+                    try requirePauseSilence(LiveSlice(start: silent.start, samples: samples), in: interval)
+                }
+            }
+        }
+    }
+}
+
+// spec: recording R34 R36
+@Test func pauseSilenceRequiresTheEntireNonemptyInterval() {
+    let silent = LiveSlice(start: 12, samples: [0, 0, 0])
+    for interval in [11..<15, 12..<16, 12..<12] {
+        #expect(throws: CaptureRuleError.self) { try requirePauseSilence(silent, in: interval) }
+    }
+}
+
+private func requireFinalizedPauseSilence(_ dir: URL, intervals: [CaptureSource: Range<Int>]) throws {
+    for source in CaptureSource.allCases {
+        guard let interval = intervals[source] else { throw CaptureRuleError.invalid }
+        let samples = try readWav(dir.appending(path: source.file), offset: interval.lowerBound, count: interval.count)
+        try requirePauseSilence(LiveSlice(start: interval.lowerBound, samples: samples), in: interval)
+    }
+}
+
+// spec: recording R34 R36
+@Test func pauseSilenceRejectsNonzeroOrShortFinalizedWavsForEitherSource() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let intervals: [CaptureSource: Range<Int>] = [.microphone: 2..<5, .system: 3..<6]
+    func writeSilentIntervals() throws {
+        try wave([0.25, 0.25, 0, 0, 0, 0.25], to: dir.appending(path: CaptureSource.microphone.file))
+        try wave([0.25, 0.25, 0.25, 0, 0, 0, 0.25], to: dir.appending(path: CaptureSource.system.file))
+    }
+    try writeSilentIntervals()
+    try requireFinalizedPauseSilence(dir, intervals: intervals)
+    for source in CaptureSource.allCases {
+        let interval = try #require(intervals[source])
+        for index in interval {
+            try writeSilentIntervals()
+            let url = dir.appending(path: source.file)
+            var samples = try readWav(url)
+            samples[index] = 0.25
+            try wave(samples, to: url)
+            #expect(throws: CaptureRuleError.self, "source=\(source.rawValue)") {
+                try requireFinalizedPauseSilence(dir, intervals: intervals)
+            }
+        }
+        try writeSilentIntervals()
+        try wave(Array(repeating: 0, count: interval.upperBound - 1), to: dir.appending(path: source.file))
+        #expect(throws: CaptureRuleError.self, "source=\(source.rawValue)") {
+            try requireFinalizedPauseSilence(dir, intervals: intervals)
+        }
+    }
 }

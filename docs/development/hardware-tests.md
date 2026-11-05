@@ -346,7 +346,7 @@ Automated guards run with ordinary package tests; the four real capture checks r
 |---|---|---|---|
 | twoSourcesKeepSilenceBeforeTheExternalTone | DELIA_HW_TESTS=1; both source permissions; quiet playback | both sources, external tone, leading system silence and equal Stop length | `_prive/capture/tone-and-stop.txt`, dual run folder |
 | stopAtPointTwoSecondsEndsAtTheClick | DELIA_HW_TESTS=1; permission decisions already resolved | Actual sources opened and supplied packets; exact Stop sample survives configured delayed teardown | stop run folder |
-| realDevicesPauseAndResumeOnTheSameTimeline | DELIA_HW_TESTS=1; both permissions | successful closes/reopens, new generations with actual packets, live pause silence and exact Stop | pause run folder |
+| realDevicesPauseAndResumeOnTheSameTimeline | DELIA_HW_TESTS=1; both permissions | successful closes/reopens, new generations with actual packets, zero samples throughout both live and finalized pause intervals, and exact Stop | pause run folder |
 | loopbackWERIsWithinThreePointsOfTheSameEngineOnFile | DELIA_HW_TESTS=1; DELIA_MODELS_DIR; selected speech engine | system capture WER within 3 percentage points of file decode | loopback log and wer.json |
 | tenThousandHeadersAndOneTwoHourNote | DELIA_SCALE_TESTS=1; local synthetic data | headers-only store list and one full note under their targets | scale log and result.json |
 | App Record/Stop | Debug launch argument; isolated data; owner-resolved permissions | actual controller, note, WAVs, close/reopen | run-check/result.txt |
@@ -355,7 +355,7 @@ Automated guards run with ordinary package tests; the four real capture checks r
 | Unplug / AirPods / sleep | owner only | recovery and continuous timeline on actual devices | manual Markdown artifacts |
 | Quiet power | three 10-minute runs on battery; sudo only by owner | CPU baseline and no self-driven idle wakeup | power captures and summary.md |
 
-Run from the repository root. The owner resolves source permissions for the process under test before hardware acceptance, makes playback quiet and runs the playback commands; no agent answers a dialog or generates desktop input. Hardware assertions fail when a required source does not open/supply packets; precreated silent WAVs cannot satisfy the Stop proof. Failed checks attempt Stop before propagating the failure, and no PASS artifact is written before every assertion succeeds.
+Run from the repository root. The owner resolves source permissions for the process under test before hardware acceptance, makes playback quiet and runs the playback commands; no agent answers a dialog or generates desktop input. Hardware assertions fail when a required source does not open/supply packets; precreated silent WAVs cannot satisfy the Stop proof. Failed checks attempt Stop and preserve the original failure. Every Stop reports cleanup failures, pending sources and incomplete finalization as separate test issues with safe codes; a thrown cleanup Stop reports `capture.cleanup.stop.failed`. HAL diagnostics contain only the source and operation enums, object id and numeric status, never raw errors or device names. No PASS artifact is written before every assertion succeeds.
 
 ```bash
 mkdir -p _prive/capture
@@ -363,7 +363,7 @@ set -o pipefail
 DELIA_HW_TESTS=1 swift test --package-path apps/mac/Packages/DeliaKit --filter 'twoSourcesKeepSilenceBeforeTheExternalTone|stopAtPointTwoSecondsEndsAtTheClick|realDevicesPauseAndResumeOnTheSameTimeline' 2>&1 | tee _prive/capture/tone-and-stop.txt
 ```
 
-The tone is played by the separate `afplay` process because the tap excludes its own process. Do not change system volume or lower the leading-silence assertion to hide competing audio. Each dual, stop or pause run creates a UUID directory under `_prive/capture/` with its WAVs and, only on success, result.txt. Stop requires actual received packets from both sources, complete WAV finalization and hardware cleanup, and the exact click sample despite delayed teardown. The deterministic tests also reject incomplete Stop results and invalid WAV formats, and use shared normalization for scoring.
+The tone is played by the separate `afplay` process because the tap excludes its own process. Do not change system volume or lower the leading-silence assertion to hide competing audio. Each dual, stop or pause run creates a UUID directory under `_prive/capture/` with its WAVs and, only on success, result.txt. Stop requires actual received packets from both sources, complete WAV finalization and hardware cleanup, and the exact click sample despite delayed teardown. Pause records the newly appended interval separately for each source, requires complete live coverage and all-zero samples, and checks the same absolute interval in both finalized WAVs after Stop. The deterministic tests reject nonzero or truncated pause data in live slices and synthetic WAVs, preserve the primary failure alongside cleanup diagnostics, reject incomplete Stop results and invalid WAV formats, and use shared normalization for scoring.
 
 ```bash
 export DELIA_MODELS_DIR="$(python3 -c 'import json,pathlib; print(pathlib.Path.home()/"Library/Application Support"/json.load(open("shared/config/app.json"))["identifier"]/"models")')"
