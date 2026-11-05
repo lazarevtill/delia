@@ -1,6 +1,6 @@
 # Shared configuration
 
-The files in `shared/config/`, their readers in `apps/windows`, `apps/mac/App`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench`, `apps/mac/scripts/speech-energy.sh`, `tools/delialib` and `tools/gigaam-meetings.py`, and their defaults.
+The files in `shared/config/`, their readers in `apps/windows`, `apps/mac/App`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench`, `apps/mac/scripts/speech-energy.sh`, `tools/delialib` and `tools/gigaam-meetings.py` and `tools/meetings-fetch.sh`, and their defaults.
 
 ## Files and readers
 
@@ -17,6 +17,8 @@ The files in `shared/config/`, their readers in `apps/windows`, `apps/mac/App`, 
 | `shared/config/libraries.json` | sherpa-onnx 2.0.1 (Apache-2.0), onnxruntime 1.28.2 (MIT) and FluidAudio 0.18.2 (Apache-2.0), with upstream URLs. | Python generates the library notices. This is attribution metadata, not a dependency resolver. |
 | `shared/config/ported.json` | Source path, origin revision and license for each ported-code attribution. | Python generates the ported-code notices. This is not runtime configuration. |
 | `shared/config/gigaam-reference-requirements.txt` | Exact sherpa-onnx 2.0.1 and sherpa-onnx-core 2.0.1 versions and reference wheel SHA-256 hashes. | pip installs the isolated reference environment with `--only-binary=:all: --require-hashes`. Neither wheel is an app dependency. [Dependencies](dependencies.md), [Hardware tests](../development/hardware-tests.md). |
+
+| `shared/config/meetings.json` | Public meeting sources, byte ranges, cut spans, source/output hashes, attribution, licence checks and download/conversion settings. | `tools/meetings-fetch.sh` rebuilds the ignored meeting corpus and verifies every WAV/reference byte. [Hardware tests](../development/hardware-tests.md). |
 
 The Windows readers use `include_str!`, so a config edit needs a rebuild. The Mac project bundles the config directory, but the app decodes only `app.json` and `setup.json`; it links DeliaCore and DeliaStore, not DeliaSpeech. Neither app reads configuration from the checkout at runtime. The separate Mac bench, tests and development tools do read the checkout.
 
