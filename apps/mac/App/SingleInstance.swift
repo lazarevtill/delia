@@ -57,6 +57,7 @@ import Darwin
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: Double(config.mac.instanceRetryMs) / 1000))
         } while !reply.received && Date() < deadline
+        guard reply.received else { throw StartupFailure.instanceTimeout }
         return nil
     }
     // Process lifetime lease: the OS releases flock even on a crash. Never unlink the inode while it may be locked.

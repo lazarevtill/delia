@@ -68,7 +68,7 @@ xcodegen --version
 
 The last command must print the XcodeGen version in [Dependencies](../architecture/dependencies.md).
 
-From the repository root, every check of the repository and the Mac app, stopping at the first that fails. It also fails when a package passed no test, so deleting a package's tests can't leave the run green, and when `xcodegen --version` names another version.
+From the repository root, every check of the repository and the Mac app, stopping at the first that fails. It also fails when a package or startup suite passed no test, so deleting its tests can't leave the run green, and when `xcodegen --version` names another version.
 
 ```
 apps/mac/scripts/check-all.sh
@@ -82,5 +82,7 @@ swift test --package-path apps/mac/Packages/DeliaKit
 xcodegen --spec apps/mac/project.yml
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
 ```
+
+It then builds the standalone `StartupTests` bundle in Debug and Release with `xcodebuild build-for-testing` and runs each with `xcrun xctest`, enforcing a nonzero Swift Testing result. Finally it builds the Release app. The isolated process checks stay separate: `python3 apps/mac/scripts/instance-check.py` requires both app builds and no Delia already running.
 
 The script verifies XcodeGen after the package tests and before generating the project. It does not pin or verify the selected Xcode or Swift compiler. The packages build and test on their own, reading `shared/` from the checkout. The app bundles the JSON files of `shared/config/` and the brand art straight from `shared/`, through `project.yml`. `Delia.xcodeproj` and its `Info.plist` are generated, and git ignores them and `DerivedData`. [Mac](../platforms/mac.md) describes every command and the run check.

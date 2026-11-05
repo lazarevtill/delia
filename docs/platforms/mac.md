@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations and the battery energy baseline with its validation limits. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations and the battery energy baseline with its validation limits. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
 
 ## Identity
 
@@ -12,16 +12,18 @@ The Mac app's identity, data folder, menu-bar icon, main window, setup steps and
 ## Data folder
 
 - The data folder is `~/Library/Application Support/cloud.lazarev.delia/`, created after acquiring the instance lease, with the identifier from the bundled `app.json`.
-- Startup failures, including a data-folder or bundled-config error, show a generic localized unexpected-error alert with the error description, then Delia exits with code 1.
-- Debug test launches may use `-DeliaCheckData <folder>` to select an isolated data folder whose standardized path contains an `_prive` component. Release ignores this argument and always uses the normal Application Support folder.
+- Ordinary startup failures show a generic localized unexpected-error alert with the error description, then Delia exits with code 1. Test-launch failures, invalid test-data paths, Release test-data arguments and unacknowledged secondary launches log a public error code and exit 1 without an alert. A requested run-check file receives `error <code>`.
+- Debug test launches may use `-DeliaCheckData <folder>` only for an absolute path strictly inside the resolved `_prive/` of the checkout that built the executable. Before opening or creating application data, Delia rejects symlinks in the original path, resolves it and checks component-wise containment. Release rejects the argument before acquiring a lease or opening application data; it never falls back to Application Support.
 - It holds `setup-state.json` ([Storage](../architecture/storage.md)).
 - Errors go to the unified log as error codes only, with the bundle identifier as the subsystem: `/usr/bin/log show --last 1h --predicate 'subsystem == "cloud.lazarev.delia"'`. Delia writes no log file of its own.
 
 ## Single instance
 
-Before opening the data folder, Delia takes a process-lifetime flock on its own file in the per-user temporary directory. The inode is never unlinked while another launcher may have it open. A losing process posts a distributed show request to the primary, activates its NSRunningApplication and waits for the primary to acknowledge showing its window, up to recording.mac.instanceWaitMs. It then exits 0 without reading, cleaning or creating application data. The primary recreates a closed window and restores a minimized one. No polling remains in the running primary.
+Before opening the data folder, Delia takes a process-lifetime flock on its own file in the per-user temporary directory. The inode is never unlinked while another launcher may have it open. A losing process posts a distributed show request to the primary, activates its NSRunningApplication and waits for the primary to acknowledge showing its window, up to recording.mac.instanceWaitMs. Only an acknowledgement permits exit 0. A timeout logs the public code `instance-timeout` and exits 1. Neither result reads, cleans or creates application data. The primary recreates a closed window and restores a minimized one. No polling remains in the running primary.
 
-The isolated check is `python3 apps/mac/scripts/instance-check.py`, after a Debug build, with no other Delia running. It launches two actual processes, proves the secondary did not create its requested data folder, and checks the primary's own window report. Artifacts are under `_prive/capture/instance/`. Debug-only DeliaCheckData requires an `_prive` path. Release ignores this argument and always uses the normal Application Support folder; run the check only against a Debug build. It never changes the owner's setup file.
+The isolated check is `python3 apps/mac/scripts/instance-check.py`, after Debug and Release builds, with no other Delia running. It launches real processes, proves the secondary did not create its requested data folder, and checks the primary's own window report. It also suspends its own primary to verify timeout failure, checks Release refusal with and without an argument value, and rejects a Debug symlink escape. Artifacts are under `_prive/capture/instance/`. The primary retains its lease during refusal checks so a regression cannot open the owner's data. It never changes the owner's setup file.
+
+`apps/mac/Tests/StartupTests.swift` exercises the same startup helpers without launching the app: symlink and containment rejection, Release refusal, a lease holder that never acknowledges, and configuration, sleep and cancellation errors. `check-all.sh` builds and runs this test bundle in Debug and Release with a nonzero-test guard, then builds the Release app.
 
 ## The menu-bar icon
 
@@ -124,7 +126,7 @@ Run these from the repository root. [Build](../operations/build.md) says how to 
 
 | Command | What it does |
 |---|---|
-| `apps/mac/scripts/check-all.sh` | Runs every check of the repository and the Mac app and stops at the first that fails, or when a package passed no test ([Build](../operations/build.md)). Run it before every pull request: there is no macOS CI ([CI](../operations/ci.md)). |
+| `apps/mac/scripts/check-all.sh` | Runs shared checks, both package suites, the Debug and Release startup regression suites and both app builds; stops at the first that fails, or when a package passed no test ([Build](../operations/build.md)). Run it before every pull request: there is no macOS CI ([CI](../operations/ci.md)). |
 | `swift test --package-path apps/mac/Packages/DeliaCore` | Runs the pure rules' tests, the shared setup fixtures among them. |
 | `swift test --package-path apps/mac/Packages/DeliaKit` | Runs the store, audio and speech tests. |
 | `swift build --package-path apps/mac/Packages/DeliaKit -c release --product delia-speech-bench` | Builds the speech bench in Release ([Hardware tests](../development/hardware-tests.md)). |
@@ -136,7 +138,9 @@ After a change to `shared/strings/catalog.json`, run `python3 tools/delia.py str
 
 ### The run check
 
-Started with the launch argument `-DeliaRunCheck <file>`, Delia writes the page its window shows, `home`, `notes`, `settings` or `setup`, to that file whenever the window opens or changes page, and `closed` when it closes. So the check needs no Accessibility or Screen Recording access, and it sends no input: the quit is an Apple event. The check uses an isolated `_prive` data folder selected by the Debug-only `-DeliaCheckData` argument. From the repository root, after the Debug build, with no other Delia running:
+Started with the launch argument `-DeliaRunCheck <file>`, Delia writes the page its window shows, `home`, `notes`, `settings` or `setup`, to that file whenever the window opens or changes page, and `closed` when it closes. So the check needs no Accessibility or Screen Recording access, and it sends no input: the quit is an Apple event. The check uses an isolated `_prive` data folder selected by the Debug-only `-DeliaCheckData` argument. Release refuses this argument (including a missing value) before data access, logs the public code `check-data-release` and exits 1; it never uses the real data folder instead. From the repository root, after the Debug build, with no other Delia running:
+
+The Debug `-DeliaInstanceCheck YES` hook reuses the validated startup recording configuration and closes the window only after its configured sleep succeeds. Configuration, sleep and cancellation failures write `error check-configuration`, `error check-sleep` or `error check-cancelled` and log that public code. Once an error is reported, subsequent page or close notifications cannot replace it with `closed`. A report write failure is logged as `run-check-write` and its numeric error code.
 
 ```
 app=apps/mac/DerivedData/Build/Products/Debug/Delia.app

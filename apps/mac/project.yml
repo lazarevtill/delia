@@ -52,3 +52,23 @@ targets:
         Release:
           SWIFT_COMPILATION_MODE: wholemodule
     scheme: {}
+  StartupTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+      - path: App/StartupChecks.swift
+      - path: App/SingleInstance.swift
+    dependencies:
+      - package: DeliaCore
+      - package: DeliaKit
+        product: DeliaStore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cloud.lazarev.delia
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        CODE_SIGN_IDENTITY: "-"
+    scheme:
+      testTargets:
+        - StartupTests

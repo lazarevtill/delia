@@ -1,0 +1,90 @@
+import Darwin
+import DeliaCore
+import DeliaStore
+import Foundation
+import os
+
+enum StartupFailure: String, Error {
+    case checkDataInvalid = "check-data-invalid"
+    case checkDataRelease = "check-data-release"
+    case instanceTimeout = "instance-timeout"
+    case checkConfiguration = "check-configuration"
+    case checkSleep = "check-sleep"
+    case checkCancelled = "check-cancelled"
+    case startupFailed = "startup-failed"
+}
+
+func checkDataURL(_ path: String?, supplied: Bool = false) throws -> URL? {
+    #if DEBUG
+    guard let path else {
+        if supplied { throw StartupFailure.checkDataInvalid }
+        return nil
+    }
+    guard path.hasPrefix("/") else { throw StartupFailure.checkDataInvalid }
+    // Inspect the original components before standardizing: link/.. must not hide a symlink.
+    var prefix = ""
+    for component in path.split(separator: "/") {
+        prefix += "/" + component
+        var info = stat()
+        if lstat(prefix, &info) == 0 {
+            guard info.st_mode & S_IFMT != S_IFLNK else { throw StartupFailure.checkDataInvalid }
+        } else if errno != ENOENT {
+            throw StartupFailure.checkDataInvalid
+        }
+    }
+    // This Debug-only anchor belongs to the checkout that built the executable, never the launch cwd.
+    let checkout = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().resolvingSymlinksInPath()
+    let allowed = checkout.appending(path: "_prive").resolvingSymlinksInPath().pathComponents
+    let candidate = URL(filePath: path).resolvingSymlinksInPath().standardizedFileURL
+    guard candidate.pathComponents.count > allowed.count,
+          candidate.pathComponents.starts(with: allowed) else { throw StartupFailure.checkDataInvalid }
+    return candidate
+    #else
+    guard path == nil, !supplied else { throw StartupFailure.checkDataRelease }
+    return nil
+    #endif
+}
+
+@MainActor final class RunCheckReport {
+    static let shared = RunCheckReport(file: UserDefaults.standard.string(forKey: "DeliaRunCheck").map { URL(filePath: $0) })
+    private let file: URL?
+    private var failure: StartupFailure?
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "startup")
+    init(file: URL?) { self.file = file }
+    func write(_ state: String) {
+        guard failure == nil else { return }
+        writeFile(state)
+    }
+    private func writeFile(_ state: String) {
+        guard let file else { return }
+        do { try writeAtomic(Data("\(state)\n".utf8), to: file) }
+        catch { log.error("run-check-write \((error as NSError).code, privacy: .public)") }
+    }
+    func fail(_ error: StartupFailure) {
+        log.error("\(error.rawValue, privacy: .public)")
+        guard failure == nil else { return }
+        failure = error
+        writeFile("error " + error.rawValue)
+    }
+}
+
+@MainActor func prepareInstanceCheck(
+    config: CaptureConfig,
+    sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+    close: () -> Void,
+    fail: (StartupFailure) -> Void
+) async {
+    do { try config.validate() }
+    catch { fail(.checkConfiguration); return }
+    do {
+        try Task.checkCancellation()
+        try await sleep(.milliseconds(config.mac.instanceRetryMs))
+        try Task.checkCancellation()
+    } catch is CancellationError {
+        fail(.checkCancelled); return
+    } catch {
+        fail(.checkSleep); return
+    }
+    close()
+}

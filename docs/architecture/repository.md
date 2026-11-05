@@ -30,8 +30,9 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 | `apps/mac/Packages/DeliaKit/Package.resolved` | FluidAudio 0.18.2's exact revision; `Package.swift` selects the exact version with no traits. [Dependencies](dependencies.md). |
 | `apps/mac/project.yml` | XcodeGen application target, local package dependencies, shared bundle resources, macOS floor, arm64 and Swift 6 language mode. [Mac](../platforms/mac.md). |
 | `apps/mac/Base.xcconfig`, `apps/mac/Signing.example.xcconfig` | Ad-hoc signing and an optional local Apple Development signing override. [Mac](../platforms/mac.md). |
-| `apps/mac/scripts/check-all.sh` | Shared checks, both package tests with a nonzero-test guard, XcodeGen version check, project generation and debug build. [Build](../operations/build.md). |
-| `apps/mac/scripts/instance-check.py` | Two real processes with isolated Debug data; checks secondary exit 0, untouched secondary data and primary window recreation without desktop input. Artifacts go under `_prive/capture/instance/`. [Mac](../platforms/mac.md#single-instance). |
+| `apps/mac/scripts/check-all.sh` | Shared checks, both package suites and Debug/Release startup tests with nonzero-test guards, XcodeGen version check, project generation and Debug/Release app builds. [Build](../operations/build.md). |
+| `apps/mac/Tests/StartupTests.swift` | Startup helper regressions, built as a standalone test bundle from the app sources in Debug and Release. [Mac](../platforms/mac.md#single-instance). |
+| `apps/mac/scripts/instance-check.py` | Real processes with isolated Debug data; checks acknowledged exit 0, timeout exit 1, untouched secondary data, primary window recreation, Release refusal and symlink rejection without desktop input. Artifacts go under `_prive/capture/instance/`. [Mac](../platforms/mac.md#single-instance). |
 | `apps/mac/scripts/speech-energy.sh` | Release bench and paired quiet-baseline captures with powermetrics; bounded sampler/worker shutdown and terminal process attribution. Reads shared speech energy settings. Hardware measurement is opt-in; the script requires the owner's existing root authorization. [Hardware tests](../development/hardware-tests.md). |
 
 ## Shared data

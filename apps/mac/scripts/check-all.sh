@@ -1,6 +1,6 @@
 #!/bin/bash
 # Every Mac check, before every pull request (docs/operations/build.md): the shared checks, the tests of both Swift
-# packages, then the Xcode project generated and the app built. It stops at the first that fails.
+# packages, then the Xcode project, Debug/Release startup tests and both app builds. It stops at the first failure.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
@@ -21,3 +21,9 @@ if [ "$(xcodegen --version)" != "Version: $xcodegen_version" ]; then
 fi
 xcodegen --spec apps/mac/project.yml
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
+# Startup isolation and error reporting compile and run in both configurations, without launching the app.
+for configuration in Debug Release; do
+    xcodebuild -project apps/mac/Delia.xcodeproj -scheme StartupTests -configuration "$configuration" -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build-for-testing
+    xcrun xctest "apps/mac/DerivedData/Build/Products/$configuration/StartupTests.xctest" 2>&1 | tee /dev/stderr | grep -E "Test run with [1-9][0-9]* tests? .*passed" > /dev/null
+done
+xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
