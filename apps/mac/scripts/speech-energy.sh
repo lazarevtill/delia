@@ -37,14 +37,14 @@ bench="$(swift build --package-path apps/mac/Packages/DeliaKit -c release --show
 [ -x "$bench" ] || { echo "speech-energy.sh: the bench was not built" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "speech-energy.sh: the build changed the tree" >&2; exit 1; }
 mkdir -p "$gate"
-pm=""; worker=""; active_capture=""; ready=""; release=""
+pm=""; pmpid=""; worker=""; active_capture=""; ready=""; release=""
 cleanup() {
     if [ -n "$worker" ]; then
         kill "$worker" 2> /dev/null || true
         wait "$worker" 2> /dev/null || true
     fi
     if [ -n "$pm" ]; then
-        sudo -n kill -INT "$pm" 2> /dev/null || true
+        [ -z "$pmpid" ] || sudo -n kill -INT "$pmpid" 2> /dev/null || true
         wait "$pm" 2> /dev/null || true
     fi
     if [ -n "$active_capture" ]; then printf '\nDELIA_CAPTURE_FAILED\n' >> "$active_capture"; fi
@@ -53,13 +53,23 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 fail() { echo "speech-energy.sh: $*" >&2; exit 1; }
+# sudo does not pass SIGINFO on to its child, so samples are requested from powermetrics itself,
+# found among the descendants of the sudo process that started it.
+find_sampler() {
+    local c
+    for c in $(pgrep -P "$1"); do
+        if pgrep -x powermetrics | grep -qx "$c"; then echo "$c"; return 0; fi
+        find_sampler "$c" && return 0
+    done
+    return 1
+}
 # No periodic sampler races: -i 0 disables its timer. We request each sample, about one second apart.
 # The Combined line closes the tasks + CPU/GPU/ANE sample; a header alone is not a complete sample.
 complete_samples() { grep -c '^Combined Power (CPU + GPU + ANE):' "$1" 2> /dev/null || true; }
 take_sample() {
     local before waited=0
     before=$(complete_samples "$active_capture")
-    sudo -n kill -INFO "$pm" || fail "cannot request a sample"
+    sudo -n kill -INFO "$pmpid" || fail "cannot request a sample"
     while [ "$(complete_samples "$active_capture")" -le "$before" ]; do
         kill -0 "$pm" 2> /dev/null || fail "sampler died before a complete sample"
         sleep 0.1
@@ -77,6 +87,7 @@ sample() {
     pm=$!
     sleep 1
     kill -0 "$pm" 2> /dev/null || fail "powermetrics did not start"
+    pmpid=$(find_sampler "$pm") || fail "powermetrics did not start"
     if [ "$kind" = bench ]; then
         ready="$capture.ready"; release="$capture.release"
         [ ! -e "$ready" ] && [ ! -e "$release" ] || fail "stale handshake files"
@@ -106,9 +117,9 @@ sample() {
         worker=""
         take_sample
     fi
-    sudo -n kill -INT "$pm" || fail "cannot stop sampler"
+    sudo -n kill -INT "$pmpid" || fail "cannot stop sampler"
     wait "$pm" || fail "powermetrics exited with an error"
-    pm=""
+    pm=""; pmpid=""
     # Parsing also rejects a truncated sample, a missing subsystem or a missing normalized header.
     python3 - "$capture" <<'PY'
 import sys
