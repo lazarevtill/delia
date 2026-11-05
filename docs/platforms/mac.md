@@ -32,9 +32,11 @@ The Mac app's identity, data folder, menu-bar icon, main window, setup steps and
   - Settings has a Setup section with the same step list as the Setup page: each step's state and reason, Retry and Skip on a failed step, and Run again on a done or skipped one.
 - Fonts and colours are the system's, light or dark as the system is. Texts are in the system UI language ([Strings](../development/strings.md)).
 
+Home has no content after setup completes. The app has no recording, transcription, model download, note storage or export implementation.
+
 ## Setup on the Mac
 
-- Two steps, both automatic: `os-version` and `disk-space` ([Guided setup](../specs/setup.md)). They start as soon as Delia does, whether the window is open or not, and run off the main thread. The state is saved after every event.
+- Two steps, both automatic: `os-version` and `disk-space` ([Guided setup](../specs/setup.md)). They start as soon as Delia does, whether the window is open or not, and run off the main thread. After every event, the main actor attempts to save the state synchronously. A save error is logged and does not roll back the runner.
 - `os-version` compares `ProcessInfo.operatingSystemVersion`, as `major.minor.patch`, with `minVersions.macos`.
 - `disk-space` reads the space available for important use on the data folder's volume, which counts what macOS frees on demand, and compares it with `minFreeDiskBytes`. A shortfall shows both sizes in gigabytes, rounded down to one decimal; a read that fails shows what macOS said.
 - A saved state that cannot be read is not written at that launch, so its done and skipped steps are still there at the next one.
@@ -60,7 +62,7 @@ After a change to `shared/strings/catalog.json`, run `python3 tools/delia.py str
 
 ### The run check
 
-Started with the launch argument `-DeliaRunCheck <file>`, Delia writes the page its window shows, `home`, `notes`, `settings` or `setup`, to that file whenever the window opens or changes page, and `closed` when it closes. So the check needs no Accessibility or Screen Recording access, and it sends no input: the quit is an Apple event. From the repository root, after the debug build, with no other Delia running:
+Started with the launch argument `-DeliaRunCheck <file>`, Delia writes the page its window shows, `home`, `notes`, `settings` or `setup`, to that file whenever the window opens or changes page, and `closed` when it closes. So the check needs no Accessibility or Screen Recording access, and it sends no input: the quit is an Apple event. The check uses the real Application Support folder and replaces its setup state. Run it in a test macOS user account. From the repository root, after the debug build, with no other Delia running:
 
 ```
 app=apps/mac/DerivedData/Build/Products/Debug/Delia.app
@@ -71,7 +73,7 @@ rm -f "$state" "$report"
 open "$app" --args -DeliaRunCheck "$report"
 ```
 
-1. Removing `setup-state.json` starts setup afresh. Within 10 s, `cat "$report"` prints `setup`, and `cat "$state"` holds `disk-space` and `os-version`, both `done`.
+1. Removing `setup-state.json` starts setup afresh. With enough disk space on a supported OS, within 10 s, `cat "$report"` prints `setup`, and `cat "$state"` holds `disk-space` and `os-version`, both `done`.
 2. `osascript -e 'quit app "Delia"'`. Within 5 s, `pgrep -x Delia` prints nothing.
 3. `rm "$report"`, then `open "$app" --args -DeliaRunCheck "$report"` again. After 10 s, `pgrep -x Delia` prints one process id and `$report` does not exist: setup is complete, so no window opened.
 4. `osascript -e 'quit app "Delia"'`.
