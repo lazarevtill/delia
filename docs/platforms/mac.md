@@ -135,7 +135,7 @@ The preserved exit status is in `_prive/gate/695211924b1641516a017cf3b580e8084d0
 
 ## Speech bench measurements
 
-Measured on 2026-11-05 on Apple M3, 16 GiB, 8 logical processors, macOS 27.0.1. The Release executable was built from clean, pushed implementation `8c2ed28d50016b2ee061e7607caad1c03169f57f`. The power-source snapshots both report **AC Power**, so these load/hour results are observations on AC, not a qualified battery baseline. Every run was a separate process; load and decode checks recorded utility QoS and utility Swift task priority. No energy measurement was made. [Hardware tests](../development/hardware-tests.md) contains every command, input recipe and limitation.
+Measured on 2026-11-05 on Apple M3, 16 GiB, 8 logical processors, macOS 27.0.1. The load, short-reference, hour, placement and GigaAM reference results use the Release executable built from clean, pushed implementation `8c2ed28d50016b2ee061e7607caad1c03169f57f`. The Parakeet meeting measurements below use `e432aa2028f1165ccdefa62aa74654dfab2a49ba`. The power-source snapshots report **AC Power**, so these are observations on AC, not a qualified battery baseline. Every run was a separate process; load and decode checks recorded utility QoS and utility Swift task priority. These bench runs do not measure energy. [Hardware tests](../development/hardware-tests.md) contains every command, input recipe and limitation.
 
 ### Meeting accuracy and engine decision
 
@@ -153,11 +153,31 @@ The two GigaAM references use the isolated CPython 3.15.2 environment with sherp
 | `gigaam-v3-e2e-rnnt` | 19.40 % (753/3882) | Only comparator for the Russian rule |
 | `gigaam-v3-rnnt` | 17.26 % (670/3882) | Informational only; never selects the Russian engine |
 
-Ultra is the accuracy leader by 0.7713 percentage points in the three-language mean, beyond the 0.5-point energy tie threshold. Both variants passed the latest English R7, Spanish R10 and word-time R11 accuracy checks at `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`; their short-reference WERs were reproduced by the bench at the implementation SHA above. For Ultra, the Russian comparison is **15.9196 % ≤ 19.3972 % + 2 points = 21.3972 %** and its FLEURS Russian result is **0 % ≤ 12 %**. Both conditions pass, so Ultra is selected with Parakeet for Russian.
+Ultra is the accuracy leader by 0.7713 percentage points in the three-language mean, beyond the 0.5-point energy tie threshold. Both variants passed the latest English R7, Spanish R10 and word-time R11 accuracy checks at `f6e26336f7fb2101cc9449c23d95ba4ae7645d5c`; their short-reference WERs were reproduced by the bench at `8c2ed28d50016b2ee061e7607caad1c03169f57f`. For Ultra, the Russian comparison is **15.9196 % ≤ 19.3972 % + 2 points = 21.3972 %** and its FLEURS Russian result is **0 % ≤ 12 %**. Both conditions pass, so Ultra is selected with Parakeet for Russian.
 
 The evidence index records the final decision as `variant: ultra`, `russian: parakeet`, with both means, operands and original evidence entries preserved. The accuracy gap exceeds the tie threshold, so energy is only the battery baseline and is reserved to the owner. No product sherpa engine is built or measured.
 
 These are relative results on public corpus excerpts. AMI references are verbatim, including overlapping speech; the Russian and Spanish references are edited. Russian boundaries were checked using GigaAM alignment, and Spanish includes VoxPopuli training-split material. This set does not establish unbiased unseen-meeting accuracy. Source metadata, licences, reference kinds and per-item scores remain in each meeting artifact and its preserved provenance files.
+
+### Meeting decoding
+
+The Release executable from clean, pushed implementation `e432aa2028f1165ccdefa62aa74654dfab2a49ba` measured both variants on **AC Power**, one process per variant over all 57 items (4,820.2011875 s of audio). Every per-item score, language WER and aggregate mean exactly matches the original `8c2ed28d50016b2ee061e7607caad1c03169f57f` meeting artifacts, as do the input, manifest and speech-configuration hashes. Both runs exited 0, recorded utility QoS and task priority, and produced no stderr diagnostics.
+
+Decode wall and CPU times below cover only the reader-based transcription calls. Text joining, normalization, scoring and JSON conversion are excluded. The older meeting artifacts include scoring in their decode time and remain indexed under their original SHA. These are single-run observations; a quiet otherwise-idle host was not established, so differences from those older timings cannot be attributed solely to the timing boundary.
+
+| Variant | Decode s | Decode CPU s | Real-time factor |
+|---|---:|---:|---:|
+| `v3` | 36.074 | 41.938 | 133.62× |
+| `ultra` | 35.714 | 41.510 | 134.97× |
+
+The new entries in `_prive/gate/evidence.json` retain all per-item and aggregate scores, measured times, input hashes and supporting artifacts. Every filename in this table is relative to `_prive/gate/e432aa2028f1165ccdefa62aa74654dfab2a49ba/`; that SHA is the tested implementation. All previous entries and the existing decision are preserved.
+
+| Entry | Artifact | SHA-256 |
+|---|---|---|
+| `meetings-v3-e432aa2` | `meetings-v3.json` | `e830d4299876e31e15bcad976f10c94dddb947e4a6901b2838ac229a14747242` |
+| `meetings-ultra-e432aa2` | `meetings-ultra.json` | `6c3858dea3be228f81a1c0743a82ba864c5392e731ff3ed71de922f4694b7500` |
+
+The same folder holds the exact commands, Release build log, input/model verification, preserved corpus provenance and configuration, power-source snapshots, stdout, stderr and exit-status files, all indexed with their hashes.
 
 ### Load and first-decode readiness
 
