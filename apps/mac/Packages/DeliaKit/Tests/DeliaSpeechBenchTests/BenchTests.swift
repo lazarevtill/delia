@@ -75,7 +75,7 @@ private actor FakeBenchEngine: SpeechEngine {
     try f.save([f.item("a", "en", "one two", samples: pcm), f.item("b", "es", "tres", samples: [0, 0])])
     let set = try MeetingSet.load(f.manifest)
     let engine = FakeBenchEngine(["one", "two", "extra"])
-    let scores = try await scoreMeetings(set, engine: engine, checkPriority: {})
+    let scores = try await scoreMeetings(set, engine: engine, checkPriority: {}).scores
     let expected = planChunks(pcm.map { Float($0) / 32768 }, plan: engine.chunkPlan).filter { !$0.silent }
     let calls = await engine.calls
     #expect(calls.count == expected.count)
@@ -157,7 +157,7 @@ private actor FakeBenchEngine: SpeechEngine {
     try f.save([f.item("a", "ru", "one")])
     let output = f.root.appending(path: "result.json")
     await #expect(throws: (any Error).self) {
-        let scores = try await scoreMeetings(MeetingSet.load(f.manifest), engine: FakeBenchEngine([nil]), checkPriority: {})
+        let scores = try await scoreMeetings(MeetingSet.load(f.manifest), engine: FakeBenchEngine([nil]), checkPriority: {}).scores
         try writeResult(try jsonObject(scores), output: output)
     }
     #expect(!FileManager.default.fileExists(atPath: output.path))
@@ -329,4 +329,58 @@ private actor FakeBenchEngine: SpeechEngine {
         try writeResult([:], output: output, energyReady: alias, flush: { _ in }, acknowledge: { "wrong" })
     }
     #expect(!FileManager.default.fileExists(atPath: output.path))
+}
+
+// spec: speech R6 R8
+@Test func failedCPUReadingLeavesNoMeasurement() async throws {
+    #expect(try cpuSeconds() >= 0)
+    #expect(try cpuSeconds(read: { usage in
+        usage.pointee.ru_utime.tv_sec = 2
+        usage.pointee.ru_stime.tv_usec = 500_000
+        return 0
+    }) == 2.5)
+    let f = try Fixture(); defer { f.remove() }
+    try f.save([f.item("a", "en", "one")])
+    // Fail both the reading before transcription and the reading after it.
+    for failedRead in 1...2 {
+        var readings = 0
+        let output = f.root.appending(path: "result.json")
+        var flushed = false
+        await #expect(throws: BenchError.self) {
+            let measured = try await scoreMeetings(MeetingSet.load(f.manifest), engine: FakeBenchEngine(["one", ""]),
+                checkPriority: {}, cpu: {
+                    readings += 1
+                    return try cpuSeconds(read: { _ in readings == failedRead ? -1 : 0 })
+                })
+            try writeResult(try jsonObject(measured.scores), output: output, flush: { _ in flushed = true })
+        }
+        #expect(!flushed)
+        #expect(!FileManager.default.fileExists(atPath: output.path))
+    }
+}
+
+@Test func meetingDecodeTimingExcludesScoring() async throws {
+    let f = try Fixture(); defer { f.remove() }
+    try f.save([f.item("a", "en", "one"), f.item("b", "es", "two")])
+    var wall = 0.0, cpu = 0.0
+    let measured = try await scoreMeetings(MeetingSet.load(f.manifest), engine: FakeBenchEngine(["one", "", "two", ""]),
+        checkPriority: {}, wall: { wall += 2; return wall }, cpu: { cpu += 3; return cpu },
+        score: { set, texts in
+            // Deterministic slow scorer: advance both clocks, including normalization/scoring work.
+            wall += 1000; cpu += 1000
+            return try scoreTexts(set, texts: texts)
+        })
+    #expect(wall >= 1000 && cpu >= 1000, "the slow scorer ran")
+    #expect(measured.decodeSeconds == 4, "only the two transcription intervals")
+    #expect(measured.decodeCpuSeconds == 6, "no scoring or JSON CPU time")
+    #expect(measured.scores.items.count == 2)
+}
+
+@Test func externalBenchErrorsUseCodesWithoutTheirDescriptions() {
+    let privateText = "synthetic transcript and reference sentinel"
+    let external = NSError(domain: "com.apple.CoreML", code: 42, userInfo: [NSLocalizedDescriptionKey: privateText])
+    #expect(benchDiagnostic(external) == "delia-speech-bench: com.apple.CoreML code=42\n")
+    #expect(!benchDiagnostic(SpeechError.loadFailed(privateText)).contains(privateText))
+    #expect(benchDiagnostic(BenchError(description: "every path is absolute: relative.wav"))
+        == "delia-speech-bench: every path is absolute: relative.wav\n")
 }

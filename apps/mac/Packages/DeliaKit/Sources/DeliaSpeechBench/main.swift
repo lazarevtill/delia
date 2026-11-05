@@ -36,9 +36,9 @@ func footprint() throws -> (now: UInt64, peak: UInt64) {
 }
 
 /// The process's CPU time so far, user plus system, in seconds, from `getrusage`.
-func cpuSeconds() -> Double {
+func cpuSeconds(read: (UnsafeMutablePointer<rusage>) -> Int32 = { getrusage(RUSAGE_SELF, $0) }) throws -> Double {
     var usage = rusage()
-    getrusage(RUSAGE_SELF, &usage)
+    guard read(&usage) == 0 else { throw BenchError(description: "getrusage failed; no CPU numbers") }
     func seconds(_ t: timeval) -> Double { Double(t.tv_sec) + Double(t.tv_usec) / 1e6 }
     return seconds(usage.ru_utime) + seconds(usage.ru_stime)
 }
@@ -163,8 +163,8 @@ func run() async throws {
             throw BenchError(description: "the hour run needs at least 3600 s of audio; the WAV holds \(seconds(total)) s")
         }
         let loaded = try await loadAndWarm(engine, modelsDir: modelsDir, config: config, manifest: manifest)
+        let cpuStart = try cpuSeconds()
         let decodeStart = now()
-        let cpuStart = cpuSeconds()
         var seen: (qos: String, task: String)?
         guard let words = try await transcribe(total: total, with: loaded.engine, read: { offset, count in
             // The priority seen while the audio is read for decoding, on the task that decodes.
@@ -174,6 +174,7 @@ func run() async throws {
         })
         else { throw BenchError(description: "a chunk gave no result") }
         let decodeSeconds = now() - decodeStart
+        let decodeCpuSeconds = try cpuSeconds() - cpuStart
         guard let seen, seen.qos == "utility", seen.task == "utility" else {
             throw BenchError(description: "the decode ran at \(String(describing: seen)), not at utility; the measurement is invalid")
         }
@@ -182,7 +183,7 @@ func run() async throws {
         result["loadSeconds"] = loaded.loadSeconds
         result["readySeconds"] = loaded.readySeconds
         result["decodeSeconds"] = decodeSeconds
-        result["decodeCpuSeconds"] = cpuSeconds() - cpuStart
+        result["decodeCpuSeconds"] = decodeCpuSeconds
         result["realTimeFactor"] = seconds(total) / decodeSeconds
         result["words"] = words.count
         if let referencePath {
@@ -213,7 +214,7 @@ func run() async throws {
     }
     let memory = try footprint()
     result["wallSeconds"] = now() - wallStart
-    result["cpuSeconds"] = cpuSeconds()
+    result["cpuSeconds"] = try cpuSeconds()
     result["peakFootprintBytes"] = memory.peak
     result["footprintBytes"] = memory.now
     result["swapUsedAfter"] = try swapUsed()
@@ -411,16 +412,32 @@ func requireUtility() throws {
     }
 }
 
-func scoreMeetings(_ set: MeetingSet, engine: any SpeechEngine, checkPriority: () throws -> Void = requireUtility) async throws -> MeetingScores {
+struct MeasuredMeetings {
+    let scores: MeetingScores
+    let decodeSeconds: Double
+    let decodeCpuSeconds: Double
+}
+
+/// Sum only the reader-based transcription calls, stopping both clocks before text joining, normalization,
+/// scoring or JSON conversion. The injected clocks and scorer let tests isolate those boundaries.
+func scoreMeetings(
+    _ set: MeetingSet, engine: any SpeechEngine, checkPriority: () throws -> Void = requireUtility,
+    wall: () -> Double = now, cpu: () throws -> Double = { try cpuSeconds() },
+    score: (MeetingSet, [String: String]) throws -> MeetingScores = { try scoreTexts($0, texts: $1) }
+) async throws -> MeasuredMeetings {
     var texts: [String: String] = [:]
+    var decodeSeconds = 0.0, decodeCpuSeconds = 0.0
     for item in set.items {
+        let cpuStart = try cpu(), decodeStart = wall()
         guard let words = try await transcribe(total: item.samples, with: engine, read: { offset, count in
             try checkPriority()
             return try readWav(item.wav, offset: offset, count: count)
         }) else { throw BenchError(description: "a meeting chunk gave no result") }
+        decodeSeconds += wall() - decodeStart
+        decodeCpuSeconds += try cpu() - cpuStart
         texts[item.metadata.id] = words.map(\.text).joined(separator: " ")
     }
-    return try scoreTexts(set, texts: texts)
+    return try MeasuredMeetings(scores: score(set, texts), decodeSeconds: decodeSeconds, decodeCpuSeconds: decodeCpuSeconds)
 }
 
 struct ReferenceChunk: Codable, Equatable {
@@ -632,27 +649,39 @@ func runMeetings(_ arguments: BenchArguments, config: SpeechConfig, modelsManife
     } else {
         let start = now(), swapBefore = try swapUsed()
         let loaded = try await loadAndWarm(arguments.engine, modelsDir: models, config: config, manifest: modelsManifest)
-        let decodeStart = now(), cpuStart = cpuSeconds()
         var seen: (qos: String, task: String)?
         let scores = try await scoreMeetings(set, engine: loaded.engine, checkPriority: {
             try requireUtility()
             seen = priority()
         })
         guard let seen else { throw BenchError(description: "no meeting audio was read") }
-        let duration = now() - decodeStart
-        result.merge(try jsonObject(scores)) { _, new in new }
+        let duration = scores.decodeSeconds
+        result.merge(try jsonObject(scores.scores)) { _, new in new }
         result["parakeetVariant"] = config.parakeetVariant!.version
         result["loadSeconds"] = loaded.loadSeconds; result["readySeconds"] = loaded.readySeconds
-        result["decodeSeconds"] = duration; result["decodeCpuSeconds"] = cpuSeconds() - cpuStart
+        result["decodeSeconds"] = duration; result["decodeCpuSeconds"] = scores.decodeCpuSeconds
         let audio = set.items.reduce(0.0) { $0 + seconds($1.samples) }
         result["audioSeconds"] = audio; result["realTimeFactor"] = audio / duration
         result["priority"] = ["qos": seen.qos, "task": seen.task]
         let memory = try footprint()
-        result["wallSeconds"] = now() - start; result["cpuSeconds"] = cpuSeconds()
+        result["wallSeconds"] = now() - start; result["cpuSeconds"] = try cpuSeconds()
         result["footprintSource"] = "phys_footprint"; result["peakFootprintBytes"] = memory.peak; result["footprintBytes"] = memory.now
         result["swapUsedBefore"] = swapBefore; result["swapUsedAfter"] = try swapUsed()
     }
     try writeResult(result, output: output)
+}
+
+/// stderr is developer diagnostics. Framework error descriptions may contain private inputs, including when
+/// wrapped by SpeechError, so emit only their stable domain and code. Bench errors contain our own diagnostics.
+func benchDiagnostic(_ error: any Error) -> String {
+    let detail: String
+    if let error = error as? BenchError {
+        detail = error.description
+    } else {
+        let error = error as NSError
+        detail = "\(error.domain) code=\(error.code)"
+    }
+    return "delia-speech-bench: \(detail)\n"
 }
 
 // A synchronous entry: the work runs in one detached utility task that nothing awaits, so no task can escalate its
@@ -662,7 +691,7 @@ Task.detached(priority: .utility) {
         try await run()
         exit(0)
     } catch {
-        FileHandle.standardError.write(Data("delia-speech-bench: \(error)\n".utf8))
+        FileHandle.standardError.write(Data(benchDiagnostic(error).utf8))
         exit(1)
     }
 }

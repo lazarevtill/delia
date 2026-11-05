@@ -185,7 +185,7 @@ Preserve the manifest, fetch script and input hashes with the artifacts. Index p
 
 Selection requires passing English R7, Spanish R10 and word-time R11. Among eligible variants, choose the lower three-language meeting mean; when the difference is within 0.5 percentage points, choose the lower median net energy on the hour of English. An exact energy tie retains v3. For the selected variant only, Russian remains on Parakeet when its Russian meeting WER is at most the e2e_rnnt reference WER plus 2 percentage points and its FLEURS Russian WER is at most 12 %. Record both operands and evidence entries. Missing energy evidence leaves selection pending only within the 0.5-point meeting-WER tie threshold. The measured 0.7713-point lead selects Ultra; energy remains its battery baseline, and both Russian guards retain Parakeet. The informational unpunctuated rnnt result never participates in selection. Product GigaAM integration and its R9 test are not built.
 
-For the bench's energy handshake, `--energy-ready <absolute path>` is available only in single-file mode. After flushing complete JSON to stdout the bench atomically writes `ready`, then stays alive reading stdin. Only `sampled` permits the final atomic JSON; EOF or any other line fails without that artifact. Swift tests exercise the order and a real blocked child process. The energy sampler must acknowledge only after its terminal sample is complete and must reject a failed child, dead sampler or truncated sample. The sampler is `apps/mac/scripts/speech-energy.sh`; its real root captures and sampler failure-path integration checks remain owner verification. No energy result is claimed. `powermetrics` measurements are owner-run.
+For the bench's energy handshake, `--energy-ready <absolute path>` is available only in single-file mode. After flushing complete JSON to stdout the bench atomically writes `ready`, then stays alive reading stdin. Only `sampled` permits the final atomic JSON; EOF or any other line fails without that artifact. Swift tests exercise the order and a real blocked child process. The energy sampler must acknowledge only after its terminal sample is complete and must reject a failed child, dead sampler or truncated sample. The sampler is `apps/mac/scripts/speech-energy.sh`; `tools/tests/test_speech_energy_capture.py` runs its real FIFO and child-process handshake with fake sampler commands, covering a failed child before and after ready, a dead sampler, a truncated terminal sample and acknowledgement only after a complete sample. These tests need no root access or hardware and run in the ordinary checks. Real `powermetrics` measurements are owner-run.
 
 The refusal checks, with no pre-existing `refused.json`, are:
 
@@ -196,6 +196,8 @@ ls "$gate/refused.json"
 ```
 
 Run these expected failures without `set -e`; each bench command must exit 1 and no `refused.json` may exist.
+
+The bench's stderr is developer diagnostics, not the app's unified log: it may name supplied paths, but external errors are domain/code only and never print audio, transcripts, references or secrets; measurement JSON stays on stdout and in the artifact. A failed CPU reading throws before any measurement JSON is written. In both single-file and meeting mode, `decodeSeconds` and `decodeCpuSeconds` cover only the reader-based transcription calls; text joining, normalization, scoring and JSON conversion are excluded.
 
 ## Rebuild the hour inputs
 

@@ -170,9 +170,9 @@ Seconds; cold removes only the bench's own Core ML cache. Cached means a new pro
 | `ultra` | cold | 11.058 | 11.110 | 0.090 | 0.127 |
 | `ultra` | cached | 0.112 | 0.158 | 0.087 | 0.125 |
 
-### Hour observations
+### Hour observations on AC power
 
-Each row is the median of three runs for decode time, decode CPU time, speed and peak process footprint; the swap column is the largest after-minus-before change. Footprint is `phys_footprint`, in decimal MB. Swap is system-wide and was already in use; these observations alone do not attribute a change solely to the bench. All raw before/after values are in the artifacts.
+Speed, CPU time and memory below were measured on **AC Power**. Each row is the median of three runs for decode time, decode CPU time, speed and peak process footprint; the swap column is the largest after-minus-before change. Footprint is `phys_footprint`, in decimal MB. Swap is system-wide and was already in use; these observations alone do not attribute a change solely to the bench. All raw before/after values are in the artifacts.
 
 | Variant | Audio | Decode s | Decode CPU s | Real-time factor | Peak MB | Largest swap delta, bytes |
 |---|---|---:|---:|---:|---:|---:|
