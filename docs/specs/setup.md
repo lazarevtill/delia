@@ -27,7 +27,7 @@ On the Mac two steps are defined, both automatic and with no dependencies: `os-v
 - **R4** `failed` keeps the step's reason and leaves its dependents pending; its freed slot starts the next eligible automatic step, as in R2. `retry` on a failed step makes it pending, and it starts when a slot is free.
 - **R5** `userSkipped` is accepted for a failed step or a waiting card. The step and all its transitive dependents become skipped.
 - **R6** `rerun` on a done or skipped step makes it, every skipped step it depends on (transitively), and all their transitive dependents pending; then R1–R3 apply. Any step reset this way that still depends, directly or transitively, on a skipped step becomes skipped again, as in R5. While any step it would reset is running, `rerun` is refused: it changes nothing and produces no effect, as in R9.
-- **R7** On launch, done and skipped steps keep their saved state. A saved state that another program holds for a moment is waited for first ([Storage](../architecture/storage.md)); one that still cannot be read counts as no saved state for that launch, which then does not save the state, so the file keeps its steps for the next launch. Every other saved state, and every step with no saved state, becomes pending. Saved steps that are no longer defined are dropped. A step that depends, directly or transitively, on a skipped step becomes skipped too, as in R5.
+- **R7** On launch, done and skipped steps keep their saved state. On Windows, a saved state held by another program is retried first ([Storage](../architecture/storage.md)); Mac reports read errors immediately. A saved state that cannot be read counts as no saved state for that launch, which then does not save the state, so the file keeps its steps for the next launch. Every other saved state, and every step with no saved state, becomes pending. Saved steps that are no longer defined are dropped. A step that depends, directly or transitively, on a skipped step becomes skipped too, as in R5.
 - **R8** Setup is complete when every step is done or skipped.
 - **R9** An event that names an unknown step, or is not valid in the step's current state, changes nothing and produces no effect.
 - **R10** Step definitions with an unknown dependency, a duplicate id or a cycle are rejected when the runner is created. A maxParallel below 1 is rejected too.
@@ -36,7 +36,7 @@ On the Mac two steps are defined, both automatic and with no dependencies: `os-v
 - **R13 (manual)** The app is usable during setup. Setup is a page, never a modal, and the first launch opens on it.
 - **R14 (manual)** Settings → Setup lists every step with its state, Retry or Skip on a failed step, and Run again on a done or skipped step.
 - **R15** At launch, a model step saved as done whose set is not installed is run again (`rerun`), before `start` (R1).
-- **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds` that is not all exact digital silence, which a muted microphone sends (`setup.fail.mic-muted`). `system-audio-test` passes when the loopback opens. Neither keeps any audio. A failure names its cause.
+- **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds` that is not all exact digital silence, which a muted microphone sends (`setup.fail.mic-muted`). `system-audio-test` passes when the loopback opens. Both probes fail if the stream reports an error during the probe. Neither keeps any audio. A failure names its cause.
 
 ## Settings and defaults
 
@@ -47,7 +47,7 @@ On the Mac two steps are defined, both automatic and with no dependencies: `os-v
 | `maxParallel` | 3 | How many automatic steps run at once (R1, R2). |
 | `minFreeDiskBytes` | 5000000000 | The free bytes `disk-space` needs (R12). |
 | `minVersions` | `windows` 10.0.22000, `macos` 26.0 | The lowest system version `os-version` accepts on each platform (R11). |
-| `progressIntervalMs` | 250 | The shortest time between two progress reports of a running step. |
+| `progressIntervalMs` | 250 | The shortest time between Windows model-download progress reports. Mac does not read this field. |
 
 `probeSeconds` in `shared/config/recording.json` (2) is how long the device tests listen (R16).
 
@@ -55,9 +55,11 @@ On the Mac two steps are defined, both automatic and with no dependencies: `os-v
 
 The data folder holds `setup-state.json`: `{"version": 1, "steps": {"<id>": "done" | "skipped"}}`.
 
-- After every event the app saves the steps that are done or skipped, and no other state.
+- After every event the app attempts to save the steps that are done or skipped, and no other state, unless saving was disabled at launch.
 - A missing file starts setup fresh.
-- A file that cannot be read or is invalid, including any version other than 1, is moved aside to `setup-state.json.bad` (replacing an earlier one), and setup starts fresh (R7).
+- A file that was read but is invalid, including any version other than 1, triggers an attempt to rename it to `setup-state.json.bad`, replacing an earlier one. Setup starts fresh even if that rename fails.
+- A file that cannot be read is left in place. Windows retries access/share/lock errors; Mac reports the read error immediately. Both run setup from an empty saved state and disable saving for that launch (R7).
+- A save error is logged. The runner and UI keep the new state, so the next launch can repeat work that was not saved.
 
 ## Failure and privacy
 

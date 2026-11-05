@@ -1,10 +1,10 @@
 # Sounds
 
-The six UI sound cues and exactly how each one is synthesized. Parameters: `shared/brand/tokens/delia-sounds.json`. No sound file is rendered yet.
+The six sound recipes stored as parameters in `shared/brand/tokens/delia-sounds.json`. There are no rendered sound files, synthesizer or app playback calls.
 
 Each cue is a few pure sine notes with soft edges and no added harmonics. Discovery is a small upward interval, stopping is a lower landing, and notes being ready is a three-note resolution.
 
-All times are in milliseconds. Frequencies use equal temperament with A4 = 440 Hz. **dBFS is the peak of the complete rendered event,** measured after mixing and normalizing; it is not an LUFS target. Every complete event, gaps and releases included, is shorter than 600 ms.
+All times are in milliseconds. Frequencies use equal temperament with A4 = 440 Hz. **dBFS is the peak of the complete rendered event,** measured after mixing and normalizing; it is not an LUFS target. Every declared event length, gaps and releases included, is shorter than 600 ms. These are recipe values, not measurements of rendered audio.
 
 ## Synthesis
 
@@ -36,14 +36,3 @@ Each note is written as **onset: note / frequency · attack/decay/release · rel
 - **Notes ready:** a soft G, B, C chime. The quieter B4 leads into the longer C5, a clear resolution with no bright bell overtone.
 - **Error:** a low, rounded bump with a fast but smooth onset and a muted tail; no buzz or alarm pattern.
 - **Heads-up:** two quiet D4 taps with an 80 ms gap. The lower level and slower attacks set it apart from meeting detection.
-
-## Timing check
-
-| Event | Note spans | Last note ends |
-|---|---|---:|
-| Meeting detected | 0–160; 175–355 | 355 ms |
-| Recording started | 0–180 | 180 ms |
-| Recording stopped | 0–210 | 210 ms |
-| Notes ready | 0–130; 140–280; 290–540 | 540 ms |
-| Error | 0–180 | 180 ms |
-| Heads-up | 0–150; 230–400 | 400 ms |

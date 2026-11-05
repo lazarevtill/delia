@@ -1,29 +1,22 @@
 # Mascot motion
 
-How Delia moves in each state: the timings, the limits at small sizes and the reduced-motion behaviour. References: `shared/brand/mascot/`.
+The static states and three animated SVG references in `shared/brand/mascot/`, and their reduced-motion branches.
 
-## States
+Neither app loads these animations. Both use a still solid tray icon; Windows shows recording state in its controls. There is no animated meeting-detection, blink or ready-state code in either app.
 
-| State | Timing | Geometry and behaviour |
-|---|---|---|
-| Idle | 4.2 s ease-in-out loop | Scale 1 → 1.018 → 1 about the body's centre |
-| Listening | 1.8 s ease-in-out loop | The bottom edge only: ±6 design units at the 128-unit scale; the sloping sides stay still |
-| Recording | For the whole recording | A small red light outside the body, with a dark air gap; no alarm-like flashing |
-| Meeting detected | 260 ms entrance, 180 ms exit | A peek from behind a top-edge or notch-like bezel: the body is clipped at y = 64, and the eyes are raised and moved slightly inwards |
-| Notes ready | 700 ms, once | One 360° turn, then a 150 ms reveal of a check; it ends on a still success pose |
-| Blink | 130 ms closed, about every 5 to 8 s | The eye dots become short closed strokes with tiny lashes; never add a mouth |
+## Reference assets
 
-## Small sizes
+| State | Asset behaviour |
+|---|---|
+| Idle | `delia-idle-animated.svg`: a 4.2 s CSS ease-in-out loop, scale 1 → 1.018 → 1 about the body's centre. |
+| Listening | `delia-listening-animated.svg`: a 1.8 s SMIL loop changes only the bottom curve, from flat to control points at y = 104 and 116, then flat. The default interpolation is linear; the sloping sides stay still. |
+| Recording | `delia-recording.svg`: a still detached red light, with a dark gap around it. |
+| Meeting detected | `delia-detected.svg`: a still peek, clipped at y = 64, with the eyes raised and moved inward. There is no entrance or exit animation. |
+| Notes ready | `delia-ready-animated.svg`: one 700 ms turn. The check uses an 850 ms `step-end` animation and appears at the end; it has no 150 ms fade. |
+| Blink | `delia-blink.svg`: still closed strokes with lashes. There is no blink timer. |
 
-At 16 px there is no breathing, wave, spin or lashes: only the still triangle, the two eyes and, when needed, the recording dot. Larger UI shows the still ready check.
+The small tray assets are still shapes. The motion marks on the character-sheet preview explain the illustrations; they are not app effects.
 
 ## Reduced motion
 
-When the system asks for reduced motion:
-- Idle stays still.
-- Listening shows the still listening silhouette, `delia-listening.svg`.
-- The ready check appears at once.
-
-`delia-idle-animated.svg` and `delia-ready-animated.svg` use CSS animations that include this reduced-motion branch. `delia-listening-animated.svg` uses SMIL, so it is replaced by its still version.
-
-The thin motion marks on the character sheet only explain the motion; they are not part of the silhouette.
+The idle and ready SVGs disable their CSS animations under `prefers-reduced-motion: reduce`. Idle stays still and the ready check is visible immediately. The listening SMIL asset has no reduced-motion branch. A still `delia-listening.svg` exists, but there is no app code that substitutes it.

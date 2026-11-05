@@ -25,7 +25,7 @@ From `apps/windows`, every check of the repository and the app, in CI's order, s
 node scripts/check-all.mjs
 ```
 
-It runs the two commands of both apps above, then:
+It first requires `SHERPA_ONNX_ARCHIVE_DIR` to be set. It does not recheck the archive hash itself. It runs the shared check, then the tool tests, then:
 
 ```
 npm ci
@@ -48,11 +48,11 @@ $dir = "$HOME\sherpa-onnx"
 $name = "sherpa-onnx-v2.0.1-win-x64-static-MT-Release-lib.tar.bz2"
 New-Item -ItemType Directory -Force $dir
 Invoke-WebRequest "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/$name" -OutFile "$dir\$name"
-(Get-FileHash "$dir\$name").Hash -eq "23E7B986B197EDA0BBC47FF3D7D5C87AFD6EF2B9077214BA26B0F1EC52EF0E66"
+if ((Get-FileHash "$dir\$name").Hash -ne "23E7B986B197EDA0BBC47FF3D7D5C87AFD6EF2B9077214BA26B0F1EC52EF0E66") { throw "Archive checksum mismatch" }
 [Environment]::SetEnvironmentVariable("SHERPA_ONNX_ARCHIVE_DIR", $dir, "User")
 ```
 
-The comparison must print `True`. Open a new terminal so it sees the variable. The build copies the archive to `target\sherpa-onnx-prebuilt\` and unpacks it there, and reads the variable again only when that folder is gone. A new sherpa-onnx version needs a new archive and a new sha256, together with the crate pin.
+A hash mismatch stops this setup before the variable is set. Open a new terminal so it sees the variable. The build copies the archive to `target\sherpa-onnx-prebuilt\` and unpacks it there, and reads the variable again only when that folder is gone. A new sherpa-onnx version needs a new archive and a new sha256, together with the crate pin.
 
 The archive is built against the static C runtime (`/MT`), and a Rust binary links the dynamic one by default; one binary with both makes the linker warn `LNK4098: defaultlib 'LIBCMT' conflicts`. `apps/windows/.cargo/config.toml` therefore gives every binary of the workspace the same C runtime tauri-build gives `delia.exe`: the C startup and the VC runtime static, the Universal CRT dynamic. One setting covers the shell, every crate's tests and any later crate that links `delia-speech`.
 
@@ -74,7 +74,7 @@ From the repository root, every check of the repository and the Mac app, stoppin
 apps/mac/scripts/check-all.sh
 ```
 
-It runs the two commands of both apps above, then:
+It runs the tool tests, then the shared check, then:
 
 ```
 swift test --package-path apps/mac/Packages/DeliaCore
@@ -83,4 +83,4 @@ xcodegen --spec apps/mac/project.yml
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
 ```
 
-The packages build and test on their own, reading `shared/` from the checkout. The app bundles the JSON files of `shared/config/` and the brand art straight from `shared/`, through `project.yml`. `Delia.xcodeproj` and its `Info.plist` are generated, and git ignores them and `DerivedData`. [Mac](../platforms/mac.md) describes every command and the run check.
+The script verifies XcodeGen after the package tests and before generating the project. It does not pin or verify the selected Xcode or Swift compiler. The packages build and test on their own, reading `shared/` from the checkout. The app bundles the JSON files of `shared/config/` and the brand art straight from `shared/`, through `project.yml`. `Delia.xcodeproj` and its `Info.plist` are generated, and git ignores them and `DerivedData`. [Mac](../platforms/mac.md) describes every command and the run check.

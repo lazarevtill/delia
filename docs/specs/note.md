@@ -1,10 +1,12 @@
 # Note file
 
-The note file `notes/<id>/note.json` and its Markdown export: the schema, the rules both apps implement, and the fixtures in `shared/fixtures/note/`.
+The Windows note schema and Markdown export in `apps/windows/crates/delia-store`, `apps/windows/crates/delia-core` and `apps/windows/shell`, with fixtures in `shared/fixtures/note/`.
+
+Mac has no note store or export implementation. The rules below describe Windows.
 
 ## What the user sees
 
-- The Notes page lists the notes newest first, each with its title, local start time, length in minutes and status (R7).
+- The Notes page lists loaded notes newest first and puts a new recording first, each with its title, local start time, length in minutes and status (R7).
 - When some notes could not be opened, the page says how many, below the list (R6).
 - A selected note shows its title, start time and length, its warnings, its progress while it is transcribed, and its transcript: each line with its speaker and time. A ready note in which no word was heard says so.
 - A note with an error shows it. A failed note has Retry, unless its error is `audio-missing`.
@@ -12,7 +14,7 @@ The note file `notes/<id>/note.json` and its Markdown export: the schema, the ru
 
 ## Schema
 
-Keys appear in exactly this order. All of them are required, and integers are the only numbers.
+The writer emits keys in this order. The reader accepts other key orders and whitespace. All keys are required, and numeric fields accept only integers. Unix times are signed 64-bit values, line times are unsigned 64-bit values, and colour indices are unsigned 32-bit values.
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -26,10 +28,10 @@ Keys appear in exactly this order. All of them are required, and integers are th
 | `language` | `auto` or `ru` | meeting language of this note |
 | `error` | null or `{"code", "detail"}` | `code` is one of the pipeline's error codes except `delete-failed`, which no note stores ([Recording and transcription](recording.md) R8); `detail` is a string: what Windows said, or empty; the app words the error from its code, and Delia's own reasons go to its log |
 | `sources` | list of `{"kind", "devices", "received", "peakPermille", "warnings"}` | `kind` is `microphone` or `system`; `devices` the device names used; `received` whether any audio arrived; `peakPermille` an integer 0–1000; `warnings` a list of `interrupted`, `disconnected`, `unavailable`, `overrun`, `write-failed` |
-| `speakers` | list of `{"id", "name", "color", "isMe", "voicePrint"}` | `color` an integer ≥ 0; `voicePrint` null or `{"model", "q15"}`, where `model` is the embedding model's sha256 and `q15` a list of integers −32767…32767 (the unit-length print × 32767, rounded) |
+| `speakers` | list of `{"id", "name", "color", "isMe", "voicePrint"}` | `color` an integer 0–4294967295; `voicePrint` null or `{"model", "q15"}`, where `model` is the embedding model's sha256 and `q15` a list of integers −32767…32767 (the unit-length print × 32767, rounded) |
 | `lines` | list of `{"id", "speaker", "startMs", "endMs", "text"}` | times in ms from the start of the recording; `speaker` is a speaker id |
 
-The pipeline's error codes are listed in [Recording and transcription](recording.md#fixtures).
+The pipeline's error codes are listed in [Recording and transcription](recording.md#fixtures). The reader checks the print's component range, but not its length, norm or model hash format. It does not require unique speaker/line ids or validate `startLocal` as a date. Names such as Me and Person 2 are automatic source/voice labels, not verified identities.
 
 ## Rules
 
@@ -58,8 +60,8 @@ The pipeline's error codes are listed in [Recording and transcription](recording
 - **R4** The Markdown export is exactly the algorithm below. Each JSON fixture in `shared/fixtures/note/export/` names a valid note and the labels, and the `.md` file it names is the expected output, byte for byte.
 - **R5** A note's folder name equals its `id`. A file whose `id` differs is not loaded.
 - **R6** A note file that can't be read is never changed, moved or deleted. It is not listed, and the Notes page says how many notes could not be opened.
-- **R7** Notes are listed newest first, by `startMs`; two notes with the same `startMs` list the later id first (R8 gives it the larger number).
-- **R8** A new note's id is its `startMs` in decimal. While a folder of that name exists, the number goes up by one.
+- **R7** At load, notes sort by descending `(startMs, id length, id)`. The id order is numeric for the positive decimal ids Delia creates, but the reader also accepts letters and hyphens. New recordings are inserted at the front without re-sorting; a backward wall-clock change can leave the in-memory list out of timestamp order until restart.
+- **R8** A new note's id is its `startMs` in decimal. While a path of that name exists, the number goes up by one.
 - **R9** Export asks where to save with the Windows Save As dialog, which confirms before overwriting. The file is written whole, through a temp file `<name>.<pid>.<n>.tmp` beside it: a write that fails leaves a file it was replacing as it was, and a kill during the write can leave the temp file there, as Delia never clears the user's folders. Cancelling writes no file, and exporting never changes the stored note.
 
 ## Markdown export
@@ -78,20 +80,23 @@ out  = (each line of out, split at "\n", right-trimmed of whitespace) joined by 
 clock(ms): s = ms div 1000; s >= 3600 ? "h:mm:ss" : "m:ss"   (75000 → "1:15", 3725000 → "1:02:05")
 ```
 
-No exported line ends in whitespace, even when a title, a label or a transcript line does. Whitespace here is any Unicode `White_Space` character.
+No exported line ends in whitespace, even when a title, a label or a transcript line does. Whitespace here is any Unicode `White_Space` character. Titles, names and transcript text are inserted without Markdown escaping.
+
+The suggested filename keeps letters, digits and hyphens, replaces other characters with spaces, collapses and trims those spaces, then appends `.md`. An empty result uses `Delia notes.md`.
 
 ## Settings and defaults
 
-None yet.
+The schema version is the constant `SCHEMA_VERSION` in `apps/windows/crates/delia-core/src/note.rs` (1). It is not a user setting.
 
 ## Failure and privacy
 
+- The UI offers export only for ready notes. The `notes_export` command itself accepts any note in memory. `notes_get` also returns the in-memory note in the file schema, which can differ from disk after a save error.
 - A file that breaks R3 is rejected, and one with a higher `schemaVersion` reports "made by a newer Delia" (R3).
-- A note folder whose `note.json` is missing, can't be read or holds another `id` is not listed and is left exactly as it is. It counts among the notes that could not be opened (R5, R6).
+- A note folder whose `note.json` is missing, can't be read or holds another `id` is not listed. Loading leaves its note and audio files alone; startup can remove matching stale temp files from that folder. It counts among the notes that could not be opened (R5, R6).
 
 ## Fixtures
 
-Both apps' tests read every file in `shared/fixtures/note/`. `python tools/delia.py check` checks only the formatting part of R1, on the `.json` files in `shared/fixtures/note/valid/`: each must be byte-identical to `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` of its own content. It checks neither the key order nor the schema.
+Windows tests read every fixture in `shared/fixtures/note/`. Mac has no consumer, as recorded in `shared/fixtures/pending.json`. `python tools/delia.py check` checks only the formatting part of R1, on the `.json` files in `shared/fixtures/note/valid/`: each must be byte-identical to `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` of its own content. It checks neither the key order nor the schema.
 
 - `valid/` (R1, R2):
   - `recording.json`: status recording, `endMs` null, two sources with no devices, `received` false, peak 0 and no warnings; no speakers, no lines.

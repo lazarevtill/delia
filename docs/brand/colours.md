@@ -24,7 +24,7 @@ The colour tokens for dark and light mode, the mascot gradient and their checked
 
 ## Text contrast
 
-The WCAG 2.2 AA threshold for normal text is 4.5:1. Every functional foreground passes against both the background and the surface of its own mode. The ratios come from linearized sRGB relative luminance, without rounding before the pass decision.
+The WCAG 2.2 AA threshold for normal text is 4.5:1. Every foreground listed in the table passes against both the background and the surface of its own mode. The ratios come from linearized sRGB relative luminance, without rounding before the pass decision.
 
 | Mode / foreground | On background | On surface |
 |---|---:|---:|
@@ -39,7 +39,7 @@ The WCAG 2.2 AA threshold for normal text is 4.5:1. Every functional foreground 
 | light / success | 5.31:1 | 5.77:1 |
 | light / accent | 5.26:1 | 5.72:1 |
 
-- **Coral and peach are decorative on light backgrounds:** coral on the light background is 2.18:1 and peach 1.42:1. Use dark text on warm fills, and never use either brand stop as small light-mode text.
-- **The recording dot** is detached from the coral body, so its position and silhouette carry the state as well as its hue.
+- Coral and peach on the light background have ratios of 2.18:1 and 1.42:1. They do not meet the normal-text threshold. Windows currently uses coral for error text in `apps/windows/ui/src/components/RecordControl.svelte`, `apps/windows/ui/src/pages/Notes.svelte` and `apps/windows/ui/src/pages/Settings.svelte`. The table is not a claim that every rendered UI foreground passes.
+- The recording-dot asset is detached from the coral body. Neither app selects that tray asset while recording ([Brand identity](identity.md)).
 
 Reference: [WCAG 2.2, contrast (minimum)](https://www.w3.org/TR/WCAG22/#contrast-minimum).

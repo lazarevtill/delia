@@ -1,0 +1,59 @@
+# Repository areas
+
+The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packages`, `apps/mac/scripts`, `shared/`, `tools/` and `.github/`.
+
+## Windows
+
+[Architecture overview](overview.md) names all six crates and the shell. Each crate has its own Cargo manifest, source modules and inline tests. The core and store also have fixture tests; notes has runner and hardware integration tests.
+
+| Area | Contents and documentation |
+|---|---|
+| `apps/windows/shell` | Startup, tray, setup, note commands, native export and generated strings. `build.rs` runs tauri-build; `src/main.rs` starts the library. [Windows](../platforms/windows.md). |
+| `apps/windows/ui` | Svelte pages, Record control, setup and note view helpers, URL state, typed event shapes and generated strings. Tests cover helpers and event shapes. [Windows](../platforms/windows.md), [Strings](../development/strings.md). |
+| `apps/windows/scripts/check-all.mjs` | Shared checks, npm install and tests, type checks, Rust formatting, linting, tests and debug build. [Build](../operations/build.md). |
+| `apps/windows/scripts/test-counts.mjs` | Parses Cargo test output and metadata to reject a workspace package with no passed test. `apps/windows/scripts/test-counts.test.mjs` tests the parser. |
+| `apps/windows/scripts/deepmerge.test.mjs` | Tests the local deepmerge patch, both bundles and its resolution by the Svelte plugin. [Dependencies](dependencies.md). |
+| `apps/windows/scripts/ui-check.mjs` | WebView2 DevTools checks against a running test app. [Windows](../platforms/windows.md). |
+| `apps/windows/vendor/deepmerge` | Vendored npm source, bundles, types, license and provenance in [PATCH.md](../../apps/windows/vendor/deepmerge/PATCH.md). |
+| `apps/windows/vite.config.ts`, `apps/windows/tsconfig.json` | Vite serves port 5173 with a strict port, builds the UI into `dist`, and uses the Svelte plugin. TypeScript checks UI source and tests with strict types and no emitted JavaScript. |
+| `apps/windows/shell/tauri.conf.json`, `apps/windows/shell/capabilities/default.json` | Window and build settings, CSP, and main-window event listen/unlisten permissions. App commands are registered in the shell. |
+| `apps/windows/Cargo.toml`, `apps/windows/.cargo/config.toml`, `apps/windows/package.json` | Workspace version and members, Windows x64 linker flags, npm scripts and pins. [Build](../operations/build.md). |
+| `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/Cargo.lock`, `apps/windows/package-lock.json` | Toolchain pins and resolved dependencies. [Dependencies](dependencies.md). |
+
+## Mac
+
+| Area | Contents and documentation |
+|---|---|
+| `apps/mac/App` | SwiftUI entry point, AppKit menu/window integration, setup executor, five page/view files and generated strings. [Mac](../platforms/mac.md). |
+| `apps/mac/Packages/DeliaCore` | Product and target `DeliaCore`; test target `DeliaCoreTests`. Setup runner, version and disk-space rules, plus sample/time conversion, quiet cuts, chunk planning, timed words and word-error comparison. [Guided setup](../specs/setup.md), [Speech](../specs/speech.md). |
+| `apps/mac/Packages/DeliaKit` | Library products and targets `DeliaStore`, `DeliaAudio` and `DeliaSpeech`, each with its own test target; executable target `DeliaSpeechBench` (product `delia-speech-bench`) and `DeliaSpeechBenchTests`. Store provides data-folder, atomic-write, setup-state, disk and clock helpers. Audio reads WAVs. Speech loads local Parakeet Ultra/v3 through FluidAudio; the bench measures and scores speech, exports reference chunks and scores verified GigaAM hypotheses. The app links only DeliaStore from this package. [Storage](storage.md), [Speech](../specs/speech.md), [Hardware tests](../development/hardware-tests.md). |
+| `apps/mac/Packages/DeliaKit/Package.resolved` | FluidAudio 0.18.2's exact revision; `Package.swift` selects the exact version with no traits. [Dependencies](dependencies.md). |
+| `apps/mac/project.yml` | XcodeGen application target, local package dependencies, shared bundle resources, macOS floor, arm64 and Swift 6 language mode. [Mac](../platforms/mac.md). |
+| `apps/mac/Base.xcconfig`, `apps/mac/Signing.example.xcconfig` | Ad-hoc signing and an optional local Apple Development signing override. [Mac](../platforms/mac.md). |
+| `apps/mac/scripts/check-all.sh` | Shared checks, both package tests with a nonzero-test guard, XcodeGen version check, project generation and debug build. [Build](../operations/build.md). |
+| `apps/mac/scripts/speech-energy.sh` | Release bench and paired quiet-baseline captures with powermetrics; bounded sampler/worker shutdown and terminal process attribution. Reads shared speech energy settings. Hardware measurement is opt-in; the script requires the owner's existing root authorization. [Hardware tests](../development/hardware-tests.md). |
+
+## Shared data
+
+| Area | Contents and readers |
+|---|---|
+| `shared/config` | Ten JSON files, including `models-mac.json`, plus the hash-pinned GigaAM reference wheel requirements. [Shared configuration](configuration.md) lists each reader, speech defaults and energy settings. |
+| `shared/strings/catalog.json` | English and Russian text. Generates TypeScript, Rust and Swift accessors. [Strings](../development/strings.md). |
+| `shared/fixtures/setup` | Setup traces and version comparisons, read by Rust and Swift tests. [Guided setup](../specs/setup.md). |
+| `shared/fixtures/recording` | Pipeline traces, Auto language decisions and retention ordering. [Recording](../specs/recording.md). |
+| `shared/fixtures/note` | Valid and invalid JSON notes and exact Markdown exports. [Note file](../specs/note.md). |
+| `shared/fixtures/models` | Redirect URL and host cases. [Model downloads](../specs/models.md). |
+| `shared/fixtures/speech` | Five WAV references, English/Spanish/Russian transcripts, English word times, speaker truth and provenance; sanitized energy captures and source hashes for parser tests. [Speech](../specs/speech.md), [Hardware tests](../development/hardware-tests.md). |
+| `shared/fixtures/voice-prints` | Print normalization, centroids, fragment merge, quantization and links between parts. [Voice prints](../specs/voice-prints.md). |
+| `shared/fixtures/pending.json` | Lists Mac recording, note, models, speech and voice prints as incomplete. Mac speech tests already read the accuracy references and word times, but do not replay the diarization fixtures; their composed path is not matched by the fixture check. All six areas have Windows consumers. |
+| `shared/brand` | Mascot, app icons, tray art, wordmarks and colour/sound tokens. [Identity](../brand/identity.md), [Colours](../brand/colours.md), [Motion](../brand/motion.md), [Sounds](../brand/sounds.md). |
+
+## Tools and automation
+
+`tools/delia.py` dispatches the six checks to `tools/delialib/docs.py`, `strings.py`, `rules.py`, `fixtures.py`, `notice.py` and `config.py`; the `models` and `energy` commands use `models.py` and `energy.py`. The models tool fetches a selected manifest's set with size/hash checks. The energy parser validates captures, integrates CPU/GPU/ANE power over actual elapsed intervals, subtracts paired baselines and reports the median net total. `tools/delialib/__init__.py` marks the package. [The tool reference](../development/tools.md) describes commands and limits.
+
+`tools/gigaam-meetings.py` validates exported chunk, input, configuration and model hashes, decodes with the isolated sherpa-onnx wheels and writes hypotheses for Swift scoring. It is a reference tool, not an app engine. The eleven files in `tools/tests/` cover the shared checks, model fetching, energy parsing, reference runner and sampler/worker handshake; the capture tests use fake processes without root or hardware. [Hardware tests](../development/hardware-tests.md) gives the meeting and energy commands.
+
+`.github/workflows/shared.yml` runs Python checks on pull requests or manual dispatch. `.github/workflows/windows.yml` runs Windows checks only on manual dispatch. Neither workflow publishes a release. There is no Mac workflow, updater or signing/notarization automation. [CI](../operations/ci.md).
+
+`AGENTS.md` defines contributor rules; `CLAUDE.md` points to it. The root [README](../../README.md) describes the apps. [The documentation index](../README.md) is generated. `NOTICE.md` is generated from the four attribution manifests, including `models-mac.json`; `LICENSE` holds the MIT license. `.gitattributes` sets LF text endings and `.gitignore` excludes build output and local files.
