@@ -1,14 +1,15 @@
 @testable import DeliaAudio
 import CoreAudio
+import DeliaAudioRT
 import DeliaCore
 import DeliaStore
 import Foundation
 import Testing
 
-private func controllerConfig(retentionBudget: Int64? = nil, deviceAnswerMs: Int? = nil) throws -> CaptureConfig {
+private func controllerConfig(retentionBudget: Int64? = nil, deviceAnswerMs: Int? = nil, probeSeconds: Double = 0.01) throws -> CaptureConfig {
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/config/recording.json"))) as? [String: Any])
-    json["probeSeconds"] = 0.01
+    json["probeSeconds"] = probeSeconds
     if let retentionBudget { json["audioRetentionBytes"] = retentionBudget }
     if let deviceAnswerMs { json["deviceAnswerMs"] = deviceAnswerMs }
     return try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
@@ -228,6 +229,77 @@ private final class ControllerCounter: @unchecked Sendable {
     private var count = 0
     var value: Int { lock.withLock { count } }
     func increment() -> Int { lock.withLock { count += 1; return count } }
+}
+
+struct ProbeBreak: Sendable {
+    enum Moment: CaseIterable { case beforeConversion, afterSamples, duringCleanup }
+    let moment: Moment
+    let changed: Bool
+    static let cases = Moment.allCases.flatMap { moment in [false, true].map { ProbeBreak(moment: moment, changed: $0) } }
+    func inject(_ ring: PacketRing) {
+        var address = AudioObjectPropertyAddress()
+        let context = UnsafeMutableRawPointer(DeliaRTRingFlags(ring.raw))
+        if changed { _ = DeliaAudioRTChanged(0, 1, &address, context) }
+        else { _ = DeliaAudioRTAbnormal(0, 1, &address, context) }
+    }
+}
+
+// spec: setup R16 recording R16
+@MainActor @Test(arguments: CaptureSource.allCases, ProbeBreak.cases)
+func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSource, failure: ProbeBreak) async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(probeSeconds: 0.2), probes = PermissionProbes(), gate = SourceOpenGate()
+    let setup = try SetupController(dir: dir, config: SetupConfig(maxParallel: 2, minFreeDiskBytes: 0,
+        minVersions: .init(macos: "26.0.0")))
+    setup.start()
+    let permissions = PermissionController(config: config, name: "test")
+    permissions.authorizationStatus = { .authorized }
+    permissions.update = { source, state in setup.permissionChanged(source, state: state) }
+    permissions.probe = { _, _, _ in PermissionProbeResult(state: .opened, received: true, peak: 0.5) }
+    await permissions.firstLaunch()
+    let step = source == .microphone ? "mic-test" : "system-audio-test"
+    try #require(setup.states.first { $0.0 == step }?.1 == .done)
+
+    let prototype = try controllerHandle(source), closed = ControllerCounter()
+    let ring = prototype.ring
+    let handle = HALDevice(testSource: source, format: prototype.format, ring: ring, closing: {
+        _ = closed.increment()
+        if failure.moment == .duringCleanup { failure.inject(ring) }
+    })
+    await probes.useOpening(gate: gate) { _, _, _, _ in handle }
+    ring.enable(true)
+    var samples = [Float](repeating: 0.5, count: 16), time = AudioTimeStamp()
+    samples.withUnsafeMutableBytes { bytes in
+        var list = AudioBufferList(mNumberBuffers: 1,
+            mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+        ring.push(&list, &time)
+    }
+    if failure.moment == .beforeConversion { failure.inject(ring) }
+    var observed: PermissionProbeResult?
+    permissions.probe = { requested, config, name in
+        guard requested == source else { return PermissionProbeResult(state: .opened, received: true, peak: 0.5) }
+        let result = await probes.run(source, config: config, name: name)
+        observed = result
+        return result
+    }
+    let checking = Task { await permissions.becameActive() }
+    if failure.moment == .afterSamples {
+        // Peek without consuming: only the real probe can remove the seeded nonzero packet.
+        try await waitFor {
+            var stamp = DeliaRTStamp(), data: UnsafeRawPointer?, stride = 0
+            return !DeliaRTPeek(ring.raw, &stamp, &data, &stride)
+        }
+        #expect(closed.value == 0, "inject the error during the probe interval")
+        failure.inject(ring)
+    }
+    await checking.value
+    let result = try #require(observed)
+    #expect(result.state == .unavailable && !result.received && result.peak == 0)
+    #expect(closed.value == 1 && result.cleanupFailures.isEmpty)
+    #expect(gate.claim(source) != nil, "cleanup must finish before reporting unavailable")
+    #expect((source == .microphone ? permissions.microphone : permissions.system) == .unavailable)
+    #expect(setup.states.first { $0.0 == step }?.1 == .waitingForUser)
 }
 
 // spec: recording R16 R17 R25

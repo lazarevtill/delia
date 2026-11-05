@@ -113,17 +113,28 @@ actor PermissionProbes {
             if attempt.waiter != nil {
                 do {
                     let converter = try SourceConverter(handle.format)
+                    func checkStream() throws {
+                        guard handle.ring.takeFlags() & (2 | 4 | 16) == 0 else {
+                            handle.ring.enable(false); converter.reset()
+                            throw CaptureRuleError.invalid
+                        }
+                    }
+                    try checkStream()
                     let begin = ContinuousClock.now // only after authorization and successful device start
                     var received = false, peak: Float = 0
                     while ContinuousClock.now - begin < .seconds(config.probeSeconds) {
+                        try checkStream()
                         while try handle.ring.pop({ stamp, raw, stride in
+                            try checkStream()
                             received = true
                             for (_, samples) in try converter.feed(stamp, raw: raw, stride: stride, at: 0) {
                                 peak = max(peak, levels(samples).peak)
                             }
+                            try checkStream() // Discard tentative samples if their stream changed during conversion.
                         }) {}
                         try await Task.sleep(for: .milliseconds(config.mac.writerPollMs))
                     }
+                    try checkStream()
                     answer = PermissionProbeResult(state: source == .microphone && (!received || peak == 0) ? .muted : .opened,
                         received: received, peak: peak)
                 } catch let error as HALFailure where error.status == kAudioDevicePermissionsError {
@@ -133,6 +144,10 @@ actor PermissionProbes {
             // Even an expired successful open retains its handle until its late cleanup finishes.
             let failures = await close(handle.resources)
             if !failures.isEmpty { answer = Self.failedCleanup(failures) }
+            else if handle.ring.takeFlags() & (2 | 4 | 16) != 0 {
+                // Cleanup ends the callback lifetime; recheck before publishing a successful probe.
+                answer = Self.unavailable
+            }
         } else if case .failure(let failure as HALOpenFailure) = result {
             retain(failure.resources, failures: failure.failures)
             answer = Self.failedCleanup(failure.failures)
