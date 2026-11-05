@@ -1,113 +1,92 @@
-// The Mac app (design 6.2, Mac design 6 and 8): startup, the menu-bar icon and its menu, and the main window.
-
 import AppKit
+import DeliaCore
 import DeliaStore
 import SwiftUI
 
-@main
-struct DeliaApp: App {
-    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-
-    var body: some Scene {
-        MenuBarExtra {
-            MenuBarMenu()
-        } label: {
-            Image(nsImage: trayIcon)
-        }
-        Window(S.appName(), id: "main") {
-            if case .success(let setup) = Launch.setup {
-                MainWindow(setup: setup)
-            }
-        }
-        // While setup is not complete the window opens at launch (setup R13); otherwise only the menu-bar icon shows.
-        .defaultLaunchBehavior(Launch.opensWindow ? .presented : .suppressed)
-        .restorationBehavior(.disabled)
-    }
+func bundled<T: Decodable>(_ name: String) throws -> T {
+    guard let url = Bundle.main.url(forResource: name, withExtension: "json") else { throw CocoaError(.fileNoSuchFile) }
+    return try JSONDecoder().decode(T.self, from: Data(contentsOf: url))
 }
+struct AppConfig: Decodable { let identifier: String; let displayName: String }
 
-@MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        switch Launch.setup {
-        case .success(let setup):
-            setup.start()
-        case .failure(let failure):
-            // Nothing works without the data folder: name it and the OS error, then quit (design 7.11).
-            NSApp.activate()
-            let alert = NSAlert()
-            alert.alertStyle = .critical
-            alert.messageText = S.appName()
-            alert.informativeText = failure.text
-            alert.runModal()
-            exit(1)
-        }
+@MainActor final class AppRuntime {
+    static let shared = make()
+    let gate: SingleInstance
+    let setup: SetupController
+    private init(gate: SingleInstance, setup: SetupController) {
+        self.gate = gate; self.setup = setup
     }
-}
-
-/// What startup makes, once: the guided setup over the data folder, or the text of the error that stops Delia.
-@MainActor
-enum Launch {
-    struct Failure: Error {
-        let text: String
-    }
-
-    static let setup = make()
-    static var opensWindow: Bool { (try? setup.get())?.completeAtLaunch == false }
-
-    private static func make() -> Result<SetupController, Failure> {
+    private static func make() -> AppRuntime {
         do {
             let app: AppConfig = try bundled("app")
+            let config: CaptureConfig = try bundled("recording"); try config.validate()
+            guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
+            // This is the first data-folder operation in the process, after the instance lease.
             let dir: DataDir
-            do {
-                dir = try DataDir.system(identifier: app.identifier)
-            } catch {
-                let folder = URL.applicationSupportDirectory.appending(path: app.identifier)
-                return .failure(Failure(text: S.errorDataFolder(folder.path(percentEncoded: false), error.localizedDescription)))
-            }
-            return .success(try SetupController(dir: dir, config: bundled("setup")))
+            #if DEBUG
+            if let path = UserDefaults.standard.string(forKey: "DeliaCheckData") {
+                let candidate = URL(filePath: path).standardizedFileURL
+                guard candidate.pathComponents.contains("_prive") else { throw CaptureRuleError.invalid }
+                dir = try DataDir.at(candidate)
+            } else { dir = try DataDir.system(identifier: app.identifier) }
+            #else
+            dir = try DataDir.system(identifier: app.identifier)
+            #endif
+            let setup = try SetupController(dir: dir, config: bundled("setup"))
+            return AppRuntime(gate: gate, setup: setup)
         } catch {
-            // A config file missing from the bundle, or a step list the runner rejects (setup R10).
-            return .failure(Failure(text: S.errorUnexpected(String(describing: error))))
-        }
-    }
-
-    /// `shared/config/<name>.json`, which `project.yml` bundles.
-    private static func bundled<T: Decodable>(_ name: String) throws -> T {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "json") else {
-            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: "\(name).json"])
-        }
-        return try JSONDecoder().decode(T.self, from: Data(contentsOf: url))
-    }
-}
-
-/// `shared/config/app.json`.
-private struct AppConfig: Decodable {
-    let identifier: String
-}
-
-/// The brand's solid tray art at 18 pt. `NSImage(named:)` joins the 1x and 2x files into one image; as a template,
-/// macOS tints it for the menu bar (docs/brand/identity.md).
-@MainActor private let trayIcon: NSImage = {
-    guard let image = NSImage(named: "delia-tray-solid-18") else {
-        preconditionFailure("project.yml bundles the tray art")
-    }
-    image.size = NSSize(width: 18, height: 18)
-    image.isTemplate = true
-    return image
-}()
-
-private struct MenuBarMenu: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button(S.trayOpen()) {
-            NSApp.unhide(nil)  // closing the window hid Delia (MainWindow)
-            openWindow(id: "main")
             NSApp.activate()
-        }
-        Divider()
-        Button(S.trayQuit()) {
-            NSApp.terminate(nil)
+            let alert = NSAlert(); alert.messageText = S.appName()
+            alert.informativeText = S.errorUnexpected(error.localizedDescription); alert.runModal(); exit(1)
         }
     }
 }
+@main struct DeliaApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    init() { _ = AppRuntime.shared }
+    var body: some Scene {
+        MenuBarExtra {
+            Button(S.trayOpen()) { delegate.showWindow() }
+            Button(S.trayQuit()) { NSApp.terminate(nil) }
+        } label: { Image(nsImage: trayIcon) }
+    }
+}
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private var window: NSWindow?
+    private var observers: [NSObjectProtocol] = []
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let runtime = AppRuntime.shared
+        runtime.gate.install { [weak self] in self?.showWindow() }
+        runtime.setup.start()
+        if !runtime.setup.completeAtLaunch { showWindow() }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {
+            Task {
+                let config: CaptureConfig? = try? bundled("recording")
+                if let config { try? await Task.sleep(for: .milliseconds(config.mac.instanceRetryMs)) }
+                window?.performClose(nil)
+            }
+        }
+        #endif
+    }
+
+    func showWindow() {
+        if window == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            w.title = S.appName(); w.isReleasedWhenClosed = false; w.delegate = self
+            w.contentView = NSHostingView(rootView: MainWindow(setup: AppRuntime.shared.setup))
+            w.center(); window = w
+        }
+        NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
+        window?.makeKeyAndOrderFront(nil); NSApp.activate()
+    }
+    func windowWillClose(_ notification: Notification) {
+        window?.contentView = nil; window = nil; NSApp.hide(nil); NSApp.setActivationPolicy(.accessory)
+    }
+
+}
+@MainActor private let trayIcon: NSImage = {
+    guard let image = NSImage(named: "delia-tray-solid-18") else { preconditionFailure("tray resource missing") }
+    image.size = NSSize(width: 18, height: 18); image.isTemplate = true; return image
+}()

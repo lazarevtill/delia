@@ -24,13 +24,14 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 
 | Area | Contents and documentation |
 |---|---|
-| `apps/mac/App` | SwiftUI entry point, AppKit menu/window integration, setup executor, five page/view files and generated strings. [Mac](../platforms/mac.md). |
+| `apps/mac/App` | SwiftUI entry point, process-lifetime instance lease before data-folder access, AppKit menu and delegate-owned window recreated on demand, setup executor, five page/view files and generated strings. [Mac](../platforms/mac.md). |
 | `apps/mac/Packages/DeliaCore` | Product and target `DeliaCore`; test target `DeliaCoreTests`. Setup runner, version and disk-space rules, plus sample/time conversion, quiet cuts, chunk planning, timed words and word-error comparison. Capture and note data contracts, configuration validation, pure timeline alignment and retention ordering. [Guided setup](../specs/setup.md), [Speech](../specs/speech.md), [Recording](../specs/recording.md). |
 | `apps/mac/Packages/DeliaKit` | Library products and targets `DeliaStore`, `DeliaAudio` and `DeliaSpeech`, each with its own test target; executable target `DeliaSpeechBench` (product `delia-speech-bench`) and `DeliaSpeechBenchTests`. Store provides data-folder, atomic-write, setup-state, disk and clock helpers. Audio reads WAVs. Speech loads local Parakeet Ultra/v3 through FluidAudio; the bench measures and scores speech, exports reference chunks and scores verified GigaAM hypotheses. The app links only DeliaStore from this package. [Storage](storage.md), [Speech](../specs/speech.md), [Hardware tests](../development/hardware-tests.md). |
 | `apps/mac/Packages/DeliaKit/Package.resolved` | FluidAudio 0.18.2's exact revision; `Package.swift` selects the exact version with no traits. [Dependencies](dependencies.md). |
 | `apps/mac/project.yml` | XcodeGen application target, local package dependencies, shared bundle resources, macOS floor, arm64 and Swift 6 language mode. [Mac](../platforms/mac.md). |
 | `apps/mac/Base.xcconfig`, `apps/mac/Signing.example.xcconfig` | Ad-hoc signing and an optional local Apple Development signing override. [Mac](../platforms/mac.md). |
 | `apps/mac/scripts/check-all.sh` | Shared checks, both package tests with a nonzero-test guard, XcodeGen version check, project generation and debug build. [Build](../operations/build.md). |
+| `apps/mac/scripts/instance-check.py` | Two real processes with isolated Debug data; checks secondary exit 0, untouched secondary data and primary window recreation without desktop input. Artifacts go under `_prive/capture/instance/`. [Mac](../platforms/mac.md#single-instance). |
 | `apps/mac/scripts/speech-energy.sh` | Release bench and paired quiet-baseline captures with powermetrics; bounded sampler/worker shutdown and terminal process attribution. Reads shared speech energy settings. Hardware measurement is opt-in; the script requires the owner's existing root authorization. [Hardware tests](../development/hardware-tests.md). |
 
 ## Shared data

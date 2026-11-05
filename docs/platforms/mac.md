@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations and the battery energy baseline with its validation limits. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations and the battery energy baseline with its validation limits. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
 
 ## Identity
 
@@ -11,10 +11,17 @@ The Mac app's identity, data folder, menu-bar icon, main window, setup steps and
 
 ## Data folder
 
-- The data folder is `~/Library/Application Support/cloud.lazarev.delia/`, created at startup, with the identifier from the bundled `app.json`.
-- If it cannot be created, an alert names the folder and the macOS error, and Delia exits with code 1. A config file missing from the bundle, or a setup step list the runner rejects, shows the same alert with the error.
+- The data folder is `~/Library/Application Support/cloud.lazarev.delia/`, created after acquiring the instance lease, with the identifier from the bundled `app.json`.
+- Startup failures, including a data-folder or bundled-config error, show a generic localized unexpected-error alert with the error description, then Delia exits with code 1.
+- Debug test launches may use `-DeliaCheckData <folder>` to select an isolated data folder whose standardized path contains an `_prive` component. Release ignores this argument and always uses the normal Application Support folder.
 - It holds `setup-state.json` ([Storage](../architecture/storage.md)).
 - Errors go to the unified log as error codes only, with the bundle identifier as the subsystem: `/usr/bin/log show --last 1h --predicate 'subsystem == "cloud.lazarev.delia"'`. Delia writes no log file of its own.
+
+## Single instance
+
+Before opening the data folder, Delia takes a process-lifetime flock on its own file in the per-user temporary directory. The inode is never unlinked while another launcher may have it open. A losing process posts a distributed show request to the primary, activates its NSRunningApplication and waits for the primary to acknowledge showing its window, up to recording.mac.instanceWaitMs. It then exits 0 without reading, cleaning or creating application data. The primary recreates a closed window and restores a minimized one. No polling remains in the running primary.
+
+The isolated check is `python3 apps/mac/scripts/instance-check.py`, after a Debug build, with no other Delia running. It launches two actual processes, proves the secondary did not create its requested data folder, and checks the primary's own window report. Artifacts are under `_prive/capture/instance/`. Debug-only DeliaCheckData requires an `_prive` path. Release ignores this argument and always uses the normal Application Support folder; run the check only against a Debug build. It never changes the owner's setup file.
 
 ## The menu-bar icon
 
@@ -24,7 +31,7 @@ The Mac app's identity, data folder, menu-bar icon, main window, setup steps and
 
 ## The main window
 
-- There is one window, `main`. At launch, if setup is not complete, it opens on the Setup page; otherwise only the menu-bar icon shows, and Open Delia opens the window. A window open at quit is not restored at the next launch.
+- There is one delegate-owned `NSWindow`, recreated on demand after it closes. At launch, if setup is not complete, it opens on the Setup page; otherwise only the menu-bar icon shows, and Open Delia opens the window. A window open at quit is not restored at the next launch.
 - While the window is open, Delia is a regular app with a Dock icon and a menu bar. Closing the window releases its views and hides Delia, which makes the app in line before it active, and Delia leaves the Dock.
 - A sidebar leads to Home, Notes and Settings, and to Setup if setup was not complete at launch; the Setup row stays until the next launch. Every page works during setup.
   - Home shows how many setup steps are done until setup is complete; a click on it opens Setup.
@@ -129,20 +136,21 @@ After a change to `shared/strings/catalog.json`, run `python3 tools/delia.py str
 
 ### The run check
 
-Started with the launch argument `-DeliaRunCheck <file>`, Delia writes the page its window shows, `home`, `notes`, `settings` or `setup`, to that file whenever the window opens or changes page, and `closed` when it closes. So the check needs no Accessibility or Screen Recording access, and it sends no input: the quit is an Apple event. The check uses the real Application Support folder and replaces its setup state. Run it in a test macOS user account. From the repository root, after the debug build, with no other Delia running:
+Started with the launch argument `-DeliaRunCheck <file>`, Delia writes the page its window shows, `home`, `notes`, `settings` or `setup`, to that file whenever the window opens or changes page, and `closed` when it closes. So the check needs no Accessibility or Screen Recording access, and it sends no input: the quit is an Apple event. The check uses an isolated `_prive` data folder selected by the Debug-only `-DeliaCheckData` argument. From the repository root, after the Debug build, with no other Delia running:
 
 ```
 app=apps/mac/DerivedData/Build/Products/Debug/Delia.app
-state="$HOME/Library/Application Support/cloud.lazarev.delia/setup-state.json"
-report="$PWD/_prive/run-check.txt"
-mkdir -p _prive
+check_folder="$PWD/_prive/capture/run-check"
+state="$check_folder/data/setup-state.json"
+report="$check_folder/window.txt"
+mkdir -p "$check_folder"
 rm -f "$state" "$report"
-open "$app" --args -DeliaRunCheck "$report"
+open "$app" --args -DeliaCheckData "$check_folder/data" -DeliaRunCheck "$report"
 ```
 
-1. Removing `setup-state.json` starts setup afresh. With enough disk space on a supported OS, within 10 s, `cat "$report"` prints `setup`, and `cat "$state"` holds `disk-space` and `os-version`, both `done`.
+1. Removing only the test folder's `setup-state.json` starts its setup afresh. With enough disk space on a supported OS, within 10 s, `cat "$report"` prints `setup`, and `cat "$state"` holds `disk-space` and `os-version`, both `done`.
 2. `osascript -e 'quit app "Delia"'`. Within 5 s, `pgrep -x Delia` prints nothing.
-3. `rm "$report"`, then `open "$app" --args -DeliaRunCheck "$report"` again. After 10 s, `pgrep -x Delia` prints one process id and `$report` does not exist: setup is complete, so no window opened.
+3. `rm "$report"`, then `open "$app" --args -DeliaCheckData "$check_folder/data" -DeliaRunCheck "$report"` again. After 10 s, `pgrep -x Delia` prints one process id and `$report` does not exist: setup is complete, so no window opened.
 4. `osascript -e 'quit app "Delia"'`.
 
 ## Speech reference accuracy

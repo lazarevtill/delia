@@ -1,6 +1,6 @@
 # Shared configuration
 
-The files in `shared/config/`, their readers and decoding contracts in `apps/windows`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench`, `apps/mac/scripts/speech-energy.sh`, `tools/delialib` and `tools/gigaam-meetings.py` and `tools/meetings-fetch.sh`, and their defaults.
+The files in `shared/config/`, their readers and decoding contracts in `apps/windows`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench`, `apps/mac/scripts/speech-energy.sh`, `apps/mac/scripts/instance-check.py`, `tools/delialib` and `tools/gigaam-meetings.py` and `tools/meetings-fetch.sh`, and their defaults.
 
 ## Files and readers
 
@@ -8,8 +8,8 @@ The files in `shared/config/`, their readers and decoding contracts in `apps/win
 |---|---|---|
 | `shared/config/app.json` | `identifier`: `cloud.lazarev.delia`; `displayName`: `Delia`; `repo`: `lazarevtill/delia`. | Windows data-folder lookup embeds the identifier. Mac reads it from the bundle. The models tool, Mac speech hardware tests and energy script read the identifier for their default model folder. The Python config check compares Windows identity/name and Mac bundle identity. No app consumes `repo`. |
 | `shared/config/setup.json` | Parallel steps, free-space minimum, OS floors and progress interval. | Windows shell embeds all fields. Mac setup reads `maxParallel`, `minFreeDiskBytes` and `minVersions.macos`; it does not use `progressIntervalMs`. [Guided setup](../specs/setup.md). |
-| `shared/config/recording.json` | Capture, recovery, WAV alignment, retention and live transcript settings, plus Mac capture configuration contracts. | Windows audio embeds the file; notes reads audio's accessors. Mac `CaptureConfig` in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/CaptureTypes.swift` decodes its subset from supplied bytes and exposes explicit numeric validation; there is no runtime capture consumer. [Recording](../specs/recording.md) lists every default. |
-| `shared/config/mac-capture-checks.json` | Mac capture check defaults, listed below. | No runtime reader yet. |
+| `shared/config/recording.json` | Capture, recovery, WAV alignment, retention and live transcript settings, plus Mac capture configuration contracts. | Windows audio embeds the file; notes reads audio's accessors. Mac `CaptureConfig` in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/CaptureTypes.swift` decodes its subset from supplied bytes and exposes explicit numeric validation. The Mac app decodes and validates the bundled file before acquiring its instance lease; `SingleInstance.swift` uses `mac.instanceWaitMs` and `mac.instanceRetryMs`. There is no runtime capture consumer. [Recording](../specs/recording.md) lists every default. |
+| `shared/config/mac-capture-checks.json` | Mac capture check defaults, listed below. | `apps/mac/scripts/instance-check.py` reads `timeoutSeconds` and `pollMs` for isolated process and window checks. |
 | `shared/config/speech.json` | Threads, chunking, Windows and Mac engine sets, token timing, Auto routing, transcript, diarizer and energy settings. | Windows speech embeds the file; setup and notes use its accessors. Mac `SpeechConfig` decodes the speech subset from supplied bytes; tests and the bench read the checkout. The energy script reads `energy`; the GigaAM reference runner validates the file hash and uses exported settings. [Speech](../specs/speech.md) and [Voice prints](../specs/voice-prints.md) list every default. |
 | `shared/config/net.json` | HTTP timeouts, redirects and User-Agent. | Windows net embeds the file. The Python models tool does not read it. [Model downloads](../specs/models.md). |
 | `shared/config/storage.json` | `heldAttempts`: 10; `heldRetryMs`: 50. | Windows store embeds the file. Mac does not read it. [Storage](storage.md). |
@@ -21,11 +21,11 @@ The files in `shared/config/`, their readers and decoding contracts in `apps/win
 
 | `shared/config/meetings.json` | Public meeting sources, byte ranges, cut spans, source/output hashes, attribution, licence checks and download/conversion settings. | `tools/meetings-fetch.sh` rebuilds the ignored meeting corpus and verifies every WAV/reference byte. [Hardware tests](../development/hardware-tests.md). |
 
-The Windows readers use `include_str!`, so a config edit needs a rebuild. The Mac project bundles the config directory, but the app decodes only `app.json` and `setup.json`; it links DeliaCore and DeliaStore, not DeliaSpeech. Neither app reads configuration from the checkout at runtime. The separate Mac bench, tests and development tools do read the checkout.
+The Windows readers use `include_str!`, so a config edit needs a rebuild. The Mac project bundles the config directory, and the app decodes `app.json`, `setup.json` and `recording.json` for startup and the instance lease; it links DeliaCore and DeliaStore, not DeliaSpeech. Neither app reads configuration from the checkout at runtime. The separate Mac bench, tests and development tools do read the checkout.
 
 ### Mac capture check defaults
 
-`shared/config/mac-capture-checks.json` holds these values without a runtime reader:
+`shared/config/mac-capture-checks.json` holds these values. The isolated `apps/mac/scripts/instance-check.py` consumes `timeoutSeconds` and `pollMs`; the remaining values have no runtime reader:
 
 | Key | Default |
 |---|---|
