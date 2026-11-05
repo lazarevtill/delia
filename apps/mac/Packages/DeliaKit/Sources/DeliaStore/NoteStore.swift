@@ -15,6 +15,15 @@ public struct ResumeCandidate: Sendable {
     public let endMs: Int64
     public init(id: String, endMs: Int64) { self.id = id; self.endMs = endMs }
 }
+public struct RetentionFailure: Sendable {
+    public let id: String
+    public let code: String
+    public let source: CaptureSource?
+}
+public struct RetentionResult: Sendable {
+    public var changed: [String] = []
+    public var failures: [RetentionFailure] = []
+}
 /// One serial owner of every note mutation. Recording and note consumers call these methods, never write note.json directly.
 public actor NoteStore {
     public let root: URL
@@ -124,23 +133,39 @@ public actor NoteStore {
                 note.header.status = .failed; note.body.error = NoteFailure(code: "audio-missing")
                 try save(note); continue
             }
+            let longest: Int
+            do { longest = try note.header.recorded.map { try length(dir.appending(path: $0.file)) }.max() ?? 0 }
+            catch {
+                note.header.status = .failed; note.body.error = NoteFailure(code: "audio-unreadable")
+                try save(note); continue
+            }
+            let target = note.header.stopSamples ?? longest
+            note.header.endMs = try recoveryEnd(startMs: note.header.startMs, samples: target)
+            note.header.stopSamples = target
+            // Save failures propagate unchanged, outside the audio error handlers.
+            // Persist the exact boundary before reconciling; a second crash repeats the same work.
+            try save(note)
             do {
-                let longest = try note.header.recorded.map { try length(dir.appending(path: $0.file)) }.max() ?? 0
-                let target = note.header.stopSamples ?? longest
-                note.header.stopSamples = target
-                note.header.endMs = note.header.startMs + (Int64(target) * 1000 + Int64(sampleRate) - 1) / Int64(sampleRate)
-                // Persist the exact boundary before reconciling; a second crash repeats the same work.
-                try save(note)
                 for source in note.header.recorded { try reconcile(dir.appending(path: source.file), target) }
-                note.header.status = .processing; note.body.error = nil
-                try save(note)
-                pending.append(ResumeCandidate(id: entry.id, endMs: note.header.endMs!))
             } catch {
                 note.header.status = .failed; note.body.error = NoteFailure(code: "audio-unreadable")
-                try save(note)
+                try save(note); continue
             }
+            note.header.status = .processing; note.body.error = nil
+            try save(note)
+            pending.append(ResumeCandidate(id: entry.id, endMs: note.header.endMs!))
         }
         return pending
+    }
+    private func recoveryEnd(startMs: Int64, samples: Int) throws -> Int64 {
+        guard samples >= 0, let count = Int64(exactly: samples) else { throw NoteFileError.invalid }
+        let (scaled, multiplyOverflow) = count.multipliedReportingOverflow(by: 1000)
+        guard !multiplyOverflow else { throw POSIXError(.EOVERFLOW) }
+        let (rounded, roundingOverflow) = scaled.addingReportingOverflow(Int64(sampleRate) - 1)
+        guard !roundingOverflow else { throw POSIXError(.EOVERFLOW) }
+        let (end, endOverflow) = startMs.addingReportingOverflow(rounded / Int64(sampleRate))
+        guard !endOverflow else { throw POSIXError(.EOVERFLOW) }
+        return end
     }
     public func beginCapture(_ id: String, generation: String) throws -> StoredNote {
         try update(id) { $0.header.captureGeneration = generation; $0.header.captureSequence = 0 }
@@ -165,13 +190,13 @@ public actor NoteStore {
         guard note.header.recorded.isEmpty && note.header.status == .recording else { throw NoteFileError.invalid }
         try FileManager.default.removeItem(at: folder(id))
     }
-    public func saveReadyThenSweep(_ note: StoredNote, budget: Int64) throws -> [String] {
+    public func saveReadyThenSweep(_ note: StoredNote, budget: Int64) throws -> RetentionResult {
         guard note.header.status == .ready else { throw NoteFileError.invalid }
         try save(note)
         return try sweep(budget: budget)
     }
-    public func sweep(budget: Int64) throws -> [String] {
-        var changed: [String] = []
+    public func sweep(budget: Int64) throws -> RetentionResult {
+        var result = RetentionResult()
         var rows: [RetainedAudio] = []
         for entry in try list().notes where entry.header.status == .ready {
             let dir = try folder(entry.id)
@@ -182,18 +207,37 @@ public actor NoteStore {
             rows.append(RetainedAudio(id: entry.id, startMs: entry.header.startMs, status: .ready, bytes: bytes))
         }
         while let id = retentionOrder(rows, budget: budget).first {
+            let index = rows.firstIndex { $0.id == id }!
+            do {
+                // Header listing is not proof that the note's transcript and other body fields are valid.
+                guard try load(id).header.status == .ready else { throw NoteFileError.invalid }
+            } catch {
+                let code: String
+                switch error {
+                case NoteFileError.newer: code = "note-newer"
+                case NoteFileError.invalid: code = "note-invalid"
+                default: code = "note-unreadable"
+                }
+                result.failures.append(RetentionFailure(id: id, code: code, source: nil))
+                rows[index].stuck = true
+                continue
+            }
             let dir = try folder(id)
             var left: Int64 = 0
+            var removed = false, failed = false
             for source in CaptureSource.allCases {
                 let url = dir.appending(path: source.file)
-                do { try FileManager.default.removeItem(at: url) }
+                do { try FileManager.default.removeItem(at: url); removed = true }
                 catch CocoaError.fileNoSuchFile {}
-                catch { left += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+                catch {
+                    failed = true
+                    result.failures.append(RetentionFailure(id: id, code: "delete-failed", source: source))
+                    left += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                }
             }
-            let index = rows.firstIndex { $0.id == id }!
-            rows[index].bytes = left; rows[index].stuck = left > 0
-            changed.append(id)
+            rows[index].bytes = left; rows[index].stuck = failed
+            if removed { result.changed.append(id) }
         }
-        return changed
+        return result
     }
 }
