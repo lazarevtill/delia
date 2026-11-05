@@ -28,6 +28,7 @@ let package = Package(
         .executableTarget(name: "DeliaSpeechBench", dependencies: ["DeliaSpeech", "DeliaAudio", "DeliaCore"]),
         .testTarget(name: "DeliaStoreTests", dependencies: ["DeliaStore", "DeliaCore"]),
         .testTarget(name: "DeliaAudioTests", dependencies: ["DeliaAudio", "DeliaCore"]),
+        .testTarget(name: "DeliaCaptureHardwareTests", dependencies: ["DeliaAudio", "DeliaStore", "DeliaSpeech", "DeliaCore"]),
         // The speech tests read the references as a recording's WAV is read and find the models folder, as the
         // Windows crate's dev-dependencies do; the app never links speech to audio or store this way.
         .testTarget(name: "DeliaSpeechTests", dependencies: ["DeliaSpeech", "DeliaAudio", "DeliaStore", "DeliaCore"]),

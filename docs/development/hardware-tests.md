@@ -1,6 +1,6 @@
 # Hardware tests
 
-Every opt-in test that needs real devices, the downloaded models or the network: what it plays, records or reads, its variables and how to run it. Code: `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/CaptureSession.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/HALDevice.swift`, `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`, `apps/windows/crates/delia-speech/src/diarize.rs`, `apps/windows/crates/delia-notes/tests/hw_loopback.rs`, `apps/windows/crates/delia-net/src/download.rs`, `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/HardwareTests.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench/main.swift`, `tools/gigaam-meetings.py`, `tools/meetings-fetch.sh`, `shared/config/meetings.json` and `apps/mac/scripts/speech-energy.sh`.
+Every opt-in test that needs real devices, the downloaded models or the network: what it plays, records or reads, its variables and how to run it. Code: `apps/mac/Packages/DeliaKit/Tests/DeliaCaptureHardwareTests/CaptureHardwareTests.swift`, `apps/mac/Packages/DeliaKit/Tests/DeliaStoreTests/NoteScaleTests.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/CaptureSession.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/HALDevice.swift`, `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`, `apps/windows/crates/delia-speech/src/diarize.rs`, `apps/windows/crates/delia-notes/tests/hw_loopback.rs`, `apps/windows/crates/delia-net/src/download.rs`, `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/HardwareTests.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench/main.swift`, `tools/gigaam-meetings.py`, `tools/meetings-fetch.sh`, `shared/config/meetings.json` and `apps/mac/scripts/speech-energy.sh`.
 
 The Windows tests are marked `#[ignore = "hardware: …"]`, except the model-host check, marked `network: …`, so `cargo test --workspace --locked` skips them. Each one fails with a message saying so unless `DELIA_HW_TESTS=1` is set. They run on a Windows PC from `apps/windows/`. The audio tests need a microphone and a playback device; the loopback proof plays about 47 s of speech aloud. The speech tests need the models that guided setup downloads, in `DELIA_MODELS_DIR`, else in `%LOCALAPPDATA%\cloud.lazarev.delia\models`; without them they fail with a missing-model assertion. None of these tests runs from the normal app checks.
 
@@ -340,15 +340,75 @@ The result has 126 words, exactly matching the lowercased English reference: fir
 
 ## Mac capture checks
 
-Status: **manual/required** for every row below; none is reported as passed. The app wires Record/Stop, source status and workspace notifications. Pause/Resume remains a module/test API, with no user control.
+Automated guards run with ordinary package tests; the four real capture checks require `DELIA_HW_TESTS=1`, and the scale measurement requires `DELIA_SCALE_TESTS=1`. Disabled tests are skipped, not accepted on hardware. [Mac capture acceptance](../platforms/mac.md#capture-acceptance) records actual outcomes. The app wires Record/Stop, source status and workspace notifications. Pause/Resume remains a module/test API, with no user control.
 
-| Check | Owner action and required result | Artifact |
-|---|---|---|
-| Unplug/reconnect | Record both sources, unplug the active external device, reconnect or choose a new default. The other WAV continues; the changed source gains disconnected and its gap is silence; devices history records the new name once. Stop during the retry also closes it permanently. | `_prive/capture/manual-unplug.md` with measured gap and warning/result |
-| AirPods profile | During a call switch from output-only to the AirPods microphone profile. The format listener replaces the source converter and ring generation, both tracks remain aligned, no stale-frame interpretation or crash. | `_prive/capture/manual-airpods.md` with old/new rates/channels and results |
-| Sleep/wake | Record, force sleep, wake, then Stop. Both WAVs include sleep as silence; the note keeps its original start. Repeat while explicitly paused: wake must not reopen either device; Resume reopens on the same note. | `_prive/capture/manual-sleep.md` with observed sleep gap |
+| Test | Opt-in and prerequisite | What it proves | Output |
+|---|---|---|---|
+| twoSourcesKeepSilenceBeforeTheExternalTone | DELIA_HW_TESTS=1; both source permissions; quiet playback | both sources, external tone, leading system silence and equal Stop length | `_prive/capture/tone-and-stop.txt`, dual run folder |
+| stopAtPointTwoSecondsEndsAtTheClick | DELIA_HW_TESTS=1; permission decisions already resolved | Actual sources opened and supplied packets; exact Stop sample survives configured delayed teardown | stop run folder |
+| realDevicesPauseAndResumeOnTheSameTimeline | DELIA_HW_TESTS=1; both permissions | successful closes/reopens, new generations with actual packets, live pause silence and exact Stop | pause run folder |
+| loopbackWERIsWithinThreePointsOfTheSameEngineOnFile | DELIA_HW_TESTS=1; DELIA_MODELS_DIR; selected speech engine | system capture WER within 3 percentage points of file decode | loopback log and wer.json |
+| tenThousandHeadersAndOneTwoHourNote | DELIA_SCALE_TESTS=1; local synthetic data | headers-only store list and one full note under their targets | scale log and result.json |
+| App Record/Stop | Debug launch argument; isolated data; owner-resolved permissions | actual controller, note, WAVs, close/reopen | run-check/result.txt |
+| Single instance | no running Delia; instance-check.py | actual second-process exit/focus/no data access | instance result.json |
+| Permission matrix | owner only | fresh/deny/regrant/revoke and probe timing | permission Markdown artifacts |
+| Unplug / AirPods / sleep | owner only | recovery and continuous timeline on actual devices | manual Markdown artifacts |
+| Quiet power | three 10-minute runs on battery; sudo only by owner | CPU baseline and no self-driven idle wakeup | power captures and summary.md |
 
-Agents never perform those desktop actions. A blocked driver close is a hardware failure to report; it cannot move the saved Stop boundary.
+Run from the repository root. The owner resolves source permissions for the process under test before hardware acceptance, makes playback quiet and runs the playback commands; no agent answers a dialog or generates desktop input. Hardware assertions fail when a required source does not open/supply packets; precreated silent WAVs cannot satisfy the Stop proof. Failed checks attempt Stop before propagating the failure, and no PASS artifact is written before every assertion succeeds.
+
+```bash
+mkdir -p _prive/capture
+set -o pipefail
+DELIA_HW_TESTS=1 swift test --package-path apps/mac/Packages/DeliaKit --filter 'twoSourcesKeepSilenceBeforeTheExternalTone|stopAtPointTwoSecondsEndsAtTheClick|realDevicesPauseAndResumeOnTheSameTimeline' 2>&1 | tee _prive/capture/tone-and-stop.txt
+```
+
+The tone is played by the separate `afplay` process because the tap excludes its own process. Do not change system volume or lower the leading-silence assertion to hide competing audio. Each dual, stop or pause run creates a UUID directory under `_prive/capture/` with its WAVs and, only on success, result.txt. Stop requires actual received packets from both sources, complete WAV finalization and hardware cleanup, and the exact click sample despite delayed teardown. The deterministic tests also reject incomplete Stop results and invalid WAV formats, and use shared normalization for scoring.
+
+```bash
+export DELIA_MODELS_DIR="$(python3 -c 'import json,pathlib; print(pathlib.Path.home()/"Library/Application Support"/json.load(open("shared/config/app.json"))["identifier"]/"models")')"
+: "${DELIA_MODELS_DIR:?Set DELIA_MODELS_DIR to the verified models root}"
+model_set=$(python3 -c 'import json; m=json.load(open("shared/config/speech.json"))["engines"]["mac"]; print(m["parakeetVariants"][m["parakeet"]["version"]]["set"])')
+python3 tools/delia.py models "$model_set" --dir "$DELIA_MODELS_DIR" --manifest shared/config/models-mac.json
+DELIA_HW_TESTS=1 swift test --package-path apps/mac/Packages/DeliaKit --filter loopbackWERIsWithinThreePointsOfTheSameEngineOnFile 2>&1 | tee _prive/capture/loopback.txt
+DELIA_SCALE_TESTS=1 swift test --package-path apps/mac/Packages/DeliaKit --filter tenThousandHeadersAndOneTwoHourNote 2>&1 | tee _prive/capture/scale.txt
+```
+
+The models path names the root containing the configured set. The hash-checking tool reuses matching local files. R27 uses one loaded/warmed configured Parakeet Ultra instance for both the original public reference and captured system.wav; its loopback UUID directory receives wer.json with variant, set, fileWER, systemWER and the 0.03 margin only on success. It does not build a transcript pipeline or prove live latency or Stop-to-ready. The scale UUID directory contains 10,000 synthetic notes, 14,400 half-second lines in the selected two-hour note and result.json. Fixture generation is excluded from timing; header listing and selected-note loading each must take at most one second. This does not measure notes-list rendering.
+
+Owner recovery checks remain manual/required:
+
+- Unplug/reconnect while recording both sources: the other WAV continues, the affected source warns disconnected and has a silent gap, and device history includes the replacement. Repeat Stop while recovery is pending. Record both WAV sample counts, warnings, devices/rates and whether Stop cancels recovery in `_prive/capture/manual-unplug.md`.
+- AirPods: switch from output-only to microphone use; require replacement rate/channel mapping, aligned tracks and no stale-frame interpretation or crash. Record both WAV counts, old/new rates/channels and warnings in `_prive/capture/manual-airpods.md`.
+- Sleep/wake: record across actual sleep, then Stop; require silence over the gap and the original origin. Repeat while explicitly paused through the module API; wake must not reopen until Resume. Record counts, warnings, sleep gap and Stop recovery behavior in `_prive/capture/manual-sleep.md`. The app has no Pause/Resume control, so that part needs an owner-driven module harness; the short automated pause test alone does not prove sleep behavior.
+
+A blocked driver close is a hardware failure to report; it cannot move the saved Stop boundary.
+
+### Quiet capture baseline
+
+Use the final app on battery after setup/probes, capture and processing have finished, with no scheduled run check and no other Delia. These are explicitly started measurement intervals, not product timers. Preserve previous captures before rerunning.
+
+```bash
+mkdir -p _prive/capture/power
+pid=$(pgrep -x Delia)
+test "$(printf '%s\n' "$pid" | wc -l | tr -d ' ')" = 1
+quiet_samples=$(python3 -c 'import json; print(json.load(open("shared/config/mac-capture-checks.json"))["quietSamples"])')
+quiet_seconds=$(python3 -c 'import json; print(json.load(open("shared/config/mac-capture-checks.json"))["quietIntervalMs"] // 1000)')
+for run in 1 2 3; do
+  top -l "$quiet_samples" -s "$quiet_seconds" -pid "$pid" -stats pid,cpu,time,idlew > "_prive/capture/power/quiet-$run-top.txt"
+done
+```
+
+Retain the same PID, CPU time before/after each interval, OS/build and power source. Top alone cannot attribute wakeups. Only the owner runs the following commands with their normal privilege flow:
+
+```bash
+quiet_interval_ms=$(python3 -c 'import json; print(json.load(open("shared/config/mac-capture-checks.json"))["quietIntervalMs"])')
+for run in 1 2 3; do
+  sudo powermetrics --samplers tasks --show-process-samp-norm -i "$quiet_interval_ms" -n "$quiet_samples" > "_prive/capture/power/quiet-$run-powermetrics.txt"
+done
+```
+
+Inspect real Delia task samples and, if needed, an Instruments System Trace to attribute each wakeup. Any Delia timer/worker wakeup fails the quiet gate; system notifications are reported separately. Missing samples or unknown attribution mean incomplete evidence. `_prive/capture/power/summary.md` records three CPU deltas, three idle-wakeup observations, their medians, attribution, OS/build/configuration and whether each pass was quiet. No privileged helper is installed. One-hour engine/processing energy is covered by the speech recipes above.
 
 ### Mac permission matrix
 

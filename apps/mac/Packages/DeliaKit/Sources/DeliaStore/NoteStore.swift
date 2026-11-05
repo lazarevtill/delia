@@ -1,5 +1,6 @@
 import DeliaCore
 import Foundation
+import Synchronization
 
 public struct NoteListing: Sendable {
     public var notes: [ListedNote]
@@ -82,7 +83,7 @@ public actor NoteStore {
             throw NoteFileError.invalid
         }
     }
-    private func readHeader(_ folder: URL) throws -> NoteHeader {
+    private nonisolated func readHeader(_ folder: URL) throws -> NoteHeader {
         let file = try FileHandle(forReadingFrom: folder.appending(path: "note.json"))
         defer { try? file.close() }
         var bytes = Data()
@@ -98,22 +99,49 @@ public actor NoteStore {
         }
         throw NoteFileError.tooLarge
     }
-    public func list() throws -> NoteListing {
-        var entries: [ListedNote] = []; var unreadable = 0
+    public func list() async throws -> NoteListing {
+        let folders = try folders()
+        // Suspend the caller while independent bounded header reads use the system pool.
+        // Atomic note writes permit concurrent readers; no body, index or cache is loaded.
+        return await withCheckedContinuation { continuation in
+            let result = Mutex(NoteListing(notes: [], unreadable: 0))
+            let work = DispatchGroup()
+            for folder in folders {
+                DispatchQueue.global().async(group: work) {
+                    do {
+                        let h = try self.readHeader(folder)
+                        let row = ListedNote(header: h, audioKept: try self.audioKeptOnDisk(h))
+                        result.withLock { $0.notes.append(row) }
+                    } catch { result.withLock { $0.unreadable += 1 } }
+                }
+            }
+            work.notify(queue: .global()) {
+                continuation.resume(returning: Self.sorted(result.withLock { $0 }))
+            }
+        }
+    }
+    // Recovery and retention must keep their read-modify-write operation on this actor.
+    private func mutationListing() throws -> NoteListing {
+        var listing = NoteListing(notes: [], unreadable: 0)
         for folder in try folders() {
             do {
                 let h = try readHeader(folder)
-                entries.append(ListedNote(header: h, audioKept: try audioKept(h)))
-            } catch { unreadable += 1 }
+                listing.notes.append(ListedNote(header: h, audioKept: try audioKeptOnDisk(h)))
+            } catch { listing.unreadable += 1 }
         }
-        entries.sort {
+        return Self.sorted(listing)
+    }
+    private nonisolated static func sorted(_ value: NoteListing) -> NoteListing {
+        var listing = value
+        listing.notes.sort {
             if $0.header.startMs != $1.header.startMs { return $0.header.startMs > $1.header.startMs }
             let a = $0.id, b = $1.id
             return a.count == b.count ? a > b : a.count > b.count
         }
-        return NoteListing(notes: entries, unreadable: unreadable)
+        return listing
     }
-    public func audioKept(_ h: NoteHeader) throws -> Bool {
+    public func audioKept(_ h: NoteHeader) throws -> Bool { try audioKeptOnDisk(h) }
+    private nonisolated func audioKeptOnDisk(_ h: NoteHeader) throws -> Bool {
         guard !h.recorded.isEmpty else { return false }
         let dir = try folder(h.id)
         return h.recorded.allSatisfy { source in
@@ -125,7 +153,7 @@ public actor NoteStore {
     public func recover(length: @Sendable (URL) throws -> Int,
                         reconcile: @Sendable (URL, Int) throws -> Void) throws -> [ResumeCandidate] {
         var pending: [ResumeCandidate] = []
-        for entry in try list().notes where entry.header.status == .recording || entry.header.status == .processing {
+        for entry in try mutationListing().notes where entry.header.status == .recording || entry.header.status == .processing {
             var note = try load(entry.id)
             let dir = try folder(entry.id)
             // Participation is durable enrollment, never the set of files which happened to survive.
@@ -198,7 +226,7 @@ public actor NoteStore {
     public func sweep(budget: Int64) throws -> RetentionResult {
         var result = RetentionResult()
         var rows: [RetainedAudio] = []
-        for entry in try list().notes where entry.header.status == .ready {
+        for entry in try mutationListing().notes where entry.header.status == .ready {
             let dir = try folder(entry.id)
             // Partial leftovers still occupy the budget even though audioKept is false.
             let bytes = CaptureSource.allCases.reduce(Int64(0)) { sum, s in
