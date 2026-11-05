@@ -1,8 +1,8 @@
 # Note file
 
-The Windows note schema and Markdown export in `apps/windows/crates/delia-store`, `apps/windows/crates/delia-core` and `apps/windows/shell`, with Windows fixtures in `shared/fixtures/note/`, and the Mac note contracts in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/CaptureTypes.swift`, codec and store in `apps/mac/Packages/DeliaKit/Sources/DeliaStore`, and fixtures in `shared/fixtures/mac-note/`.
+The Windows note schema and Markdown export in `apps/windows/crates/delia-store`, `apps/windows/crates/delia-core` and `apps/windows/shell`, with Windows fixtures in `shared/fixtures/note/`, and the Mac note contracts in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/CaptureTypes.swift`, codec and store in `apps/mac/Packages/DeliaKit/Sources/DeliaStore`, app consumer in `apps/mac/App/RecordingController.swift`, and fixtures in `shared/fixtures/mac-note/`.
 
-The Mac package provides the note codec and store described below; its app does not yet use them and has no export implementation. User-facing behaviour and the unqualified schema/rules below describe Windows.
+The Mac app's RecordingController uses NoteStore to create a note before capture, enroll sources, persist recording status and the Stop boundary, recover interrupted recordings at launch and sweep retained audio. The package provides the note codec and store described below. The Mac app has no note editor, transcript runner or export implementation. User-facing behaviour and the unqualified schema/rules below describe Windows.
 
 ## What the user sees
 
