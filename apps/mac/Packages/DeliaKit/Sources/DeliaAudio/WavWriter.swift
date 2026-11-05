@@ -14,7 +14,7 @@ final class WavWriter {
         let fd = Darwin.open(url.path, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         file = FileHandle(fileDescriptor: fd, closeOnDealloc: true); writeBytes = write; truncateBytes = truncate
-        try file.write(contentsOf: Self.header(0)); try durable()
+        try file.write(contentsOf: Self.header(0)); try flushRecordedWav(file)
     }
     deinit { try? file.close() }
     static func header(_ count: Int) -> Data {
@@ -50,14 +50,17 @@ final class WavWriter {
         if count > target { try truncateBytes(file, UInt64(44 + target * 2)); count = target }
         while count < target { try append(Array(repeating: 0, count: min(sampleRate, target - count))) }
         try truncateBytes(file, UInt64(44 + target * 2))
-        try file.seek(toOffset: 0); try file.write(contentsOf: Self.header(count)); try durable()
+        try file.seek(toOffset: 0); try file.write(contentsOf: Self.header(count)); try flushRecordedWav(file)
     }
-    private func durable() throws {
-        if fcntl(file.fileDescriptor, F_FULLFSYNC) != 0 {
-            let code = errno
-            if [ENOTSUP, EINVAL, ENOTTY].contains(code) { try file.synchronize() }
-            else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
-        }
+}
+
+/// Writing and recovery share the same selective fallback as the note store's atomic writes.
+private func flushRecordedWav(_ file: FileHandle, fullSync: (Int32) -> Int32 = { fcntl($0, F_FULLFSYNC) },
+                              synchronize: (FileHandle) throws -> Void = { try $0.synchronize() }) throws {
+    if fullSync(file.fileDescriptor) != 0 {
+        let code = errno
+        if [ENOTSUP, EINVAL, ENOTTY].contains(code) { try synchronize(file) }
+        else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
     }
 }
 final class TimelineFile {
@@ -122,6 +125,12 @@ public func recordedSampleCount(_ url: URL) throws -> Int {
 /// Launch recovery uses the same PCM16 format and physical-EOF rule as the recorder.
 // spec: recording R13 R14 R22
 public func reconcileRecordedWav(_ url: URL, samples: Int) throws {
+    try reconcileRecordedWav(url, samples: samples, fullSync: { fcntl($0, F_FULLFSYNC) })
+}
+
+// The internal overload lets regressions inject full-flush and fallback failures.
+func reconcileRecordedWav(_ url: URL, samples: Int, fullSync: (Int32) -> Int32,
+                          synchronize: (FileHandle) throws -> Void = { try $0.synchronize() }) throws {
     let existing = try recordedSampleCount(url)
     guard samples >= 0, samples <= (Int(UInt32.max) - 36) / 2 else { throw CaptureRuleError.invalid }
     let fd = Darwin.open(url.path, O_RDWR | O_NOFOLLOW)
@@ -135,5 +144,5 @@ public func reconcileRecordedWav(_ url: URL, samples: Int) throws {
     }
     try file.truncate(atOffset: UInt64(44 + samples * 2))
     try file.seek(toOffset: 0); try file.write(contentsOf: WavWriter.header(samples))
-    if fcntl(fd, F_FULLFSYNC) != 0 { try file.synchronize() }
+    try flushRecordedWav(file, fullSync: fullSync, synchronize: synchronize)
 }

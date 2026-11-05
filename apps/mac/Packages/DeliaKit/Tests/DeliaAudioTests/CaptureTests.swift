@@ -1,5 +1,6 @@
 @testable import DeliaAudio
 import CoreAudio
+import Darwin
 import DeliaCore
 import Foundation
 import Testing
@@ -76,11 +77,52 @@ func testFolder() throws -> URL {
     for pair in zip(chunks, chunks.dropFirst()) { #expect(pair.1.0 == pair.0.0 + pair.0.1.count) }
 }
 // spec: recording R17
+@Test func ringAllocationFailureThrowsInsteadOfTerminatingCapture() throws {
+    #expect(throws: POSIXError(.ENOMEM)) { try rejectedPacketRing() }
+}
+
+private func rejectedPacketRing() throws -> PacketRing {
+    let format = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM,
+        mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4,
+        mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
+    // The C size-overflow guard returns NULL before attempting any allocation.
+    return try PacketRing(slots: Int(UInt32.max), frames: Int(UInt32.max), format: format, number: 1)
+}
+
+// spec: recording R16 R17
+@Test func ringAllocationFailureDuringReopenKeepsTheOtherSourceRecording() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let attempts = CounterForTest(), closed = CounterForTest()
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(), name: "test") { _ in }
+    await session.useOpening { source, _, _, _ in
+        if source == .system {
+            attempts.increment()
+            if attempts.value == 2 { _ = try rejectedPacketRing() }
+            return try syntheticHandle(source)
+        }
+        return try syntheticHandle(source, closing: { closed.increment() })
+    }
+    try #require(await session.start())
+    let before = try #require(try await session.snapshot().first { $0.info.kind == .microphone })
+    try await session.defaultChangedForTest()
+    try await until {
+        try await session.snapshot().contains { $0.info.kind == .system && $0.connected && attempts.value >= 3 }
+    }
+    let after = try await session.snapshot()
+    let microphone = try #require(after.first { $0.info.kind == .microphone })
+    #expect(microphone.connected && microphone.generation == before.generation)
+    #expect(closed.value == 0)
+    #expect(after.first { $0.info.kind == .system }?.info.warnings.contains(.unavailable) == true)
+    let result = try await session.stop(at: mach_continuous_time())
+    for source in CaptureSource.allCases { #expect(try recordedSampleCount(dir.appending(path: source.file)) == result.samples) }
+}
+
+// spec: recording R17
 @Test func ringPublishesMetadataAndRejectsOverflow() throws {
     let format = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM,
         mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4,
         mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
-    let ring = PacketRing(slots: 2, frames: 4, format: format, number: 7)
+    let ring = try PacketRing(slots: 2, frames: 4, format: format, number: 7)
     ring.enable(true)
     var sample: Float = 0.5
     var time = AudioTimeStamp(); time.mHostTime = 123; time.mFlags = .hostTimeValid
@@ -179,6 +221,59 @@ func testFolder() throws -> URL {
     #expect(try Data(contentsOf: url).count == 60)
 }
 
+// spec: recording R14 R17 R22
+@Test(arguments: [POSIXErrorCode.EIO, .ENOSPC])
+func recoveryFlushPropagatesStorageFailure(code: POSIXErrorCode) throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appending(path: "flush.wav")
+    _ = try WavWriter(url)
+    var fullFlushes = 0, fallbackFlushes = 0
+    #expect(throws: POSIXError(code)) {
+        try reconcileRecordedWav(url, samples: 1, fullSync: { _ in
+            fullFlushes += 1; errno = code.rawValue; return -1
+        }, synchronize: { _ in fallbackFlushes += 1 })
+    }
+    #expect(fullFlushes == 1)
+    #expect(fallbackFlushes == 0)
+}
+
+// spec: recording R14 R22
+@Test(arguments: [POSIXErrorCode.ENOTSUP, .EINVAL, .ENOTTY])
+func recoveryFlushFallsBackOnlyWhenUnsupported(code: POSIXErrorCode) throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appending(path: "flush.wav")
+    _ = try WavWriter(url)
+    var fullFlushes = 0, fallbackFlushes = 0
+    try reconcileRecordedWav(url, samples: 1, fullSync: { _ in
+        fullFlushes += 1; errno = code.rawValue; return -1
+    }, synchronize: { file in fallbackFlushes += 1; try file.synchronize() })
+    #expect(fullFlushes == 1 && fallbackFlushes == 1)
+    #expect(try readWav(url) == [0])
+}
+
+// spec: recording R14 R17 R22
+@Test func recoveryFlushPropagatesFallbackFailure() throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appending(path: "flush.wav")
+    _ = try WavWriter(url)
+    #expect(throws: POSIXError(.EIO)) {
+        try reconcileRecordedWav(url, samples: 1, fullSync: { _ in errno = ENOTSUP; return -1 },
+            synchronize: { _ in throw POSIXError(.EIO) })
+    }
+}
+
+// spec: recording R14 R22
+@Test func recoveryFlushSuccessSkipsFallback() throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appending(path: "flush.wav")
+    _ = try WavWriter(url)
+    var fullFlushes = 0, fallbackFlushes = 0
+    try reconcileRecordedWav(url, samples: 1, fullSync: { _ in
+        fullFlushes += 1; return 0
+    }, synchronize: { _ in fallbackFlushes += 1 })
+    #expect(fullFlushes == 1 && fallbackFlushes == 0)
+}
+
 // spec: recording R16 R25 R36
 @Test func aTimedOutOpenNeverStartsAnotherWorkerAndStopCancelsRecovery() async throws {
     let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
@@ -239,11 +334,11 @@ func fastConfig() throws -> CaptureConfig {
     json["deviceAnswerMs"] = 20; json["reopenAfterMs"] = 10; json["probeSeconds"] = 0.01
     return try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
 }
-func syntheticHandle(_ source: CaptureSource, closing: @escaping @Sendable () -> Void = {}) -> HALDevice {
+func syntheticHandle(_ source: CaptureSource, closing: @escaping @Sendable () -> Void = {}) throws -> HALDevice {
     let format = AudioStreamBasicDescription(mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
         mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4,
         mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
-    return HALDevice(testSource: source, format: format, ring: PacketRing(slots: 4, frames: 16, format: format, number: 1), closing: closing)
+    return HALDevice(testSource: source, format: format, ring: try PacketRing(slots: 4, frames: 16, format: format, number: 1), closing: closing)
 }
 func until(_ predicate: () async throws -> Bool) async throws {
     for _ in 0..<1000 {
@@ -255,12 +350,12 @@ func until(_ predicate: () async throws -> Bool) async throws {
 @Test func successfulOpenBlockedCloseSerializesPauseResumeAndStop() async throws {
     let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
     let barrier = CloseBarrier(), attempts = CounterForTest(), clock = CaptureClock()
-    let systemHandle = syntheticHandle(.system)
+    let systemHandle = try syntheticHandle(.system)
     let session = try CaptureSession(folder: dir, clock: clock, config: fastConfig(), name: "test") { _ in }
     await session.useOpening { source, _, _, _ in
         attempts.increment()
         if source == .system { return systemHandle }
-        return syntheticHandle(source, closing: { barrier.block() })
+        return try syntheticHandle(source, closing: { barrier.block() })
     }
     try #require(await session.start())
     try #require(try await session.snapshot().allSatisfy(\.connected))
@@ -289,7 +384,7 @@ func until(_ predicate: () async throws -> Bool) async throws {
 @Test func successfulPauseResumeKeepsGenerationAndLiveSilence() async throws {
     let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
     let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(), name: "test") { _ in }
-    await session.useOpening { source, _, _, _ in syntheticHandle(source) }
+    await session.useOpening { source, _, _, _ in try syntheticHandle(source) }
     try #require(await session.start())
     let first = try await session.snapshot()
     await session.pause()
@@ -309,7 +404,7 @@ func until(_ predicate: () async throws -> Bool) async throws {
 @Test func staleHandleDetachCannotDetachItsReplacement() async throws {
     let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
     let writer = try CaptureWriter(folder: dir, clock: CaptureClock(), config: captureConfig()); writer.start()
-    let old = syntheticHandle(.microphone), replacement = syntheticHandle(.microphone)
+    let old = try syntheticHandle(.microphone), replacement = try syntheticHandle(.microphone)
     try await writer.attach(old, generation: 1); try await writer.detach(old)
     try await writer.attach(replacement, generation: 2); try await writer.detach(old)
     #expect(try await writer.snapshot(now: mach_continuous_time()).first { $0.info.kind == .microphone }?.generation == 2)
@@ -317,8 +412,8 @@ func until(_ predicate: () async throws -> Bool) async throws {
     _ = try await writer.finish(at: 0); writer.halt()
 }
 // spec: recording R15 R17
-@Test func callbackRejectsWrongChannelsAndPartialSampleBytes() {
-    let handle = syntheticHandle(.microphone); handle.ring.enable(true)
+@Test func callbackRejectsWrongChannelsAndPartialSampleBytes() throws {
+    let handle = try syntheticHandle(.microphone); handle.ring.enable(true)
     var time = AudioTimeStamp(), sample: Float = 1
     withUnsafeMutablePointer(to: &sample) { p in
         var input = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: 4, mData: p))
@@ -339,7 +434,7 @@ func until(_ predicate: () async throws -> Bool) async throws {
     await session.useOpening { source, _, _, _ in
         attempts.increment()
         if attempts.value == 1 { barrier.block() }
-        return syntheticHandle(source, closing: { closed.increment() })
+        return try syntheticHandle(source, closing: { closed.increment() })
     }
     let opening = Task { await session.start() }
     try await until { barrier.entered }
@@ -359,9 +454,9 @@ func until(_ predicate: () async throws -> Bool) async throws {
     await session.useOpening { source, _, _, _ in
         if source == .microphone {
             microphoneOpens.increment()
-            return syntheticHandle(source, closing: { microphoneCloses.increment() })
+            return try syntheticHandle(source, closing: { microphoneCloses.increment() })
         }
-        return syntheticHandle(source)
+        return try syntheticHandle(source)
     }
     try #require(await session.start())
     let before = try await session.snapshot()

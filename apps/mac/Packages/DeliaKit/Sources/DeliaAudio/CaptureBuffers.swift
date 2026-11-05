@@ -17,14 +17,15 @@ struct PacketStamp: Sendable {
 final class PacketRing: @unchecked Sendable {
     let raw: OpaquePointer
     init(slots: Int, frames: Int, format: AudioStreamBasicDescription, number: Int,
-         mapping: [UInt32]? = nil, totalBuffers: Int? = nil) {
+         mapping: [UInt32]? = nil, totalBuffers: Int? = nil) throws {
         let planar = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
         let count = planar ? Int(format.mChannelsPerFrame) : 1
         let indices = mapping ?? Array(0..<UInt32(count))
         let channels = Array(repeating: planar ? UInt32(1) : format.mChannelsPerFrame, count: count)
         precondition(indices.count == count)
-        raw = DeliaRTCreate(UInt32(slots), UInt32(frames), UInt32(count), format.mBytesPerFrame,
-            UInt32(totalBuffers ?? count), indices, channels, UInt32(number))!
+        guard let ring = DeliaRTCreate(UInt32(slots), UInt32(frames), UInt32(count), format.mBytesPerFrame,
+            UInt32(totalBuffers ?? count), indices, channels, UInt32(number)) else { throw POSIXError(.ENOMEM) }
+        raw = ring
     }
     deinit { DeliaRTDestroy(raw) }
     func enable(_ enabled: Bool) { DeliaRTEnable(raw, enabled) }

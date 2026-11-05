@@ -126,7 +126,7 @@ final class HALDevice: @unchecked Sendable {
             _ = try SourceConverter(format) // validate before registering the callback
             let layout = try halLayout(device)
             let mapping = try bufferMapping(source: source, format: format, layout: layout, firstChannel: Int(firstChannel))
-            let ring = PacketRing(slots: config.writerQueue, frames: config.mac.ringFrames, format: format, number: number,
+            let ring = try PacketRing(slots: config.writerQueue, frames: config.mac.ringFrames, format: format, number: number,
                 mapping: mapping, totalBuffers: layout.count)
             let handle = HALDevice(source: source, watched: current, format: format, name: deviceName as String,
                 ring: ring, device: device, tap: tap)
