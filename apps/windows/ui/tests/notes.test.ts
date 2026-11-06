@@ -10,12 +10,15 @@ import {
   minutes,
   newerStatus,
   noteWarnings,
+  pauseAction,
   progressLabel,
   speakerName,
   statusLabel,
+  waitingView,
   warningLabel,
 } from "../src/lib/notes.ts";
 import type { NoteFile, NotesChanged, ProgressView, StatusView } from "../src/lib/note-file.ts";
+import type { StepState, StepView } from "../src/lib/setup.ts";
 import { S } from "../src/lib/strings.ts";
 import events from "./fixtures/events.json" with { type: "json" };
 
@@ -89,4 +92,25 @@ test("speakerName shows an unknown speaker by its id", () => {
   const note = fixture();
   assert.equal(speakerName(note, "me"), "Me");
   assert.equal(speakerName(note, "p9"), "p9");
+});
+
+// spec: recording R30
+test("a note waiting for its engine waits while the download comes, and offers Retry download once it cannot", () => {
+  const step = (state: StepState): StepView => ({ id: "model-parakeet", state, reason: null, needsUser: false, progress: null });
+  const waits = { label: S.notesWaitingModel(), action: null };
+  assert.deepEqual(waitingView(step("pending")), waits);
+  assert.deepEqual(waitingView(step("running")), waits);
+  assert.deepEqual(waitingView(undefined), waits, "before the step list arrives");
+  // A failed download is retried; a skipped one runs again.
+  assert.deepEqual(waitingView(step("failed")), { label: S.notesWaitingPending(), action: "retry" });
+  assert.deepEqual(waitingView(step("skipped")), { label: S.notesWaitingPending(), action: "runAgain" });
+});
+
+// spec: recording R36
+test("a recording offers Pause, a paused one Resume, and no recording neither", () => {
+  assert.equal(recorderStatus.paused, true, "the event carries whether the recording is paused");
+  assert.deepEqual(pauseAction({ ...recorderStatus, paused: false }), { command: "notes_pause", label: S.recordPause() });
+  assert.deepEqual(pauseAction(recorderStatus), { command: "notes_resume", label: S.recordResume() });
+  assert.equal(pauseAction({ ...recorderStatus, recording: null, paused: false }), null);
+  assert.notEqual(S.recordPaused(), S.recordPause(), "the state and the action read differently");
 });

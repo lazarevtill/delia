@@ -1,6 +1,7 @@
 // What the Notes page shows of a note and the recorder (docs/specs/recording.md, docs/specs/note.md), and the
 // shapes the shell's commands and events send.
 import type { NoteFile, StatusView } from "./note-file.ts";
+import type { Action, StepView } from "./setup.ts";
 import { S } from "./strings.ts";
 
 /** 75 → "1:15", 3725 → "1:02:05". */
@@ -63,6 +64,32 @@ export function statusLabel(status: string): string {
     default:
       return status;
   }
+}
+
+/**
+ * What a note waiting for its engine shows (recording R30), from that engine's setup step: while the download is to
+ * come, it waits; once the download failed or was skipped, its transcription is pending, with Retry download, which
+ * is the step's own Retry or Run again.
+ */
+export function waitingView(step: StepView | undefined): { label: string; action: Action | null } {
+  switch (step?.state) {
+    case "failed":
+      return { label: S.notesWaitingPending(), action: "retry" };
+    case "skipped":
+      return { label: S.notesWaitingPending(), action: "runAgain" };
+    default:
+      return { label: S.notesWaitingModel(), action: null };
+  }
+}
+
+/** Recording R36: the Pause of a recording, the Resume of a paused one, or null when nothing records. */
+export function pauseAction(status: StatusView): { command: "notes_pause" | "notes_resume"; label: string } | null {
+  if (status.recording === null) {
+    return null;
+  }
+  return status.paused
+    ? { command: "notes_resume", label: S.recordResume() }
+    : { command: "notes_pause", label: S.recordPause() };
 }
 
 /** The line that names a source of the recorder. */

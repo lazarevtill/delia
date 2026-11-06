@@ -272,6 +272,24 @@ enum S {
         return pick(en, ru)
     }
 
+    static func recordPause() -> String {
+        let en = "Pause"
+        let ru = "Пауза"
+        return pick(en, ru)
+    }
+
+    static func recordResume() -> String {
+        let en = "Resume"
+        let ru = "Продолжить"
+        return pick(en, ru)
+    }
+
+    static func recordPaused() -> String {
+        let en = "Paused"
+        let ru = "На паузе"
+        return pick(en, ru)
+    }
+
     static func recordSourceMicrophone() -> String {
         let en = "Microphone"
         let ru = "Микрофон"
@@ -291,8 +309,8 @@ enum S {
     }
 
     static func recordNeedsModel() -> String {
-        let en = "Recording turns on when the speech model has downloaded."
-        let ru = "Запись станет доступна, когда загрузится модель распознавания."
+        let en = "The speech model has not downloaded yet."
+        let ru = "Модель распознавания ещё не загрузилась."
         return pick(en, ru)
     }
 
@@ -389,6 +407,24 @@ enum S {
     static func notesActionRetry() -> String {
         let en = "Retry"
         let ru = "Повторить"
+        return pick(en, ru)
+    }
+
+    static func notesActionRetryDownload() -> String {
+        let en = "Retry download"
+        let ru = "Повторить загрузку"
+        return pick(en, ru)
+    }
+
+    static func notesWaitingModel() -> String {
+        let en = "Transcribing · waiting for the speech model"
+        let ru = "Расшифровка · ждёт модель распознавания"
+        return pick(en, ru)
+    }
+
+    static func notesWaitingPending() -> String {
+        let en = "Transcription pending"
+        let ru = "Расшифровка отложена"
         return pick(en, ru)
     }
 
@@ -500,6 +536,30 @@ enum S {
         return pick(en, ru)
     }
 
+    static func exportMyNotes() -> String {
+        let en = "My notes"
+        let ru = "Мои заметки"
+        return pick(en, ru)
+    }
+
+    static func notesMyNotes() -> String {
+        let en = "My notes"
+        let ru = "Мои заметки"
+        return pick(en, ru)
+    }
+
+    static func notesMyNotesKept() -> String {
+        let en = "Your text stays here and is saved again with your next change."
+        let ru = "Текст остаётся здесь и сохранится снова при следующем изменении."
+        return pick(en, ru)
+    }
+
+    static func notesMyNotesUnsaved() -> String {
+        let en = "My notes could not be saved first"
+        let ru = "«Мои заметки» не сохранились"
+        return pick(en, ru)
+    }
+
     static func setupStepModelGigaam() -> String {
         let en = "Downloading the Russian speech model"
         let ru = "Загрузка модели для русской речи"
@@ -543,8 +603,8 @@ enum S {
     }
 
     static func recordNeedsGigaam() -> String {
-        let en = "Russian recording turns on when the Russian model has downloaded."
-        let ru = "Запись на русском станет доступна, когда загрузится модель для русского."
+        let en = "The Russian model has not downloaded yet."
+        let ru = "Модель для русского ещё не загрузилась."
         return pick(en, ru)
     }
 

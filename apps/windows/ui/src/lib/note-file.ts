@@ -49,6 +49,8 @@ export interface NoteFile {
   status: NoteStatus;
   language: "auto" | "ru";
   error: NoteError | null;
+  /** The user's own notes, plain text as typed. */
+  myNotes: string;
   sources: SourceInfo[];
   speakers: Speaker[];
   lines: Line[];
@@ -63,6 +65,8 @@ export interface NoteListItem {
   startLocal: string;
   status: NoteStatus;
   audioKept: boolean;
+  /** The setup step of the engine the note waits for (recording R30), or null. */
+  waitingFor: string | null;
 }
 
 /** One source of the recorder as `recorder-status` sends it. */
@@ -88,14 +92,12 @@ export interface ProgressView {
 }
 
 /** The recorder and the runner as `recorder-status` and `notes_status` send them. `seq` grows with each one, so
- * the newest wins whichever arrives last. */
+ * the newest wins whichever arrives last. `elapsedMs` counts a pause (recording R36). */
 export interface StatusView {
   seq: number;
   recording: string | null;
   elapsedMs: number;
-  canRecord: boolean;
-  /** Why Record is off, already localized; null when Record is available. */
-  needs: string | null;
+  paused: boolean;
   sources: SourceStatusView[];
   progress: ProgressView | null;
 }

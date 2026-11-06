@@ -1,6 +1,6 @@
 # The delia.py tool
 
-The commands of `tools/delia.py`, their exit codes, the docs, strings, rules, fixtures, notice and config checks, model fetching and energy parsing in `tools/delialib/`, and the Mac capture inputs from `apps/mac/scripts/speech-energy.sh`.
+The commands of `tools/delia.py`, their exit codes, the docs, strings, rules, fixtures, notice and config checks, model fetching and energy parsing in `tools/delialib/`, the Mac capture inputs from `apps/mac/scripts/speech-energy.sh`, and the Windows speech bench's runner `tools/speech-bench.py`.
 
 Run every command from the repository root. The tool uses only the Python standard library and needs Python 3.9 or later. It runs on Windows and on the Mac.
 
@@ -122,6 +122,17 @@ A missing app config is skipped; `app.json` is not read while both app configs a
 ## The index
 
 `docs/README.md` is generated; never edit it by hand. It holds one section per folder of `docs/`, in this order: `specs`, `architecture`, `platforms`, `operations`, `development`, `brand`. A folder with no docs has no section. Each doc is one line, `- [Title](folder/file.md) — scope line`, in file-name order. Only the `.md` files directly inside those folders are listed.
+
+## The Windows speech bench runner
+
+`tools/speech-bench.py` runs the [Windows speech bench](hardware-tests.md#windows-speech-bench) on a Windows PC, from the repository root, with the Python standard library:
+
+| Command | What it does |
+|---|---|
+| `python tools/speech-bench.py run --engine parakeet\|gigaam --mode load\|transcribe --output <json> [--wav <wav> [--reference <txt>] \| --manifest <manifest.json>] [--set-dir <folder>]` | Refuses an existing output, builds the `speech_bench` test of `delia-speech` in release, then runs it once in its own process with `DELIA_HW_TESTS=1` and the request in `DELIA_BENCH`: absolute paths, and a `context` with the tested commit, whether the tree is clean, the date and each input's SHA-256. It prints the result's path. |
+| `python tools/speech-bench.py report <json>...` | Prints Markdown tables of results: one row per run, then each meeting run's languages and items. |
+
+It exits 0 on success, 1 when the build or the run fails or the output exists, and 2 on wrong usage. The request rules, the scoring and the result are the test's; the runner's own tests are in `tools/tests/test_speech_bench.py`.
 
 ## Adding a check
 

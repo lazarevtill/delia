@@ -164,6 +164,18 @@
       "en": "Stop",
       "ru": "Остановить"
     },
+    "record.pause": {
+      "en": "Pause",
+      "ru": "Пауза"
+    },
+    "record.resume": {
+      "en": "Resume",
+      "ru": "Продолжить"
+    },
+    "record.paused": {
+      "en": "Paused",
+      "ru": "На паузе"
+    },
     "record.source.microphone": {
       "en": "Microphone",
       "ru": "Микрофон"
@@ -177,8 +189,8 @@
       "ru": "Не подключено"
     },
     "record.needs-model": {
-      "en": "Recording turns on when the speech model has downloaded.",
-      "ru": "Запись станет доступна, когда загрузится модель распознавания."
+      "en": "The speech model has not downloaded yet.",
+      "ru": "Модель распознавания ещё не загрузилась."
     },
     "record.error.no-audio": {
       "en": "Neither the microphone nor the computer's sound could be opened.",
@@ -243,6 +255,18 @@
     "notes.action.retry": {
       "en": "Retry",
       "ru": "Повторить"
+    },
+    "notes.action.retry-download": {
+      "en": "Retry download",
+      "ru": "Повторить загрузку"
+    },
+    "notes.waiting.model": {
+      "en": "Transcribing · waiting for the speech model",
+      "ru": "Расшифровка · ждёт модель распознавания"
+    },
+    "notes.waiting.pending": {
+      "en": "Transcription pending",
+      "ru": "Расшифровка отложена"
     },
     "notes.action.export": {
       "en": "Export as Markdown",
@@ -316,6 +340,22 @@
       "en": "min",
       "ru": "мин"
     },
+    "export.my-notes": {
+      "en": "My notes",
+      "ru": "Мои заметки"
+    },
+    "notes.my-notes": {
+      "en": "My notes",
+      "ru": "Мои заметки"
+    },
+    "notes.my-notes.kept": {
+      "en": "Your text stays here and is saved again with your next change.",
+      "ru": "Текст остаётся здесь и сохранится снова при следующем изменении."
+    },
+    "notes.my-notes.unsaved": {
+      "en": "My notes could not be saved first",
+      "ru": "«Мои заметки» не сохранились"
+    },
     "setup.step.model-gigaam": {
       "en": "Downloading the Russian speech model",
       "ru": "Загрузка модели для русской речи"
@@ -345,8 +385,8 @@
       "ru": "Язык"
     },
     "record.needs-gigaam": {
-      "en": "Russian recording turns on when the Russian model has downloaded.",
-      "ru": "Запись на русском станет доступна, когда загрузится модель для русского."
+      "en": "The Russian model has not downloaded yet.",
+      "ru": "Модель для русского ещё не загрузилась."
     },
     "notes.action.retranscribe": {
       "en": "Re-transcribe",

@@ -35,27 +35,29 @@ pub struct Labels {
     pub others: String,
 }
 
-/// What the recorder reports while it runs: the note, the elapsed time and each source's state.
+/// What the recorder reports while it runs: the note, the elapsed time on its timeline, which counts a pause (R36),
+/// whether it is paused and each source's state.
 #[derive(Clone, Debug, Default)]
 pub struct RecorderStatus {
     pub recording: Option<String>,
     pub elapsed_ms: u64,
+    pub paused: bool,
     pub sources: Vec<TrackStatus>,
 }
 
-/// What the app is told: a note changed on disk, the runner moved, or the recorder reported.
+/// What the app is told: a note changed on disk, the runner moved, the recorder reported, or a note records or waits
+/// with an engine that is not installed, whose download then goes first (R30, setup R17).
 pub enum NotesEvent {
     Changed(String),
     Progress(Progress),
     Recorder(RecorderStatus),
+    NeedsEngine(delia_speech::EngineKind),
 }
 
-/// Why a recording did not start (R25).
+/// Why a recording did not start (R25). A missing engine is never one (R30).
 #[derive(Debug, PartialEq, Eq)]
 pub enum StartError {
     AlreadyRecording,
-    /// R30: the engine of the chosen language is not installed.
-    ModelMissing(delia_speech::EngineKind),
     NoAudio,
     Io(String),
 }
@@ -65,13 +67,17 @@ pub enum StartError {
 pub enum ActionError {
     /// No note has that id.
     NoNote,
-    /// Stop, with no recording running.
+    /// Stop, Pause or Resume, with no recording running.
     NotRecording,
+    /// R36: Resume opened neither source; the recording stays paused.
+    NoAudio,
     /// The note is no longer in the state the action needs: Retry needs a failed note, Re-transcribe a ready note
     /// with its audio, a language change a recording or failed note.
     Changed,
     /// R32: the engine of the chosen language is not installed.
     ModelMissing(delia_speech::EngineKind),
+    /// The note could not be saved and stays as it was; what Windows said, or empty.
+    SaveFailed(String),
 }
 
 /// One open recording, its watch thread and its live transcript thread (R34).
@@ -107,9 +113,48 @@ struct Inner {
     /// One decoder per engine, shared by the runner and the live transcript while either holds it, so a recording
     /// made while another note is processing never loads a model twice.
     decoders: Mutex<Vec<(delia_speech::EngineKind, Weak<dyn Decoder>)>>,
+    /// R30: the notes waiting for an engine, in the order they began to wait, each with whether it waits only while the
+    /// engine downloads (Auto's switch to GigaAM, R29). Memory only: at launch R22 runs each again, and it waits again
+    /// while its engine is missing.
+    waiting: Mutex<Vec<(String, delia_speech::EngineKind, bool)>>,
+}
+
+/// Whether a run has its engine (R29, R30).
+#[derive(PartialEq, Eq)]
+pub(crate) enum EngineState {
+    Installed,
+    /// The note waits for it, and the run ends.
+    Waiting,
+    /// Not installed and not downloading: Auto stays on Parakeet.
+    Missing,
 }
 
 impl Inner {
+    /// R30: whether the engine is installed; when it is not, the note waits for it, still processing and with its
+    /// audio. With `while_downloading` (R29) it waits only while the engine downloads. The check and the wait share
+    /// the lock `Notes::engines_changed` takes, so an engine that lands between the two still runs the note.
+    fn engine_or_wait(
+        &self,
+        id: &str,
+        kind: delia_speech::EngineKind,
+        while_downloading: bool,
+    ) -> EngineState {
+        let mut waiting = self.waiting.lock().unwrap();
+        if self.engines.installed(kind) {
+            return EngineState::Installed;
+        }
+        if while_downloading && !self.engines.downloading(kind) {
+            return EngineState::Missing;
+        }
+        if !waiting.iter().any(|(waiting, ..)| waiting == id) {
+            waiting.push((id.to_string(), kind, while_downloading));
+        }
+        drop(waiting);
+        (self.emit)(NotesEvent::Changed(id.to_string()));
+        (self.emit)(NotesEvent::NeedsEngine(kind));
+        EngineState::Waiting
+    }
+
     fn note(&self, id: &str) -> Option<Note> {
         self.notes
             .lock()
@@ -371,6 +416,7 @@ impl Notes {
             last_progress: Mutex::new(None),
             monitors: AtomicU64::new(0),
             decoders: Mutex::new(Vec::new()),
+            waiting: Mutex::new(Vec::new()),
         });
         std::thread::Builder::new()
             .name("delia-notes".into())
@@ -426,8 +472,8 @@ impl Notes {
         self.inner.note(id)
     }
 
-    /// R25, R26: starts a recording from one click. Both sources open onto one timeline; a source that does not
-    /// open records alone with `unavailable`, and when neither opens nothing is saved.
+    /// R25, R26: starts a recording from one click, whatever the engines are doing (R30). Both sources open onto one
+    /// timeline; a source that does not open records alone with `unavailable`, and when neither opens nothing is saved.
     pub fn start(
         &self,
         title: String,
@@ -450,10 +496,6 @@ impl Notes {
         start_local: String,
         language: delia_core::note::Language,
     ) -> Result<String, StartError> {
-        let kind = delia_speech::EngineKind::for_language(language);
-        if !self.inner.engines.installed(kind) {
-            return Err(StartError::ModelMissing(kind));
-        }
         let start_ms = delia_store::now_ms();
         let id = self
             .inner
@@ -471,6 +513,7 @@ impl Notes {
             status: NoteStatus::Recording,
             language,
             error: None,
+            my_notes: String::new(),
             sources: Vec::new(),
             speakers: Vec::new(),
             lines: Vec::new(),
@@ -503,6 +546,11 @@ impl Notes {
         notes.insert(0, note); // newest first
         drop(notes);
         (self.inner.emit)(NotesEvent::Changed(id.clone()));
+        // R30, setup R17: the engine of the note being recorded downloads first.
+        let kind = delia_speech::EngineKind::for_language(language);
+        if !self.inner.engines.installed(kind) {
+            (self.inner.emit)(NotesEvent::NeedsEngine(kind));
+        }
         // The recording is in its slot before its watch thread starts, whose first tick would otherwise find no
         // recording and end; a Stop in between wakes the thread, which then ends at once.
         let (wake, wake_rx) = mpsc::sync_channel::<()>(1);
@@ -545,7 +593,7 @@ impl Notes {
                             Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                             Err(mpsc::RecvTimeoutError::Timeout) => {}
                         }
-                        let (statuses, elapsed_ms) = {
+                        let (statuses, elapsed_ms, paused) = {
                             let mut slot = inner.recorder.lock().unwrap();
                             let Some(live) = slot.as_mut() else {
                                 return;
@@ -553,8 +601,13 @@ impl Notes {
                             if live.recorder.id != id {
                                 return;
                             }
+                            // R36: a paused source is not reopened.
                             live.recorder.refresh();
-                            (live.recorder.statuses(), live.recorder.elapsed_ms())
+                            (
+                                live.recorder.statuses(),
+                                live.recorder.elapsed_ms(),
+                                live.recorder.paused(),
+                            )
                         };
                         // R23: new warnings land in the note and are saved with it.
                         inner.update(&id, |note| {
@@ -571,6 +624,7 @@ impl Notes {
                         (inner.emit)(NotesEvent::Recorder(RecorderStatus {
                             recording: Some(id.clone()),
                             elapsed_ms,
+                            paused,
                             sources: statuses,
                         }));
                     }
@@ -581,7 +635,8 @@ impl Notes {
 
     /// R34: every `live.intervalMs`, each source's newest stretch is decoded with the note's engine, and its words land
     /// in the note as a live line: the microphone as Me, the computer's sound as Others. The decoder loads here, so
-    /// Record returns at once; without it the recording goes on with no live transcript.
+    /// Record returns at once: at the start when the engine is installed, else once setup installs it (R30). A decoder
+    /// that fails to load leaves the recording with no live transcript.
     fn spawn_live(
         &self,
         id: String,
@@ -593,21 +648,27 @@ impl Notes {
         std::thread::Builder::new()
             .name(format!("delia-live-{number}"))
             .spawn(move || {
-                let decoder =
-                    match inner.shared_decoder(delia_speech::EngineKind::for_language(language)) {
-                        Ok(decoder) => decoder,
-                        Err(e) => {
-                            eprintln!("no live transcript for note {id}: {e}");
-                            return;
-                        }
-                    };
+                let engine = delia_speech::EngineKind::for_language(language);
                 let interval = Duration::from_millis(audio_config().live.interval_ms);
+                let mut decoder = None;
                 let mut next_line = 1;
                 loop {
+                    if decoder.is_none() && inner.engines.installed(engine) {
+                        match inner.shared_decoder(engine) {
+                            Ok(found) => decoder = Some(found),
+                            Err(e) => {
+                                eprintln!("no live transcript for note {id}: {e}");
+                                return;
+                            }
+                        }
+                    }
                     match wake_rx.recv_timeout(interval) {
                         Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                     }
+                    let Some(decoder) = decoder.as_ref() else {
+                        continue; // R30: no live lines before the engine is installed
+                    };
                     for (index, kind) in [SourceKind::Microphone, SourceKind::System]
                         .into_iter()
                         .enumerate()
@@ -682,6 +743,36 @@ impl Notes {
         Ok(())
     }
 
+    /// R36: closes both devices; the recording keeps its note and its timeline, and Stop still ends it. Pause while
+    /// paused changes nothing. The one Pause of the app: every control that pauses calls it.
+    pub fn pause(&self) -> Result<(), ActionError> {
+        let mut slot = self.inner.recorder.lock().unwrap();
+        let live = slot.as_mut().ok_or(ActionError::NotRecording)?;
+        live.recorder.pause();
+        drop(slot);
+        (self.inner.emit)(NotesEvent::Recorder(self.status()));
+        Ok(())
+    }
+
+    /// R36: reopens both sources on the same note and timeline; one that does not open is `unavailable` and the other
+    /// records alone (R25), and R16 tries again. When neither opens, the recording stays paused and Resume is refused.
+    /// Resume while recording changes nothing. The one Resume of the app: every control that resumes calls it.
+    pub fn resume(&self) -> Result<(), ActionError> {
+        let mut slot = self.inner.recorder.lock().unwrap();
+        let live = slot.as_mut().ok_or(ActionError::NotRecording)?;
+        let mut outcome = Ok(());
+        if live.recorder.paused() {
+            live.recorder.resume();
+            if opened_sources(&live.recorder.statuses()).is_err() {
+                live.recorder.pause();
+                outcome = Err(ActionError::NoAudio);
+            }
+        }
+        drop(slot);
+        (self.inner.emit)(NotesEvent::Recorder(self.status()));
+        outcome
+    }
+
     /// R29: changes a note's language while it is recording or failed; the next run uses the new engine, which must
     /// be installed (R30).
     pub fn set_language(
@@ -706,6 +797,17 @@ impl Notes {
             changed
         });
         outcome
+    }
+
+    /// Note R11: the user's My notes, in any state of the note. The note is saved before memory takes them, so a failed
+    /// save keeps the note as it was. Every other writer changes only its own fields, so none undoes them.
+    pub fn set_my_notes(&self, id: &str, text: String) -> Result<(), ActionError> {
+        if self.inner.note(id).is_none() {
+            return Err(ActionError::NoNote);
+        }
+        self.inner
+            .update_saved(id, |note| note.my_notes = text)
+            .map_err(ActionError::SaveFailed)
     }
 
     /// R32: whether the note's audio is still in its folder, ready for another engine.
@@ -746,22 +848,47 @@ impl Notes {
         }
     }
 
-    /// Whether the engine for a language is installed: whether Record can start (R25).
-    pub fn engines_installed(&self, language: delia_core::note::Language) -> bool {
-        self.inner
-            .engines
-            .installed(delia_speech::EngineKind::for_language(language))
-    }
-
     pub fn status(&self) -> RecorderStatus {
         let slot = self.inner.recorder.lock().unwrap();
         match slot.as_ref() {
             Some(live) => RecorderStatus {
                 recording: Some(live.recorder.id.clone()),
                 elapsed_ms: live.recorder.elapsed_ms(),
+                paused: live.recorder.paused(),
                 sources: live.recorder.statuses(),
             },
             None => RecorderStatus::default(),
+        }
+    }
+
+    /// R30: the engine a note waits for, while it does.
+    pub fn waiting(&self, id: &str) -> Option<delia_speech::EngineKind> {
+        self.inner
+            .waiting
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(waiting, ..)| waiting == id)
+            .map(|(_, kind, _)| *kind)
+    }
+
+    /// R30: setup changed a model step. Every note waiting for an engine that is now installed runs again from
+    /// `stop`, in the order the notes began to wait; so does an Auto note waiting for GigaAM once GigaAM no longer
+    /// downloads (R29).
+    pub fn engines_changed(&self) {
+        let engines = &self.inner.engines;
+        let ready: Vec<String> = {
+            let mut waiting = self.inner.waiting.lock().unwrap();
+            let (ready, still): (Vec<_>, Vec<_>) =
+                waiting.drain(..).partition(|(_, kind, while_downloading)| {
+                    engines.installed(*kind) || (*while_downloading && !engines.downloading(*kind))
+                });
+            *waiting = still;
+            ready.into_iter().map(|(id, ..)| id).collect()
+        };
+        for id in ready {
+            (self.inner.emit)(NotesEvent::Changed(id.clone()));
+            self.inner.queue(runner::Job::Stop(id));
         }
     }
 
@@ -788,9 +915,14 @@ impl Notes {
 
 #[cfg(test)]
 mod tests {
-    use super::{Labels, StartError, add_live_line, opened_sources, pin_stop};
+    use super::{
+        Labels, Notes, SpeechEngines, StartError, add_live_line, opened_sources, pin_stop,
+    };
     use delia_audio::TrackStatus;
     use delia_core::note::{CaptureWarning, Language, Line, Note, NoteStatus, SourceKind};
+    use delia_store::note_file::parse_note;
+    use delia_store::notes::NoteStore;
+    use std::sync::Arc;
 
     fn track(kind: SourceKind, connected: bool) -> TrackStatus {
         TrackStatus {
@@ -839,6 +971,7 @@ mod tests {
             status: NoteStatus::Recording,
             language: Language::Auto,
             error: None,
+            my_notes: String::new(),
             sources: Vec::new(),
             speakers: Vec::new(),
             lines: Vec::new(),
@@ -872,6 +1005,7 @@ mod tests {
             status: NoteStatus::Recording,
             language: Language::Auto,
             error: None,
+            my_notes: String::new(),
             sources: Vec::new(),
             speakers: Vec::new(),
             lines: Vec::new(),
@@ -904,5 +1038,70 @@ mod tests {
             &labels
         ));
         assert_eq!(note.lines.len(), 3, "no live line once the note is stopped");
+    }
+
+    // spec: note R11
+    #[test]
+    fn my_notes_typed_while_recording_survive_live_lines_and_stop() {
+        let root = std::env::temp_dir().join(format!("delia-notes-lib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let labels = Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        };
+        let notes = Notes::open(
+            NoteStore::at(root.join("notes")).unwrap(),
+            Arc::new(SpeechEngines {
+                models_dir: root.join("models"),
+                downloading: Box::new(|_| false),
+            }),
+            labels.clone(),
+            u64::MAX,
+            Arc::new(|_| ()),
+        );
+        // A recording as `start` makes it, without opening devices: saved, then first in the list.
+        let inner = &notes.inner;
+        let id = inner.store.create(1000).unwrap();
+        let recording = Note {
+            id: id.clone(),
+            title: "Call".into(),
+            start_ms: 1000,
+            end_ms: None,
+            start_local: "2026-11-03 10:00".into(),
+            status: NoteStatus::Recording,
+            language: Language::Auto,
+            error: None,
+            my_notes: String::new(),
+            sources: Vec::new(),
+            speakers: Vec::new(),
+            lines: Vec::new(),
+        };
+        inner.store.save(&recording).unwrap();
+        inner.notes.lock().unwrap().insert(0, recording);
+
+        // Typing, the live transcript and Stop take turns on the note.
+        notes.set_my_notes(&id, "Agenda".into()).unwrap();
+        let line = Line {
+            id: "live-1".into(),
+            speaker: "me".into(),
+            start_ms: 0,
+            end_ms: 900,
+            text: "hello".into(),
+        };
+        inner.update(&id, |note| add_live_line(note, line, &labels));
+        notes
+            .set_my_notes(&id, "Agenda\n- Привет 😀".into())
+            .unwrap();
+        inner.update(&id, |note| pin_stop(note, 5000, Vec::new()));
+
+        let note = notes.get(&id).unwrap();
+        assert_eq!(note.my_notes, "Agenda\n- Привет 😀");
+        assert_eq!(note.lines.len(), 1, "the live line stays");
+        assert_eq!(note.status, NoteStatus::Processing, "Stop pinned");
+        let file = std::fs::read(root.join("notes").join(&id).join("note.json")).unwrap();
+        assert_eq!(parse_note(&file).unwrap(), note, "disk holds all three");
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

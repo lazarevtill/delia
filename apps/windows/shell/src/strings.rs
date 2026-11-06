@@ -288,6 +288,24 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn record_pause() -> String {
+        let en = "Pause";
+        let ru = "Пауза";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_resume() -> String {
+        let en = "Resume";
+        let ru = "Продолжить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_paused() -> String {
+        let en = "Paused";
+        let ru = "На паузе";
+        pick(en, ru).to_string()
+    }
+
     pub fn record_source_microphone() -> String {
         let en = "Microphone";
         let ru = "Микрофон";
@@ -307,8 +325,8 @@ pub mod s {
     }
 
     pub fn record_needs_model() -> String {
-        let en = "Recording turns on when the speech model has downloaded.";
-        let ru = "Запись станет доступна, когда загрузится модель распознавания.";
+        let en = "The speech model has not downloaded yet.";
+        let ru = "Модель распознавания ещё не загрузилась.";
         pick(en, ru).to_string()
     }
 
@@ -405,6 +423,24 @@ pub mod s {
     pub fn notes_action_retry() -> String {
         let en = "Retry";
         let ru = "Повторить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_action_retry_download() -> String {
+        let en = "Retry download";
+        let ru = "Повторить загрузку";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_waiting_model() -> String {
+        let en = "Transcribing · waiting for the speech model";
+        let ru = "Расшифровка · ждёт модель распознавания";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_waiting_pending() -> String {
+        let en = "Transcription pending";
+        let ru = "Расшифровка отложена";
         pick(en, ru).to_string()
     }
 
@@ -516,6 +552,30 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn export_my_notes() -> String {
+        let en = "My notes";
+        let ru = "Мои заметки";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_my_notes() -> String {
+        let en = "My notes";
+        let ru = "Мои заметки";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_my_notes_kept() -> String {
+        let en = "Your text stays here and is saved again with your next change.";
+        let ru = "Текст остаётся здесь и сохранится снова при следующем изменении.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_my_notes_unsaved() -> String {
+        let en = "My notes could not be saved first";
+        let ru = "«Мои заметки» не сохранились";
+        pick(en, ru).to_string()
+    }
+
     pub fn setup_step_model_gigaam() -> String {
         let en = "Downloading the Russian speech model";
         let ru = "Загрузка модели для русской речи";
@@ -559,8 +619,8 @@ pub mod s {
     }
 
     pub fn record_needs_gigaam() -> String {
-        let en = "Russian recording turns on when the Russian model has downloaded.";
-        let ru = "Запись на русском станет доступна, когда загрузится модель для русского.";
+        let en = "The Russian model has not downloaded yet.";
+        let ru = "Модель для русского ещё не загрузилась.";
         pick(en, ru).to_string()
     }
 

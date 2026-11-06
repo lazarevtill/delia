@@ -12,12 +12,12 @@ use std::sync::LazyLock;
 
 use delia_core::transcript::BuildParams;
 
-pub use chunks::{Chunk, plan_chunks, plan_chunks_from};
+pub use chunks::{Chunk, plan_chunks, plan_chunks_from, plan_chunks_up_to};
 pub use diarize::{
     PartsError, diarize, diarize_in_parts, diarizer_installed, diarizer_set, embedding_model,
     fragment_params, link_similarity, part_samples, turn_prints, voices_source,
 };
-pub use engine::{EngineKind, Recognizer, SpeechError, transcribe};
+pub use engine::{EngineKind, Recognizer, SpeechError, threads, transcribe};
 use words::words_from_tokens;
 
 /// The rate every model takes: 16 kHz mono.
@@ -29,6 +29,7 @@ const SAMPLE_RATE: u32 = 16_000;
 struct Config {
     threads: i32,
     min_decode_seconds: f64,
+    last_word_seconds: f64,
     cut: Cut,
     engines: Engines,
     transcript: TranscriptCfg,

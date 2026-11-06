@@ -25,17 +25,26 @@ pub(crate) struct LiveBuffer {
     samples: VecDeque<f32>,
     /// The first position not yet handed out or skipped.
     next: usize,
+    /// R36: no audio follows until Resume, so the stretch in progress ends at `end()`.
+    ended: bool,
 }
 
 impl LiveBuffer {
     pub(crate) fn append(&mut self, samples: &[f32], p: &LiveParams) {
+        self.ended = false;
         self.samples.extend(samples);
         self.trim(p);
+    }
+
+    /// R36: the source paused, so the stretch in progress is complete as it is.
+    pub(crate) fn end_stretch(&mut self) {
+        self.ended = true;
     }
 
     /// Digital silence the WAV got for a gap on the timeline. Silence older than the newest `keep` samples is never
     /// held, however long the gap.
     pub(crate) fn append_silence(&mut self, count: usize, p: &LiveParams) {
+        self.ended = false;
         let dropped = count.saturating_sub(p.keep);
         if dropped > 0 {
             self.start = self.end() + dropped;
@@ -80,9 +89,9 @@ impl LiveBuffer {
     }
 
     /// R34: the newest stretch not handed out yet, as (its timeline position, its samples), once it is at least `min`
-    /// long and ends on a pause (its last `quiet_tail` under `quiet_peak`) or reaches `max`; at the limit it is cut
-    /// at its quietest point, so neither piece starts or ends inside a word. A stretch under `quiet_peak` throughout
-    /// is skipped.
+    /// long and ends on a pause (its last `quiet_tail` under `quiet_peak`) or at a Pause (R36), or reaches `max`; at
+    /// the limit it is cut at its quietest point, so neither piece starts or ends inside a word. A stretch under
+    /// `quiet_peak` throughout is skipped.
     pub(crate) fn take(&mut self, p: &LiveParams) -> Option<(usize, Vec<f32>)> {
         let samples = &*self.samples.make_contiguous();
         loop {
@@ -95,7 +104,7 @@ impl LiveBuffer {
             let quiet = |s: &[f32]| s.iter().all(|x| x.abs() < p.quiet_peak);
             let len = if pending.len() >= p.max {
                 delia_core::cut::quietest(&pending[..p.max], p.cut_window, p.cut_search)
-            } else if quiet(&pending[pending.len().saturating_sub(p.quiet_tail)..]) {
+            } else if self.ended || quiet(&pending[pending.len().saturating_sub(p.quiet_tail)..]) {
                 pending.len()
             } else {
                 return None;
