@@ -22,10 +22,13 @@ public struct BuiltTranscript: Sendable {
     public var speakers: [NoteSpeaker]
     public var lines: [NoteLine]
 }
-struct LineDraft { var voice: String; var start: Double; var end: Double; var text: String }
+/// Whose a line is: the user, the computer's sound that no turn claims, or a diarizer voice. A diarizer label is only
+/// ever `.diarized`, so a voice the diarizer calls "me" or "others" never joins Me or the computer's sound.
+enum LineVoice: Hashable { case me, others, diarized(String) }
+struct LineDraft { var voice: LineVoice; var start: Double; var end: Double; var text: String }
 /// R18: a word joins the line before it when it has the same voice, starts less than `pauseSeconds` after the line
 /// ends and keeps the line under `maxLineSeconds`; equality at either limit starts a new line.
-func draftLines(_ words: [(String,TimedWord)], _ p: TranscriptParameters) -> [LineDraft] {
+func draftLines(_ words: [(LineVoice,TimedWord)], _ p: TranscriptParameters) -> [LineDraft] {
     var lines: [LineDraft] = []
     for (voice,w) in words {
         if let last = lines.last, last.voice == voice, w.start-last.end < p.pauseSeconds, w.end-last.start < p.maxLineSeconds {
@@ -36,7 +39,7 @@ func draftLines(_ words: [(String,TimedWord)], _ p: TranscriptParameters) -> [Li
 }
 /// R19: the voice of the turn holding the word's midpoint, else of the nearest turn less than `within` away, else
 /// `others`.
-func assignedVoice(_ word: TimedWord, turns: [VoiceTurn], within: Double) -> String {
+func assignedVoice(_ word: TimedWord, turns: [VoiceTurn], within: Double) -> LineVoice {
     let midpoint=(word.start+word.end)/2
     // Keep all overlapping turns. A word has one label: longest overlap, then earliest turn and lexical id.
     let ranked=turns.sorted { a,b in
@@ -45,9 +48,9 @@ func assignedVoice(_ word: TimedWord, turns: [VoiceTurn], within: Double) -> Str
         let oa=max(0,min(word.end,a.end)-max(word.start,a.start)), ob=max(0,min(word.end,b.end)-max(word.start,b.start))
         return oa == ob ? (a.start,a.speaker) < (b.start,b.speaker) : oa > ob
     }
-    guard let turn=ranked.first else { return "others" }
+    guard let turn=ranked.first else { return .others }
     let distance=turnDistance(midpoint,turn)
-    return distance == 0 || distance < within ? turn.speaker : "others"
+    return distance == 0 || distance < within ? .diarized(turn.speaker) : .others
 }
 /// R20: whether a microphone line is echo of the system words near it, word by word, within the margin.
 func isEcho(_ line: LineDraft, otherWords: [TimedWord], p: TranscriptParameters) -> Bool {
@@ -64,22 +67,23 @@ func isEcho(_ line: LineDraft, otherWords: [TimedWord], p: TranscriptParameters)
 public func buildTranscript(microphone: [TimedWord], system: [TimedWord], turns: [VoiceTurn], room: Bool,
                             parameters: TranscriptParameters, fingerprint: String, meName: String,
                             personName: (Int)->String) -> BuiltTranscript {
-    let mine=draftLines(microphone.map { (room ? assignedVoice($0,turns:turns,within:.infinity) : "me",$0) },parameters)
-    let others=draftLines(system.map { (room ? "others" : assignedVoice($0,turns:turns,within:parameters.assignWithinSeconds),$0) },parameters)
+    let mine=draftLines(microphone.map { (room ? assignedVoice($0,turns:turns,within:.infinity) : .me,$0) },parameters)
+    let others=draftLines(system.map { (room ? .others : assignedVoice($0,turns:turns,within:parameters.assignWithinSeconds),$0) },parameters)
     let kept=mine.filter { !isEcho($0,otherWords:system,p:parameters) }
     let all=(kept+others).enumerated().sorted { a,b in a.element.start == b.element.start ? a.offset < b.offset : a.element.start < b.element.start }.map(\.element)
     var speakers: [NoteSpeaker] = []
     if !room && (!kept.isEmpty || system.isEmpty) { speakers.append(NoteSpeaker(id:"me",name:meName,color:0,isMe:true,voicePrint:nil)) }
-    var ids: [String:String] = [:]
+    var ids: [LineVoice:String] = [:]
     var lines: [NoteLine] = []
     for draft in all {
         let id: String
-        if draft.voice == "me", !room { id="me" }
+        if draft.voice == .me { id="me" }
         else if let known=ids[draft.voice] { id=known }
         else {
             let number=ids.count+(room ? 1 : 2);id="p\(number)";ids[draft.voice]=id
-            speakers.append(NoteSpeaker(id:id,name:personName(number),color:number-1,isMe:false,
-                voicePrint:storedPrint(turns,speaker:draft.voice,fingerprint:fingerprint,isMe:false)))
+            var stored: StoredVoicePrint?
+            if case .diarized(let label)=draft.voice { stored=storedPrint(turns,speaker:label,fingerprint:fingerprint,isMe:false) }
+            speakers.append(NoteSpeaker(id:id,name:personName(number),color:number-1,isMe:false,voicePrint:stored))
         }
         lines.append(NoteLine(id:"l\(lines.count+1)",speaker:id,startMs:Int64((draft.start*1000).rounded()),endMs:Int64((draft.end*1000).rounded()),text:draft.text))
     }
@@ -91,9 +95,9 @@ public func buildTranscript(microphone: [TimedWord], system: [TimedWord], turns:
 /// `live-<n>` that continue from `nextID`.
 public func liveLines(_ words: [TimedWord], source: CaptureSource, nextID: inout Int,
                       parameters: TranscriptParameters) -> [NoteLine] {
-    draftLines(words.map { (source == .microphone ? "me" : "others",$0) },parameters).map { d in
+    draftLines(words.map { (source == .microphone ? .me : .others,$0) },parameters).map { d in
         nextID += 1
-        return NoteLine(id:"live-\(nextID)",speaker:d.voice,startMs:Int64((d.start*1000).rounded()),endMs:Int64((d.end*1000).rounded()),text:d.text)
+        return NoteLine(id:"live-\(nextID)",speaker:d.voice == .me ? "me" : "others",startMs:Int64((d.start*1000).rounded()),endMs:Int64((d.end*1000).rounded()),text:d.text)
     }
 }
 /// The live transcript's two speakers, as `liveSpeakers(me:others:)`.

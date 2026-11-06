@@ -25,12 +25,15 @@ private func check(_ ok: Bool) throws {guard ok else {throw BadFixture.shape}}
 private func jsonFiles(_ folder: URL) throws -> [URL] {
     try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil).filter{$0.pathExtension=="json"}
 }
-private func read(_ file: URL) throws -> J {
+/// A fixture file whose `rules` is a non-empty list of rules of its spec: R1 to R`last`.
+private func read(_ file: URL, rules last: Int) throws -> J {
     let raw=try JSONSerialization.jsonObject(with:Data(contentsOf:file))
     guard let d=raw as? [String:Any],let rules=d["rules"] as? [String],!rules.isEmpty,
-          rules.allSatisfy({(1...36).map{"R\($0)"}.contains($0)}) else {throw BadFixture.shape}
+          rules.allSatisfy({(1...last).map{"R\($0)"}.contains($0)}) else {throw BadFixture.shape}
     return J(raw)
 }
+// The rules of docs/specs/recording.md and docs/specs/voice-prints.md.
+private let recordingRules=36, voicePrintRules=6
 private func status(_ j:J) throws -> NoteStatus {guard let s=NoteStatus(rawValue:try j.string()) else {throw BadFixture.shape};return s}
 private func stage(_ j:J) throws -> PipelineStage {
     guard let d=j.value as? [String:Any],let t=d["type"] as? String else {throw BadFixture.shape}
@@ -84,17 +87,17 @@ private func words(_ j:J) throws -> [TimedWord] {
 private func replayRecording(_ folder: URL) throws {
     var seen:Set<String>=[]
     for file in try jsonFiles(folder) {
-        seen.insert(file.lastPathComponent);let root=try read(file)
+        seen.insert(file.lastPathComponent);let root=try read(file,rules:recordingRules)
         if file.lastPathComponent=="auto-language.json" {
             let o=try root.object(["rules","detectSeconds","cyrillicShare","cases"]);let cases=try o["cases"]!.array();try check(!cases.isEmpty)
-            for c in cases {let c=try c.object(["name","words","enough","russian"]);let w=try words(c["words"]!);#expect(try heardEnough(w,detectSeconds:o["detectSeconds"]!.number())==c["enough"]!.bool());#expect(try soundsRussian(w,detectSeconds:o["detectSeconds"]!.number(),cyrillicShare:o["cyrillicShare"]!.number())==c["russian"]!.bool())}
+            for c in cases {let c=try c.object(["name","words","enough","russian"]);_=try c["name"]!.string();let w=try words(c["words"]!);#expect(try heardEnough(w,detectSeconds:o["detectSeconds"]!.number())==c["enough"]!.bool());#expect(try soundsRussian(w,detectSeconds:o["detectSeconds"]!.number(),cyrillicShare:o["cyrillicShare"]!.number())==c["russian"]!.bool())}
         } else if file.lastPathComponent=="start-stages.json" {
             let o=try root.object(["rules","cases"]);let cases=try o["cases"]!.array();try check(!cases.isEmpty)
             for c in cases {let c=try c.object(["status","stage"]);#expect(try Pipeline(status:status(c["status"]!)).stage==stage(c["stage"]!))}
         } else if file.lastPathComponent=="retention.json" {
             let o=try root.object(["rules","cases"]);let cases=try o["cases"]!.array();try check(!cases.isEmpty)
             for c in cases {
-                let c=try c.object(["name","budget","notes","swept"])
+                let c=try c.object(["name","budget","notes","swept"]);_=try c["name"]!.string()
                 let notes=try c["notes"]!.array().map {n in let n=try n.object(["id","startMs","status","bytes"],optional:["stuck"]);return try RetainedAudio(id:n["id"]!.string(),startMs:Int64(n["startMs"]!.integer()),status:status(n["status"]!),bytes:Int64(n["bytes"]!.integer()),stuck:n["stuck"]?.bool() ?? false)}
                 #expect(try retentionOrder(notes,budget:Int64(c["budget"]!.integer()))==c["swept"]!.array().map{try $0.string()})
             }
@@ -138,7 +141,7 @@ private func close(_ a:[Float]?,_ b:[Float]?) -> Bool {
 private func replayVoicePrints(_ folder: URL) throws {
     var seen:Set<String>=[]
     for file in try jsonFiles(folder) {
-        let j=try read(file);let name=file.lastPathComponent;seen.insert(name)
+        let j=try read(file,rules:voicePrintRules);let name=file.lastPathComponent;seen.insert(name)
         switch name {
         case "prints.json":
             let o=try j.object(["rules","params","spans","embeddings"]),p=try o["params"]!.object(["min_print_s","print_max_s"])
@@ -192,7 +195,7 @@ private func line(_ j:J) throws -> NoteLine {
 }
 private func replayMacTranscript(_ folder: URL) throws {
     let files=try jsonFiles(folder);try check(files.map(\.lastPathComponent)==["build.json"])
-    let o=try read(files[0]).object(["rules","params","fingerprint","cases"])
+    let o=try read(files[0],rules:recordingRules).object(["rules","params","fingerprint","cases"])
     let p=try o["params"]!.object(["pauseSeconds","maxLineSeconds","assignWithinSeconds","echoMarginSeconds","echoMarginOneWordSeconds","echoShare"])
     let parameters=try TranscriptParameters(pauseSeconds:p["pauseSeconds"]!.number(),maxLineSeconds:p["maxLineSeconds"]!.number(),
         assignWithinSeconds:p["assignWithinSeconds"]!.number(),echoMarginSeconds:p["echoMarginSeconds"]!.number(),
@@ -239,20 +242,23 @@ private func setting(_ root: Any, _ path: [Any], _ value: Any?) -> Any? {
     d["\(key)"]=setting(d["\(key)"] ?? NSNull(),rest,value)
     return d
 }
-/// Replays a copy of the fixture folder `folder` with one change in `file` per mutation (an empty path with a nil
-/// value removes the file), expecting BadFixture each time, then replays the unchanged folder.
-private func expectRejected(_ folder: String, _ replay: (URL) throws -> Void, _ mutations: [(file: String, path: [Any], value: Any?)]) throws {
+private typealias Mutation=(file: String, path: [Any], value: Any?)
+/// Replays a temporary copy of the fixture folder `original` with one change in `m.file` (an empty path with a nil
+/// value removes the file), expecting BadFixture, then removes the copy.
+private func expectCopyRejected(_ original: URL, _ m: Mutation, _ replay: (URL) throws -> Void) throws {
+    let copy=FileManager.default.temporaryDirectory.appending(path:"delia-fixtures-\(UUID().uuidString)")
+    defer {do {try FileManager.default.removeItem(at:copy)} catch {Issue.record(error,"fixture copy \(copy.lastPathComponent) not removed")}}
+    try FileManager.default.copyItem(at:original,to:copy)
+    let file=copy.appending(path:m.file)
+    if let changed=setting(try JSONSerialization.jsonObject(with:Data(contentsOf:file)),m.path,m.value) {
+        try JSONSerialization.data(withJSONObject:changed).write(to:file)
+    } else {try FileManager.default.removeItem(at:file)}
+    #expect(throws:BadFixture.self,"\(original.lastPathComponent)/\(m.file) \(m.path)") {try replay(copy)}
+}
+/// Each mutation of the fixture folder `folder` is rejected, and the unchanged folder still replays.
+private func expectRejected(_ folder: String, _ replay: (URL) throws -> Void, _ mutations: [Mutation]) throws {
     let original=fixtureRoot.appending(path:folder)
-    for m in mutations {
-        let copy=FileManager.default.temporaryDirectory.appending(path:"delia-fixtures-\(UUID().uuidString)")
-        defer {try? FileManager.default.removeItem(at:copy)}
-        try FileManager.default.copyItem(at:original,to:copy)
-        let file=copy.appending(path:m.file)
-        if let changed=setting(try JSONSerialization.jsonObject(with:Data(contentsOf:file)),m.path,m.value) {
-            try JSONSerialization.data(withJSONObject:changed).write(to:file)
-        } else {try FileManager.default.removeItem(at:file)}
-        #expect(throws:BadFixture.self,"\(folder)/\(m.file) \(m.path)") {try replay(copy)}
-    }
+    for m in mutations {try expectCopyRejected(original,m,replay)}
     try replay(original)
 }
 @Test func malformedFixtureCopiesAreRejected() throws {
@@ -272,6 +278,9 @@ private func expectRejected(_ folder: String, _ replay: (URL) throws -> Void, _ 
         ("retention.json",["cases"],[] as [Any]),
         ("retention.json",["cases",0,"notes",0,"bytes"],1.5),
         ("auto-language.json",["cases",0,"words",0,"end"],nil),
+        ("auto-language.json",["cases",0,"name"],123),
+        ("retention.json",["cases",0,"name"],123),
+        ("happy-path.json",["rules"],["R37"]),
         ("start-stages.json",[],nil),
     ])
     try expectRejected("shared/fixtures/voice-prints",replayVoicePrints,[
@@ -294,6 +303,8 @@ private func expectRejected(_ folder: String, _ replay: (URL) throws -> Void, _ 
         ("link-same-voices.json",["parts",0,0,"print",0],"1"),
         ("link-same-voices.json",["min_similarity"],nil),
         ("q15.json",[],nil),
+        ("q15.json",["rules"],["R36"]),
+        ("prints.json",["rules"],["R7"]),
     ])
     try expectRejected("shared/fixtures/mac-transcript",replayMacTranscript,[
         ("build.json",["fingerprint"],nil),
@@ -308,5 +319,16 @@ private func expectRejected(_ folder: String, _ replay: (URL) throws -> Void, _ 
         ("build.json",["cases",6,"speakers",0,"voicePrint","q15",0],1.5),
         ("build.json",["cases",0,"lines",0,"startMs"],1.5),
         ("build.json",[],nil),
+        ("build.json",["rules"],["R37"]),
+        ("build.json",["cases",0,"name"],123),
     ])
+}
+@Test func aFixtureCopyThatCannotBeRemovedIsAnIssue() throws {
+    try withKnownIssue {
+        // The replay removes its own copy, so the cleanup after it must fail and say so.
+        try expectCopyRejected(fixtureRoot.appending(path:"shared/fixtures/mac-transcript"),("build.json",["cases"],[] as [Any])) { copy in
+            try FileManager.default.removeItem(at:copy)
+            throw BadFixture.shape
+        }
+    } matching: { issue in (issue.error as? CocoaError)?.code == .fileNoSuchFile }
 }

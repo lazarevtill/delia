@@ -46,7 +46,7 @@ The diarizer's own settings are in [Speech to text](speech.md); when a call is d
 
 ## Fixtures
 
-`shared/fixtures/voice-prints/` pins the pure rules; the Windows and Mac tests replay every file. The Mac replay requires exactly the 13 files below and rejects an unknown or missing key, a wrong type, an omitted `null`, an empty case, span, embedding, turn or part list and an unknown rule; floating vectors compare within 1e-6. The merge files are `{"rules", "params": {"longest_s", "total_s", "share"}, "turns": [{"speaker", "start", "end", "print": [..] | null}], "expected": [the speaker of each turn after merging]}`, in seconds:
+`shared/fixtures/voice-prints/` pins the pure rules; the Windows and Mac tests replay every file. The Mac replay requires exactly the 13 files below and rejects an unknown or missing key, a wrong type, an omitted `null`, an empty case, span, embedding, turn or part list and a rule outside R1 to R6; floating vectors compare within 1e-6. The merge files are `{"rules", "params": {"longest_s", "total_s", "share"}, "turns": [{"speaker", "start", "end", "print": [..] | null}], "expected": [the speaker of each turn after merging]}`, in seconds:
 
 | File | Rules | Case |
 |---|---|---|
