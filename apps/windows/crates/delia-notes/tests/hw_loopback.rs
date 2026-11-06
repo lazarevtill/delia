@@ -482,6 +482,16 @@ fn pause_resume_and_stop_while_paused_keep_one_timeline() {
     );
     assert!(end_ms - clicked_ms < 500, "the recording ends at the click");
     assert_eq!(note.status, delia_core::note::NoteStatus::Processing);
+    for (stage, sources) in [
+        ("paused", &paused.sources),
+        ("resumed", &resumed.sources),
+        ("paused again", &second.sources),
+    ] {
+        let warnings: Vec<_> = sources.iter().map(|s| &s.warnings).collect();
+        println!("warnings {stage}: {warnings:?}");
+    }
+    let kept_warnings: Vec<_> = note.sources.iter().map(|s| &s.warnings).collect();
+    println!("warnings the note keeps: {kept_warnings:?}");
 
     // Exact digital silence from each Pause (read after it returned) to its Resume or Stop (read before the call).
     let tolerance_ms = config.align_tolerance_ms;
