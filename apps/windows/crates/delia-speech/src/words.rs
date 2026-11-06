@@ -25,22 +25,21 @@ pub fn words_from_tokens(
         match words.last_mut() {
             Some(word) if piece.len() == token.len() => word.text.push_str(piece),
             // A bare space starts a word too: the pieces after it are that word, not the end of the one before.
-            last => {
-                if let Some(word) = last {
-                    word.end = at.max(word.start);
-                }
-                words.push(TimedWord {
-                    text: piece.to_string(),
-                    start: at,
-                    end: at,
-                });
-            }
+            _ => words.push(TimedWord {
+                text: piece.to_string(),
+                start: at,
+                end: at,
+            }),
         }
         if !piece.is_empty() {
             last_piece = at;
         }
     }
     words.retain(|w| !w.text.is_empty());
+    // Each word ends at the next retained word, not at an empty word that was dropped.
+    for i in 1..words.len() {
+        words[i - 1].end = words[i].start.max(words[i - 1].start);
+    }
     if let Some(word) = words.last_mut() {
         word.end = (last_piece + LAST_WORD_SECONDS)
             .min(offset + length)
@@ -105,6 +104,22 @@ mod tests {
         assert!(close(words[0].end, 0.25), "{words:?}");
 
         assert!(words_from_tokens(&[], &[], 0.0, 1.0).is_empty());
+    }
+
+    #[test]
+    fn empty_words_do_not_end_the_previous_word() {
+        // spec: speech R5
+        let words = words_from_tokens(&toks(&["▁a", "▁", "▁b"]), &[0.0, 0.2, 0.4], 0.0, 1.0);
+        let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["a", "b"]);
+        assert!(
+            close(words[0].start, 0.0) && close(words[0].end, 0.4),
+            "{words:?}"
+        );
+        assert!(
+            close(words[1].start, 0.4) && close(words[1].end, 0.65),
+            "{words:?}"
+        );
     }
 
     #[test]
