@@ -3,6 +3,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import StepList from "../lib/StepList.svelte";
+  import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { S } from "../lib/strings.ts";
 
@@ -28,36 +29,45 @@
     }
   }
 
-  async function loadLogin() {
-    try {
-      login = await invoke<string>("login_get");
-    } catch (e) {
-      loginError = String(e);
-    }
-  }
+  let followed: FollowedLogin | null = null;
 
   // Read again each time the page is shown, when the window comes back, as from Windows' own switch, and when setup
   // registers Delia while the page is open (`login-changed`).
   onMount(() => {
     void load();
-    void loadLogin();
-    window.addEventListener("focus", loadLogin);
-    const unlisten = listen("login-changed", () => void loadLogin());
+    let gone = false;
+    const refresh = () => followed?.refresh();
+    void followLogin(
+      () => invoke<string>("login_get"),
+      (heard) => listen("login-changed", heard),
+      (state) => (login = state),
+      (e) => (loginError = e),
+    ).then((started) => {
+      if (gone) {
+        started.stop();
+      } else {
+        followed = started;
+      }
+    });
+    window.addEventListener("focus", refresh);
     return () => {
-      window.removeEventListener("focus", loadLogin);
-      void unlisten.then((stop) => stop());
+      gone = true;
+      window.removeEventListener("focus", refresh);
+      followed?.stop();
     };
   });
 
-  // The switch then shows what Windows has, which is off when Windows has Delia turned off.
+  // The switch then shows what Windows has, which is off when Windows has Delia turned off; a failed change reads it
+  // back.
   async function switchLogin(input: HTMLInputElement) {
     loginError = null;
-    try {
-      login = await invoke<string>("login_set", { on: input.checked });
-    } catch (e) {
-      loginError = String(e);
-      await loadLogin();
-    }
+    const on = input.checked;
+    await followed?.run(() =>
+      invoke<string>("login_set", { on }).catch((e) => {
+        loginError = String(e);
+        return invoke<string>("login_get");
+      }),
+    );
     input.checked = login === "on";
   }
 
