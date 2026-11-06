@@ -44,7 +44,7 @@ The energy parser integrates the actual elapsed times printed by powermetrics, n
 
 ## Stored user settings
 
-Windows stores `{"version": 1, "meetingLanguage": "auto"}` in `settings.json` in its data folder. The other language value is `ru`. The default is defined in `apps/windows/crates/delia-store/src/settings.rs`, not in shared config. [Recording](../specs/recording.md) R28 describes loading and saving. Mac has no stored user setting beyond setup state.
+Windows stores `{"version": 1, "meetingLanguage": "auto", "launchAtLoginRegistered": false}` in `settings.json` in its data folder. The other language value is `ru`. `launchAtLoginRegistered` becomes `true` once launch at login was registered ([Guided setup](../specs/setup.md) R18); a file without it reads as `false`. The defaults are defined in `apps/windows/crates/delia-store/src/settings.rs`, not in shared config. [Recording](../specs/recording.md) R28 describes loading and saving. Mac has no stored user setting beyond setup state.
 
 ## Validation boundaries
 

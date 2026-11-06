@@ -2,6 +2,7 @@
 //! Tauri commands only parse input, call a module and return.
 
 mod export;
+mod login;
 mod notes;
 mod setup;
 pub mod strings;
@@ -34,8 +35,11 @@ const PREVIOUS_LOG_FILE: &str = "delia.previous.log";
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show_main(app)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            // A launch at login while Delia already runs hands over without a window (setup R18).
+            if !login::is_login_launch(&args) {
+                show_main(app)
+            }
         }))
         .invoke_handler(tauri::generate_handler![
             setup::setup_view,
@@ -57,6 +61,9 @@ pub fn run() {
             notes::notes_set_language,
             notes::notes_retranscribe,
             notes::notes_set_my_notes,
+            login::login_get,
+            login::login_set,
+            login::login_open_startup_apps,
         ])
         .on_window_event(|window, event| match event {
             // Closing destroys the window and its WebView2, which hold about 170 MB even hidden; Delia stays in the
@@ -96,8 +103,9 @@ pub fn run() {
             app.manage(setup);
             // The notes open after the setup state: their runner then finds the models setup reports installed.
             app.manage(notes::open(app.handle(), models, store, notes_dir));
-            // While setup is not complete the window opens at launch (setup R13); otherwise only the tray icon shows.
-            if !complete && let Some(window) = main_window(app.handle())? {
+            if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>())
+                && let Some(window) = main_window(app.handle())?
+            {
                 window.show()?;
             }
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
@@ -275,6 +283,12 @@ fn make_window(app: &AppHandle, state: &MainWindow) -> tauri::Result<WebviewWind
     Ok(window)
 }
 
+/// Whether the window opens at launch: while setup is not complete (setup R13), but never at login, which starts in
+/// the tray (R18); otherwise only the tray icon shows.
+fn opens_at_launch(setup_complete: bool, args: &[String]) -> bool {
+    !setup_complete && !login::is_login_launch(args)
+}
+
 /// Where a new window opens: at the closed window's query and hash, so on its page with its note selected; with no
 /// window closed yet, on Setup while setup is not complete (setup R13), else on Home.
 fn window_path(closed: Option<&Url>, setup_complete: bool) -> String {
@@ -333,7 +347,8 @@ fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
 #[cfg(test)]
 mod tests {
     use super::{
-        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, shown_maximized, window_path,
+        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, opens_at_launch, shown_maximized,
+        window_path,
     };
     use std::io::Write;
     use tauri::Url;
@@ -380,6 +395,17 @@ mod tests {
         // No window was closed yet: Setup while setup is not complete (setup R13), else Home.
         assert_eq!(window_path(None, false), "index.html#setup");
         assert_eq!(window_path(None, true), "index.html");
+    }
+
+    // spec: setup R18
+    #[test]
+    fn a_launch_at_login_starts_in_the_tray_whatever_setup_says() {
+        let plain = ["delia.exe".to_string()];
+        let login = ["delia.exe".to_string(), "--login".to_string()];
+        assert!(opens_at_launch(false, &plain), "setup R13");
+        assert!(!opens_at_launch(true, &plain));
+        assert!(!opens_at_launch(false, &login));
+        assert!(!opens_at_launch(true, &login));
     }
 
     // spec: note R12

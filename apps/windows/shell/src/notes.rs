@@ -26,8 +26,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// The note commands hold the Notes of one app, and its settings.
 pub struct NotesState {
     pub(crate) notes: Arc<Notes>,
-    settings: Mutex<Settings>,
-    data_dir: DataDir,
+    pub(crate) settings: Mutex<Settings>,
+    pub(crate) data_dir: DataDir,
 }
 
 /// Opens the notes of the running app: the store under the data folder, Delia's engines on its models, and the

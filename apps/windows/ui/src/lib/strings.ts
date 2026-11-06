@@ -488,6 +488,21 @@ export const S = {
     const ru = "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт.";
     return pick(en, ru);
   },
+  settingsLaunchAtLogin(): string {
+    const en = "Start Delia when you sign in";
+    const ru = "Запускать Delia при входе в систему";
+    return pick(en, ru);
+  },
+  settingsLaunchAtLoginWindowsOff(): string {
+    const en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.";
+    const ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка».";
+    return pick(en, ru);
+  },
+  settingsLaunchAtLoginOpen(): string {
+    const en = "Open Startup apps";
+    const ru = "Открыть автозагрузку";
+    return pick(en, ru);
+  },
   notesLanguage(): string {
     const en = "Language";
     const ru = "Язык";
