@@ -1633,3 +1633,85 @@ fn auto_staying_on_parakeet_loads_it_once() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// The note file of `id` as it is on disk.
+fn on_disk(root: &Path, id: &str) -> Note {
+    let bytes = std::fs::read(root.join(id).join("note.json")).unwrap();
+    delia_store::note_file::parse_note(&bytes).unwrap()
+}
+
+// spec: note R11
+#[test]
+fn my_notes_typed_while_a_note_is_transcribed_survive_the_run() {
+    let (root, store) = temp_store("my-notes-run");
+    let id = store.create(1000).unwrap();
+    // Typed during the recording, which was cut off: the run resumes it at launch.
+    let mut recording = note(&id, NoteStatus::Recording);
+    recording.my_notes = "Agenda".into();
+    store.save(&recording).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 2.0, 0.2);
+    // The run waits where it loads its decoder until the test has typed.
+    let engines = FakeEngines::new();
+    let (parked, at_decoder) = std::sync::mpsc::channel::<()>();
+    let (typed, go_on) = std::sync::mpsc::channel::<()>();
+    *engines.before.lock().unwrap() = Some(Box::new(move || {
+        parked.send(()).unwrap();
+        go_on.recv().unwrap();
+    }));
+
+    let notes = open(store, engines);
+    at_decoder
+        .recv_timeout(IDLE)
+        .expect("the run reached its decoder");
+    let mid_run = notes.get(&id).unwrap();
+    assert_eq!(mid_run.status, NoteStatus::Processing);
+    assert_eq!(mid_run.my_notes, "Agenda");
+    let text = "Agenda\n- Привет, мир 😀\n\n".to_string();
+    notes.set_my_notes(&id, text.clone()).unwrap();
+    assert_eq!(on_disk(&root, &id).my_notes, text, "saved at once");
+    typed.send(()).unwrap();
+    assert!(notes.wait_idle(IDLE));
+
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert_eq!(done.lines[0].text, "hello", "the run wrote its transcript");
+    assert_eq!(done.my_notes, text, "and kept what was typed meanwhile");
+    assert_eq!(on_disk(&root, &id), done);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: note R11
+#[test]
+fn my_notes_that_cannot_be_saved_leave_the_note_as_it_was() {
+    let (root, store) = temp_store("my-notes-save-failed");
+    let id = store.create(1000).unwrap();
+    let mut ready = note(&id, NoteStatus::Ready);
+    ready.end_ms = Some(2000);
+    ready.my_notes = "saved".into();
+    store.save(&ready).unwrap();
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+
+    // The note file became a folder: the save cannot write.
+    let file = root.join(&id).join("note.json");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert!(matches!(
+        notes.set_my_notes(&id, "lost?".into()),
+        Err(ActionError::SaveFailed(_))
+    ));
+    assert_eq!(
+        notes.get(&id).unwrap().my_notes,
+        "saved",
+        "memory keeps the saved text"
+    );
+
+    std::fs::remove_dir(&file).unwrap();
+    notes.set_my_notes(&id, "lost? no".into()).unwrap();
+    assert_eq!(on_disk(&root, &id).my_notes, "lost? no");
+    assert_eq!(
+        notes.set_my_notes("999999", "x".into()),
+        Err(ActionError::NoNote)
+    );
+    let _ = std::fs::remove_dir_all(root);
+}

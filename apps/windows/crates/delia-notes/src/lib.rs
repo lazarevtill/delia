@@ -72,6 +72,8 @@ pub enum ActionError {
     Changed,
     /// R32: the engine of the chosen language is not installed.
     ModelMissing(delia_speech::EngineKind),
+    /// The note could not be saved and stays as it was; what Windows said, or empty.
+    SaveFailed(String),
 }
 
 /// One open recording, its watch thread and its live transcript thread (R34).
@@ -757,6 +759,17 @@ impl Notes {
         outcome
     }
 
+    /// Note R11: the user's My notes, in any state of the note. The note is saved before memory takes them, so a failed
+    /// save keeps the note as it was. Every other writer changes only its own fields, so none undoes them.
+    pub fn set_my_notes(&self, id: &str, text: String) -> Result<(), ActionError> {
+        if self.inner.note(id).is_none() {
+            return Err(ActionError::NoNote);
+        }
+        self.inner
+            .update_saved(id, |note| note.my_notes = text)
+            .map_err(ActionError::SaveFailed)
+    }
+
     /// R32: whether the note's audio is still in its folder, ready for another engine.
     pub fn audio_kept(&self, id: &str) -> bool {
         self.inner.audio_kept(id)
@@ -861,9 +874,14 @@ impl Notes {
 
 #[cfg(test)]
 mod tests {
-    use super::{Labels, StartError, add_live_line, opened_sources, pin_stop};
+    use super::{
+        Labels, Notes, SpeechEngines, StartError, add_live_line, opened_sources, pin_stop,
+    };
     use delia_audio::TrackStatus;
     use delia_core::note::{CaptureWarning, Language, Line, Note, NoteStatus, SourceKind};
+    use delia_store::note_file::parse_note;
+    use delia_store::notes::NoteStore;
+    use std::sync::Arc;
 
     fn track(kind: SourceKind, connected: bool) -> TrackStatus {
         TrackStatus {
@@ -979,5 +997,70 @@ mod tests {
             &labels
         ));
         assert_eq!(note.lines.len(), 3, "no live line once the note is stopped");
+    }
+
+    // spec: note R11
+    #[test]
+    fn my_notes_typed_while_recording_survive_live_lines_and_stop() {
+        let root = std::env::temp_dir().join(format!("delia-notes-lib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let labels = Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        };
+        let notes = Notes::open(
+            NoteStore::at(root.join("notes")).unwrap(),
+            Arc::new(SpeechEngines {
+                models_dir: root.join("models"),
+                downloading: Box::new(|_| false),
+            }),
+            labels.clone(),
+            u64::MAX,
+            Arc::new(|_| ()),
+        );
+        // A recording as `start` makes it, without opening devices: saved, then first in the list.
+        let inner = &notes.inner;
+        let id = inner.store.create(1000).unwrap();
+        let recording = Note {
+            id: id.clone(),
+            title: "Call".into(),
+            start_ms: 1000,
+            end_ms: None,
+            start_local: "2026-11-03 10:00".into(),
+            status: NoteStatus::Recording,
+            language: Language::Auto,
+            error: None,
+            my_notes: String::new(),
+            sources: Vec::new(),
+            speakers: Vec::new(),
+            lines: Vec::new(),
+        };
+        inner.store.save(&recording).unwrap();
+        inner.notes.lock().unwrap().insert(0, recording);
+
+        // Typing, the live transcript and Stop take turns on the note.
+        notes.set_my_notes(&id, "Agenda".into()).unwrap();
+        let line = Line {
+            id: "live-1".into(),
+            speaker: "me".into(),
+            start_ms: 0,
+            end_ms: 900,
+            text: "hello".into(),
+        };
+        inner.update(&id, |note| add_live_line(note, line, &labels));
+        notes
+            .set_my_notes(&id, "Agenda\n- Привет 😀".into())
+            .unwrap();
+        inner.update(&id, |note| pin_stop(note, 5000, Vec::new()));
+
+        let note = notes.get(&id).unwrap();
+        assert_eq!(note.my_notes, "Agenda\n- Привет 😀");
+        assert_eq!(note.lines.len(), 1, "the live line stays");
+        assert_eq!(note.status, NoteStatus::Processing, "Stop pinned");
+        let file = std::fs::read(root.join("notes").join(&id).join("note.json")).unwrap();
+        assert_eq!(parse_note(&file).unwrap(), note, "disk holds all three");
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -1,6 +1,6 @@
 # Note file
 
-The Windows note schema and Markdown export in `apps/windows/crates/delia-store`, `apps/windows/crates/delia-core` and `apps/windows/shell`, with fixtures in `shared/fixtures/note/`.
+The Windows note schema, My notes and Markdown export in `apps/windows/crates/delia-store`, `apps/windows/crates/delia-core`, `apps/windows/crates/delia-notes` and `apps/windows/shell`, with fixtures in `shared/fixtures/note/`.
 
 Mac has no note store or export implementation. The rules below describe Windows.
 
@@ -65,6 +65,7 @@ The pipeline's error codes are listed in [Recording and transcription](recording
 - **R8** A new note's id is its `startMs` in decimal. While a path of that name exists, the number goes up by one.
 - **R9** Export asks where to save with the Windows Save As dialog, which confirms before overwriting. The file is written whole, through a temp file `<name>.<pid>.<n>.tmp` beside it: a write that fails leaves a file it was replacing as it was, and a kill during the write can leave the temp file there, as Delia never clears the user's folders. Cancelling writes no file, and exporting never changes the stored note.
 - **R10** A version 1 file has no `myNotes` and is read as a note whose My notes are empty. Loading it changes nothing on disk; the note is written as version 2 at its next save. Every file in `shared/fixtures/note/migrate/` is a version 1 note that is written as the file of the same name in `valid/`, byte for byte.
+- **R11** My notes can change in a note of any status. The changed note is saved first, and memory takes it only once the save succeeded: a save that fails leaves the note in memory and on disk as it was, and says why. Every other writer of a note (the recorder's warnings, the live transcript, Stop and each run) changes only its own fields, under the same lock, so none of them undoes My notes, and each of their saves carries them.
 
 ## Markdown export
 
@@ -120,4 +121,5 @@ Windows tests read every fixture in `shared/fixtures/note/`. Mac has no consumer
 ## Code
 
 - Windows: the note types with their file spellings in `apps/windows/crates/delia-core/src/note.rs`, the Markdown export (R4) in `apps/windows/crates/delia-core/src/markdown.rs`, the note file reader and writer (R1 to R3, R10) in `apps/windows/crates/delia-store/src/note_file.rs`, the note store (the refused save of R3, R5 to R8) in `apps/windows/crates/delia-store/src/notes.rs`, and the fixture test in `apps/windows/crates/delia-store/tests/note_fixtures.rs`.
-- Windows: the export command and the file name it offers (R9) in `apps/windows/shell/src/notes.rs`, and the Save As dialog on its own COM apartment in `apps/windows/shell/src/export.rs`.
+- Windows: the change of My notes (R11) in `Notes::set_my_notes` in `apps/windows/crates/delia-notes/src/lib.rs`, with its tests there and in `apps/windows/crates/delia-notes/tests/runner.rs`.
+- Windows: the My notes command `notes_set_my_notes`, the export command and the file name it offers (R9) in `apps/windows/shell/src/notes.rs`, and the Save As dialog on its own COM apartment in `apps/windows/shell/src/export.rs`.

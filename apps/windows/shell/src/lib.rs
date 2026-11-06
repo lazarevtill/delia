@@ -52,6 +52,7 @@ pub fn run() {
             notes::settings_set_meeting_language,
             notes::notes_set_language,
             notes::notes_retranscribe,
+            notes::notes_set_my_notes,
         ])
         .on_window_event(|window, event| {
             // Closing destroys the window and its WebView2, which hold about 170 MB even hidden; Delia stays in the
