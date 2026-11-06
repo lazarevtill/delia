@@ -7,7 +7,7 @@ use delia_audio::{SAMPLE_RATE, read_wav_range};
 use delia_core::note::Language;
 use delia_core::text::{normalized_words, word_distance};
 use delia_core::transcript::TimedWord;
-use delia_speech::{EngineKind, Recognizer, plan_chunks_from, threads};
+use delia_speech::{EngineKind, Recognizer, plan_chunks_from, plan_chunks_up_to, threads};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +41,8 @@ struct Request {
     manifest: Option<PathBuf>,
     /// An explicit folder of the engine's four files, for a set `models.json` does not pin: measurement only.
     set_dir: Option<PathBuf>,
+    /// Chunks of at most this many seconds instead of the engine's `maxChunkSeconds`: measurement only.
+    max_chunk_seconds: Option<f64>,
     #[serde(default)]
     context: Value,
 }
@@ -68,6 +70,12 @@ impl Request {
         };
         if !inputs {
             return Err(format!("incompatible inputs for {}", request.mode));
+        }
+        if request
+            .max_chunk_seconds
+            .is_some_and(|s| !(s.is_finite() && s > 0.0))
+        {
+            return Err("maxChunkSeconds is a positive number of seconds".into());
         }
         let paths = [
             &request.wav,
@@ -243,6 +251,61 @@ fn routed(set: Vec<MeetingInput>, kind: EngineKind) -> Vec<MeetingInput> {
         .collect()
 }
 
+/// The word errors by kind, from one minimum-edit alignment of the hypothesis with the reference.
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Edits {
+    insertions: usize,
+    deletions: usize,
+    substitutions: usize,
+}
+
+impl std::ops::AddAssign for Edits {
+    fn add_assign(&mut self, other: Edits) {
+        self.insertions += other.insertions;
+        self.deletions += other.deletions;
+        self.substitutions += other.substitutions;
+    }
+}
+
+/// `word_distance` split into insertions, deletions and substitutions: the edit table it fills, walked back from the
+/// end. Where several alignments are as short, a match or substitution goes first, then a deletion, then an insertion.
+fn edits(reference: &[String], hypothesis: &[String]) -> Edits {
+    let width = hypothesis.len() + 1;
+    let mut table = vec![0u32; (reference.len() + 1) * width];
+    let at = |i: usize, j: usize| i * width + j;
+    for i in 0..=reference.len() {
+        for j in 0..width {
+            table[at(i, j)] = match (i, j) {
+                (0, _) | (_, 0) => (i + j) as u32,
+                _ => (table[at(i - 1, j - 1)] + u32::from(reference[i - 1] != hypothesis[j - 1]))
+                    .min(table[at(i - 1, j)] + 1)
+                    .min(table[at(i, j - 1)] + 1),
+            };
+        }
+    }
+    let (mut i, mut j, mut edits) = (reference.len(), hypothesis.len(), Edits::default());
+    while i > 0 || j > 0 {
+        let here = table[at(i, j)];
+        if i > 0 && j > 0 {
+            let changed = u32::from(reference[i - 1] != hypothesis[j - 1]);
+            if here == table[at(i - 1, j - 1)] + changed {
+                edits.substitutions += changed as usize;
+                (i, j) = (i - 1, j - 1);
+                continue;
+            }
+        }
+        if i > 0 && here == table[at(i - 1, j)] + 1 {
+            edits.deletions += 1;
+            i -= 1;
+        } else {
+            edits.insertions += 1;
+            j -= 1;
+        }
+    }
+    edits
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ItemScore {
@@ -251,6 +314,8 @@ struct ItemScore {
     manifest: MeetingItem,
     reference_words: usize,
     word_errors: usize,
+    #[serde(flatten)]
+    edits: Edits,
     wer: f64,
     decoded_words: usize,
 }
@@ -260,6 +325,8 @@ struct ItemScore {
 struct LanguageScore {
     reference_words: usize,
     word_errors: usize,
+    #[serde(flatten)]
+    edits: Edits,
     items: usize,
     wer: f64,
 }
@@ -290,9 +357,15 @@ fn score_texts(set: &[MeetingInput], texts: &BTreeMap<String, String>) -> Result
     for input in set {
         let hypothesis = normalized_words(&texts[&input.item.id]);
         let errors = word_distance(&input.reference, &hypothesis);
+        let split = edits(&input.reference, &hypothesis);
+        assert_eq!(
+            split.insertions + split.deletions + split.substitutions,
+            errors
+        );
         let language = languages.entry(input.item.language.clone()).or_default();
         language.reference_words += input.reference.len();
         language.word_errors += errors;
+        language.edits += split;
         language.items += 1;
         language.wer = language.word_errors as f64 / language.reference_words as f64;
         items.push(ItemScore {
@@ -301,6 +374,7 @@ fn score_texts(set: &[MeetingInput], texts: &BTreeMap<String, String>) -> Result
             manifest: input.item.clone(),
             reference_words: input.reference.len(),
             word_errors: errors,
+            edits: split,
             wer: errors as f64 / input.reference.len() as f64,
             decoded_words: hypothesis.len(),
         });
@@ -321,16 +395,16 @@ fn score_texts(set: &[MeetingInput], texts: &BTreeMap<String, String>) -> Result
 }
 
 /// A WAV transcribed as the runner transcribes a recording (delia-notes `runner.rs`): planned one chunk's worth at a
-/// time, each non-silent chunk read again and decoded in order (R2, R3). A failed read or a chunk with no result fails
-/// it.
+/// time in chunks of at most `max_seconds`, each non-silent chunk read again and decoded in order (R2, R3). A failed
+/// read or a chunk with no result fails it.
 fn transcribe_wav(
     wav: &Path,
     total: usize,
-    kind: EngineKind,
+    max_seconds: f64,
     mut decode: impl FnMut(&[f32], f64) -> Option<Vec<TimedWord>>,
 ) -> Result<Vec<TimedWord>, String> {
     let read = |offset, len| read_wav_range(wav, offset, len);
-    let chunks = plan_chunks_from(total, kind, read)
+    let chunks = plan_chunks_up_to(total, max_seconds, read)
         .map_err(|e| format!("{}: planning: {e}", wav.display()))?;
     let mut words = Vec::new();
     for chunk in chunks.iter().filter(|chunk| !chunk.silent) {
@@ -470,6 +544,9 @@ fn run(request: &Request, kind: EngineKind) -> Result<Value, String> {
         Ok((recognizer, load_seconds, started.elapsed().as_secs_f64()))
     };
 
+    let max_chunk_seconds = request
+        .max_chunk_seconds
+        .unwrap_or_else(|| kind.max_chunk_seconds());
     let wall = Instant::now();
     let mut result = json!({
         "engine": request.engine,
@@ -479,7 +556,8 @@ fn run(request: &Request, kind: EngineKind) -> Result<Value, String> {
         "manifestChecked": request.set_dir.is_none(),
         "threads": threads(configured, available),
         "logicalProcessors": available,
-        "maxChunkSeconds": kind.max_chunk_seconds(),
+        "maxChunkSeconds": max_chunk_seconds,
+        "configuredMaxChunkSeconds": kind.max_chunk_seconds(),
         "minDecodeSeconds": min_decode_seconds,
         "memorySource": "GetProcessMemoryInfo: PeakPagefileUsage and PrivateUsage (commit charge), PeakWorkingSetSize",
         "context": request.context,
@@ -502,7 +580,7 @@ fn run(request: &Request, kind: EngineKind) -> Result<Value, String> {
         let (mut decode_seconds, mut decode_cpu_seconds) = (0.0, 0.0);
         let mut decode = |wav: &Path, total: usize| -> Result<Vec<TimedWord>, String> {
             let (cpu, started) = (cpu_seconds(), Instant::now());
-            let words = transcribe_wav(wav, total, kind, |chunk, offset| {
+            let words = transcribe_wav(wav, total, max_chunk_seconds, |chunk, offset| {
                 recognizer.decode(chunk, offset)
             })?;
             decode_seconds += started.elapsed().as_secs_f64();
@@ -513,10 +591,24 @@ fn run(request: &Request, kind: EngineKind) -> Result<Value, String> {
             let words = decode(wav, samples)?;
             result["wav"] = json!(wav);
             result["words"] = json!(words.len());
+            // Each word with its times on the WAV's timeline (R5), for checking word times (R11) afterwards.
+            result["timedWords"] = json!(
+                words
+                    .iter()
+                    .map(|w| json!([w.text, w.start, w.end]))
+                    .collect::<Vec<_>>()
+            );
             if let Some(reference) = &reference {
-                let errors = word_distance(reference, &normalized_words(&text(&words)));
+                let hypothesis = normalized_words(&text(&words));
+                let errors = word_distance(reference, &hypothesis);
                 result["referenceWords"] = json!(reference.len());
                 result["wordErrors"] = json!(errors);
+                for (key, value) in json!(edits(reference, &hypothesis))
+                    .as_object()
+                    .expect("an object")
+                {
+                    result[key] = value.clone();
+                }
                 result["wer"] = json!(errors as f64 / reference.len() as f64);
             }
             samples
@@ -644,7 +736,7 @@ fn every_meeting_uses_delias_exact_chunks_and_every_reference_is_scored() {
         let words = transcribe_wav(
             &input.wav,
             input.samples,
-            EngineKind::Parakeet,
+            EngineKind::Parakeet.max_chunk_seconds(),
             |chunk, offset| {
                 calls.push((chunk.to_vec(), offset));
                 let word = answers.next()?;
@@ -693,6 +785,73 @@ fn every_meeting_uses_delias_exact_chunks_and_every_reference_is_scored() {
         scores.items[1].word_errors, 1,
         "silence is scored as deletion, not omitted"
     );
+    assert_eq!(scores.items[1].edits.deletions, 1);
+    assert_eq!(scores.languages["es"].edits.deletions, 1);
+}
+
+#[test]
+fn a_chunk_length_given_to_the_bench_plans_delias_chunks_at_that_length() {
+    // spec: speech R2
+    let f = Fixture::new("override");
+    let pcm: Vec<i16> = (0..50 * SAMPLE_RATE as usize)
+        .map(|i| ((i * 7919) % 2001) as i16 - 1000)
+        .collect();
+    f.save(&[f.item("a", "en", "one", &pcm)]);
+    let set = load_set(&f.manifest()).unwrap();
+    let read = |offset, len| read_wav_range(&set[0].wav, offset, len);
+    for kind in [EngineKind::Parakeet, EngineKind::GigaAm] {
+        assert_eq!(
+            plan_chunks_up_to(set[0].samples, kind.max_chunk_seconds(), read).unwrap(),
+            plan_chunks_from(set[0].samples, kind, read).unwrap(),
+            "the configured length plans as the product plans"
+        );
+    }
+    for seconds in [14.96_f64, 20.0] {
+        let mut calls = Vec::new();
+        transcribe_wav(&set[0].wav, set[0].samples, seconds, |chunk, offset| {
+            calls.push((chunk.len(), offset));
+            Some(Vec::new())
+        })
+        .unwrap();
+        let expected: Vec<_> = plan_chunks_up_to(set[0].samples, seconds, read)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.len, c.offset as f64 / f64::from(SAMPLE_RATE)))
+            .collect();
+        assert_eq!(calls, expected, "{seconds} s");
+        assert!(
+            calls.len() >= (50.0 / seconds).ceil() as usize,
+            "{seconds} s"
+        );
+        let most = (seconds * f64::from(SAMPLE_RATE)) as usize;
+        assert!(calls.iter().all(|&(len, _)| len <= most), "{seconds} s");
+    }
+}
+
+#[test]
+fn word_errors_split_into_insertions_deletions_and_substitutions() {
+    // spec: speech R7
+    let words = |s: &str| s.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+    for (reference, hypothesis, expected) in [
+        ("a b c d", "a x c d e", (1, 0, 1)),
+        ("a b c", "", (0, 3, 0)),
+        ("", "a b", (2, 0, 0)),
+        ("a b c d e f", "a c d f", (0, 2, 0)),
+        ("a b c", "a b c", (0, 0, 0)),
+        ("one two three four", "two three four five", (1, 1, 0)),
+    ] {
+        let (r, h) = (words(reference), words(hypothesis));
+        let e = edits(&r, &h);
+        assert_eq!(
+            (e.insertions, e.deletions, e.substitutions),
+            expected,
+            "{reference:?} against {hypothesis:?}"
+        );
+        assert_eq!(
+            e.insertions + e.deletions + e.substitutions,
+            word_distance(&r, &h)
+        );
+    }
 }
 
 #[test]
@@ -718,6 +877,8 @@ fn language_rates_are_word_weighted_and_the_three_languages_have_equal_weight() 
     ]);
     let scores = score_texts(&set, &hypotheses).unwrap();
     assert_eq!(scores.languages["en"].wer, 0.25);
+    assert_eq!(scores.languages["en"].edits.substitutions, 1);
+    assert_eq!(scores.languages["de"].edits.deletions, 1);
     assert_eq!(scores.languages["ru"].wer, 0.0);
     assert_eq!(scores.languages.len(), 5);
     assert_eq!(scores.three_language_mean, Some((0.25 + 1.0) / 3.0));
@@ -841,7 +1002,8 @@ fn a_failed_decode_fails_the_run_and_a_result_is_never_replaced() {
     let f = Fixture::new("failed");
     f.save(&[f.item("a", "ru", "one", &[1, 2, 3, 4, 5])]);
     let set = load_set(&f.manifest()).unwrap();
-    assert!(transcribe_wav(&set[0].wav, set[0].samples, EngineKind::GigaAm, |_, _| None).is_err());
+    let seconds = EngineKind::GigaAm.max_chunk_seconds();
+    assert!(transcribe_wav(&set[0].wav, set[0].samples, seconds, |_, _| None).is_err());
     let output = f.0.join("result.json");
     std::fs::write(&output, "keep").unwrap();
     assert!(write_new(&output, &json!({"complete": true})).is_err());
@@ -889,6 +1051,15 @@ fn requests_refuse_incompatible_inputs_and_relative_paths() {
         "a relative set folder"
     );
     assert!(parse(&with("setDir", path("candidate"))).is_ok());
+    let (overridden, _) = parse(&with("maxChunkSeconds", json!(14.96))).unwrap();
+    assert_eq!(overridden.max_chunk_seconds, Some(14.96));
+    assert_eq!(parse(&base).unwrap().0.max_chunk_seconds, None);
+    for value in [json!(0), json!(-20), json!("20")] {
+        assert!(
+            parse(&with("maxChunkSeconds", value.clone())).is_err(),
+            "maxChunkSeconds = {value}"
+        );
+    }
     let single = json!({"engine": "gigaam", "mode": "transcribe", "output": path("out.json"), "wav": path("a.wav")});
     assert_eq!(parse(&single).unwrap().1, EngineKind::GigaAm);
     let mut referenced = single.clone();

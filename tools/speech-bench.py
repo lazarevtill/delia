@@ -3,7 +3,7 @@
 built once in release; `report` prints the results as tables. See docs/development/hardware-tests.md.
 
   python tools/speech-bench.py run --engine parakeet|gigaam --mode load|transcribe --output <json>
-      [--wav <wav> [--reference <txt>] | --manifest <manifest.json>] [--set-dir <folder>]
+      [--wav <wav> [--reference <txt>] | --manifest <manifest.json>] [--set-dir <folder>] [--max-chunk-seconds <s>]
   python tools/speech-bench.py report <json>...
 """
 import argparse
@@ -65,8 +65,11 @@ def request(args):
                "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                "inputs": {str(path): sha256(path) for path in inputs}}
     names = {"set_dir": "setDir"}
-    return dict({"engine": args.engine, "mode": args.mode, "context": context},
+    body = dict({"engine": args.engine, "mode": args.mode, "context": context},
                 **{names.get(key, key): str(path) for key, path in paths.items()})
+    if args.max_chunk_seconds is not None:
+        body["maxChunkSeconds"] = args.max_chunk_seconds
+    return body
 
 
 def run(args):
@@ -86,15 +89,15 @@ def pct(errors, words):
 def report(paths):
     """Markdown tables: one row per run, then each meeting run's languages and items."""
     results = [(Path(p).name, json.loads(Path(p).read_text(encoding="utf-8"))) for p in paths]
-    out = ["| Run | Engine | Set | Mode | Load s | Ready s | Audio s | Decode s | Real-time factor | Decode CPU s "
-           "| Process CPU s | Peak private MB | WER |",
-           "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+    out = ["| Run | Engine | Set | Mode | Chunk s | Load s | Ready s | Audio s | Decode s | Real-time factor "
+           "| Decode CPU s | Process CPU s | Peak private MB | WER |",
+           "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
     for name, r in results:
         timed = r["mode"] == "transcribe"
         wer = pct(r["wordErrors"], r["referenceWords"]) if "wordErrors" in r else (
             f"mean {100 * r['threeLanguageMean']:.2f} %" if r.get("threeLanguageMean") is not None else "")
         cells = [name, r["engine"], r["set"] or f"{r['setDir']} (explicit folder)", r["mode"],
-                 f"{r['loadSeconds']:.2f}", f"{r['readySeconds']:.2f}",
+                 f"{r['maxChunkSeconds']:g}", f"{r['loadSeconds']:.2f}", f"{r['readySeconds']:.2f}",
                  f"{r['audioSeconds']:.1f}" if timed else "", f"{r['decodeSeconds']:.2f}" if timed else "",
                  f"{r['realTimeFactor']:.1f}" if timed else "", f"{r['decodeCpuSeconds']:.2f}" if timed else "",
                  f"{r['cpuSeconds']:.2f}", f"{r['peakPrivateBytes'] / 2 ** 20:.0f}", wer]
@@ -103,8 +106,10 @@ def report(paths):
         if "languages" not in r:
             continue
         out += ["", f"{name}: per language (errors over normalized reference words, pooled)", "",
-                "| Language | Items | WER |", "|---|---:|---|"]
-        out += [f"| {lang} | {s['items']} | {pct(s['wordErrors'], s['referenceWords'])} |"
+                "| Language | Items | WER | Insertions | Deletions | Substitutions |", "|---|---:|---|---:|---:|---:|"]
+        # A result from before the breakdown was counted has only the error total: its breakdown shows as "–".
+        out += [f"| {lang} | {s['items']} | {pct(s['wordErrors'], s['referenceWords'])} | "
+                + " | ".join(str(s.get(kind, "–")) for kind in ("insertions", "deletions", "substitutions")) + " |"
                 for lang, s in r["languages"].items()]
         mean = r["threeLanguageMean"]
         out += ["", f"Three-language mean: {'none' if mean is None else f'{100 * mean:.4f} %'}; "
@@ -125,6 +130,8 @@ def main(argv):
     r.add_argument("--reference")
     r.add_argument("--manifest", help="a meeting set's manifest.json")
     r.add_argument("--set-dir", help="the engine's files from this folder, for a set not in models.json")
+    r.add_argument("--max-chunk-seconds", type=float,
+                   help="chunks of at most this many seconds instead of speech.json's, for measurement only")
     s = sub.add_parser("report", help="tables of results")
     s.add_argument("results", nargs="+")
     args = parser.parse_args(argv)

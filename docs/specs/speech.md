@@ -48,7 +48,7 @@ Windows selects an engine for both recording sources; it does not switch languag
 | `cut.quietWindowSeconds` | 0.1 | The window whose energy decides where a long stretch is cut (R2). |
 | `cut.searchSeconds` | 8 | How far before the chunk limit the cut is looked for (R2). |
 | `engines.parakeet.set` | `parakeet-tdt-0.6b-v3-int8` | The model set in `shared/config/models.json`. |
-| `engines.parakeet.maxChunkSeconds` | 28 | The longest chunk Parakeet takes at once (R2). |
+| `engines.parakeet.maxChunkSeconds` | 14.96 | The longest chunk Parakeet takes at once (R2): 239,360 samples at 16 kHz, the Mac's length, chosen on the Windows measurements in [Windows](../platforms/windows.md). |
 | `engines.gigaam.set` | `gigaam-v3-e2e-rnnt` | The Russian model set in `shared/config/models.json` (R8). |
 | `engines.gigaam.maxChunkSeconds` | 20 | The longest chunk GigaAM takes at once (R8). |
 | `engines.mac.parakeet.version` | `ultra` | Mac Parakeet variant passed to FluidAudio, a key of `engines.mac.parakeetVariants`. |
