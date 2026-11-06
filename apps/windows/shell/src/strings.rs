@@ -612,6 +612,24 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn settings_launch_at_login() -> String {
+        let en = "Start Delia when you sign in";
+        let ru = "Запускать Delia при входе в систему";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_launch_at_login_windows_off() -> String {
+        let en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.";
+        let ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка».";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_launch_at_login_open() -> String {
+        let en = "Open Startup apps";
+        let ru = "Открыть автозагрузку";
+        pick(en, ru).to_string()
+    }
+
     pub fn notes_language() -> String {
         let en = "Language";
         let ru = "Язык";

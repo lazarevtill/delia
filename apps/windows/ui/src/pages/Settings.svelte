@@ -15,6 +15,9 @@
 
   let meetingLanguage = $state("auto");
   let error = $state<string | null>(null);
+  // Launch at login as Windows has it (setup R19): `on`, `off` or `windowsOff`; null until read.
+  let login = $state<string | null>(null);
+  let loginError = $state<string | null>(null);
 
   async function load() {
     try {
@@ -24,7 +27,42 @@
     }
   }
 
-  onMount(load);
+  async function loadLogin() {
+    try {
+      login = await invoke<string>("login_get");
+    } catch (e) {
+      loginError = String(e);
+    }
+  }
+
+  // Read again each time the page is shown and when the window comes back, as from Windows' own switch.
+  onMount(() => {
+    void load();
+    void loadLogin();
+    window.addEventListener("focus", loadLogin);
+    return () => window.removeEventListener("focus", loadLogin);
+  });
+
+  // The switch then shows what Windows has, which is off when Windows has Delia turned off.
+  async function switchLogin(input: HTMLInputElement) {
+    loginError = null;
+    try {
+      login = await invoke<string>("login_set", { on: input.checked });
+    } catch (e) {
+      loginError = String(e);
+      await loadLogin();
+    }
+    input.checked = login === "on";
+  }
+
+  async function openStartupApps() {
+    loginError = null;
+    try {
+      await invoke("login_open_startup_apps");
+    } catch (e) {
+      loginError = String(e);
+    }
+  }
 
   // A setting that could not be saved is shown and the saved one is read back, so the page never shows a choice
   // that the next launch would not have.
@@ -56,6 +94,25 @@
   <p class="detail">{S.settingsMeetingLanguageDetail()}</p>
   {#if error}
     <p class="error" role="alert">{error}</p>
+  {/if}
+</section>
+<section>
+  <label>
+    <input
+      type="checkbox"
+      role="switch"
+      checked={login === "on"}
+      disabled={login === null || login === "windowsOff"}
+      onchange={(event) => switchLogin(event.currentTarget)}
+    />
+    {S.settingsLaunchAtLogin()}
+  </label>
+  {#if login === "windowsOff"}
+    <p class="detail">{S.settingsLaunchAtLoginWindowsOff()}</p>
+    <button type="button" onclick={openStartupApps}>{S.settingsLaunchAtLoginOpen()}</button>
+  {/if}
+  {#if loginError}
+    <p class="error" role="alert">{loginError}</p>
   {/if}
 </section>
 <section>

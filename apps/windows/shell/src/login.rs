@@ -3,6 +3,7 @@
 //! turned it off, which Delia reads and never writes.
 
 use crate::notes::NotesState;
+use crate::strings::s;
 use delia_store::DataDir;
 use delia_store::settings::{Settings, save_settings};
 use std::io;
@@ -13,8 +14,11 @@ use windows_sys::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR,
 };
 use windows_sys::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_BINARY, REG_SZ, RRF_NOEXPAND, RRF_RT_ANY, RegGetValueW, RegSetKeyValueW,
+    HKEY_CURRENT_USER, REG_BINARY, REG_SZ, RRF_NOEXPAND, RRF_RT_ANY, RegDeleteKeyValueW,
+    RegGetValueW, RegSetKeyValueW,
 };
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 /// The argument that marks a launch at login: it starts in the tray with no window (setup R18).
 pub(crate) const LOGIN_ARG: &str = "--login";
@@ -58,6 +62,129 @@ pub(crate) fn command(exe: &Path) -> Vec<u16> {
 /// Whether this launch was started at login.
 pub(crate) fn is_login_launch(args: &[String]) -> bool {
     args.iter().any(|arg| arg == LOGIN_ARG)
+}
+
+/// Launch at login as Windows will do it, which the Settings switch shows (R19).
+#[derive(Debug, PartialEq)]
+enum Status {
+    /// Delia's value is there and the user has not turned it off.
+    On,
+    /// Delia has no value.
+    Off,
+    /// Delia's value is there, but the user turned it off in Task Manager or Settings > Apps > Startup.
+    WindowsOff,
+}
+
+impl Status {
+    /// The name the window reads.
+    fn as_str(&self) -> &'static str {
+        match self {
+            Status::On => "on",
+            Status::Off => "off",
+            Status::WindowsOff => "windowsOff",
+        }
+    }
+}
+
+fn status(keys: &Keys, name: &str) -> io::Result<Status> {
+    Ok(match read_both(keys, name)? {
+        (None, _) => Status::Off,
+        (Some(_), true) => Status::WindowsOff,
+        (Some(_), false) => Status::On,
+    })
+}
+
+/// R19: the switch. The choice is recorded first (R18), so one that cannot be saved changes nothing; then on writes
+/// the value with the running exe and off removes it. Explorer's record stays as it is either way.
+fn switch(
+    keys: &Keys,
+    name: &str,
+    command: &[u16],
+    on: bool,
+    settings: &mut Settings,
+    dir: &DataDir,
+) -> io::Result<Status> {
+    if !settings.launch_at_login_registered {
+        let mut changed = settings.clone();
+        changed.launch_at_login_registered = true;
+        save_settings(dir, &changed)?;
+        *settings = changed;
+    }
+    if on {
+        write(keys, name, command)?;
+    } else {
+        remove(keys, name)?;
+    }
+    status(keys, name)
+}
+
+/// Removes Delia's value, if it is there. Explorer's record is left as it is.
+fn remove(keys: &Keys, name: &str) -> io::Result<()> {
+    let (subkey, name) = (wide(&keys.run), wide(name));
+    // SAFETY: both names are NUL-terminated.
+    match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, subkey.as_ptr(), name.as_ptr()) } {
+        ERROR_FILE_NOT_FOUND => Ok(()),
+        status => result(status),
+    }
+}
+
+/// The Settings page where Windows keeps the user's own switch: Settings > Apps > Startup.
+fn startup_apps_uri() -> String {
+    let setup: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../shared/config/setup.json"))
+            .expect("shared/config/setup.json is valid; a test reads it");
+    setup["startupAppsUri"]
+        .as_str()
+        .expect("shared/config/setup.json holds startupAppsUri")
+        .into()
+}
+
+/// R19: the switch's state, read from Windows each time.
+#[tauri::command(async)]
+pub fn login_get() -> Result<&'static str, String> {
+    status(&Keys::windows(), &value_name())
+        .map(|status| status.as_str())
+        .map_err(|e| s::error_unexpected(&e.to_string()))
+}
+
+/// R19: turns launch at login on or off; returns the state Windows now has.
+#[tauri::command(async)]
+pub fn login_set(notes: tauri::State<NotesState>, on: bool) -> Result<&'static str, String> {
+    let exe = std::env::current_exe().map_err(|e| s::settings_error_save(&e.to_string()))?;
+    let mut settings = notes.settings.lock().unwrap();
+    switch(
+        &Keys::windows(),
+        &value_name(),
+        &command(&exe),
+        on,
+        &mut settings,
+        &notes.data_dir,
+    )
+    .map(|status| status.as_str())
+    .map_err(|e| s::settings_error_save(&e.to_string()))
+}
+
+/// R19: opens Windows' own switch. On the main thread, whose COM the shell call may need.
+#[tauri::command]
+pub fn login_open_startup_apps() -> Result<(), String> {
+    let uri = wide(&startup_apps_uri());
+    // SAFETY: a NUL-terminated string that outlives the call; the other pointers may be null.
+    let opened = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            uri.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // A value above 32 is success.
+    if opened as usize > 32 {
+        Ok(())
+    } else {
+        Err(s::error_unexpected(&io::Error::last_os_error().to_string()))
+    }
 }
 
 /// Delia's value's command, and whether Explorer records that the user turned it off. Explorer keeps 12 bytes: a
@@ -227,8 +354,8 @@ fn result(status: WIN32_ERROR) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Keys, LOGIN_ARG, command, is_login_launch, read_both, settle, value_name, write,
-        write_needed,
+        Keys, LOGIN_ARG, Status, command, is_login_launch, read_both, settle, startup_apps_uri,
+        status, switch, value_name, write, write_needed,
     };
     use delia_store::DataDir;
     use delia_store::settings::{Settings, load_settings};
@@ -497,6 +624,98 @@ mod tests {
         );
         assert!(settings.launch_at_login_registered);
         let _ = std::fs::remove_dir_all(dir.root());
+    }
+
+    // spec: setup R19
+    #[test]
+    fn the_switch_shows_on_off_or_turned_off_in_windows() {
+        let test = TestKeys::new();
+        let name = value_name();
+        assert_eq!(status(&test.keys, &name).unwrap(), Status::Off);
+        test.approve(&name, REG_BINARY, &[0x03, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(
+            status(&test.keys, &name).unwrap(),
+            Status::Off,
+            "no value to start: off, though Explorer kept a record"
+        );
+        write(&test.keys, &name, &units("\"x\" --login")).unwrap();
+        assert_eq!(status(&test.keys, &name).unwrap(), Status::WindowsOff);
+        test.approve(&name, REG_BINARY, &[0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(status(&test.keys, &name).unwrap(), Status::On);
+        assert_eq!(
+            [Status::On, Status::Off, Status::WindowsOff].map(|s| s.as_str()),
+            ["on", "off", "windowsOff"],
+            "the names the window reads"
+        );
+    }
+
+    // spec: setup R18 R19
+    #[test]
+    fn the_switch_records_the_choice_first_and_changes_only_delias_value() {
+        let test = TestKeys::new();
+        let dir = data_dir("switch");
+        let name = value_name();
+        let ours = units(r#""C:\Delia\delia.exe" --login"#);
+        let other = units(r#""C:\Other\other.exe""#);
+        write(&test.keys, "Other", &other).unwrap();
+        let mut settings = Settings::default();
+
+        // Off before setup is complete: recorded, so completing setup does not add it.
+        let off = switch(&test.keys, &name, &ours, false, &mut settings, &dir).unwrap();
+        assert_eq!(off, Status::Off);
+        assert!(load_settings(&dir).launch_at_login_registered);
+        settle(&test.keys, &name, &ours, &mut settings, &dir).unwrap();
+        assert_eq!(status(&test.keys, &name).unwrap(), Status::Off);
+
+        // On writes the running exe; off removes only Delia's value.
+        let on = switch(&test.keys, &name, &ours, true, &mut settings, &dir).unwrap();
+        assert_eq!(on, Status::On);
+        assert_eq!(
+            read_both(&test.keys, &name).unwrap(),
+            (Some(ours.clone()), false)
+        );
+        switch(&test.keys, &name, &ours, false, &mut settings, &dir).unwrap();
+        assert_eq!(read_both(&test.keys, &name).unwrap(), (None, false));
+        assert_eq!(
+            read_both(&test.keys, "Other").unwrap(),
+            (Some(other), false)
+        );
+
+        // Turned off in Windows: on adds the value for Windows' own switch, and leaves Explorer's record as it is.
+        let record = [0x03, 0, 0, 0, 9, 8, 7, 6, 5, 4, 3, 2];
+        test.approve(&name, REG_BINARY, &record);
+        let on = switch(&test.keys, &name, &ours, true, &mut settings, &dir).unwrap();
+        assert_eq!(on, Status::WindowsOff);
+        assert_eq!(
+            super::read(&test.keys.approved, &name).unwrap(),
+            Some((REG_BINARY, record.to_vec()))
+        );
+        let _ = std::fs::remove_dir_all(dir.root());
+    }
+
+    // spec: setup R19
+    #[test]
+    fn a_choice_that_cannot_be_recorded_changes_nothing() {
+        let test = TestKeys::new();
+        let dir = data_dir("unsaved");
+        let name = value_name();
+        std::fs::create_dir(dir.root().join("settings.json")).unwrap();
+        let mut settings = Settings::default();
+        let ours = units("\"x\" --login");
+        assert!(switch(&test.keys, &name, &ours, true, &mut settings, &dir).is_err());
+        assert!(!settings.launch_at_login_registered);
+        assert_eq!(read_both(&test.keys, &name).unwrap(), (None, false));
+        let _ = std::fs::remove_dir_all(dir.root());
+    }
+
+    // spec: setup R19
+    #[test]
+    fn windows_own_switch_is_named_in_shared_config() {
+        let setup: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../shared/config/setup.json")).unwrap();
+        let uri = setup["startupAppsUri"].as_str().unwrap();
+        assert!(uri.starts_with("ms-settings:"));
+        assert_eq!(startup_apps_uri(), uri);
     }
 
     #[test]
