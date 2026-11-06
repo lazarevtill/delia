@@ -596,6 +596,24 @@ enum S {
         return pick(en, ru)
     }
 
+    static func settingsLaunchAtLogin() -> String {
+        let en = "Start Delia when you sign in"
+        let ru = "Запускать Delia при входе в систему"
+        return pick(en, ru)
+    }
+
+    static func settingsLaunchAtLoginWindowsOff() -> String {
+        let en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup."
+        let ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка»."
+        return pick(en, ru)
+    }
+
+    static func settingsLaunchAtLoginOpen() -> String {
+        let en = "Open Startup apps"
+        let ru = "Открыть автозагрузку"
+        return pick(en, ru)
+    }
+
     static func notesLanguage() -> String {
         let en = "Language"
         let ru = "Язык"

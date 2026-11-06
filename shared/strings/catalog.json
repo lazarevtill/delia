@@ -380,6 +380,18 @@
       "en": "Russian uses GigaAM: about twice as accurate on Russian, but it cannot transcribe English.",
       "ru": "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт."
     },
+    "settings.launch-at-login": {
+      "en": "Start Delia when you sign in",
+      "ru": "Запускать Delia при входе в систему"
+    },
+    "settings.launch-at-login.windows-off": {
+      "en": "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.",
+      "ru": "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка»."
+    },
+    "settings.launch-at-login.open": {
+      "en": "Open Startup apps",
+      "ru": "Открыть автозагрузку"
+    },
     "notes.language": {
       "en": "Language",
       "ru": "Язык"
