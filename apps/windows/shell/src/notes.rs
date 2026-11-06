@@ -97,6 +97,8 @@ struct NoteListItem {
     status: String,
     /// R32: the note's audio is still in its folder, ready for another engine.
     audio_kept: bool,
+    /// R30: the setup step of the engine the note waits for, while it does.
+    waiting_for: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -181,7 +183,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     }
 }
 
-fn list_item(note: &Note, audio_kept: bool) -> NoteListItem {
+fn list_item(note: &Note, audio_kept: bool, waiting: Option<EngineKind>) -> NoteListItem {
     NoteListItem {
         id: note.id.clone(),
         title: note.title.clone(),
@@ -190,6 +192,7 @@ fn list_item(note: &Note, audio_kept: bool) -> NoteListItem {
         start_local: note.start_local.clone(),
         status: note.status.as_str().into(),
         audio_kept,
+        waiting_for: waiting.map(crate::setup::engine_step),
     }
 }
 
@@ -332,7 +335,13 @@ pub fn notes_list(state: State<NotesState>) -> ListAnswer {
     ListAnswer {
         notes: notes
             .iter()
-            .map(|note| list_item(note, state.notes.audio_kept(&note.id)))
+            .map(|note| {
+                list_item(
+                    note,
+                    state.notes.audio_kept(&note.id),
+                    state.notes.waiting(&note.id),
+                )
+            })
             .collect(),
         unreadable,
     }
@@ -441,11 +450,14 @@ pub async fn notes_status(
 #[cfg(test)]
 mod tests {
     use super::{
-        Changed, SourceView, StatusView, export_file_name, progress_view, set_meeting_language,
+        Changed, SourceView, StatusView, export_file_name, list_item, progress_view,
+        set_meeting_language,
     };
     use delia_core::note::Language;
     use delia_notes::{Progress, ProgressStage};
+    use delia_speech::EngineKind;
     use delia_store::DataDir;
+    use delia_store::note_file::parse_note;
     use delia_store::settings::{Settings, load_settings};
 
     // The three events the window listens to keep the shapes its code reads (ui/src/lib/note-file.ts).
@@ -485,6 +497,22 @@ mod tests {
             serde_json::to_value(status).unwrap(),
             fixture["recorder-status"]
         );
+    }
+
+    // spec: recording R30
+    #[test]
+    fn a_waiting_note_names_the_setup_step_of_its_engine() {
+        let note = parse_note(include_bytes!(
+            "../../../../shared/fixtures/note/valid/recording.json"
+        ))
+        .unwrap();
+        let item = |waiting| serde_json::to_value(list_item(&note, true, waiting)).unwrap();
+        assert_eq!(item(Some(EngineKind::GigaAm))["waitingFor"], "model-gigaam");
+        assert_eq!(
+            item(Some(EngineKind::Parakeet))["waitingFor"],
+            "model-parakeet"
+        );
+        assert!(item(None)["waitingFor"].is_null());
     }
 
     // spec: recording R28

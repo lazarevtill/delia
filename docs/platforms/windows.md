@@ -67,7 +67,7 @@ The window talks to the recorder, the notes and the settings through these comma
 
 | Command | What it does |
 |---|---|
-| `notes_list()` | Returns `{"notes", "unreadable"}`: every cached note in list order (note R7), as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept"}`, and how many note files could not be opened at launch. |
+| `notes_list()` | Returns `{"notes", "unreadable"}`: every cached note in list order (note R7), as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept", "waitingFor"}`, where `waitingFor` is the setup step of the engine a note waits for ([Recording and transcription](../specs/recording.md) R30) or `null`, and how many note files could not be opened at launch. |
 | `notes_get(id)` | Returns the in-memory note in the file schema ([Note file](../specs/note.md)), or `null`. |
 | `notes_status()` | Returns the recorder's status, the same shape as `recorder-status`. |
 | `notes_start()` | Starts a recording in the meeting language, whether or not its engine is installed, and returns the new note's id ([Recording and transcription](../specs/recording.md) R25, R30). |

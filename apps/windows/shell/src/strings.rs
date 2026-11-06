@@ -408,6 +408,24 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn notes_action_retry_download() -> String {
+        let en = "Retry download";
+        let ru = "Повторить загрузку";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_waiting_model() -> String {
+        let en = "Transcribing · waiting for the speech model";
+        let ru = "Расшифровка · ждёт модель распознавания";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_waiting_pending() -> String {
+        let en = "Transcription pending";
+        let ru = "Расшифровка отложена";
+        pick(en, ru).to_string()
+    }
+
     pub fn notes_action_export() -> String {
         let en = "Export as Markdown";
         let ru = "Экспорт в Markdown";

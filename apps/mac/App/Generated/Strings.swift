@@ -392,6 +392,24 @@ enum S {
         return pick(en, ru)
     }
 
+    static func notesActionRetryDownload() -> String {
+        let en = "Retry download"
+        let ru = "Повторить загрузку"
+        return pick(en, ru)
+    }
+
+    static func notesWaitingModel() -> String {
+        let en = "Transcribing · waiting for the speech model"
+        let ru = "Расшифровка · ждёт модель распознавания"
+        return pick(en, ru)
+    }
+
+    static func notesWaitingPending() -> String {
+        let en = "Transcription pending"
+        let ru = "Расшифровка отложена"
+        return pick(en, ru)
+    }
+
     static func notesActionExport() -> String {
         let en = "Export as Markdown"
         let ru = "Экспорт в Markdown"

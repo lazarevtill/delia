@@ -318,6 +318,21 @@ export const S = {
     const ru = "Повторить";
     return pick(en, ru);
   },
+  notesActionRetryDownload(): string {
+    const en = "Retry download";
+    const ru = "Повторить загрузку";
+    return pick(en, ru);
+  },
+  notesWaitingModel(): string {
+    const en = "Transcribing · waiting for the speech model";
+    const ru = "Расшифровка · ждёт модель распознавания";
+    return pick(en, ru);
+  },
+  notesWaitingPending(): string {
+    const en = "Transcription pending";
+    const ru = "Расшифровка отложена";
+    return pick(en, ru);
+  },
   notesActionExport(): string {
     const en = "Export as Markdown";
     const ru = "Экспорт в Markdown";

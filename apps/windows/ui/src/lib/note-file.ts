@@ -63,6 +63,8 @@ export interface NoteListItem {
   startLocal: string;
   status: NoteStatus;
   audioKept: boolean;
+  /** The setup step of the engine the note waits for (recording R30), or null. */
+  waitingFor: string | null;
 }
 
 /** One source of the recorder as `recorder-status` sends it. */

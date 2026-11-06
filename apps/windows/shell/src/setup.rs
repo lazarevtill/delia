@@ -43,7 +43,7 @@ fn model_set(id: &str) -> Option<&'static str> {
 }
 
 /// The step that installs an engine's model set.
-fn engine_step(kind: EngineKind) -> &'static str {
+pub(crate) fn engine_step(kind: EngineKind) -> &'static str {
     STEPS
         .iter()
         .map(|&(id, ..)| id)

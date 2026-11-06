@@ -244,6 +244,18 @@
       "en": "Retry",
       "ru": "Повторить"
     },
+    "notes.action.retry-download": {
+      "en": "Retry download",
+      "ru": "Повторить загрузку"
+    },
+    "notes.waiting.model": {
+      "en": "Transcribing · waiting for the speech model",
+      "ru": "Расшифровка · ждёт модель распознавания"
+    },
+    "notes.waiting.pending": {
+      "en": "Transcription pending",
+      "ru": "Расшифровка отложена"
+    },
     "notes.action.export": {
       "en": "Export as Markdown",
       "ru": "Экспорт в Markdown"

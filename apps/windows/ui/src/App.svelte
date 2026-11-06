@@ -136,7 +136,7 @@
   {#if page === "home"}
     <Home {steps} {status} />
   {:else if page === "notes"}
-    <Notes {status} {list} bind:detail {progress} onSelect={selectNote} />
+    <Notes {status} {list} bind:detail {progress} {steps} {onAction} onSelect={selectNote} />
   {:else if page === "settings"}
     <Settings {steps} {onAction} />
   {:else}
