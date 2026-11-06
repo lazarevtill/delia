@@ -446,6 +446,7 @@ impl Notes {
                     kept.push(note);
                 }
                 NoteStatus::Failed => kept.push(note), // keeps its audio for Retry
+                NoteStatus::Draft => kept.push(note),  // no recording, nothing to run
             }
         }
         // R22, R31: audio left over the budget, by a failed sweep or a smaller budget, goes at launch.

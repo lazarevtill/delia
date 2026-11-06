@@ -67,6 +67,7 @@ fn invalid_notes_are_rejected() {
         ("unknown-key.json", "titleEdited"),
         ("unknown-speaker.json", "p9"),
         ("v1-with-my-notes.json", "myNotes"),
+        ("v2-draft.json", "draft"),
     ];
     let files = json_files(&fixtures().join("invalid"));
     assert_eq!(
@@ -86,20 +87,22 @@ fn invalid_notes_are_rejected() {
 
 // spec: note R10
 #[test]
-fn version_1_notes_are_written_as_version_2() {
+fn older_notes_are_written_as_the_current_version() {
     let root = fixtures();
-    for (name, bytes) in json_files(&root.join("migrate")) {
-        assert!(
-            String::from_utf8_lossy(&bytes).contains("\"schemaVersion\": 1,"),
-            "{name} is a version 1 note"
-        );
-        let note = parse_note(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let expected = std::fs::read(root.join("valid").join(&name)).unwrap();
-        assert!(
-            write_note(&note) == expected,
-            "{name}: written as:\n{}",
-            String::from_utf8_lossy(&write_note(&note))
-        );
+    for version in [1, 2] {
+        for (name, bytes) in json_files(&root.join("migrate").join(format!("v{version}"))) {
+            assert!(
+                String::from_utf8_lossy(&bytes).contains(&format!("\"schemaVersion\": {version},")),
+                "v{version}/{name} is a version {version} note"
+            );
+            let note = parse_note(&bytes).unwrap_or_else(|e| panic!("v{version}/{name}: {e}"));
+            let expected = std::fs::read(root.join("valid").join(&name)).unwrap();
+            assert!(
+                write_note(&note) == expected,
+                "v{version}/{name}: written as:\n{}",
+                String::from_utf8_lossy(&write_note(&note))
+            );
+        }
     }
 }
 

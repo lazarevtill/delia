@@ -35,7 +35,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 - **R8** `stepFailed` while deleting audio leaves the note ready: the stage becomes done, with no effect.
 - **R9** `retry` on a failed note emits `markProcessing` and `prepareAudio`, and every chunk runs again from the start.
 - **R10** `audioPrepared` with no source emits `markFailed` with `audio-missing`.
-- **R11** A note's saved status sets the starting stage. Recording and processing start at recording, so `stop` resumes them; ready starts at done; failed starts at failed.
+- **R11** A note's saved status sets the starting stage. Recording and processing start at recording, so `stop` resumes them; ready starts at done; failed starts at failed. A draft ([Note file](note.md) R13) starts at done, as nothing runs before a recording.
 - **R12** An event that is not valid in the current stage changes nothing and emits nothing. This covers any event in done, `stop` outside recording, `retry` outside failed, `audioPrepared` outside preparing, `chunkDone` for a chunk other than the one in progress, and `diarized`, `saved` or `audioDeleted` in any other stage.
 - **R13** Each source has its own 16 kHz mono PCM16 WAV (`mic.wav`, `system.wav`). The tracks share a monotonic origin taken after the note is first saved and before devices open. Packets fill gaps with silence and drop overlaps beyond `alignToleranceMs`. Stop first acquires the recorder lock, which device recovery can hold. It then reads the note's wall-clock end and the tracks' shared monotonic cutoff, before closing either device or joining the threads. WAVs are cut back to that cutoff; padding uses the alignment tolerance, so a shortfall of at most `alignToleranceMs` can remain. A failed final write becomes a warning (R17). The cutoff is not taken by the UI click itself.
 - **R14** A WAV cut short by a crash is read up to the end of its data. Creation flushes a 44-byte header from the writer buffer; `finish` syncs the file. Unsynced data can be lost on a power failure. The reader requires at least 44 bytes and `RIFF`, then interprets the remaining whole byte pairs as PCM16. It ignores the declared length and does not validate the other WAV format fields.
@@ -161,7 +161,7 @@ Two files pin pure rules outside the state machine. These two and `start-stages.
 | `delete-fails.json` | R8 | `stepFailed delete-failed` while deleting audio → done, no effect |
 | `retry.json` | R9 R11 | status failed starts at failed; `retry` → `markProcessing`, `prepareAudio`; a full run to done |
 | `no-audio.json` | R10 | `audioPrepared` `[]` → `markFailed audio-missing`, with an empty `detail` |
-| `start-stages.json` | R11 | recording → recording, processing → recording, ready → done, failed → failed |
+| `start-stages.json` | R11 | recording → recording, processing → recording, ready → done, failed → failed, draft → done |
 | `stray-events.json` | R12 | while transcribing 0/1: `stop`, `retry`, `audioPrepared`, `chunkDone 0/0`, `chunkDone 1/0`, `saved`, `diarized`, `audioDeleted`; then in done, `stop` and `retry`. Each emits nothing and leaves the stage as it was |
 | `pause.json` | R13 R36 | pause then resume; audio a closing device delivers after the Pause's instant, cut; Stop while paused, padded to the stop; two pauses in one call; a Pause before the first packet |
 
