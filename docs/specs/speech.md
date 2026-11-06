@@ -24,7 +24,7 @@ The user-facing behaviour below is implemented on Windows:
 - **R5** Words carry times on the recording's timeline: the chunk's offset plus the token's time. The word helper first clamps the token's time to the chunk's real audio, before any padding (R4), so a word never starts or ends outside it. Mac Parakeet passes the token start times from the attempt FluidAudio returns to this helper with the chunk offset once and its real, unpadded length; tail trimming preserves the chunk origin and needs no time shift; it does not use FluidAudio's `buildWordTimings`.
   - A token that starts with a space or `▁` starts a word.
   - Missing token timestamps default to zero. A word ends at the next word's start, but not before its own start. These ends are computed after dropping empty words, so a dropped empty word never ends the word before it.
-  - The last word ends at `max(word.start, min(lastToken + tail, chunkEnd))`, where `tail` is `lastWordSeconds` on Mac and a 0.25 s constant on Windows.
+  - The last word ends at `max(word.start, min(lastToken + tail, chunkEnd))`, where `tail` is `lastWordSeconds`.
 - **R6** A missing model file gives `model-missing`. A recognizer that can't be created gives `decode-failed`, with the reason. The Mac presence helper requires every row of the set to be a regular file of its manifest size; a set with no rows is missing too.
 - **R7** On the English reference (`shared/fixtures/speech/`), Parakeet's word error rate is at most 6 %, counted on `normalized_words`.
 - **R8** On Windows, Russian uses GigaAM v3 e2e_rnnt through sherpa-onnx, like Parakeet, in chunks of at most 20 s. On the Mac, the selected Russian engine is Parakeet Ultra through Core ML, with the same 14.96 s chunk limit as English and Spanish; the app transcription pipeline is not built yet.
@@ -44,7 +44,7 @@ Windows selects an engine for both recording sources; it does not switch languag
 |---|---|---|
 | `threads` | 4 | The CPU threads sherpa-onnx uses, at most the logical processors (R1). |
 | `minDecodeSeconds` | 0.25 | The shortest chunk the model is given; a shorter one is padded with silence (R4). |
-| `lastWordSeconds` | 0.25 | Configured cap for the Mac's last word duration after its last token (R5); Windows uses the same value in code. |
+| `lastWordSeconds` | 0.25 | How long the last word of a chunk lasts after its last token, at most (R5). |
 | `cut.quietWindowSeconds` | 0.1 | The window whose energy decides where a long stretch is cut (R2). |
 | `cut.searchSeconds` | 8 | How far before the chunk limit the cut is looked for (R2). |
 | `engines.parakeet.set` | `parakeet-tdt-0.6b-v3-int8` | The model set in `shared/config/models.json`. |

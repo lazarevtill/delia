@@ -128,6 +128,7 @@ impl Recognizer {
             times,
             offset_seconds,
             seconds(chunk.len()),
+            config().last_word_seconds,
         ))
     }
 }
