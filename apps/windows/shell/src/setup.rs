@@ -82,10 +82,15 @@ struct Downloads {
 struct Turn<'a>(&'a DownloadQueue);
 
 impl DownloadQueue {
-    /// R17: waits until `set` is the next to download, and holds the turn until the result drops.
+    /// R17: `set`'s step is starting. Setup queues every set it starts before any worker runs, so the order of the
+    /// workers' threads never decides which set downloads first.
+    fn enqueue(&self, set: &'static str) {
+        self.lock().queued.push(set);
+    }
+
+    /// R17: waits until the queued `set` is the next to download, and holds the turn until the result drops.
     fn take_turn(&self, set: &'static str) -> Turn<'_> {
         let mut downloads = self.lock();
-        downloads.queued.push(set);
         while downloads.busy || next_download(&downloads.queued, &downloads.preferred) != Some(set)
         {
             downloads = self
@@ -256,6 +261,11 @@ impl Setup {
                 .any(|(s, state)| s == id && *state == StepState::Running)
         });
         let view = self.send(app, &states);
+        for SetupEffect::StartStep(id) in &effects {
+            if let Some(set) = model_set(id) {
+                self.downloads.enqueue(set);
+            }
+        }
         for SetupEffect::StartStep(id) in effects {
             let app = app.clone();
             std::thread::spawn(move || {
@@ -759,17 +769,16 @@ mod tests {
         let gigaam = EngineKind::GigaAm.set();
         let queue = Arc::new(DownloadQueue::default());
         let order = Arc::new(Mutex::new(Vec::new()));
+        queue.enqueue(delia_speech::diarizer_set());
         let diarizer = queue.take_turn(delia_speech::diarizer_set()); // downloading
         let mut threads = Vec::new();
-        for (set, queued) in [(parakeet, 1), (gigaam, 2)] {
+        for set in [parakeet, gigaam] {
+            queue.enqueue(set);
             let (queue_, order_) = (Arc::clone(&queue), Arc::clone(&order));
             threads.push(std::thread::spawn(move || {
                 let _turn = queue_.take_turn(set);
                 order_.lock().unwrap().push(set);
             }));
-            while queue.lock().queued.len() < queued {
-                std::thread::yield_now();
-            }
         }
         // A Russian note waits for GigaAM, queued after Parakeet.
         queue.prefer(gigaam);
@@ -779,6 +788,31 @@ mod tests {
         }
         assert_eq!(*order.lock().unwrap(), [gigaam, parakeet]);
         assert!(!queue.lock().busy, "the last turn ended");
+    }
+
+    // spec: setup R17
+    #[test]
+    fn a_worker_that_asks_first_still_waits_for_the_set_a_note_needs() {
+        let parakeet = EngineKind::Parakeet.set();
+        let gigaam = EngineKind::GigaAm.set();
+        let queue = Arc::new(DownloadQueue::default());
+        let order = Arc::new(Mutex::new(Vec::new()));
+        // A Russian note waits for GigaAM, and setup starts both steps at once, as at launch.
+        queue.prefer(gigaam);
+        queue.enqueue(parakeet);
+        queue.enqueue(gigaam);
+        let (queue_, order_) = (Arc::clone(&queue), Arc::clone(&order));
+        let parakeet_worker = std::thread::spawn(move || {
+            let _turn = queue_.take_turn(parakeet);
+            order_.lock().unwrap().push(parakeet);
+        });
+        // Parakeet's worker asks first; the idle queue still keeps the turn for GigaAM.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let gigaam_turn = queue.take_turn(gigaam);
+        order.lock().unwrap().push(gigaam);
+        drop(gigaam_turn);
+        parakeet_worker.join().unwrap();
+        assert_eq!(*order.lock().unwrap(), [gigaam, parakeet]);
     }
 
     // spec: setup R15
