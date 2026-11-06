@@ -152,6 +152,9 @@ pub fn transcribe(rec: &Recognizer, samples: &[f32], kind: EngineKind) -> Option
 }
 
 #[cfg(test)]
+mod bench;
+
+#[cfg(test)]
 mod tests {
     use super::{EngineKind, Recognizer, SpeechError, threads, transcribe};
     use delia_core::note::Language;
