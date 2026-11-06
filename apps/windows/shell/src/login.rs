@@ -9,7 +9,7 @@ use delia_store::settings::{Settings, save_settings};
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use windows_sys::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR,
 };
@@ -22,6 +22,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 /// The argument that marks a launch at login: it starts in the tray with no window (setup R18).
 pub(crate) const LOGIN_ARG: &str = "--login";
+
+/// The event the window hears when setup wrote Delia's value, so the Settings switch reads it again (R19).
+const LOGIN_CHANGED: &str = "login-changed";
 
 /// Two keys under `HKEY_CURRENT_USER`: the programs Windows starts at login, and Explorer's record of which of them
 /// the user turned off. Tests point both at a throwaway key.
@@ -244,30 +247,35 @@ fn write_needed(
 
 /// Each time setup is complete: registers the first time, then keeps the value on the running exe while it is on.
 /// The record that it registered is saved after the value, so a failed write is tried again at the next launch.
+/// Answers whether Delia's value was written, so the Settings switch can read it again (R19).
 fn settle(
     keys: &Keys,
     name: &str,
     command: &[u16],
     settings: &mut Settings,
     dir: &DataDir,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     let (run, turned_off) = read_both(keys, name)?;
-    if write_needed(
+    let written = write_needed(
         run.as_deref(),
         turned_off,
         settings.launch_at_login_registered,
         command,
-    ) {
+    );
+    if written {
         write(keys, name, command)?;
     }
     if !settings.launch_at_login_registered {
-        settings.launch_at_login_registered = true;
-        // This launch keeps the record in memory; the next one, reading the old file, registers again.
-        if let Err(e) = save_settings(dir, settings) {
-            eprintln!("could not save that launch at login was registered: {e}");
+        let mut changed = settings.clone();
+        changed.launch_at_login_registered = true;
+        // Memory takes the record only once it is saved, so the switch still saves a choice first (R19); the next
+        // launch, reading the old file, registers again.
+        match save_settings(dir, &changed) {
+            Ok(()) => *settings = changed,
+            Err(e) => eprintln!("could not save that launch at login was registered: {e}"),
         }
     }
-    Ok(())
+    Ok(written)
 }
 
 /// R18 for the running app, each time setup is complete: at launch, and when the last step finishes.
@@ -284,14 +292,19 @@ pub(crate) fn setup_complete(app: &AppHandle) {
     };
     // The settings lock also keeps two steps finishing at once from registering twice.
     let mut settings = notes.settings.lock().unwrap();
-    if let Err(e) = settle(
+    match settle(
         &Keys::windows(),
         &value_name(),
         &command(&exe),
         &mut settings,
         &notes.data_dir,
     ) {
-        eprintln!("could not register launch at login: {e}");
+        // R19: an open Settings page reads the switch again.
+        Ok(true) => {
+            let _ = app.emit(LOGIN_CHANGED, ());
+        }
+        Ok(false) => {}
+        Err(e) => eprintln!("could not register launch at login: {e}"),
     }
 }
 
@@ -564,19 +577,26 @@ mod tests {
         let now = units(r#""C:\New\delia.exe" --login"#);
         let mut settings = Settings::default();
 
-        settle(&test.keys, &name, &old, &mut settings, &dir).unwrap();
+        assert!(
+            settle(&test.keys, &name, &old, &mut settings, &dir).unwrap(),
+            "registered: the window hears of it"
+        );
         assert_eq!(
             read_both(&test.keys, &name).unwrap(),
             (Some(old.clone()), false)
         );
         assert!(settings.launch_at_login_registered);
         assert!(
+            !settle(&test.keys, &name, &old, &mut settings, &dir).unwrap(),
+            "nothing to write the second time"
+        );
+        assert!(
             load_settings(&dir).launch_at_login_registered,
             "the record is saved"
         );
 
         // A new version in another folder: the value follows it.
-        settle(&test.keys, &name, &now, &mut settings, &dir).unwrap();
+        assert!(settle(&test.keys, &name, &now, &mut settings, &dir).unwrap());
         assert_eq!(
             read_both(&test.keys, &name).unwrap(),
             (Some(now.clone()), false)
@@ -585,7 +605,7 @@ mod tests {
         // Turned off in Task Manager: the value stays on the exe it had, and Explorer's record as it is.
         let off = [0x03, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
         test.approve(&name, REG_BINARY, &off);
-        settle(&test.keys, &name, &old, &mut settings, &dir).unwrap();
+        assert!(!settle(&test.keys, &name, &old, &mut settings, &dir).unwrap());
         assert_eq!(
             read_both(&test.keys, &name).unwrap(),
             (Some(now.clone()), true)
@@ -623,6 +643,30 @@ mod tests {
             "nothing written"
         );
         assert!(settings.launch_at_login_registered);
+        let _ = std::fs::remove_dir_all(dir.root());
+    }
+
+    // spec: setup R18 R19
+    #[test]
+    fn a_registration_whose_record_cannot_be_saved_still_needs_the_choice_saved() {
+        let test = TestKeys::new();
+        let dir = data_dir("settle-unsaved");
+        let name = value_name();
+        std::fs::create_dir(dir.root().join("settings.json")).unwrap();
+        let ours = units("\"x\" --login");
+        let mut settings = Settings::default();
+        assert!(settle(&test.keys, &name, &ours, &mut settings, &dir).unwrap());
+        assert_eq!(
+            read_both(&test.keys, &name).unwrap(),
+            (Some(ours.clone()), false)
+        );
+        assert!(
+            !settings.launch_at_login_registered,
+            "not saved, so not taken in memory either"
+        );
+        // Turning it off now cannot be recorded, so it changes nothing: the next launch would register again.
+        assert!(switch(&test.keys, &name, &ours, false, &mut settings, &dir).is_err());
+        assert_eq!(read_both(&test.keys, &name).unwrap(), (Some(ours), false));
         let _ = std::fs::remove_dir_all(dir.root());
     }
 

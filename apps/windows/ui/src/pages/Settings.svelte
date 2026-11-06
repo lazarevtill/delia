@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import StepList from "../lib/StepList.svelte";
   import type { Action, StepView } from "../lib/setup.ts";
   import { S } from "../lib/strings.ts";
@@ -35,12 +36,17 @@
     }
   }
 
-  // Read again each time the page is shown and when the window comes back, as from Windows' own switch.
+  // Read again each time the page is shown, when the window comes back, as from Windows' own switch, and when setup
+  // registers Delia while the page is open (`login-changed`).
   onMount(() => {
     void load();
     void loadLogin();
     window.addEventListener("focus", loadLogin);
-    return () => window.removeEventListener("focus", loadLogin);
+    const unlisten = listen("login-changed", () => void loadLogin());
+    return () => {
+      window.removeEventListener("focus", loadLogin);
+      void unlisten.then((stop) => stop());
+    };
   });
 
   // The switch then shows what Windows has, which is off when Windows has Delia turned off.
