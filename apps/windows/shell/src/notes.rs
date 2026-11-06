@@ -383,7 +383,9 @@ pub async fn notes_start(state: State<'_, NotesState>) -> Result<String, String>
     tauri::async_runtime::spawn_blocking(move || {
         let stamp = local_stamp();
         let title = s::notes_title_default(stamp.get(5..).unwrap_or(&stamp));
-        notes.start(title, stamp, language).map_err(start_error)
+        notes
+            .start(title, stamp, language, None)
+            .map_err(start_error)
     })
     .await
     .map_err(join_error)?

@@ -149,6 +149,7 @@ fn a_played_recording_comes_back_as_a_transcript() {
             "hw loopback".into(),
             "2026-11-02 00:00".into(),
             delia_core::note::Language::Auto,
+            None,
         )
         .unwrap_or_else(|e| panic!("recording did not start: {e:?}"));
     std::thread::sleep(Duration::from_secs(1));
@@ -300,6 +301,7 @@ fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
             "hw stop".into(),
             "2026-11-04 00:00".into(),
             delia_core::note::Language::Auto,
+            None,
         )
         .unwrap_or_else(|e| panic!("recording did not start: {e:?}"));
     // Stop while the live thread is still loading the engine.
@@ -368,6 +370,7 @@ fn record_with_no_model_installed_keeps_the_audio_and_waits_for_the_engine() {
             "hw no model".into(),
             "2026-11-06 00:00".into(),
             delia_core::note::Language::Auto,
+            None,
         )
         .unwrap_or_else(|e| panic!("Record waited for a model: {e:?}"));
     assert_eq!(
@@ -424,6 +427,7 @@ fn pause_resume_and_stop_while_paused_keep_one_timeline() {
             "hw pause".into(),
             "2026-11-06 00:00".into(),
             delia_core::note::Language::Auto,
+            None,
         )
         .unwrap_or_else(|e| panic!("recording did not start: {e:?}"));
     std::thread::sleep(Duration::from_secs(1));
