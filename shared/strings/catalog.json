@@ -164,6 +164,18 @@
       "en": "Stop",
       "ru": "Остановить"
     },
+    "record.pause": {
+      "en": "Pause",
+      "ru": "Пауза"
+    },
+    "record.resume": {
+      "en": "Resume",
+      "ru": "Продолжить"
+    },
+    "record.paused": {
+      "en": "Paused",
+      "ru": "На паузе"
+    },
     "record.source.microphone": {
       "en": "Microphone",
       "ru": "Микрофон"

@@ -272,6 +272,24 @@ enum S {
         return pick(en, ru)
     }
 
+    static func recordPause() -> String {
+        let en = "Pause"
+        let ru = "Пауза"
+        return pick(en, ru)
+    }
+
+    static func recordResume() -> String {
+        let en = "Resume"
+        let ru = "Продолжить"
+        return pick(en, ru)
+    }
+
+    static func recordPaused() -> String {
+        let en = "Paused"
+        let ru = "На паузе"
+        return pick(en, ru)
+    }
+
     static func recordSourceMicrophone() -> String {
         let en = "Microphone"
         let ru = "Микрофон"

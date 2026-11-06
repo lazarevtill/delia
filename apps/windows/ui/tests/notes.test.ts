@@ -10,6 +10,7 @@ import {
   minutes,
   newerStatus,
   noteWarnings,
+  pauseAction,
   progressLabel,
   speakerName,
   statusLabel,
@@ -103,4 +104,13 @@ test("a note waiting for its engine waits while the download comes, and offers R
   // A failed download is retried; a skipped one runs again.
   assert.deepEqual(waitingView(step("failed")), { label: S.notesWaitingPending(), action: "retry" });
   assert.deepEqual(waitingView(step("skipped")), { label: S.notesWaitingPending(), action: "runAgain" });
+});
+
+// spec: recording R36
+test("a recording offers Pause, a paused one Resume, and no recording neither", () => {
+  assert.equal(recorderStatus.paused, true, "the event carries whether the recording is paused");
+  assert.deepEqual(pauseAction({ ...recorderStatus, paused: false }), { command: "notes_pause", label: S.recordPause() });
+  assert.deepEqual(pauseAction(recorderStatus), { command: "notes_resume", label: S.recordResume() });
+  assert.equal(pauseAction({ ...recorderStatus, recording: null, paused: false }), null);
+  assert.notEqual(S.recordPaused(), S.recordPause(), "the state and the action read differently");
 });

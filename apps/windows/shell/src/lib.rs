@@ -47,6 +47,8 @@ pub fn run() {
             notes::notes_get,
             notes::notes_start,
             notes::notes_stop,
+            notes::notes_pause,
+            notes::notes_resume,
             notes::notes_retry,
             notes::notes_export,
             notes::notes_status,

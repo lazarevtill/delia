@@ -26,6 +26,7 @@
     seq: 0,
     recording: null,
     elapsedMs: 0,
+    paused: false,
     sources: [],
     progress: null,
   });
