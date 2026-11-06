@@ -236,7 +236,7 @@ foreach ($engine in "parakeet", "gigaam") { python tools/speech-bench.py run --e
 python tools/speech-bench.py report (Get-ChildItem "$out\*.json").FullName
 ```
 
-A candidate is measured the same way with `--set-dir <folder>` added to each `run`, and another chunk length with `--max-chunk-seconds <s>`. `report` prints one row per result with its chunk length, then each meeting result's languages with their insertions, deletions and substitutions, and its items.
+A candidate is measured the same way with `--set-dir <folder>` added to each `run`, and another chunk length with `--max-chunk-seconds <s>`. `report` prints one row per result with its chunk length, then each meeting result's languages with their insertions, deletions and substitutions ("–" for a result written before they were counted), and its items.
 
 ## Rebuild the hour inputs
 

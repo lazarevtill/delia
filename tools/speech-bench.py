@@ -107,8 +107,10 @@ def report(paths):
             continue
         out += ["", f"{name}: per language (errors over normalized reference words, pooled)", "",
                 "| Language | Items | WER | Insertions | Deletions | Substitutions |", "|---|---:|---|---:|---:|---:|"]
-        out += [f"| {lang} | {s['items']} | {pct(s['wordErrors'], s['referenceWords'])} "
-                f"| {s['insertions']} | {s['deletions']} | {s['substitutions']} |" for lang, s in r["languages"].items()]
+        # A result from before the breakdown was counted has only the error total: its breakdown shows as "–".
+        out += [f"| {lang} | {s['items']} | {pct(s['wordErrors'], s['referenceWords'])} | "
+                + " | ".join(str(s.get(kind, "–")) for kind in ("insertions", "deletions", "substitutions")) + " |"
+                for lang, s in r["languages"].items()]
         mean = r["threeLanguageMean"]
         out += ["", f"Three-language mean: {'none' if mean is None else f'{100 * mean:.4f} %'}; "
                 f"word-weighted: {100 * r['wordWeightedWER']:.2f} %", "",

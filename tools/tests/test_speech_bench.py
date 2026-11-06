@@ -79,6 +79,18 @@ class Bench(unittest.TestCase):
         self.assertIn("Three-language mean: 10.0000 %; word-weighted: 12.50 %", text)
         self.assertIn("| en-a | en | 12.50 % (1/8) |", text)
 
+    def test_a_meeting_result_from_before_the_error_breakdown_still_reports(self):
+        # Results written before insertions, deletions and substitutions were counted carry only the error total.
+        older = {"engine": "parakeet", "set": "parakeet-tdt-0.6b-v3-int8", "setDir": "C:\m", "loadSeconds": 1.5,
+                 "readySeconds": 1.6, "cpuSeconds": 9.0, "peakPrivateBytes": 1024 * 2 ** 20, "maxChunkSeconds": 28,
+                 "mode": "transcribe", "audioSeconds": 40.0, "decodeSeconds": 2.0, "realTimeFactor": 20.0,
+                 "decodeCpuSeconds": 8.0, "threeLanguageMean": 0.1, "wordWeightedWER": 0.125,
+                 "languages": {"en": {"items": 1, "wordErrors": 1, "referenceWords": 8}},
+                 "items": [{"id": "en-a", "language": "en", "wordErrors": 1, "referenceWords": 8}]}
+        (self.root / "older.json").write_text(json.dumps(older), encoding="utf-8")
+        text = bench.report([str(self.root / "older.json")])
+        self.assertIn("| en | 1 | 12.50 % (1/8) | – | – | – |", text)
+
 
 if __name__ == "__main__":
     unittest.main()
