@@ -31,13 +31,21 @@ pub fn plan_chunks(samples: &[f32], kind: EngineKind) -> Vec<Chunk> {
 pub fn plan_chunks_from(
     total: usize,
     kind: EngineKind,
+    read: impl FnMut(usize, usize) -> io::Result<Vec<f32>>,
+) -> io::Result<Vec<Chunk>> {
+    plan_chunks_up_to(total, kind.max_chunk_seconds(), read)
+}
+
+/// `plan_chunks_from` with chunks of at most `max_seconds` instead of the engine's configured length: how the speech
+/// bench measures another length (docs/development/hardware-tests.md). Delia itself plans with the configured one.
+pub fn plan_chunks_up_to(
+    total: usize,
+    max_seconds: f64,
     mut read: impl FnMut(usize, usize) -> io::Result<Vec<f32>>,
 ) -> io::Result<Vec<Chunk>> {
-    plan(
-        total,
-        crate::samples(kind.max_chunk_seconds()),
-        |offset, len| read(offset, len).map(Cow::Owned),
-    )
+    plan(total, crate::samples(max_seconds), |offset, len| {
+        read(offset, len).map(Cow::Owned)
+    })
 }
 
 /// R2, R3: the chunks of at most `max` samples of `total`, each read once through `read`.
