@@ -142,6 +142,56 @@ test("empty, emoji and very long notes go to the save as typed", async (t) => {
   assert.deepEqual(calls.map((c) => c.text), ["", "👩‍💻 Привет\r\n\t", long]);
 });
 
+// spec: note R12
+test("a window close saves every note's text at once, one after another, and never fails", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { calls, save } = saves();
+  const notes = drafts(save, DELAY);
+  notes.edit("a", "A, typed just before the close");
+  notes.edit("b", "B 😀");
+  let closed = false;
+  const closing = notes.flushAll().then(() => (closed = true));
+  await settle();
+  assert.deepEqual(calls.map((c) => [c.id, c.text]), [["a", "A, typed just before the close"]], "without the delay");
+  calls[0].answer("The note could not be saved. The disk is full.");
+  await settle();
+  assert.deepEqual(calls.map((c) => [c.id, c.text]), [
+    ["a", "A, typed just before the close"],
+    ["b", "B 😀"],
+  ]);
+  assert.equal(closed, false, "the close waits for the last save");
+  calls[1].answer();
+  await closing;
+  t.mock.timers.tick(DELAY * 5);
+  await settle();
+  assert.equal(calls.length, 2, "no timer is left to save again");
+});
+
+// spec: note R12
+test("a window close during a save waits for it, then saves the newer text", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { calls, save } = saves();
+  const notes = drafts(save, DELAY);
+  notes.edit("a", "one");
+  void notes.flush("a");
+  await settle();
+  notes.edit("a", "one two");
+  const closing = notes.flushAll();
+  await settle();
+  assert.deepEqual(calls.map((c) => c.text), ["one"]);
+  calls[0].answer();
+  await settle();
+  assert.deepEqual(calls.map((c) => c.text), ["one", "one two"]);
+  calls[1].answer();
+  await closing;
+});
+
+test("a window close with nothing typed saves nothing", async () => {
+  const save = mock.fn(async () => {});
+  await drafts(save, DELAY).flushAll();
+  assert.equal(save.mock.callCount(), 0);
+});
+
 test("flush with nothing typed saves nothing", async () => {
   const save = mock.fn(async () => {});
   const notes = drafts(save, DELAY);

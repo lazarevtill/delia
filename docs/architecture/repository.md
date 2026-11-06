@@ -16,7 +16,7 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 | `apps/windows/scripts/ui-check.mjs` | WebView2 DevTools checks against a running test app. [Windows](../platforms/windows.md). |
 | `apps/windows/vendor/deepmerge` | Vendored npm source, bundles, types, license and provenance in [PATCH.md](../../apps/windows/vendor/deepmerge/PATCH.md). |
 | `apps/windows/vite.config.ts`, `apps/windows/tsconfig.json` | Vite serves port 5173 with a strict port, builds the UI into `dist`, and uses the Svelte plugin. TypeScript checks UI source and tests with strict types and no emitted JavaScript. |
-| `apps/windows/shell/tauri.conf.json`, `apps/windows/shell/capabilities/default.json` | Window and build settings, CSP, and main-window event listen/unlisten permissions. App commands are registered in the shell. |
+| `apps/windows/shell/tauri.conf.json`, `apps/windows/shell/capabilities/default.json` | Window and build settings, CSP, and the main window's permissions to listen and unlisten to events and to destroy itself after a close. App commands are registered in the shell. |
 | `apps/windows/Cargo.toml`, `apps/windows/.cargo/config.toml`, `apps/windows/package.json` | Workspace version and members, Windows x64 linker flags, npm scripts and pins. [Build](../operations/build.md). |
 | `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/Cargo.lock`, `apps/windows/package-lock.json` | Toolchain pins and resolved dependencies. [Dependencies](dependencies.md). |
 

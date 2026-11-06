@@ -12,6 +12,8 @@ export interface Drafts {
   edit(id: string, text: string): void;
   /** Saves a note's text not saved yet now, as when its editor loses focus, opens or closes. */
   flush(id: string): Promise<void>;
+  /** Saves every note's text not saved yet now, as when the window closes; resolves once each save was tried. */
+  flushAll(): Promise<void>;
   /** Tells the open editor of a note how each save went: null when saved, else why not. Returns the unwatch. */
   watch(id: string, listener: (error: string | null) => void): () => void;
 }
@@ -58,6 +60,12 @@ export function drafts(save: (id: string, text: string) => Promise<void>, delayM
       }
     },
     flush,
+    flushAll() {
+      for (const id of unsaved.keys()) {
+        void flush(id);
+      }
+      return queue; // the last save queued: the saves run one after another
+    },
     watch(id, listener) {
       listeners.set(id, listener);
       return () => {
