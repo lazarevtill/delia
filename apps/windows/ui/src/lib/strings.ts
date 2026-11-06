@@ -218,6 +218,21 @@ export const S = {
     const ru = "Остановить";
     return pick(en, ru);
   },
+  recordPause(): string {
+    const en = "Pause";
+    const ru = "Пауза";
+    return pick(en, ru);
+  },
+  recordResume(): string {
+    const en = "Resume";
+    const ru = "Продолжить";
+    return pick(en, ru);
+  },
+  recordPaused(): string {
+    const en = "Paused";
+    const ru = "На паузе";
+    return pick(en, ru);
+  },
   recordSourceMicrophone(): string {
     const en = "Microphone";
     const ru = "Микрофон";

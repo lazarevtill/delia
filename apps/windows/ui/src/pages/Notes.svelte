@@ -8,6 +8,7 @@
     errorLabel,
     minutes,
     noteWarnings,
+    pauseAction,
     progressLabel,
     speakerName,
     statusLabel,
@@ -108,6 +109,9 @@
 
   const detailWaiting = $derived(waiting(list.notes.find((n) => n.id === detail?.id)));
 
+  /** R36: the note being recorded can be paused and resumed from its own detail too. */
+  const detailPause = $derived(detail !== null && detail.id === status.recording ? pauseAction(status) : null);
+
   const detailProgress = $derived(
     detail !== null && progress !== null && progress.id === detail.id && detail.status === "processing"
       ? progress
@@ -152,6 +156,13 @@
     {:else}
       <h2>{detail.title}</h2>
       <p class="meta">{S.notesMeta(detail.startLocal, String(minutes(detail.startMs, detail.endMs)))}</p>
+      {#if detailPause !== null}
+        {@const { command, label } = detailPause}
+        <p class="pause-note">
+          {#if status.paused}<span class="paused">{S.recordPaused()}</span>{/if}
+          <button type="button" onclick={() => act(() => invoke(command))} aria-disabled={pending}>{label}</button>
+        </p>
+      {/if}
       {#if detail.status === "recording" || detail.status === "failed"}
         <label class="language">
           {S.notesLanguage()}
@@ -279,8 +290,14 @@
   .detail h2 {
     margin: 0 0 4px;
   }
-  .warning {
+  .warning,
+  .paused {
     color: var(--delia-muted);
+  }
+  .pause-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
   .error {
     color: var(--delia-coral);

@@ -656,6 +656,80 @@ fn retry_of_a_missing_note_or_a_ready_note_is_refused() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R36
+#[test]
+fn pause_and_resume_with_no_recording_are_refused() {
+    let (root, store) = temp_store("pause-idle");
+    let notes = open(store, FakeEngines::new());
+    assert_eq!(notes.pause(), Err(ActionError::NotRecording));
+    assert_eq!(notes.resume(), Err(ActionError::NotRecording));
+    assert!(!notes.status().paused);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R3 R33 R36
+#[test]
+fn a_paused_stretch_is_never_decoded_and_the_voices_keep_their_times() {
+    let (root, store) = temp_store("pause-runner");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // A call paused for a minute: its WAVs hold exact silence there (R36), on the one timeline.
+    let call = [(60.0, 0.2), (60.0, 0.0), (60.0, 0.2)];
+    write_wav_parts(
+        &store.audio_path(&id, SourceKind::Microphone),
+        &[(180.0, 0.0)],
+    );
+    write_wav_parts(&store.audio_path(&id, SourceKind::System), &call);
+    let wanted: usize = {
+        let path = store.audio_path(&id, SourceKind::System);
+        let total = delia_audio::wav_len(&path).unwrap();
+        let chunks = delia_speech::plan_chunks_from(total, EngineKind::Parakeet, |offset, len| {
+            delia_audio::read_wav_range(&path, offset, len)
+        })
+        .unwrap();
+        assert!(
+            chunks.iter().any(|c| c.silent),
+            "the pause fills whole chunks"
+        );
+        chunks.iter().filter(|c| !c.silent).count()
+    };
+    let engines = FakeEngines::new();
+    // One voice before the pause, another after it; the fake decoder's words span their whole chunk.
+    *engines.diarizer.lock().unwrap() = Some(Ok(vec![
+        turn("0", 0.0, 90.0, &[1.0, 0.0]),
+        turn("1", 90.0, 180.0, &[0.0, 1.0]),
+    ]));
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert_eq!(
+        engines.decodes.load(Ordering::Relaxed),
+        wanted,
+        "only the chunks with sound are decoded"
+    );
+    assert_eq!(
+        *engines.diarized.lock().unwrap(),
+        [180 * SAMPLE_RATE as usize],
+        "the computer's sound is diarized whole, the pause included"
+    );
+    let spoken: Vec<(&str, bool)> = done
+        .lines
+        .iter()
+        .map(|l| (l.speaker.as_str(), l.start_ms >= 90_000))
+        .collect();
+    assert!(
+        spoken.contains(&("p2", false))
+            && spoken.contains(&("p3", true))
+            && spoken
+                .iter()
+                .all(|s| *s == ("p2", false) || *s == ("p3", true)),
+        "each voice keeps its side of the pause: {spoken:?}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R29 R30
 #[test]
 fn a_russian_note_without_gigaam_waits_for_gigaam() {

@@ -37,6 +37,11 @@ impl WavWriter {
         Ok(())
     }
 
+    /// Hands what is buffered to the OS, so a crash of the process keeps it; a power cut still needs `finish`.
+    pub fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
+
     /// How many samples were written.
     pub fn written(&self) -> usize {
         self.samples as usize

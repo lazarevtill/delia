@@ -288,6 +288,24 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn record_pause() -> String {
+        let en = "Pause";
+        let ru = "Пауза";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_resume() -> String {
+        let en = "Resume";
+        let ru = "Продолжить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_paused() -> String {
+        let en = "Paused";
+        let ru = "На паузе";
+        pick(en, ru).to_string()
+    }
+
     pub fn record_source_microphone() -> String {
         let en = "Microphone";
         let ru = "Микрофон";

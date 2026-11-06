@@ -136,6 +136,7 @@ pub struct StatusView {
     seq: u64,
     recording: Option<String>,
     elapsed_ms: u64,
+    paused: bool,
     sources: Vec<SourceView>,
     progress: Option<ProgressView>,
 }
@@ -160,6 +161,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
         seq: NEXT_STATUS.fetch_add(1, Ordering::Relaxed),
         recording: status.recording.clone(),
         elapsed_ms: status.elapsed_ms,
+        paused: status.paused,
         sources: status
             .sources
             .iter()
@@ -250,6 +252,7 @@ fn action_error(error: ActionError) -> String {
     match error {
         ActionError::NoNote => s::notes_error_gone(),
         ActionError::NotRecording => s::record_error_not_recording(),
+        ActionError::NoAudio => s::record_error_no_audio(),
         ActionError::Changed => s::notes_error_changed(),
         ActionError::ModelMissing(kind) => needs_text(kind),
         ActionError::SaveFailed(detail) => s::notes_error_save_failed(&detail),
@@ -394,6 +397,24 @@ pub async fn notes_stop(state: State<'_, NotesState>) -> Result<(), String> {
         .map_err(join_error)?
 }
 
+/// R36: pauses the recording; the one Pause of `delia_notes::Notes`, which the other controls call too.
+#[tauri::command]
+pub async fn notes_pause(state: State<'_, NotesState>) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || notes.pause().map_err(action_error))
+        .await
+        .map_err(join_error)?
+}
+
+/// R36: resumes the paused recording on the same note and timeline.
+#[tauri::command]
+pub async fn notes_resume(state: State<'_, NotesState>) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || notes.resume().map_err(action_error))
+        .await
+        .map_err(join_error)?
+}
+
 #[tauri::command]
 pub async fn notes_retry(state: State<'_, NotesState>, id: String) -> Result<(), String> {
     let notes = Arc::clone(&state.notes);
@@ -502,6 +523,7 @@ mod tests {
             seq: 7,
             recording: Some(id.into()),
             elapsed_ms: 61000,
+            paused: true,
             sources: vec![SourceView {
                 kind: "microphone".into(),
                 connected: true,

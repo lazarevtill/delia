@@ -92,11 +92,12 @@ export interface ProgressView {
 }
 
 /** The recorder and the runner as `recorder-status` and `notes_status` send them. `seq` grows with each one, so
- * the newest wins whichever arrives last. */
+ * the newest wins whichever arrives last. `elapsedMs` counts a pause (recording R36). */
 export interface StatusView {
   seq: number;
   recording: string | null;
   elapsedMs: number;
+  paused: boolean;
   sources: SourceStatusView[];
   progress: ProgressView | null;
 }

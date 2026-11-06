@@ -1,9 +1,10 @@
 <script lang="ts">
-  // The one Record/Stop button (recording R25, R26, R30): pinned at the top of the Home and Notes pages, whatever the
-  // speech models are doing, disabled while an action is pending, keeping a failed action's error visible.
+  // The one Record/Stop button (recording R25, R26, R30) and Pause/Resume (R36): pinned at the top of the Home and
+  // Notes pages, whatever the speech models are doing, disabled while an action is pending, keeping a failed action's
+  // error visible.
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
-  import { clock, sourceLabel, warningLabel } from "../lib/notes.ts";
+  import { clock, pauseAction, sourceLabel, warningLabel } from "../lib/notes.ts";
   import type { StatusView } from "../lib/note-file.ts";
 
   let {
@@ -13,19 +14,16 @@
   }: { status: StatusView; pending?: boolean; error?: string | null } = $props();
 
   const recording = $derived(status.recording !== null);
+  const pause = $derived(pauseAction(status));
 
-  async function toggle() {
+  async function run(command: string) {
     if (pending) {
       return; // aria-disabled, not disabled: the button keeps keyboard focus while the action runs
     }
     pending = true;
     error = null;
     try {
-      if (recording) {
-        await invoke("notes_stop");
-      } else {
-        await invoke("notes_start");
-      }
+      await invoke(command);
     } catch (e) {
       error = String(e);
     } finally {
@@ -35,17 +33,27 @@
 </script>
 
 <div class="control">
-  <button
-    type="button"
-    class="record"
-    onclick={toggle}
-    aria-disabled={pending}
-    data-recording={recording ? "true" : undefined}
-  >
-    {recording ? S.recordStop() : S.recordStart()}
-  </button>
+  <div class="buttons">
+    <button
+      type="button"
+      class="record"
+      onclick={() => run(recording ? "notes_stop" : "notes_start")}
+      aria-disabled={pending}
+      data-recording={recording ? "true" : undefined}
+    >
+      {recording ? S.recordStop() : S.recordStart()}
+    </button>
+    {#if pause !== null}
+      <button type="button" class="pause" onclick={() => run(pause.command)} aria-disabled={pending}>
+        {pause.label}
+      </button>
+    {/if}
+  </div>
   {#if recording}
-    <span class="clock">{clock(status.elapsedMs)}</span>
+    <span class="clock">
+      {clock(status.elapsedMs)}
+      {#if status.paused}<span class="paused">{S.recordPaused()}</span>{/if}
+    </span>
   {/if}
   <div class="sources">
     {#each status.sources as source (source.kind)}
@@ -62,7 +70,10 @@
         >
           <span class="fill" style="width: {Math.min(100, source.level / 10)}%"></span>
         </span>
-        <span class="state">{source.connected ? source.device : S.recordSourceOff()}</span>
+        <!-- R36: a paused source is closed on purpose, not "not connected". -->
+        {#if !status.paused}
+          <span class="state">{source.connected ? source.device : S.recordSourceOff()}</span>
+        {/if}
         {#each source.warnings as code (code)}
           <span class="warning">{warningLabel(source.kind, code)}</span>
         {/each}
@@ -83,6 +94,27 @@
     padding: 12px 16px;
     background: var(--delia-surface);
     border-radius: 8px;
+  }
+  .buttons {
+    display: flex;
+    gap: 8px;
+  }
+  button.pause {
+    padding: 8px 20px;
+    border: 1px solid var(--delia-muted);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--delia-text);
+    font: 600 14px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    cursor: pointer;
+  }
+  button.pause[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .paused {
+    margin-left: 8px;
+    color: var(--delia-muted);
   }
   button.record {
     align-self: flex-start;

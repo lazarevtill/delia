@@ -82,6 +82,16 @@ export function waitingView(step: StepView | undefined): { label: string; action
   }
 }
 
+/** Recording R36: the Pause of a recording, the Resume of a paused one, or null when nothing records. */
+export function pauseAction(status: StatusView): { command: "notes_pause" | "notes_resume"; label: string } | null {
+  if (status.recording === null) {
+    return null;
+  }
+  return status.paused
+    ? { command: "notes_resume", label: S.recordResume() }
+    : { command: "notes_pause", label: S.recordPause() };
+}
+
 /** The line that names a source of the recorder. */
 export function sourceLabel(kind: string): string {
   return kind === "microphone" ? S.recordSourceMicrophone() : S.recordSourceSystem();

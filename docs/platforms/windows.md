@@ -72,6 +72,8 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_status()` | Returns the recorder's status, the same shape as `recorder-status`. |
 | `notes_start()` | Starts a recording in the meeting language, whether or not its engine is installed, and returns the new note's id ([Recording and transcription](../specs/recording.md) R25, R30). |
 | `notes_stop()` | Stops the recording and hands the note to the runner. |
+| `notes_pause()` | Pauses the recording: both devices close and the pause becomes silence on its timeline; a second Pause changes nothing ([Recording and transcription](../specs/recording.md) R36). |
+| `notes_resume()` | Resumes the paused recording on the same note and timeline; refused with `record.error.no-audio` when neither source reopens, which leaves it paused, and changes nothing while recording (R36). |
 | `notes_retry(id)` | Runs a failed note again. |
 | `notes_retranscribe(id, language)` | Transcribes a ready note again with the engine of `auto` or `ru` (R32). |
 | `notes_set_language(id, language)` | Changes a recording or failed note's language (R29); refused with the words of R30 when that language's engine is not installed. |
@@ -83,7 +85,7 @@ The window talks to the recorder, the notes and the settings through these comma
 |---|---|
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). Auto's detection reports the microphone's progress too; when it switches to GigaAM (R29), the progress starts over. |
-| `recorder-status` | `{"seq", "recording", "elapsedMs", "sources", "progress"}`: the recording's id or `null`, and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
+| `recorder-status` | `{"seq", "recording", "elapsedMs", "paused", "sources", "progress"}`: the recording's id or `null`, the elapsed time on its timeline, which counts a pause, whether it is paused (R36), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
 
 `ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`. The shell allocates this number while serializing a status, after the recorder snapshot was read, so it orders serialization rather than capture. The window asks `notes_status()` again after a note change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.
 
@@ -132,4 +134,4 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 8. Two Opens while the window is made, when the change touches the window: with setup complete and Delia in the tray, start `delia.exe` twice 100 ms apart. The window shows, both launches hand over and exit, a third launch hands over too, and Delia still answers.
 9. Stop the first copy by its process id. `delia.log` is in the data folder, empty when nothing failed.
 
-The shell does not change the tray art while recording. The UI shows the recording state in Record/Stop and its source meters. There is no release packaging or signing command in the repository workflows; the documented build uses `--no-bundle`.
+The shell does not change the tray art while recording. The UI shows the recording state in Record/Stop, Pause/Resume and its source meters. There is no release packaging or signing command in the repository workflows; the documented build uses `--no-bundle`.
