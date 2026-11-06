@@ -1,6 +1,6 @@
 # Note file
 
-The Windows note schema, My notes and Markdown export in `apps/windows/crates/delia-store`, `apps/windows/crates/delia-core`, `apps/windows/crates/delia-notes` and `apps/windows/shell`, with fixtures in `shared/fixtures/note/`.
+The Windows note schema, My notes and Markdown export in `apps/windows/crates/delia-store`, `apps/windows/crates/delia-core`, `apps/windows/crates/delia-notes`, `apps/windows/shell` and `apps/windows/ui`, with fixtures in `shared/fixtures/note/` and the save delay in `shared/config/notes.json`.
 
 Mac has no note store or export implementation. The rules below describe Windows.
 
@@ -9,6 +9,7 @@ Mac has no note store or export implementation. The rules below describe Windows
 - The Notes page lists loaded notes newest first and puts a new recording first, each with its title, local start time, length in minutes and status (R7).
 - When some notes could not be opened, the page says how many, below the list (R6).
 - A selected note shows its title, start time and length, its warnings, its progress while it is transcribed, and its transcript: each line with its speaker and time. A ready note in which no word was heard says so.
+- A selected note, in any status, has My notes: a plain text editor whose text is saved into the note as the user types (R11, R12). A save that fails says why below it, and the text stays.
 - A note with an error shows it. A failed note has Retry, unless its error is `audio-missing`.
 - A ready note has Export as Markdown (R4, R9), with the user's My notes before the transcript, and, while its audio is kept, Re-transcribe with a choice of Auto or Russian ([Recording and transcription](recording.md) R32).
 
@@ -66,6 +67,7 @@ The pipeline's error codes are listed in [Recording and transcription](recording
 - **R9** Export asks where to save with the Windows Save As dialog, which confirms before overwriting. The file is written whole, through a temp file `<name>.<pid>.<n>.tmp` beside it: a write that fails leaves a file it was replacing as it was, and a kill during the write can leave the temp file there, as Delia never clears the user's folders. Cancelling writes no file, and exporting never changes the stored note.
 - **R10** A version 1 file has no `myNotes` and is read as a note whose My notes are empty. Loading it changes nothing on disk; the note is written as version 2 at its next save. Every file in `shared/fixtures/note/migrate/` is a version 1 note that is written as the file of the same name in `valid/`, byte for byte.
 - **R11** My notes can change in a note of any status. The changed note is saved first, and memory takes it only once the save succeeded: a save that fails leaves the note in memory and on disk as it was, and says why. Every other writer of a note (the recorder's warnings, the live transcript, Stop and each run) changes only its own fields, under the same lock, so none of them undoes My notes, and each of their saves carries them.
+- **R12** The My notes editor saves its text `myNotesSaveMs` after the first change not saved yet, with the text as it is then; changes in between do not push that save back. It also saves at once when it loses focus, and when it closes because another note or page is shown, so text typed just before a switch goes to its own note. One save runs at a time, in the order the changes were made. A save that fails shows why below the editor and keeps the text: in the editor, and in the page's memory when the editor closes, so the note shows it again when it is opened; the next change, focus loss or opening tries again, and nothing retries on a timer. The editor takes the note's My notes only when it opens; the note's later changes, such as live lines, leave what is being typed alone.
 
 ## Markdown export
 
@@ -94,9 +96,12 @@ The suggested filename keeps letters, digits and hyphens, replaces other charact
 
 The schema version the app writes is the constant `SCHEMA_VERSION` in `apps/windows/crates/delia-core/src/note.rs` (2); the reader also takes version 1 (R10). It is not a user setting.
 
+`myNotesSaveMs` in `shared/config/notes.json` (1000) is how long after the first change not saved yet the My notes editor saves (R12). The Windows front end reads it at build time.
+
 ## Failure and privacy
 
 - The UI offers export only for ready notes. The `notes_export` command itself accepts any note in memory. `notes_get` also returns the in-memory note in the file schema, which can differ from disk after a save error.
+- My notes are saved by the page, so a change made less than `myNotesSaveMs` before the window closes or Delia quits, with no focus loss in between, is lost; a text whose save failed is kept only while the window stays open (R12).
 - A file that breaks R3 is rejected, and one with a higher `schemaVersion` reports "made by a newer Delia" (R3). A Delia that reads only version 1 reports a version 2 file the same way, so going back to it leaves every saved note unlisted and untouched (R6).
 - A note folder whose `note.json` is missing, can't be read or holds another `id` is not listed. Loading leaves its note and audio files alone; startup can remove matching stale temp files from that folder. It counts among the notes that could not be opened (R5, R6).
 
@@ -122,4 +127,5 @@ Windows tests read every fixture in `shared/fixtures/note/`. Mac has no consumer
 
 - Windows: the note types with their file spellings in `apps/windows/crates/delia-core/src/note.rs`, the Markdown export (R4) in `apps/windows/crates/delia-core/src/markdown.rs`, the note file reader and writer (R1 to R3, R10) in `apps/windows/crates/delia-store/src/note_file.rs`, the note store (the refused save of R3, R5 to R8) in `apps/windows/crates/delia-store/src/notes.rs`, and the fixture test in `apps/windows/crates/delia-store/tests/note_fixtures.rs`.
 - Windows: the change of My notes (R11) in `Notes::set_my_notes` in `apps/windows/crates/delia-notes/src/lib.rs`, with its tests there and in `apps/windows/crates/delia-notes/tests/runner.rs`.
+- Windows: the My notes editor (R12) in `apps/windows/ui/src/components/MyNotes.svelte`, shown by `apps/windows/ui/src/pages/Notes.svelte`, with its drafts and saves in `apps/windows/ui/src/lib/my-notes.ts` and their tests in `apps/windows/ui/tests/my-notes.test.ts`.
 - Windows: the My notes command `notes_set_my_notes`, the export command and the file name it offers (R9) in `apps/windows/shell/src/notes.rs`, and the Save As dialog on its own COM apartment in `apps/windows/shell/src/export.rs`.

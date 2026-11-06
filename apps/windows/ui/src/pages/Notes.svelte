@@ -17,6 +17,7 @@
   import type { Action, StepView } from "../lib/setup.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
+  import MyNotes from "../components/MyNotes.svelte";
 
   let {
     status,
@@ -186,6 +187,9 @@
           {progressLabel(detailProgress.stage, detailProgress.doneMs, detailProgress.totalMs)}
         </p>
       {/if}
+      {#key detail.id}
+        <MyNotes id={detail.id} saved={detail.myNotes} />
+      {/key}
       {#if detail.lines.length === 0 && detail.status === "ready"}
         <p class="empty">{S.notesNoSpeech()}</p>
       {:else}

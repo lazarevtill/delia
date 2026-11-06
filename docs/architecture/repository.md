@@ -37,7 +37,7 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 
 | Area | Contents and readers |
 |---|---|
-| `shared/config` | Ten JSON files, including `models-mac.json`, plus the hash-pinned GigaAM reference wheel requirements. [Shared configuration](configuration.md) lists each reader, speech defaults and energy settings. |
+| `shared/config` | Twelve JSON files, including `models-mac.json`, plus the hash-pinned GigaAM reference wheel requirements. [Shared configuration](configuration.md) lists each reader, speech defaults and energy settings. |
 | `shared/strings/catalog.json` | English and Russian text. Generates TypeScript, Rust and Swift accessors. [Strings](../development/strings.md). |
 | `shared/fixtures/setup` | Setup traces and version comparisons, read by Rust and Swift tests. [Guided setup](../specs/setup.md). |
 | `shared/fixtures/recording` | Pipeline traces, Auto language decisions and retention ordering. [Recording](../specs/recording.md). |
