@@ -5,7 +5,8 @@
 use delia_core::transcript::TimedWord;
 
 /// R5: tokens (" Ne", " vous", " dem", "ande", "z") and their times in the chunk as words placed at the chunk's
-/// `offset`, in seconds. `length` is the chunk's length in seconds.
+/// `offset`, in seconds. `length` is the chunk's real length in seconds, before any padding: every token's time is
+/// clamped to it, so no word starts or ends after the audio does.
 pub fn words_from_tokens(
     tokens: &[String],
     timestamps: &[f32],
@@ -15,7 +16,11 @@ pub fn words_from_tokens(
     let mut words: Vec<TimedWord> = Vec::new();
     let mut last_piece = offset;
     for (i, token) in tokens.iter().enumerate() {
-        let at = offset + f64::from(timestamps.get(i).copied().unwrap_or(0.0));
+        // A token the model placed in the padding is clamped to the real audio's end.
+        let at = offset
+            + f64::from(timestamps.get(i).copied().unwrap_or(0.0))
+                .max(0.0)
+                .min(length);
         let piece = token.trim_start_matches([' ', '▁']);
         match words.last_mut() {
             Some(word) if piece.len() == token.len() => word.text.push_str(piece),
@@ -100,5 +105,24 @@ mod tests {
         assert!(close(words[0].end, 0.25), "{words:?}");
 
         assert!(words_from_tokens(&[], &[], 0.0, 1.0).is_empty());
+    }
+
+    #[test]
+    fn a_token_in_the_padding_is_clamped_to_the_real_audio() {
+        // spec: speech R5
+        // A 0.1 s tail chunk at 14.96 s, padded for the model, whose one token the model places at 0.24 s: the word
+        // lies inside the real audio, which ends at 15.06 s.
+        let words = words_from_tokens(&toks(&["▁yes"]), &[0.24], 14.96, 0.1);
+        assert_eq!(words.len(), 1);
+        assert!(
+            close(words[0].start, 15.06) && close(words[0].end, 15.06),
+            "{words:?}"
+        );
+        // A token before the chunk, a negative time, is clamped to its start.
+        let early = words_from_tokens(&toks(&["▁a", "▁b"]), &[-0.5, 0.05], 10.0, 0.1);
+        assert!(
+            close(early[0].start, 10.0) && close(early[0].end, 10.05) && close(early[1].end, 10.1),
+            "{early:?}"
+        );
     }
 }
