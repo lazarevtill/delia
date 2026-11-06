@@ -69,6 +69,7 @@ mod tests {
             status: NoteStatus::Ready,
             language: Language::Auto,
             error: None,
+            my_notes: String::new(),
             sources: vec![],
             speakers: vec![Speaker {
                 id: "me".to_string(),

@@ -14,11 +14,11 @@ Mac has no note store or export implementation. The rules below describe Windows
 
 ## Schema
 
-The writer emits keys in this order. The reader accepts other key orders and whitespace. All keys are required, and numeric fields accept only integers. Unix times are signed 64-bit values, line times are unsigned 64-bit values, and colour indices are unsigned 32-bit values.
+The writer emits keys in this order, with `schemaVersion` 2. The reader accepts other key orders and whitespace, and version 1 files, which have no `myNotes` (R10). All other keys are required, and numeric fields accept only integers. Unix times are signed 64-bit values, line times are unsigned 64-bit values, and colour indices are unsigned 32-bit values.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | integer, `1` | format version |
+| `schemaVersion` | integer, `2`; `1` is read too | format version |
 | `id` | string matching `[0-9a-z-]{1,64}` | equals the folder name |
 | `title` | string | |
 | `startMs` | integer | Unix ms when recording started |
@@ -27,6 +27,7 @@ The writer emits keys in this order. The reader accepts other key orders and whi
 | `status` | `recording`, `processing`, `ready` or `failed` | |
 | `language` | `auto` or `ru` | meeting language of this note |
 | `error` | null or `{"code", "detail"}` | `code` is one of the pipeline's error codes except `delete-failed`, which no note stores ([Recording and transcription](recording.md) R8); `detail` is a string: what Windows said, or empty; the app words the error from its code, and Delia's own reasons go to its log |
+| `myNotes` | string; not in version 1 | the user's own notes, plain text kept exactly as typed, empty until they write |
 | `sources` | list of `{"kind", "devices", "received", "peakPermille", "warnings"}` | `kind` is `microphone` or `system`; `devices` the device names used; `received` whether any audio arrived; `peakPermille` an integer 0–1000; `warnings` a list of `interrupted`, `disconnected`, `unavailable`, `overrun`, `write-failed` |
 | `speakers` | list of `{"id", "name", "color", "isMe", "voicePrint"}` | `color` an integer 0–4294967295; `voicePrint` null or `{"model", "q15"}`, where `model` is the embedding model's sha256 and `q15` a list of integers −32767…32767 (the unit-length print × 32767, rounded) |
 | `lines` | list of `{"id", "speaker", "startMs", "endMs", "text"}` | times in ms from the start of the recording; `speaker` is a speaker id |
@@ -47,8 +48,8 @@ The pipeline's error codes are listed in [Recording and transcription](recording
 - **R2** Every file in `shared/fixtures/note/valid/` is read and written back byte-for-byte identical.
 - **R3** A file is rejected, and every file in `shared/fixtures/note/invalid/` is rejected, when any of these holds:
   - it is not UTF-8 JSON
-  - `schemaVersion` is missing, not an integer, or not 1; a higher version reports "made by a newer Delia"
-  - a key is missing or unknown, or a value has the wrong type or is a non-integer number
+  - `schemaVersion` is missing, not an integer, or not 1 or 2; a higher version reports "made by a newer Delia"
+  - a key is missing or unknown, or a value has the wrong type or is a non-integer number; `myNotes` is unknown in version 1 and required in version 2
   - a key appears twice in one object, at any level
   - an enum value is unknown
   - `error.code` is `delete-failed`
@@ -63,6 +64,7 @@ The pipeline's error codes are listed in [Recording and transcription](recording
 - **R7** At load, notes sort by descending `(startMs, id length, id)`. The id order is numeric for the positive decimal ids Delia creates, but the reader also accepts letters and hyphens. New recordings are inserted at the front without re-sorting; a backward wall-clock change can leave the in-memory list out of timestamp order until restart.
 - **R8** A new note's id is its `startMs` in decimal. While a path of that name exists, the number goes up by one.
 - **R9** Export asks where to save with the Windows Save As dialog, which confirms before overwriting. The file is written whole, through a temp file `<name>.<pid>.<n>.tmp` beside it: a write that fails leaves a file it was replacing as it was, and a kill during the write can leave the temp file there, as Delia never clears the user's folders. Cancelling writes no file, and exporting never changes the stored note.
+- **R10** A version 1 file has no `myNotes` and is read as a note whose My notes are empty. Loading it changes nothing on disk; the note is written as version 2 at its next save. Every file in `shared/fixtures/note/migrate/` is a version 1 note that is written as the file of the same name in `valid/`, byte for byte.
 
 ## Markdown export
 
@@ -86,26 +88,27 @@ The suggested filename keeps letters, digits and hyphens, replaces other charact
 
 ## Settings and defaults
 
-The schema version is the constant `SCHEMA_VERSION` in `apps/windows/crates/delia-core/src/note.rs` (1). It is not a user setting.
+The schema version the app writes is the constant `SCHEMA_VERSION` in `apps/windows/crates/delia-core/src/note.rs` (2); the reader also takes version 1 (R10). It is not a user setting.
 
 ## Failure and privacy
 
 - The UI offers export only for ready notes. The `notes_export` command itself accepts any note in memory. `notes_get` also returns the in-memory note in the file schema, which can differ from disk after a save error.
-- A file that breaks R3 is rejected, and one with a higher `schemaVersion` reports "made by a newer Delia" (R3).
+- A file that breaks R3 is rejected, and one with a higher `schemaVersion` reports "made by a newer Delia" (R3). A Delia that reads only version 1 reports a version 2 file the same way, so going back to it leaves every saved note unlisted and untouched (R6).
 - A note folder whose `note.json` is missing, can't be read or holds another `id` is not listed. Loading leaves its note and audio files alone; startup can remove matching stale temp files from that folder. It counts among the notes that could not be opened (R5, R6).
 
 ## Fixtures
 
 Windows tests read every fixture in `shared/fixtures/note/`. Mac has no consumer, as recorded in `shared/fixtures/pending.json`. `python tools/delia.py check` checks only the formatting part of R1, on the `.json` files in `shared/fixtures/note/valid/`: each must be byte-identical to `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` of its own content. It checks neither the key order nor the schema.
 
-- `valid/` (R1, R2):
-  - `recording.json`: status recording, `endMs` null, two sources with no devices, `received` false, peak 0 and no warnings; no speakers, no lines.
-  - `ready-call.json`, id `1762070400000`: status ready; a microphone source and a system source, the system one with warnings `["interrupted"]`; speakers `me` ("Me", color 0, `isMe` true), `p2` ("Person 2", 1) and `p3` ("Person 3", 2), all with a null `voicePrint`; four lines: one in Cyrillic, one with a `"quoted"` word and a backslash, one with a tab, U+0001, a backspace, a form feed and U+001F (written `\t`, `\u0001`, `\b`, `\f` and `\u001f`, the short escapes where JSON has one and lowercase hex otherwise), and one past one hour (`startMs` 3725000).
-  - `failed.json`: status failed, error `{"code": "decode-failed", "detail": "sherpa-onnx returned no result"}`, and one live line kept.
-  - `russian-prints.json`: language `ru`, and speakers `p2` and `p3` with a `voicePrint` of eight integers.
-  - `no-speech.json`: ready, speakers `[me]`, lines `[]`.
-  - `trailing-whitespace.json`: ready; a title ending in a space and U+00A0, and one line ending in U+00A0 and a space, each with an emoji outside the BMP written as itself.
-- `invalid/` (R3), one fault each in an otherwise valid note: `not-json.json` (truncated), `newer-version.json` (`schemaVersion` 2), `missing-key.json` (no `language`), `missing-nullable-key.json` (no `endMs`: a nullable key must still be present), `missing-voice-print.json` (a speaker with no `voicePrint`, nested and nullable), `unknown-key.json` (an extra `"titleEdited": false`), `float-time.json` (a line `startMs` of 1.5), `bad-status.json` (`"done"`), `bad-warning.json` (`"loud"`), `delete-failed-code.json` (status failed with error code `delete-failed`), `duplicate-key.json` (`"title"` twice), `unknown-speaker.json` (a line spoken by `p9`), `line-ends-before-start.json`, `bad-id.json` (`"../evil"`), `bad-q15.json` (40000), `low-q15.json` (−32768, below the range), `bad-peak.json` (1001).
+- `valid/` (R1, R2), all version 2:
+  - `recording.json`: status recording, `endMs` null, two sources with no devices, `received` false, peak 0 and no warnings; no speakers, no lines; empty `myNotes`.
+  - `ready-call.json`, id `1762070400000`: status ready; a microphone source and a system source, the system one with warnings `["interrupted"]`; speakers `me` ("Me", color 0, `isMe` true), `p2` ("Person 2", 1) and `p3` ("Person 3", 2), all with a null `voicePrint`; four lines: one in Cyrillic, one with a `"quoted"` word and a backslash, one with a tab, U+0001, a backspace, a form feed and U+001F (written `\t`, `\u0001`, `\b`, `\f` and `\u001f`, the short escapes where JSON has one and lowercase hex otherwise), and one past one hour (`startMs` 3725000). Its `myNotes` has two blank lines before its text and two after, an emoji outside the BMP, Cyrillic, a `"quoted"` word and a backslash.
+  - `failed.json`: status failed, error `{"code": "decode-failed", "detail": "sherpa-onnx returned no result"}`, and one live line kept; empty `myNotes`.
+  - `russian-prints.json`: language `ru`, and speakers `p2` and `p3` with a `voicePrint` of eight integers; empty `myNotes`.
+  - `no-speech.json`: ready, speakers `[me]`, lines `[]`; `myNotes` holds only spaces, a tab and line breaks.
+  - `trailing-whitespace.json`: ready; a title ending in a space and U+00A0, one line ending in U+00A0 and a space, and `myNotes` whose first line ends in a space and U+00A0 and whose second ends in a tab, each with an emoji outside the BMP written as itself.
+- `migrate/` (R10): `recording.json`, `failed.json` and `russian-prints.json`, the version 1 forms of the files of the same name in `valid/`.
+- `invalid/` (R3), one fault each in an otherwise valid note: `not-json.json` (truncated), `newer-version.json` (`schemaVersion` 3), `missing-key.json` (no `language`), `missing-nullable-key.json` (no `endMs`: a nullable key must still be present), `missing-voice-print.json` (a speaker with no `voicePrint`, nested and nullable), `missing-my-notes.json` (version 2 with no `myNotes`), `v1-with-my-notes.json` (version 1 with a `myNotes`), `my-notes-not-text.json` (`"myNotes": null`), `unknown-key.json` (an extra `"titleEdited": false`), `float-time.json` (a line `startMs` of 1.5), `bad-status.json` (`"done"`), `bad-warning.json` (`"loud"`), `delete-failed-code.json` (status failed with error code `delete-failed`), `duplicate-key.json` (`"title"` twice), `unknown-speaker.json` (a line spoken by `p9`), `line-ends-before-start.json`, `bad-id.json` (`"../evil"`), `bad-q15.json` (40000), `low-q15.json` (−32768, below the range), `bad-peak.json` (1001). The other faults are in version 1 notes, which are still read.
 - `export/` (R4): each JSON file names a valid note, the labels and the expected Markdown file, with paths relative to `shared/fixtures/note/`.
   - `ready-call.json`: `{"rules": ["R4"], "note": "valid/ready-call.json", "labels": {"transcript": "Transcript", "minutes": "min"}, "markdown": "export/ready-call.md"}`; the output has a transcript section.
   - `no-speech-ru.json`: `valid/no-speech.json` with labels `{"transcript": "Расшифровка", "minutes": "мин"}` and `export/no-speech-ru.md`; the output has no transcript section.
@@ -113,5 +116,5 @@ Windows tests read every fixture in `shared/fixtures/note/`. Mac has no consumer
 
 ## Code
 
-- Windows: the note types with their file spellings in `apps/windows/crates/delia-core/src/note.rs`, the Markdown export (R4) in `apps/windows/crates/delia-core/src/markdown.rs`, the note file reader and writer (R1 to R3) in `apps/windows/crates/delia-store/src/note_file.rs`, the note store (the refused save of R3, R5 to R8) in `apps/windows/crates/delia-store/src/notes.rs`, and the fixture test in `apps/windows/crates/delia-store/tests/note_fixtures.rs`.
+- Windows: the note types with their file spellings in `apps/windows/crates/delia-core/src/note.rs`, the Markdown export (R4) in `apps/windows/crates/delia-core/src/markdown.rs`, the note file reader and writer (R1 to R3, R10) in `apps/windows/crates/delia-store/src/note_file.rs`, the note store (the refused save of R3, R5 to R8) in `apps/windows/crates/delia-store/src/notes.rs`, and the fixture test in `apps/windows/crates/delia-store/tests/note_fixtures.rs`.
 - Windows: the export command and the file name it offers (R9) in `apps/windows/shell/src/notes.rs`, and the Save As dialog on its own COM apartment in `apps/windows/shell/src/export.rs`.

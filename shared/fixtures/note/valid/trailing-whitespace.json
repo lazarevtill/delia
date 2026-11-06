@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "1762167600000",
   "title": "Launch review 🚀  ",
   "startMs": 1762167600000,
@@ -8,6 +8,7 @@
   "status": "ready",
   "language": "auto",
   "error": null,
+  "myNotes": "Итог 😀  \nnext step\t",
   "sources": [
     {
       "kind": "microphone",
