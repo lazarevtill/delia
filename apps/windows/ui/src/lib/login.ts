@@ -6,8 +6,9 @@ import { latest } from "./notes.ts";
 export interface FollowedLogin {
   /** Reads the state again, as when the window gets the focus back. */
   refresh(): void;
-  /** Runs an ask that answers the state, as the switch's own change does; a newer read or ask wins over it. */
-  run(ask: () => Promise<string>): Promise<void>;
+  /** The switch's own change: runs `set`, says why when it fails, then reads the state Windows has after it, so a
+   * read made during the change never decides what the switch shows. */
+  change(set: () => Promise<unknown>): Promise<void>;
   /** Stops listening for `login-changed`. */
   stop(): void;
 }
@@ -30,7 +31,15 @@ export async function followLogin(
     }
   };
   const refresh = () => void run(read);
+  const change = async (set: () => Promise<unknown>) => {
+    try {
+      await set();
+    } catch (e) {
+      fail(String(e));
+    }
+    await run(read);
+  };
   const stop = await subscribe(refresh);
   refresh();
-  return { refresh, run, stop };
+  return { refresh, change, stop };
 }

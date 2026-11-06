@@ -57,17 +57,11 @@
     };
   });
 
-  // The switch then shows what Windows has, which is off when Windows has Delia turned off; a failed change reads it
-  // back.
+  // The switch then shows what Windows has after the change, which is off when Windows has Delia turned off.
   async function switchLogin(input: HTMLInputElement) {
     loginError = null;
     const on = input.checked;
-    await followed?.run(() =>
-      invoke<string>("login_set", { on }).catch((e) => {
-        loginError = String(e);
-        return invoke<string>("login_get");
-      }),
-    );
+    await followed?.change(() => invoke("login_set", { on }));
     input.checked = login === "on";
   }
 

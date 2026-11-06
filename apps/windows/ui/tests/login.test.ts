@@ -38,19 +38,47 @@ test("the switch listens before it reads, so a registration while the page opens
 });
 
 // spec: setup R19
-test("an older read that lands last never replaces a newer one, the switch's own answer included", async () => {
+test("an older read that lands last never replaces a newer one", async () => {
   const { calls, read } = reads();
   const shown: string[] = [];
   const login = await followLogin(read, async () => () => {}, (state) => shown.push(state), () => {});
   login.refresh(); // the window got the focus back
-  let answer: (state: string) => void = () => {};
-  const switched = login.run(() => new Promise((resolve) => (answer = resolve)));
-  answer("on");
-  await switched;
-  calls[1]("off");
+  calls[1]("on");
+  await settle();
   calls[0]("off");
   await settle();
   assert.deepEqual(shown, ["on"]);
+});
+
+// spec: setup R19
+test("the switch shows what Windows has after its change, whatever was read during it", async () => {
+  const { calls, read } = reads();
+  const shown: string[] = [];
+  const errors: string[] = [];
+  const login = await followLogin(read, async () => () => {}, (state) => shown.push(state), (e) => errors.push(e));
+  calls[0]("on");
+  await settle();
+  // The user turns it off; the window gets the focus back while the change waits.
+  let done: () => void = () => {};
+  const changing = login.change(() => new Promise<void>((resolve) => (done = resolve)));
+  login.refresh();
+  calls[1]("on");
+  done();
+  await settle();
+  assert.equal(calls.length, 3, "a read after the change");
+  calls[2]("off");
+  await changing;
+  assert.deepEqual(shown, ["on", "on", "off"]);
+
+  // A change that fails says why, and still reads what Windows has.
+  const failing = login.change(async () => {
+    throw "The setting could not be saved.";
+  });
+  await settle();
+  calls[3]("off");
+  await failing;
+  assert.deepEqual(errors, ["The setting could not be saved."]);
+  assert.equal(shown.at(-1), "off");
 });
 
 // spec: setup R19
