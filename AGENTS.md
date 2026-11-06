@@ -56,6 +56,6 @@ Delia fails, even if it works, when any of these happens:
   - with the local MCP server turned on by the user, what a connected client sends to its own provider
 - **Telemetry** or analytics of any kind.
 - **Idle CPU** beyond two background tasks: the detection poll while detection is on, and the calendar refresh while a calendar is connected.
-- **Acting without a click,** except opt-in automatic recording for native meeting apps.
+- **Acting without a click,** except opt-in automatic recording for native meeting apps. Launch at login, on by default, is not an action on the user's behalf ([Guided setup](docs/specs/setup.md) R18).
 - **Editing another program's files.**
 - **An automatic speaker label** shown as a verified identity.

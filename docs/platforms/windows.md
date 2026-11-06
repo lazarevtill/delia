@@ -1,6 +1,6 @@
 # Windows
 
-The Windows app's identity, data folder, main window, tray icon, single instance and audio devices, and how to build and run it. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`.
+The Windows app's identity, data folder, main window, tray icon, single instance, launch at login and audio devices, and how to build and run it. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`.
 
 ## Identity
 
@@ -18,7 +18,7 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 ## The main window
 
 - There is at most one window, `main`, and it exists only while it is open. Its size comes from `tauri.conf.json`.
-- At launch, if setup is not complete, the window opens on the Setup page. Otherwise only the tray icon shows, and the window is made at the first Open.
+- At launch, if setup is not complete, the window opens on the Setup page. Otherwise, and at a launch at login whatever setup's state, only the tray icon shows, and the window is made at the first Open.
 - Closing the window destroys it and its WebView2; Delia keeps running in the tray. Process exit timing and memory use depend on the runtime and workload. The close waits for the page to save My notes, which then destroys the window; when the page has not done so within `closeSaveWaitMs` (`shared/config/notes.json`), the shell destroys it ([Note file](../specs/note.md) R12).
 - Open, from the tray or a second launch, makes the window again. It opens at the URL of the window last closed, so it comes back on the same page with the same note selected, and at its place as Windows keeps it (`GetWindowPlacement`): maximized if it was shown maximized or minimized from maximized, and Restore going back to the position and size it last had restored, wherever it was moved last, also when it was closed maximized or minimized. When that place is on no monitor any more, Windows moves the new window onto the screen. The shell keeps all this in memory, never on disk.
 - Recording, transcription, live lines and setup steps go on with no window, and the events they send then go nowhere. A new window listens first, then asks for the steps, the note list, the recorder's status and the selected note, so it shows the current state at once.
@@ -37,7 +37,16 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 
 ## Single instance
 
-Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window, making it again if it was closed. The second launch waits for that, up to 10 s, before it exits.
+Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window, making it again if it was closed; a second launch at login shows nothing. The second launch waits for that, up to 10 s, before it exits.
+
+## Launch at login
+
+- Once setup is complete, at launch or when its last step ends, Delia adds itself to the programs Windows starts at login, once ([Guided setup](../specs/setup.md) R18): the string value `cloud.lazarev.delia`, the identifier from `shared/config/app.json`, under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, holding `"<path of delia.exe>" --login`. `launchAtLoginRegistered` in `settings.json` records that it did, and Delia never adds the value again.
+- A launch with `--login` makes no window, whatever setup's state.
+- A user turns it off in Task Manager's Startup apps or in Settings > Apps > Startup. Windows keeps that choice in a binary value of the same name under `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`: a first byte of 02 or 06 is on, 03 or 07 off, any other odd byte is read as off, and no value is on. Delia reads it and never writes it. A value turned off is left as it is, and when no Delia value was registered yet, a choice Windows kept from before stops the first registration too.
+- While the value is there and not turned off, each time setup is complete Delia points it at the running `delia.exe`, so a new version in another folder still starts at login.
+- Any `delia.exe` that runs with setup complete does this, a debug build too: a new data folder registers that exe, and a value already on is pointed at it.
+- The code is `apps/windows/shell/src/login.rs`. Its tests use a key of their own under `HKCU\Software\<identifier>-tests\`, deleted afterwards, and never read or write the real `Run` or `StartupApproved\Run`.
 
 ## Setup on Windows
 
@@ -124,7 +133,7 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 `scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. With `--selected` it clicks nothing and waits for the Notes page with the note already selected, as a window made again after a close shows it. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized, and the script does not use UI Automation. The separate window checks below use UI Automation patterns. The whole check, from `apps/windows/` after `npm run tauri build -- --debug --no-bundle`, with no other Delia running, since a second launch hands over to it:
 
-1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with all seven steps `skipped`, so nothing downloads and no device opens. A model step marked `done` runs again when its model files are missing.
+1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with all seven steps `skipped`, so nothing downloads and no device opens. A model step marked `done` runs again when its model files are missing. Add a `settings.json` of `{"version": 1, "meetingLanguage": "auto", "launchAtLoginRegistered": true}`, so the launch does not add itself to the user's Run key (launch at login above); if that key holds Delia's value turned on, the launch points it at the test build, so save the value first and put it back afterwards.
 2. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` and start `target\debug\delia.exe`. Setup is complete, so it makes no window and stays in the tray.
 3. Start it a second time: the second copy hands over to the first, which makes and shows its window, and exits.
 4. Find the window through UI Automation by the first copy's process id; its name is `Delia`.

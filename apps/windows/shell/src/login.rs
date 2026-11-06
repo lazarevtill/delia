@@ -1,0 +1,512 @@
+// Spec: docs/specs/setup.md
+//! Launch at login (setup R18): Delia's value under the user's `Run` key, and Explorer's record of whether the user
+//! turned it off, which Delia reads and never writes.
+
+use crate::notes::NotesState;
+use delia_store::DataDir;
+use delia_store::settings::{Settings, save_settings};
+use std::io;
+use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
+use tauri::{AppHandle, Manager};
+use windows_sys::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR,
+};
+use windows_sys::Win32::System::Registry::{
+    HKEY_CURRENT_USER, REG_BINARY, REG_SZ, RRF_NOEXPAND, RRF_RT_ANY, RegGetValueW, RegSetKeyValueW,
+};
+
+/// The argument that marks a launch at login: it starts in the tray with no window (setup R18).
+pub(crate) const LOGIN_ARG: &str = "--login";
+
+/// Two keys under `HKEY_CURRENT_USER`: the programs Windows starts at login, and Explorer's record of which of them
+/// the user turned off. Tests point both at a throwaway key.
+pub(crate) struct Keys {
+    run: String,
+    approved: String,
+}
+
+impl Keys {
+    pub(crate) fn windows() -> Keys {
+        Keys {
+            run: r"Software\Microsoft\Windows\CurrentVersion\Run".into(),
+            approved: r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+                .into(),
+        }
+    }
+}
+
+/// The name of Delia's value: the identifier from shared config, which no other program's value has.
+pub(crate) fn value_name() -> String {
+    let app: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../shared/config/app.json"))
+            .expect("shared/config/app.json is valid; a test reads it");
+    app["identifier"]
+        .as_str()
+        .expect("shared/config/app.json holds identifier")
+        .into()
+}
+
+/// `"<exe>" --login`: the path quoted, since it may hold spaces; a Windows path never holds a quote.
+pub(crate) fn command(exe: &Path) -> Vec<u16> {
+    "\"".encode_utf16()
+        .chain(exe.as_os_str().encode_wide())
+        .chain(format!("\" {LOGIN_ARG}").encode_utf16())
+        .collect()
+}
+
+/// Whether this launch was started at login.
+pub(crate) fn is_login_launch(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == LOGIN_ARG)
+}
+
+/// Delia's value's command, and whether Explorer records that the user turned it off. Explorer keeps 12 bytes: a
+/// first byte of 02 or 06 is on, 03 or 07 off, so an odd one is off; then when it was turned off. No record is on.
+fn read_both(keys: &Keys, name: &str) -> io::Result<(Option<Vec<u16>>, bool)> {
+    let run = read(&keys.run, name)?.map(|(_, bytes)| {
+        let mut units: Vec<u16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
+            .collect();
+        while units.last() == Some(&0) {
+            units.pop();
+        }
+        units
+    });
+    let turned_off = read(&keys.approved, name)?.is_some_and(|(kind, bytes)| {
+        kind == REG_BINARY && bytes.first().is_some_and(|first| first & 1 == 1)
+    });
+    Ok((run, turned_off))
+}
+
+/// Writes Delia's value with `command`, as a string.
+fn write(keys: &Keys, name: &str, command: &[u16]) -> io::Result<()> {
+    let (subkey, name) = (wide(&keys.run), wide(name));
+    let data: Vec<u16> = command.iter().copied().chain([0]).collect();
+    // SAFETY: both names are NUL-terminated, and `data` is valid for the byte length given.
+    let status = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            name.as_ptr(),
+            REG_SZ,
+            data.as_ptr().cast(),
+            (data.len() * 2) as u32,
+        )
+    };
+    result(status)
+}
+
+/// Whether Delia writes its command now, given its value's command and whether Explorer records it as turned off.
+/// The first time, Delia registers unless the user turned it off; after that it never adds the value again, and only
+/// keeps a value that is on pointing at the running exe.
+fn write_needed(
+    run: Option<&[u16]>,
+    turned_off: bool,
+    registered_once: bool,
+    command: &[u16],
+) -> bool {
+    match run {
+        _ if turned_off => false,
+        None => !registered_once,
+        Some(current) => !registered_once || current != command,
+    }
+}
+
+/// Each time setup is complete: registers the first time, then keeps the value on the running exe while it is on.
+/// The record that it registered is saved after the value, so a failed write is tried again at the next launch.
+fn settle(
+    keys: &Keys,
+    name: &str,
+    command: &[u16],
+    settings: &mut Settings,
+    dir: &DataDir,
+) -> io::Result<()> {
+    let (run, turned_off) = read_both(keys, name)?;
+    if write_needed(
+        run.as_deref(),
+        turned_off,
+        settings.launch_at_login_registered,
+        command,
+    ) {
+        write(keys, name, command)?;
+    }
+    if !settings.launch_at_login_registered {
+        settings.launch_at_login_registered = true;
+        // This launch keeps the record in memory; the next one, reading the old file, registers again.
+        if let Err(e) = save_settings(dir, settings) {
+            eprintln!("could not save that launch at login was registered: {e}");
+        }
+    }
+    Ok(())
+}
+
+/// R18 for the running app, each time setup is complete: at launch, and when the last step finishes.
+pub(crate) fn setup_complete(app: &AppHandle) {
+    let Some(notes) = app.try_state::<NotesState>() else {
+        return;
+    };
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => {
+            eprintln!("could not find delia.exe for launch at login: {e}");
+            return;
+        }
+    };
+    // The settings lock also keeps two steps finishing at once from registering twice.
+    let mut settings = notes.settings.lock().unwrap();
+    if let Err(e) = settle(
+        &Keys::windows(),
+        &value_name(),
+        &command(&exe),
+        &mut settings,
+        &notes.data_dir,
+    ) {
+        eprintln!("could not register launch at login: {e}");
+    }
+}
+
+/// A value's type and bytes under `HKEY_CURRENT_USER\<subkey>`; `None` when the key or the value is missing.
+fn read(subkey: &str, name: &str) -> io::Result<Option<(u32, Vec<u8>)>> {
+    let (subkey, name) = (wide(subkey), wide(name));
+    loop {
+        let mut size = 0u32;
+        // SAFETY: both names are NUL-terminated; with no buffer the call only reports the size.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_ANY | RRF_NOEXPAND,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut size,
+            )
+        };
+        match status {
+            ERROR_FILE_NOT_FOUND => return Ok(None),
+            status => result(status)?,
+        }
+        let mut kind = 0u32;
+        let mut bytes = vec![0u8; size as usize];
+        // SAFETY: as above, with a buffer of `size` bytes and valid out pointers.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_ANY | RRF_NOEXPAND,
+                &mut kind,
+                bytes.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        match status {
+            ERROR_FILE_NOT_FOUND => return Ok(None),
+            ERROR_MORE_DATA => continue, // it grew between the two calls
+            status => result(status)?,
+        }
+        bytes.truncate(size as usize);
+        return Ok(Some((kind, bytes)));
+    }
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+fn result(status: WIN32_ERROR) -> io::Result<()> {
+    match status {
+        ERROR_SUCCESS => Ok(()),
+        error => Err(io::Error::from_raw_os_error(error as i32)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Keys, LOGIN_ARG, command, is_login_launch, read_both, settle, value_name, write,
+        write_needed,
+    };
+    use delia_store::DataDir;
+    use delia_store::settings::{Settings, load_settings};
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_READ, REG_BINARY, REG_DWORD, RegCloseKey, RegDeleteKeyValueW,
+        RegDeleteKeyW, RegDeleteTreeW, RegOpenKeyExW, RegSetKeyValueW,
+    };
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
+
+    fn units(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    /// The tests' own keys under `HKCU\Software\<identifier>-tests\<random>`, deleted when dropped, also after a
+    /// failed assert. The tests never read or write the real Run keys.
+    struct TestKeys {
+        keys: Keys,
+        parent: String,
+        root: String,
+    }
+
+    impl TestKeys {
+        fn new() -> TestKeys {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let parent = format!(r"Software\{}-tests", value_name());
+            let root = format!(
+                r"{parent}\{}-{nanos}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::SeqCst)
+            );
+            TestKeys {
+                keys: Keys {
+                    run: format!(r"{root}\Run"),
+                    approved: format!(r"{root}\StartupApproved\Run"),
+                },
+                parent,
+                root,
+            }
+        }
+
+        /// Sets Explorer's record for `name`, as Task Manager would.
+        fn approve(&self, name: &str, kind: u32, bytes: &[u8]) {
+            let (subkey, name) = (wide(&self.keys.approved), wide(name));
+            // SAFETY: both names are NUL-terminated, and `bytes` is valid for its length.
+            let status = unsafe {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    subkey.as_ptr(),
+                    name.as_ptr(),
+                    kind,
+                    bytes.as_ptr().cast(),
+                    bytes.len() as u32,
+                )
+            };
+            assert_eq!(status, 0);
+        }
+
+        /// Deletes the Run value `name`, as a user would in the Registry Editor.
+        fn delete_by_hand(&self, name: &str) {
+            let (subkey, name) = (wide(&self.keys.run), wide(name));
+            // SAFETY: both names are NUL-terminated.
+            let status =
+                unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, subkey.as_ptr(), name.as_ptr()) };
+            assert_eq!(status, 0);
+        }
+    }
+
+    impl Drop for TestKeys {
+        fn drop(&mut self) {
+            let (root, parent) = (wide(&self.root), wide(&self.parent));
+            // SAFETY: NUL-terminated names of the tests' own keys. The parent goes only once no test key is left.
+            unsafe {
+                RegDeleteTreeW(HKEY_CURRENT_USER, root.as_ptr());
+                RegDeleteKeyW(HKEY_CURRENT_USER, root.as_ptr());
+                RegDeleteKeyW(HKEY_CURRENT_USER, parent.as_ptr());
+            }
+        }
+    }
+
+    fn key_exists(subkey: &str) -> bool {
+        let subkey = wide(subkey);
+        let mut key: HKEY = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated name and a valid out pointer; the key is closed when it opened.
+        let status =
+            unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut key) };
+        if status == 0 {
+            unsafe { RegCloseKey(key) };
+        }
+        assert!(status == 0 || status == ERROR_FILE_NOT_FOUND);
+        status == 0
+    }
+
+    fn data_dir(name: &str) -> DataDir {
+        let root = std::env::temp_dir().join(format!("delia-login-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        DataDir::at(root).unwrap()
+    }
+
+    // spec: setup R18
+    #[test]
+    fn the_value_is_named_by_the_identifier_and_runs_the_quoted_exe_at_login() {
+        let app: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../shared/config/app.json")).unwrap();
+        assert_eq!(value_name(), app["identifier"].as_str().unwrap());
+        assert_eq!(
+            command(Path::new(r"C:\Program Files\Delia\delia.exe")),
+            units(r#""C:\Program Files\Delia\delia.exe" --login"#)
+        );
+        assert!(is_login_launch(&["delia.exe".into(), LOGIN_ARG.into()]));
+        assert!(!is_login_launch(&["delia.exe".into()]));
+        assert!(!is_login_launch(&["delia.exe".into(), "--login-x".into()]));
+    }
+
+    // spec: setup R18
+    #[test]
+    fn explorers_first_byte_tells_whether_the_user_turned_it_off() {
+        let test = TestKeys::new();
+        let name = value_name();
+        assert_eq!(
+            read_both(&test.keys, &name).unwrap(),
+            (None, false),
+            "no keys at all"
+        );
+        let ours = units(r#""C:\Delia\delia.exe" --login"#);
+        write(&test.keys, &name, &ours).unwrap();
+        assert_eq!(
+            read_both(&test.keys, &name).unwrap(),
+            (Some(ours.clone()), false),
+            "no record from Explorer: on"
+        );
+        let stamp = [0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80];
+        for (first, off) in [(0x02, false), (0x06, false), (0x03, true), (0x07, true)] {
+            let mut bytes = vec![first, 0, 0, 0];
+            bytes.extend(stamp);
+            test.approve(&name, REG_BINARY, &bytes);
+            assert_eq!(
+                read_both(&test.keys, &name).unwrap(),
+                (Some(ours.clone()), off),
+                "{first:#04x}"
+            );
+        }
+        test.approve(&name, REG_BINARY, &[]);
+        assert!(!read_both(&test.keys, &name).unwrap().1, "empty");
+        test.approve(&name, REG_DWORD, &3u32.to_le_bytes());
+        assert!(!read_both(&test.keys, &name).unwrap().1, "not binary");
+        test.approve(&name, REG_BINARY, &[0x03, 0, 0, 0]);
+        test.delete_by_hand(&name);
+        assert_eq!(
+            read_both(&test.keys, &name).unwrap(),
+            (None, true),
+            "Explorer keeps its record after the value is gone"
+        );
+    }
+
+    // spec: setup R18
+    #[test]
+    fn writing_touches_only_delias_value() {
+        let test = TestKeys::new();
+        let name = value_name();
+        let other = units(r#""C:\Other\other.exe""#);
+        write(&test.keys, "Other", &other).unwrap();
+        test.approve(
+            "Other",
+            REG_BINARY,
+            &[0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        );
+        write(&test.keys, &name, &units(r#""C:\Old\delia.exe" --login"#)).unwrap();
+        write(&test.keys, &name, &units(r#""C:\New\delia.exe" --login"#)).unwrap();
+        assert_eq!(read_both(&test.keys, "Other").unwrap(), (Some(other), true));
+    }
+
+    // spec: setup R18
+    #[test]
+    fn delia_registers_once_and_then_only_follows_its_exe_while_on() {
+        let now = units(r#""C:\New\delia.exe" --login"#);
+        let old = units(r#""C:\Old\delia.exe" --login"#);
+        // Never registered yet: write, unless Explorer records the user turned it off, even with no value left.
+        assert!(write_needed(None, false, false, &now));
+        assert!(write_needed(Some(&old), false, false, &now));
+        assert!(!write_needed(None, true, false, &now));
+        assert!(!write_needed(Some(&old), true, false, &now));
+        // Registered once: a value that is gone stays gone, and one that is on follows the exe.
+        assert!(!write_needed(None, false, true, &now));
+        assert!(!write_needed(Some(&old), true, true, &now));
+        assert!(write_needed(Some(&old), false, true, &now));
+        assert!(!write_needed(Some(&now), false, true, &now));
+    }
+
+    // spec: setup R18
+    #[test]
+    fn setup_complete_registers_once_records_it_and_never_adds_it_again() {
+        let test = TestKeys::new();
+        let dir = data_dir("settle");
+        let name = value_name();
+        let old = units(r#""C:\Old\delia.exe" --login"#);
+        let now = units(r#""C:\New\delia.exe" --login"#);
+        let mut settings = Settings::default();
+
+        settle(&test.keys, &name, &old, &mut settings, &dir).unwrap();
+        assert_eq!(
+            read_both(&test.keys, &name).unwrap(),
+            (Some(old.clone()), false)
+        );
+        assert!(settings.launch_at_login_registered);
+        assert!(
+            load_settings(&dir).launch_at_login_registered,
+            "the record is saved"
+        );
+
+        // A new version in another folder: the value follows it.
+        settle(&test.keys, &name, &now, &mut settings, &dir).unwrap();
+        assert_eq!(
+            read_both(&test.keys, &name).unwrap(),
+            (Some(now.clone()), false)
+        );
+
+        // Turned off in Task Manager: the value stays on the exe it had, and Explorer's record as it is.
+        let off = [0x03, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+        test.approve(&name, REG_BINARY, &off);
+        settle(&test.keys, &name, &old, &mut settings, &dir).unwrap();
+        assert_eq!(
+            read_both(&test.keys, &name).unwrap(),
+            (Some(now.clone()), true)
+        );
+
+        // Turned on again in Task Manager, then deleted by hand: never added again, also at the next launch.
+        test.approve(&name, REG_BINARY, &[0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        test.delete_by_hand(&name);
+        settle(&test.keys, &name, &now, &mut settings, &dir).unwrap();
+        let mut next_launch = load_settings(&dir);
+        settle(&test.keys, &name, &now, &mut next_launch, &dir).unwrap();
+        assert_eq!(read_both(&test.keys, &name).unwrap(), (None, false));
+        let _ = std::fs::remove_dir_all(dir.root());
+    }
+
+    // spec: setup R18
+    #[test]
+    fn a_user_who_turned_it_off_before_is_not_registered_on_a_fresh_data_folder() {
+        let test = TestKeys::new();
+        let dir = data_dir("fresh");
+        let name = value_name();
+        test.approve(&name, REG_BINARY, &[0x03, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        let mut settings = Settings::default();
+        settle(
+            &test.keys,
+            &name,
+            &units("\"x\" --login"),
+            &mut settings,
+            &dir,
+        )
+        .unwrap();
+        assert_eq!(
+            read_both(&test.keys, &name).unwrap(),
+            (None, true),
+            "nothing written"
+        );
+        assert!(settings.launch_at_login_registered);
+        let _ = std::fs::remove_dir_all(dir.root());
+    }
+
+    #[test]
+    fn the_tests_keys_are_deleted_afterwards() {
+        let root = {
+            let test = TestKeys::new();
+            write(&test.keys, &value_name(), &units("\"x\"")).unwrap();
+            assert!(key_exists(&test.keys.run));
+            test.root.clone()
+        };
+        assert!(!key_exists(&root));
+    }
+}

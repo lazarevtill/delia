@@ -243,7 +243,7 @@ impl Setup {
     /// Applies one event, saves the state, sends `setup-changed`, and starts each step the runner asks for on its own
     /// thread, which reports back with `Finished` or `Failed`, also when the step panics; a step whose thread cannot
     /// start fails at once. Then the notes hear of it, so a note waiting for an engine that just landed runs
-    /// (recording R30).
+    /// (recording R30), and while setup is complete, launch at login is registered or kept on the running exe (R18).
     pub fn apply(&self, app: &AppHandle, event: SetupEvent) -> Vec<StepView> {
         let (mut view, mut unstarted) = self.apply_locked(app, event);
         // A step whose thread could not start fails as its thread would have reported it, after the runner lock.
@@ -255,6 +255,10 @@ impl Setup {
         // After the runner lock: the notes take their own locks, and may ask setup about a step.
         if let Some(notes) = app.try_state::<crate::notes::NotesState>() {
             notes.notes.engines_changed();
+        }
+        // R18, at launch too, through `Start`.
+        if self.is_complete() {
+            crate::login::setup_complete(app);
         }
         view
     }
