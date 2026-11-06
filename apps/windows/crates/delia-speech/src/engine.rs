@@ -88,7 +88,12 @@ impl Recognizer {
         if !delia_net::set_installed(models_dir, set) {
             return Err(SpeechError::ModelMissing(set.to_string()));
         }
-        let dir = models_dir.join(set);
+        Recognizer::load_dir(&models_dir.join(set), kind)
+    }
+
+    /// The engine's recognizer from its files in `dir`, configured as `load` configures it, without the manifest
+    /// check: how the speech bench measures a set that `models.json` does not pin (docs/development/hardware-tests.md).
+    pub fn load_dir(dir: &Path, kind: EngineKind) -> Result<Recognizer, SpeechError> {
         let path = |file: &str| Some(dir.join(file).to_string_lossy().into_owned());
         let [encoder, decoder, joiner, tokens] = kind.files();
         let mut cfg = OfflineRecognizerConfig::default();

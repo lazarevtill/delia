@@ -1,7 +1,25 @@
 #!/bin/bash
 # Rebuild the public meeting corpus from the committed recipe; audio stays in _prive/meetings/.
 set -euo pipefail
-exec python3 - "$0" "$@" <<'DELIA_PYTHON'
+# The first of these that runs Python 3.9 or later. Git Bash tries `python` first: there `python3` can be the
+# Microsoft Store alias, which is not Python.
+case "${OSTYPE:-}" in
+  msys* | cygwin*) candidates="python python3" ;;
+  *) candidates="python3 python" ;;
+esac
+python=
+for candidate in $candidates; do
+  if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+    python=$candidate
+    break
+  fi
+done
+if [ -z "$python" ]; then
+  echo "Python 3.9 or later is required; neither python3 nor python runs it." >&2
+  exit 1
+fi
+# Isolated: the sources it reads are downloads.
+exec "$python" -I - "$0" "$@" <<'DELIA_PYTHON'
 import json
 from pathlib import Path
 import sys
@@ -37,6 +55,17 @@ out, cache = args.output.resolve(), args.cache.resolve()
 items = RECIPE['items']
 manifest = {'items': [x['manifest'] for x in items]}
 csv.field_size_limit(RECIPE['csvFieldSizeLimit'])
+# FFmpeg's float decoders round differently per CPU code path and build, so each platform has its own pinned decode;
+# a platform without a `wavSha256` map decodes to the items' own hashes.
+import platform
+machine = platform.machine().lower()
+PLATFORM = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, sys.platform) + '-' + {'amd64': 'x86_64', 'aarch64': 'arm64'}.get(machine, machine)
+if PLATFORM not in RECIPE['platformDecodes']:
+    sys.exit(f"No pinned decode for {PLATFORM}; the meeting set is pinned on: {', '.join(RECIPE['platformDecodes'])}")
+DECODE = RECIPE['platformDecodes'][PLATFORM]
+
+def wav_sha256(spec):
+    return DECODE.get('wavSha256', {}).get(spec['manifest']['id'], spec['wavSha256'])
 
 def digest(path):
     h = hashlib.sha256()
@@ -58,9 +87,9 @@ def verify():
     totals = {}
     for spec in items:
         m = spec['manifest']
-        for suffix, key in [('.wav', 'wavSha256'), ('.txt', 'textSha256')]:
+        for suffix, expected in [('.wav', wav_sha256(spec)), ('.txt', spec['textSha256'])]:
             path = out / (m['id'] + suffix)
-            if digest(path) != spec[key]:
+            if digest(path) != expected:
                 raise RuntimeError(f'Checksum mismatch: {path}')
         text = (out / (m['id'] + '.txt')).read_text(encoding='utf-8')
         assert text.endswith('\n') and text.count('\n') == 1 and '\r' not in text
@@ -88,10 +117,10 @@ if args.verify_only:
     verify()
     sys.exit(0)
 if not shutil.which('ffmpeg'):
-    sys.exit('ffmpeg is required (reference build: ' + RECIPE['ffmpegVersion'] + '). Install with: brew install ffmpeg')
+    sys.exit(f"ffmpeg is required (reference build on {PLATFORM}: {DECODE['ffmpegBuild']}). Install: {DECODE['install']}")
 version = subprocess.check_output(['ffmpeg', '-version'], text=True).splitlines()[0]
 print(version, flush=True)
-print('Reference conversion version: FFmpeg ' + RECIPE['ffmpegVersion'] + '; exact output checksums are mandatory.', flush=True)
+print(f"Reference conversion on {PLATFORM}: {DECODE['ffmpegBuild']}, arguments {DECODE['ffmpegArgs']}; exact output checksums are mandatory.", flush=True)
 out.mkdir(parents=True, exist_ok=True)
 cache.mkdir(parents=True, exist_ok=True)
 
@@ -208,14 +237,14 @@ for source_id in dict.fromkeys(x['audioSource'] for x in items if x['kind'] != '
     relevant = [x for x in items if x['audioSource'] == source_id]
     limit = math.ceil(max(x['manifest']['endSeconds'] for x in relevant) + RECIPE['decodePaddingSeconds'])
     target = paths[source_id].parent / 'rebuild-decoded.pcm'
-    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(paths[source_id]), '-t', str(limit), '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 's16le', '-y', str(target)], check=True)
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', *DECODE['ffmpegArgs'], '-i', str(paths[source_id]), '-t', str(limit), '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 's16le', '-y', str(target)], check=True)
     decoded[source_id] = target
     print('Decoded: ' + source_id, flush=True)
 
 
 def put_checked(path, data, expected):
     if hashlib.sha256(data).hexdigest() != expected:
-        raise RuntimeError(f'Output hash differs: {path.name}; reference FFmpeg version is {RECIPE["ffmpegVersion"]}')
+        raise RuntimeError(f"Output hash differs: {path.name}; the reference on {PLATFORM} is {DECODE['ffmpegBuild']}, arguments {DECODE['ffmpegArgs']}")
     temp = path.with_name(path.name + '.tmp')
     temp.write_bytes(data)
     os.replace(temp, path)
@@ -233,21 +262,28 @@ for spec in items:
     with wave.open(buffer, 'wb') as w:
         w.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
         w.writeframes(pcm)
-    put_checked(out / (m['id'] + '.wav'), buffer.getvalue(), spec['wavSha256'])
+    put_checked(out / (m['id'] + '.wav'), buffer.getvalue(), wav_sha256(spec))
     put_checked(out / (m['id'] + '.txt'), text_for(spec), spec['textSha256'])
 annotations.close()
-(out / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+def put_text(path, text):
+    # Bytes, so Windows writes LF as the Mac does.
+    path.write_bytes(text.encode('utf-8'))
+
+put_text(out / 'manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
 provenance = {k: RECIPE[k] for k in ('created', 'ffmpegVersion', 'sources', 'items', 'rejected', 'limitations')}
-(out / 'provenance.json').write_text(json.dumps(provenance, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-(out / 'alignment.json').write_text(json.dumps({'items': RECIPE['alignment']}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+if 'wavSha256' in DECODE:
+    provenance['platformDecode'] = {PLATFORM: DECODE}
+put_text(out / 'provenance.json', json.dumps(provenance, ensure_ascii=False, indent=2) + '\n')
+put_text(out / 'alignment.json', json.dumps({'items': RECIPE['alignment']}, ensure_ascii=False, indent=2) + '\n')
 checksums = []
 for spec in items:
-    for suffix, key in [('.wav', 'wavSha256'), ('.txt', 'textSha256')]:
-        checksums.append(f"{spec[key]}  {spec['manifest']['id']}{suffix}")
+    for suffix, expected in [('.wav', wav_sha256(spec)), ('.txt', spec['textSha256'])]:
+        checksums.append(f"{expected}  {spec['manifest']['id']}{suffix}")
 for name in ('manifest.json', 'provenance.json', 'alignment.json'):
     checksums.append(f'{digest(out / name)}  {name}')
-(out / 'SHA256SUMS').write_text('\n'.join(checksums) + '\n', encoding='utf-8')
-(out / 'README.md').write_text(RECIPE['readme'], encoding='utf-8')
+put_text(out / 'SHA256SUMS', '\n'.join(checksums) + '\n')
+put_text(out / 'README.md', RECIPE['readme'])
 verify()
 # Verify metadata files too, without depending on platform-specific sha256sum commands.
 for line in (out / 'SHA256SUMS').read_text().splitlines():
