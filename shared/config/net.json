@@ -1,1 +1,9 @@
-{"connectTimeoutSeconds": 20, "readTimeoutSeconds": 60, "maxRedirects": 2, "userAgent": "Delia"}
+{
+  "connectTimeoutSeconds": 20,
+  "readTimeoutSeconds": 60,
+  "maxRedirects": 2,
+  "userAgent": "Delia",
+  "mac": {
+    "writeBufferBytes": 65536
+  }
+}

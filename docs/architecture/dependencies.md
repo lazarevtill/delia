@@ -53,6 +53,16 @@ The buffer/converter/WAV consumers in `apps/mac/Packages/DeliaKit/Sources/DeliaA
 | Foundation and Darwin | FileHandle/Data WAV I/O, exclusive nonsymlink file creation, durable flushing and absolute/continuous Mach clocks. |
 | Apple Clang C11 atomics and command-line tools | Lock-free SPSC publication in DeliaAudioRT; separate allocation/destruction objects in DeliaAudioControl. `apps/mac/scripts/check-audio-rt.py` uses SwiftPM native Debug/Release builds, `xcrun nm -u -j` before linking and `otool` for tail-call evidence. |
 
+## Mac network system dependencies
+
+`apps/mac/Packages/DeliaKit/Sources/DeliaNet` uses only the installed Apple SDK and has no package dependency. Its tests start `apps/mac/Packages/DeliaKit/Tests/DeliaNetTests/loopback.py` with the local `python3` and its standard library only.
+
+| System dependency | Current consumer |
+|---|---|
+| Foundation | URLSession for model transfers, with an ephemeral configuration and redirects refused by its delegate; FileHandle for `.part` files. |
+| CryptoKit | SHA-256 of each model file. |
+| Darwin | `openat`, `mkdirat`, `renameat`, `unlinkat` and `fsync` on folders opened without following symlinks. |
+
 ## GigaAM reference environment
 
 The isolated Python environment uses [sherpa-onnx 1.13.8](https://pypi.org/project/sherpa-onnx/1.13.8/) and its only declared dependency, [sherpa-onnx-core 1.13.8](https://pypi.org/project/sherpa-onnx-core/1.13.8/). Their macOS arm64 wheels were uploaded on 2026-09-10 at 15:19:02 UTC (CPython 3.14) and 14:20:49 UTC (core). PyPI release metadata and downloaded hashes were checked on 2026-11-05: these are the newest stable wheels at least 14 days old. The 2.0.0 and 2.0.1 arm64 wheels were uploaded on October 23 and 27 and are not yet eligible. FluidAudio 0.18.2 is the only owner-authorized age exception.
@@ -73,7 +83,7 @@ The complete dependency closure is locked with wheel SHA-256 values in `shared/c
 
 ## Pin boundaries
 
-Cargo dependencies use exact `=x.y.z` versions; npm direct dependencies use exact versions. The local deepmerge override is a file dependency. Transitive resolutions are recorded in both lockfiles, not independently chosen by the direct-version rule. Mac DeliaKit selects FluidAudio with `exact: "0.18.2"` and no traits; `Package.resolved` locks revision `e396cf780c4abf8e395087467c0585d3b0d17f68`. DeliaCore has no dependency. The app links three local products: DeliaCore, DeliaStore and DeliaAudio. DeliaSpeech and the bench use FluidAudio and remain unlinked by the app.
+Cargo dependencies use exact `=x.y.z` versions; npm direct dependencies use exact versions. The local deepmerge override is a file dependency. Transitive resolutions are recorded in both lockfiles, not independently chosen by the direct-version rule. Mac DeliaKit selects FluidAudio with `exact: "0.18.2"` and no traits; `Package.resolved` locks revision `e396cf780c4abf8e395087467c0585d3b0d17f68`. DeliaCore and DeliaNet have no package dependency. The app links three local products: DeliaCore, DeliaStore and DeliaAudio. DeliaSpeech and the bench use FluidAudio and remain unlinked by the app.
 
 The Rust toolchain and Node version live in `apps/windows/rust-toolchain.toml` and `apps/windows/.nvmrc`. XcodeGen is checked against 2.46.0 by the Mac script. GitHub Actions use full commit SHAs with version comments; the workflow runner image labels still move. Xcode, the Swift compiler, Windows build tools/SDK, WebView2, rustup, Homebrew and local Python have no exact repository pin. `swift-tools-version: 6.4` is a minimum, not a compiler pin. These are limits of the current setup, not enforcement of the exact-toolchain rule.
 

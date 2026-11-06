@@ -5,9 +5,6 @@
   "speech": [
     "mac"
   ],
-  "models": [
-    "mac"
-  ],
   "mac-capture": [
     "windows"
   ],
