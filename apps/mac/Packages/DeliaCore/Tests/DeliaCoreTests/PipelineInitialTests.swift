@@ -11,8 +11,23 @@ import Testing
     #expect(p.handle(.chunkDone(0,1))==[.decode(1,0)])
     #expect(p.handle(.chunkDone(1,0))==[.saveReady])
     #expect(p.handle(.saved)==[.deleteAudio])
-    #expect(p.handle(.stepFailed("delete-failed","")).isEmpty)
+    // A failed sweep emits nothing and stays done, as the shared fixture pins, but is reported with a fixed code.
+    #expect(p.handle(.stepFailed("note-unreadable","")).isEmpty)
     #expect(p.stage == .done)
+    #expect(p.sweepFailure == "delete-failed")
+}
+// spec: recording R5 R8
+@Test func aSuccessfulSweepReportsNoFailure() {
+    var p=Pipeline(status:.recording)
+    _=p.handle(.stop)
+    #expect(p.handle(.audioPrepared([[true]],diarize:false))==[.saveReady])
+    #expect(p.handle(.saved)==[.deleteAudio])
+    #expect(p.sweepFailure == nil)
+    #expect(p.handle(.audioDeleted).isEmpty)
+    #expect(p.stage == .done && p.sweepFailure == nil)
+    // Later events in done change nothing, the report included.
+    #expect(p.handle(.stepFailed("delete-failed","")).isEmpty)
+    #expect(p.sweepFailure == nil)
 }
 
 /// `auto.detectSeconds` and `auto.cyrillicShare` of `shared/config/speech.json`, found from this file's path.

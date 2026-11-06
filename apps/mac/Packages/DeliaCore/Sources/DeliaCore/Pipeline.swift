@@ -14,6 +14,9 @@ public enum PipelineEffect: Equatable, Sendable {
 }
 public struct Pipeline: Sendable {
     public private(set) var stage: PipelineStage
+    /// `delete-failed` when the retention sweep after the ready save failed: nonfatal, the note stays ready and the
+    /// stage done with no effect (R8). Nil after a successful sweep and before one.
+    public private(set) var sweepFailure: String?
     private var flags: [[Bool]] = []
     private var needsDiarization = false
     public init(status: NoteStatus) {
@@ -34,7 +37,8 @@ public struct Pipeline: Sendable {
             return next(after: (s,c))
         case (.diarizing, .diarized): stage = .saving; return [.saveReady]
         case (.saving, .saved): stage = .deletingAudio; return [.deleteAudio]
-        case (.deletingAudio, .audioDeleted), (.deletingAudio, .stepFailed): stage = .done; return []
+        case (.deletingAudio, .audioDeleted): stage = .done; return []
+        case (.deletingAudio, .stepFailed): stage = .done; sweepFailure = "delete-failed"; return []
         case (.preparing, .stepFailed(let code, let detail)), (.transcribing, .stepFailed(let code, let detail)),
              (.diarizing, .stepFailed(let code, let detail)), (.saving, .stepFailed(let code, let detail)):
             stage = .failed; return [.markFailed(code, detail)]
