@@ -438,6 +438,11 @@ export const S = {
     const ru = "Текст остаётся здесь и сохранится снова при следующем изменении.";
     return pick(en, ru);
   },
+  notesMyNotesUnsaved(): string {
+    const en = "My notes could not be saved first";
+    const ru = "«Мои заметки» не сохранились";
+    return pick(en, ru);
+  },
   setupStepModelGigaam(): string {
     const en = "Downloading the Russian speech model";
     const ru = "Загрузка модели для русской речи";

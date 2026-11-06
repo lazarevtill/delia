@@ -199,3 +199,30 @@ test("flush with nothing typed saves nothing", async () => {
   assert.equal(save.mock.callCount(), 0);
   assert.equal(notes.text("a", "kept"), "kept");
 });
+
+// spec: note R4 R12
+test("an export waits for its note's save, after any save before it, and hears when it failed", async () => {
+  const { calls, save } = saves();
+  const notes = drafts(save, DELAY);
+  notes.edit("b", "another note");
+  void notes.flush("b");
+  notes.edit("a", "typed just before Export");
+  let saved: boolean | undefined;
+  const waiting = notes.saved("a").then((ok) => (saved = ok));
+  await settle();
+  assert.equal(saved, undefined, "the other note's save runs first");
+  calls[0].answer();
+  await settle();
+  assert.equal(calls[1].text, "typed just before Export");
+  assert.equal(saved, undefined, "then its own save");
+  calls[1].answer();
+  await waiting;
+  assert.equal(saved, true);
+
+  notes.edit("a", "again");
+  const failing = notes.saved("a");
+  await settle();
+  calls[2].answer("The note could not be saved.");
+  assert.equal(await failing, false, "the text is still not saved");
+  assert.equal(await drafts(save, DELAY).saved("c"), true, "nothing typed: nothing to wait for");
+});

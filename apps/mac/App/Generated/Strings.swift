@@ -536,6 +536,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func notesMyNotesUnsaved() -> String {
+        let en = "My notes could not be saved first"
+        let ru = "«Мои заметки» не сохранились"
+        return pick(en, ru)
+    }
+
     static func setupStepModelGigaam() -> String {
         let en = "Downloading the Russian speech model"
         let ru = "Загрузка модели для русской речи"

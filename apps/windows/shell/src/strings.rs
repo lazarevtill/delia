@@ -552,6 +552,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn notes_my_notes_unsaved() -> String {
+        let en = "My notes could not be saved first";
+        let ru = "«Мои заметки» не сохранились";
+        pick(en, ru).to_string()
+    }
+
     pub fn setup_step_model_gigaam() -> String {
         let en = "Downloading the Russian speech model";
         let ru = "Загрузка модели для русской речи";
