@@ -29,6 +29,7 @@ const SAMPLE_RATE: u32 = 16_000;
 struct Config {
     threads: i32,
     min_decode_seconds: f64,
+    last_word_seconds: f64,
     cut: Cut,
     engines: Engines,
     transcript: TranscriptCfg,
