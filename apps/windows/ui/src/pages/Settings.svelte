@@ -8,11 +8,9 @@
   let {
     steps,
     onAction,
-    onLanguageChanged,
   }: {
     steps: StepView[];
     onAction: (action: Action, id: string) => void;
-    onLanguageChanged: () => void;
   } = $props();
 
   let meetingLanguage = $state("auto");
@@ -39,7 +37,6 @@
       error = String(e);
       await load();
     }
-    onLanguageChanged();
   }
 </script>
 

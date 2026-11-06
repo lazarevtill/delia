@@ -1319,7 +1319,7 @@ fn retranscribe_of_a_note_whose_audio_was_swept_meanwhile_leaves_it_ready() {
 
 // spec: recording R30 R32
 #[test]
-fn retranscribe_and_record_refuse_an_engine_that_is_not_installed() {
+fn retranscribe_refuses_an_engine_that_is_not_installed() {
     let (root, store) = temp_store("retranscribe-no-engine");
     let id = store.create(1000).unwrap();
     let mut ready = note(&id, NoteStatus::Ready);
@@ -1337,11 +1337,6 @@ fn retranscribe_and_record_refuse_an_engine_that_is_not_installed() {
     let kept = notes.get(&id).unwrap();
     assert_eq!(kept.status, NoteStatus::Ready, "{kept:?}");
     assert_eq!(kept.error, None);
-    assert_eq!(
-        notes.start("Call".into(), "2026-11-03 10:00".into(), Language::Russian),
-        Err(delia_notes::StartError::ModelMissing(EngineKind::GigaAm)),
-        "Record names the engine it needs"
-    );
     let _ = std::fs::remove_dir_all(root);
 }
 

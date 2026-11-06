@@ -26,8 +26,6 @@
     seq: 0,
     recording: null,
     elapsedMs: 0,
-    canRecord: false,
-    needs: null,
     sources: [],
     progress: null,
   });
@@ -53,8 +51,7 @@
     }
   }
 
-  // Record's availability follows the models and the meeting language, so it is asked again after a setup change,
-  // a note change and a language change (recording R30).
+  // The recorder's status, asked at launch and after a note change; `recorder-status` events keep it current.
   function refreshStatus() {
     void invoke<StatusView>("notes_status").then((view) => {
       status = newerStatus(status, view);
@@ -89,7 +86,6 @@
     const unlistens = [
       listen<SetupChanged>("setup-changed", (event) => {
         shown = newest(shown, event.payload);
-        refreshStatus();
       }),
       listen<NotesChanged>("notes-changed", (event) => {
         void reloadList();
@@ -142,7 +138,7 @@
   {:else if page === "notes"}
     <Notes {status} {list} bind:detail {progress} onSelect={selectNote} />
   {:else if page === "settings"}
-    <Settings {steps} {onAction} onLanguageChanged={refreshStatus} />
+    <Settings {steps} {onAction} />
   {:else}
     <Setup {steps} {onAction} />
   {/if}

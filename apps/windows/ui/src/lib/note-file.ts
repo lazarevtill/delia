@@ -93,9 +93,6 @@ export interface StatusView {
   seq: number;
   recording: string | null;
   elapsedMs: number;
-  canRecord: boolean;
-  /** Why Record is off, already localized; null when Record is available. */
-  needs: string | null;
   sources: SourceStatusView[];
   progress: ProgressView | null;
 }

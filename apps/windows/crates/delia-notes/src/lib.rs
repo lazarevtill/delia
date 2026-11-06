@@ -50,12 +50,10 @@ pub enum NotesEvent {
     Recorder(RecorderStatus),
 }
 
-/// Why a recording did not start (R25).
+/// Why a recording did not start (R25). A missing engine is never one (R30).
 #[derive(Debug, PartialEq, Eq)]
 pub enum StartError {
     AlreadyRecording,
-    /// R30: the engine of the chosen language is not installed.
-    ModelMissing(delia_speech::EngineKind),
     NoAudio,
     Io(String),
 }
@@ -465,8 +463,8 @@ impl Notes {
         self.inner.note(id)
     }
 
-    /// R25, R26: starts a recording from one click. Both sources open onto one timeline; a source that does not
-    /// open records alone with `unavailable`, and when neither opens nothing is saved.
+    /// R25, R26: starts a recording from one click, whatever the engines are doing (R30). Both sources open onto one
+    /// timeline; a source that does not open records alone with `unavailable`, and when neither opens nothing is saved.
     pub fn start(
         &self,
         title: String,
@@ -489,10 +487,6 @@ impl Notes {
         start_local: String,
         language: delia_core::note::Language,
     ) -> Result<String, StartError> {
-        let kind = delia_speech::EngineKind::for_language(language);
-        if !self.inner.engines.installed(kind) {
-            return Err(StartError::ModelMissing(kind));
-        }
         let start_ms = delia_store::now_ms();
         let id = self
             .inner
@@ -620,7 +614,8 @@ impl Notes {
 
     /// R34: every `live.intervalMs`, each source's newest stretch is decoded with the note's engine, and its words land
     /// in the note as a live line: the microphone as Me, the computer's sound as Others. The decoder loads here, so
-    /// Record returns at once; without it the recording goes on with no live transcript.
+    /// Record returns at once: at the start when the engine is installed, else once setup installs it (R30). A decoder
+    /// that fails to load leaves the recording with no live transcript.
     fn spawn_live(
         &self,
         id: String,
@@ -632,21 +627,27 @@ impl Notes {
         std::thread::Builder::new()
             .name(format!("delia-live-{number}"))
             .spawn(move || {
-                let decoder =
-                    match inner.shared_decoder(delia_speech::EngineKind::for_language(language)) {
-                        Ok(decoder) => decoder,
-                        Err(e) => {
-                            eprintln!("no live transcript for note {id}: {e}");
-                            return;
-                        }
-                    };
+                let engine = delia_speech::EngineKind::for_language(language);
                 let interval = Duration::from_millis(audio_config().live.interval_ms);
+                let mut decoder = None;
                 let mut next_line = 1;
                 loop {
+                    if decoder.is_none() && inner.engines.installed(engine) {
+                        match inner.shared_decoder(engine) {
+                            Ok(found) => decoder = Some(found),
+                            Err(e) => {
+                                eprintln!("no live transcript for note {id}: {e}");
+                                return;
+                            }
+                        }
+                    }
                     match wake_rx.recv_timeout(interval) {
                         Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                     }
+                    let Some(decoder) = decoder.as_ref() else {
+                        continue; // R30: no live lines before the engine is installed
+                    };
                     for (index, kind) in [SourceKind::Microphone, SourceKind::System]
                         .into_iter()
                         .enumerate()
@@ -783,13 +784,6 @@ impl Notes {
             Some(_) => Err(ActionError::Changed),
             None => Err(ActionError::NoNote),
         }
-    }
-
-    /// Whether the engine for a language is installed: whether Record can start (R25).
-    pub fn engines_installed(&self, language: delia_core::note::Language) -> bool {
-        self.inner
-            .engines
-            .installed(delia_speech::EngineKind::for_language(language))
     }
 
     pub fn status(&self) -> RecorderStatus {

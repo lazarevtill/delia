@@ -133,9 +133,6 @@ pub struct StatusView {
     seq: u64,
     recording: Option<String>,
     elapsed_ms: u64,
-    can_record: bool,
-    /// R30: why Record is off, already localized; `None` when Record is available.
-    needs: Option<String>,
     sources: Vec<SourceView>,
     progress: Option<ProgressView>,
 }
@@ -156,22 +153,10 @@ fn progress_view(progress: &Progress) -> ProgressView {
 
 fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     let state = app.state::<NotesState>();
-    let language = state.settings.lock().unwrap().meeting_language;
-    let installed = |kind: EngineKind| match kind {
-        EngineKind::Parakeet => state.notes.engines_installed(Language::Auto),
-        EngineKind::GigaAm => state.notes.engines_installed(Language::Russian),
-    };
-    let refusal = can_record(language, status.recording.is_some(), installed);
-    let (can_record, needs) = match refusal {
-        Ok(()) => (true, None),
-        Err(kind) => (false, Some(needs_text(kind))),
-    };
     StatusView {
         seq: NEXT_STATUS.fetch_add(1, Ordering::Relaxed),
         recording: status.recording.clone(),
         elapsed_ms: status.elapsed_ms,
-        can_record,
-        needs,
         sources: status
             .sources
             .iter()
@@ -266,7 +251,7 @@ fn action_error(error: ActionError) -> String {
     }
 }
 
-/// R30: what Record or Re-transcribe says when the engine of the chosen language is not installed.
+/// R30: what a language change or Re-transcribe says when the engine of the chosen language is not installed.
 fn needs_text(kind: EngineKind) -> String {
     match kind {
         EngineKind::Parakeet => s::record_needs_model(),
@@ -283,23 +268,9 @@ fn join_error(error: impl std::fmt::Display) -> String {
 fn start_error(error: StartError) -> String {
     match error {
         StartError::AlreadyRecording => s::record_error_busy(),
-        StartError::ModelMissing(kind) => needs_text(kind),
         StartError::NoAudio => s::record_error_no_audio(),
         StartError::Io(reason) => s::record_error_other(&reason),
     }
-}
-
-/// R30: Record needs the engine of the chosen language; the error is the engine that is missing.
-fn can_record(
-    language: Language,
-    recording: bool,
-    installed: impl Fn(EngineKind) -> bool,
-) -> Result<(), EngineKind> {
-    let kind = EngineKind::for_language(language);
-    if recording || installed(kind) {
-        return Ok(()); // Stop stays available
-    }
-    Err(kind)
 }
 
 #[tauri::command(async)]
@@ -470,12 +441,10 @@ pub async fn notes_status(
 #[cfg(test)]
 mod tests {
     use super::{
-        Changed, SourceView, StatusView, can_record, export_file_name, progress_view,
-        set_meeting_language,
+        Changed, SourceView, StatusView, export_file_name, progress_view, set_meeting_language,
     };
     use delia_core::note::Language;
     use delia_notes::{Progress, ProgressStage};
-    use delia_speech::EngineKind;
     use delia_store::DataDir;
     use delia_store::settings::{Settings, load_settings};
 
@@ -503,8 +472,6 @@ mod tests {
             seq: 7,
             recording: Some(id.into()),
             elapsed_ms: 61000,
-            can_record: true,
-            needs: None,
             sources: vec![SourceView {
                 kind: "microphone".into(),
                 connected: true,
@@ -517,27 +484,6 @@ mod tests {
         assert_eq!(
             serde_json::to_value(status).unwrap(),
             fixture["recorder-status"]
-        );
-    }
-
-    // spec: recording R30
-    #[test]
-    fn can_record_needs_the_engine_of_the_chosen_language() {
-        let none = |_: EngineKind| false;
-        let all = |_: EngineKind| true;
-        assert_eq!(
-            can_record(Language::Auto, false, none),
-            Err(EngineKind::Parakeet)
-        );
-        assert_eq!(
-            can_record(Language::Russian, false, none),
-            Err(EngineKind::GigaAm)
-        );
-        assert_eq!(can_record(Language::Russian, false, all), Ok(()));
-        assert_eq!(
-            can_record(Language::Auto, true, none),
-            Ok(()),
-            "Stop stays available"
         );
     }
 

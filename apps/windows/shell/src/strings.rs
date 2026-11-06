@@ -307,8 +307,8 @@ pub mod s {
     }
 
     pub fn record_needs_model() -> String {
-        let en = "Recording turns on when the speech model has downloaded.";
-        let ru = "Запись станет доступна, когда загрузится модель распознавания.";
+        let en = "The speech model has not downloaded yet.";
+        let ru = "Модель распознавания ещё не загрузилась.";
         pick(en, ru).to_string()
     }
 
@@ -559,8 +559,8 @@ pub mod s {
     }
 
     pub fn record_needs_gigaam() -> String {
-        let en = "Russian recording turns on when the Russian model has downloaded.";
-        let ru = "Запись на русском станет доступна, когда загрузится модель для русского.";
+        let en = "The Russian model has not downloaded yet.";
+        let ru = "Модель для русского ещё не загрузилась.";
         pick(en, ru).to_string()
     }
 

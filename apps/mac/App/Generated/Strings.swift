@@ -291,8 +291,8 @@ enum S {
     }
 
     static func recordNeedsModel() -> String {
-        let en = "Recording turns on when the speech model has downloaded."
-        let ru = "Запись станет доступна, когда загрузится модель распознавания."
+        let en = "The speech model has not downloaded yet."
+        let ru = "Модель распознавания ещё не загрузилась."
         return pick(en, ru)
     }
 
@@ -543,8 +543,8 @@ enum S {
     }
 
     static func recordNeedsGigaam() -> String {
-        let en = "Russian recording turns on when the Russian model has downloaded."
-        let ru = "Запись на русском станет доступна, когда загрузится модель для русского."
+        let en = "The Russian model has not downloaded yet."
+        let ru = "Модель для русского ещё не загрузилась."
         return pick(en, ru)
     }
 

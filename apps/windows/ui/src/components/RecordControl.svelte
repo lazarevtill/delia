@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The one Record/Stop button (recording R25, R26): pinned at the top of the Home and Notes pages, disabled
-  // while an action is pending, keeping a failed action's error visible.
+  // The one Record/Stop button (recording R25, R26, R30): pinned at the top of the Home and Notes pages, whatever the
+  // speech models are doing, disabled while an action is pending, keeping a failed action's error visible.
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
   import { clock, sourceLabel, warningLabel } from "../lib/notes.ts";
@@ -39,7 +39,6 @@
     type="button"
     class="record"
     onclick={toggle}
-    disabled={!recording && !status.canRecord}
     aria-disabled={pending}
     data-recording={recording ? "true" : undefined}
   >
@@ -47,9 +46,6 @@
   </button>
   {#if recording}
     <span class="clock">{clock(status.elapsedMs)}</span>
-  {/if}
-  {#if !recording && status.needs !== null}
-    <span class="model">{status.needs}</span>
   {/if}
   <div class="sources">
     {#each status.sources as source (source.kind)}
@@ -102,7 +98,6 @@
     background: var(--delia-text);
     color: var(--delia-bg);
   }
-  button.record:disabled,
   button.record[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
@@ -110,7 +105,6 @@
   .clock {
     font-variant-numeric: tabular-nums;
   }
-  .model,
   .warning,
   .error {
     color: var(--delia-muted);
