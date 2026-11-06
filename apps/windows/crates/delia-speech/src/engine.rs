@@ -157,6 +157,7 @@ mod tests {
     use super::{EngineKind, Recognizer, SpeechError, threads, transcribe};
     use delia_core::note::Language;
     use delia_core::text::{normalized_words, word_distance};
+    use delia_core::transcript::TimedWord;
     use std::path::{Path, PathBuf};
     use std::time::Instant;
 
@@ -415,5 +416,197 @@ mod tests {
             wer * 100.0
         );
         assert!(wer <= 0.10, "WER {:.2} % is over 10 %", wer * 100.0);
+    }
+
+    /// The words normalized as R7 counts them, each with its word's start.
+    fn normalized(words: &[TimedWord]) -> Vec<(String, f64)> {
+        words
+            .iter()
+            .flat_map(|w| {
+                normalized_words(&w.text)
+                    .into_iter()
+                    .map(move |t| (t, w.start))
+            })
+            .collect()
+    }
+
+    /// R11: the start offsets of the exact matches, in order, in a minimum-edit alignment of the normalized decoded
+    /// words with the reference. Among alignments with the fewest edits, the one with the smallest sum of matched
+    /// start offsets wins, so a repeated word is matched to its own occurrence.
+    fn word_time_offsets(words: &[TimedWord], reference: &[(String, f64)]) -> Vec<f64> {
+        #[derive(Clone, Copy)]
+        enum Step {
+            Diagonal,
+            Deletion,
+            Insertion,
+        }
+        let decoded = normalized(words);
+        let (n, m) = (reference.len(), decoded.len());
+        // cost[i][j]: the edits and the summed start offsets of the best alignment of reference[..i] with decoded[..j].
+        let mut cost: Vec<Vec<(usize, f64)>> = (0..=n)
+            .map(|i| {
+                (0..=m)
+                    .map(|j| (if i == 0 || j == 0 { i + j } else { 0 }, 0.0))
+                    .collect()
+            })
+            .collect();
+        let mut step = vec![vec![Step::Diagonal; m + 1]; n + 1];
+        for (i, (want, at)) in reference.iter().enumerate() {
+            for (j, (got, start)) in decoded.iter().enumerate() {
+                let same = want == got;
+                let (edits, offsets) = cost[i][j];
+                let mut best = if same {
+                    (edits, offsets + (start - at).abs())
+                } else {
+                    (edits + 1, offsets)
+                };
+                let mut chosen = Step::Diagonal;
+                let deletion = (cost[i][j + 1].0 + 1, cost[i][j + 1].1);
+                let insertion = (cost[i + 1][j].0 + 1, cost[i + 1][j].1);
+                // Tuples compare the edits first and the offsets only when the edits tie.
+                if deletion < best {
+                    best = deletion;
+                    chosen = Step::Deletion;
+                }
+                if insertion < best {
+                    best = insertion;
+                    chosen = Step::Insertion;
+                }
+                cost[i + 1][j + 1] = best;
+                step[i + 1][j + 1] = chosen;
+            }
+        }
+        let (mut i, mut j, mut offsets) = (n, m, Vec::new());
+        while i > 0 || j > 0 {
+            match (i, j) {
+                (0, _) => j -= 1,
+                (_, 0) => i -= 1,
+                _ => match step[i][j] {
+                    Step::Diagonal => {
+                        if reference[i - 1].0 == decoded[j - 1].0 {
+                            offsets.push((decoded[j - 1].1 - reference[i - 1].1).abs());
+                        }
+                        i -= 1;
+                        j -= 1;
+                    }
+                    Step::Deletion => i -= 1,
+                    Step::Insertion => j -= 1,
+                },
+            }
+        }
+        offsets.reverse();
+        offsets
+    }
+
+    /// `librispeech-6930-75918.words.json`: the English reference's words with their times.
+    fn word_fixture() -> Vec<TimedWord> {
+        let fixture: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(fixture("librispeech-6930-75918.words.json")).unwrap(),
+        )
+        .unwrap();
+        let ms = |w: &serde_json::Value, key: &str| w[key].as_f64().unwrap() / 1000.0;
+        fixture["words"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| TimedWord {
+                text: w["text"].as_str().unwrap().to_string(),
+                start: ms(w, "startMs"),
+                end: ms(w, "endMs"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn word_matching_recovers_across_insertions_and_deletions() {
+        // spec: speech R11
+        let word = |text: String, start: f64| TimedWord {
+            text,
+            start,
+            end: start + 0.5,
+        };
+        let reference: Vec<TimedWord> = (0..10)
+            .map(|k| word(format!("word{k}"), f64::from(k)))
+            .collect();
+        // Words 2 to 5 are missing, and four extra words stand where they were.
+        let words: Vec<TimedWord> = [0, 1]
+            .into_iter()
+            .map(|k| word(format!("word{k}"), f64::from(k)))
+            .chain((0..4).map(|k| word(format!("extra{k}"), 2.0)))
+            .chain([6, 7, 8, 9].map(|k| word(format!("word{k}"), f64::from(k))))
+            .collect();
+        assert_eq!(word_time_offsets(&words, &normalized(&reference)), [0.0; 6]);
+    }
+
+    #[test]
+    fn word_matching_keeps_the_surviving_repeated_word_at_its_reference_time() {
+        // spec: speech R7 R11
+        let fixture = word_fixture();
+        let reference = normalized(&fixture);
+        // Drop words 8 and 9 (one-based), "tents the": the "the" before them must match its own reference.
+        assert_eq!([&*fixture[7].text, &*fixture[8].text], ["tents", "the"]);
+        let words: Vec<TimedWord> = fixture
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| !(7..=8).contains(k))
+            .map(|(_, w)| w.clone())
+            .collect();
+        let offsets = word_time_offsets(&words, &reference);
+        assert_eq!(offsets.len(), 124);
+        assert!(
+            offsets.iter().all(|&o| o == 0.0),
+            "every remaining word keeps its exact reference start: {offsets:?}"
+        );
+    }
+
+    /// Parakeet's word times on the 47 s English reference, against the reference's aligned words.
+    #[test]
+    #[ignore = "hardware: loads the Parakeet model from the models folder and checks the word times of the 47 s English reference on the CPU; DELIA_HW_TESTS=1"]
+    fn parakeet_times_the_words() {
+        // spec: speech R11
+        let rec = hardware_recognizer("parakeet_times_the_words", EngineKind::Parakeet);
+        let reference = normalized(&word_fixture());
+        assert!(
+            reference.len() == 126 && reference[0].0 == "concord" && reference[125].0 == "france",
+            "the fixture as built"
+        );
+        let samples = delia_audio::read_wav(&fixture("librispeech-6930-75918.wav")).unwrap();
+        let words = transcribe(&rec, &samples, EngineKind::Parakeet).expect("every chunk decodes");
+        let offsets = word_time_offsets(&words, &reference);
+        let within = offsets.iter().filter(|&&o| o <= 0.5).count();
+        let worst = offsets.iter().copied().fold(0.0, f64::max);
+        println!(
+            "{} of {} reference words matched, {within} within 0.5 s, worst {worst:.2} s",
+            offsets.len(),
+            reference.len()
+        );
+        let duration = crate::seconds(samples.len());
+        for w in &words {
+            assert!(
+                w.start.is_finite()
+                    && w.end.is_finite()
+                    && 0.0 <= w.start
+                    && w.start <= w.end
+                    && w.end <= duration + 1e-9,
+                "every word has finite times within the audio: {w:?}"
+            );
+        }
+        for pair in words.windows(2) {
+            assert!(
+                pair[0].end <= pair[1].start + 1e-9,
+                "words are in order: {:?} then {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+        assert!(
+            offsets.len() * 10 >= reference.len() * 9,
+            "at least 90 % of the reference words are found in order"
+        );
+        assert_eq!(
+            within,
+            offsets.len(),
+            "every matched word starts within 0.5 s of the reference"
+        );
     }
 }
