@@ -17,13 +17,17 @@
   import { onMount, untrack } from "svelte";
   import { S } from "../lib/strings.ts";
 
-  let { id, saved }: { id: string; saved: string } = $props();
+  let { id, saved, focus = false }: { id: string; saved: string; focus?: boolean } = $props();
 
   // Taken once: the note's later changes come from the recorder and the runner, which never change My notes (R11).
   const initial = untrack(() => myNotes.text(id, saved));
   let error = $state<string | null>(null);
+  let editor: HTMLTextAreaElement;
 
   onMount(() => {
+    if (untrack(() => focus)) {
+      editor.focus(); // setup R13: a draft opens with the cursor in it
+    }
     const unwatch = myNotes.watch(id, (e) => (error = e));
     void myNotes.flush(id); // a text whose save failed in an earlier editor is tried again
     return () => {
@@ -36,6 +40,7 @@
 <label class="my-notes">
   <span class="label">{S.notesMyNotes()}</span>
   <textarea
+    bind:this={editor}
     value={initial}
     oninput={(event) => myNotes.edit(id, event.currentTarget.value)}
     onblur={() => void myNotes.flush(id)}

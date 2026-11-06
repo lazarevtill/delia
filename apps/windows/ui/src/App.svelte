@@ -1,21 +1,28 @@
 <script lang="ts">
-  // The main window (design 7.9): a sidebar with every page, all usable during setup (setup R13), the recorder
-  // status and the note list shared by the Home and Notes pages.
+  // The main window (design 7.9): a sidebar with every page, Setup only until the launch after setup completes, all
+  // usable during setup (setup R13), the recorder status and the note list shared by the Home and Notes pages.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
-  import { newest } from "./lib/setup.ts";
+  import { COMPLETE_AT_LAUNCH, newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
   import { latest, newerStatus } from "./lib/notes.ts";
   import { S } from "./lib/strings.ts";
-  import { followingShown, noteOf, pageOf, withNote } from "./lib/view.ts";
+  import { followingShown, noteOf, pageOf, sidebar, withNote } from "./lib/view.ts";
+  import type { Page } from "./lib/view.ts";
   import Home from "./pages/Home.svelte";
   import Notes from "./pages/Notes.svelte";
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
 
   const COMMAND: Record<Action, string> = { retry: "setup_retry", skip: "setup_skip", runAgain: "setup_rerun" };
+  const TITLE: Record<Page, () => string> = {
+    home: S.pageHome,
+    notes: S.pageNotes,
+    settings: S.pageSettings,
+    setup: S.pageSetup,
+  };
 
   // The page and the selected note live in the URL: a window made again after a close opens at the closed one's URL.
   let page = $state(pageOf(new URL(location.href)));
@@ -127,10 +134,9 @@
 
 <nav aria-label={S.navLabel()}>
   <p class="app">{S.appName()}</p>
-  <a href="#home" data-page="home" aria-current={page === "home" ? "page" : undefined}>{S.pageHome()}</a>
-  <a href="#notes" data-page="notes" aria-current={page === "notes" ? "page" : undefined}>{S.pageNotes()}</a>
-  <a href="#settings" data-page="settings" aria-current={page === "settings" ? "page" : undefined}>{S.pageSettings()}</a>
-  <a href="#setup" data-page="setup" aria-current={page === "setup" ? "page" : undefined}>{S.pageSetup()}</a>
+  {#each sidebar(COMPLETE_AT_LAUNCH) as item (item)}
+    <a href="#{item}" data-page={item} aria-current={page === item ? "page" : undefined}>{TITLE[item]()}</a>
+  {/each}
 </nav>
 
 <main>

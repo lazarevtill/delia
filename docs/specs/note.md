@@ -9,6 +9,7 @@ Mac has no note store or export implementation. The rules below describe Windows
 - The Notes page lists loaded notes newest first and puts a new recording first, each with its title, local start time, length in minutes and status (R7).
 - When some notes could not be opened, the page says how many, below the list (R6).
 - A selected note shows its title, start time and length, its warnings, its progress while it is transcribed, and its transcript: each line with its speaker and time. A ready note in which no word was heard says so.
+- A draft, the note the first run opens on, is listed as "Not recorded yet" with its start time and no length, and opens with the cursor in My notes; Record records into it (R13, R14).
 - A selected note, in any status, has My notes: a plain text editor whose text is saved into the note as the user types (R11, R12). A save that fails says why below it, and the text stays.
 - A note with an error shows it. A failed note has Retry, unless its error is `audio-missing`.
 - A ready note has Export as Markdown (R4, R9), with the user's My notes before the transcript, and, while its audio is kept, Re-transcribe with a choice of Auto or Russian ([Recording and transcription](recording.md) R32).

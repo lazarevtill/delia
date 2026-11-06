@@ -1,7 +1,7 @@
 <script lang="ts">
   // The one Record/Stop button (recording R25, R26, R30) and Pause/Resume (R36): pinned at the top of the Home and
   // Notes pages, whatever the speech models are doing, disabled while an action is pending, keeping a failed action's
-  // error visible.
+  // error visible. Record records into the draft `into` names, else into a new note (note R14).
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
   import { clock, pauseAction, sourceLabel, warningLabel } from "../lib/notes.ts";
@@ -9,21 +9,22 @@
 
   let {
     status,
+    into = null,
     pending = $bindable(false),
     error = $bindable(null),
-  }: { status: StatusView; pending?: boolean; error?: string | null } = $props();
+  }: { status: StatusView; into?: string | null; pending?: boolean; error?: string | null } = $props();
 
   const recording = $derived(status.recording !== null);
   const pause = $derived(pauseAction(status));
 
-  async function run(command: string) {
+  async function run(command: string, args?: Record<string, unknown>) {
     if (pending) {
       return; // aria-disabled, not disabled: the button keeps keyboard focus while the action runs
     }
     pending = true;
     error = null;
     try {
-      await invoke(command);
+      await invoke(command, args);
     } catch (e) {
       error = String(e);
     } finally {
@@ -37,7 +38,7 @@
     <button
       type="button"
       class="record"
-      onclick={() => run(recording ? "notes_stop" : "notes_start")}
+      onclick={() => (recording ? run("notes_stop") : run("notes_start", { into }))}
       aria-disabled={pending}
       data-recording={recording ? "true" : undefined}
     >

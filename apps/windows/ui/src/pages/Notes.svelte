@@ -10,7 +10,9 @@
     noteWarnings,
     pauseAction,
     progressLabel,
+    recordInto,
     speakerName,
+    startsInMyNotes,
     statusLabel,
     waitingView,
     warningLabel,
@@ -19,6 +21,7 @@
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
   import MyNotes, { myNotes } from "../components/MyNotes.svelte";
+  import SetupSummary from "../components/SetupSummary.svelte";
 
   let {
     status,
@@ -120,7 +123,8 @@
 </script>
 
 <h1>{S.pageNotes()}</h1>
-<RecordControl {status} bind:pending bind:error />
+<SetupSummary {steps} />
+<RecordControl {status} into={recordInto(detail)} bind:pending bind:error />
 
 <div class="columns">
   <section class="list">
@@ -137,11 +141,13 @@
       >
         <span class="title">{note.title}</span>
         <span class="meta">
-          {S.notesMetaStatus(
-            note.startLocal,
-            String(minutes(note.startMs, note.endMs)),
-            waiting(note)?.label ?? statusLabel(note.status),
-          )}
+          {note.status === "draft"
+            ? S.notesMetaDraft(note.startLocal, statusLabel(note.status))
+            : S.notesMetaStatus(
+                note.startLocal,
+                String(minutes(note.startMs, note.endMs)),
+                waiting(note)?.label ?? statusLabel(note.status),
+              )}
         </span>
       </button>
     {/each}
@@ -155,7 +161,11 @@
       <p class="empty">{S.notesSelect()}</p>
     {:else}
       <h2>{detail.title}</h2>
-      <p class="meta">{S.notesMeta(detail.startLocal, String(minutes(detail.startMs, detail.endMs)))}</p>
+      <p class="meta">
+        {detail.status === "draft"
+          ? S.notesMetaDraft(detail.startLocal, statusLabel(detail.status))
+          : S.notesMeta(detail.startLocal, String(minutes(detail.startMs, detail.endMs)))}
+      </p>
       {#if detailPause !== null}
         {@const { command, label } = detailPause}
         <p class="pause-note">
@@ -203,7 +213,7 @@
         </p>
       {/if}
       {#key detail.id}
-        <MyNotes id={detail.id} saved={detail.myNotes} />
+        <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
       {/key}
       {#if detail.lines.length === 0 && detail.status === "ready"}
         <p class="empty">{S.notesNoSpeech()}</p>

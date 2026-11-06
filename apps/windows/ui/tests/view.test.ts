@@ -2,7 +2,15 @@
 // (docs/platforms/windows.md).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { followingShown, noteOf, pageOf, withNote } from "../src/lib/view.ts";
+import { followingShown, noteOf, pageOf, sidebar, withNote } from "../src/lib/view.ts";
+
+// spec: setup R13 R14
+test("Setup leaves the sidebar at the launch after setup completes, and stays a page", () => {
+  assert.deepEqual(sidebar(false), ["home", "notes", "settings", "setup"]);
+  assert.deepEqual(sidebar(true), ["home", "notes", "settings"]);
+  // Home's progress link and a window made again on Setup still reach it.
+  assert.equal(pageOf(new URL("http://tauri.localhost/index.html#setup")), "setup");
+});
 
 test("a selected note stays in the URL on every page, so a window made again finds it", () => {
   const notes = new URL("http://tauri.localhost/index.html#notes");

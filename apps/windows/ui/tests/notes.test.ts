@@ -14,6 +14,8 @@ import {
   progressLabel,
   speakerName,
   statusLabel,
+  recordInto,
+  startsInMyNotes,
   waitingView,
   warningLabel,
 } from "../src/lib/notes.ts";
@@ -70,8 +72,9 @@ test("latest keeps only the answer to the newest ask, whichever arrives last", a
 });
 
 test("every status, warning and error code of the note file has its own label", () => {
-  const statuses = ["recording", "processing", "ready", "failed"].map(statusLabel);
-  assert.equal(new Set(statuses).size, 4);
+  const statuses = ["draft", "recording", "processing", "ready", "failed"].map(statusLabel);
+  assert.equal(new Set(statuses).size, 5);
+  assert.ok(!statuses.includes("draft"), "a draft has a label of its own");
   const warnings = ["interrupted", "disconnected", "unavailable", "overrun", "write-failed"].map((code) =>
     warningLabel("microphone", code),
   );
@@ -113,4 +116,23 @@ test("a recording offers Pause, a paused one Resume, and no recording neither", 
   assert.deepEqual(pauseAction(recorderStatus), { command: "notes_resume", label: S.recordResume() });
   assert.equal(pauseAction({ ...recorderStatus, recording: null, paused: false }), null);
   assert.notEqual(S.recordPaused(), S.recordPause(), "the state and the action read differently");
+});
+
+// spec: note R13 R14
+test("Record on a draft records into it, and anywhere else makes a new note", () => {
+  const note = fixture();
+  assert.equal(recordInto({ ...note, status: "draft" }), note.id);
+  for (const status of ["recording", "processing", "ready", "failed"] as const) {
+    assert.equal(recordInto({ ...note, status }), null, status);
+  }
+  assert.equal(recordInto(null), null, "no note open");
+});
+
+// spec: setup R13, note R13
+test("a draft opens with the cursor in My notes, a note with a recording does not", () => {
+  const note = fixture();
+  assert.equal(startsInMyNotes({ ...note, status: "draft" }), true);
+  for (const status of ["recording", "processing", "ready", "failed"] as const) {
+    assert.equal(startsInMyNotes({ ...note, status }), false, status);
+  }
 });
