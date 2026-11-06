@@ -351,4 +351,69 @@ mod tests {
         );
         assert!(errors <= 7, "WER {:.2} % is over 12 %", wer * 100.0);
     }
+
+    /// The speech fixtures of `shared/fixtures/speech`.
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../shared/fixtures/speech"
+        ))
+        .join(name)
+    }
+
+    /// The engine for the hardware test `test`, which runs only with DELIA_HW_TESTS=1, loaded from the models folder
+    /// setup filled: `DELIA_MODELS_DIR`, else `models` in the data folder.
+    fn hardware_recognizer(test: &str, kind: EngineKind) -> Recognizer {
+        assert!(
+            std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
+            "{test} loads the {} model: set DELIA_HW_TESTS=1 to run it",
+            kind.set()
+        );
+        let models = std::env::var_os("DELIA_MODELS_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                delia_store::DataDir::system()
+                    .expect("the data folder")
+                    .root()
+                    .join("models")
+            });
+        assert!(
+            delia_net::set_installed(&models, kind.set()),
+            "{} is not installed in {}: run Delia's setup first",
+            kind.set(),
+            models.display()
+        );
+        Recognizer::load(&models, kind).unwrap_or_else(|e| panic!("{e:?}"))
+    }
+
+    /// Parakeet on the 38 s Spanish reference, from the models folder setup filled.
+    #[test]
+    #[ignore = "hardware: loads the Parakeet model from the models folder and transcribes the 38 s Spanish reference on the CPU; DELIA_HW_TESTS=1"]
+    fn parakeet_reads_the_spanish_reference() {
+        // spec: speech R10
+        let rec = hardware_recognizer("parakeet_reads_the_spanish_reference", EngineKind::Parakeet);
+        let reference =
+            normalized_words(&std::fs::read_to_string(fixture("fleurs-es.txt")).unwrap());
+        assert!(
+            reference.len() == 52 && reference[0] == "esto" && reference[51] == "m",
+            "the Spanish reference as built"
+        );
+        let samples = delia_audio::read_wav(&fixture("fleurs-es.wav")).unwrap();
+        let words = transcribe(&rec, &samples, EngineKind::Parakeet).expect("every chunk decodes");
+        let text = words
+            .iter()
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let errors = word_distance(&reference, &normalized_words(&text));
+        let wer = errors as f64 / reference.len() as f64;
+        println!("{text}");
+        println!(
+            "{} words, {errors} errors against {} reference words: WER {:.2} %",
+            words.len(),
+            reference.len(),
+            wer * 100.0
+        );
+        assert!(wer <= 0.10, "WER {:.2} % is over 10 %", wer * 100.0);
+    }
 }
