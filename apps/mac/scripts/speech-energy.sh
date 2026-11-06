@@ -23,7 +23,9 @@ print(identifier, *values, sep="\t")
 }
 # ps can see a root-owned sampler even when an unprivileged kill -0 would return EPERM.
 process_exists() { ps -p "$1" -o pid= > /dev/null 2>&1; }
-# Only wait(1) for a child after it has stopped; every polling wait has one shared deadline.
+descendants() { local c; for c in $(pgrep -P "$1"); do echo "$c"; descendants "$c"; done; }
+# Only wait(1) for a child after it has stopped; every polling wait has one shared deadline. SECONDS counts
+# whole seconds, so each deadline passes only after at least its configured time.
 await_exit() {
     local deadline=$((SECONDS + timeout_seconds)) pid alive
     while :; do
@@ -32,12 +34,12 @@ await_exit() {
             if [ -n "$pid" ] && process_exists "$pid"; then alive=1; fi
         done
         [ "$alive" -ne 0 ] || return 0
-        [ "$SECONDS" -lt "$deadline" ] || return 1
+        [ "$SECONDS" -le "$deadline" ] || return 1
         sleep "$poll_interval"
     done
 }
 stop_sampler() {
-    local target=${pmpid:-$pm} status=0 pid
+    local target=${pmpid:-$pm} status=0 pid kin
     [ -n "$pm" ] || return 0
     if process_exists "$target"; then
         if ! sampler_control kill -INT "$target"; then
@@ -48,15 +50,20 @@ stop_sampler() {
     if ! await_exit "$pmpid" "$pm"; then
         echo "speech-energy.sh: sampler did not terminate within $timeout_seconds s; sending SIGKILL" >&2
         status=1
-        # Signal the child first, then sudo as the fallback even when discovery failed.
-        for pid in "$pmpid" "$pm"; do
+        # sudo cannot relay SIGKILL: stop it so it starts nothing more, then kill all it started before it,
+        # so a sampler that discovery missed cannot outlive it.
+        if process_exists "$pm" && ! sampler_control kill -STOP "$pm"; then
+            echo "speech-energy.sh: sudo SIGSTOP failed for PID $pm" >&2
+        fi
+        kin=$(descendants "$pm")
+        for pid in "$pmpid" $kin "$pm"; do
             if [ -n "$pid" ] && process_exists "$pid"; then
                 if ! sampler_control kill -KILL "$pid"; then
                     echo "speech-energy.sh: sampler SIGKILL failed for PID $pid" >&2
                 fi
             fi
         done
-        if ! await_exit "$pmpid" "$pm"; then
+        if ! await_exit "$pmpid" $kin "$pm"; then
             echo "speech-energy.sh: sampler termination failed (sudo PID $pm, powermetrics PID ${pmpid:-unknown})" >&2
             return 1 # Keep both PIDs for cleanup; never wait on a process still running.
         fi
@@ -124,7 +131,7 @@ take_sample() {
     while [ "$(complete_samples "$active_capture")" -le "$before" ]; do
         process_exists "$pm" || fail "sampler died before a complete sample"
         sleep "$poll_interval"
-        [ "$SECONDS" -lt "$deadline" ] || fail "no complete sample after SIGINFO"
+        [ "$SECONDS" -le "$deadline" ] || fail "no complete sample after SIGINFO"
     done
 }
 sample() {
@@ -138,7 +145,7 @@ sample() {
     deadline=$((SECONDS + timeout_seconds))
     until pmpid=$(find_sampler "$pm"); do
         process_exists "$pm" || fail "powermetrics did not start"
-        [ "$SECONDS" -lt "$deadline" ] || fail "cannot discover powermetrics PID"
+        [ "$SECONDS" -le "$deadline" ] || fail "cannot discover powermetrics PID"
         sleep "$poll_interval"
     done
     if [ "$kind" = bench ]; then
