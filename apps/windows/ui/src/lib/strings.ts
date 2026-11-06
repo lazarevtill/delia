@@ -234,8 +234,8 @@ export const S = {
     return pick(en, ru);
   },
   recordNeedsModel(): string {
-    const en = "Recording turns on when the speech model has downloaded.";
-    const ru = "Запись станет доступна, когда загрузится модель распознавания.";
+    const en = "The speech model has not downloaded yet.";
+    const ru = "Модель распознавания ещё не загрузилась.";
     return pick(en, ru);
   },
   recordErrorNoAudio(): string {
@@ -316,6 +316,21 @@ export const S = {
   notesActionRetry(): string {
     const en = "Retry";
     const ru = "Повторить";
+    return pick(en, ru);
+  },
+  notesActionRetryDownload(): string {
+    const en = "Retry download";
+    const ru = "Повторить загрузку";
+    return pick(en, ru);
+  },
+  notesWaitingModel(): string {
+    const en = "Transcribing · waiting for the speech model";
+    const ru = "Расшифровка · ждёт модель распознавания";
+    return pick(en, ru);
+  },
+  notesWaitingPending(): string {
+    const en = "Transcription pending";
+    const ru = "Расшифровка отложена";
     return pick(en, ru);
   },
   notesActionExport(): string {
@@ -444,8 +459,8 @@ export const S = {
     return pick(en, ru);
   },
   recordNeedsGigaam(): string {
-    const en = "Russian recording turns on when the Russian model has downloaded.";
-    const ru = "Запись на русском станет доступна, когда загрузится модель для русского.";
+    const en = "The Russian model has not downloaded yet.";
+    const ru = "Модель для русского ещё не загрузилась.";
     return pick(en, ru);
   },
   notesActionRetranscribe(): string {

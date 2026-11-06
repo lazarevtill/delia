@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The Notes page (recording R22 to R25, note R9): Record pinned at the top, the list newest first, and the
+  // The Notes page (recording R22 to R25, R30, note R9): Record pinned at the top, the list newest first, and the
   // detail of the selected note.
   import { invoke } from "@tauri-apps/api/core";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
@@ -11,8 +11,10 @@
     progressLabel,
     speakerName,
     statusLabel,
+    waitingView,
     warningLabel,
   } from "../lib/notes.ts";
+  import type { Action, StepView } from "../lib/setup.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
 
@@ -21,12 +23,16 @@
     list,
     detail = $bindable(),
     progress,
+    steps,
+    onAction,
     onSelect,
   }: {
     status: StatusView;
     list: { notes: NoteListItem[]; unreadable: number };
     detail: NoteFile | null;
     progress: ProgressView | null;
+    steps: StepView[];
+    onAction: (action: Action, id: string) => void;
     onSelect: (id: string) => void;
   } = $props();
 
@@ -86,6 +92,17 @@
     });
   }
 
+  /** R30: what a note waiting for its engine shows, from that engine's setup step; null when it does not wait. */
+  function waiting(note: NoteListItem | undefined): { step: string; label: string; action: Action | null } | null {
+    if (note?.status !== "processing" || note.waitingFor === null) {
+      return null;
+    }
+    const step = note.waitingFor;
+    return { step, ...waitingView(steps.find((s) => s.id === step)) };
+  }
+
+  const detailWaiting = $derived(waiting(list.notes.find((n) => n.id === detail?.id)));
+
   const detailProgress = $derived(
     detail !== null && progress !== null && progress.id === detail.id && detail.status === "processing"
       ? progress
@@ -111,7 +128,11 @@
       >
         <span class="title">{note.title}</span>
         <span class="meta">
-          {S.notesMetaStatus(note.startLocal, String(minutes(note.startMs, note.endMs)), statusLabel(note.status))}
+          {S.notesMetaStatus(
+            note.startLocal,
+            String(minutes(note.startMs, note.endMs)),
+            waiting(note)?.label ?? statusLabel(note.status),
+          )}
         </span>
       </button>
     {/each}
@@ -152,7 +173,15 @@
           </button>
         {/if}
       {/if}
-      {#if detailProgress !== null}
+      {#if detailWaiting !== null}
+        <p class="progress">{detailWaiting.label}</p>
+        {#if detailWaiting.action !== null}
+          {@const { action, step } = detailWaiting}
+          <button type="button" onclick={() => onAction(action, step)}>
+            {S.notesActionRetryDownload()}
+          </button>
+        {/if}
+      {:else if detailProgress !== null}
         <p class="progress">
           {progressLabel(detailProgress.stage, detailProgress.doneMs, detailProgress.totalMs)}
         </p>

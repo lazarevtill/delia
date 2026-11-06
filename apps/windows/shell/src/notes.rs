@@ -49,11 +49,18 @@ pub fn open(
         NotesEvent::Recorder(status) => {
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
         }
+        NotesEvent::NeedsEngine(kind) => handle.state::<crate::setup::Setup>().prefer(kind),
     });
     let settings = load_settings(&data_dir);
     let notes = Arc::new(Notes::open(
         store,
-        Arc::new(SpeechEngines { models_dir }),
+        Arc::new(SpeechEngines {
+            models_dir,
+            downloading: Box::new({
+                let app = app.clone();
+                move |kind| app.state::<crate::setup::Setup>().downloading(kind)
+            }),
+        }),
         Labels {
             me: s::notes_speaker_me(),
             person: s::notes_speaker_person("{0}"),
@@ -91,6 +98,8 @@ struct NoteListItem {
     status: String,
     /// R32: the note's audio is still in its folder, ready for another engine.
     audio_kept: bool,
+    /// R30: the setup step of the engine the note waits for, while it does.
+    waiting_for: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -127,9 +136,6 @@ pub struct StatusView {
     seq: u64,
     recording: Option<String>,
     elapsed_ms: u64,
-    can_record: bool,
-    /// R30: why Record is off, already localized; `None` when Record is available.
-    needs: Option<String>,
     sources: Vec<SourceView>,
     progress: Option<ProgressView>,
 }
@@ -150,22 +156,10 @@ fn progress_view(progress: &Progress) -> ProgressView {
 
 fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     let state = app.state::<NotesState>();
-    let language = state.settings.lock().unwrap().meeting_language;
-    let installed = |kind: EngineKind| match kind {
-        EngineKind::Parakeet => state.notes.engines_installed(Language::Auto),
-        EngineKind::GigaAm => state.notes.engines_installed(Language::Russian),
-    };
-    let refusal = can_record(language, status.recording.is_some(), installed);
-    let (can_record, needs) = match refusal {
-        Ok(()) => (true, None),
-        Err(kind) => (false, Some(needs_text(kind))),
-    };
     StatusView {
         seq: NEXT_STATUS.fetch_add(1, Ordering::Relaxed),
         recording: status.recording.clone(),
         elapsed_ms: status.elapsed_ms,
-        can_record,
-        needs,
         sources: status
             .sources
             .iter()
@@ -190,7 +184,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     }
 }
 
-fn list_item(note: &Note, audio_kept: bool) -> NoteListItem {
+fn list_item(note: &Note, audio_kept: bool, waiting: Option<EngineKind>) -> NoteListItem {
     NoteListItem {
         id: note.id.clone(),
         title: note.title.clone(),
@@ -199,6 +193,7 @@ fn list_item(note: &Note, audio_kept: bool) -> NoteListItem {
         start_local: note.start_local.clone(),
         status: note.status.as_str().into(),
         audio_kept,
+        waiting_for: waiting.map(crate::setup::engine_step),
     }
 }
 
@@ -260,7 +255,7 @@ fn action_error(error: ActionError) -> String {
     }
 }
 
-/// R30: what Record or Re-transcribe says when the engine of the chosen language is not installed.
+/// R30: what a language change or Re-transcribe says when the engine of the chosen language is not installed.
 fn needs_text(kind: EngineKind) -> String {
     match kind {
         EngineKind::Parakeet => s::record_needs_model(),
@@ -277,23 +272,9 @@ fn join_error(error: impl std::fmt::Display) -> String {
 fn start_error(error: StartError) -> String {
     match error {
         StartError::AlreadyRecording => s::record_error_busy(),
-        StartError::ModelMissing(kind) => needs_text(kind),
         StartError::NoAudio => s::record_error_no_audio(),
         StartError::Io(reason) => s::record_error_other(&reason),
     }
-}
-
-/// R30: Record needs the engine of the chosen language; the error is the engine that is missing.
-fn can_record(
-    language: Language,
-    recording: bool,
-    installed: impl Fn(EngineKind) -> bool,
-) -> Result<(), EngineKind> {
-    let kind = EngineKind::for_language(language);
-    if recording || installed(kind) {
-        return Ok(()); // Stop stays available
-    }
-    Err(kind)
 }
 
 #[tauri::command(async)]
@@ -355,7 +336,13 @@ pub fn notes_list(state: State<NotesState>) -> ListAnswer {
     ListAnswer {
         notes: notes
             .iter()
-            .map(|note| list_item(note, state.notes.audio_kept(&note.id)))
+            .map(|note| {
+                list_item(
+                    note,
+                    state.notes.audio_kept(&note.id),
+                    state.notes.waiting(&note.id),
+                )
+            })
             .collect(),
         unreadable,
     }
@@ -464,13 +451,14 @@ pub async fn notes_status(
 #[cfg(test)]
 mod tests {
     use super::{
-        Changed, SourceView, StatusView, can_record, export_file_name, progress_view,
+        Changed, SourceView, StatusView, export_file_name, list_item, progress_view,
         set_meeting_language,
     };
     use delia_core::note::Language;
     use delia_notes::{Progress, ProgressStage};
     use delia_speech::EngineKind;
     use delia_store::DataDir;
+    use delia_store::note_file::parse_note;
     use delia_store::settings::{Settings, load_settings};
 
     // The three events the window listens to keep the shapes its code reads (ui/src/lib/note-file.ts).
@@ -497,8 +485,6 @@ mod tests {
             seq: 7,
             recording: Some(id.into()),
             elapsed_ms: 61000,
-            can_record: true,
-            needs: None,
             sources: vec![SourceView {
                 kind: "microphone".into(),
                 connected: true,
@@ -516,23 +502,18 @@ mod tests {
 
     // spec: recording R30
     #[test]
-    fn can_record_needs_the_engine_of_the_chosen_language() {
-        let none = |_: EngineKind| false;
-        let all = |_: EngineKind| true;
+    fn a_waiting_note_names_the_setup_step_of_its_engine() {
+        let note = parse_note(include_bytes!(
+            "../../../../shared/fixtures/note/valid/recording.json"
+        ))
+        .unwrap();
+        let item = |waiting| serde_json::to_value(list_item(&note, true, waiting)).unwrap();
+        assert_eq!(item(Some(EngineKind::GigaAm))["waitingFor"], "model-gigaam");
         assert_eq!(
-            can_record(Language::Auto, false, none),
-            Err(EngineKind::Parakeet)
+            item(Some(EngineKind::Parakeet))["waitingFor"],
+            "model-parakeet"
         );
-        assert_eq!(
-            can_record(Language::Russian, false, none),
-            Err(EngineKind::GigaAm)
-        );
-        assert_eq!(can_record(Language::Russian, false, all), Ok(()));
-        assert_eq!(
-            can_record(Language::Auto, true, none),
-            Ok(()),
-            "Stop stays available"
-        );
+        assert!(item(None)["waitingFor"].is_null());
     }
 
     // spec: recording R28

@@ -7,6 +7,7 @@ The app downloader and model setup steps are Windows-only. Mac speech tests and 
 ## What the user sees
 
 - Nobody fetches a model by hand. Guided setup downloads each model set in the background as one of its steps ([Guided setup](setup.md)), and the running step shows how far it is in percent.
+- The sets download one at a time, the speech model a note needs first ([Guided setup](setup.md) R17).
 - A failed download shows why, with Retry. A download that was cut off starts again from the beginning on Retry or at the next launch.
 
 ## Manifest

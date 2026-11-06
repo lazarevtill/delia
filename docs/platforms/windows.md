@@ -44,7 +44,7 @@ Only one Delia runs at a time. A second launch exits with code 0 before it touch
 - Each automatic step runs on its own background thread. After every event it attempts to save `setup-state.json`, unless reading the saved state failed at launch. A save error is logged; it does not roll back the runner.
 - A step that panics fails with the reason `setup.fail.crashed`, "The check stopped unexpectedly.", and its slot is freed (R4).
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
-- `model-parakeet`, `model-gigaam` and `model-diarizer` each download their set through `delia-net` into `models\<set>\` and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event.
+- `model-diarizer`, `model-parakeet` and `model-gigaam` each download their set through `delia-net` into `models\<set>\`, one set at a time in the order of setup R17, and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event. A note that records or waits with an engine not installed asks for that engine's set first.
 - `mic-test` and `system-audio-test` open their device, as below, for `probeSeconds` and keep only whether audio arrived and how loud it was.
 - `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
 - The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
@@ -67,10 +67,10 @@ The window talks to the recorder, the notes and the settings through these comma
 
 | Command | What it does |
 |---|---|
-| `notes_list()` | Returns `{"notes", "unreadable"}`: every cached note in list order (note R7), as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept"}`, and how many note files could not be opened at launch. |
+| `notes_list()` | Returns `{"notes", "unreadable"}`: every cached note in list order (note R7), as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept", "waitingFor"}`, where `waitingFor` is the setup step of the engine a note waits for ([Recording and transcription](../specs/recording.md) R30) or `null`, and how many note files could not be opened at launch. |
 | `notes_get(id)` | Returns the in-memory note in the file schema ([Note file](../specs/note.md)), or `null`. |
 | `notes_status()` | Returns the recorder's status, the same shape as `recorder-status`. |
-| `notes_start()` | Starts a recording in the meeting language and returns the new note's id ([Recording and transcription](../specs/recording.md) R25, R30). |
+| `notes_start()` | Starts a recording in the meeting language, whether or not its engine is installed, and returns the new note's id ([Recording and transcription](../specs/recording.md) R25, R30). |
 | `notes_stop()` | Stops the recording and hands the note to the runner. |
 | `notes_retry(id)` | Runs a failed note again. |
 | `notes_retranscribe(id, language)` | Transcribes a ready note again with the engine of `auto` or `ru` (R32). |
@@ -83,9 +83,9 @@ The window talks to the recorder, the notes and the settings through these comma
 |---|---|
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). Auto's detection reports the microphone's progress too; when it switches to GigaAM (R29), the progress starts over. |
-| `recorder-status` | `{"seq", "recording", "elapsedMs", "canRecord", "needs", "sources", "progress"}`: the recording's id or `null`, whether Record is available and, if not, why (R30), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
+| `recorder-status` | `{"seq", "recording", "elapsedMs", "sources", "progress"}`: the recording's id or `null`, and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
 
-`ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`. The shell allocates this number while serializing a status, after the recorder snapshot was read, so it orders serialization rather than capture. The window asks `notes_status()` again after a setup change, a note change and a language change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.
+`ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`. The shell allocates this number while serializing a status, after the recorder snapshot was read, so it orders serialization rather than capture. The window asks `notes_status()` again after a note change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.
 
 ## Audio devices
 

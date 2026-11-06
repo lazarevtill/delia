@@ -5,7 +5,7 @@
 
 use delia_audio::{SAMPLE_RATE, Source, default_device, read_wav};
 use delia_core::text::{normalized_words, word_distance};
-use delia_notes::{Labels, Notes, SpeechEngines};
+use delia_notes::{Labels, Notes, NotesEvent, SpeechEngines};
 use delia_speech::{EngineKind, Recognizer, transcribe};
 use delia_store::notes::NoteStore;
 use std::path::{Path, PathBuf};
@@ -133,6 +133,7 @@ fn a_played_recording_comes_back_as_a_transcript() {
         store,
         std::sync::Arc::new(SpeechEngines {
             models_dir: models.clone(),
+            downloading: Box::new(|_| false),
         }),
         Labels {
             me: "Me".into(),
@@ -282,7 +283,10 @@ fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
     let _ = std::fs::remove_dir_all(&temp);
     let notes = Notes::open(
         NoteStore::at(temp.clone()).unwrap(),
-        std::sync::Arc::new(SpeechEngines { models_dir: models }),
+        std::sync::Arc::new(SpeechEngines {
+            models_dir: models,
+            downloading: Box::new(|_| false),
+        }),
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
@@ -326,6 +330,68 @@ fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
         assert!(wav_ms <= note_ms, "{wav} keeps audio from after the click");
     }
     assert!(notes.wait_idle(Duration::from_secs(120)));
+    let _ = std::fs::remove_dir_all(temp);
+}
+
+// spec: recording R25 R30 setup R17
+#[test]
+#[ignore = "hardware: records the microphone and the computer's sound for a moment, with no speech model; DELIA_HW_TESTS=1"]
+fn record_with_no_model_installed_keeps_the_audio_and_waits_for_the_engine() {
+    assert!(
+        std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
+        "record_with_no_model_installed_keeps_the_audio_and_waits_for_the_engine opens the audio devices: set DELIA_HW_TESTS=1 to run it"
+    );
+    let temp = std::env::temp_dir().join(format!("delia-hw-no-model-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    let needs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let heard = std::sync::Arc::clone(&needs);
+    let notes = Notes::open(
+        NoteStore::at(temp.join("notes")).unwrap(),
+        std::sync::Arc::new(SpeechEngines {
+            models_dir: temp.join("models"), // empty: no engine is installed
+            downloading: Box::new(|_| true),
+        }),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        delia_audio::audio_retention_bytes(),
+        std::sync::Arc::new(move |event| {
+            if let NotesEvent::NeedsEngine(kind) = event {
+                heard.lock().unwrap().push(kind);
+            }
+        }),
+    );
+    let id = notes
+        .start(
+            "hw no model".into(),
+            "2026-11-06 00:00".into(),
+            delia_core::note::Language::Auto,
+        )
+        .unwrap_or_else(|e| panic!("Record waited for a model: {e:?}"));
+    assert_eq!(
+        needs.lock().unwrap().first(),
+        Some(&EngineKind::Parakeet),
+        "Record asks for its engine's download first"
+    );
+    std::thread::sleep(Duration::from_secs(1));
+    notes.stop().unwrap();
+    assert!(notes.wait_idle(Duration::from_secs(30)));
+    let note = notes.get(&id).expect("the note");
+    assert_eq!(
+        note.status,
+        delia_core::note::NoteStatus::Processing,
+        "{note:?}"
+    );
+    assert_eq!(note.error, None);
+    assert_eq!(notes.waiting(&id), Some(EngineKind::Parakeet));
+    let kept: Vec<&str> = ["mic.wav", "system.wav"]
+        .into_iter()
+        .filter(|wav| temp.join("notes").join(&id).join(wav).exists())
+        .collect();
+    println!("kept {kept:?} for note {id}, waiting for Parakeet");
+    assert!(!kept.is_empty(), "the recording kept its audio");
     let _ = std::fs::remove_dir_all(temp);
 }
 

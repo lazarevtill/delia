@@ -177,8 +177,8 @@
       "ru": "Не подключено"
     },
     "record.needs-model": {
-      "en": "Recording turns on when the speech model has downloaded.",
-      "ru": "Запись станет доступна, когда загрузится модель распознавания."
+      "en": "The speech model has not downloaded yet.",
+      "ru": "Модель распознавания ещё не загрузилась."
     },
     "record.error.no-audio": {
       "en": "Neither the microphone nor the computer's sound could be opened.",
@@ -243,6 +243,18 @@
     "notes.action.retry": {
       "en": "Retry",
       "ru": "Повторить"
+    },
+    "notes.action.retry-download": {
+      "en": "Retry download",
+      "ru": "Повторить загрузку"
+    },
+    "notes.waiting.model": {
+      "en": "Transcribing · waiting for the speech model",
+      "ru": "Расшифровка · ждёт модель распознавания"
+    },
+    "notes.waiting.pending": {
+      "en": "Transcription pending",
+      "ru": "Расшифровка отложена"
     },
     "notes.action.export": {
       "en": "Export as Markdown",
@@ -345,8 +357,8 @@
       "ru": "Язык"
     },
     "record.needs-gigaam": {
-      "en": "Russian recording turns on when the Russian model has downloaded.",
-      "ru": "Запись на русском станет доступна, когда загрузится модель для русского."
+      "en": "The Russian model has not downloaded yet.",
+      "ru": "Модель для русского ещё не загрузилась."
     },
     "notes.action.retranscribe": {
       "en": "Re-transcribe",

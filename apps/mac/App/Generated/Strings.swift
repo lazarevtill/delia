@@ -291,8 +291,8 @@ enum S {
     }
 
     static func recordNeedsModel() -> String {
-        let en = "Recording turns on when the speech model has downloaded."
-        let ru = "Запись станет доступна, когда загрузится модель распознавания."
+        let en = "The speech model has not downloaded yet."
+        let ru = "Модель распознавания ещё не загрузилась."
         return pick(en, ru)
     }
 
@@ -389,6 +389,24 @@ enum S {
     static func notesActionRetry() -> String {
         let en = "Retry"
         let ru = "Повторить"
+        return pick(en, ru)
+    }
+
+    static func notesActionRetryDownload() -> String {
+        let en = "Retry download"
+        let ru = "Повторить загрузку"
+        return pick(en, ru)
+    }
+
+    static func notesWaitingModel() -> String {
+        let en = "Transcribing · waiting for the speech model"
+        let ru = "Расшифровка · ждёт модель распознавания"
+        return pick(en, ru)
+    }
+
+    static func notesWaitingPending() -> String {
+        let en = "Transcription pending"
+        let ru = "Расшифровка отложена"
         return pick(en, ru)
     }
 
@@ -543,8 +561,8 @@ enum S {
     }
 
     static func recordNeedsGigaam() -> String {
-        let en = "Russian recording turns on when the Russian model has downloaded."
-        let ru = "Запись на русском станет доступна, когда загрузится модель для русского."
+        let en = "The Russian model has not downloaded yet."
+        let ru = "Модель для русского ещё не загрузилась."
         return pick(en, ru)
     }
 

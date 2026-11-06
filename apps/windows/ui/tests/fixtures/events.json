@@ -12,8 +12,6 @@
     "seq": 7,
     "recording": "1762070400000",
     "elapsedMs": 61000,
-    "canRecord": true,
-    "needs": null,
     "sources": [
       {
         "kind": "microphone",

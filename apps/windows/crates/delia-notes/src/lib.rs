@@ -43,19 +43,19 @@ pub struct RecorderStatus {
     pub sources: Vec<TrackStatus>,
 }
 
-/// What the app is told: a note changed on disk, the runner moved, or the recorder reported.
+/// What the app is told: a note changed on disk, the runner moved, the recorder reported, or a note records or waits
+/// with an engine that is not installed, whose download then goes first (R30, setup R17).
 pub enum NotesEvent {
     Changed(String),
     Progress(Progress),
     Recorder(RecorderStatus),
+    NeedsEngine(delia_speech::EngineKind),
 }
 
-/// Why a recording did not start (R25).
+/// Why a recording did not start (R25). A missing engine is never one (R30).
 #[derive(Debug, PartialEq, Eq)]
 pub enum StartError {
     AlreadyRecording,
-    /// R30: the engine of the chosen language is not installed.
-    ModelMissing(delia_speech::EngineKind),
     NoAudio,
     Io(String),
 }
@@ -107,9 +107,48 @@ struct Inner {
     /// One decoder per engine, shared by the runner and the live transcript while either holds it, so a recording
     /// made while another note is processing never loads a model twice.
     decoders: Mutex<Vec<(delia_speech::EngineKind, Weak<dyn Decoder>)>>,
+    /// R30: the notes waiting for an engine, in the order they began to wait, each with whether it waits only while the
+    /// engine downloads (Auto's switch to GigaAM, R29). Memory only: at launch R22 runs each again, and it waits again
+    /// while its engine is missing.
+    waiting: Mutex<Vec<(String, delia_speech::EngineKind, bool)>>,
+}
+
+/// Whether a run has its engine (R29, R30).
+#[derive(PartialEq, Eq)]
+pub(crate) enum EngineState {
+    Installed,
+    /// The note waits for it, and the run ends.
+    Waiting,
+    /// Not installed and not downloading: Auto stays on Parakeet.
+    Missing,
 }
 
 impl Inner {
+    /// R30: whether the engine is installed; when it is not, the note waits for it, still processing and with its
+    /// audio. With `while_downloading` (R29) it waits only while the engine downloads. The check and the wait share
+    /// the lock `Notes::engines_changed` takes, so an engine that lands between the two still runs the note.
+    fn engine_or_wait(
+        &self,
+        id: &str,
+        kind: delia_speech::EngineKind,
+        while_downloading: bool,
+    ) -> EngineState {
+        let mut waiting = self.waiting.lock().unwrap();
+        if self.engines.installed(kind) {
+            return EngineState::Installed;
+        }
+        if while_downloading && !self.engines.downloading(kind) {
+            return EngineState::Missing;
+        }
+        if !waiting.iter().any(|(waiting, ..)| waiting == id) {
+            waiting.push((id.to_string(), kind, while_downloading));
+        }
+        drop(waiting);
+        (self.emit)(NotesEvent::Changed(id.to_string()));
+        (self.emit)(NotesEvent::NeedsEngine(kind));
+        EngineState::Waiting
+    }
+
     fn note(&self, id: &str) -> Option<Note> {
         self.notes
             .lock()
@@ -371,6 +410,7 @@ impl Notes {
             last_progress: Mutex::new(None),
             monitors: AtomicU64::new(0),
             decoders: Mutex::new(Vec::new()),
+            waiting: Mutex::new(Vec::new()),
         });
         std::thread::Builder::new()
             .name("delia-notes".into())
@@ -426,8 +466,8 @@ impl Notes {
         self.inner.note(id)
     }
 
-    /// R25, R26: starts a recording from one click. Both sources open onto one timeline; a source that does not
-    /// open records alone with `unavailable`, and when neither opens nothing is saved.
+    /// R25, R26: starts a recording from one click, whatever the engines are doing (R30). Both sources open onto one
+    /// timeline; a source that does not open records alone with `unavailable`, and when neither opens nothing is saved.
     pub fn start(
         &self,
         title: String,
@@ -450,10 +490,6 @@ impl Notes {
         start_local: String,
         language: delia_core::note::Language,
     ) -> Result<String, StartError> {
-        let kind = delia_speech::EngineKind::for_language(language);
-        if !self.inner.engines.installed(kind) {
-            return Err(StartError::ModelMissing(kind));
-        }
         let start_ms = delia_store::now_ms();
         let id = self
             .inner
@@ -503,6 +539,11 @@ impl Notes {
         notes.insert(0, note); // newest first
         drop(notes);
         (self.inner.emit)(NotesEvent::Changed(id.clone()));
+        // R30, setup R17: the engine of the note being recorded downloads first.
+        let kind = delia_speech::EngineKind::for_language(language);
+        if !self.inner.engines.installed(kind) {
+            (self.inner.emit)(NotesEvent::NeedsEngine(kind));
+        }
         // The recording is in its slot before its watch thread starts, whose first tick would otherwise find no
         // recording and end; a Stop in between wakes the thread, which then ends at once.
         let (wake, wake_rx) = mpsc::sync_channel::<()>(1);
@@ -581,7 +622,8 @@ impl Notes {
 
     /// R34: every `live.intervalMs`, each source's newest stretch is decoded with the note's engine, and its words land
     /// in the note as a live line: the microphone as Me, the computer's sound as Others. The decoder loads here, so
-    /// Record returns at once; without it the recording goes on with no live transcript.
+    /// Record returns at once: at the start when the engine is installed, else once setup installs it (R30). A decoder
+    /// that fails to load leaves the recording with no live transcript.
     fn spawn_live(
         &self,
         id: String,
@@ -593,21 +635,27 @@ impl Notes {
         std::thread::Builder::new()
             .name(format!("delia-live-{number}"))
             .spawn(move || {
-                let decoder =
-                    match inner.shared_decoder(delia_speech::EngineKind::for_language(language)) {
-                        Ok(decoder) => decoder,
-                        Err(e) => {
-                            eprintln!("no live transcript for note {id}: {e}");
-                            return;
-                        }
-                    };
+                let engine = delia_speech::EngineKind::for_language(language);
                 let interval = Duration::from_millis(audio_config().live.interval_ms);
+                let mut decoder = None;
                 let mut next_line = 1;
                 loop {
+                    if decoder.is_none() && inner.engines.installed(engine) {
+                        match inner.shared_decoder(engine) {
+                            Ok(found) => decoder = Some(found),
+                            Err(e) => {
+                                eprintln!("no live transcript for note {id}: {e}");
+                                return;
+                            }
+                        }
+                    }
                     match wake_rx.recv_timeout(interval) {
                         Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                     }
+                    let Some(decoder) = decoder.as_ref() else {
+                        continue; // R30: no live lines before the engine is installed
+                    };
                     for (index, kind) in [SourceKind::Microphone, SourceKind::System]
                         .into_iter()
                         .enumerate()
@@ -746,13 +794,6 @@ impl Notes {
         }
     }
 
-    /// Whether the engine for a language is installed: whether Record can start (R25).
-    pub fn engines_installed(&self, language: delia_core::note::Language) -> bool {
-        self.inner
-            .engines
-            .installed(delia_speech::EngineKind::for_language(language))
-    }
-
     pub fn status(&self) -> RecorderStatus {
         let slot = self.inner.recorder.lock().unwrap();
         match slot.as_ref() {
@@ -762,6 +803,37 @@ impl Notes {
                 sources: live.recorder.statuses(),
             },
             None => RecorderStatus::default(),
+        }
+    }
+
+    /// R30: the engine a note waits for, while it does.
+    pub fn waiting(&self, id: &str) -> Option<delia_speech::EngineKind> {
+        self.inner
+            .waiting
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(waiting, ..)| waiting == id)
+            .map(|(_, kind, _)| *kind)
+    }
+
+    /// R30: setup changed a model step. Every note waiting for an engine that is now installed runs again from
+    /// `stop`, in the order the notes began to wait; so does an Auto note waiting for GigaAM once GigaAM no longer
+    /// downloads (R29).
+    pub fn engines_changed(&self) {
+        let engines = &self.inner.engines;
+        let ready: Vec<String> = {
+            let mut waiting = self.inner.waiting.lock().unwrap();
+            let (ready, still): (Vec<_>, Vec<_>) =
+                waiting.drain(..).partition(|(_, kind, while_downloading)| {
+                    engines.installed(*kind) || (*while_downloading && !engines.downloading(*kind))
+                });
+            *waiting = still;
+            ready.into_iter().map(|(id, ..)| id).collect()
+        };
+        for id in ready {
+            (self.inner.emit)(NotesEvent::Changed(id.clone()));
+            self.inner.queue(runner::Job::Stop(id));
         }
     }
 
