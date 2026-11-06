@@ -183,7 +183,7 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
             };
         }
         let Some(next_event) = next else {
-            return; // a MarkFailed batch ends the run
+            return; // a MarkFailed batch, or a wait for the engine (R30), ends the run
         };
         event = next_event;
     }
@@ -191,7 +191,7 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
 
 /// R2: the WAVs are planned into chunks, one chunk's worth read at a time, and a missing end time becomes the start plus the
 /// longest WAV (R22). R29: Auto on Parakeet, with GigaAM installed, reads the microphone's first speech and switches
-/// the run to GigaAM when it is mostly Cyrillic.
+/// the run to GigaAM when it is mostly Cyrillic. R30: with the engine missing, the note waits for it and the run ends.
 fn prepare(
     inner: &Inner,
     id: &str,
@@ -199,11 +199,8 @@ fn prepare(
     plan: &mut Plan,
     state: &mut RunState,
 ) -> Option<Ev> {
-    if !inner.engines.installed(*kind) {
-        return Some(Ev::StepFailed {
-            code: ErrorCode::ModelMissing,
-            detail: kind.set().to_string(),
-        });
+    if !inner.installed_or_wait(id, *kind) {
+        return None;
     }
     let note = inner.note(id)?;
     let detect = note.language == Language::Auto

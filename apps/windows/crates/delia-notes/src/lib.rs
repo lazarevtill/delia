@@ -107,9 +107,28 @@ struct Inner {
     /// One decoder per engine, shared by the runner and the live transcript while either holds it, so a recording
     /// made while another note is processing never loads a model twice.
     decoders: Mutex<Vec<(delia_speech::EngineKind, Weak<dyn Decoder>)>>,
+    /// R30: the notes waiting for an engine, in the order they began to wait. Memory only: at launch R22 runs each
+    /// again, and it waits again while its engine is missing.
+    waiting: Mutex<Vec<(String, delia_speech::EngineKind)>>,
 }
 
 impl Inner {
+    /// R30: whether the engine is installed; when it is not, the note waits for it, still processing and with its
+    /// audio. The check and the wait share the lock `Notes::engines_changed` takes, so an engine that lands between
+    /// the two still runs the note.
+    fn installed_or_wait(&self, id: &str, kind: delia_speech::EngineKind) -> bool {
+        let mut waiting = self.waiting.lock().unwrap();
+        if self.engines.installed(kind) {
+            return true;
+        }
+        if !waiting.iter().any(|(waiting, _)| waiting == id) {
+            waiting.push((id.to_string(), kind));
+        }
+        drop(waiting);
+        (self.emit)(NotesEvent::Changed(id.to_string()));
+        false
+    }
+
     fn note(&self, id: &str) -> Option<Note> {
         self.notes
             .lock()
@@ -371,6 +390,7 @@ impl Notes {
             last_progress: Mutex::new(None),
             monitors: AtomicU64::new(0),
             decoders: Mutex::new(Vec::new()),
+            waiting: Mutex::new(Vec::new()),
         });
         std::thread::Builder::new()
             .name("delia-notes".into())
@@ -762,6 +782,34 @@ impl Notes {
                 sources: live.recorder.statuses(),
             },
             None => RecorderStatus::default(),
+        }
+    }
+
+    /// R30: the engine a note waits for, while it does.
+    pub fn waiting(&self, id: &str) -> Option<delia_speech::EngineKind> {
+        self.inner
+            .waiting
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(waiting, _)| waiting == id)
+            .map(|(_, kind)| *kind)
+    }
+
+    /// R30: setup changed a model step. Every note waiting for an engine that is now installed runs again from
+    /// `stop`, in the order the notes began to wait.
+    pub fn engines_changed(&self) {
+        let ready: Vec<String> = {
+            let mut waiting = self.inner.waiting.lock().unwrap();
+            let (ready, still): (Vec<_>, Vec<_>) = waiting
+                .drain(..)
+                .partition(|(_, kind)| self.inner.engines.installed(*kind));
+            *waiting = still;
+            ready.into_iter().map(|(id, _)| id).collect()
+        };
+        for id in ready {
+            (self.inner.emit)(NotesEvent::Changed(id.clone()));
+            self.inner.queue(runner::Job::Stop(id));
         }
     }
 
