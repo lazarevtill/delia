@@ -133,6 +133,7 @@ fn a_played_recording_comes_back_as_a_transcript() {
         store,
         std::sync::Arc::new(SpeechEngines {
             models_dir: models.clone(),
+            downloading: Box::new(|_| false),
         }),
         Labels {
             me: "Me".into(),
@@ -282,7 +283,10 @@ fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
     let _ = std::fs::remove_dir_all(&temp);
     let notes = Notes::open(
         NoteStore::at(temp.clone()).unwrap(),
-        std::sync::Arc::new(SpeechEngines { models_dir: models }),
+        std::sync::Arc::new(SpeechEngines {
+            models_dir: models,
+            downloading: Box::new(|_| false),
+        }),
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),

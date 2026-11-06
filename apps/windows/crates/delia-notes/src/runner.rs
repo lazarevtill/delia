@@ -6,8 +6,8 @@
 //! (R2 to R9). The completed note is saved before its audio is released (R6), and a failed save keeps the audio
 //! and the note's earlier lines.
 
-use crate::Inner;
 use crate::engines::Decoder;
+use crate::{EngineState, Inner};
 use delia_audio::{SAMPLE_RATE, read_wav_range, wav_len};
 use delia_core::language::{heard_enough, sounds_russian};
 use delia_core::note::{ErrorCode, Language, NoteStatus, SourceKind, VoicePrint};
@@ -190,8 +190,9 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
 }
 
 /// R2: the WAVs are planned into chunks, one chunk's worth read at a time, and a missing end time becomes the start plus the
-/// longest WAV (R22). R29: Auto on Parakeet, with GigaAM installed, reads the microphone's first speech and switches
-/// the run to GigaAM when it is mostly Cyrillic. R30: with the engine missing, the note waits for it and the run ends.
+/// longest WAV (R22). R29: Auto on Parakeet, with GigaAM installed or downloading, reads the microphone's first speech
+/// and switches the run to GigaAM when it is mostly Cyrillic, waiting for GigaAM while it downloads. R30: with the
+/// engine missing, the note waits for it and the run ends.
 fn prepare(
     inner: &Inner,
     id: &str,
@@ -199,13 +200,14 @@ fn prepare(
     plan: &mut Plan,
     state: &mut RunState,
 ) -> Option<Ev> {
-    if !inner.installed_or_wait(id, *kind) {
+    if inner.engine_or_wait(id, *kind, false) != EngineState::Installed {
         return None;
     }
     let note = inner.note(id)?;
     let detect = note.language == Language::Auto
         && *kind == EngineKind::Parakeet
-        && inner.engines.installed(EngineKind::GigaAm);
+        && (inner.engines.installed(EngineKind::GigaAm)
+            || inner.engines.downloading(EngineKind::GigaAm));
     let mut longest_ms = 0;
     *plan = Plan::default();
     for source_kind in [SourceKind::Microphone, SourceKind::System] {
@@ -242,10 +244,17 @@ fn prepare(
         }
     }
     if detect && first_speech_is_russian(inner, id, plan, state) {
-        *kind = EngineKind::GigaAm;
-        state.decoder = None;
-        state.detected.clear();
-        plan.chunks = std::mem::take(&mut plan.gigaam_chunks);
+        match inner.engine_or_wait(id, EngineKind::GigaAm, true) {
+            EngineState::Installed => {
+                *kind = EngineKind::GigaAm;
+                state.decoder = None;
+                state.detected.clear();
+                plan.chunks = std::mem::take(&mut plan.gigaam_chunks);
+            }
+            // Detection runs again when GigaAM lands, or stops downloading.
+            EngineState::Waiting => return None,
+            EngineState::Missing => {}
+        }
     }
     plan.gigaam_chunks.clear();
     if note.end_ms.is_none() {

@@ -107,26 +107,45 @@ struct Inner {
     /// One decoder per engine, shared by the runner and the live transcript while either holds it, so a recording
     /// made while another note is processing never loads a model twice.
     decoders: Mutex<Vec<(delia_speech::EngineKind, Weak<dyn Decoder>)>>,
-    /// R30: the notes waiting for an engine, in the order they began to wait. Memory only: at launch R22 runs each
-    /// again, and it waits again while its engine is missing.
-    waiting: Mutex<Vec<(String, delia_speech::EngineKind)>>,
+    /// R30: the notes waiting for an engine, in the order they began to wait, each with whether it waits only while the
+    /// engine downloads (Auto's switch to GigaAM, R29). Memory only: at launch R22 runs each again, and it waits again
+    /// while its engine is missing.
+    waiting: Mutex<Vec<(String, delia_speech::EngineKind, bool)>>,
+}
+
+/// Whether a run has its engine (R29, R30).
+#[derive(PartialEq, Eq)]
+pub(crate) enum EngineState {
+    Installed,
+    /// The note waits for it, and the run ends.
+    Waiting,
+    /// Not installed and not downloading: Auto stays on Parakeet.
+    Missing,
 }
 
 impl Inner {
     /// R30: whether the engine is installed; when it is not, the note waits for it, still processing and with its
-    /// audio. The check and the wait share the lock `Notes::engines_changed` takes, so an engine that lands between
-    /// the two still runs the note.
-    fn installed_or_wait(&self, id: &str, kind: delia_speech::EngineKind) -> bool {
+    /// audio. With `while_downloading` (R29) it waits only while the engine downloads. The check and the wait share
+    /// the lock `Notes::engines_changed` takes, so an engine that lands between the two still runs the note.
+    fn engine_or_wait(
+        &self,
+        id: &str,
+        kind: delia_speech::EngineKind,
+        while_downloading: bool,
+    ) -> EngineState {
         let mut waiting = self.waiting.lock().unwrap();
         if self.engines.installed(kind) {
-            return true;
+            return EngineState::Installed;
         }
-        if !waiting.iter().any(|(waiting, _)| waiting == id) {
-            waiting.push((id.to_string(), kind));
+        if while_downloading && !self.engines.downloading(kind) {
+            return EngineState::Missing;
+        }
+        if !waiting.iter().any(|(waiting, ..)| waiting == id) {
+            waiting.push((id.to_string(), kind, while_downloading));
         }
         drop(waiting);
         (self.emit)(NotesEvent::Changed(id.to_string()));
-        false
+        EngineState::Waiting
     }
 
     fn note(&self, id: &str) -> Option<Note> {
@@ -792,20 +811,23 @@ impl Notes {
             .lock()
             .unwrap()
             .iter()
-            .find(|(waiting, _)| waiting == id)
-            .map(|(_, kind)| *kind)
+            .find(|(waiting, ..)| waiting == id)
+            .map(|(_, kind, _)| *kind)
     }
 
     /// R30: setup changed a model step. Every note waiting for an engine that is now installed runs again from
-    /// `stop`, in the order the notes began to wait.
+    /// `stop`, in the order the notes began to wait; so does an Auto note waiting for GigaAM once GigaAM no longer
+    /// downloads (R29).
     pub fn engines_changed(&self) {
+        let engines = &self.inner.engines;
         let ready: Vec<String> = {
             let mut waiting = self.inner.waiting.lock().unwrap();
-            let (ready, still): (Vec<_>, Vec<_>) = waiting
-                .drain(..)
-                .partition(|(_, kind)| self.inner.engines.installed(*kind));
+            let (ready, still): (Vec<_>, Vec<_>) =
+                waiting.drain(..).partition(|(_, kind, while_downloading)| {
+                    engines.installed(*kind) || (*while_downloading && !engines.downloading(*kind))
+                });
             *waiting = still;
-            ready.into_iter().map(|(id, _)| id).collect()
+            ready.into_iter().map(|(id, ..)| id).collect()
         };
         for id in ready {
             (self.inner.emit)(NotesEvent::Changed(id.clone()));

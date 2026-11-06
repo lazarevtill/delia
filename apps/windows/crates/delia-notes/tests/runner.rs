@@ -57,6 +57,8 @@ impl Decoder for FakeDecoder {
 struct FakeEngines {
     installed: AtomicBool,
     gigaam_installed: AtomicBool,
+    /// Whether GigaAM's setup step is pending or running; Parakeet's never is.
+    gigaam_downloading: AtomicBool,
     fail_next: Mutex<Option<usize>>,
     before: Mutex<Option<Box<dyn Fn() + Send>>>,
     seen: Mutex<Vec<&'static str>>,
@@ -80,6 +82,7 @@ impl FakeEngines {
         Arc::new(FakeEngines {
             installed: AtomicBool::new(installed),
             gigaam_installed: AtomicBool::new(false),
+            gigaam_downloading: AtomicBool::new(false),
             fail_next: Mutex::new(None),
             before: Mutex::new(None),
             seen: Mutex::new(Vec::new()),
@@ -98,6 +101,10 @@ impl Engines for FakeEngines {
             EngineKind::Parakeet => self.installed.load(Ordering::Relaxed),
             EngineKind::GigaAm => self.gigaam_installed.load(Ordering::Relaxed),
         }
+    }
+
+    fn downloading(&self, kind: EngineKind) -> bool {
+        kind == EngineKind::GigaAm && self.gigaam_downloading.load(Ordering::Relaxed)
     }
 
     fn decoder(&self, kind: EngineKind) -> Result<Arc<dyn Decoder>, String> {
@@ -992,6 +999,63 @@ fn auto_routes_russian_speech_to_gigaam() {
             .lines
             .iter()
             .all(|l| l.text.contains("привет"))
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29
+#[test]
+fn auto_waits_for_gigaam_while_it_downloads_then_runs_on_it() {
+    let (root, store) = temp_store("auto-waits-gigaam");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 5.0, 0.1); // Russian to Parakeet
+    let engines = FakeEngines::new();
+    engines.gigaam_downloading.store(true, Ordering::Relaxed);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    assert_waits(&notes, &root, &id, EngineKind::GigaAm);
+    assert!(notes.get(&id).unwrap().lines.is_empty());
+
+    engines.gigaam_downloading.store(false, Ordering::Relaxed);
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    notes.engines_changed();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{done:?}");
+    assert_eq!(engines.seen.lock().unwrap().last(), Some(&"gigaam"));
+    assert!(
+        !done.lines.is_empty() && done.lines.iter().all(|l| l.text.contains("privet")),
+        "{:?}",
+        done.lines
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29
+#[test]
+fn auto_stays_on_parakeet_once_the_gigaam_download_fails() {
+    let (root, store) = temp_store("auto-gigaam-failed");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 5.0, 0.1);
+    let engines = FakeEngines::new();
+    engines.gigaam_downloading.store(true, Ordering::Relaxed);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    assert_waits(&notes, &root, &id, EngineKind::GigaAm);
+
+    // GigaAM's download fails: Auto does not wait for it any longer.
+    engines.gigaam_downloading.store(false, Ordering::Relaxed);
+    notes.engines_changed();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{done:?}");
+    assert_eq!(notes.waiting(&id), None);
+    assert!(
+        !done.lines.is_empty() && done.lines.iter().all(|l| l.text.contains("привет")),
+        "{:?}",
+        done.lines
     );
     let _ = std::fs::remove_dir_all(root);
 }

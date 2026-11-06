@@ -6,6 +6,7 @@ use delia_audio::{OpenError, Probe, Source, probe};
 use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, enough_disk};
 use delia_core::version::version_at_least;
 use delia_net::{Http, NetError, install_set, set_installed};
+use delia_speech::EngineKind;
 use delia_store::{DataDir, free_bytes, load_setup_state, save_setup_state};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -39,6 +40,23 @@ fn model_set(id: &str) -> Option<&'static str> {
         "model-diarizer" => Some(delia_speech::diarizer_set()),
         _ => None,
     }
+}
+
+/// The step that installs an engine's model set.
+fn engine_step(kind: EngineKind) -> &'static str {
+    STEPS
+        .iter()
+        .map(|&(id, ..)| id)
+        .find(|&id| model_set(id) == Some(kind.set()))
+        .expect("every engine has a model step")
+}
+
+/// Recording R29: whether the engine's model step is pending or running, so its set is on its way.
+fn on_its_way(states: &[(String, StepState)], kind: EngineKind) -> bool {
+    let step = engine_step(kind);
+    states
+        .iter()
+        .any(|(id, state)| id == step && matches!(state, StepState::Pending | StepState::Running))
 }
 
 #[derive(Deserialize)]
@@ -122,6 +140,11 @@ impl Setup {
 
     pub fn is_complete(&self) -> bool {
         self.lock().is_complete()
+    }
+
+    /// Recording R29: whether the engine's model set is on its way.
+    pub fn downloading(&self, kind: EngineKind) -> bool {
+        on_its_way(&self.lock().states(), kind)
     }
 
     fn view(&self) -> Vec<StepView> {
@@ -428,12 +451,13 @@ pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CONFIG, STEPS, SetupChanged, check_disk, check_os, defs, gb, model_set, probe_reason,
-        run_caught, run_step, steps_to_rerun, view, windows_version,
+        CONFIG, STEPS, SetupChanged, check_disk, check_os, defs, gb, model_set, on_its_way,
+        probe_reason, run_caught, run_step, steps_to_rerun, view, windows_version,
     };
     use crate::strings::s;
     use delia_audio::{OpenError, Probe, Source};
     use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState};
+    use delia_speech::EngineKind;
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -595,6 +619,30 @@ mod tests {
         // A loopback with nothing playing sends nothing: opening is enough.
         assert_eq!(probe_reason(Source::System, &heard(false)), None);
         assert_eq!(probe_reason(Source::System, &heard(true)), None);
+    }
+
+    // spec: recording R29
+    #[test]
+    fn an_engine_is_on_its_way_while_its_step_is_pending_or_running() {
+        let states = |gigaam: StepState| {
+            vec![
+                ("model-parakeet".to_string(), StepState::Done),
+                ("model-gigaam".to_string(), gigaam),
+            ]
+        };
+        assert!(on_its_way(&states(StepState::Pending), EngineKind::GigaAm));
+        assert!(on_its_way(&states(StepState::Running), EngineKind::GigaAm));
+        for over in [
+            StepState::Done,
+            StepState::Failed("offline".to_string()),
+            StepState::Skipped,
+        ] {
+            assert!(!on_its_way(&states(over), EngineKind::GigaAm));
+        }
+        assert!(!on_its_way(
+            &states(StepState::Running),
+            EngineKind::Parakeet
+        ));
     }
 
     // spec: setup R15

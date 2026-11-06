@@ -53,7 +53,13 @@ pub fn open(
     let settings = load_settings(&data_dir);
     let notes = Arc::new(Notes::open(
         store,
-        Arc::new(SpeechEngines { models_dir }),
+        Arc::new(SpeechEngines {
+            models_dir,
+            downloading: Box::new({
+                let app = app.clone();
+                move |kind| app.state::<crate::setup::Setup>().downloading(kind)
+            }),
+        }),
         Labels {
             me: s::notes_speaker_me(),
             person: s::notes_speaker_person("{0}"),
