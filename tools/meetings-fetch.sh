@@ -55,6 +55,17 @@ out, cache = args.output.resolve(), args.cache.resolve()
 items = RECIPE['items']
 manifest = {'items': [x['manifest'] for x in items]}
 csv.field_size_limit(RECIPE['csvFieldSizeLimit'])
+# FFmpeg's float decoders round differently per CPU code path and build, so each platform has its own pinned decode;
+# a platform without a `wavSha256` map decodes to the items' own hashes.
+import platform
+machine = platform.machine().lower()
+PLATFORM = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, sys.platform) + '-' + {'amd64': 'x86_64', 'aarch64': 'arm64'}.get(machine, machine)
+if PLATFORM not in RECIPE['platformDecodes']:
+    sys.exit(f"No pinned decode for {PLATFORM}; the meeting set is pinned on: {', '.join(RECIPE['platformDecodes'])}")
+DECODE = RECIPE['platformDecodes'][PLATFORM]
+
+def wav_sha256(spec):
+    return DECODE.get('wavSha256', {}).get(spec['manifest']['id'], spec['wavSha256'])
 
 def digest(path):
     h = hashlib.sha256()
@@ -76,9 +87,9 @@ def verify():
     totals = {}
     for spec in items:
         m = spec['manifest']
-        for suffix, key in [('.wav', 'wavSha256'), ('.txt', 'textSha256')]:
+        for suffix, expected in [('.wav', wav_sha256(spec)), ('.txt', spec['textSha256'])]:
             path = out / (m['id'] + suffix)
-            if digest(path) != spec[key]:
+            if digest(path) != expected:
                 raise RuntimeError(f'Checksum mismatch: {path}')
         text = (out / (m['id'] + '.txt')).read_text(encoding='utf-8')
         assert text.endswith('\n') and text.count('\n') == 1 and '\r' not in text
@@ -106,10 +117,10 @@ if args.verify_only:
     verify()
     sys.exit(0)
 if not shutil.which('ffmpeg'):
-    sys.exit('ffmpeg is required (reference build: ' + RECIPE['ffmpegVersion'] + '). Install with: brew install ffmpeg')
+    sys.exit(f"ffmpeg is required (reference build on {PLATFORM}: {DECODE['ffmpegBuild']}). Install: {DECODE['install']}")
 version = subprocess.check_output(['ffmpeg', '-version'], text=True).splitlines()[0]
 print(version, flush=True)
-print('Reference conversion version: FFmpeg ' + RECIPE['ffmpegVersion'] + '; exact output checksums are mandatory.', flush=True)
+print(f"Reference conversion on {PLATFORM}: {DECODE['ffmpegBuild']}, arguments {DECODE['ffmpegArgs']}; exact output checksums are mandatory.", flush=True)
 out.mkdir(parents=True, exist_ok=True)
 cache.mkdir(parents=True, exist_ok=True)
 
@@ -226,14 +237,14 @@ for source_id in dict.fromkeys(x['audioSource'] for x in items if x['kind'] != '
     relevant = [x for x in items if x['audioSource'] == source_id]
     limit = math.ceil(max(x['manifest']['endSeconds'] for x in relevant) + RECIPE['decodePaddingSeconds'])
     target = paths[source_id].parent / 'rebuild-decoded.pcm'
-    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(paths[source_id]), '-t', str(limit), '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 's16le', '-y', str(target)], check=True)
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', *DECODE['ffmpegArgs'], '-i', str(paths[source_id]), '-t', str(limit), '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 's16le', '-y', str(target)], check=True)
     decoded[source_id] = target
     print('Decoded: ' + source_id, flush=True)
 
 
 def put_checked(path, data, expected):
     if hashlib.sha256(data).hexdigest() != expected:
-        raise RuntimeError(f'Output hash differs: {path.name}; reference FFmpeg version is {RECIPE["ffmpegVersion"]}')
+        raise RuntimeError(f"Output hash differs: {path.name}; the reference on {PLATFORM} is {DECODE['ffmpegBuild']}, arguments {DECODE['ffmpegArgs']}")
     temp = path.with_name(path.name + '.tmp')
     temp.write_bytes(data)
     os.replace(temp, path)
@@ -251,7 +262,7 @@ for spec in items:
     with wave.open(buffer, 'wb') as w:
         w.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
         w.writeframes(pcm)
-    put_checked(out / (m['id'] + '.wav'), buffer.getvalue(), spec['wavSha256'])
+    put_checked(out / (m['id'] + '.wav'), buffer.getvalue(), wav_sha256(spec))
     put_checked(out / (m['id'] + '.txt'), text_for(spec), spec['textSha256'])
 annotations.close()
 
@@ -261,12 +272,14 @@ def put_text(path, text):
 
 put_text(out / 'manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
 provenance = {k: RECIPE[k] for k in ('created', 'ffmpegVersion', 'sources', 'items', 'rejected', 'limitations')}
+if 'wavSha256' in DECODE:
+    provenance['platformDecode'] = {PLATFORM: DECODE}
 put_text(out / 'provenance.json', json.dumps(provenance, ensure_ascii=False, indent=2) + '\n')
 put_text(out / 'alignment.json', json.dumps({'items': RECIPE['alignment']}, ensure_ascii=False, indent=2) + '\n')
 checksums = []
 for spec in items:
-    for suffix, key in [('.wav', 'wavSha256'), ('.txt', 'textSha256')]:
-        checksums.append(f"{spec[key]}  {spec['manifest']['id']}{suffix}")
+    for suffix, expected in [('.wav', wav_sha256(spec)), ('.txt', spec['textSha256'])]:
+        checksums.append(f"{expected}  {spec['manifest']['id']}{suffix}")
 for name in ('manifest.json', 'provenance.json', 'alignment.json'):
     checksums.append(f'{digest(out / name)}  {name}')
 put_text(out / 'SHA256SUMS', '\n'.join(checksums) + '\n')
