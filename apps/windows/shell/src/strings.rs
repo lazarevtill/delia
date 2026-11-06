@@ -534,6 +534,30 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn export_my_notes() -> String {
+        let en = "My notes";
+        let ru = "Мои заметки";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_my_notes() -> String {
+        let en = "My notes";
+        let ru = "Мои заметки";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_my_notes_kept() -> String {
+        let en = "Your text stays here and is saved again with your next change.";
+        let ru = "Текст остаётся здесь и сохранится снова при следующем изменении.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_my_notes_unsaved() -> String {
+        let en = "My notes could not be saved first";
+        let ru = "«Мои заметки» не сохранились";
+        pick(en, ru).to_string()
+    }
+
     pub fn setup_step_model_gigaam() -> String {
         let en = "Downloading the Russian speech model";
         let ru = "Загрузка модели для русской речи";

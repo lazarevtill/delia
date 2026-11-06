@@ -4,6 +4,11 @@ _2025-11-02 11:00 · 63 min_
 
 _Me, Person 2, Person 3_
 
+## My notes
+
+Release on Friday 🚀
+Спросить про "beta" в C:\delia
+
 ## Transcript
 
 **Person 2** (1:15): Ставим релиз на пятницу.

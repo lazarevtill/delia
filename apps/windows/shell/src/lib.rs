@@ -9,11 +9,13 @@ mod tray;
 
 use delia_core::setup::SetupEvent;
 use delia_store::DataDir;
+use serde::Deserialize;
 use setup::Setup;
 use std::os::windows::io::IntoRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use strings::s;
 use tauri::{
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
@@ -52,13 +54,24 @@ pub fn run() {
             notes::settings_set_meeting_language,
             notes::notes_set_language,
             notes::notes_retranscribe,
+            notes::notes_set_my_notes,
         ])
-        .on_window_event(|window, event| {
+        .on_window_event(|window, event| match event {
             // Closing destroys the window and its WebView2, which hold about 170 MB even hidden; Delia stays in the
-            // tray, and Open makes the window again where this one was.
-            if let WindowEvent::CloseRequested { .. } = event {
+            // tray, and Open makes the window again where this one was. The page's close listener holds the close
+            // until My notes are saved, then destroys the window itself (note R12).
+            WindowEvent::CloseRequested { .. } => {
                 keep_closed(window);
+                destroy_after(window, close_save_wait());
             }
+            WindowEvent::Destroyed
+                if window
+                    .try_state::<MainWindow>()
+                    .is_some_and(|state| state.quitting.load(Ordering::SeqCst)) =>
+            {
+                window.app_handle().exit(0);
+            }
+            _ => {}
         })
         .setup(|app| {
             // Only the first copy gets here: a second launch hands over in the single-instance plugin and exits
@@ -74,6 +87,7 @@ pub fn run() {
                 data: dir.root().to_path_buf(),
                 closed: Mutex::default(),
                 building: AtomicBool::new(false),
+                quitting: AtomicBool::new(false),
             });
             let setup = Setup::new(dir)?;
             let complete = setup.is_complete();
@@ -130,6 +144,48 @@ struct MainWindow {
     /// Whether a window is being made. WebView2 runs Windows messages while it starts, so a second Open can come in
     /// on the same thread in the middle; a second build there would wait forever on the first.
     building: AtomicBool,
+    /// Whether Quit is closing the window, after which Delia exits.
+    quitting: AtomicBool,
+}
+
+/// How long a close waits for the page to save My notes before the window is destroyed anyway (note R12).
+fn close_save_wait() -> Duration {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Config {
+        close_save_wait_ms: u64,
+    }
+    let config: Config = serde_json::from_str(include_str!("../../../../shared/config/notes.json"))
+        .expect("shared/config/notes.json holds closeSaveWaitMs; a test reads it");
+    Duration::from_millis(config.close_save_wait_ms)
+}
+
+/// Destroys the window after `wait`, so a page that never answers a close still loses it: a close never hangs. The
+/// handle names this window only, so a window made again in the meantime is not touched.
+fn destroy_after(window: &Window, wait: Duration) {
+    let later = window.clone();
+    let waiting = std::thread::Builder::new()
+        .name("delia-close".into())
+        .spawn(move || {
+            std::thread::sleep(wait);
+            let _ = later.destroy();
+        });
+    if let Err(e) = waiting {
+        eprintln!("could not wait for the page to save before the close: {e}");
+        let _ = window.destroy();
+    }
+}
+
+/// Quit from the tray: the window closes first, so the page saves My notes (note R12), and Delia exits once it is
+/// destroyed; with no window, at once.
+fn quit(app: &AppHandle) {
+    app.state::<MainWindow>()
+        .quitting
+        .store(true, Ordering::SeqCst);
+    match app.get_webview_window("main") {
+        Some(window) if window.close().is_ok() => {}
+        _ => app.exit(0),
+    }
 }
 
 /// What the window last closed leaves for the next one.
@@ -274,7 +330,9 @@ fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
 
 #[cfg(test)]
 mod tests {
-    use super::{LOG_FILE, PREVIOUS_LOG_FILE, new_log, shown_maximized, window_path};
+    use super::{
+        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, shown_maximized, window_path,
+    };
     use std::io::Write;
     use tauri::Url;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -320,6 +378,16 @@ mod tests {
         // No window was closed yet: Setup while setup is not complete (setup R13), else Home.
         assert_eq!(window_path(None, false), "index.html#setup");
         assert_eq!(window_path(None, true), "index.html");
+    }
+
+    // spec: note R12
+    #[test]
+    fn a_close_waits_for_my_notes_as_long_as_shared_config_says() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../shared/config/notes.json")).unwrap();
+        let ms = config["closeSaveWaitMs"].as_u64().expect("closeSaveWaitMs");
+        assert!(ms > 0);
+        assert_eq!(close_save_wait(), std::time::Duration::from_millis(ms));
     }
 
     #[test]

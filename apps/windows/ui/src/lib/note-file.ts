@@ -49,6 +49,8 @@ export interface NoteFile {
   status: NoteStatus;
   language: "auto" | "ru";
   error: NoteError | null;
+  /** The user's own notes, plain text as typed. */
+  myNotes: string;
   sources: SourceInfo[];
   speakers: Speaker[];
   lines: Line[];

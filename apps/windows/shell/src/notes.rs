@@ -252,6 +252,7 @@ fn action_error(error: ActionError) -> String {
         ActionError::NotRecording => s::record_error_not_recording(),
         ActionError::Changed => s::notes_error_changed(),
         ActionError::ModelMissing(kind) => needs_text(kind),
+        ActionError::SaveFailed(detail) => s::notes_error_save_failed(&detail),
     }
 }
 
@@ -325,6 +326,21 @@ pub async fn notes_set_language(
     let notes = Arc::clone(&state.notes);
     tauri::async_runtime::spawn_blocking(move || {
         notes.set_language(&id, language).map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
+}
+
+/// Note R11: saves a note's My notes, in any state of the note.
+#[tauri::command]
+pub async fn notes_set_my_notes(
+    state: State<'_, NotesState>,
+    id: String,
+    text: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || {
+        notes.set_my_notes(&id, text).map_err(action_error)
     })
     .await
     .map_err(join_error)?
@@ -423,6 +439,7 @@ pub async fn notes_export(
         let labels = MarkdownLabels {
             transcript: &s::export_transcript(),
             minutes: &s::export_minutes(),
+            my_notes: &s::export_my_notes(),
         };
         let text = delia_core::markdown::markdown(&note, &labels);
         let name = export_file_name(&note.title);

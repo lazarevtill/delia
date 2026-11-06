@@ -16,7 +16,7 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 | `apps/windows/scripts/ui-check.mjs` | WebView2 DevTools checks against a running test app. [Windows](../platforms/windows.md). |
 | `apps/windows/vendor/deepmerge` | Vendored npm source, bundles, types, license and provenance in [PATCH.md](../../apps/windows/vendor/deepmerge/PATCH.md). |
 | `apps/windows/vite.config.ts`, `apps/windows/tsconfig.json` | Vite serves port 5173 with a strict port, builds the UI into `dist`, and uses the Svelte plugin. TypeScript checks UI source and tests with strict types and no emitted JavaScript. |
-| `apps/windows/shell/tauri.conf.json`, `apps/windows/shell/capabilities/default.json` | Window and build settings, CSP, and main-window event listen/unlisten permissions. App commands are registered in the shell. |
+| `apps/windows/shell/tauri.conf.json`, `apps/windows/shell/capabilities/default.json` | Window and build settings, CSP, and the main window's permissions to listen and unlisten to events and to destroy itself after a close. App commands are registered in the shell. |
 | `apps/windows/Cargo.toml`, `apps/windows/.cargo/config.toml`, `apps/windows/package.json` | Workspace version and members, Windows x64 linker flags, npm scripts and pins. [Build](../operations/build.md). |
 | `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/Cargo.lock`, `apps/windows/package-lock.json` | Toolchain pins and resolved dependencies. [Dependencies](dependencies.md). |
 
@@ -37,11 +37,11 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 
 | Area | Contents and readers |
 |---|---|
-| `shared/config` | Ten JSON files, including `models-mac.json`, plus the hash-pinned GigaAM reference wheel requirements. [Shared configuration](configuration.md) lists each reader, speech defaults and energy settings. |
+| `shared/config` | Twelve JSON files, including `models-mac.json`, plus the hash-pinned GigaAM reference wheel requirements. [Shared configuration](configuration.md) lists each reader, speech defaults and energy settings. |
 | `shared/strings/catalog.json` | English and Russian text. Generates TypeScript, Rust and Swift accessors. [Strings](../development/strings.md). |
 | `shared/fixtures/setup` | Setup traces and version comparisons, read by Rust and Swift tests. [Guided setup](../specs/setup.md). |
 | `shared/fixtures/recording` | Pipeline traces, Auto language decisions and retention ordering. [Recording](../specs/recording.md). |
-| `shared/fixtures/note` | Valid and invalid JSON notes and exact Markdown exports. [Note file](../specs/note.md). |
+| `shared/fixtures/note` | Valid and invalid JSON notes, version 1 notes and what they are written as, and exact Markdown exports. [Note file](../specs/note.md). |
 | `shared/fixtures/models` | Redirect URL and host cases. [Model downloads](../specs/models.md). |
 | `shared/fixtures/speech` | Five WAV references, English/Spanish/Russian transcripts, English word times, speaker truth and provenance; sanitized energy captures and source hashes for parser tests. [Speech](../specs/speech.md), [Hardware tests](../development/hardware-tests.md). |
 | `shared/fixtures/voice-prints` | Print normalization, centroids, fragment merge, quantization and links between parts. [Voice prints](../specs/voice-prints.md). |

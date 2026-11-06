@@ -3,10 +3,11 @@
 
 use crate::note::Note;
 
-/// The two words of the export that depend on the app's language.
+/// The words of the export that depend on the app's language.
 pub struct MarkdownLabels<'a> {
     pub transcript: &'a str,
     pub minutes: &'a str,
+    pub my_notes: &'a str,
 }
 
 /// The note as Markdown, exactly as the algorithm in the spec builds it.
@@ -23,6 +24,12 @@ pub fn markdown(note: &Note, labels: &MarkdownLabels) -> String {
         out += &format!("\n\n_{}_", names.join(", "));
     }
     out += "\n";
+    // From the start of the first line with text, so its indent stays; blank lines around the notes are dropped.
+    if let Some(first) = note.my_notes.find(|c: char| !c.is_whitespace()) {
+        let from = note.my_notes[..first].rfind('\n').map_or(0, |i| i + 1);
+        let text = note.my_notes[from..].trim_end();
+        out += &format!("\n## {}\n\n{text}\n", labels.my_notes);
+    }
     if !note.lines.is_empty() {
         let lines: Vec<String> = note
             .lines
@@ -57,10 +64,14 @@ mod tests {
     use super::{MarkdownLabels, markdown};
     use crate::note::{Language, Line, Note, NoteStatus, Speaker};
 
-    // spec: note R4
-    #[test]
-    fn no_exported_line_ends_in_whitespace() {
-        let note = Note {
+    const LABELS: MarkdownLabels = MarkdownLabels {
+        transcript: "Transcript ",
+        minutes: "min",
+        my_notes: "My notes ",
+    };
+
+    fn plan() -> Note {
+        Note {
             id: "1".to_string(),
             title: "Plan ".to_string(),
             start_ms: 0,
@@ -69,6 +80,7 @@ mod tests {
             status: NoteStatus::Ready,
             language: Language::Auto,
             error: None,
+            my_notes: String::new(),
             sources: vec![],
             speakers: vec![Speaker {
                 id: "me".to_string(),
@@ -84,14 +96,46 @@ mod tests {
                 end_ms: 3_000,
                 text: "First \nsecond.\t ".to_string(),
             }],
-        };
-        let labels = MarkdownLabels {
-            transcript: "Transcript ",
-            minutes: "min",
-        };
+        }
+    }
+
+    const TRANSCRIPT: &str = "## Transcript\n\n**Me** (0:02): First\nsecond.\n";
+
+    // spec: note R4
+    #[test]
+    fn no_exported_line_ends_in_whitespace() {
         assert_eq!(
-            markdown(&note, &labels),
-            "# Plan\n\n_2025-11-03 10:00 · 1 min_\n\n_Me_\n\n## Transcript\n\n**Me** (0:02): First\nsecond.\n"
+            markdown(&plan(), &LABELS),
+            format!("# Plan\n\n_2025-11-03 10:00 · 1 min_\n\n_Me_\n\n{TRANSCRIPT}")
+        );
+    }
+
+    // spec: note R4
+    #[test]
+    fn my_notes_come_before_the_transcript_without_blank_lines_around_them() {
+        let head = "# Plan\n\n_2025-11-03 10:00 · 1 min_\n\n_Me_\n\n";
+        let mut note = plan();
+        for blank in ["", " ", "\n\n", " \t\n\u{a0}\n "] {
+            note.my_notes = blank.to_string();
+            assert_eq!(
+                markdown(&note, &LABELS),
+                format!("{head}{TRANSCRIPT}"),
+                "{blank:?}"
+            );
+        }
+        note.my_notes = "\n \n  - indented 😀 \n\n\nПривет\t\n\n".to_string();
+        assert_eq!(
+            markdown(&note, &LABELS),
+            format!("{head}## My notes\n\n  - indented 😀\n\n\nПривет\n\n{TRANSCRIPT}")
+        );
+
+        // My notes with no transcript yet, as while recording.
+        note.lines.clear();
+        note.speakers.clear();
+        note.my_notes = "Agenda".to_string();
+        assert_eq!(
+            markdown(&note, &LABELS),
+            "# Plan\n\n_2025-11-03 10:00 · 1 min_\n\n## My notes\n\nAgenda\n"
         );
     }
 }

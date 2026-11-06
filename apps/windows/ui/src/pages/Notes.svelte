@@ -17,6 +17,7 @@
   import type { Action, StepView } from "../lib/setup.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
+  import MyNotes, { myNotes } from "../components/MyNotes.svelte";
 
   let {
     status,
@@ -85,6 +86,10 @@
 
   function exportNote(id: string) {
     void act(async () => {
+      // The export reads the saved note, so My notes typed a moment ago are saved first (note R4, R12).
+      if (!(await myNotes.saved(id))) {
+        throw S.notesErrorExport(S.notesMyNotesUnsaved());
+      }
       const path = await invoke<string | null>("notes_export", { id });
       if (path !== null) {
         exported = { id, text: S.notesExported(path) };
@@ -186,6 +191,9 @@
           {progressLabel(detailProgress.stage, detailProgress.doneMs, detailProgress.totalMs)}
         </p>
       {/if}
+      {#key detail.id}
+        <MyNotes id={detail.id} saved={detail.myNotes} />
+      {/key}
       {#if detail.lines.length === 0 && detail.status === "ready"}
         <p class="empty">{S.notesNoSpeech()}</p>
       {:else}

@@ -423,6 +423,26 @@ export const S = {
     const ru = "мин";
     return pick(en, ru);
   },
+  exportMyNotes(): string {
+    const en = "My notes";
+    const ru = "Мои заметки";
+    return pick(en, ru);
+  },
+  notesMyNotes(): string {
+    const en = "My notes";
+    const ru = "Мои заметки";
+    return pick(en, ru);
+  },
+  notesMyNotesKept(): string {
+    const en = "Your text stays here and is saved again with your next change.";
+    const ru = "Текст остаётся здесь и сохранится снова при следующем изменении.";
+    return pick(en, ru);
+  },
+  notesMyNotesUnsaved(): string {
+    const en = "My notes could not be saved first";
+    const ru = "«Мои заметки» не сохранились";
+    return pick(en, ru);
+  },
   setupStepModelGigaam(): string {
     const en = "Downloading the Russian speech model";
     const ru = "Загрузка модели для русской речи";

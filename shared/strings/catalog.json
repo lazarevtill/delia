@@ -328,6 +328,22 @@
       "en": "min",
       "ru": "мин"
     },
+    "export.my-notes": {
+      "en": "My notes",
+      "ru": "Мои заметки"
+    },
+    "notes.my-notes": {
+      "en": "My notes",
+      "ru": "Мои заметки"
+    },
+    "notes.my-notes.kept": {
+      "en": "Your text stays here and is saved again with your next change.",
+      "ru": "Текст остаётся здесь и сохранится снова при следующем изменении."
+    },
+    "notes.my-notes.unsaved": {
+      "en": "My notes could not be saved first",
+      "ru": "«Мои заметки» не сохранились"
+    },
     "setup.step.model-gigaam": {
       "en": "Downloading the Russian speech model",
       "ru": "Загрузка модели для русской речи"

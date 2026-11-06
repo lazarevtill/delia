@@ -21,7 +21,8 @@ impl fmt::Display for NoteFormatError {
 
 // The file's own shape, with every key in schema order, which is the order serde writes them in (R1). Enum values
 // stay strings and go through delia-core's spellings. A nullable key must still be present (R3): with
-// `deserialize_with`, serde reports a missing `Option` key instead of reading it as null.
+// `deserialize_with`, serde reports a missing `Option` key instead of reading it as null. `myNotes` is the one plain
+// `Option`, absent in version 1 and required in version 2 (R10), which `from_json` checks.
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -37,6 +38,7 @@ struct NoteJson {
     language: String,
     #[serde(deserialize_with = "Option::deserialize")]
     error: Option<ErrorJson>,
+    my_notes: Option<String>,
     sources: Vec<SourceJson>,
     speakers: Vec<SpeakerJson>,
     lines: Vec<LineJson>,
@@ -92,7 +94,7 @@ pub fn parse_note(bytes: &[u8]) -> Result<Note, NoteFormatError> {
     let value: Value = serde_json::from_slice(bytes).map_err(|e| NoteFormatError(e.to_string()))?;
     // The version comes first: a newer file may have any shape.
     match value.get("schemaVersion").and_then(Value::as_u64) {
-        Some(v) if v == u64::from(SCHEMA_VERSION) => {}
+        Some(v) if v == 1 || v == u64::from(SCHEMA_VERSION) => {}
         Some(v) if v > u64::from(SCHEMA_VERSION) => {
             return Err(NoteFormatError(format!(
                 "schemaVersion {v}: made by a newer Delia"
@@ -100,7 +102,7 @@ pub fn parse_note(bytes: &[u8]) -> Result<Note, NoteFormatError> {
         }
         _ => {
             return Err(NoteFormatError(format!(
-                "schemaVersion must be {SCHEMA_VERSION}"
+                "schemaVersion must be 1 or {SCHEMA_VERSION}"
             )));
         }
     }
@@ -137,6 +139,21 @@ fn from_json(file: NoteJson) -> Result<Note, NoteFormatError> {
             file.id
         )));
     }
+    // R10: version 1 predates My notes, which it reads as empty; version 2 always has them.
+    let my_notes = match (file.schema_version, file.my_notes) {
+        (1, None) => String::new(),
+        (1, Some(_)) => {
+            return Err(NoteFormatError(
+                "a version 1 note has no myNotes".to_string(),
+            ));
+        }
+        (_, Some(text)) => text,
+        (_, None) => {
+            return Err(NoteFormatError(format!(
+                "a version {SCHEMA_VERSION} note needs myNotes, a string"
+            )));
+        }
+    };
     let error = match file.error {
         None => None,
         Some(e) => match spelled(&e.code, ErrorCode::parse, "error code")? {
@@ -227,6 +244,7 @@ fn from_json(file: NoteJson) -> Result<Note, NoteFormatError> {
         status: spelled(&file.status, NoteStatus::parse, "status")?,
         language: spelled(&file.language, Language::parse, "language")?,
         error,
+        my_notes,
         sources,
         speakers,
         lines,
@@ -247,6 +265,7 @@ fn to_json(note: &Note) -> NoteJson {
             code: e.code.as_str().to_string(),
             detail: e.detail.clone(),
         }),
+        my_notes: Some(note.my_notes.clone()),
         sources: note
             .sources
             .iter()
@@ -301,6 +320,7 @@ mod tests {
             status: NoteStatus::Recording,
             language: Language::Auto,
             error: None,
+            my_notes: String::new(),
             sources: vec![],
             speakers: vec![Speaker {
                 id: "p2".to_string(),
@@ -324,21 +344,60 @@ mod tests {
         assert!(parse_note(&write_note(&with_print(vec![i16::MIN]))).is_err());
     }
 
-    // spec: note R3
+    // spec: note R3 R10
     #[test]
-    fn schema_version_must_be_the_integer_one() {
+    fn schema_version_must_be_the_integer_one_or_two() {
         let text = String::from_utf8(write_note(&with_print(vec![]))).unwrap();
-        for version in ["\"1\"", "1.0", "0", "-1", "null"] {
+        assert!(text.contains("\"schemaVersion\": 2,"), "{text}");
+        for version in ["\"2\"", "2.0", "0", "-1", "null"] {
             let changed = text.replace(
-                "\"schemaVersion\": 1,",
+                "\"schemaVersion\": 2,",
                 &format!("\"schemaVersion\": {version},"),
             );
             let e = parse_note(changed.as_bytes()).unwrap_err().to_string();
             assert!(!e.contains("newer"), "{version}: {e}");
         }
-        let missing = text.replace("\"schemaVersion\": 1,", "");
+        let newer = text.replace("\"schemaVersion\": 2,", "\"schemaVersion\": 3,");
+        let e = parse_note(newer.as_bytes()).unwrap_err().to_string();
+        assert!(e.contains("made by a newer Delia"), "{e}");
+        let missing = text.replace("\"schemaVersion\": 2,", "");
         assert!(parse_note(missing.as_bytes()).is_err());
         assert!(parse_note(b"[]").is_err());
+    }
+
+    // spec: note R10
+    #[test]
+    fn a_version_1_note_is_read_with_empty_my_notes() {
+        let text = String::from_utf8(write_note(&with_print(vec![1]))).unwrap();
+        let v1 = text
+            .replace("\"schemaVersion\": 2,", "\"schemaVersion\": 1,")
+            .replace("  \"myNotes\": \"\",\n", "");
+        assert!(!v1.contains("myNotes"), "{v1}");
+        assert_eq!(parse_note(v1.as_bytes()).unwrap(), with_print(vec![1]));
+    }
+
+    // spec: note R1 R2
+    #[test]
+    fn my_notes_keep_any_text_as_typed() {
+        let mut note = with_print(vec![]);
+        for text in [
+            "",
+            " \n\t\n",
+            "Привет, 世界 😀\r\nline\u{0}\u{1f}\"quoted\" \\ end",
+        ] {
+            note.my_notes = text.to_string();
+            assert_eq!(parse_note(&write_note(&note)).unwrap(), note, "{text:?}");
+        }
+        let file = String::from_utf8(write_note(&note)).unwrap();
+        assert!(
+            file.contains(r#""Привет, 世界 😀\r\nline\u0000\u001f\"quoted\" \\ end""#),
+            "{file}"
+        );
+
+        // A long call's notes: about 5 MB in 100,000 lines.
+        note.my_notes = "Долгая заметка 😀 and some ASCII text.\n".repeat(100_000);
+        assert!(note.my_notes.len() > 4_000_000);
+        assert_eq!(parse_note(&write_note(&note)).unwrap(), note);
     }
 
     // spec: note R3
