@@ -103,6 +103,12 @@ impl DownloadQueue {
         Turn(self)
     }
 
+    /// R17: `set`'s worker never started, so its step failed: the set leaves the queue and the next one takes the turn.
+    fn dequeue(&self, set: &'static str) {
+        self.lock().queued.retain(|queued| *queued != set);
+        self.turn.notify_all();
+    }
+
     /// R17: a note needs `set`, so it downloads next.
     fn prefer(&self, set: &'static str) {
         let mut downloads = self.lock();
@@ -234,11 +240,18 @@ impl Setup {
         view(&runner.states(), &self.progress())
     }
 
-    /// Applies one event, saves the state, sends `setup-changed`, and starts each step the runner asks for
-    /// on its own thread, which reports back with `Finished` or `Failed`, also when the step panics. Then the notes
-    /// hear of it, so a note waiting for an engine that just landed runs (recording R30).
+    /// Applies one event, saves the state, sends `setup-changed`, and starts each step the runner asks for on its own
+    /// thread, which reports back with `Finished` or `Failed`, also when the step panics; a step whose thread cannot
+    /// start fails at once. Then the notes hear of it, so a note waiting for an engine that just landed runs
+    /// (recording R30).
     pub fn apply(&self, app: &AppHandle, event: SetupEvent) -> Vec<StepView> {
-        let view = self.apply_locked(app, event);
+        let (mut view, mut unstarted) = self.apply_locked(app, event);
+        // A step whose thread could not start fails as its thread would have reported it, after the runner lock.
+        while let Some(failed) = unstarted.pop() {
+            let (next, more) = self.apply_locked(app, failed);
+            view = next;
+            unstarted.extend(more);
+        }
         // After the runner lock: the notes take their own locks, and may ask setup about a step.
         if let Some(notes) = app.try_state::<crate::notes::NotesState>() {
             notes.notes.engines_changed();
@@ -246,7 +259,9 @@ impl Setup {
         view
     }
 
-    fn apply_locked(&self, app: &AppHandle, event: SetupEvent) -> Vec<StepView> {
+    /// Applies one event under the runner lock; returns the view and a `Failed` for each step whose thread did not
+    /// start.
+    fn apply_locked(&self, app: &AppHandle, event: SetupEvent) -> (Vec<StepView>, Vec<SetupEvent>) {
         let mut runner = self.lock();
         let effects = runner.handle(event);
         let states = runner.states();
@@ -266,9 +281,11 @@ impl Setup {
                 self.downloads.enqueue(set);
             }
         }
+        let mut unstarted = Vec::new();
         for SetupEffect::StartStep(id) in effects {
             let app = app.clone();
-            std::thread::spawn(move || {
+            let step = id.clone();
+            let started = std::thread::Builder::new().spawn(move || {
                 let setup = app.state::<Setup>();
                 let event = run_caught(id, |id| {
                     // R17: one model download at a time, the set a note needs first.
@@ -279,8 +296,15 @@ impl Setup {
                 });
                 setup.apply(&app, event);
             });
+            if let Err(e) = started {
+                eprintln!("could not start the setup step {step}: {e}");
+                if let Some(set) = model_set(&step) {
+                    self.downloads.dequeue(set);
+                }
+                unstarted.push(SetupEvent::Failed(step, s::setup_fail_crashed()));
+            }
         }
-        view
+        (view, unstarted)
     }
 
     /// A running step's progress, from 0 to 1, sent with `setup-changed`.
@@ -813,6 +837,29 @@ mod tests {
         drop(gigaam_turn);
         parakeet_worker.join().unwrap();
         assert_eq!(*order.lock().unwrap(), [gigaam, parakeet]);
+    }
+
+    // spec: setup R17
+    #[test]
+    fn a_set_whose_worker_never_started_leaves_the_queue() {
+        let parakeet = EngineKind::Parakeet.set();
+        let gigaam = EngineKind::GigaAm.set();
+        let queue = Arc::new(DownloadQueue::default());
+        queue.prefer(gigaam);
+        queue.enqueue(parakeet);
+        queue.enqueue(gigaam);
+        let (started, turn) = std::sync::mpsc::channel();
+        let queue_ = Arc::clone(&queue);
+        std::thread::spawn(move || {
+            let _turn = queue_.take_turn(parakeet);
+            started.send(()).unwrap();
+        });
+        // Windows could not start GigaAM's worker, so its step fails and its set leaves the queue.
+        queue.dequeue(gigaam);
+        assert!(
+            turn.recv_timeout(std::time::Duration::from_secs(5)).is_ok(),
+            "Parakeet still waits for a set nobody downloads"
+        );
     }
 
     // spec: setup R15
