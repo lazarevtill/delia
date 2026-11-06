@@ -929,9 +929,19 @@ fn too_few_words_on_either_source_are_not_diarized() {
     let (root, store) = temp_store("diarize-few");
     let id = store.create(1000).unwrap();
     store.save(&note(&id, NoteStatus::Processing)).unwrap();
-    // One word on the microphone, under roomWords; three on the computer's sound, under callWords.
+    // One word on the microphone, under roomWords; three on the computer's sound, under callWords. The fake decoder
+    // gives one word per chunk, so the computer's sound is cut twice: longer than the limit after its first chunk,
+    // and at most one chunk after its second.
     write_wav(&store.audio_path(&id, SourceKind::Microphone), 3.0, 0.2);
-    write_wav(&store.audio_path(&id, SourceKind::System), 60.0, 0.2);
+    let rate = f64::from(SAMPLE_RATE);
+    let most = EngineKind::Parakeet.max_chunk_seconds();
+    let flat = vec![0.2; (2.0 * most * rate) as usize];
+    let first = delia_speech::plan_chunks(&flat, EngineKind::Parakeet)[0].len as f64 / rate;
+    write_wav(
+        &store.audio_path(&id, SourceKind::System),
+        most + 1.5 * first,
+        0.2,
+    );
     let engines = FakeEngines::new();
     *engines.diarizer.lock().unwrap() = Some(Err("must not be called".into()));
     let notes = open(store, engines.clone());

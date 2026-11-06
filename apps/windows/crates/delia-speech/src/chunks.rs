@@ -237,9 +237,10 @@ mod tests {
     #[test]
     fn a_short_final_stretch_is_padded_not_dropped() {
         // spec: speech R4
-        // The quietest window sits just before the end, so the cut leaves a 0.15 s tail.
-        let mut samples = vec![0.1; RATE * 28 + RATE / 10];
-        samples[RATE * 28 - RATE / 10..RATE * 28].fill(0.0);
+        // The quietest window sits just before the chunk limit, so the cut leaves a 0.15 s tail.
+        let most = crate::samples(EngineKind::Parakeet.max_chunk_seconds());
+        let mut samples = vec![0.1; most + RATE / 10];
+        samples[most - RATE / 10..most].fill(0.0);
         let chunks = plan_chunks(&samples, EngineKind::Parakeet);
         assert_eq!(chunks.len(), 2);
         let tail = &chunks[1];

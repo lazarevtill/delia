@@ -1,6 +1,6 @@
 # Windows
 
-The Windows app's identity, data folder, main window, tray icon, single instance and audio devices, and how to build and run it. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`.
+The Windows app's identity, data folder, main window, tray icon, single instance and audio devices, how to build and run it, and the measurements behind its speech chunk length. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`.
 
 ## Identity
 
@@ -98,6 +98,46 @@ The window talks to the recorder, the notes and the settings through these comma
 - WASAPI flags the first packet of every stream as a discontinuity. It is not an `interrupted` warning, because nothing came before it. A loopback that starts delivering again after `loopbackIdleMs` or more with no packet was idle — nothing was playing — so its discontinuity is not a warning either; a discontinuity while packets were flowing stays `interrupted`.
 - While recording, each source's device is checked every `monitorIntervalMs`. A stream error, a device that is gone or a default that moved reopens the source on the current default (R16).
 - The microphone needs Windows Settings → Privacy & security → Microphone: "Microphone access" and "Let desktop apps access your microphone" on. With either off, the microphone is expected not to open — that path is not verified on real hardware — and `mic-test` then fails with `setup.fail.mic`, which names that page; Retry works once access is on. The computer's sound needs no permission.
+
+## Speech chunk length
+
+Parakeet decodes chunks of at most 14.96 s, `engines.parakeet.maxChunkSeconds` in `shared/config/speech.json` (239,360 samples, the Mac's length), and GigaAM chunks of at most 20 s ([Speech to text](../specs/speech.md) R2, R8). The Parakeet length was chosen among 14.96, 20 and 28 s with the [Windows speech bench](../development/hardware-tests.md#windows-speech-bench) and its `--max-chunk-seconds`, built from commit `db643b55d7fe48165005a74159f25a2b67f4c7dc` with a clean tree, on 2026-11-06, on an Intel Core Ultra 7 255H (16 logical processors, 4 sherpa-onnx threads) on AC power. The inputs are the meeting set, rebuilt and checked by `--verify-only` against the Windows pins, and the speech fixtures. Decoding is deterministic, so each engine, length and input ran once. Parakeet v3 (`parakeet-tdt-0.6b-v3-int8`, the installed set) decides. Parakeet Ultra, a community sherpa-onnx int8 export (`tpmaerk/parakeet-ultra-sherpa-onnx-int8` at `b86784a`) loaded with `--set-dir`, and GigaAM are measured for information.
+
+Meeting word error rate per language, each language's errors over its normalized reference words (English 4,343, Spanish 3,426, Russian 3,882), with insertions / deletions / substitutions:
+
+| Engine | Chunk | English | Spanish | Russian | Three-language mean |
+|---|---:|---|---|---|---:|
+| v3 | 14.96 s | 24.82 % (23 / 837 / 218) | 6.48 % (67 / 53 / 102) | 19.09 % (275 / 153 / 313) | 16.80 % |
+| v3 | 20 s | 26.69 % (35 / 906 / 218) | 6.54 % (64 / 56 / 104) | 19.78 % (268 / 193 / 307) | 17.67 % |
+| v3 | 28 s | 25.56 % (15 / 870 / 225) | 6.36 % (62 / 55 / 101) | 19.91 % (240 / 230 / 303) | 17.28 % |
+| Ultra | 14.96 s | 20.10 % (14 / 610 / 249) | 5.78 % (54 / 51 / 93) | 17.83 % (281 / 121 / 290) | 14.57 % |
+| Ultra | 20 s | 20.24 % (27 / 638 / 214) | 5.87 % (54 / 54 / 93) | 17.77 % (280 / 131 / 279) | 14.63 % |
+| Ultra | 28 s | 19.39 % (14 / 637 / 191) | 5.58 % (53 / 52 / 86) | 17.80 % (272 / 123 / 296) | 14.25 % |
+| GigaAM | 14.96 s | – | – | 19.71 % (524 / 62 / 179) | – |
+| GigaAM | 20 s | – | – | 19.35 % (524 / 59 / 168) | – |
+| GigaAM | 28 s | – | – | 18.08 % (479 / 64 / 159) | – |
+
+The fixtures, as errors over normalized reference words: R7 allows 6 % on English and R10 at most 5 errors on Spanish; R11 counts the reference words matched in order, each starting within 0.5 s of its reference time.
+
+| Engine | Chunk | English (R7) | Spanish (R10) | Russian (FLEURS) | Word times (R11) |
+|---|---:|---|---|---|---|
+| v3 | 14.96 s | 1/126 | 2/52 | 5/60 | 125/126, worst 0.21 s |
+| v3 | 20 s | 2/126 | 2/52 | 6/60 | 124/126, worst 0.21 s |
+| v3 | 28 s | 1/126 | 4/52 | 16/60 | 125/126, worst 0.21 s |
+| Ultra | 14.96 s | 0/126 | 1/52 | 3/60 | 126/126, worst 0.21 s |
+| Ultra | 20 s | 0/126 | 1/52 | 2/60 | 126/126, worst 0.21 s |
+| Ultra | 28 s | 0/126 | 3/52 | 5/60 | 126/126, worst 0.21 s |
+| GigaAM | 14.96, 20 and 28 s | – | – | 2/60 | – |
+
+The R11 column comes from the bench's word times, aligned as `parakeet_times_the_words` aligns them. For v3 at 14.96 s and at 28 s the hardware tests `parakeet_reads_the_reference`, `parakeet_reads_the_spanish_reference` and `parakeet_times_the_words` give the same numbers and pass.
+
+- v3 at 14.96 s has the lowest meeting mean and is best or level on every fixture. At 28 s, FLEURS Russian loses a whole sentence in its second chunk (8 of its 16 errors are deletions) and Spanish has 4 errors against the limit of 5.
+- The meeting means move by under a point between lengths, and not steadily with the length: 20 s is the worst. They depend on where the cuts fall as much as on the length, so the fixtures and the length shared with the Mac weigh as much as the mean.
+- Most of v3's English meeting errors are deletions at every length, 837 to 906 of 4,343 words, so its gap to the Mac's 18.42 % ([Mac](mac.md)) does not come from the chunk length.
+- Ultra's meeting mean is lowest at 28 s, 0.31 points under 14.96 s, while its fixtures are better at 14.96 s and 20 s.
+- GigaAM's Russian meetings measure 18.08 % at 28 s against 19.35 % at its 20 s, mostly fewer insertions; FLEURS Russian is 2 errors at every length.
+- R2's cut fits a 14.96 s chunk: with `cut.searchSeconds` at 8, each cut falls in the chunk's last 8 s, so every chunk but the last is at least 7 s long.
+- The real-time factors are not compared: other work shared the PC during the runs. v3's meeting runs decoded at 14.7, 23.2 and 12.2 times real time at 14.96, 20 and 28 s.
 
 ## Build and run
 

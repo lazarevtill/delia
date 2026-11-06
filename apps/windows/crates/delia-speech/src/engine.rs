@@ -204,7 +204,7 @@ mod tests {
                 "the recognizer's files are the set's files in models.json"
             );
         }
-        assert_eq!(EngineKind::Parakeet.max_chunk_seconds(), 28.0);
+        assert_eq!(EngineKind::Parakeet.max_chunk_seconds(), 14.96);
         assert_eq!(EngineKind::GigaAm.max_chunk_seconds(), 20.0);
     }
 
