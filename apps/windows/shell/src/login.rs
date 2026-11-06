@@ -23,7 +23,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 /// The argument that marks a launch at login: it starts in the tray with no window (setup R18).
 pub(crate) const LOGIN_ARG: &str = "--login";
 
-/// The event the window hears when setup wrote Delia's value, so the Settings switch reads it again (R19).
+/// The event the window hears when setup wrote Delia's value or the switch changed it, so the Settings switch reads it
+/// again (R19).
 const LOGIN_CHANGED: &str = "login-changed";
 
 /// Two keys under `HKEY_CURRENT_USER`: the programs Windows starts at login, and Explorer's record of which of them
@@ -98,7 +99,8 @@ fn status(keys: &Keys, name: &str) -> io::Result<Status> {
 }
 
 /// R19: the switch. The choice is recorded first (R18), so one that cannot be saved changes nothing; then on writes
-/// the value with the running exe and off removes it. Explorer's record stays as it is either way.
+/// the value with the running exe and off removes it. Explorer's record stays as it is either way. `ended` runs once
+/// the change is over, also when it failed after a write, so a Settings page opened meanwhile reads Windows again.
 fn switch(
     keys: &Keys,
     name: &str,
@@ -106,19 +108,24 @@ fn switch(
     on: bool,
     settings: &mut Settings,
     dir: &DataDir,
+    ended: &mut dyn FnMut(),
 ) -> io::Result<Status> {
-    if !settings.launch_at_login_registered {
-        let mut changed = settings.clone();
-        changed.launch_at_login_registered = true;
-        save_settings(dir, &changed)?;
-        *settings = changed;
-    }
-    if on {
-        write(keys, name, command)?;
-    } else {
-        remove(keys, name)?;
-    }
-    status(keys, name)
+    let result = (|| {
+        if !settings.launch_at_login_registered {
+            let mut changed = settings.clone();
+            changed.launch_at_login_registered = true;
+            save_settings(dir, &changed)?;
+            *settings = changed;
+        }
+        if on {
+            write(keys, name, command)?;
+        } else {
+            remove(keys, name)?;
+        }
+        status(keys, name)
+    })();
+    ended();
+    result
 }
 
 /// Removes Delia's value, if it is there. Explorer's record is left as it is.
@@ -150,9 +157,13 @@ pub fn login_get() -> Result<&'static str, String> {
         .map_err(|e| s::error_unexpected(&e.to_string()))
 }
 
-/// R19: turns launch at login on or off; returns the state Windows now has.
+/// R19: turns launch at login on or off; returns the state Windows now has, and tells every page it changed.
 #[tauri::command(async)]
-pub fn login_set(notes: tauri::State<NotesState>, on: bool) -> Result<&'static str, String> {
+pub fn login_set(
+    app: AppHandle,
+    notes: tauri::State<NotesState>,
+    on: bool,
+) -> Result<&'static str, String> {
     let exe = std::env::current_exe().map_err(|e| s::settings_error_save(&e.to_string()))?;
     let mut settings = notes.settings.lock().unwrap();
     switch(
@@ -162,6 +173,9 @@ pub fn login_set(notes: tauri::State<NotesState>, on: bool) -> Result<&'static s
         on,
         &mut settings,
         &notes.data_dir,
+        &mut || {
+            let _ = app.emit(LOGIN_CHANGED, ());
+        },
     )
     .map(|status| status.as_str())
     .map_err(|e| s::settings_error_save(&e.to_string()))
@@ -665,8 +679,61 @@ mod tests {
             "not saved, so not taken in memory either"
         );
         // Turning it off now cannot be recorded, so it changes nothing: the next launch would register again.
-        assert!(switch(&test.keys, &name, &ours, false, &mut settings, &dir).is_err());
+        assert!(
+            switch(
+                &test.keys,
+                &name,
+                &ours,
+                false,
+                &mut settings,
+                &dir,
+                &mut || {}
+            )
+            .is_err()
+        );
         assert_eq!(read_both(&test.keys, &name).unwrap(), (Some(ours), false));
+        let _ = std::fs::remove_dir_all(dir.root());
+    }
+
+    // spec: setup R19
+    #[test]
+    fn every_change_of_the_switch_is_announced_when_it_ends_also_one_that_failed() {
+        let test = TestKeys::new();
+        let dir = data_dir("announced");
+        let name = value_name();
+        let ours = units("\"x\" --login");
+        let mut settings = Settings::default();
+        let mut heard = 0;
+        switch(
+            &test.keys,
+            &name,
+            &ours,
+            true,
+            &mut settings,
+            &dir,
+            &mut || heard += 1,
+        )
+        .unwrap();
+        assert_eq!(
+            heard, 1,
+            "a page opened during the change reads Windows again"
+        );
+        std::fs::remove_dir_all(dir.root()).unwrap();
+        std::fs::create_dir_all(dir.root().join("settings.json")).unwrap();
+        settings.launch_at_login_registered = false;
+        assert!(
+            switch(
+                &test.keys,
+                &name,
+                &ours,
+                false,
+                &mut settings,
+                &dir,
+                &mut || heard += 1
+            )
+            .is_err()
+        );
+        assert_eq!(heard, 2, "a failed change is announced too");
         let _ = std::fs::remove_dir_all(dir.root());
     }
 
@@ -705,20 +772,47 @@ mod tests {
         let mut settings = Settings::default();
 
         // Off before setup is complete: recorded, so completing setup does not add it.
-        let off = switch(&test.keys, &name, &ours, false, &mut settings, &dir).unwrap();
+        let off = switch(
+            &test.keys,
+            &name,
+            &ours,
+            false,
+            &mut settings,
+            &dir,
+            &mut || {},
+        )
+        .unwrap();
         assert_eq!(off, Status::Off);
         assert!(load_settings(&dir).launch_at_login_registered);
         settle(&test.keys, &name, &ours, &mut settings, &dir).unwrap();
         assert_eq!(status(&test.keys, &name).unwrap(), Status::Off);
 
         // On writes the running exe; off removes only Delia's value.
-        let on = switch(&test.keys, &name, &ours, true, &mut settings, &dir).unwrap();
+        let on = switch(
+            &test.keys,
+            &name,
+            &ours,
+            true,
+            &mut settings,
+            &dir,
+            &mut || {},
+        )
+        .unwrap();
         assert_eq!(on, Status::On);
         assert_eq!(
             read_both(&test.keys, &name).unwrap(),
             (Some(ours.clone()), false)
         );
-        switch(&test.keys, &name, &ours, false, &mut settings, &dir).unwrap();
+        switch(
+            &test.keys,
+            &name,
+            &ours,
+            false,
+            &mut settings,
+            &dir,
+            &mut || {},
+        )
+        .unwrap();
         assert_eq!(read_both(&test.keys, &name).unwrap(), (None, false));
         assert_eq!(
             read_both(&test.keys, "Other").unwrap(),
@@ -728,7 +822,16 @@ mod tests {
         // Turned off in Windows: on adds the value for Windows' own switch, and leaves Explorer's record as it is.
         let record = [0x03, 0, 0, 0, 9, 8, 7, 6, 5, 4, 3, 2];
         test.approve(&name, REG_BINARY, &record);
-        let on = switch(&test.keys, &name, &ours, true, &mut settings, &dir).unwrap();
+        let on = switch(
+            &test.keys,
+            &name,
+            &ours,
+            true,
+            &mut settings,
+            &dir,
+            &mut || {},
+        )
+        .unwrap();
         assert_eq!(on, Status::WindowsOff);
         assert_eq!(
             super::read(&test.keys.approved, &name).unwrap(),
@@ -746,7 +849,18 @@ mod tests {
         std::fs::create_dir(dir.root().join("settings.json")).unwrap();
         let mut settings = Settings::default();
         let ours = units("\"x\" --login");
-        assert!(switch(&test.keys, &name, &ours, true, &mut settings, &dir).is_err());
+        assert!(
+            switch(
+                &test.keys,
+                &name,
+                &ours,
+                true,
+                &mut settings,
+                &dir,
+                &mut || {}
+            )
+            .is_err()
+        );
         assert!(!settings.launch_at_login_registered);
         assert_eq!(read_both(&test.keys, &name).unwrap(), (None, false));
         let _ = std::fs::remove_dir_all(dir.root());
