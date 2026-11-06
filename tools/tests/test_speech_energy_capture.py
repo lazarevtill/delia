@@ -111,6 +111,9 @@ sample bench "$TEST_ROOT/capture.txt" "$TEST_PYTHON" "$TEST_ROOT/child.py" "$TES
 '''
 
 
+# The script is the Mac's (sudo powermetrics); its harness needs POSIX process groups and executable #! fakes, so it runs
+# on the Mac and on the Linux CI, not on Windows.
+@unittest.skipIf(os.name == "nt", "apps/mac/scripts/speech-energy.sh is a Mac script that needs POSIX process groups")
 class SpeechEnergyCapture(unittest.TestCase):
     def run_capture(self, mode, child_delay=0):
         tmp = tempfile.TemporaryDirectory()
