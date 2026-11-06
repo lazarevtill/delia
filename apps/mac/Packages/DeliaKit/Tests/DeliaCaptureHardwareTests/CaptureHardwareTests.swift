@@ -73,7 +73,8 @@ struct CaptureHardwareTests {
             let toneURL = dir.appending(path: "tone.wav"); try wave(tone, to: toneURL)
             let toneAt = clock.position(mach_continuous_time())
             let player = try play(toneURL)
-            await Task.detached { player.waitUntilExit() }.value
+            // waitUntilExit can wait on the run loop of the thread that called run(); isRunning needs none.
+            while player.isRunning { try await Task.sleep(for: .milliseconds(checks.pollMs)) }
             try #require(player.terminationStatus == 0)
             try await Task.sleep(for: .seconds(checks.toneTailSeconds))
             let click = mach_continuous_time()
@@ -175,7 +176,8 @@ struct CaptureHardwareTests {
             try #require(await session.start())
             try #require(try await session.snapshot().first { $0.info.kind == .system }?.connected == true)
             let player = try play(root.appending(path: checks.referenceWav))
-            await Task.detached { player.waitUntilExit() }.value
+            // waitUntilExit can wait on the run loop of the thread that called run(); isRunning needs none.
+            while player.isRunning { try await Task.sleep(for: .milliseconds(checks.pollMs)) }
             try #require(player.terminationStatus == 0)
             try await Task.sleep(for: .seconds(checks.toneTailSeconds))
             let result = try await reportCaptureStop({ try await session.stop(at: mach_continuous_time()) }).get()
