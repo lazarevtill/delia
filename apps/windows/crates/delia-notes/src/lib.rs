@@ -43,11 +43,13 @@ pub struct RecorderStatus {
     pub sources: Vec<TrackStatus>,
 }
 
-/// What the app is told: a note changed on disk, the runner moved, or the recorder reported.
+/// What the app is told: a note changed on disk, the runner moved, the recorder reported, or a note records or waits
+/// with an engine that is not installed, whose download then goes first (R30, setup R17).
 pub enum NotesEvent {
     Changed(String),
     Progress(Progress),
     Recorder(RecorderStatus),
+    NeedsEngine(delia_speech::EngineKind),
 }
 
 /// Why a recording did not start (R25). A missing engine is never one (R30).
@@ -143,6 +145,7 @@ impl Inner {
         }
         drop(waiting);
         (self.emit)(NotesEvent::Changed(id.to_string()));
+        (self.emit)(NotesEvent::NeedsEngine(kind));
         EngineState::Waiting
     }
 
@@ -536,6 +539,11 @@ impl Notes {
         notes.insert(0, note); // newest first
         drop(notes);
         (self.inner.emit)(NotesEvent::Changed(id.clone()));
+        // R30, setup R17: the engine of the note being recorded downloads first.
+        let kind = delia_speech::EngineKind::for_language(language);
+        if !self.inner.engines.installed(kind) {
+            (self.inner.emit)(NotesEvent::NeedsEngine(kind));
+        }
         // The recording is in its slot before its watch thread starts, whose first tick would otherwise find no
         // recording and end; a Stop in between wakes the thread, which then ends at once.
         let (wake, wake_rx) = mpsc::sync_channel::<()>(1);

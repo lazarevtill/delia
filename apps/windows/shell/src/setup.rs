@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
@@ -21,14 +21,16 @@ use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 
 /// Every setup step in definition order: its id, whether it needs the user, and the steps it depends on.
 /// A new step goes here and into `run_step`; a step that downloads a model set goes into `model_set` instead.
+/// The device tests come before the model steps, which hold their slots while they wait to download (R17), and the
+/// small diarizer comes first among the models, so a note made meanwhile still tells voices apart.
 const STEPS: &[(&str, bool, &[&str])] = &[
     ("os-version", false, &[]),
     ("disk-space", false, &[]),
-    ("model-parakeet", false, &["disk-space"]),
-    ("model-gigaam", false, &["disk-space"]),
-    ("model-diarizer", false, &["disk-space"]),
     ("mic-test", false, &[]),
     ("system-audio-test", false, &[]),
+    ("model-diarizer", false, &["disk-space"]),
+    ("model-parakeet", false, &["disk-space"]),
+    ("model-gigaam", false, &["disk-space"]),
 ];
 
 /// The model set a step installs: the set each engine names in `shared/config/speech.json`, so setup installs the set
@@ -57,6 +59,74 @@ fn on_its_way(states: &[(String, StepState)], kind: EngineKind) -> bool {
     states
         .iter()
         .any(|(id, state)| id == step && matches!(state, StepState::Pending | StepState::Running))
+}
+
+/// R17: the model downloads, one set at a time.
+#[derive(Default)]
+struct DownloadQueue {
+    state: Mutex<Downloads>,
+    turn: Condvar,
+}
+
+#[derive(Default)]
+struct Downloads {
+    /// The sets whose step waits for its turn.
+    queued: Vec<&'static str>,
+    /// Whether a set is downloading.
+    busy: bool,
+    /// The sets notes need, the most recently needed first.
+    preferred: Vec<&'static str>,
+}
+
+/// A set's turn to download. The next set's turn comes when it drops, also when the step panics.
+struct Turn<'a>(&'a DownloadQueue);
+
+impl DownloadQueue {
+    /// R17: waits until `set` is the next to download, and holds the turn until the result drops.
+    fn take_turn(&self, set: &'static str) -> Turn<'_> {
+        let mut downloads = self.lock();
+        downloads.queued.push(set);
+        while downloads.busy || next_download(&downloads.queued, &downloads.preferred) != Some(set)
+        {
+            downloads = self
+                .turn
+                .wait(downloads)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        downloads.queued.retain(|queued| *queued != set);
+        downloads.busy = true;
+        Turn(self)
+    }
+
+    /// R17: a note needs `set`, so it downloads next.
+    fn prefer(&self, set: &'static str) {
+        let mut downloads = self.lock();
+        downloads.preferred.retain(|preferred| *preferred != set);
+        downloads.preferred.insert(0, set);
+        self.turn.notify_all();
+    }
+
+    /// A list change cannot stop halfway, so a poisoned lock still holds a consistent queue.
+    fn lock(&self) -> MutexGuard<'_, Downloads> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.lock().busy = false;
+        self.0.turn.notify_all();
+    }
+}
+
+/// R17: the queued set that downloads next: the one notes needed most recently, else the first in definition order.
+fn next_download(queued: &[&'static str], preferred: &[&'static str]) -> Option<&'static str> {
+    let in_order = STEPS.iter().filter_map(|&(id, ..)| model_set(id));
+    preferred
+        .iter()
+        .copied()
+        .chain(in_order)
+        .find(|set| queued.contains(set))
 }
 
 #[derive(Deserialize)]
@@ -111,6 +181,7 @@ pub struct Setup {
     /// False when the saved state could not be read at launch: saving would lose its done and skipped steps, so this
     /// launch leaves the file as it is (R7).
     writable: bool,
+    downloads: DownloadQueue,
 }
 
 impl Setup {
@@ -135,6 +206,7 @@ impl Setup {
             progress: Mutex::new(BTreeMap::new()),
             dir,
             writable,
+            downloads: DownloadQueue::default(),
         })
     }
 
@@ -145,6 +217,11 @@ impl Setup {
     /// Recording R29: whether the engine's model set is on its way.
     pub fn downloading(&self, kind: EngineKind) -> bool {
         on_its_way(&self.lock().states(), kind)
+    }
+
+    /// R17: a note records or waits with this engine, so its set downloads next.
+    pub fn prefer(&self, kind: EngineKind) {
+        self.downloads.prefer(kind.set());
     }
 
     fn view(&self) -> Vec<StepView> {
@@ -184,6 +261,8 @@ impl Setup {
             std::thread::spawn(move || {
                 let setup = app.state::<Setup>();
                 let event = run_caught(id, |id| {
+                    // R17: one model download at a time, the set a note needs first.
+                    let _turn = model_set(id).map(|set| setup.downloads.take_turn(set));
                     run_step(id, setup.dir.root(), &mut |share| {
                         setup.report(&app, id, share)
                     })
@@ -451,8 +530,9 @@ pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CONFIG, STEPS, SetupChanged, check_disk, check_os, defs, gb, model_set, on_its_way,
-        probe_reason, run_caught, run_step, steps_to_rerun, view, windows_version,
+        CONFIG, DownloadQueue, STEPS, SetupChanged, check_disk, check_os, defs, gb, model_set,
+        next_download, on_its_way, probe_reason, run_caught, run_step, steps_to_rerun, view,
+        windows_version,
     };
     use crate::strings::s;
     use delia_audio::{OpenError, Probe, Source};
@@ -460,6 +540,7 @@ mod tests {
     use delia_speech::EngineKind;
     use serde_json::json;
     use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
 
     // spec: setup R10
     #[test]
@@ -643,6 +724,61 @@ mod tests {
             &states(StepState::Running),
             EngineKind::Parakeet
         ));
+    }
+
+    // spec: setup R17
+    #[test]
+    fn the_set_a_note_needs_downloads_next_and_the_rest_in_definition_order() {
+        let parakeet = EngineKind::Parakeet.set();
+        let gigaam = EngineKind::GigaAm.set();
+        let diarizer = delia_speech::diarizer_set();
+        assert_eq!(
+            next_download(&[gigaam, parakeet, diarizer], &[]),
+            Some(diarizer),
+            "definition order: the small diarizer first"
+        );
+        assert_eq!(next_download(&[gigaam, parakeet], &[]), Some(parakeet));
+        assert_eq!(next_download(&[parakeet, gigaam], &[gigaam]), Some(gigaam));
+        assert_eq!(
+            next_download(&[parakeet, gigaam, diarizer], &[gigaam, parakeet]),
+            Some(gigaam),
+            "the most recent need first"
+        );
+        assert_eq!(
+            next_download(&[parakeet, diarizer], &[gigaam]),
+            Some(diarizer),
+            "a set that is not queued changes nothing"
+        );
+        assert_eq!(next_download(&[], &[gigaam]), None);
+    }
+
+    // spec: setup R17
+    #[test]
+    fn downloads_take_turns_and_the_waiting_notes_engine_goes_first() {
+        let parakeet = EngineKind::Parakeet.set();
+        let gigaam = EngineKind::GigaAm.set();
+        let queue = Arc::new(DownloadQueue::default());
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let diarizer = queue.take_turn(delia_speech::diarizer_set()); // downloading
+        let mut threads = Vec::new();
+        for (set, queued) in [(parakeet, 1), (gigaam, 2)] {
+            let (queue_, order_) = (Arc::clone(&queue), Arc::clone(&order));
+            threads.push(std::thread::spawn(move || {
+                let _turn = queue_.take_turn(set);
+                order_.lock().unwrap().push(set);
+            }));
+            while queue.lock().queued.len() < queued {
+                std::thread::yield_now();
+            }
+        }
+        // A Russian note waits for GigaAM, queued after Parakeet.
+        queue.prefer(gigaam);
+        drop(diarizer);
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        assert_eq!(*order.lock().unwrap(), [gigaam, parakeet]);
+        assert!(!queue.lock().busy, "the last turn ended");
     }
 
     // spec: setup R15

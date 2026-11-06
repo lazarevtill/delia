@@ -49,6 +49,7 @@ pub fn open(
         NotesEvent::Recorder(status) => {
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
         }
+        NotesEvent::NeedsEngine(kind) => handle.state::<crate::setup::Setup>().prefer(kind),
     });
     let settings = load_settings(&data_dir);
     let notes = Arc::new(Notes::open(

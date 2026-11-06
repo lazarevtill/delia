@@ -11,11 +11,11 @@ The Setup page and the step runner behind it: the steps, the rules both apps imp
 
 ## Steps
 
-On Windows seven steps are defined, all automatic:
+On Windows seven steps are defined, all automatic, in this order:
 
 - `os-version` and `disk-space`, with no dependencies.
-- `model-parakeet`, `model-gigaam` and `model-diarizer`, which depend on `disk-space`. Each runs `install_set` for the set `shared/config/speech.json` names for its engine or for the diarizer ([Speech to text](speech.md)): `parakeet-tdt-0.6b-v3-int8`, `gigaam-v3-e2e-rnnt` and `diarizer-pyannote3-campplus` ([Model downloads](models.md)). Each shows how far it is in percent while it runs.
 - `mic-test` and `system-audio-test`, with no dependencies. Each opens the device a recording would use ([Recording and transcription](recording.md) R15) for `probeSeconds` (R16).
+- `model-diarizer`, `model-parakeet` and `model-gigaam`, which depend on `disk-space`. Each runs `install_set` for the set `shared/config/speech.json` names for the diarizer or for its engine ([Speech to text](speech.md)): `diarizer-pyannote3-campplus`, `parakeet-tdt-0.6b-v3-int8` and `gigaam-v3-e2e-rnnt` ([Model downloads](models.md)). They download one set at a time (R17). Each shows how far it is in percent while it downloads.
 
 On the Mac two steps are defined, both automatic and with no dependencies: `os-version` and `disk-space`.
 
@@ -37,6 +37,7 @@ On the Mac two steps are defined, both automatic and with no dependencies: `os-v
 - **R14 (manual)** Settings → Setup lists every step with its state, Retry or Skip on a failed step, and Run again on a done or skipped step.
 - **R15** At launch, a model step saved as done whose set is not installed is run again (`rerun`), before `start` (R1).
 - **R16** `mic-test` passes when the microphone opens and delivers audio within `probeSeconds` that is not all exact digital silence, which a muted microphone sends (`setup.fail.mic-muted`). `system-audio-test` passes when the loopback opens. Both probes fail if the stream reports an error during the probe. Neither keeps any audio. A failure names its cause.
+- **R17** On Windows the model steps download one set at a time. A model step waiting for its turn is running, keeps its slot (R1) and shows no progress yet. The next set is the one notes needed most recently: the engine of a note being recorded, or of a note waiting for its engine, Auto's wait for GigaAM included ([Recording and transcription](recording.md) R29, R30); otherwise the first in definition order. A download that has started is never interrupted, since a download cut off starts again from the beginning ([Model downloads](models.md) R5). This order is the Windows shell's, outside the runner of R1 to R10; the Mac has no model steps.
 
 ## Settings and defaults
 
@@ -125,5 +126,5 @@ Both apps' tests replay every file in `shared/fixtures/setup/`. A runner fixture
 - Windows: `apps/windows/crates/delia-core`: the runner (R1 to R10) and the free-space comparison of R12 in `apps/windows/crates/delia-core/src/setup.rs`, R11 in `apps/windows/crates/delia-core/src/version.rs`, the fixture test in `apps/windows/crates/delia-core/tests/fixtures.rs`.
 - Windows: `apps/windows/crates/delia-audio`: the device test of R16 in `apps/windows/crates/delia-audio/src/probe.rs`.
 - Windows: `apps/windows/crates/delia-store`: the saved state in `apps/windows/crates/delia-store/src/setup_state.rs` and the free space of R12 in `apps/windows/crates/delia-store/src/disk.rs`.
-- Windows: `apps/windows/shell`: the step list, what each step does, the launch re-check of R15, saving after every event and the setup commands in `apps/windows/shell/src/setup.rs`; opening the first launch on the Setup page (R13) in `apps/windows/shell/src/lib.rs`.
+- Windows: `apps/windows/shell`: the step list, what each step does, the launch re-check of R15, the download order of R17, saving after every event and the setup commands in `apps/windows/shell/src/setup.rs`; opening the first launch on the Setup page (R13) in `apps/windows/shell/src/lib.rs`.
 - Windows: `apps/windows/ui`: progress (R8), the actions of R14 and the step and state names in `apps/windows/ui/src/lib/setup.ts`, tested by `apps/windows/ui/tests/setup.test.ts`; the Setup page `apps/windows/ui/src/pages/Setup.svelte`, the Setup section of `apps/windows/ui/src/pages/Settings.svelte` and the step list both show, `apps/windows/ui/src/lib/StepList.svelte`.

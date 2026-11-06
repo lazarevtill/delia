@@ -5,7 +5,7 @@
 
 use delia_audio::{SAMPLE_RATE, Source, default_device, read_wav};
 use delia_core::text::{normalized_words, word_distance};
-use delia_notes::{Labels, Notes, SpeechEngines};
+use delia_notes::{Labels, Notes, NotesEvent, SpeechEngines};
 use delia_speech::{EngineKind, Recognizer, transcribe};
 use delia_store::notes::NoteStore;
 use std::path::{Path, PathBuf};
@@ -333,7 +333,7 @@ fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
     let _ = std::fs::remove_dir_all(temp);
 }
 
-// spec: recording R25 R30
+// spec: recording R25 R30 setup R17
 #[test]
 #[ignore = "hardware: records the microphone and the computer's sound for a moment, with no speech model; DELIA_HW_TESTS=1"]
 fn record_with_no_model_installed_keeps_the_audio_and_waits_for_the_engine() {
@@ -343,6 +343,8 @@ fn record_with_no_model_installed_keeps_the_audio_and_waits_for_the_engine() {
     );
     let temp = std::env::temp_dir().join(format!("delia-hw-no-model-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temp);
+    let needs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let heard = std::sync::Arc::clone(&needs);
     let notes = Notes::open(
         NoteStore::at(temp.join("notes")).unwrap(),
         std::sync::Arc::new(SpeechEngines {
@@ -355,7 +357,11 @@ fn record_with_no_model_installed_keeps_the_audio_and_waits_for_the_engine() {
             others: "Others".into(),
         },
         delia_audio::audio_retention_bytes(),
-        std::sync::Arc::new(|_| ()),
+        std::sync::Arc::new(move |event| {
+            if let NotesEvent::NeedsEngine(kind) = event {
+                heard.lock().unwrap().push(kind);
+            }
+        }),
     );
     let id = notes
         .start(
@@ -364,6 +370,11 @@ fn record_with_no_model_installed_keeps_the_audio_and_waits_for_the_engine() {
             delia_core::note::Language::Auto,
         )
         .unwrap_or_else(|e| panic!("Record waited for a model: {e:?}"));
+    assert_eq!(
+        needs.lock().unwrap().first(),
+        Some(&EngineKind::Parakeet),
+        "Record asks for its engine's download first"
+    );
     std::thread::sleep(Duration::from_secs(1));
     notes.stop().unwrap();
     assert!(notes.wait_idle(Duration::from_secs(30)));

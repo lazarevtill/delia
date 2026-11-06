@@ -232,6 +232,31 @@ fn open_with_budget(store: NoteStore, engines: Arc<FakeEngines>, retention_bytes
     )
 }
 
+/// The notes, and every engine they asked to download first (setup R17).
+fn open_hearing_needs(
+    store: NoteStore,
+    engines: Arc<FakeEngines>,
+) -> (Notes, Arc<Mutex<Vec<EngineKind>>>) {
+    let needs = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&needs);
+    let notes = Notes::open(
+        store,
+        engines,
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        u64::MAX,
+        Arc::new(move |event| {
+            if let NotesEvent::NeedsEngine(kind) = event {
+                heard.lock().unwrap().push(kind);
+            }
+        }),
+    );
+    (notes, needs)
+}
+
 const IDLE: Duration = Duration::from_secs(30);
 
 // spec: recording R22
@@ -538,6 +563,37 @@ fn a_launch_with_a_waiting_note_waits_again_and_never_fails_it() {
     );
     assert!(notes.wait_idle(IDLE));
     assert_waits(&notes, &root, &id, EngineKind::Parakeet);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R22 R29 R30 setup R17
+#[test]
+fn a_note_waiting_at_launch_asks_for_its_engine_first() {
+    let (root, store) = temp_store("needs-engine");
+    let russian = store.create(1000).unwrap();
+    let mut waiting = note(&russian, NoteStatus::Processing);
+    waiting.language = Language::Russian;
+    store.save(&waiting).unwrap();
+    write_wav(
+        &store.audio_path(&russian, SourceKind::Microphone),
+        1.0,
+        0.1,
+    );
+    let auto = store.create(2000).unwrap();
+    store.save(&note(&auto, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&auto, SourceKind::Microphone), 5.0, 0.1); // Russian to Parakeet
+    let engines = FakeEngines::new(); // Parakeet installed
+    engines.gigaam_downloading.store(true, Ordering::Relaxed);
+
+    let (notes, needs) = open_hearing_needs(store, engines);
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.waiting(&russian), Some(EngineKind::GigaAm));
+    assert_eq!(notes.waiting(&auto), Some(EngineKind::GigaAm));
+    assert_eq!(
+        *needs.lock().unwrap(),
+        [EngineKind::GigaAm, EngineKind::GigaAm],
+        "each waiting note asks for GigaAM"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
