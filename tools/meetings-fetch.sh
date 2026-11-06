@@ -1,7 +1,25 @@
 #!/bin/bash
 # Rebuild the public meeting corpus from the committed recipe; audio stays in _prive/meetings/.
 set -euo pipefail
-exec python3 - "$0" "$@" <<'DELIA_PYTHON'
+# The first of these that runs Python 3.9 or later. Git Bash tries `python` first: there `python3` can be the
+# Microsoft Store alias, which is not Python.
+case "${OSTYPE:-}" in
+  msys* | cygwin*) candidates="python python3" ;;
+  *) candidates="python3 python" ;;
+esac
+python=
+for candidate in $candidates; do
+  if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+    python=$candidate
+    break
+  fi
+done
+if [ -z "$python" ]; then
+  echo "Python 3.9 or later is required; neither python3 nor python runs it." >&2
+  exit 1
+fi
+# Isolated: the sources it reads are downloads.
+exec "$python" -I - "$0" "$@" <<'DELIA_PYTHON'
 import json
 from pathlib import Path
 import sys
@@ -236,18 +254,23 @@ for spec in items:
     put_checked(out / (m['id'] + '.wav'), buffer.getvalue(), spec['wavSha256'])
     put_checked(out / (m['id'] + '.txt'), text_for(spec), spec['textSha256'])
 annotations.close()
-(out / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+def put_text(path, text):
+    # Bytes, so Windows writes LF as the Mac does.
+    path.write_bytes(text.encode('utf-8'))
+
+put_text(out / 'manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
 provenance = {k: RECIPE[k] for k in ('created', 'ffmpegVersion', 'sources', 'items', 'rejected', 'limitations')}
-(out / 'provenance.json').write_text(json.dumps(provenance, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-(out / 'alignment.json').write_text(json.dumps({'items': RECIPE['alignment']}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+put_text(out / 'provenance.json', json.dumps(provenance, ensure_ascii=False, indent=2) + '\n')
+put_text(out / 'alignment.json', json.dumps({'items': RECIPE['alignment']}, ensure_ascii=False, indent=2) + '\n')
 checksums = []
 for spec in items:
     for suffix, key in [('.wav', 'wavSha256'), ('.txt', 'textSha256')]:
         checksums.append(f"{spec[key]}  {spec['manifest']['id']}{suffix}")
 for name in ('manifest.json', 'provenance.json', 'alignment.json'):
     checksums.append(f'{digest(out / name)}  {name}')
-(out / 'SHA256SUMS').write_text('\n'.join(checksums) + '\n', encoding='utf-8')
-(out / 'README.md').write_text(RECIPE['readme'], encoding='utf-8')
+put_text(out / 'SHA256SUMS', '\n'.join(checksums) + '\n')
+put_text(out / 'README.md', RECIPE['readme'])
 verify()
 # Verify metadata files too, without depending on platform-specific sha256sum commands.
 for line in (out / 'SHA256SUMS').read_text().splitlines():
