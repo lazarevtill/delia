@@ -1,6 +1,8 @@
 # Voice prints
 
-How the voices of a call are told apart and merged, and the voice print each speaker keeps: the rules in `apps/windows/crates/delia-core/src/voice.rs`, the diarizer and the prints in `apps/windows/crates/delia-speech/src/diarize.rs`, the settings in `shared/config/speech.json` and the fixtures in `shared/fixtures/voice-prints/`.
+How the voices of a call are told apart and merged, and the voice print each speaker keeps: the rules in `apps/windows/crates/delia-core/src/voice.rs` and, on the Mac, `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Voice.swift`, the diarizer and the prints in `apps/windows/crates/delia-speech/src/diarize.rs`, the settings in `shared/config/speech.json` and the fixtures in `shared/fixtures/voice-prints/`.
+
+On the Mac, `Voice.swift` holds the same pure math (R1 to R6), with the vectors and thresholds passed in. The shared fixtures pin only that math, with two-dimensional vectors; they say nothing about an embedding model. Prints of different sizes are never compared: they have no common centroid or cosine and never link two voices. The Mac app has no diarizer or embedding model and does not call these rules; the settings below are the Windows diarizer's, and the Mac reads none of them. A stored print names the model that made it by fingerprint. Prints are not interchangeable between Windows and the Mac or between models, and no code compares them across either.
 
 ## What the user sees
 
@@ -44,7 +46,7 @@ The diarizer's own settings are in [Speech to text](speech.md); when a call is d
 
 ## Fixtures
 
-`shared/fixtures/voice-prints/` pins the Windows rules. Mac has no consumer; `shared/fixtures/pending.json` records that gap. The merge files are `{"rules", "params": {"longest_s", "total_s", "share"}, "turns": [{"speaker", "start", "end", "print": [..] | null}], "expected": [the speaker of each turn after merging]}`, in seconds:
+`shared/fixtures/voice-prints/` pins the pure rules; the Windows and Mac tests replay every file. The Mac replay requires exactly the 13 files below and rejects an unknown or missing key, a wrong type, an omitted `null`, an empty case, span, embedding, turn or part list and an unknown rule; floating vectors compare within 1e-6. The merge files are `{"rules", "params": {"longest_s", "total_s", "share"}, "turns": [{"speaker", "start", "end", "print": [..] | null}], "expected": [the speaker of each turn after merging]}`, in seconds:
 
 | File | Rules | Case |
 |---|---|---|
@@ -69,4 +71,5 @@ The link files (R6) are `{"rules", "min_similarity", "parts": [[turns of a part]
 ## Code
 
 - Windows: `apps/windows/crates/delia-core`: the rules (R1 to R6) in `apps/windows/crates/delia-core/src/voice.rs`, the fixture test in `apps/windows/crates/delia-core/tests/voice_print_fixtures.rs`.
+- Mac: `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Voice.swift`: the rules (R1 to R6) and `storedPrint`, which `buildTranscript` in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Transcript.swift` uses for each person (R4). `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/TranscriptionTests.swift` replays the fixtures and pins that prints of different sizes are never compared.
 - Windows: `apps/windows/crates/delia-speech`: the diarizer and the extractor that makes each turn's print (R1) in `apps/windows/crates/delia-speech/src/diarize.rs`, with the hardware test `diarizer_tells_two_voices_apart` on `shared/fixtures/speech/two-voices.wav` ([Hardware tests](../development/hardware-tests.md)).
