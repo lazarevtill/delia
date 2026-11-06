@@ -518,6 +518,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func exportMyNotes() -> String {
+        let en = "My notes"
+        let ru = "Мои заметки"
+        return pick(en, ru)
+    }
+
     static func setupStepModelGigaam() -> String {
         let en = "Downloading the Russian speech model"
         let ru = "Загрузка модели для русской речи"

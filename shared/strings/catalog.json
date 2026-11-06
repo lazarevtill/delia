@@ -328,6 +328,10 @@
       "en": "min",
       "ru": "мин"
     },
+    "export.my-notes": {
+      "en": "My notes",
+      "ru": "Мои заметки"
+    },
     "setup.step.model-gigaam": {
       "en": "Downloading the Russian speech model",
       "ru": "Загрузка модели для русской речи"

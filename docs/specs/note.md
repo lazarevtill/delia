@@ -10,7 +10,7 @@ Mac has no note store or export implementation. The rules below describe Windows
 - When some notes could not be opened, the page says how many, below the list (R6).
 - A selected note shows its title, start time and length, its warnings, its progress while it is transcribed, and its transcript: each line with its speaker and time. A ready note in which no word was heard says so.
 - A note with an error shows it. A failed note has Retry, unless its error is `audio-missing`.
-- A ready note has Export as Markdown (R4, R9), and, while its audio is kept, Re-transcribe with a choice of Auto or Russian ([Recording and transcription](recording.md) R32).
+- A ready note has Export as Markdown (R4, R9), with the user's My notes before the transcript, and, while its audio is kept, Re-transcribe with a choice of Auto or Russian ([Recording and transcription](recording.md) R32).
 
 ## Schema
 
@@ -74,6 +74,9 @@ min  = max(1, (((endMs ?? startMs) - startMs) + 30000) div 60000)
 out += "_" + startLocal + " · " + min + " " + labels.minutes + "_"
 if speakers is not empty: out += "\n\n_" + (speaker names joined by ", ") + "_"
 out += "\n"
+notes = myNotes from the start of its first line holding a non-whitespace character, right-trimmed of whitespace;
+        empty when it has none
+if notes is not empty: out += "\n## " + labels.myNotes + "\n\n" + notes + "\n"
 if lines is not empty:
   out += "\n## " + labels.transcript + "\n\n"
   out += (for each line: "**" + its speaker's name + "** (" + clock(line.startMs) + "): " + line.text) joined by "\n\n"
@@ -82,7 +85,7 @@ out  = (each line of out, split at "\n", right-trimmed of whitespace) joined by 
 clock(ms): s = ms div 1000; s >= 3600 ? "h:mm:ss" : "m:ss"   (75000 → "1:15", 3725000 → "1:02:05")
 ```
 
-No exported line ends in whitespace, even when a title, a label or a transcript line does. Whitespace here is any Unicode `White_Space` character. Titles, names and transcript text are inserted without Markdown escaping.
+My notes come before the transcript, and only when they hold text: blank lines before and after them are dropped, the indent of their first line and the blank lines inside them are kept. No exported line ends in whitespace, even when a title, a label, a line of My notes or a transcript line does. Whitespace here is any Unicode `White_Space` character. Titles, names, My notes and transcript text are inserted without Markdown escaping.
 
 The suggested filename keeps letters, digits and hyphens, replaces other characters with spaces, collapses and trims those spaces, then appends `.md`. An empty result uses `Delia notes.md`.
 
@@ -110,9 +113,9 @@ Windows tests read every fixture in `shared/fixtures/note/`. Mac has no consumer
 - `migrate/` (R10): `recording.json`, `failed.json` and `russian-prints.json`, the version 1 forms of the files of the same name in `valid/`.
 - `invalid/` (R3), one fault each in an otherwise valid note: `not-json.json` (truncated), `newer-version.json` (`schemaVersion` 3), `missing-key.json` (no `language`), `missing-nullable-key.json` (no `endMs`: a nullable key must still be present), `missing-voice-print.json` (a speaker with no `voicePrint`, nested and nullable), `missing-my-notes.json` (version 2 with no `myNotes`), `v1-with-my-notes.json` (version 1 with a `myNotes`), `my-notes-not-text.json` (`"myNotes": null`), `unknown-key.json` (an extra `"titleEdited": false`), `float-time.json` (a line `startMs` of 1.5), `bad-status.json` (`"done"`), `bad-warning.json` (`"loud"`), `delete-failed-code.json` (status failed with error code `delete-failed`), `duplicate-key.json` (`"title"` twice), `unknown-speaker.json` (a line spoken by `p9`), `line-ends-before-start.json`, `bad-id.json` (`"../evil"`), `bad-q15.json` (40000), `low-q15.json` (−32768, below the range), `bad-peak.json` (1001). The other faults are in version 1 notes, which are still read.
 - `export/` (R4): each JSON file names a valid note, the labels and the expected Markdown file, with paths relative to `shared/fixtures/note/`.
-  - `ready-call.json`: `{"rules": ["R4"], "note": "valid/ready-call.json", "labels": {"transcript": "Transcript", "minutes": "min"}, "markdown": "export/ready-call.md"}`; the output has a transcript section.
-  - `no-speech-ru.json`: `valid/no-speech.json` with labels `{"transcript": "Расшифровка", "minutes": "мин"}` and `export/no-speech-ru.md`; the output has no transcript section.
-  - `trailing-whitespace.json`: `valid/trailing-whitespace.json` with the English labels and `export/trailing-whitespace.md`; the title and the line are right-trimmed and keep their emoji.
+  - `ready-call.json`: `{"rules": ["R4"], "note": "valid/ready-call.json", "labels": {"transcript": "Transcript", "minutes": "min", "myNotes": "My notes"}, "markdown": "export/ready-call.md"}`; the output has a My notes section without the blank lines around them, then a transcript section.
+  - `no-speech-ru.json`: `valid/no-speech.json` with labels `{"transcript": "Расшифровка", "minutes": "мин", "myNotes": "Мои заметки"}` and `export/no-speech-ru.md`; the output has neither a My notes section, as its notes are only whitespace, nor a transcript section.
+  - `trailing-whitespace.json`: `valid/trailing-whitespace.json` with the English labels and `export/trailing-whitespace.md`; the title, both lines of My notes and the transcript line are right-trimmed and keep their emoji.
 
 ## Code
 

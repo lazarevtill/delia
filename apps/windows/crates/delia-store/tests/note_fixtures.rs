@@ -120,6 +120,7 @@ fn export_fixtures_match() {
         let labels = MarkdownLabels {
             transcript: case["labels"]["transcript"].as_str().unwrap(),
             minutes: case["labels"]["minutes"].as_str().unwrap(),
+            my_notes: case["labels"]["myNotes"].as_str().unwrap(),
         };
         let expected = std::fs::read_to_string(path("markdown")).unwrap();
         assert_eq!(markdown(&note, &labels), expected, "{name}");

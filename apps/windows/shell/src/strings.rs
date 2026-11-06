@@ -534,6 +534,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn export_my_notes() -> String {
+        let en = "My notes";
+        let ru = "Мои заметки";
+        pick(en, ru).to_string()
+    }
+
     pub fn setup_step_model_gigaam() -> String {
         let en = "Downloading the Russian speech model";
         let ru = "Загрузка модели для русской речи";

@@ -423,6 +423,7 @@ pub async fn notes_export(
         let labels = MarkdownLabels {
             transcript: &s::export_transcript(),
             minutes: &s::export_minutes(),
+            my_notes: &s::export_my_notes(),
         };
         let text = delia_core::markdown::markdown(&note, &labels);
         let name = export_file_name(&note.title);

@@ -423,6 +423,11 @@ export const S = {
     const ru = "мин";
     return pick(en, ru);
   },
+  exportMyNotes(): string {
+    const en = "My notes";
+    const ru = "Мои заметки";
+    return pick(en, ru);
+  },
   setupStepModelGigaam(): string {
     const en = "Downloading the Russian speech model";
     const ru = "Загрузка модели для русской речи";
