@@ -35,11 +35,13 @@ pub struct Labels {
     pub others: String,
 }
 
-/// What the recorder reports while it runs: the note, the elapsed time and each source's state.
+/// What the recorder reports while it runs: the note, the elapsed time on its timeline, which counts a pause (R36),
+/// whether it is paused and each source's state.
 #[derive(Clone, Debug, Default)]
 pub struct RecorderStatus {
     pub recording: Option<String>,
     pub elapsed_ms: u64,
+    pub paused: bool,
     pub sources: Vec<TrackStatus>,
 }
 
@@ -65,8 +67,10 @@ pub enum StartError {
 pub enum ActionError {
     /// No note has that id.
     NoNote,
-    /// Stop, with no recording running.
+    /// Stop, Pause or Resume, with no recording running.
     NotRecording,
+    /// R36: Resume opened neither source; the recording stays paused.
+    NoAudio,
     /// The note is no longer in the state the action needs: Retry needs a failed note, Re-transcribe a ready note
     /// with its audio, a language change a recording or failed note.
     Changed,
@@ -589,7 +593,7 @@ impl Notes {
                             Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                             Err(mpsc::RecvTimeoutError::Timeout) => {}
                         }
-                        let (statuses, elapsed_ms) = {
+                        let (statuses, elapsed_ms, paused) = {
                             let mut slot = inner.recorder.lock().unwrap();
                             let Some(live) = slot.as_mut() else {
                                 return;
@@ -597,8 +601,13 @@ impl Notes {
                             if live.recorder.id != id {
                                 return;
                             }
+                            // R36: a paused source is not reopened.
                             live.recorder.refresh();
-                            (live.recorder.statuses(), live.recorder.elapsed_ms())
+                            (
+                                live.recorder.statuses(),
+                                live.recorder.elapsed_ms(),
+                                live.recorder.paused(),
+                            )
                         };
                         // R23: new warnings land in the note and are saved with it.
                         inner.update(&id, |note| {
@@ -615,6 +624,7 @@ impl Notes {
                         (inner.emit)(NotesEvent::Recorder(RecorderStatus {
                             recording: Some(id.clone()),
                             elapsed_ms,
+                            paused,
                             sources: statuses,
                         }));
                     }
@@ -733,6 +743,36 @@ impl Notes {
         Ok(())
     }
 
+    /// R36: closes both devices; the recording keeps its note and its timeline, and Stop still ends it. Pause while
+    /// paused changes nothing. The one Pause of the app: every control that pauses calls it.
+    pub fn pause(&self) -> Result<(), ActionError> {
+        let mut slot = self.inner.recorder.lock().unwrap();
+        let live = slot.as_mut().ok_or(ActionError::NotRecording)?;
+        live.recorder.pause();
+        drop(slot);
+        (self.inner.emit)(NotesEvent::Recorder(self.status()));
+        Ok(())
+    }
+
+    /// R36: reopens both sources on the same note and timeline; one that does not open is `unavailable` and the other
+    /// records alone (R25), and R16 tries again. When neither opens, the recording stays paused and Resume is refused.
+    /// Resume while recording changes nothing. The one Resume of the app: every control that resumes calls it.
+    pub fn resume(&self) -> Result<(), ActionError> {
+        let mut slot = self.inner.recorder.lock().unwrap();
+        let live = slot.as_mut().ok_or(ActionError::NotRecording)?;
+        let mut outcome = Ok(());
+        if live.recorder.paused() {
+            live.recorder.resume();
+            if opened_sources(&live.recorder.statuses()).is_err() {
+                live.recorder.pause();
+                outcome = Err(ActionError::NoAudio);
+            }
+        }
+        drop(slot);
+        (self.inner.emit)(NotesEvent::Recorder(self.status()));
+        outcome
+    }
+
     /// R29: changes a note's language while it is recording or failed; the next run uses the new engine, which must
     /// be installed (R30).
     pub fn set_language(
@@ -814,6 +854,7 @@ impl Notes {
             Some(live) => RecorderStatus {
                 recording: Some(live.recorder.id.clone()),
                 elapsed_ms: live.recorder.elapsed_ms(),
+                paused: live.recorder.paused(),
                 sources: live.recorder.statuses(),
             },
             None => RecorderStatus::default(),

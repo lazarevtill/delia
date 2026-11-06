@@ -61,6 +61,26 @@ impl Recorder {
             .collect()
     }
 
+    /// R36: closes both devices at one instant on the timeline, read before either closes, as Stop reads its own (R13).
+    /// Pause while paused changes nothing.
+    pub(crate) fn pause(&mut self) {
+        let at = self.origin.elapsed();
+        for track in &mut self.tracks {
+            track.pause_at(at);
+        }
+    }
+
+    /// R36: reopens each source on its current device, on the same timeline.
+    pub(crate) fn resume(&mut self) {
+        for track in &mut self.tracks {
+            track.resume();
+        }
+    }
+
+    pub(crate) fn paused(&self) -> bool {
+        self.tracks.iter().all(Track::paused)
+    }
+
     /// R34: the newest stretch of a source (0 the microphone, 1 the computer's sound) for the live transcript.
     pub(crate) fn take_live_chunk(&self, source: usize) -> Option<(f64, Vec<f32>)> {
         self.tracks[source].take_live_chunk()
