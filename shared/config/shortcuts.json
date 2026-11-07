@@ -1,0 +1,5 @@
+{
+  "mac": {
+    "recordStop": {"keyCode": 15, "modifiers": ["command", "shift"], "key": "R"}
+  }
+}

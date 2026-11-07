@@ -1,0 +1,75 @@
+import Foundation
+
+/// The words the export needs in the user's language (docs/specs/note.md, Markdown export).
+public struct ExportLabels: Sendable, Equatable {
+    public var transcript: String
+    public var minutes: String
+    public var myNotes: String
+    public init(transcript: String, minutes: String, myNotes: String) { self.transcript = transcript; self.minutes = minutes; self.myNotes = myNotes }
+}
+
+/// `m:ss` under an hour, `h:mm:ss` from one hour (75000 → "1:15", 3725000 → "1:02:05").
+public func clockText(_ ms: Int64) -> String {
+    let s = ms / 1000
+    return s >= 3600 ? String(format: "%lld:%02lld:%02lld", s / 3600, s % 3600 / 60, s % 60) : String(format: "%lld:%02lld", s / 60, s % 60)
+}
+
+// spec: note R4
+// The rule works on Unicode scalars, not Characters: "\r\n" is one Character, and a space carrying a combining mark
+// is a whitespace Character but not a White_Space scalar.
+public func markdownExport(title: String, startLocal: String, startMs: Int64, endMs: Int64?, myNotes: String,
+                           speakers: [NoteSpeaker], lines: [NoteLine], labels: ExportLabels) -> String {
+    var out = "# " + title + "\n\n"
+    // Int128: a hand-edited note can hold any two Int64 times, and their difference must not trap.
+    let minutes = max(1, (Int128(endMs ?? startMs) - Int128(startMs) + 30000) / 60000)
+    out += "_" + startLocal + " · " + String(minutes) + " " + labels.minutes + "_"
+    if !speakers.isEmpty { out += "\n\n_" + speakers.map(\.name).joined(separator: ", ") + "_" }
+    out += "\n"
+    // My notes from the start of their first line with text, so its indent stays; blank lines around them are dropped.
+    let notes = myNotes.unicodeScalars
+    if let first = notes.firstIndex(where: { !$0.properties.isWhitespace }) {
+        let from = notes[..<first].lastIndex(of: "\n").map(notes.index(after:)) ?? notes.startIndex
+        out += "\n## " + labels.myNotes + "\n\n" + trimmedEnd(notes[from...]) + "\n"
+    }
+    if !lines.isEmpty {
+        out += "\n## " + labels.transcript + "\n\n"
+        out += lines.map { line in
+            "**" + (speakers.first { $0.id == line.speaker }?.name ?? line.speaker) + "** (" + clockText(line.startMs) + "): " + line.text
+        }.joined(separator: "\n\n")
+        out += "\n"
+    }
+    return out.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map(trimmedEnd).joined(separator: "\n")
+}
+
+/// The text without the Unicode White_Space scalars at its end.
+private func trimmedEnd(_ text: Substring.UnicodeScalarView) -> String {
+    var text = text
+    while let last = text.last, last.properties.isWhitespace { text = text.dropLast() }
+    return String(Substring(text))
+}
+
+/// The file name Export suggests: letters, digits and hyphens kept, every other character a space, spaces collapsed
+/// and trimmed, then `.md`; an empty result is the fallback name plus `.md`.
+public func exportFileName(_ title: String, fallback: String) -> String {
+    let name = title.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : " " }.split(separator: " ").map { String($0) }.joined(separator: " ")
+    return (name.isEmpty ? fallback : name) + ".md"
+}
+
+/// The notes list grouped by local day (Mac design 6): the key is the `YYYY-MM-DD` prefix of `startLocal`, so no
+/// clock or time zone is consulted; every note of a day joins the one section for that day, in list order, and the
+/// sections keep the order of their first note, so a backward clock change never makes a second section.
+public struct DayGroup: Sendable, Equatable, Identifiable {
+    public var day: String
+    public var ids: [String]
+    public var id: String { day }
+    public init(day: String, ids: [String]) { self.day = day; self.ids = ids }
+}
+
+public func groupByDay(_ notes: [(id: String, startLocal: String)]) -> [DayGroup] {
+    var groups: [DayGroup] = [], index: [String: Int] = [:]
+    for note in notes {
+        let day = String(note.startLocal.prefix(10))
+        if let i = index[day] { groups[i].ids.append(note.id) } else { index[day] = groups.count; groups.append(DayGroup(day: day, ids: [note.id])) }
+    }
+    return groups
+}

@@ -1,0 +1,64 @@
+import DeliaCore
+import Foundation
+import Testing
+
+// The Windows note schema's export inputs; the Mac codec never reads these files, this test does.
+private struct WindowsNote: Decodable {
+    struct Speaker: Decodable { let id: String; let name: String }
+    struct Line: Decodable { let id: String; let speaker: String; let startMs: Int64; let endMs: Int64; let text: String }
+    let title: String; let startMs: Int64; let endMs: Int64?; let startLocal: String; let myNotes: String
+    let speakers: [Speaker]; let lines: [Line]
+}
+private struct ExportCase: Decodable {
+    struct Labels: Decodable { let transcript: String; let minutes: String; let myNotes: String }
+    let rules: [String]; let note: String; let labels: Labels; let markdown: String
+}
+private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().appending(path: "shared/fixtures/note")
+private let english = ExportLabels(transcript: "Transcript", minutes: "min", myNotes: "My notes")
+
+// spec: note R4
+@Test func markdownExportReplaysEveryFixtureByteForByte() throws {
+    let folder = fixtures.appending(path: "export")
+    let cases = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".json") }.sorted()
+    #expect(cases.count >= 3)
+    for name in cases {
+        let decoder = JSONDecoder()
+        let c = try decoder.decode(ExportCase.self, from: Data(contentsOf: folder.appending(path: name)))
+        #expect(c.rules == ["R4"])
+        let note = try decoder.decode(WindowsNote.self, from: Data(contentsOf: fixtures.appending(path: c.note)))
+        let expected = try String(contentsOf: fixtures.appending(path: c.markdown), encoding: .utf8)
+        let out = markdownExport(title: note.title, startLocal: note.startLocal, startMs: note.startMs, endMs: note.endMs, myNotes: note.myNotes,
+            speakers: note.speakers.map { NoteSpeaker(id: $0.id, name: $0.name, color: 0, isMe: $0.id == "me") },
+            lines: note.lines.map { NoteLine(id: $0.id, speaker: $0.speaker, startMs: $0.startMs, endMs: $0.endMs, text: $0.text) },
+            labels: ExportLabels(transcript: c.labels.transcript, minutes: c.labels.minutes, myNotes: c.labels.myNotes))
+        #expect(out == expected, "\(name)")
+    }
+}
+
+// spec: note R4
+@Test func markdownExportSplitsAtLineFeedsAndTrimsWhiteSpaceScalars() {
+    // "\r\n" is one Swift Character and " \u{301}" is a space carrying an accent: the rule splits at U+000A and trims
+    // White_Space scalars, so the carriage returns go and the accented space stays.
+    let out = markdownExport(title: "Plan \u{301}", startLocal: "2025-11-03 10:00", startMs: 0, endMs: nil,
+                             myNotes: "\r\n \r\n  First\r\nSecond \r\n\r\n", speakers: [], lines: [], labels: english)
+    #expect(out == "# Plan \u{301}\n\n_2025-11-03 10:00 · 1 min_\n\n## My notes\n\n  First\nSecond\n")
+    // A hand-edited note can hold any two times; their difference must not trap.
+    let span = markdownExport(title: "x", startLocal: "", startMs: .min, endMs: .max, myNotes: "", speakers: [], lines: [], labels: english)
+    #expect(span == "# x\n\n_ · 307445734561826 min_\n")
+}
+
+// spec: note R4
+@Test func exportFileNameKeepsLettersDigitsAndHyphens() {
+    #expect(exportFileName("Release planning: v1.2 / final!", fallback: "Delia notes") == "Release planning v1 2 final.md")
+    #expect(exportFileName("  ···  ", fallback: "Delia notes") == "Delia notes.md")
+    #expect(exportFileName("Встреча · 2025-11-02", fallback: "Delia notes") == "Встреча 2025-11-02.md")
+    #expect(clockText(75000) == "1:15" && clockText(3725000) == "1:02:05")
+}
+
+@Test func dayGroupsKeepListOrderAndJoinEveryNoteOfADay() {
+    let groups = groupByDay([("3", "2026-11-06 10:00"), ("2", "2026-11-06 09:00"), ("1", "2026-11-05 23:59"), ("0", "2026-11-06 08:00")])
+    #expect(groups == [DayGroup(day: "2026-11-06", ids: ["3", "2", "0"]), DayGroup(day: "2026-11-05", ids: ["1"])])
+    #expect(groupByDay([]).isEmpty)
+}
