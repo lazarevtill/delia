@@ -3,6 +3,7 @@
 
 use crate::strings::s;
 use delia_audio::{OpenError, Probe, Source, probe};
+use delia_core::log::log;
 use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, enough_disk};
 use delia_core::version::version_at_least;
 use delia_net::{Http, NetError, install_set, set_installed};
@@ -202,7 +203,10 @@ impl Setup {
         let (saved, writable) = match load_setup_state(&dir) {
             Ok(saved) => (saved, true),
             Err(e) => {
-                eprintln!("could not read the setup state, so this launch does not save it: {e}");
+                log(
+                    "could not read the setup state, so this launch does not save it",
+                    &[("error", &e)],
+                );
                 (BTreeMap::new(), false)
             }
         };
@@ -285,7 +289,7 @@ impl Setup {
         if self.writable
             && let Err(e) = save_setup_state(&self.dir, &states)
         {
-            eprintln!("could not save the setup state: {e}");
+            log("could not save the setup state", &[("error", &e)]);
         }
         self.progress().retain(|id, _| {
             states
@@ -314,7 +318,7 @@ impl Setup {
                 setup.apply(&app, event);
             });
             if let Err(e) = started {
-                eprintln!("could not start the setup step {step}: {e}");
+                log("could not start a setup step", &[("error", &e)]);
                 if let Some(set) = model_set(&step) {
                     self.downloads.dequeue(set);
                 }
@@ -335,8 +339,11 @@ impl Setup {
     fn send(&self, app: &AppHandle, states: &[(String, StepState)]) -> Vec<StepView> {
         let view = view(states, &self.progress());
         let seq = self.sent.fetch_add(1, Ordering::Relaxed) + 1;
-        if let Err(e) = app.emit("setup-changed", SetupChanged { seq, steps: &view }) {
-            eprintln!("could not send setup-changed: {e}");
+        if app
+            .emit("setup-changed", SetupChanged { seq, steps: &view })
+            .is_err()
+        {
+            log("could not send setup-changed", &[]);
         }
         view
     }

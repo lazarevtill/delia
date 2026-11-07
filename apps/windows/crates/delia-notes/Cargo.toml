@@ -15,3 +15,6 @@ windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Syst
 # The tests only: the loopback proof plays the English reference through the default playback device.
 [dev-dependencies]
 cpal = "=0.18.2"
+
+[lints]
+workspace = true

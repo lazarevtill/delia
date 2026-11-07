@@ -12,6 +12,7 @@ use crate::device::{default_device, device_id};
 use crate::live::{LiveBuffer, LiveParams};
 use crate::ring::{Packet, Ring};
 use crate::{SAMPLE_RATE, Source, WavWriter, config, lock};
+use delia_core::log::log;
 use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
 use std::io;
 use std::path::Path;
@@ -297,9 +298,12 @@ impl Track {
             }
             Some(Err(e)) => {
                 self.opened = None;
-                eprintln!(
-                    "could not open the {} device: {e}",
-                    self.source.kind().as_str()
+                log(
+                    "could not open a device",
+                    &[
+                        ("source", &self.source.kind().as_str()),
+                        ("cause", &e.code()),
+                    ],
                 );
             }
         }
@@ -462,7 +466,7 @@ fn spawn_writer(
         .name("delia-audio-writer".into())
         .spawn(move || {
             let failed = |e: io::Error| {
-                eprintln!("could not write the recording: {e}");
+                log("could not write the recording", &[("error", &e)]);
                 warn(&mut lock(&warnings), CaptureWarning::WriteFailed, max);
             };
             let mut chunk = Vec::with_capacity(config().writer_slot_samples);

@@ -151,7 +151,7 @@ impl Drop for Capture {
     }
 }
 
-/// Why a device did not open. The app words it in the user's language; the log prints it in English.
+/// Why a device did not open. The app words it in the user's language; the log holds its code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenError {
     /// No device of the kind is connected.
@@ -162,6 +162,18 @@ pub enum OpenError {
     Format(String),
     /// What the device or Windows said, as it said it.
     Device(String),
+}
+
+impl OpenError {
+    /// What the log holds of it: a code, never the device's or Windows' own words.
+    pub fn code(&self) -> &'static str {
+        match self {
+            OpenError::NoDevice => "no-device",
+            OpenError::NoAnswer(_) => "no-answer",
+            OpenError::Format(_) => "format",
+            OpenError::Device(_) => "device",
+        }
+    }
 }
 
 impl std::fmt::Display for OpenError {

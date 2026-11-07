@@ -78,8 +78,9 @@ pub fn load_settings(dir: &DataDir) -> Settings {
         let record_shortcut = match file.record_shortcut {
             None => default_record_shortcut(),
             Some(value) => value.as_str().and_then(Shortcut::parse).unwrap_or_else(|| {
-                eprintln!(
-                    "settings.json: a recordShortcut this version cannot read; the default applies"
+                delia_core::log::log(
+                    "settings.json: a recordShortcut this version cannot read; the default applies",
+                    &[],
                 );
                 default_record_shortcut()
             }),
@@ -92,7 +93,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
     })
     .unwrap_or_else(|e| {
         // The file is left as it is; the user's next change replaces it.
-        eprintln!("could not read the settings: {e}");
+        delia_core::log::log("could not read the settings", &[("error", &e)]);
         None
     })
     .unwrap_or_default()
