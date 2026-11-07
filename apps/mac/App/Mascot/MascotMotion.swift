@@ -35,10 +35,15 @@ func blinkAllowed(_ state: MascotState, visible: Bool, reduceMotion: Bool) -> Bo
     @ObservationIgnored private var blinkTask: Task<Void, Never>?
     @ObservationIgnored private var readyTask: (since: Date, task: Task<Void, Never>)?
     @ObservationIgnored private var waveTask: Task<Void, Never>?
-    @ObservationIgnored private var drawnAt: Date?
+    @ObservationIgnored private let clock: @MainActor () -> ContinuousClock.Instant
+    @ObservationIgnored private var drawnAt: ContinuousClock.Instant?
     @ObservationIgnored private var waiting: Float?
 
-    init(sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) { self.sleep = sleep }
+    /// `clock` is monotonic, so the wave's frames do not follow changes of the wall clock.
+    init(sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+         clock: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
+        self.sleep = sleep; self.clock = clock
+    }
 
     /// What the Canvas draws for `state`: the listening level is the held one.
     func pose(_ state: MascotState) -> MascotState { if case .listening = state { .listening(level: level) } else { state } }
@@ -67,26 +72,31 @@ func blinkAllowed(_ state: MascotState, visible: Bool, reduceMotion: Bool) -> Bo
             }
         } else { cancelReady() }
 
-        if case .listening(let next) = state, visible, !reduceMotion { take(next, now: now, fps: presence.waveFps) } else { cancelWave() }
+        if case .listening(let next) = state, visible, !reduceMotion { take(next, fps: presence.waveFps) } else { cancelWave() }
     }
 
     /// The view is gone: nothing stays scheduled.
     func stop() { cancelBlink(); cancelReady(); cancelWave() }
 
     /// A level within one frame of the last redraw waits for that frame's end, and only the newest waiting one is drawn.
-    private func take(_ next: Float, now: Date, fps: Int) {
-        guard let frameEnd = drawnAt?.addingTimeInterval(1 / Double(fps)), now < frameEnd else {
-            level = next; drawnAt = now; waiting = nil; return
+    private func take(_ next: Float, fps: Int) {
+        let now = clock()
+        guard let frameEnd = drawnAt.map({ $0 + .seconds(1 / Double(fps)) }), now < frameEnd else {
+            // Drawn at once: a held redraw this overtakes is obsolete, and left alive it could draw within this frame.
+            waveTask?.cancel(); waveTask = nil
+            publish(next); return
         }
         waiting = next
         guard waveTask == nil else { return }
         waveTask = Task { [weak self, sleep] in
-            do { try await sleep(.seconds(frameEnd.timeIntervalSince(now))) } catch { return }
+            do { try await sleep(now.duration(to: frameEnd)) } catch { return }
             guard let self, !Task.isCancelled else { return }
-            if let waiting = self.waiting { self.level = waiting; self.drawnAt = frameEnd; self.waiting = nil }
             self.waveTask = nil
+            if let waiting = self.waiting { self.publish(waiting) }
         }
     }
+    /// Each redraw's frame starts when it is drawn, by the clock, so a late wake cannot let the next level through early.
+    private func publish(_ next: Float) { level = next; drawnAt = clock(); waiting = nil }
     private func scheduleBlink(_ presence: PresenceConfig) {
         let wait = Duration.milliseconds(Int.random(in: presence.blinkMinMs...presence.blinkMaxMs)), closed = Duration.milliseconds(presence.blinkMs)
         blinkTask = Task { [weak self, sleep] in
