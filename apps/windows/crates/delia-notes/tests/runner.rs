@@ -1460,6 +1460,44 @@ fn retranscribe_replaces_the_lines_with_the_other_engine() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R31 R32
+#[test]
+fn audio_is_kept_only_while_every_source_of_the_recording_has_its_wav() {
+    let (root, store) = temp_store("audio-kept-every-source");
+    let id = store.create(1000).unwrap();
+    let mut ready = note(&id, NoteStatus::Ready);
+    ready.end_ms = Some(2000);
+    ready.speakers = vec![me_speaker()];
+    ready.sources.push(SourceInfo {
+        kind: SourceKind::System,
+        devices: vec!["Speakers".into()],
+        received: true,
+        peak_permille: 10,
+        warnings: Vec::new(),
+    });
+    store.save(&ready).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    write_wav(&store.audio_path(&id, SourceKind::System), 1.0, 0.1);
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    assert!(notes.audio_kept(&id), "both WAVs are there");
+
+    // A sweep deleted the computer's sound and could not delete the microphone's (R31).
+    std::fs::remove_file(root.join(&id).join("system.wav")).unwrap();
+    assert!(
+        !notes.audio_kept(&id),
+        "the computer's sound recorded, and its WAV is gone"
+    );
+    assert_eq!(
+        notes.retranscribe(&id, Language::Auto),
+        Err(ActionError::Changed),
+        "one surviving WAV never replaces a transcript made from two"
+    );
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.get(&id).unwrap().lines, ready.lines);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R2
 #[test]
 fn a_system_only_recording_is_transcribed_as_the_others() {

@@ -289,11 +289,20 @@ impl Inner {
         Ok(())
     }
 
-    /// R32: whether the note's audio is still in its folder.
+    /// R32: whether the note's audio is still in its folder: a WAV, and the WAV of every source its recording lists.
+    /// Only a note with one of its two WAVs is read, so the list stays headers only (note R15).
     fn audio_kept(&self, id: &str) -> bool {
-        [SourceKind::Microphone, SourceKind::System]
-            .iter()
-            .any(|kind| self.store.audio_path(id, *kind).exists())
+        let missing: Vec<SourceKind> = [SourceKind::Microphone, SourceKind::System]
+            .into_iter()
+            .filter(|kind| !self.store.audio_path(id, *kind).exists())
+            .collect();
+        match missing.as_slice() {
+            [] => true,
+            [gone] => self
+                .note(id)
+                .is_some_and(|note| note.sources.iter().all(|source| source.kind != *gone)),
+            _ => false,
+        }
     }
 
     fn set_status(&self, id: &str, status: NoteStatus, error: Option<NoteError>) {
@@ -1064,7 +1073,7 @@ impl Notes {
             .map_err(ActionError::SaveFailed)
     }
 
-    /// R32: whether the note's audio is still in its folder, ready for another engine.
+    /// R32: whether the note's audio is still in its folder, every source of it, ready for another engine.
     pub fn audio_kept(&self, id: &str) -> bool {
         self.inner.audio_kept(id)
     }
