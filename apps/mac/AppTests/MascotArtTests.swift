@@ -28,3 +28,18 @@ private func art(_ name: String) throws -> MascotArt { try MascotArt.parse(try S
     #expect(throws: SVGError.self) { try MascotArt.parse("<svg viewBox=\"0 0 1 1\"><path d=\"m1 1\"/></svg>") }
     #expect(throws: SVGError.self) { try MascotArt.parse("<svg viewBox=\"0 0 1 1\"><path d=\"M1 1 A 1 1 0 0 0 2 2\"/></svg>") }
 }
+
+// docs/brand/identity.md, Mac: one group transform, a translate, a scale or both in that order; anything else is an error
+@Test func aMalformedMisplacedOrSecondTransformIsAnError() throws {
+    func svg(_ group: String, path: String = "") -> String { "<svg viewBox=\"0 0 1 1\"><g \(group)><path \(path)d=\"M0 0Z\"/></g></svg>" }
+    #expect(try MascotArt.parse(svg("transform=\"translate(1 2) scale(.5)\"")).groupTransform == SVGTransform(translate: CGPoint(x: 1, y: 2), scale: 0.5))
+    #expect(try MascotArt.parse(svg("transform=\"scale(2)\"")).groupTransform == SVGTransform(scale: 2))
+    for bad in ["rotate", "rotate(45)", "matrix(1 0 0 1 0 0)", "translate(1 2", "translate(1 2)x", "translate(1)", "scale(2) translate(1 2)",
+                "translate(1 2) translate(1 2)", ""] {
+        #expect(throws: SVGError.self, "\(bad)") { try MascotArt.parse(svg("transform=\"\(bad)\"")) }
+    }
+    #expect(throws: SVGError.self) { try MascotArt.parse(svg("", path: "transform=\"scale(2)\" ")) }
+    #expect(throws: SVGError.self) {
+        try MascotArt.parse("<svg viewBox=\"0 0 1 1\"><g transform=\"scale(2)\"><g transform=\"scale(2)\"><path d=\"M0 0Z\"/></g></g></svg>")
+    }
+}

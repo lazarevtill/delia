@@ -22,7 +22,7 @@ struct MascotArt: Equatable, Sendable {
     var paths: [SVGPath]
     var circles: [SVGCircle]
     var stops: [SVGStop]
-    /// The transform of the first `<g transform=…>`, identity when there is none.
+    /// The transform of the one `<g transform=…>`, identity when there is none.
     var groupTransform = SVGTransform()
 
     func path(id: String) -> SVGPath? { paths.first { $0.id == id } }
@@ -34,6 +34,7 @@ struct MascotArt: Equatable, Sendable {
         for chunk in svg.split(separator: "<") {
             let tag = chunk.prefix { !$0.isWhitespace && $0 != ">" && $0 != "/" }
             let attributes = try Self.attributes(String(chunk.dropFirst(tag.count)))
+            if tag != "g", attributes["transform"] != nil { throw SVGError.syntax("transform on " + tag) }
             switch tag {
             case "svg":
                 let parts = try Self.numbers(attributes["viewBox"] ?? "")
@@ -50,7 +51,8 @@ struct MascotArt: Equatable, Sendable {
             case "stop":
                 art.stops.append(SVGStop(offset: try attributes["offset"].map { try Self.number($0) } ?? 0, color: attributes["stop-color"] ?? ""))
             case "g":
-                if let transform = attributes["transform"], !sawTransform {
+                if let transform = attributes["transform"] {
+                    guard !sawTransform else { throw SVGError.syntax("second transform") }
                     art.groupTransform = try Self.transform(transform); sawTransform = true
                 }
             default: break
@@ -81,17 +83,24 @@ struct MascotArt: Equatable, Sendable {
     static func numbers(_ text: String) throws -> [CGFloat] {
         try text.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map { try number(String($0)) }
     }
+    /// `translate(x y)`, `scale(s)` or `translate(x y) scale(s)`, the only forms the brand files use; the view applies
+    /// them in that order, so any other list is an error.
     static func transform(_ text: String) throws -> SVGTransform {
-        var result = SVGTransform()
-        for part in text.split(separator: ")") {
-            let pieces = part.split(separator: "(")
-            guard pieces.count == 2 else { continue }
-            let values = try numbers(String(pieces[1]))
-            switch pieces[0].trimmingCharacters(in: .whitespaces) {
-            case "translate": guard values.count == 2 else { throw SVGError.syntax("translate") }; result.translate = CGPoint(x: values[0], y: values[1])
-            case "scale": guard values.count == 1 else { throw SVGError.syntax("scale") }; result.scale = values[0]
-            default: throw SVGError.syntax("transform")
+        var result = SVGTransform(), names: [String] = []
+        var rest = Substring(text)
+        while let open = rest.firstIndex(of: "(") {
+            guard let close = rest[open...].firstIndex(of: ")") else { throw SVGError.syntax("transform") }
+            let name = rest[..<open].trimmingCharacters(in: .whitespaces), values = try numbers(String(rest[rest.index(after: open)..<close]))
+            switch (name, values.count) {
+            case ("translate", 2): result.translate = CGPoint(x: values[0], y: values[1])
+            case ("scale", 1): result.scale = values[0]
+            default: throw SVGError.syntax("transform " + name)
             }
+            names.append(name)
+            rest = rest[rest.index(after: close)...]
+        }
+        guard rest.allSatisfy(\.isWhitespace), ["translate", "scale", "translate scale"].contains(names.joined(separator: " ")) else {
+            throw SVGError.syntax("transform")
         }
         return result
     }
