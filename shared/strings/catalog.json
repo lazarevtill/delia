@@ -661,6 +661,13 @@
       "platforms": [
         "mac"
       ]
+    },
+    "note.new": {
+      "en": "New note",
+      "ru": "Новая заметка",
+      "platforms": [
+        "mac"
+      ]
     }
   }
 }

@@ -490,3 +490,74 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     #expect(systemOpens.value == 1, "the session must open a source whose probe finished before it was installed")
     controller.stop(); try await waitFor { controller.state == .idle }
 }
+
+// spec: note R16 recording R25 R36
+@MainActor @Test(.timeLimit(.minutes(1))) func recordAttachesToTheOpenDraftRevertsItAndPauseWinsOverResume() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), gate = SourceOpenGate()
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    let draft = try await store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-06 09:00", status: .ready)
+    _ = try await store.update(draft.header.id) { $0.body.myNotes = "typed before Record" }
+    let controller = RecordingController(store: store, config: config, name: "test")
+    var published: [NoteStatus] = [], removed: [String] = [], boundaries = 0
+    controller.noteChanged = { published.append($0.header.status); if $0.header.status == .recording && $0.header.endMs != nil { boundaries += 1 } }
+    controller.noteRemoved = { removed.append($0) }
+    controller.allowed = { [] }
+    controller.record(into: draft.header.id)
+    try await waitFor { controller.state == .idle }
+    // No source opened: the draft is a draft again, as it was, with My notes; nothing is removed.
+    let reverted = try await store.load(draft.header.id)
+    #expect(reverted.header.status == .ready && reverted.header.recorded.isEmpty && reverted.body.myNotes == "typed before Record")
+    #expect(reverted.header.title == S.noteNew() && reverted.header.startMs == 1 && reverted.header.startLocal == "2026-11-06 09:00")
+    #expect(published == [.recording, .ready] && removed.isEmpty && controller.lastID == nil)
+    // Record with no open note makes a new one, which goes when no source opens.
+    controller.record(); try await waitFor { controller.state == .idle }
+    #expect(removed.count == 1 && published.count == 3 && removed[0] != draft.header.id)
+    #expect(try await store.list().notes.map(\.id) == [draft.header.id])
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
+    let second = try await store.create(startMs: 2, title: "private-title", startLocal: "2026-11-06 09:01", status: .ready)
+    published = []
+    controller.record(into: second.header.id)
+    try await waitFor { controller.state == .recording }
+    let recording = try await store.load(second.header.id)
+    #expect(recording.header.status == .recording && recording.header.title == "private-title" && recording.header.startMs > 2)
+    #expect(published.first == .recording && controller.lastID == second.header.id)
+    #expect(!(await controller.readLevels()).isEmpty)
+    controller.pause(); #expect(controller.pauseState == .paused && controller.paused)
+    controller.resume(); #expect(controller.pauseState == .resuming && controller.paused)
+    controller.pause(); #expect(controller.pauseState == .paused) // Pause wins over the Resume in progress
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(controller.pauseState == .paused && controller.state == .recording)
+    #expect(gate.claim(.microphone) != nil, "Pause closed the microphone and the overtaken Resume did not reopen it")
+    controller.resume(); try await waitFor { controller.pauseState == .running }
+    #expect(gate.claim(.microphone) == nil, "Resume reopened the microphone")
+    controller.stop(); try await waitFor { controller.state == .idle }
+    let saved = try await store.load(second.header.id)
+    #expect(saved.header.status == .processing && saved.header.recorded == [.microphone])
+    #expect(published.last == .processing && boundaries == 1 && controller.pauseState == .running)
+    #expect(await controller.readLevels().isEmpty)
+}
+
+// spec: recording R36
+@MainActor @Test(.timeLimit(.minutes(1))) func aResumeThatReopensNoSourceStaysPausedAndSaysSo() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), opens = ControllerCounter()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in
+        await session.useOpening { source, _, _, _ in
+            guard opens.increment() == 1 else { throw CaptureRuleError.invalid }
+            return try controllerHandle(source)
+        }
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    await controller.pauseForCheck()
+    #expect(controller.pauseState == .paused && controller.message.isEmpty)
+    try await controller.resumeForCheck()
+    #expect(controller.pauseState == .paused && controller.message == S.captureNoSource() && opens.value == 2)
+    controller.stop(); try await waitFor { controller.state == .idle }
+    #expect(controller.pauseState == .running)
+}

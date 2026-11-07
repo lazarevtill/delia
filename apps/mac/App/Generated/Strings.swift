@@ -907,4 +907,10 @@ enum S {
         let ru = "Нажмите и введите сочетание"
         return pick(en, ru)
     }
+
+    static func noteNew() -> String {
+        let en = "New note"
+        let ru = "Новая заметка"
+        return pick(en, ru)
+    }
 }

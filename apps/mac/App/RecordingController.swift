@@ -10,8 +10,26 @@ import os
 @MainActor @Observable final class RecordingController {
     enum State { case idle, starting, recording, stopping }
     private(set) var state: State = .idle {
-        didSet { if state == .idle && oldValue != .idle { didBecomeIdle?(); transcription?.captureEnded() } }
+        didSet {
+            guard state == .idle && oldValue != .idle else { return }
+            pauseState = .running; explicitlyPaused = false
+            didBecomeIdle?(); transcription?.captureEnded()
+        }
     }
+    /// Pause and Resume (recording R36): `.resuming` is a Resume still reopening devices, and a Pause during it wins,
+    /// because the session invalidates the pending reopen. `.running` again once the recording ends.
+    enum PauseState: Equatable { case running, paused, resuming }
+    private(set) var pauseState: PauseState = .running
+    var paused: Bool { pauseState != .running }
+    /// One number per Pause or Resume: a Resume whose number is no longer the latest changes nothing when it completes.
+    private var pauseOperation = 0
+    private var pauseTask: Task<Void, Never>?
+    /// The draft Record attached to, as it was, so a start with no source can make it that draft again (note R16).
+    private var attached: NoteHeader?
+    /// Every durable change to the recording's note, so no view lists the folder to learn of it; a removed note
+    /// publishes its id.
+    var noteChanged: (StoredNote) -> Void = { _ in }
+    var noteRemoved: (String) -> Void = { _ in }
     var didBecomeIdle: (() -> Void)?
     var willStart: (() -> Void)?
     var didFinishStarting: (() -> Void)?
@@ -56,19 +74,20 @@ import os
         retentionChanged(retention.availability)
         transcription?.recovered(pending)
     }
-    func record() {
+    /// `draft` is the open draft note Record attaches to (note R16); nil makes a new note.
+    func record(into draft: String? = nil) {
         guard state == .idle else { return }
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
-        generation = token; sequence = 0; note = nil; snapshots = []
+        generation = token; sequence = 0; note = nil; snapshots = []; attached = nil
         state = .starting; message = ""; stopTick = nil; explicitlyPaused = false
         willStart?()
         transcription?.captureRequested()
-        Task { await begin(clock: clock, startMs: startMs, token: token) }
+        Task { await begin(clock: clock, startMs: startMs, token: token, draft: draft) }
     }
     private func current(_ token: String, id: String? = nil) -> Bool {
         generation == token && (id == nil || note?.header.id == id)
     }
-    private func begin(clock: CaptureClock, startMs: Int64, token: String) async {
+    private func begin(clock: CaptureClock, startMs: Int64, token: String, draft: String?) async {
         defer { didFinishStarting?() }
         do {
             for capture in incompleteSessions {
@@ -79,11 +98,20 @@ import os
             let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             let local = formatter.string(from: date)
-            let created = try await store.create(startMs: startMs, title: S.captureTitle(local), startLocal: local)
+            let saved: StoredNote
+            if let draft {
+                let existing = try await store.load(draft)
+                guard current(token) else { return }
+                attached = existing.header
+                let title = existing.header.title == S.noteNew() ? S.captureTitle(local) : existing.header.title
+                saved = try await store.attachCapture(draft, startMs: startMs, startLocal: local, title: title, generation: token)
+            } else {
+                let created = try await store.create(startMs: startMs, title: S.captureTitle(local), startLocal: local)
+                guard current(token) else { return }
+                saved = try await store.beginCapture(created.header.id, generation: token)
+            }
             guard current(token) else { return }
-            let saved = try await store.beginCapture(created.header.id, generation: token)
-            guard current(token) else { return }
-            note = saved; lastID = saved.header.id
+            note = saved; lastID = saved.header.id; noteChanged(saved)
             let id = saved.header.id, folder = try store.folder(id), config = config, name = name, permitted = allowed(), store = store
             let capture = try await Task.detached(priority: .userInitiated) {
                 try CaptureSession(folder: folder, clock: clock, config: config, name: name,
@@ -107,8 +135,8 @@ import os
                 guard current(token, id: id), state != .stopping else { return }
                 let failed = try await store.load(id)
                 guard current(token, id: id), state != .stopping else { return }
-                if failed.header.recorded.isEmpty { try await store.removeUnstarted(id) }
-                else { _ = try await store.update(id) { $0.header.status = .failed; $0.body.error = NoteFailure(code: "audio-unreadable") } }
+                if failed.header.recorded.isEmpty { try await unstarted(id) }
+                else { noteChanged(try await store.update(id) { $0.header.status = .failed; $0.body.error = NoteFailure(code: "audio-unreadable") }) }
                 guard current(token, id: id), state != .stopping else { return }
                 session = nil; note = nil; lastID = nil; state = .idle; message = S.captureNoSource(); return
             }
@@ -135,7 +163,7 @@ import os
             let updated = try await persistStatus(value)
             guard current(value.generation, id: value.recordingID), value.sequence == sequence,
                   state == .starting || state == .recording, let updated else { return }
-            note = updated; snapshots = value.sources
+            note = updated; snapshots = value.sources; noteChanged(updated)
         } catch {
             guard current(value.generation, id: value.recordingID), value.sequence == sequence,
                   state == .starting || state == .recording else { return }
@@ -162,7 +190,7 @@ import os
         state = .stopping
         let samples = max(0, capture.clock.position(tick))
         let end = existing.header.startMs + (Int64(samples) * 1000 + Int64(sampleRate) - 1) / Int64(sampleRate)
-        do { _ = try await store.update(id) { $0.header.stopSamples = samples; $0.header.endMs = end } }
+        do { noteChanged(try await store.update(id) { $0.header.stopSamples = samples; $0.header.endMs = end }) }
         catch { if current(token, id: id) { message = S.captureSaveFailed() } }
         guard current(token, id: id) else { return }
         do {
@@ -173,7 +201,7 @@ import os
             guard current(token, id: id) else { return }
             let recorded = persisted.header.recorded
             if recorded.isEmpty {
-                try await store.removeUnstarted(id)
+                try await unstarted(id)
                 guard current(token, id: id) else { return }
                 note = nil; lastID = nil; session = nil; state = .idle; message = S.captureNoSource(); return
             }
@@ -186,7 +214,7 @@ import os
                 if !complete { saved.body.error = NoteFailure(code: "audio-unreadable") }
             }
             guard current(token, id: id) else { return }
-            note = saved; lastID = saved.header.id
+            note = saved; lastID = saved.header.id; noteChanged(saved)
             if saved.header.status == .processing {
                 let candidate = ResumeCandidate(id: id, endMs: end)
                 pending.append(candidate); transcription?.captureFinished(candidate)
@@ -209,10 +237,35 @@ import os
             catch { if current(token), self.session === session { message = S.captureSaveFailed() } }
         }
     }
-    func pauseForCheck() async { explicitlyPaused = true; transcription?.capturePaused(true); await session?.pause() }
-    func resumeForCheck() async throws {
-        guard let capture = session else { return }
-        let token = generation
-        if try await capture.resume(), current(token), session === capture { explicitlyPaused = false; transcription?.capturePaused(false) }
+    /// A draft Record attached to becomes that draft again (published); a note Record made is removed (recording R25).
+    private func unstarted(_ id: String) async throws {
+        if let draft = attached, draft.id == id { noteChanged(try await store.revertUnstarted(id, to: draft)) }
+        else { try await store.removeUnstarted(id); noteRemoved(id) }
     }
+    /// Pause wins over a Resume in progress: the state changes at once, the live worker is told, and the session's
+    /// pause invalidates the pending reopen. Each device operation runs once.
+    func pause() {
+        guard state == .recording, pauseState != .paused, let capture = session else { return }
+        pauseState = .paused; explicitlyPaused = true; transcription?.capturePaused(true)
+        pauseOperation += 1
+        pauseTask = Task { await capture.pause() }
+    }
+    func resume() {
+        guard state == .recording, pauseState == .paused, let capture = session else { return }
+        pauseState = .resuming
+        pauseOperation += 1
+        let token = generation, operation = pauseOperation
+        pauseTask = Task {
+            var reopened = false, failed = false
+            do { reopened = try await capture.resume() } catch { failed = true }
+            // An overtaken Resume (a later Pause or Resume) changes nothing, not even the message.
+            guard current(token), session === capture, state == .recording, operation == pauseOperation, pauseState == .resuming else { return }
+            if failed { message = S.captureSaveFailed() } else if !reopened { message = S.captureNoSource() }
+            if reopened { pauseState = .running; explicitlyPaused = false; transcription?.capturePaused(false) } else { pauseState = .paused }
+        }
+    }
+    /// Each source's level and state, read only when asked (the island while it shows); nothing is cached here.
+    func readLevels() async -> [SourceSnapshot] { (try? await session?.snapshot()) ?? [] }
+    func pauseForCheck() async { pause(); await pauseTask?.value }
+    func resumeForCheck() async throws { resume(); await pauseTask?.value }
 }

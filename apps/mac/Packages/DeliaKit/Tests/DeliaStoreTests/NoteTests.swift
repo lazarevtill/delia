@@ -203,9 +203,9 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     let folder = root.appending(path: "shared/fixtures/mac-note")
     let rejected: [String: NoteFileError] = ["duplicate.json": .invalid, "newer.json": .newer, "v1-run-fields.json": .invalid,
                                              "negative-sequence.json": .invalid, "bad-generation.json": .invalid]
-    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == (["valid.json", "valid-v2.json"] + rejected.keys).sorted())
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == (["valid.json", "valid-v2.json", "draft.json"] + rejected.keys).sorted())
     // Schema 1 is replayed as schema 1: reading never upgrades it.
-    for (name, version) in [("valid.json", 1), ("valid-v2.json", 2)] {
+    for (name, version) in [("valid.json", 1), ("valid-v2.json", 2), ("draft.json", 2)] {
         let data = try Data(contentsOf: folder.appending(path: name))
         let note = try NoteCodec.decode(data)
         #expect(note.header.schemaVersion == version)
@@ -523,4 +523,37 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(try readWav(mic) == Array(repeating: 0.25, count: 100), "the longest timeline")
     #expect(try readWav(system) == Array(repeating: 0.25, count: 40) + Array(repeating: 0, count: 60), "the shorter source padded with silence")
     #expect(try await store.audioKept(saved.header))
+}
+
+// spec: note R8 R16 recording R25
+@Test func draftNotesAreReadyWithoutSourcesAndAttachOrRevertOnRecord() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let draft = try await store.create(startMs: 10, title: "draft", startLocal: "2026-11-06 09:00", status: .ready)
+    #expect(draft.header.status == .ready && draft.header.recorded.isEmpty && draft.body.lines.isEmpty)
+    #expect(try await store.list().notes.map(\.id) == [draft.header.id])
+    #expect(try await store.audioKept(draft.header) == false)
+    let attached = try await store.attachCapture(draft.header.id, startMs: 20, startLocal: "2026-11-06 09:01", title: "Meeting", generation: "g1")
+    #expect(attached.header.status == .recording && attached.header.startMs == 20 && attached.header.captureGeneration == "g1" && attached.header.title == "Meeting")
+    try await store.participate(draft.header.id, generation: "g1", source: .microphone)
+    await #expect(throws: NoteFileError.self) { try await store.revertUnstarted(draft.header.id, to: draft.header) }
+    var again = try await store.load(draft.header.id); again.header.recorded = []; try await store.save(again)
+    let reverted = try await store.revertUnstarted(draft.header.id, to: draft.header)
+    #expect(reverted.header.status == .ready && reverted.header.captureGeneration == nil && reverted.header.endMs == nil)
+    #expect(reverted.header.title == "draft" && reverted.header.startMs == 10 && reverted.header.startLocal == "2026-11-06 09:00")
+    _ = try await store.attachCapture(draft.header.id, startMs: 30, startLocal: "2026-11-06 09:02", title: "Again", generation: "g2")
+    _ = try await store.revertUnstarted(draft.header.id, to: draft.header)
+    await #expect(throws: NoteFileError.self) {
+        _ = try await store.update(draft.header.id) { $0.header.recorded = [.system] }
+        _ = try await store.attachCapture(draft.header.id, startMs: 40, startLocal: "x", title: "y", generation: "g3")
+    }
+    // The Mac envelope's draft fixture attaches as it is, keeping its id and My notes.
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: store.folder("3"), withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: root.appending(path: "shared/fixtures/mac-note/draft.json"), to: store.folder("3").appending(path: "note.json"))
+    let typed = try await store.attachCapture("3", startMs: 50, startLocal: "2026-11-06 09:03", title: "Meeting", generation: "g4")
+    #expect(typed.header.id == "3" && typed.header.status == .recording && typed.body.myNotes == "Мои заметки до записи")
 }
