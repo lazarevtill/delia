@@ -81,7 +81,7 @@ class Bench(unittest.TestCase):
 
     def test_a_meeting_result_from_before_the_error_breakdown_still_reports(self):
         # Results written before insertions, deletions and substitutions were counted carry only the error total.
-        older = {"engine": "parakeet", "set": "parakeet-tdt-0.6b-v3-int8", "setDir": "C:\m", "loadSeconds": 1.5,
+        older = {"engine": "parakeet", "set": "parakeet-tdt-0.6b-v3-int8", "setDir": "C:\\m", "loadSeconds": 1.5,
                  "readySeconds": 1.6, "cpuSeconds": 9.0, "peakPrivateBytes": 1024 * 2 ** 20, "maxChunkSeconds": 28,
                  "mode": "transcribe", "audioSeconds": 40.0, "decodeSeconds": 2.0, "realTimeFactor": 20.0,
                  "decodeCpuSeconds": 8.0, "threeLanguageMean": 0.1, "wordWeightedWER": 0.125,
