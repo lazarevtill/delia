@@ -4,21 +4,18 @@
 
 use crate::notes::NotesState;
 use crate::strings::s;
+use crate::system::{read, result, wide};
+use delia_core::log::log;
 use delia_store::DataDir;
 use delia_store::settings::{Settings, save_settings};
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use tauri::{AppHandle, Emitter, Manager};
-use windows_sys::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR,
-};
+use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows_sys::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_BINARY, REG_SZ, RRF_NOEXPAND, RRF_RT_ANY, RegDeleteKeyValueW,
-    RegGetValueW, RegSetKeyValueW,
+    HKEY_CURRENT_USER, REG_BINARY, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW,
 };
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 /// The argument that marks a launch at login: it starts in the tray with no window (setup R18).
 pub(crate) const LOGIN_ARG: &str = "--login";
@@ -184,30 +181,13 @@ pub fn login_set(
 /// R19: opens Windows' own switch. On the main thread, whose COM the shell call may need.
 #[tauri::command]
 pub fn login_open_startup_apps() -> Result<(), String> {
-    let uri = wide(&startup_apps_uri());
-    // SAFETY: a NUL-terminated string that outlives the call; the other pointers may be null.
-    let opened = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            uri.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    // A value above 32 is success.
-    if opened as usize > 32 {
-        Ok(())
-    } else {
-        Err(s::error_unexpected(&io::Error::last_os_error().to_string()))
-    }
+    crate::system::open_uri(&startup_apps_uri())
 }
 
 /// Delia's value's command, and whether Explorer records that the user turned it off. Explorer keeps 12 bytes: a
 /// first byte of 02 or 06 is on, 03 or 07 off, so an odd one is off; then when it was turned off. No record is on.
 fn read_both(keys: &Keys, name: &str) -> io::Result<(Option<Vec<u16>>, bool)> {
-    let run = read(&keys.run, name)?.map(|(_, bytes)| {
+    let run = read(HKEY_CURRENT_USER, &keys.run, name)?.map(|(_, bytes)| {
         let mut units: Vec<u16> = bytes
             .as_chunks::<2>()
             .0
@@ -219,7 +199,7 @@ fn read_both(keys: &Keys, name: &str) -> io::Result<(Option<Vec<u16>>, bool)> {
         }
         units
     });
-    let turned_off = read(&keys.approved, name)?.is_some_and(|(kind, bytes)| {
+    let turned_off = read(HKEY_CURRENT_USER, &keys.approved, name)?.is_some_and(|(kind, bytes)| {
         kind == REG_BINARY && bytes.first().is_some_and(|first| first & 1 == 1)
     });
     Ok((run, turned_off))
@@ -286,7 +266,10 @@ fn settle(
         // launch, reading the old file, registers again.
         match save_settings(dir, &changed) {
             Ok(()) => *settings = changed,
-            Err(e) => eprintln!("could not save that launch at login was registered: {e}"),
+            Err(e) => log(
+                "could not save that launch at login was registered",
+                &[("error", &e)],
+            ),
         }
     }
     Ok(written)
@@ -300,7 +283,10 @@ pub(crate) fn setup_complete(app: &AppHandle) {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(e) => {
-            eprintln!("could not find delia.exe for launch at login: {e}");
+            log(
+                "could not find delia.exe for launch at login",
+                &[("error", &e)],
+            );
             return;
         }
     };
@@ -318,63 +304,7 @@ pub(crate) fn setup_complete(app: &AppHandle) {
             let _ = app.emit(LOGIN_CHANGED, ());
         }
         Ok(false) => {}
-        Err(e) => eprintln!("could not register launch at login: {e}"),
-    }
-}
-
-/// A value's type and bytes under `HKEY_CURRENT_USER\<subkey>`; `None` when the key or the value is missing.
-fn read(subkey: &str, name: &str) -> io::Result<Option<(u32, Vec<u8>)>> {
-    let (subkey, name) = (wide(subkey), wide(name));
-    loop {
-        let mut size = 0u32;
-        // SAFETY: both names are NUL-terminated; with no buffer the call only reports the size.
-        let status = unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                subkey.as_ptr(),
-                name.as_ptr(),
-                RRF_RT_ANY | RRF_NOEXPAND,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                &mut size,
-            )
-        };
-        match status {
-            ERROR_FILE_NOT_FOUND => return Ok(None),
-            status => result(status)?,
-        }
-        let mut kind = 0u32;
-        let mut bytes = vec![0u8; size as usize];
-        // SAFETY: as above, with a buffer of `size` bytes and valid out pointers.
-        let status = unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                subkey.as_ptr(),
-                name.as_ptr(),
-                RRF_RT_ANY | RRF_NOEXPAND,
-                &mut kind,
-                bytes.as_mut_ptr().cast(),
-                &mut size,
-            )
-        };
-        match status {
-            ERROR_FILE_NOT_FOUND => return Ok(None),
-            ERROR_MORE_DATA => continue, // it grew between the two calls
-            status => result(status)?,
-        }
-        bytes.truncate(size as usize);
-        return Ok(Some((kind, bytes)));
-    }
-}
-
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
-}
-
-fn result(status: WIN32_ERROR) -> io::Result<()> {
-    match status {
-        ERROR_SUCCESS => Ok(()),
-        error => Err(io::Error::from_raw_os_error(error as i32)),
+        Err(e) => log("could not register launch at login", &[("error", &e)]),
     }
 }
 
@@ -404,9 +334,10 @@ mod tests {
 
     /// The tests' own keys under `HKCU\Software\<identifier>-tests\<random>`, deleted when dropped, also after a
     /// failed assert. The tests never read or write the real Run keys.
+    /// A test's own key under `HKCU\Software`, holding its Run and Explorer keys. Each test has its own top key, so
+    /// one test's cleanup never deletes a key another test is writing under.
     struct TestKeys {
         keys: Keys,
-        parent: String,
         root: String,
     }
 
@@ -417,9 +348,9 @@ mod tests {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos();
-            let parent = format!(r"Software\{}-tests", value_name());
             let root = format!(
-                r"{parent}\{}-{nanos}-{}",
+                r"Software\{}-tests-{}-{nanos}-{}",
+                value_name(),
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::SeqCst)
             );
@@ -428,7 +359,6 @@ mod tests {
                     run: format!(r"{root}\Run"),
                     approved: format!(r"{root}\StartupApproved\Run"),
                 },
-                parent,
                 root,
             }
         }
@@ -462,12 +392,11 @@ mod tests {
 
     impl Drop for TestKeys {
         fn drop(&mut self) {
-            let (root, parent) = (wide(&self.root), wide(&self.parent));
-            // SAFETY: NUL-terminated names of the tests' own keys. The parent goes only once no test key is left.
+            let root = wide(&self.root);
+            // SAFETY: the NUL-terminated name of this test's own key.
             unsafe {
                 RegDeleteTreeW(HKEY_CURRENT_USER, root.as_ptr());
                 RegDeleteKeyW(HKEY_CURRENT_USER, root.as_ptr());
-                RegDeleteKeyW(HKEY_CURRENT_USER, parent.as_ptr());
             }
         }
     }
@@ -834,7 +763,7 @@ mod tests {
         .unwrap();
         assert_eq!(on, Status::WindowsOff);
         assert_eq!(
-            super::read(&test.keys.approved, &name).unwrap(),
+            super::read(HKEY_CURRENT_USER, &test.keys.approved, &name).unwrap(),
             Some((REG_BINARY, record.to_vec()))
         );
         let _ = std::fs::remove_dir_all(dir.root());
@@ -874,6 +803,24 @@ mod tests {
         let uri = setup["startupAppsUri"].as_str().unwrap();
         assert!(uri.starts_with("ms-settings:"));
         assert_eq!(startup_apps_uri(), uri);
+    }
+
+    // The tests run in parallel: one test's cleanup never takes away a key another test is writing under.
+    #[test]
+    fn tests_making_and_removing_their_keys_at_once_never_meet() {
+        let threads: Vec<_> = (0..16)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    for _ in 0..25 {
+                        let test = TestKeys::new();
+                        write(&test.keys, &value_name(), &units("\"x\"")).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().expect("no test's write failed");
+        }
     }
 
     #[test]

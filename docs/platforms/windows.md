@@ -1,6 +1,6 @@
 # Windows
 
-The Windows app's identity, data folder, main window, tray icon and menu, single instance, launch at login and audio devices, how to build and run it, and the measurements behind its speech chunk length. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`.
+The Windows app's identity, data folder, main window, tray icon and menu, island and its measured cost, single instance, launch at login, the microphone permission, shortcuts and audio devices, how to build and run it, the measurements behind its speech chunk length, and how its energy and idle are measured, with their baselines and what wakes at rest. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`, `shared/config/presence.json`, `tools/windows-energy.py`.
 
 ## Identity
 
@@ -12,7 +12,7 @@ The Windows app's identity, data folder, main window, tray icon and menu, single
 ## Data folder
 
 - The data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\`, found through the `LOCALAPPDATA` environment variable and created at startup. It is never under the roaming `%APPDATA%`.
-- If it cannot be created, a native error dialog names the folder and the OS error, and Delia exits with code 1.
+- If it cannot be created, a native error dialog names the folder and the OS error (`error.data-folder`), and Delia exits with code 1. If its `notes\` folder cannot be created, the dialog names that folder as the notes folder, with the OS error (`error.notes-folder`), and Delia exits with code 1. Any other failure that stops a launch, of the setup steps, the tray or the global shortcut, says so in the same dialog with the error (`error.unexpected`), and Delia exits with code 1: nothing at startup dies silently. A window that fails to build is logged, and the tray icon stays to open it again. The dialog's catalog key, never its folder or the OS error's text, also goes to `delia.log` when the log could be made ([Privacy](../architecture/privacy.md#logging)).
 - It holds `setup-state.json` ([Guided setup](../specs/setup.md)), `settings.json`, `notes\` ([Note file](../specs/note.md)), `models\` ([Model downloads](../specs/models.md)), `delia.log`, `delia.previous.log` and `EBWebView\`, the WebView2 profile ([Storage](../architecture/storage.md)). A tray app has no console, so error lines go to `delia.log`, created anew at each launch; the log of the launch before is kept as `delia.previous.log`, so a successful rotation keeps its lines after restart. Rotation and log creation errors do not stop startup ([Storage](../architecture/storage.md)). The shell names the data folder to WebView2 as its user data folder, and WebView2 puts its profile in `EBWebView\` there, so a launch with another `LOCALAPPDATA` keeps its profile under that one too.
 
 ## The main window
@@ -25,7 +25,22 @@ The Windows app's identity, data folder, main window, tray icon and menu, single
 - Quit is in the tray menu. With the window open, Quit closes it as its close button does, so My notes are saved, and exits once it is gone. Quit during a call stops the recording as Stop does, and its transcript runs at the next launch ([Recording and transcription](../specs/recording.md) R22).
 - A sidebar leads to Home, Notes and Settings, and to Setup when setup was not complete at launch; every page works during setup. The shell tells the page whether setup was complete at launch as `globalThis.deliaSetupCompleteAtLaunch`, set when it makes the window. The page is the URL hash and the selected note the query, `?note=<id>` (`apps/windows/ui/src/lib/view.ts`), so a reload keeps both. Back and Forward change the page, not the note shown, and the URL keeps naming the note shown. With no window closed yet, the window opens on Home once setup is complete, else on `?note=<draft>#notes`, or on `#setup` when no draft can be made.
 - Colours come from the brand tokens, `shared/brand/tokens/delia-colours.css`, built into the front end. The `data-theme` attribute on `<html>` follows the system's light or dark mode, also when it changes while Delia runs.
+- In a Windows contrast theme WebView2 turns on forced colours (`forced-colors: active`): text, backgrounds and borders take the theme's system colours, and background gradients are dropped. Where a background, gradient or border colour alone carried meaning, the page draws it again in system colours under `@media (forced-colors: active)`:
+  - a source's level meter: the fill in `Highlight`, the track outlined in `CanvasText`;
+  - Record/Stop and Export: an edge in `ButtonText`, as the other buttons have;
+  - the selected note: `Highlight` with `HighlightText`, with `forced-color-adjust: none` so its text gets no backplate in the window colour;
+  - the sidebar: only the current page's bar shows, in `Highlight`; the other links' bars are `Canvas`;
+  - the step list: only a failed step's bar shows, in `CanvasText`.
+
+  Everything else, text, buttons with a border, fields and focus rings, takes the theme's colours as WebView2 forces them; the selected note, which is not forced, keeps Chromium's own two-tone focus ring. This was checked with forced colours emulated through the DevTools protocol (`Emulation.setEmulatedMedia`), with a dark and a light colour scheme, focus rings included; a real contrast theme has not been tried.
+- No motion of Delia's own: the page has no CSS transitions or animations and no smooth scrolling, and the live transcript's jump to its bottom is instant; the island draws only at the recorder's reports and animates nothing. Windows' Animation effects setting has nothing of Delia's to stop; the island's buttons are Windows' own controls.
 - Texts are in the system UI language ([Strings](../development/strings.md)), and `lang` on `<html>` names it.
+- Screen readers get each control's state and value, not only its name:
+  - Record/Stop and Pause/Resume say their state in their label, which changes with it; they carry no `aria-pressed`, which would name the opposite action as pressed.
+  - The elapsed time is a `timer`, which is never announced by itself. "Paused" is a `status`, announced when Pause takes effect.
+  - Each source's level is a `meter` from 0 to 1000, named by its source. Its state and warnings are a `status`, so "Not connected" or a new warning is announced.
+  - The transcription progress and a model download's percent are progress bars with their value in words (`aria-valuetext`), never announced by themselves. The Setup page's "3 of 7 done" and a note's wait for its engine are a `status`.
+  - The live lines are a polite live region while the note records ([Recording and transcription](../specs/recording.md) R34). Failures are `alert`s, and Ready and a finished export are a `status`.
 
 ## The tray icon and menu
 
@@ -40,6 +55,38 @@ The code is `apps/windows/shell/src/tray.rs`; what the menu holds is [Recording 
 - Each command has an access key, underlined when the menu is opened from the keyboard: the first letter starting a word of its text that no command before it has, else its first letter that none has. Open Delia, Open last note and Quit Delia get theirs first, so they keep them while recording. The catalog's texts carry no `&`, since the Mac shows its texts as they are; the shell marks the key, and doubles an `&` already in a text, as in a device name, so it shows as itself.
 - The menu stays one menu for the whole run. A report that keeps its items changes only the texts and the enabled states that differ; one that changes them, at Record, Stop, Pause and Resume, replaces the items in it. A menu open during a report is changed, never destroyed. The menu changes on the main thread, and only at a recorder report, every `monitorIntervalMs` while recording, a theme or scale message, or the launch.
 - A Record or Resume from the tray that fails shows its reason in an error dialog with no owner window.
+- Record and Stop end with the global shortcut after a tab, which Windows shows in the menu's shortcut column, while Windows gives the shortcut to Delia ([Shortcuts](../specs/shortcuts.md) R8). The shell adds it after choosing the access key, so its letters are never one.
+
+## The island
+
+The code is `apps/windows/shell/src/island.rs`; what the island shows is [Recording and transcription](../specs/recording.md) R40, and its size `island` in `shared/config/presence.json`.
+
+- **The window:** a plain Win32 window of the class `DeliaIsland`, made on the main thread, which Tauri's event loop runs: `WS_POPUP | WS_CLIPCHILDREN` with no caption or frame, and `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, unowned, so it has no taskbar button and is left out of Alt+Tab. It is shown with `SW_SHOWNOACTIVATE`, moved with `SWP_NOACTIVATE`, and answers `WM_MOUSEACTIVATE` with `MA_NOACTIVATE`. DWM rounds its corners (`DWMWCP_ROUND`); its name is "Recording 1:01" or "Paused 1:01".
+- **Its life:** each recorder report reaches the main thread through `run_on_main_thread`. The first report of a recording makes the window, later reports change its name, its first button's text when Pause or Resume changes, and invalidate it once, and the report at rest after Stop or Quit destroys it, with its buttons, fonts, brushes and Direct2D objects. Nothing of the island runs between reports or exists at rest. A window Windows refuses to make is logged and tried again at the next report.
+- **Where:** the monitor under the pointer (`GetCursorPos`, `MonitorFromPoint`); when `GetCursorPos` fails, as on a desktop other than the input desktop, the point (0, 0), which is on the primary monitor. The island is centred on that monitor's work area (`rcWork`), `island.topDip` below its top, so a taskbar at the top or the side is left free. A DIP is `DPI / 96` pixels, rounded to the nearest, at the monitor's effective DPI (`GetDpiForMonitor`); the shell is per-monitor DPI aware (v2), as tao makes it. At `WM_DISPLAYCHANGE`, `WM_DPICHANGED` and `WM_SETTINGCHANGE` (work area, theme and other settings) it is placed again on the monitor it is on (`MonitorFromWindow` with `MONITOR_DEFAULTTONEAREST`, so a monitor unplugged leaves it on the nearest one), with its buttons laid out and its graphics made again for the new scale.
+- **Drawing:** Direct2D draws the background, the dot and the clock, and DirectWrite the clock's text in the message font (`SPI_GETNONCLIENTMETRICS`) at semibold. The render target is Direct2D's software DC render target (`D2D1_RENDER_TARGET_TYPE_SOFTWARE`, `ID2D1DCRenderTarget`), bound at each paint to the paint DC. A hardware target holds a Direct3D device for a few hundred pixels drawn once a second, and measured more than five times the memory below; the software one draws in the main thread's paint. `WM_PRINTCLIENT` draws the same into the DC it is given, so `PrintWindow` shows the island. Direct2D comes from the `windows` crate the shell already used ([Dependencies](../architecture/dependencies.md)); plain GDI would draw the dot without antialiasing.
+- **Colours:** the brand tokens `bg`, `text`, `recording` and `muted` of the light or dark mode ([Brand colours](../brand/colours.md)), as Windows' app mode says: `AppsUseLightTheme` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, light when it is missing or unreadable. In a contrast theme, when `SPI_GETHIGHCONTRAST`'s flags hold `HCF_HIGHCONTRASTON`, the island draws in the theme's system colours (`GetSysColor`) instead: the background in `COLOR_WINDOW`, the clock in `COLOR_WINDOWTEXT`, and the dot in `COLOR_HIGHLIGHT` while recording or `COLOR_GRAYTEXT` while paused, so it looks like the windows around it and Paused reads as the theme's dimmed text. Both are read when the island is made and at each `WM_SETTINGCHANGE`, which Windows broadcasts when a system setting changes, such as `SPI_SETHIGHCONTRAST`; the background brush is made again at each, and the dot and clock read the system colours at each paint.
+- **The buttons:** two child `BUTTON` windows with `BS_PUSHBUTTON`, drawn by Windows in the message font at the window's DPI, with the visual style name `DarkMode_Explorer` in dark mode, the one Explorer's dark controls use, and the default style in light mode and in a contrast theme. The dark style is undocumented and made for dark mode, so in a contrast theme the buttons keep Windows' default style, which Windows draws in the theme's colours. The island's window clips them out of its own drawing and fills the background behind their corners in `WM_ERASEBKGND` and `WM_CTLCOLORBTN`. The island's colours in a contrast theme are pinned by `island.json`'s replay; a real contrast theme has not been tried with the island.
+- **Clicks without activation:** `BUTTON`'s own press calls `SetFocus`, which activates the top-level window whatever its styles. A subclass therefore handles the press: the left button down captures the mouse and shows the button pressed, the left button up inside the button clicks it, and `BM_CLICK`, which UI Automation's Invoke and MSAA's default action send, clicks it at once. A click runs Pause, Resume or Stop off the main thread, as the tray menu's commands run (`tray::run`). The island logs `the island was activated`, `the island took the focus` or `an island button took the focus` to `delia.log` if Windows ever activates or focuses it.
+- **Screen readers:** UI Automation's Win32 proxy shows each button as a Button with its text as its name and the Invoke pattern, and the island as a pane with its name; MSAA shows a push button with the default action Press. Pause becomes Resume in the button's name while paused, and the window's name says Recording or Paused with the elapsed time. Keyboard focus never reaches the island, since it never activates; the tray menu has the same commands for the keyboard.
+
+### Measured cost
+
+Measured on 2026-11-07 on the owner's PC, a debug build, with Delia on a hidden desktop (`CreateDesktop`; nothing on the owner's screen), a throwaway data folder with every model step skipped, so no speech engine loads, and the main window closed during each sample. Record and Stop are clicked in the page through the WebView2 DevTools protocol. CPU is `delia.exe`'s processor time over 10 s, which Windows counts in 15.6 ms ticks; memory is its private bytes. The build without the island is `main` at 7881827, in 2 runs; the island's build in 5 runs.
+
+| State | Without the island | With the island |
+|---|---|---|
+| At rest, before any recording | 0 ms; 3.1 MB | 0 ms in every run; 3.2 MB (`d2d1.dll` and `dwrite.dll` are loaded from the start) |
+| Recording, the island shown | 62 and 281 ms, of which the main thread 0 and 16 ms; 9.0 and 9.1 MB | 188 to 359 ms, of which the main thread 0 to 31 ms; 14.7 to 16.3 MB |
+| At rest after Stop, the island destroyed | 0 ms; 7.5 and 8.3 MB | 0 ms in 4 runs, one tick (16 ms) off the main thread in 1; 8.7 to 10.3 MB |
+
+- **CPU at rest** is 0 ms over 10 s with the island destroyed, the same as without it. While recording, most of the process's time is the microphone's capture thread (`cpal_wasapi_in`, 125 to 250 ms per 10 s), which varies from run to run; the island draws on the main thread, which spent 0 to 31 ms per 10 s with it and 0 to 16 ms without it, at one paint a second. Its name read once a second showed Recording 0:05, 0:06, 0:07.
+- **Memory:** the island costs 6 to 7 MB while shown, Direct2D's software target with `d3d11.dll` and `D3D10Warp.dll` loaded. After it is destroyed 1.7 MB stays on average: `D3D10Warp.dll` is unloaded and `d3d11.dll` stays loaded. A hardware `ID2D1HwndRenderTarget` in its place measured 46.1 MB while recording and 22.0 MB after Stop, in 1 run: about 37 MB while shown and 14 MB staying.
+- **Placement:** at 120 DPI on a 2880 x 1740 work area the island was 425 x 50 px at 1227, 10, as `presence.json` gives; its buttons 110 x 35 px.
+- **No activation:** a process on the same hidden desktop read `GetForegroundWindow` and the active and focus windows of Delia's UI thread (`GetGUIThreadInfo`) every 50 ms. With the main window open, its active window stayed the main window and the focus its WebView when the island showed and when Pause was clicked on the island; with the window closed, both stayed none through Resume and Stop from the island, a UI Automation Invoke and an MSAA default action. The desktop had no foreground window throughout. `delia.log` held none of the island's activation or focus lines.
+- **Accessibility:** on the same desktop, UI Automation (`CUIAutomation`) read the island as a pane named "Recording 0:11" and its buttons as Buttons named Pause and Stop with Invoke; MSAA read role 43, push button, with the default action Press. Invoke on Pause paused the recording: the island's name became "Paused 0:13" and the button's Resume. The MSAA default action on Resume resumed it.
+- **Clicks:** `BM_CLICK` posted to the island's buttons paused, resumed and stopped the recording; after Stop the window was destroyed within 0.9 s, and the note was saved as processing with its end time.
+- **Look:** a `PrintWindow` picture shows the red dot, the clock and the two dark buttons on the dark background. DWM's rounded corners are not in such a picture.
 
 ## Single instance
 
@@ -62,13 +109,42 @@ Only one Delia runs at a time. A second launch exits with code 0 before it touch
 
 - The code is `apps/windows/shell/src/login.rs`. Its tests use a key of their own under `HKCU\Software\<identifier>-tests\`, deleted afterwards, and never read or write the real `Run` or `StartupApproved\Run`.
 
+## Microphone permission
+
+- Windows asks nothing of a desktop app: the user turns microphone access off in Settings > Privacy & security > Microphone, and Delia reads the four `Value` strings of the consent store that setup R20 names, `Deny` meaning off. It never writes them. The computer's sound, a loopback, has no permission.
+- The window reads them when it starts and each time it gets the focus, as after a change in Windows Settings: the page's `focus` event and the window's `tauri://focus`, Windows activating it, as either may come alone; `mic-test` reads them before it opens the device, and nothing reads them on a timer.
+- While access is off, the Record control on Home and Notes shows the card "Microphone access is off, so Delia records only the computer's sound. …" with Open microphone settings, which opens `microphoneSettingsUri` from `shared/config/setup.json`, until a recording runs; then the microphone's line says "Access is off in Windows Settings". On Setup and in Settings, a `mic-test` failed while access is off shows the card's text with Open microphone settings and Skip.
+- A check that finds access on after the one before found it off retries a failed `mic-test`, so it runs again by itself.
+
+| Command | What it does |
+|---|---|
+| `permissions_check()` | Reads the consent store and returns whether microphone access is off; retries a failed `mic-test` when access is back on. |
+| `permissions_open_settings()` | Opens Settings > Privacy & security > Microphone. |
+
+- The code is `apps/windows/shell/src/permissions.rs`, with the registry read and the Settings page opener in `apps/windows/shell/src/system.rs`, and `apps/windows/ui/src/lib/permissions.ts`. The tests read a key of their own under `HKCU\Software\<identifier>-tests-consent-…`, deleted afterwards, and never the real consent store.
+- A debug build with `DELIA_TEST_CONSENT_KEY` set reads `HKCU\<that key>` and its `NonPackaged` subkey instead of the consent store, so a run check can show a denial from a throwaway key without changing privacy settings; a release build never reads the variable.
+
+## Shortcuts
+
+What the shortcuts do is [Shortcuts](../specs/shortcuts.md).
+
+- The global shortcut is a `RegisterHotKey` hotkey, id 1, with `MOD_NOREPEAT`, on the tray's own window, which tray-icon makes at launch and keeps until Delia exits, so it needs no main window. The shell made that window's subclass for the theme (above), and its `WM_HOTKEY` runs Stop or Record off the main thread, as the tray's commands do. It needs no permission.
+- Windows takes a hotkey only from the thread that made its window, the main thread, so each registration runs there; the commands below wait for it. Registering asks Windows whether another program holds the combination, and `delia.log` gets the OS error code when it does (`ERROR_HOTKEY_ALREADY_REGISTERED`, 1409).
+- The window's shortcuts are the page's `keydown` listeners, matched on `keyCode`, which is the Windows virtual key in WebView2. WebView2's own browser keys are on, as wry leaves them, so the page cancels Ctrl+R, Ctrl+E and Ctrl+, before WebView2 acts on them. A real key press reaching WebView2 has not been tried here, since that takes desktop input; the page's handling was checked with key events dispatched in the page.
+
+| Command | What it does |
+|---|---|
+| `shortcut_get()` | Returns `{"combination", "registered"}`, after registering again a combination Windows refused (R3). |
+| `shortcut_capture(on, window)` | `true` releases the combination while Settings records a new one, `false` registers it again; returns the same shape (R5). `window` is the number of the window the page is in, which the shell gives each window it makes as `globalThis.deliaWindow`: a release from a window that is no longer open changes nothing, and a window's return or close gives back only its own release. |
+| `shortcut_set(combination, window)` | Registers, saves and takes a new combination, and returns the same shape; refused with `settings.shortcut.taken` or `settings.error.save`, the old one kept (R6). One from a window that is no longer open changes nothing. |
+
 ## Setup on Windows
 
 - Each automatic step runs on its own background thread. After every event it attempts to save `setup-state.json`, unless reading the saved state failed at launch. A save error is logged; it does not roll back the runner.
 - A step that panics fails with the reason `setup.fail.crashed`, "The check stopped unexpectedly.", and its slot is freed (R4).
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
 - `model-diarizer`, `model-parakeet` and `model-gigaam` each download their set through `delia-net` into `models\<set>\`, one set at a time in the order of setup R17, and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event. A note that records or waits with an engine not installed asks for that engine's set first.
-- `mic-test` and `system-audio-test` open their device, as below, for `probeSeconds` and keep only whether audio arrived and how loud it was.
+- `mic-test` and `system-audio-test` open their device, as below, for `probeSeconds` and keep only whether audio arrived and how loud it was. `mic-test` first reads whether microphone access is off, and then fails with the card's text without opening the device ([Microphone permission](#microphone-permission)).
 - `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
 - The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
 
@@ -90,8 +166,8 @@ The window talks to the recorder, the notes and the settings through these comma
 
 | Command | What it does |
 |---|---|
-| `notes_list()` | Returns `{"notes", "unreadable"}`: every cached note in list order (note R7), as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept", "waitingFor"}`, where `waitingFor` is the setup step of the engine a note waits for ([Recording and transcription](../specs/recording.md) R30) or `null`, and how many note files could not be opened at launch. |
-| `notes_get(id)` | Returns the in-memory note in the file schema ([Note file](../specs/note.md)), or `null`. |
+| `notes_list()` | Returns `{"notes", "unreadable"}`: every note's header in list order (note R7, R15), with `audioKept` read from the note's folder at each call, as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept", "waitingFor"}`, where `waitingFor` is the setup step of the engine a note waits for ([Recording and transcription](../specs/recording.md) R30) or `null`, and how many note files could not be opened at launch. |
+| `notes_get(id)` | Returns the note in the file schema ([Note file](../specs/note.md)): the one held in memory while it records or processes or after a failed save, else the one its file holds (note R15); `null` when no note has that id or its file can't be read. |
 | `notes_status()` | Returns the recorder's status, the same shape as `recorder-status`. |
 | `notes_start(into)` | Starts a recording in the meeting language, whether or not its engine is installed, and returns its note's id ([Recording and transcription](../specs/recording.md) R25, R30): the draft `into` names, when it is one, else a new note ([Note file](../specs/note.md) R14). The Notes page passes the open note when it is a draft, Home passes `null`. |
 | `notes_stop()` | Stops the recording and hands the note to the runner. |
@@ -163,6 +239,71 @@ The R11 column comes from the bench's word times, aligned as `parakeet_times_the
 - R2's cut fits a 14.96 s chunk: with `cut.searchSeconds` at 8, each cut falls in the chunk's last 8 s, so every chunk but the last is at least 7 s long.
 - The real-time factors are not compared: other work shared the PC during the runs. v3's meeting runs decoded at 14.7, 23.2 and 12.2 times real time at 14.96, 20 and 28 s.
 
+## Energy and idle
+
+The rule is the Mac's ([Mac](mac.md)), for both apps. **Quiet** is Delia with no recording, no processing, no setup step or download running, and its window closed: in the tray, at rest. Then Delia runs no timer, no polling and no thread that wakes on its own; it only waits on messages and events. A window open is not quiet. Each measurement is the median of three runs, and no later change may make a baseline more than 20 % worse (`energy.worseLimit` in `shared/config/speech.json`) without a reason recorded with the new baseline.
+
+### What is measured
+
+`tools/windows-energy.py` ([The delia.py tool](../development/tools.md#the-windows-energy-tool)) measures `delia.exe` and every process it started, its WebView2 while the window is open, in a normal user session, without administrator rights:
+
+- **Wakeups:** each thread's context switches, from the system's process snapshot (`NtQuerySystemInformation` with `SystemProcessInformation`), which any user may read. A thread that waits on messages or events switches only when one comes, so at rest each switch is a wakeup. With each thread go its name, the module its start address is in, its wait reason, and in how many one-second samples it woke, which tells a timer from a burst.
+- **CPU:** each process's and thread's kernel and user time from the same snapshot, which Windows counts in clock ticks of 15.625 ms, and processor cycles (`CycleTime`, `QueryThreadCycleTime`), which it counts exactly.
+- **Memory:** the private bytes (commit) of the process and its children at each sample and the largest of them, and each process's peak commit (`PeakPagefileUsage`) and peak working set.
+- **Energy:** the Energy Meter Interface, which a normal user can read: on this PC the processor's RAPL counters `RAPL_Package0_PKG` (the package), `PP0` (the cores), `PP1` (the graphics) and `DRAM` (0 here). They cover the whole package, Delia and everything else running, so the result keeps them under `machine` as information, and the 20 % rule does not apply to them. On a PC whose meter does not open, the result says why.
+
+Without administrator rights Windows gives no per-process energy: the Energy Estimation Engine's per-app estimates are in SRUM, which `powercfg /srumutil` reads only as administrator (as a normal user it ends with status 5, access denied), and which Windows writes about once an hour. Which timer or call woke a thread takes an ETW trace with stacks (Windows Performance Recorder, as administrator). Both are the owner's to run, by hand, when a wakeup needs more than its thread's name and module.
+
+### How to measure
+
+From the repository root, after `npm run tauri build -- --no-bundle` in `apps/windows/` from a clean tree, with no other Delia running, since a second launch hands over to it. Results go to `_prive\energy\<commit>\`, which git ignores; a result is never replaced.
+
+1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put the `settings.json` of the UI run check below and a `setup-state.json` with `os-version` and `disk-space` done and the other five steps skipped, so nothing downloads and no device opens at launch.
+2. Start `apps\windows\target\release\delia.exe` on a desktop of its own (`CreateDesktop`, then `CreateProcess` with that desktop in `lpDesktop`), so nothing shows on the screen and no input reaches it. Setup is complete, so Delia makes only its tray icon, for which that desktop has no taskbar: `delia.log` says `could not change the tray icon`.
+3. **Quiet:** wait 60 s, then `python tools/windows-energy.py measure --pid <pid> --label quiet --output <folder>\quiet-<n>.json`, 10 minutes.
+4. **Window open, idle:** start `delia.exe` again on that desktop; it hands over, and the first opens its window on Home. After 10 s, `measure --label window --seconds 60`. Close the window with `WM_CLOSE` and wait until no `msedgewebview2.exe` names the data folder's `EBWebView\`.
+5. **Quiet after the window:** wait 60 s, then `measure --label after-window`, 10 minutes.
+6. **Recording:** post `WM_HOTKEY` with id 1 to Delia's tray window, of the class `tray_icon_app`, the message the global shortcut brings. Delia records the real microphone and the computer's sound with its window closed, its island shown. After 3 s, `measure --label recording --seconds 120`, then post it again to Stop. Play nothing; the recordings go with the temporary folder.
+7. **Transcription:** in a new temporary folder, with `model-parakeet` and `model-gigaam` done and their sets in `models\` as hard links to a copy of the installed sets, and `model-diarizer` skipped, put a `note.json` left `recording`, its microphone received, in `notes\<id>\`, with a meeting WAV of `_prive\meetings\` copied as its `mic.wav`: `en-ami-en2004a.wav` (12 minutes) with the language `auto`, or `ru-kremlin-20230729.wav` (17 minutes) with `ru`. Start `delia.exe` on its own desktop: it transcribes the note at launch, as after a Stop ([Recording and transcription](../specs/recording.md) R22), and right away `measure --label english --until-ready <data folder>\notes\<id>\note.json --seconds 3600` (or `russian`) measures it from the launch to the ready note.
+8. Three runs of each, each with its own launch and folder. `python tools/windows-energy.py compare --baseline <the baseline's results> --runs <the new results>` applies the 20 % rule to one label's metrics.
+
+### Baselines
+
+Measured on 2026-11-07 on the owner's PC: an Intel Core Ultra 7 255H with 16 logical processors and 31.4 GB of memory, Windows 11 Enterprise build 26300, on AC power, in a normal user session. The build is release, `npm run tauri build -- --no-bundle` from commit `7a7bf47ff2497386614c1b4301c1a5f6e0c0624c` with a clean tree, `delia.exe` SHA-256 `77ccc6d1a2d3439bf79c79598a81f53ac7840f3ede3eb772f88dc915360d9180`; the results are in `_prive\energy\7a7bf47ff2497386614c1b4301c1a5f6e0c0624c\` on that PC. Each figure is the median of three launches, the lowest and the highest in parentheses where they differ; the launches took turns, rest, English, Russian. Other work shared the PC throughout, the busiest of it Task Manager, another program's WebView2, Microsoft Defender (`MsMpEng.exe`) and the kernel (`System`), so CPU time, wall time and energy vary from run to run; wakeups do not.
+
+| State | CPU time | Cycles | Context switches | Commit |
+|---|---|---|---|---|
+| Quiet, the window never opened, 10 minutes | 0 ms in every run | 4.1 million (3.7 to 8.3 million) | 18 (11 to 34), all in workers of ntdll's thread pool | 3.1 MB |
+| Quiet after the window was open, 10 minutes | 16 ms (0 to 16) | 27 million (26 to 55 million) | 95 (91 to 106) | 6.7 MB |
+| Window open, idle on Home, `delia.exe` and its WebView2 | 203 ms per minute (141 to 297) | 895 million per minute (889 million to 1.03 billion) | 2,298 per minute (2,137 to 2,364) | 191 MB (180 to 191) |
+| Recording, the window closed, the island shown | 430 ms per minute (398 to 523) | 1.82 billion per minute (1.81 to 1.82 billion) | 15,617 per minute (15,597 to 15,809) | 16.1 MB (15.6 to 16.4) |
+
+| Transcription, from the launch to the ready note | CPU time | Wall time | Peak commit | Package energy |
+|---|---|---|---|---|
+| English meeting, 12.0 minutes, language `auto` | 230.1 s (229.1 to 230.9) | 28.3 s (28.2 to 28.5) | 966 MB (965 to 966) | 861 J (860 to 916), 29.7 W |
+| Russian meeting, 17.1 minutes, language `ru` | 234.0 s (233.2 to 235.0) | 27.2 s (27.1 to 27.4) | 337 MB (337 to 339) | 899 J (883 to 941), 32.7 W |
+
+Commit is the largest private bytes of the process and its children at one sample, in MB of 1,048,576 bytes; for a transcription, the process's peak commit. Package energy is the whole processor package, every process on the PC: 10.5 W on average during the quiet intervals, the floor the others stand on; 10.7 W after the window, 10.2 W with it open and 11.9 W (11.4 to 12.7) while recording. A transcription's CPU time is about eight processors' worth of its wall time, spent in nine onnxruntime threads, three sessions of three, and the runner. The English run is Auto's path, Parakeet, whose first 20 s of speech also tell that the meeting is not Russian ([Recording and transcription](../specs/recording.md) R29); the Russian one is GigaAM.
+
+### Wakeups at rest
+
+Delia's own threads at rest are three: the main thread, which runs Tauri's event loop with `ControlFlow::Wait` and waits for messages (`WrUserRequest`); tao's wait thread, which waits for messages too and serves only `ControlFlow::WaitUntil`, which Tauri does not use; and `delia-notes`, the runner, which waits for its next job. None of them woke in any quiet interval with the window never opened; after the window was open, the main thread woke once in each run, 2 or 3 switches, for a reason not found. Delia's code and the crates that run at rest (tao 0.37.2, tray-icon 0.25.1, muda 0.20.0, wry 0.57.1, Tauri 2.12.5, its single-instance plugin 2.5.5) set no Win32 timer and no thread-pool timer or wait, apart from tray-icon's timer for the pointer leaving the icon. What woke at rest is Windows' and WebView2's:
+
+- **ntdll's thread pool, at launch and every 5 minutes:** three workers (start `ntdll.dll+0x24990`) wake once each to exit about 25 to 30 s after the launch, when the pool's idle time runs out; the 60 s before the quiet interval covers them. Then, with the window never opened, workers start, run a few work items and exit later, 11 to 34 switches per 10 minutes. In a timeline run of one-second samples they came 300 and 600 s after the launch, and the power source and battery level did not change then. Delia queues no work there; a Windows component loaded in `delia.exe` does, and naming it takes an ETW trace with stacks.
+- **After the window was open:** WebView2 and COM leave threads in `delia.exe` that wake on their own after the window and its WebView2 processes are gone. A thread of `combase.dll` (start `combase.dll+0x1121e0`) wakes every 64 s and exited within the 10 minutes in every run. WebView2's `MojoThread` (`EmbeddedBrowserWebView.dll`) woke 2, 10, 26, 58, 122 and 250 s after the close in the timeline run, each wait twice the one before, and was still there after 10 minutes. Thread-pool workers start and exit around them. Ending these takes WebView2 out of `delia.exe`: a WinUI window, or the window in a process of its own.
+- **After a recording,** with the window never opened: the thread pool runs a few work items, at five moments in the 7 minutes of the timeline run, after the Windows audio components the recording used; no Delia thread wakes.
+- **After a command from the window or the shortcut:** the tokio runtime Tauri starts at the first command keeps its workers, which did not wake at rest; a blocking thread wakes once to exit, after tokio's keep-alive of 10 s.
+- **Window open, which is not quiet:** the main thread woke about 6 times a second, in every second, with no CPU time Windows counted, in the same seconds as the Text Services Framework's monitor thread in the WebView2 browser process (`msctfmonitor.dll`), which suggests that one but does not show it; Chromium's thread pools in the WebView2 processes wake most. A hidden desktop is not the input desktop, so text services may behave otherwise on the screen.
+- **Recording, which is not quiet either:** the microphone's capture thread wakes at each WASAPI packet, about 100 times a second, and the loopback's not at all, as nothing played; each source's writer takes the ring every `writerPollMs` (10 ms), whether or not audio came, which Windows' timer makes about 68 times a second; the recorder's watch and the live transcript wake every second, and the main thread about 5 times a second for the tray menu and the island.
+
+### Limits
+
+- A thread that starts and exits between two one-second samples is not in the thread table; its CPU time and cycles are in its process's totals. A child process that starts and exits between two samples is not counted at all.
+- CPU time comes in clock ticks of 15.625 ms, so a few short wakeups read 0 ms; cycles beside it count them.
+- Over a baseline of 0, as quiet's CPU time, the 20 % rule fails on any increase. Quiet's context switches and cycles come from Windows' thread pool and spread widely between runs, 11 to 34 switches and 3.7 to 8.3 million cycles, so a quiet comparison that fails on them alone needs the thread table read before it counts as a regression.
+- One PC, on AC power; battery power was not measured.
+- On the hidden desktop Delia's tray icon is not shown, and the island and the window draw there, not on the screen.
+
 ## Build and run
 
 Run these from `apps/windows/`. Node comes from `apps/windows/.nvmrc` and Rust from `apps/windows/rust-toolchain.toml`.
@@ -198,4 +339,4 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 8. Two Opens while the window is made, when the change touches the window: with setup complete and Delia in the tray, start `delia.exe` twice 100 ms apart. The window shows, both launches hand over and exit, a third launch hands over too, and Delia still answers.
 9. Stop the first copy by its process id. `delia.log` is in the data folder, empty when nothing failed.
 
-The UI shows the recording state in Record/Stop, Pause/Resume and its source meters, and the tray in its art and its menu. There is no release packaging or signing command in the repository workflows; the documented build uses `--no-bundle`.
+The UI shows the recording state in Record/Stop, Pause/Resume and its source meters, the tray in its art and its menu, and the island while recording. There is no release packaging or signing command in the repository workflows; the documented build uses `--no-bundle`.

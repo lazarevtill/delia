@@ -141,7 +141,8 @@ private final class ControllerOpenBarrier: @unchecked Sendable {
 @MainActor @Test func leaseReleaseRechecksAnOccupiedProbeAfterStopOutlivesItsOpen() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
-    let config = try controllerConfig(deviceAnswerMs: 40), gate = SourceOpenGate(), probes = PermissionProbes()
+    // The blocked system open must outlive this deadline, and the microphone open must fit in it on a loaded machine.
+    let config = try controllerConfig(deviceAnswerMs: 1000), gate = SourceOpenGate(), probes = PermissionProbes()
     let opening = ControllerOpenBarrier(), closing = ControllerOpenBarrier()
     defer { opening.release(); closing.release() }
     let setup = try SetupController(dir: dir, config: SetupConfig(maxParallel: 2, minFreeDiskBytes: 0,
@@ -278,7 +279,8 @@ struct ProbeBreak: Sendable {
 func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSource, failure: ProbeBreak) async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
-    let config = try controllerConfig(probeSeconds: 0.2), probes = PermissionProbes(), gate = SourceOpenGate()
+    // The sampling window must outlast a loaded main actor's poll, which injects the afterSamples break inside it.
+    let config = try controllerConfig(probeSeconds: 1), probes = PermissionProbes(), gate = SourceOpenGate()
     let setup = try SetupController(dir: dir, config: SetupConfig(maxParallel: 2, minFreeDiskBytes: 0,
         minVersions: .init(macos: "26.0.0")))
     setup.start()
@@ -386,7 +388,8 @@ func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSo
 func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: Bool) async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
-    let config = try controllerConfig(deviceAnswerMs: 40), gate = SourceOpenGate(), probes = PermissionProbes()
+    // Both Records need their synthetic system open to answer within this deadline on a loaded machine.
+    let config = try controllerConfig(deviceAnswerMs: 1000), gate = SourceOpenGate(), probes = PermissionProbes()
     let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
     let permissions = PermissionController(config: config, name: "test")
     permissions.authorizationStatus = { .denied }
@@ -451,4 +454,39 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     probeOpening.release()
     controller.stop(); try await waitFor { controller.state == .idle }
     try await waitFor { !gate.isProbing(.system) }
+}
+
+// spec: setup R16 recording R25
+@MainActor @Test func aProbeFinishingBeforeTheSessionIsInstalledStillAdmitsItsSource() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), probing = ReplyGate(), installing = ReplyGate(), systemOpens = ControllerCounter()
+    let permissions = PermissionController(config: config, name: "test")
+    permissions.authorizationStatus = { .authorized }
+    permissions.probe = { source, _, _ in
+        if source == .system { await probing.hold() }
+        return PermissionProbeResult(state: .opened, received: true, peak: 1)
+    }
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { permissions.allowed }
+    controller.willStart = { permissions.recordingWillStart() }
+    controller.didFinishStarting = { permissions.recordingStartFinished() }
+    controller.didBecomeIdle = { Task { await permissions.recordingEnded() } }
+    permissions.update = { _, _ in controller.permissionsChanged(permissions.allowed) }
+    controller.configure = { session in
+        await session.useOpening { source, _, _, _ in
+            if source == .system { _ = systemOpens.increment() }
+            return try controllerHandle(source)
+        }
+        await installing.hold() // Record has read allowed() and not yet installed the session.
+    }
+    let launching = Task { await permissions.firstLaunch() }
+    try await waitFor { await probing.entered }
+    try #require(permissions.allowed == [.microphone], "the system probe is outstanding")
+    controller.record(); try await waitFor { await installing.entered }
+    await probing.release(); await launching.value
+    try #require(permissions.system == .available && permissions.allowed == Set(CaptureSource.allCases))
+    await installing.release(); try await waitFor { controller.state == .recording }
+    #expect(systemOpens.value == 1, "the session must open a source whose probe finished before it was installed")
+    controller.stop(); try await waitFor { controller.state == .idle }
 }

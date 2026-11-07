@@ -8,7 +8,8 @@
   let {
     steps,
     status,
-  }: { steps: StepView[]; status: StatusView } = $props();
+    micDenied,
+  }: { steps: StepView[]; status: StatusView; micDenied: boolean } = $props();
 
   let pending = $state(false);
   let error = $state<string | null>(null);
@@ -16,4 +17,4 @@
 
 <h1>{S.pageHome()}</h1>
 <SetupSummary {steps} />
-<RecordControl {status} bind:pending bind:error />
+<RecordControl {status} {micDenied} bind:pending bind:error />

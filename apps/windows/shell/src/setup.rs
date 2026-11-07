@@ -3,6 +3,7 @@
 
 use crate::strings::s;
 use delia_audio::{OpenError, Probe, Source, probe};
+use delia_core::log::log;
 use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, enough_disk};
 use delia_core::version::version_at_least;
 use delia_net::{Http, NetError, install_set, set_installed};
@@ -202,7 +203,10 @@ impl Setup {
         let (saved, writable) = match load_setup_state(&dir) {
             Ok(saved) => (saved, true),
             Err(e) => {
-                eprintln!("could not read the setup state, so this launch does not save it: {e}");
+                log(
+                    "could not read the setup state, so this launch does not save it",
+                    &[("error", &e)],
+                );
                 (BTreeMap::new(), false)
             }
         };
@@ -233,6 +237,19 @@ impl Setup {
     /// R17: a note records or waits with this engine, so its set downloads next.
     pub fn prefer(&self, kind: EngineKind) {
         self.downloads.prefer(kind.set());
+    }
+
+    /// R20: retries the step when it has failed. Any other state is left alone, so a check that finds nothing to
+    /// retry saves and sends nothing.
+    pub(crate) fn retry_failed(&self, app: &AppHandle, id: &str) {
+        let failed = self
+            .lock()
+            .states()
+            .iter()
+            .any(|(step, state)| step == id && matches!(state, StepState::Failed(_)));
+        if failed {
+            self.apply(app, SetupEvent::Retry(id.to_string()));
+        }
     }
 
     fn view(&self) -> Vec<StepView> {
@@ -272,7 +289,7 @@ impl Setup {
         if self.writable
             && let Err(e) = save_setup_state(&self.dir, &states)
         {
-            eprintln!("could not save the setup state: {e}");
+            log("could not save the setup state", &[("error", &e)]);
         }
         self.progress().retain(|id, _| {
             states
@@ -301,7 +318,7 @@ impl Setup {
                 setup.apply(&app, event);
             });
             if let Err(e) = started {
-                eprintln!("could not start the setup step {step}: {e}");
+                log("could not start a setup step", &[("error", &e)]);
                 if let Some(set) = model_set(&step) {
                     self.downloads.dequeue(set);
                 }
@@ -322,8 +339,11 @@ impl Setup {
     fn send(&self, app: &AppHandle, states: &[(String, StepState)]) -> Vec<StepView> {
         let view = view(states, &self.progress());
         let seq = self.sent.fetch_add(1, Ordering::Relaxed) + 1;
-        if let Err(e) = app.emit("setup-changed", SetupChanged { seq, steps: &view }) {
-            eprintln!("could not send setup-changed: {e}");
+        if app
+            .emit("setup-changed", SetupChanged { seq, steps: &view })
+            .is_err()
+        {
+            log("could not send setup-changed", &[]);
         }
         view
     }
@@ -423,7 +443,9 @@ fn run_step(id: &str, data_dir: &Path, progress: &mut dyn FnMut(f64)) -> Result<
             free_bytes(data_dir).map_err(|e| e.to_string())?,
             CONFIG.min_free_disk_bytes,
         ),
-        "mic-test" => test_device(Source::Microphone),
+        "mic-test" => test_microphone(crate::permissions::microphone_denied(), || {
+            probe(Source::Microphone, delia_audio::config().probe_seconds)
+        }),
         "system-audio-test" => test_device(Source::System),
         _ => unreachable!("{id} is not in STEPS"),
     }
@@ -433,6 +455,18 @@ fn run_step(id: &str, data_dir: &Path, progress: &mut dyn FnMut(f64)) -> Result<
 fn test_device(source: Source) -> Result<(), String> {
     let result = probe(source, delia_audio::config().probe_seconds);
     probe_reason(source, &result).map_or(Ok(()), Err)
+}
+
+/// R16, R20: the microphone's test. With access off in Windows' privacy settings it fails with the card's text and
+/// never opens the device.
+fn test_microphone(
+    denied: bool,
+    probe: impl FnOnce() -> Result<Probe, OpenError>,
+) -> Result<(), String> {
+    if denied {
+        return Err(s::permissions_mic_denied());
+    }
+    probe_reason(Source::Microphone, &probe()).map_or(Ok(()), Err)
 }
 
 /// R16: why a device test failed. The microphone must open and send audio that is not all exact digital silence, which
@@ -569,8 +603,8 @@ pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
 mod tests {
     use super::{
         CONFIG, DownloadQueue, STEPS, SetupChanged, check_disk, check_os, defs, gb, model_set,
-        next_download, on_its_way, probe_reason, run_caught, run_step, steps_to_rerun, view,
-        windows_version,
+        next_download, on_its_way, probe_reason, run_caught, run_step, steps_to_rerun,
+        test_microphone, view, windows_version,
     };
     use crate::strings::s;
     use delia_audio::{OpenError, Probe, Source};
@@ -738,6 +772,29 @@ mod tests {
         // A loopback with nothing playing sends nothing: opening is enough.
         assert_eq!(probe_reason(Source::System, &heard(false)), None);
         assert_eq!(probe_reason(Source::System, &heard(true)), None);
+    }
+
+    // spec: setup R16 R20
+    #[test]
+    fn a_microphone_turned_off_fails_its_test_with_the_cards_text_without_opening_it() {
+        assert_eq!(
+            test_microphone(true, || panic!("the device was opened")),
+            Err(s::permissions_mic_denied())
+        );
+        let heard = || {
+            Ok(Probe {
+                device: "Headset".into(),
+                received: true,
+                peak: 0.2,
+            })
+        };
+        assert_eq!(test_microphone(false, heard), Ok(()));
+        // With access on, Windows' own refusal still speaks.
+        let refused = || Err(OpenError::Device("Access is denied. (0x80070005)".into()));
+        assert_eq!(
+            test_microphone(false, refused),
+            Err(s::setup_fail_mic("Access is denied. (0x80070005)"))
+        );
     }
 
     // spec: recording R29

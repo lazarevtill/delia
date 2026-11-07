@@ -87,6 +87,9 @@ import os
             guard current(token, id: id) else { _ = try? await stopCapture(capture, at: mach_continuous_time()); return }
             session = capture
             if let tick = stopTick { await finish(at: tick); return }
+            // A permission update while session was nil reached no session; later ones reach this one.
+            let latest = allowed()
+            if latest != permitted { await capture.setPermissions(latest) }
             let opened = await capture.start()
             guard current(token, id: id), session === capture, state != .stopping else { return }
             guard opened else {

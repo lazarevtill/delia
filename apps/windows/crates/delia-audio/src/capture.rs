@@ -151,7 +151,7 @@ impl Drop for Capture {
     }
 }
 
-/// Why a device did not open. The app words it in the user's language; the log prints it in English.
+/// Why a device did not open. The app words it in the user's language; the log holds its code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenError {
     /// No device of the kind is connected.
@@ -162,6 +162,18 @@ pub enum OpenError {
     Format(String),
     /// What the device or Windows said, as it said it.
     Device(String),
+}
+
+impl OpenError {
+    /// What the log holds of it: a code, never the device's or Windows' own words.
+    pub fn code(&self) -> &'static str {
+        match self {
+            OpenError::NoDevice => "no-device",
+            OpenError::NoAnswer(_) => "no-answer",
+            OpenError::Format(_) => "format",
+            OpenError::Device(_) => "device",
+        }
+    }
 }
 
 impl std::fmt::Display for OpenError {
@@ -181,7 +193,7 @@ fn build_stream(
     origin: Instant,
     warnings: Warnings,
     error: Arc<Mutex<Option<String>>>,
-    mut sink: impl FnMut(&[f32], Duration) + Send + 'static,
+    sink: impl FnMut(&[f32], Duration) + Send + 'static,
 ) -> Result<cpal::Stream, OpenError> {
     let supported = match source {
         Source::Microphone => device.default_input_config(),
@@ -189,11 +201,11 @@ fn build_stream(
         Source::System => device.default_output_config(),
     }
     .map_err(|e| OpenError::Device(e.to_string()))?;
-    let channels = supported.channels().max(1) as usize;
     let format = supported.sample_format();
-    let mut resampler = Resampler::new(supported.sample_rate());
+    let packets = Packets::new(supported.channels(), supported.sample_rate(), sink);
     let config: cpal::StreamConfig = supported.into();
     let max = crate::config().max_warnings_per_source;
+    let max_latency = Duration::from_millis(crate::config().max_capture_latency_ms);
     // Nanoseconds on the `origin` clock of the last packet the stream handed over; 0 before the first.
     let last_packet = Arc::new(AtomicU64::new(0));
     let packet_time = Arc::clone(&last_packet);
@@ -204,35 +216,71 @@ fn build_stream(
             lock(&error).get_or_insert(message);
         }
     };
-    let (mut mono, mut out) = (Vec::new(), Vec::new());
-    let push = move |data: &[f32], info: &cpal::InputCallbackInfo| {
+    let stamp = move |info: &cpal::InputCallbackInfo| {
         packet_time.store(on_clock(origin), Ordering::Relaxed);
         let stamp = info.timestamp();
-        let at = packet_at(
+        packet_at(
             origin.elapsed(),
             stamp.callback.duration_since(stamp.capture),
-            Duration::from_millis(crate::config().max_capture_latency_ms),
-        );
-        mono.clear();
-        mono.extend(
-            data.chunks_exact(channels)
-                .map(|frame| frame.iter().sum::<f32>() / channels as f32),
-        );
-        out.clear();
-        resampler.process(&mono, &mut out);
-        if !out.is_empty() {
-            sink(&out, at);
-        }
+            max_latency,
+        )
     };
     match format {
-        SampleFormat::F32 => stream::<f32>(device, config, push, on_error),
-        SampleFormat::I16 => stream::<i16>(device, config, push, on_error),
-        SampleFormat::I24 => stream::<cpal::I24>(device, config, push, on_error),
-        SampleFormat::I32 => stream::<i32>(device, config, push, on_error),
-        SampleFormat::U16 => stream::<u16>(device, config, push, on_error),
+        SampleFormat::F32 => stream::<f32, _>(device, config, packets, stamp, on_error),
+        SampleFormat::I16 => stream::<i16, _>(device, config, packets, stamp, on_error),
+        SampleFormat::I24 => stream::<cpal::I24, _>(device, config, packets, stamp, on_error),
+        SampleFormat::I32 => stream::<i32, _>(device, config, packets, stamp, on_error),
+        SampleFormat::U16 => stream::<u16, _>(device, config, packets, stamp, on_error),
         other => return Err(OpenError::Format(other.to_string())),
     }
     .map_err(|e| OpenError::Device(e.to_string()))
+}
+
+/// What the audio thread does with each packet: f32, then mono, then 16 kHz, then the sink. Its buffers grow to the
+/// packet size in the first callbacks and are reused after, so a packet allocates nothing and takes no lock, as long
+/// as the sink does neither (R13, R17).
+pub(crate) struct Packets<S> {
+    channels: usize,
+    resampler: Resampler,
+    converted: Vec<f32>,
+    mono: Vec<f32>,
+    out: Vec<f32>,
+    sink: S,
+}
+
+impl<S: FnMut(&[f32], Duration)> Packets<S> {
+    pub(crate) fn new(channels: u16, rate: u32, sink: S) -> Packets<S> {
+        Packets {
+            channels: channels.max(1) as usize,
+            resampler: Resampler::new(rate),
+            converted: Vec::new(),
+            mono: Vec::new(),
+            out: Vec::new(),
+            sink,
+        }
+    }
+
+    /// One packet of interleaved samples, captured at `at` on the timeline.
+    pub(crate) fn push<T: SizedSample>(&mut self, data: &[T], at: Duration)
+    where
+        f32: FromSample<T>,
+    {
+        let channels = self.channels;
+        self.converted.clear();
+        self.converted
+            .extend(data.iter().map(|s| s.to_sample::<f32>()));
+        self.mono.clear();
+        self.mono.extend(
+            self.converted
+                .chunks_exact(channels)
+                .map(|frame| frame.iter().sum::<f32>() / channels as f32),
+        );
+        self.out.clear();
+        self.resampler.process(&self.mono, &mut self.out);
+        if !self.out.is_empty() {
+            (self.sink)(&self.out, at);
+        }
+    }
 }
 
 /// R13: where a packet lands on the timeline: now, less how long ago the device captured it. A latency beyond
@@ -246,24 +294,24 @@ fn packet_at(elapsed: Duration, latency: Duration, max_latency: Duration) -> Dur
     }
 }
 
-/// An input stream that hands `push` its samples as f32, whatever the device's format.
-fn stream<T>(
+/// An input stream that hands each packet, whatever the device's format, to `packets` with the time `stamp` gives it.
+fn stream<T, S>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
-    mut push: impl FnMut(&[f32], &cpal::InputCallbackInfo) + Send + 'static,
+    mut packets: Packets<S>,
+    mut stamp: impl FnMut(&cpal::InputCallbackInfo) -> Duration + Send + 'static,
     on_error: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, cpal::Error>
 where
     T: SizedSample,
     f32: FromSample<T>,
+    S: FnMut(&[f32], Duration) + Send + 'static,
 {
-    let mut converted = Vec::new();
     device.build_input_stream::<T, _, _>(
         config,
         move |data: &[T], info| {
-            converted.clear();
-            converted.extend(data.iter().map(|s| s.to_sample::<f32>()));
-            push(&converted, info);
+            let at = stamp(info);
+            packets.push(data, at);
         },
         on_error,
         None,

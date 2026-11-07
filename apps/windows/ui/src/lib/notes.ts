@@ -55,9 +55,60 @@ export function recordInto(note: NoteFile | null): string | null {
   return note?.status === "draft" ? note.id : null;
 }
 
+/** Note R9, shortcuts R7: whether Export, its button or Ctrl+E, can export the note shown. */
+export function canExport(note: NoteFile | null): boolean {
+  return note?.status === "ready";
+}
+
 /** Setup R13: a draft opens with the cursor in My notes, so the user can type at once. */
 export function startsInMyNotes(note: NoteFile): boolean {
   return note.status === "draft";
+}
+
+/**
+ * Recording R34: whether a scroller shows its bottom. The pixel of slack is the fractional scroll position a scaled
+ * display leaves; a page that fits shows its bottom.
+ */
+export function atBottom(scrollTop: number, clientHeight: number, scrollHeight: number): boolean {
+  return scrollHeight - clientHeight - scrollTop <= 1;
+}
+
+/** Recording R34: Jump to live shows on the note being recorded, with live lines, while the page is not at its bottom. */
+export function jumpToLive(note: NoteFile | null, following: boolean): boolean {
+  return note?.status === "recording" && note.lines.length > 0 && !following;
+}
+
+/**
+ * Recording R34, R35: the live lines are a polite live region while the note records, so a screen reader reads each
+ * line added; the final transcript that replaces them, a whole note at once, is not announced.
+ */
+export function liveLines(note: NoteFile): "polite" | undefined {
+  return note.status === "recording" ? "polite" : undefined;
+}
+
+/** The attributes of a progress bar named `label`, at `now` of `max`, read out as `text`; with no `max`, indeterminate. */
+export function progressbar(
+  label: string,
+  now: number,
+  max: number,
+  text: string,
+): {
+  role: "progressbar";
+  "aria-label": string;
+  "aria-valuemin": number;
+  "aria-valuemax": number | undefined;
+  "aria-valuenow": number | undefined;
+  "aria-valuetext": string;
+} {
+  const known = max > 0;
+  return {
+    role: "progressbar",
+    "aria-label": label,
+    "aria-valuemin": 0,
+    "aria-valuemax": known ? max : undefined,
+    "aria-valuenow": known ? Math.min(Math.max(now, 0), max) : undefined,
+    "aria-valuetext": text,
+  };
 }
 
 /** The status label of a note. */

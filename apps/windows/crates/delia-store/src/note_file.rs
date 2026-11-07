@@ -89,11 +89,20 @@ struct LineJson {
     text: String,
 }
 
+/// The version alone, whatever else the file holds: the other keys are skipped, not copied into a `Value`, so a
+/// transcript is built once, not twice.
+#[derive(Deserialize)]
+struct Version {
+    #[serde(rename = "schemaVersion")]
+    schema_version: Option<Value>,
+}
+
 /// Reads a note file, rejecting anything R3 rejects.
 pub fn parse_note(bytes: &[u8]) -> Result<Note, NoteFormatError> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|e| NoteFormatError(e.to_string()))?;
+    let version: Version =
+        serde_json::from_slice(bytes).map_err(|e| NoteFormatError(e.to_string()))?;
     // The version comes first: a newer file may have any shape.
-    match value.get("schemaVersion").and_then(Value::as_u64) {
+    match version.schema_version.as_ref().and_then(Value::as_u64) {
         Some(v) if (1..=u64::from(SCHEMA_VERSION)).contains(&v) => {}
         Some(v) if v > u64::from(SCHEMA_VERSION) => {
             return Err(NoteFormatError(format!(
@@ -106,7 +115,7 @@ pub fn parse_note(bytes: &[u8]) -> Result<Note, NoteFormatError> {
             )));
         }
     }
-    // From the bytes, not `value`: a `Value` keeps only the last of two equal keys, and serde rejects a repeat.
+    // Read again whole, now that the version says which shape to expect; serde rejects a repeated key.
     let file: NoteJson =
         serde_json::from_slice(bytes).map_err(|e| NoteFormatError(e.to_string()))?;
     from_json(file)

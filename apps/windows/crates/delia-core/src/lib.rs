@@ -1,12 +1,14 @@
-//! The pure rules of Delia's Windows app: no I/O, no clock, no OS calls.
+//! The pure rules of Delia's Windows app: no I/O, no clock, no OS calls; and `log`, the one writer of `delia.log`.
 
 pub mod cut;
 pub mod language;
+pub mod log;
 pub mod markdown;
 pub mod note;
 pub mod pipeline;
 pub mod retention;
 pub mod setup;
+pub mod shortcut;
 pub mod text;
 pub mod transcript;
 pub mod version;

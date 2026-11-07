@@ -2,14 +2,20 @@
   // The Notes page (recording R22 to R25, R30, note R9): Record pinned at the top, the list newest first, and the
   // detail of the selected note.
   import { invoke } from "@tauri-apps/api/core";
+  import { onMount, tick } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import {
+    atBottom,
+    canExport,
     clock,
     errorLabel,
+    jumpToLive,
+    liveLines,
     minutes,
     noteWarnings,
     pauseAction,
     progressLabel,
+    progressbar,
     recordInto,
     speakerName,
     startsInMyNotes,
@@ -18,6 +24,7 @@
     warningLabel,
   } from "../lib/notes.ts";
   import type { Action, StepView } from "../lib/setup.ts";
+  import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
   import MyNotes, { myNotes } from "../components/MyNotes.svelte";
@@ -29,6 +36,7 @@
     detail = $bindable(),
     progress,
     steps,
+    micDenied,
     onAction,
     onSelect,
   }: {
@@ -37,6 +45,7 @@
     detail: NoteFile | null;
     progress: ProgressView | null;
     steps: StepView[];
+    micDenied: boolean;
     onAction: (action: Action, id: string) => void;
     onSelect: (id: string) => void;
   } = $props();
@@ -101,6 +110,13 @@
     });
   }
 
+  // Shortcuts R7: Ctrl+E is Export, for the ready note shown only.
+  function onKey(event: KeyboardEvent) {
+    if (windowCommand(event) === "export" && detail !== null && canExport(detail)) {
+      exportNote(detail.id);
+    }
+  }
+
   /** R30: what a note waiting for its engine shows, from that engine's setup step; null when it does not wait. */
   function waiting(note: NoteListItem | undefined): { step: string; label: string; action: Action | null } | null {
     if (note?.status !== "processing" || note.waitingFor === null) {
@@ -120,11 +136,38 @@
       ? progress
       : null,
   );
+
+  // R34: the page scrolls in the window's `main`. The live transcript follows its bottom only when it was there before
+  // the update, so reading older lines keeps its place; Jump to live brings it back.
+  let scroller: HTMLElement | null = null;
+  let following = $state(true);
+  const shownBottom = () =>
+    scroller === null || atBottom(scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight);
+
+  function toLive() {
+    scroller?.scrollTo({ top: scroller.scrollHeight });
+  }
+
+  onMount(() => {
+    scroller = document.querySelector("main");
+    const onScroll = () => (following = shownBottom());
+    scroller?.addEventListener("scroll", onScroll);
+    return () => scroller?.removeEventListener("scroll", onScroll);
+  });
+
+  $effect.pre(() => {
+    // Read before the new lines reach the page.
+    if (detail?.status === "recording" && detail.lines && shownBottom()) {
+      void tick().then(toLive);
+    }
+  });
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 <h1>{S.pageNotes()}</h1>
 <SetupSummary {steps} />
-<RecordControl {status} into={recordInto(detail)} bind:pending bind:error />
+<RecordControl {status} {micDenied} into={recordInto(detail)} bind:pending bind:error />
 
 <div class="columns">
   <section class="list">
@@ -200,7 +243,7 @@
         {/if}
       {/if}
       {#if detailWaiting !== null}
-        <p class="progress">{detailWaiting.label}</p>
+        <p class="progress" role="status">{detailWaiting.label}</p>
         {#if detailWaiting.action !== null}
           {@const { action, step } = detailWaiting}
           <button type="button" onclick={() => onAction(action, step)}>
@@ -208,9 +251,9 @@
           </button>
         {/if}
       {:else if detailProgress !== null}
-        <p class="progress">
-          {progressLabel(detailProgress.stage, detailProgress.doneMs, detailProgress.totalMs)}
-        </p>
+        {@const { stage, doneMs, totalMs } = detailProgress}
+        {@const label = progressLabel(stage, doneMs, totalMs)}
+        <p class="progress" {...progressbar(S.notesStatusProcessing(), doneMs, totalMs, label)}>{label}</p>
       {/if}
       {#key detail.id}
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
@@ -218,18 +261,35 @@
       {#if detail.lines.length === 0 && detail.status === "ready"}
         <p class="empty">{S.notesNoSpeech()}</p>
       {:else}
-        <ul class="lines">
-          {#each detail.lines as line (line.id)}
-            <li>
-              <span class="speaker">{speakerName(detail, line.speaker)}</span>
-              <span class="time">({clock(line.startMs)})</span>
-              <span>{line.text}</span>
-            </li>
-          {/each}
-        </ul>
+        <!-- R34, R35: a new list when the note stops recording, so the final transcript is never announced. -->
+        {#key liveLines(detail)}
+          <ul
+            class="lines"
+            aria-live={liveLines(detail)}
+            aria-relevant={liveLines(detail) === undefined ? undefined : "additions"}
+          >
+            {#each detail.lines as line (line.id)}
+              <li>
+                <span class="speaker">{speakerName(detail, line.speaker)}</span>
+                <span class="time">({clock(line.startMs)})</span>
+                <span>{line.text}</span>
+              </li>
+            {/each}
+          </ul>
+        {/key}
+        {#if jumpToLive(detail, following)}
+          <button type="button" class="jump" onclick={toLive}>{S.notesJumpToLive()}</button>
+        {/if}
       {/if}
-      {#if detail.status === "ready"}
-        <button type="button" class="export" onclick={() => exportNote(detail.id)} aria-disabled={pending}>
+      {#if canExport(detail)}
+        <button
+          type="button"
+          class="export"
+          onclick={() => exportNote(detail.id)}
+          aria-disabled={pending}
+          title={WINDOW.export.text}
+          aria-keyshortcuts={WINDOW.export.aria}
+        >
           {S.notesActionExport()}
         </button>
       {/if}
@@ -340,6 +400,17 @@
     color: var(--delia-muted);
     font-variant-numeric: tabular-nums;
   }
+  button.jump {
+    position: sticky;
+    bottom: 16px;
+    padding: 6px 14px;
+    border: 1px solid var(--delia-accent);
+    border-radius: 999px;
+    background: var(--delia-surface);
+    color: var(--delia-text);
+    font: inherit;
+    cursor: pointer;
+  }
   button.export {
     align-self: flex-start;
     padding: 6px 14px;
@@ -356,5 +427,20 @@
   }
   .exported {
     color: var(--delia-muted);
+  }
+  /* In a Windows contrast theme the selected note takes its selection colours, and Export its button edge. Without
+     forced-color-adjust, the text would sit on a backplate of the window colour, as dark as HighlightText. */
+  @media (forced-colors: active) {
+    .note[aria-current="true"] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+    .note[aria-current="true"] .meta {
+      color: inherit;
+    }
+    button.export {
+      border: 1px solid ButtonText;
+    }
   }
 </style>

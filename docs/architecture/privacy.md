@@ -1,6 +1,6 @@
 # Privacy and network
 
-App-owned requests in `apps/windows/crates/delia-net/src/download.rs` and the Mac library `apps/mac/Packages/DeliaKit/Sources/DeliaNet`, the model-fetching tool `tools/delialib/models.py`, their manifests `shared/config/models.json` and `shared/config/models-mac.json`, client settings in `shared/config/net.json`, and local Mac loading in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/ParakeetEngine.swift`.
+App-owned requests in `apps/windows/crates/delia-net/src/download.rs` and the Mac library `apps/mac/Packages/DeliaKit/Sources/DeliaNet`, the model-fetching tool `tools/delialib/models.py`, their manifests `shared/config/models.json` and `shared/config/models-mac.json`, client settings in `shared/config/net.json`, local Mac loading in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/ParakeetEngine.swift`, and the Windows log writer `apps/windows/crates/delia-core/src/log.rs`.
 
 ## Destinations
 
@@ -8,8 +8,8 @@ The Windows app's explicit HTTP client downloads models. It sends no call conten
 
 | Host | When | What it receives |
 |---|---|---|
-| `huggingface.co` | Setup downloads a model file ([Model downloads](../specs/models.md)). | A GET of a pinned model URL, with User-Agent `Delia/<version>`. |
-| `*.hf.co` | A model host redirects to an allowed download host. | A GET of the redirect URL, which may contain a signed query, with the same User-Agent. The rule also allows the base host `hf.co`. |
+| `huggingface.co` | Setup downloads a model file ([Model downloads](../specs/models.md)). | A GET of a pinned model URL, with User-Agent `Delia/<version>`, and the byte range still missing when it resumes a cut-off download. |
+| `*.hf.co` | A model host redirects to an allowed download host. | A GET of the redirect URL, which may contain a signed query, with the same User-Agent and range. The rule also allows the base host `hf.co`. |
 
 The manifest allows these redirect hosts; it does not predict which one a server will choose. The client accepts at most two redirects and requires HTTPS. Its test-only client accepts loopback HTTP without a proxy. DeliaNet sends the User-Agent it is given (`Delia` in `shared/config/net.json`) and `Accept-Language: *` in place of the user's languages; only its test initializer reaches a loopback HTTP server.
 
@@ -19,7 +19,7 @@ This table describes Delia's own HTTP calls. It is not a process-level network f
 
 ## Model-fetching tool
 
-The `models` command in `tools/delialib/models.py` downloads files for hardware tests and the bench from the selected model manifest, defaulting to `shared/config/models-mac.json`. The checked-in manifests use the Hugging Face hosts above. The tool uses Python's standard `urllib` client and user agent, with its proxy and redirect behavior; it does not enforce the app's R2 redirect-host allowlist. It sends no call content.
+The `models` command in `tools/delialib/models.py` downloads files for hardware tests and the bench from the selected model manifest, defaulting to `shared/config/models.json` on Windows and `shared/config/models-mac.json` elsewhere. The checked-in manifests use the Hugging Face hosts above. The tool uses Python's standard `urllib` client and user agent, with its proxy and redirect behavior; it does not enforce the app's R2 redirect-host allowlist. It sends no call content.
 
 ## Proxies
 
@@ -29,4 +29,15 @@ DeliaNet uses the proxy configured in macOS network settings, as URLSession appl
 
 ## Local data
 
-Audio, transcripts, the user's My notes and voice prints stay in the data folder. Markdown export writes to the path the user chooses. There is no upload path for them. A voice print is voice-derived data, not a verified identity or an anonymity guarantee ([Voice prints](../specs/voice-prints.md)). Logs are local stderr diagnostics, without a general redaction layer ([Storage](storage.md)).
+Audio, transcripts, the user's My notes and voice prints stay in the data folder. Markdown export writes to the path the user chooses. There is no upload path for them. A voice print is voice-derived data, not a verified identity or an anonymity guarantee ([Voice prints](../specs/voice-prints.md)). The log holds none of them (Logging below).
+
+## Logging
+
+The Windows app writes `delia.log` ([Storage](storage.md)) only through `delia_core::log`: a fixed event text and safe fields, that is error codes, warning kinds, counts and durations. Call content, note titles and text, My notes, note ids, paths, device names, URLs, secrets and the text of an error never reach it:
+
+- A field takes only a number, a duration, a text written in the source (a code or a kind), or an I/O error, logged as its kind and its OS error code. A string made at run time is not a field, so a path or a name cannot be passed.
+- A device that does not open is logged with its source and a code (`no-device`, `no-answer`, `format`, `device`), and a startup failure with the catalog key of its dialog (`error.data-folder`, `error.notes-folder`, `error.unexpected`); the dialog itself names the folder and what Windows said.
+- An error whose only text is its own, such as a speech engine's or the window's, is logged by its event alone, since that text can name the model's files or the data folder.
+- Any other write to the error output fails the workspace's `clippy::print_stderr` lint in `apps/windows/Cargo.toml`; only tests may print (`apps/windows/clippy.toml`).
+
+`delia.log` is the process's error output, so a panic's message and whatever a native library such as sherpa-onnx or ONNX Runtime prints there land in it too, outside these fields.

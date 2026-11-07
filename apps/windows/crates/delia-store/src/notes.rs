@@ -3,7 +3,7 @@
 
 use crate::note_file::{parse_note, valid_id, write_note};
 use crate::{DataDir, write_atomic};
-use delia_core::note::{Note, SourceKind};
+use delia_core::note::{Note, NoteHeader, SourceKind};
 use std::cmp::Reverse;
 use std::fs;
 use std::io;
@@ -16,24 +16,29 @@ pub struct NoteStore {
     root: PathBuf,
 }
 
-/// The notes that could be read, newest first, and the names of the folders whose note could not be.
+/// The notes that could be read, newest first, as their headers (R15), and the names of the folders whose note could
+/// not be.
 pub struct Listing {
-    pub notes: Vec<Note>,
+    pub notes: Vec<NoteHeader>,
     pub unreadable: Vec<String>,
 }
 
 impl NoteStore {
-    /// `<data>/notes`, created.
     /// The notes folder of the data folder, created, with the temp files of a write cut short by a kill removed
     /// from each note's folder.
     pub fn open(dir: &DataDir) -> io::Result<NoteStore> {
-        let store = NoteStore::at(dir.root().join(FOLDER))?;
+        let store = NoteStore::at(NoteStore::folder_in(dir))?;
         if let Ok(entries) = fs::read_dir(&store.root) {
             for entry in entries.flatten() {
                 crate::remove_stale_temps(&entry.path());
             }
         }
         Ok(store)
+    }
+
+    /// `<data>/notes`, the folder `open` keeps the notes in.
+    pub fn folder_in(dir: &DataDir) -> PathBuf {
+        dir.root().join(FOLDER)
     }
 
     /// A note store at `root`, created. For tests.
@@ -55,9 +60,10 @@ impl NoteStore {
         }
     }
 
-    /// Reads every note folder and changes nothing. A folder whose `note.json` is missing, can't be read, is rejected
-    /// or holds another `id` is counted in `unreadable` and left as it is (R5, R6); so is the notes folder itself
-    /// when it can't be read, which is not the same as having no notes. Notes are newest first (R7).
+    /// Reads every note file whole, keeps its header and changes nothing (R15). A folder whose `note.json` is missing,
+    /// can't be read, is rejected or holds another `id` is counted in `unreadable` and left as it is (R5, R6); so is
+    /// the notes folder itself when it can't be read, which is not the same as having no notes. Notes are newest first
+    /// (R7).
     pub fn list(&self) -> Listing {
         let mut listing = Listing {
             notes: Vec::new(),
@@ -66,10 +72,7 @@ impl NoteStore {
         let entries = match fs::read_dir(&self.root) {
             Ok(entries) => entries,
             Err(e) => {
-                eprintln!(
-                    "could not read the notes folder {}: {e}",
-                    self.root.display()
-                );
+                delia_core::log::log("could not read the notes folder", &[("error", &e)]);
                 listing.unreadable.push(self.root.display().to_string());
                 return listing;
             }
@@ -88,7 +91,7 @@ impl NoteStore {
             let name = entry.file_name().to_string_lossy().into_owned();
             let bytes = fs::read(entry.path().join(FILE));
             match bytes.ok().and_then(|b| parse_note(&b).ok()) {
-                Some(note) if note.id == name => listing.notes.push(note),
+                Some(note) if note.id == name => listing.notes.push(note.header()),
                 _ => listing.unreadable.push(name),
             }
         }
@@ -98,6 +101,20 @@ impl NoteStore {
             .sort_by_key(|n| Reverse((n.start_ms, n.id.len(), n.id.clone())));
         listing.unreadable.sort();
         listing
+    }
+
+    /// Reads one note whole (R15). A file the reader rejects (R3), or that holds another note (R5), is `InvalidData`.
+    pub fn load(&self, id: &str) -> io::Result<Note> {
+        let bytes = fs::read(self.folder(id)?.join(FILE))?;
+        let note =
+            parse_note(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.0))?;
+        if note.id != id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("the note file of {id} holds note {}", note.id),
+            ));
+        }
+        Ok(note)
     }
 
     /// Writes the note into its folder, which `create` made. A note the reader would reject (R3) is refused with
@@ -312,8 +329,12 @@ mod tests {
         assert!(!v1.contains("myNotes"));
         fs::write(&file, &v1).unwrap();
 
-        let listing = store.list();
-        assert_eq!(listing.notes, [note(&id, 4)], "read with empty My notes");
+        assert_eq!(
+            store.load(&id).unwrap(),
+            note(&id, 4),
+            "read with empty My notes"
+        );
+        assert_eq!(store.list().notes, [note(&id, 4).header()]);
         assert_eq!(
             fs::read_to_string(&file).unwrap(),
             v1,
@@ -325,7 +346,43 @@ mod tests {
         store.save(&typed).unwrap();
         let saved = fs::read_to_string(&file).unwrap();
         assert!(saved.contains("\"schemaVersion\": 3,"), "{saved}");
-        assert_eq!(store.list().notes, [typed]);
+        assert_eq!(store.load(&id).unwrap(), typed);
+    }
+
+    // spec: note R5 R15
+    #[test]
+    fn a_note_is_listed_by_its_header_and_loaded_whole() {
+        let tmp = TempDir::new("notes-load");
+        let store = store_with(&tmp, &[]);
+        let id = store.create(4).unwrap();
+        let mut whole = note(&id, 4);
+        whole.status = NoteStatus::Ready;
+        whole.my_notes = "Agenda".to_string();
+        whole.speakers = vec![Speaker {
+            id: "me".to_string(),
+            name: "Me".to_string(),
+            color: 0,
+            is_me: true,
+            voice_print: None,
+        }];
+        whole.lines = vec![Line {
+            id: "l1".to_string(),
+            speaker: "me".to_string(),
+            start_ms: 0,
+            end_ms: 900,
+            text: "Привет".to_string(),
+        }];
+        store.save(&whole).unwrap();
+        assert_eq!(store.list().notes, [whole.header()]);
+        assert_eq!(store.load(&id).unwrap(), whole);
+
+        let elsewhere = tmp.path().join("notes").join("8");
+        fs::create_dir(&elsewhere).unwrap();
+        fs::write(elsewhere.join("note.json"), write_note(&note("7", 7))).unwrap();
+        let kind = |id: &str| store.load(id).unwrap_err().kind();
+        assert_eq!(kind("8"), io::ErrorKind::InvalidData, "another note's file");
+        assert_eq!(kind("9"), io::ErrorKind::NotFound);
+        assert_eq!(kind("../8"), io::ErrorKind::InvalidInput);
     }
 
     // spec: note R7

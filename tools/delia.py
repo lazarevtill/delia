@@ -28,7 +28,7 @@ def main(argv=None, root=ROOT):
     commands.add_parser("notice", help="generate NOTICE.md from shared/config/ported.json, shared/config/libraries.json and shared/config/models.json")
     cmd = commands.add_parser("models", help="fetch a model set from the selected model manifest, checking size and sha256")
     cmd.add_argument("set")
-    cmd.add_argument("--manifest", default=notice.MODELS_MAC, help="model manifest; default: shared/config/models-mac.json")
+    cmd.add_argument("--manifest", help="model manifest; default: shared/config/models.json on Windows, else shared/config/models-mac.json")
     cmd.add_argument("--dir", help="the models folder; default: DELIA_MODELS_DIR, else models/ in the data folder")
     cmd = commands.add_parser("energy", help="joules per subsystem of delia-speech-bench runs from powermetrics captures, each run's quiet baseline subtracted, and the median of the runs")
     cmd.add_argument("capture", nargs="+", help="pairs: a bench run's capture, then its baseline capture")

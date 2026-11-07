@@ -17,7 +17,7 @@ pub use diarize::{
     PartsError, diarize, diarize_in_parts, diarizer_installed, diarizer_set, embedding_model,
     fragment_params, link_similarity, part_samples, turn_prints, voices_source,
 };
-pub use engine::{EngineKind, Recognizer, SpeechError, threads, transcribe};
+pub use engine::{EngineKind, Recognizer, SpeechError, threads, transcribe, warm_up};
 use words::words_from_tokens;
 
 /// The rate every model takes: 16 kHz mono.

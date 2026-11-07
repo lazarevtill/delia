@@ -4,8 +4,9 @@
 //! close it.
 
 use crate::capture::{Capture, OpenError, levels};
-use crate::{Source, default_device, lock};
-use std::sync::{Arc, Mutex};
+use crate::{Source, default_device};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 pub struct Probe {
@@ -18,7 +19,9 @@ pub struct Probe {
 /// Opens `source`'s device for `seconds`. The error is the cause: no device, or the one the device or Windows gave.
 pub fn probe(source: Source, seconds: f64) -> Result<Probe, OpenError> {
     let device = default_device(source).ok_or(OpenError::NoDevice)?;
-    let heard = Arc::new(Mutex::new((false, 0.0f32)));
+    // The audio thread takes no lock: whether audio came, and the peak as f32 bits, which order as the values do for
+    // numbers of zero or more.
+    let heard = Arc::new((AtomicBool::new(false), AtomicU32::new(0)));
     let sink = Arc::clone(&heard);
     let mut capture = Capture::start(
         source,
@@ -26,9 +29,9 @@ pub fn probe(source: Source, seconds: f64) -> Result<Probe, OpenError> {
         Instant::now(),
         Arc::default(),
         move |samples, _| {
-            let mut heard = lock(&sink);
-            heard.0 = true;
-            heard.1 = heard.1.max(levels(samples).1);
+            sink.0.store(true, Ordering::Relaxed);
+            sink.1
+                .fetch_max(levels(samples).1.to_bits(), Ordering::Relaxed);
         },
     )?;
     std::thread::sleep(Duration::from_secs_f64(seconds));
@@ -36,7 +39,8 @@ pub fn probe(source: Source, seconds: f64) -> Result<Probe, OpenError> {
     if let Some(error) = capture.error() {
         return Err(OpenError::Device(error));
     }
-    let (received, peak) = *lock(&heard);
+    let received = heard.0.load(Ordering::Relaxed);
+    let peak = f32::from_bits(heard.1.load(Ordering::Relaxed));
     Ok(Probe {
         device: capture.name.clone(),
         received,

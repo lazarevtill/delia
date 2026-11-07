@@ -71,7 +71,7 @@ class Models(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
 
     def manifest(self, rows):
-        path = self.root / notice.MODELS_MAC
+        path = self.root / models.default_manifest()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(rows) + "\n", encoding="utf-8")
 
@@ -115,8 +115,8 @@ class Models(unittest.TestCase):
 
     def test_an_unknown_set_and_a_bad_manifest_are_errors(self):
         self.manifest([row("a-set/x.bin", self.server.url + "/x.bin")])
-        self.assertEqual(models.fetch(self.root, self.models, "no-such", out=io.StringIO()), [f"{notice.MODELS_MAC}: no rows for the set no-such"])
-        (self.root / notice.MODELS_MAC).write_text("[{}]\n", encoding="utf-8")
+        self.assertEqual(models.fetch(self.root, self.models, "no-such", out=io.StringIO()), [f"{models.default_manifest()}: no rows for the set no-such"])
+        (self.root / models.default_manifest()).write_text("[{}]\n", encoding="utf-8")
         errors = models.fetch(self.root, self.models, "a-set", out=io.StringIO())
         self.assertEqual(len(errors), 1)
         self.assertIn("must be an object with exactly", errors[0])
@@ -158,7 +158,7 @@ class Models(unittest.TestCase):
                     with mock.patch.object(Path, "mkdir", side_effect=AssertionError("an invalid manifest created a folder")):
                         errors = models.fetch(self.root, self.models, "a", opener=opener, out=io.StringIO())
                     self.assertEqual(len(errors), 1, errors)
-                    self.assertIn(f"{notice.MODELS_MAC}[2]: name {names[1]!r}", errors[0])
+                    self.assertIn(f"{models.default_manifest()}[2]: name {names[1]!r}", errors[0])
                     self.assertIn("row 1", errors[0])
                     opener.assert_not_called()
                     self.assertFalse(self.models.exists())
@@ -171,6 +171,7 @@ class Models(unittest.TestCase):
         self.assertEqual((code, err.getvalue()), (0, ""))
         self.assertEqual((self.models / "a-set/x.bin").read_bytes(), BODY)
 
+    @mock.patch("sys.platform", "darwin")  # where the Mac manifest is the default
     def test_the_manifest_option_selects_the_windows_reference_without_changing_the_mac_manifest(self):
         self.manifest([row("mac-only/x.bin", self.server.url + "/mac")])
         before = (self.root / notice.MODELS_MAC).read_bytes()
@@ -182,6 +183,20 @@ class Models(unittest.TestCase):
         self.assertEqual((code, err.getvalue()), (0, ""))
         self.assertEqual((self.models / "gigaam-reference/x.bin").read_bytes(), BODY)
         self.assertEqual((self.root / notice.MODELS_MAC).read_bytes(), before)
+
+    def test_the_default_manifest_is_the_one_of_the_app_this_platform_runs(self):
+        (self.root / "shared/config").mkdir(parents=True)
+        (self.root / notice.MODELS_MAC).write_text(json.dumps([row("mac-set/x.bin", self.server.url + "/mac")]))
+        (self.root / notice.MODELS).write_text(json.dumps([row("windows-set/x.bin", self.server.url + "/win")]))
+        for platform, wanted, other in (("win32", "windows-set", "mac-set"), ("darwin", "mac-set", "windows-set")):
+            with self.subTest(platform=platform):
+                out, err = io.StringIO(), io.StringIO()
+                with mock.patch("sys.platform", platform), mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+                    code = delia.main(["models", wanted, "--dir", str(self.models)], root=self.root)
+                    refused = delia.main(["models", other, "--dir", str(self.models)], root=self.root)
+                self.assertEqual(code, 0, err.getvalue())
+                self.assertEqual((self.models / wanted / "x.bin").read_bytes(), BODY)
+                self.assertEqual(refused, 1)
 
     def test_default_folder_follows_the_variable(self):
         (self.root / "shared/config").mkdir(parents=True)

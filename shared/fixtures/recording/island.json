@@ -1,0 +1,98 @@
+{
+  "rules": ["R40"],
+  "island": {"widthDip": 340, "heightDip": 40, "topDip": 8, "buttonWidthDip": 88, "buttonHeightDip": 28, "dotDip": 10},
+  "placements": [
+    {"name": "100 %: 340 x 40 px, 8 px below the top, centred on 1920 px", "workArea": [0, 0, 1920, 1040], "dpi": 96, "window": [790, 8, 1130, 48]},
+    {"name": "150 %: every DIP is 1.5 px", "workArea": [0, 0, 2880, 1680], "dpi": 144, "window": [1185, 12, 1695, 72]},
+    {"name": "125 %: 425 x 50 px and a 10 px gap; an odd leftover rounds toward the left", "workArea": [0, 0, 1920, 1032], "dpi": 120, "window": [747, 10, 1172, 60]},
+    {"name": "125 % on a 2880 x 1740 work area, as measured on the owner's PC", "workArea": [0, 0, 2880, 1740], "dpi": 120, "window": [1227, 10, 1652, 60]},
+    {"name": "a monitor left of and above the primary one, in virtual-screen coordinates", "workArea": [-2560, -300, 0, 1140], "dpi": 96, "window": [-1450, -292, -1110, -252]},
+    {"name": "a taskbar at the top: the work area starts below it, and so does the island", "workArea": [0, 48, 1920, 1080], "dpi": 96, "window": [790, 56, 1130, 96]},
+    {"name": "a taskbar on the left: centred on what is left of the screen", "workArea": [48, 0, 1920, 1080], "dpi": 96, "window": [814, 8, 1154, 48]}
+  ],
+  "buttons": [
+    {"name": "100 %: a 6 px margin around and between the 88 x 28 px buttons", "dpi": 96, "toggle": [152, 6, 240, 34], "stop": [246, 6, 334, 34]},
+    {"name": "125 %: 110 x 35 px, a 7 px margin, the half pixel dropped", "dpi": 120, "toggle": [191, 7, 301, 42], "stop": [308, 7, 418, 42]},
+    {"name": "200 %: everything doubles", "dpi": 192, "toggle": [304, 12, 480, 68], "stop": [492, 12, 668, 68]}
+  ],
+  "models": [
+    {
+      "name": "at rest: no island",
+      "status": {"recording": null, "elapsedMs": 0, "paused": false, "sources": []},
+      "island": null
+    },
+    {
+      "name": "the recording's first report: the red dot at 0:00, and Pause",
+      "status": {
+        "recording": "1762070400000",
+        "elapsedMs": 0,
+        "paused": false,
+        "sources": [
+          {"kind": "microphone", "connected": true, "device": "Microphone Array"},
+          {"kind": "system", "connected": true, "device": "Speakers"}
+        ]
+      },
+      "island": {"paused": false, "elapsedMs": 0, "clock": "0:00", "dot": "recording", "toggle": "pause"}
+    },
+    {
+      "name": "recording with the computer's sound not connected: the island shows all the same",
+      "status": {
+        "recording": "1762070400000",
+        "elapsedMs": 61000,
+        "paused": false,
+        "sources": [
+          {"kind": "microphone", "connected": true, "device": "Microphone Array"},
+          {"kind": "system", "connected": false, "device": "Speakers"}
+        ]
+      },
+      "island": {"paused": false, "elapsedMs": 61000, "clock": "1:01", "dot": "recording", "toggle": "pause"}
+    },
+    {
+      "name": "recording with neither source connected: still recording, still shown",
+      "status": {
+        "recording": "1762070400000",
+        "elapsedMs": 125000,
+        "paused": false,
+        "sources": [
+          {"kind": "microphone", "connected": false, "device": "Microphone Array"},
+          {"kind": "system", "connected": false, "device": "Speakers"}
+        ]
+      },
+      "island": {"paused": false, "elapsedMs": 125000, "clock": "2:05", "dot": "recording", "toggle": "pause"}
+    },
+    {
+      "name": "paused: the muted dot, Paused with the time, which keeps counting, and Resume",
+      "status": {
+        "recording": "1762070400000",
+        "elapsedMs": 3725000,
+        "paused": true,
+        "sources": [
+          {"kind": "microphone", "connected": false, "device": "Microphone Array"},
+          {"kind": "system", "connected": false, "device": "Speakers"}
+        ]
+      },
+      "island": {"paused": true, "elapsedMs": 3725000, "clock": "1:02:05", "dot": "muted", "toggle": "resume"}
+    }
+  ],
+  "appModes": [
+    {"name": "AppsUseLightTheme 1: light", "value": [1, 0, 0, 0], "light": true},
+    {"name": "AppsUseLightTheme 0: dark", "value": [0, 0, 0, 0], "light": false},
+    {"name": "no value, as Windows starts: light", "value": null, "light": true},
+    {"name": "a value that cannot be read: light", "value": "unreadable", "light": true}
+  ],
+  "contrasts": [
+    {"name": "HCF_HIGHCONTRASTON with the flags Windows keeps beside it: a contrast theme is on", "flags": 127, "on": true},
+    {"name": "the flags read on the owner's PC with no contrast theme: off", "flags": 126, "on": false},
+    {"name": "flags that cannot be read: off", "flags": null, "on": false}
+  ],
+  "colours": [
+    {"name": "dark mode, recording: the dark tokens and Explorer's dark buttons", "contrast": false, "light": false, "paused": false, "background": "bg", "text": "text", "dot": "recording", "darkButtons": true},
+    {"name": "dark mode, paused: the muted dot", "contrast": false, "light": false, "paused": true, "background": "bg", "text": "text", "dot": "muted", "darkButtons": true},
+    {"name": "light mode, recording: the light tokens and Windows' own buttons", "contrast": false, "light": true, "paused": false, "background": "bg", "text": "text", "dot": "recording", "darkButtons": false},
+    {"name": "light mode, paused: the muted dot", "contrast": false, "light": true, "paused": true, "background": "bg", "text": "text", "dot": "muted", "darkButtons": false},
+    {"name": "a contrast theme over dark mode, recording: the theme's window and text colours, the dot in its highlight colour, and Windows' own buttons", "contrast": true, "light": false, "paused": false, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_HIGHLIGHT", "darkButtons": false},
+    {"name": "a contrast theme over dark mode, paused: the dot in the theme's disabled-text colour", "contrast": true, "light": false, "paused": true, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_GRAYTEXT", "darkButtons": false},
+    {"name": "a contrast theme over light mode, recording: the same as over dark mode", "contrast": true, "light": true, "paused": false, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_HIGHLIGHT", "darkButtons": false},
+    {"name": "a contrast theme over light mode, paused", "contrast": true, "light": true, "paused": true, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_GRAYTEXT", "darkButtons": false}
+  ]
+}

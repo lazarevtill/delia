@@ -1,0 +1,84 @@
+{
+  "rules": [
+    "R13",
+    "R39"
+  ],
+  "cases": [
+    {
+      "name": "a minute of sleep while recording is silence on the timeline",
+      "events": [
+        {
+          "type": "packet",
+          "atMs": 0,
+          "ms": 2000
+        },
+        {
+          "type": "packet",
+          "atMs": 62000,
+          "ms": 2000
+        },
+        {
+          "type": "stop",
+          "atMs": 64000
+        }
+      ],
+      "sound": [
+        [
+          0,
+          2000
+        ],
+        [
+          62000,
+          64000
+        ]
+      ],
+      "lengthMs": 64000
+    },
+    {
+      "name": "a sleep while paused stays silence until Stop",
+      "events": [
+        {
+          "type": "packet",
+          "atMs": 0,
+          "ms": 2000
+        },
+        {
+          "type": "pause",
+          "atMs": 2000
+        },
+        {
+          "type": "stop",
+          "atMs": 92000
+        }
+      ],
+      "sound": [
+        [
+          0,
+          2000
+        ]
+      ],
+      "lengthMs": 92000
+    },
+    {
+      "name": "a sleep before the first packet",
+      "events": [
+        {
+          "type": "packet",
+          "atMs": 30000,
+          "ms": 1000
+        },
+        {
+          "type": "stop",
+          "atMs": 31000
+        }
+      ],
+      "sound": [
+        [
+          30000,
+          31000
+        ]
+      ],
+      "lengthMs": 31000
+    }
+  ]
+}
