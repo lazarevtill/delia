@@ -240,4 +240,17 @@
   .state {
     color: var(--delia-muted);
   }
+  /* A Windows contrast theme paints every background in its window colour and drops gradients: the meter's fill, the
+     track's extent and Record's edge take its system colours instead. */
+  @media (forced-colors: active) {
+    .bar {
+      outline: 1px solid CanvasText;
+    }
+    .bar .fill {
+      background: Highlight;
+    }
+    button.record {
+      border: 1px solid ButtonText;
+    }
+  }
 </style>

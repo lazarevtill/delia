@@ -79,5 +79,20 @@
     {"name": "AppsUseLightTheme 0: dark", "value": [0, 0, 0, 0], "light": false},
     {"name": "no value, as Windows starts: light", "value": null, "light": true},
     {"name": "a value that cannot be read: light", "value": "unreadable", "light": true}
+  ],
+  "contrasts": [
+    {"name": "HCF_HIGHCONTRASTON with the flags Windows keeps beside it: a contrast theme is on", "flags": 127, "on": true},
+    {"name": "the flags read on the owner's PC with no contrast theme: off", "flags": 126, "on": false},
+    {"name": "flags that cannot be read: off", "flags": null, "on": false}
+  ],
+  "colours": [
+    {"name": "dark mode, recording: the dark tokens and Explorer's dark buttons", "contrast": false, "light": false, "paused": false, "background": "bg", "text": "text", "dot": "recording", "darkButtons": true},
+    {"name": "dark mode, paused: the muted dot", "contrast": false, "light": false, "paused": true, "background": "bg", "text": "text", "dot": "muted", "darkButtons": true},
+    {"name": "light mode, recording: the light tokens and Windows' own buttons", "contrast": false, "light": true, "paused": false, "background": "bg", "text": "text", "dot": "recording", "darkButtons": false},
+    {"name": "light mode, paused: the muted dot", "contrast": false, "light": true, "paused": true, "background": "bg", "text": "text", "dot": "muted", "darkButtons": false},
+    {"name": "a contrast theme over dark mode, recording: the theme's window and text colours, the dot in its highlight colour, and Windows' own buttons", "contrast": true, "light": false, "paused": false, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_HIGHLIGHT", "darkButtons": false},
+    {"name": "a contrast theme over dark mode, paused: the dot in the theme's disabled-text colour", "contrast": true, "light": false, "paused": true, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_GRAYTEXT", "darkButtons": false},
+    {"name": "a contrast theme over light mode, recording: the same as over dark mode", "contrast": true, "light": true, "paused": false, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_HIGHLIGHT", "darkButtons": false},
+    {"name": "a contrast theme over light mode, paused", "contrast": true, "light": true, "paused": true, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_GRAYTEXT", "darkButtons": false}
   ]
 }
