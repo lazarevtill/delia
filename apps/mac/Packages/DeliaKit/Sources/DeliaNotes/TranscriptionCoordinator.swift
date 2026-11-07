@@ -2,10 +2,12 @@
 // capture's transitions, model setup work, the final queue and live work. Its capture callbacks schedule work and
 // return, so Record and Stop never wait for a model.
 import Foundation
+import os
 import DeliaCore
 import DeliaAudio
 import DeliaSpeech
 import DeliaStore
+private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"live")
 /// App-owned composition; callbacks do no model work on the Record/Stop stack.
 @MainActor public final class TranscriptionCoordinator {
     public let store:NoteStore,pool:DecoderPool
@@ -23,6 +25,8 @@ import DeliaStore
     private var reader:(@Sendable(CaptureSource)async throws->TranscriptionSlice)?
     public var runStarted:@MainActor (RunToken)->Void = {_ in}
     public var liveGap:@MainActor (CaptureSource,Int)->Void = {_,_ in}
+    /// A code when live work stops on a failure that is not the view, Pause, Stop or the language: `live-save-failed`.
+    public var liveWarning:@MainActor (String)->Void = {_ in}
     private var liveViewVisible=false,acceptsLive=false
     private var checkpoint=LiveProgress(),liveSequence=0,paused=false,ready=Set<String>()
     /// The latest generation each set's setup work reported.
@@ -175,15 +179,22 @@ import DeliaStore
             do {try await runLive(pool:pool,key:parameters.engineKey,sources:CaptureSource.allCases,config:liveConfig,
                 transcript:parameters.transcript,progress:checkpoint,inputs:inputs,clock:liveClock,catchUp:true)}
             catch let error as ModelAvailabilityError {_ = await invalidate(PendingTranscription(id:id,revision:language,engineSet:parameters.engineKey),error:error)}
+            // Capture and its WAVs go on; the view, Pause, Resume or the language starting live work again retries.
+            catch let failure as RunnerFailure {log.error("\(failure.code,privacy:.public)");liveWarning(failure.code)}
             catch {} // Live lines are a preview: the final run after Stop transcribes the whole recording.
             if epoch==expected {liveTask=nil}
         }
     }
     private func publishLive(_ lines:[NoteLine],source:CaptureSource,expected:UUID,id:String,capture:String,language:Int) async throws {
         guard current(expected,id:id),revision==language else {throw CancellationError()}
+        // The sequence is taken before the save, so one that failed is never used again.
         liveSequence+=1;let sequence=liveSequence
-        let note=try await store.replaceLive(id,captureGeneration:capture,languageRevision:language,sequence:sequence,
-            source:source,lines:lines,speakers:speakerNames)
-        guard current(expected,id:id),revision==language,let note else{return};saved(note)
+        let note:StoredNote?
+        do {note=try await store.replaceLive(id,captureGeneration:capture,languageRevision:language,sequence:sequence,
+            source:source,lines:lines,speakers:speakerNames)}
+        catch {throw RunnerFailure("live-save-failed")}
+        // A refusal saved nothing: the recording, its Stop or its language moved on, so this worker is stale.
+        guard let note else {throw CancellationError()}
+        guard current(expected,id:id),revision==language else{return};saved(note)
     }
 }

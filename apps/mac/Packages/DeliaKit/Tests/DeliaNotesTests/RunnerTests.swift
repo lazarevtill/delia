@@ -58,9 +58,9 @@ private func fixtureStore(atomicWrite:@escaping @Sendable(Data,URL)throws->Void 
     for source in CaptureSource.allCases {try Data(repeating:0,count:44).write(to:folder.appending(path:source.file))}
     _=try await store.update(note.header.id) {n in
         n.header.status = .processing;n.header.endMs=3001;n.header.stopSamples=40000;n.header.recorded=CaptureSource.allCases
-        n.body.myNotes="owner notes";var next=0
-        n.body.lines=liveLines([TimedWord(text:"old",start:0,end:1)],source:.system,nextID:&next,parameters:transcriptParameters)
-        n.body.speakers=liveSpeakers(meName:"Me",othersName:"Others")
+        n.body.myNotes="owner notes"
+        n.body.lines=liveLines([LiveWord(id:0,word:TimedWord(text:"old",start:0,end:1),lineStart:true)],source:.system,parameters:transcriptParameters)
+        n.body.speakers=liveSpeakers(me:"Me",others:"Others")
     }
     return(store,root,note.header.id)
 }
@@ -127,9 +127,8 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
 }
 // spec: recording R34 R35
 @Test(.timeLimit(.minutes(1))) func followOnlyIfPreviouslyAtBottomAndFinalAnchorsByTime() {
-    var next=0
-    let lines=liveLines([TimedWord(text:"a",start:1,end:2),TimedWord(text:"b",start:10,end:11)],
-        source:.microphone,nextID:&next,parameters:transcriptParameters)
+    let lines=liveLines([LiveWord(id:0,word:TimedWord(text:"a",start:1,end:2),lineStart:true),LiveWord(id:1,word:TimedWord(text:"b",start:10,end:11),lineStart:true)],
+        source:.microphone,parameters:transcriptParameters)
     #expect(followAction(wasAtBottom:true,anchor:nil,lines:lines) == .bottom)
     #expect(followAction(wasAtBottom:false,anchor:.init(timeMs:10500,offset:7),lines:lines) == .anchor(lineID:lines[1].id,offset:7))
 }

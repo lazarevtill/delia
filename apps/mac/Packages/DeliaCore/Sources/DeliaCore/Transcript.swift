@@ -1,5 +1,5 @@
 // The transcript built from the two sources (docs/specs/recording.md R18 to R21, R24, R33's room mode) and the live
-// lines (R34). Names come in as arguments, from the generated strings; no I/O here.
+// speakers (R34); the live lines are in LiveRules.swift. Names come in as arguments, from the generated strings; no I/O here.
 import Foundation
 
 /// The transcript settings of `shared/config/speech.json`, under `transcript`.
@@ -90,17 +90,4 @@ public func buildTranscript(microphone: [TimedWord], system: [TimedWord], turns:
     // R24 is independent of call-vs-room inference.
     if lines.isEmpty { speakers=[NoteSpeaker(id:"me",name:meName,color:0,isMe:true,voicePrint:nil)] }
     return BuiltTranscript(speakers:speakers,lines:lines)
-}
-/// R34: one source's words as live lines, Me for the microphone and Others for the computer's sound, with ids
-/// `live-<n>` that continue from `nextID`.
-public func liveLines(_ words: [TimedWord], source: CaptureSource, nextID: inout Int,
-                      parameters: TranscriptParameters) -> [NoteLine] {
-    draftLines(words.map { (source == .microphone ? .me : .others,$0) },parameters).map { d in
-        nextID += 1
-        return NoteLine(id:"live-\(nextID)",speaker:d.voice == .me ? "me" : "others",startMs:Int64((d.start*1000).rounded()),endMs:Int64((d.end*1000).rounded()),text:d.text)
-    }
-}
-/// The live transcript's two speakers, as `liveSpeakers(me:others:)`.
-public func liveSpeakers(meName: String, othersName: String) -> [NoteSpeaker] {
-    [NoteSpeaker(id:"me",name:meName,color:0,isMe:true,voicePrint:nil),NoteSpeaker(id:"others",name:othersName,color:1,isMe:false,voicePrint:nil)]
 }

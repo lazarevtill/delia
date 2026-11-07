@@ -1,6 +1,7 @@
 // The selected note's transcript as the window shows it (docs/specs/recording.md R34, R35): live lines replace their
 // source's live lines, the final transcript replaces them all, and each update carries the selection's epoch and a
-// sequence, so an update for another note, selection or an older sequence changes nothing.
+// sequence, so an update for another note, selection or an older sequence, or live lines after the final transcript,
+// change nothing.
 import Foundation
 import Observation
 import DeliaCore
@@ -20,10 +21,12 @@ public enum TranscriptDelta:Sendable {case append([NoteLine],[NoteSpeaker]),live
     public private(set) var transcriptionPending=false
     public private(set) var failureCode:String?
     private var sequence=0
+    /// The final transcript is shown: a ready note, or one replaced since it was selected; live lines no longer apply.
+    private var final=false
     public init() {}
     /// Shows `note` and starts a new epoch, which every later update must carry.
     @discardableResult public func select(_ note:StoredNote)->UUID {
-        noteID=note.header.id;epoch=UUID();sequence=0;lines=note.body.lines;speakers=note.body.speakers
+        noteID=note.header.id;epoch=UUID();sequence=0;lines=note.body.lines;speakers=note.body.speakers;final=note.header.status == .ready
         follow = .none;transcriptionPending=false;failureCode=note.body.error?.code;return epoch
     }
     public func expect(epoch:UUID,noteID:String) {
@@ -46,11 +49,12 @@ public enum TranscriptDelta:Sendable {case append([NoteLine],[NoteSpeaker]),live
                 a.element.startMs==b.element.startMs ? a.offset<b.offset : a.element.startMs<b.element.startMs
             }.map(\.element);speakers=people
         case .live(let source,let incoming,let people):
+            guard !final else {return}
             let prefix="live-"+source.rawValue+"-"
             guard incoming.allSatisfy({$0.id.hasPrefix(prefix)}),Set(incoming.map(\.id)).count==incoming.count else{return}
             lines=(lines.filter{!$0.id.hasPrefix(prefix)}+incoming).sorted{a,b in a.startMs==b.startMs ? a.id<b.id:a.startMs<b.startMs}
             speakers=people
-        case .replace(let transcript):lines=transcript.lines;speakers=transcript.speakers;transcriptionPending=false;failureCode=nil
+        case .replace(let transcript):lines=transcript.lines;speakers=transcript.speakers;transcriptionPending=false;failureCode=nil;final=true
         }
         sequence=stamp.sequence;follow=followAction(wasAtBottom:wasAtBottom,anchor:anchor,lines:lines);followRevision+=1
     }
