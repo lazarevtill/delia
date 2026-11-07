@@ -11,6 +11,7 @@ pub mod strings;
 mod system;
 mod tray;
 
+use delia_core::log::log;
 use delia_core::setup::SetupEvent;
 use delia_store::DataDir;
 use delia_store::notes::NoteStore;
@@ -100,13 +101,15 @@ pub fn run() {
         .setup(|app| {
             // Design 7.11: nothing at startup dies silently. A failure that stops the launch says why in a dialog;
             // a window that fails to build is only logged (`show_window`), as the tray opens it again.
-            if let Err(text) = start(app) {
-                startup_failed(&text);
+            if let Err((key, text)) = start(app) {
+                startup_failed(key, &text);
             }
             Ok(())
         })
         .build(tauri::generate_context!())
-        .unwrap_or_else(|e| startup_failed(&s::error_unexpected(&e.to_string())))
+        .unwrap_or_else(|e| {
+            startup_failed("error.unexpected", &s::error_unexpected(&e.to_string()))
+        })
         .run(|app, event| {
             if let RunEvent::ExitRequested { code, api, .. } = &event {
                 if code.is_none() {
@@ -122,18 +125,26 @@ pub fn run() {
 }
 
 /// What a launch opens: the data folder and its note store, the setup state, the notes, the tray and the global
-/// shortcut, then the window when it opens at launch; then setup starts. An error is the text of the dialog that says
-/// why the launch stops. Only the first copy gets here: a second launch hands over in the single-instance plugin and
-/// exits before it touches the data folder, so the running copy's log and temp files stay as they are.
-fn start(app: &mut tauri::App) -> Result<(), String> {
-    let dir = DataDir::system().map_err(|e| data_folder_text(&app.config().identifier, &e))?;
+/// shortcut, then the window when it opens at launch; then setup starts. An error is the catalog key of its message,
+/// for the log, and the text of the dialog that says why the launch stops. Only the first copy gets here: a second
+/// launch hands over in the single-instance plugin and exits before it touches the data folder, so the running copy's
+/// log and temp files stay as they are.
+fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
+    let dir = DataDir::system().map_err(|e| {
+        (
+            "error.data-folder",
+            data_folder_text(&app.config().identifier, &e),
+        )
+    })?;
     log_to_data_folder(&dir);
-    let store = open_store(&dir)?;
+    let store = open_store(&dir).map_err(|text| ("error.notes-folder", text))?;
     let models = dir.root().join("models");
-    let notes_dir = DataDir::at(dir.root().to_path_buf())
-        .map_err(|e| s::error_data_folder(&dir.root().display().to_string(), &e.to_string()))?;
+    let notes_dir = DataDir::at(dir.root().to_path_buf()).map_err(|e| {
+        let text = s::error_data_folder(&dir.root().display().to_string(), &e.to_string());
+        ("error.data-folder", text)
+    })?;
     let data = dir.root().to_path_buf();
-    let setup = Setup::new(dir).map_err(|e| s::error_unexpected(&e))?;
+    let setup = Setup::new(dir).map_err(|e| ("error.unexpected", s::error_unexpected(&e)))?;
     let complete = setup.is_complete();
     app.manage(setup);
     app.manage(MainWindow {
@@ -147,9 +158,10 @@ fn start(app: &mut tauri::App) -> Result<(), String> {
     // The notes open after the setup state: their runner then finds the models setup reports installed.
     app.manage(notes::open(app.handle(), models, store, notes_dir));
     // The tray after the notes: its menu reads the last note (recording R37).
-    tray::create(app).map_err(|e| s::error_unexpected(&e.to_string()))?;
+    tray::create(app).map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;
     // The global shortcut on the tray's window, whatever setup's state and whether a window opens (shortcuts R3).
-    shortcuts::open(app.handle()).map_err(|e| s::error_unexpected(&e.to_string()))?;
+    shortcuts::open(app.handle())
+        .map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;
     // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login makes
     // neither the window nor a draft (R18); the first Open does.
     if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {
@@ -170,15 +182,16 @@ fn open_store(dir: &DataDir) -> Result<NoteStore, String> {
     })
 }
 
-/// A launch that can't go on: the reason in a native dialog and the log, then Delia quits (design 7.11).
-fn startup_failed(text: &str) -> ! {
-    eprintln!("Delia could not start: {text}");
+/// A launch that can't go on: the reason in a native dialog, its catalog key in the log, then Delia quits (design
+/// 7.11). The dialog may name the folder and what Windows said; the log holds neither (docs/architecture/privacy.md).
+fn startup_failed(key: &'static str, text: &str) -> ! {
+    log("Delia could not start", &[("reason", &key)]);
     error_dialog(text);
     std::process::exit(1);
 }
 
 /// Points the process's error output at `delia.log` in the data folder. A tray app has no console, so without it
-/// every error line was lost. The lines hold note ids, device names and OS errors, never call content.
+/// every error line was lost. The lines hold only what `delia_core::log` takes: codes, kinds, counts and durations.
 fn log_to_data_folder(dir: &DataDir) {
     let Ok(file) = new_log(dir.root()) else {
         return; // no log is better than no app
@@ -236,7 +249,10 @@ fn destroy_after(window: &Window, wait: Duration) {
             let _ = later.destroy();
         });
     if let Err(e) = waiting {
-        eprintln!("could not wait for the page to save before the close: {e}");
+        log(
+            "could not wait for the page to save before the close",
+            &[("error", &e)],
+        );
         let _ = window.destroy();
     }
 }
@@ -419,8 +435,9 @@ fn show_window(app: &AppHandle, at: Option<String>) {
             Ok(Some(window)) => window,
             // Another Open is making the window, and shows it when it is made.
             Ok(None) => return,
-            Err(e) => {
-                eprintln!("could not open the window: {e}");
+            // Its text can name the data folder: the log holds none of it.
+            Err(_) => {
+                log("could not open the window", &[]);
                 return;
             }
         },

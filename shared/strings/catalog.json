@@ -337,6 +337,13 @@
       "en": "No speech was heard.",
       "ru": "Речь не распознана."
     },
+    "notes.jump-to-live": {
+      "en": "Jump to live",
+      "ru": "К последним строкам",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.unreadable": {
       "en": "{0} notes could not be opened. Their files were left untouched.",
       "ru": "Не удалось открыть заметок: {0}. Их файлы не тронуты."

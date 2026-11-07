@@ -5,6 +5,7 @@
 
 use crate::notes::{self, NotesState};
 use crate::strings::s;
+use delia_core::log::log;
 use delia_core::shortcut::Shortcut;
 use delia_notes::ActionError;
 use delia_store::settings::save_settings;
@@ -73,7 +74,7 @@ impl<R: Registrar> Global<R> {
         self.registered = match self.registrar.register(&self.shortcut) {
             Ok(()) => true,
             Err(code) => {
-                eprintln!("the global shortcut is not registered: OS error {code}");
+                log("the global shortcut is not registered", &[("os", &code)]);
                 false
             }
         };
@@ -143,7 +144,10 @@ impl<R: Registrar> Global<R> {
         self.unregister();
         self.suspended_by = None; // the change ends a recording in Settings
         if let Err(code) = self.registrar.register(&new) {
-            eprintln!("the new global shortcut is not registered: OS error {code}");
+            log(
+                "the new global shortcut is not registered",
+                &[("os", &code)],
+            );
             self.register();
             return Err(Refusal::Taken);
         }

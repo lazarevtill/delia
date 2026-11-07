@@ -14,7 +14,7 @@
 </script>
 
 <h1>{S.setupTitle()}</h1>
-<p class="progress">{S.setupProgress(String(p.done), String(p.total))}</p>
+<p class="progress" role="status">{S.setupProgress(String(p.done), String(p.total))}</p>
 <StepList {steps} {micDenied} {onAction} />
 
 <style>

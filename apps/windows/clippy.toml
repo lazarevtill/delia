@@ -1,0 +1,2 @@
+# Tests print their measurements; the app writes delia.log only through delia_core::log (Cargo.toml).
+allow-print-in-tests = true

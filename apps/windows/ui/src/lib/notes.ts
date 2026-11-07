@@ -65,6 +65,52 @@ export function startsInMyNotes(note: NoteFile): boolean {
   return note.status === "draft";
 }
 
+/**
+ * Recording R34: whether a scroller shows its bottom. The pixel of slack is the fractional scroll position a scaled
+ * display leaves; a page that fits shows its bottom.
+ */
+export function atBottom(scrollTop: number, clientHeight: number, scrollHeight: number): boolean {
+  return scrollHeight - clientHeight - scrollTop <= 1;
+}
+
+/** Recording R34: Jump to live shows on the note being recorded, with live lines, while the page is not at its bottom. */
+export function jumpToLive(note: NoteFile | null, following: boolean): boolean {
+  return note?.status === "recording" && note.lines.length > 0 && !following;
+}
+
+/**
+ * Recording R34, R35: the live lines are a polite live region while the note records, so a screen reader reads each
+ * line added; the final transcript that replaces them, a whole note at once, is not announced.
+ */
+export function liveLines(note: NoteFile): "polite" | undefined {
+  return note.status === "recording" ? "polite" : undefined;
+}
+
+/** The attributes of a progress bar named `label`, at `now` of `max`, read out as `text`; with no `max`, indeterminate. */
+export function progressbar(
+  label: string,
+  now: number,
+  max: number,
+  text: string,
+): {
+  role: "progressbar";
+  "aria-label": string;
+  "aria-valuemin": number;
+  "aria-valuemax": number | undefined;
+  "aria-valuenow": number | undefined;
+  "aria-valuetext": string;
+} {
+  const known = max > 0;
+  return {
+    role: "progressbar",
+    "aria-label": label,
+    "aria-valuemin": 0,
+    "aria-valuemax": known ? max : undefined,
+    "aria-valuenow": known ? Math.min(Math.max(now, 0), max) : undefined,
+    "aria-valuetext": text,
+  };
+}
+
 /** The status label of a note. */
 export function statusLabel(status: string): string {
   switch (status) {

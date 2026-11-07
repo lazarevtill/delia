@@ -11,6 +11,7 @@ mod runner;
 
 use delia_audio::TrackStatus;
 use delia_audio::config as audio_config;
+use delia_core::log::log;
 use delia_core::note::{
     CaptureWarning, ErrorCode, Line, Note, NoteError, NoteHeader, NoteStatus, SourceInfo,
     SourceKind, Speaker,
@@ -205,7 +206,7 @@ impl Inner {
         let notes = self.notes.lock().unwrap();
         let held = notes.iter().find(|n| n.header.id == id)?;
         self.whole(held)
-            .inspect_err(|e| eprintln!("could not read note {id}: {e}"))
+            .inspect_err(|e| log("could not read a note", &[("error", e)]))
             .ok()
     }
 
@@ -247,7 +248,7 @@ impl Inner {
             None => match self.store.load(id) {
                 Ok(note) => note,
                 Err(e) => {
-                    eprintln!("could not read note {id}: {e}");
+                    log("could not read a note", &[("error", &e)]);
                     return;
                 }
             },
@@ -258,7 +259,7 @@ impl Inner {
         }
         let saved = self.store.save(&note);
         if let Err(e) = &saved {
-            eprintln!("could not save note {id}: {e}");
+            log("could not save a note", &[("error", e)]);
         }
         *held = Held::new(note, saved.is_ok());
         drop(notes);
@@ -271,18 +272,18 @@ impl Inner {
     fn update_saved(&self, id: &str, change: impl FnOnce(&mut Note) -> bool) -> Result<(), String> {
         let mut notes = self.notes.lock().unwrap();
         let Some(held) = notes.iter_mut().find(|n| n.header.id == id) else {
-            eprintln!("could not save note {id}: it is gone");
+            log("could not save a note: it is gone", &[]);
             return Err(String::new());
         };
         let mut changed = self
             .whole(held)
-            .map_err(|e| os_detail(&format!("could not read note {id}"), &e))?;
+            .map_err(|e| os_detail("could not read a note", &e))?;
         if !change(&mut changed) {
             return Ok(());
         }
         self.store
             .save(&changed)
-            .map_err(|e| os_detail(&format!("could not save note {id}"), &e))?;
+            .map_err(|e| os_detail("could not save a note", &e))?;
         *held = Held::new(changed, true);
         drop(notes);
         (self.emit)(NotesEvent::Changed(id.to_string()));
@@ -476,7 +477,7 @@ pub fn sweep_audio(
         match result {
             Ok(()) => swept(&id),
             Err(e) => {
-                eprintln!("could not sweep the audio of note {id}: {e}");
+                log("could not sweep the audio of a note", &[("error", &e)]);
                 note.stuck = true;
                 first_error.get_or_insert(std::io::Error::new(e.kind(), format!("note {id}: {e}")));
             }
@@ -494,10 +495,10 @@ fn opened_sources(statuses: &[TrackStatus]) -> Result<Vec<SourceInfo>, StartErro
     Ok(statuses.iter().map(TrackStatus::info).collect())
 }
 
-/// A note's error detail from an I/O error, which goes to the log in full: what Windows said, in the user's language,
-/// or empty when the text is Delia's own, which the window words from the error's code instead.
-pub(crate) fn os_detail(context: &str, e: &std::io::Error) -> String {
-    eprintln!("{context}: {e}");
+/// A note's error detail from an I/O error: what Windows said, in the user's language, or empty when the text is
+/// Delia's own, which the window words from the error's code instead. The log holds only `context` and the code.
+pub(crate) fn os_detail(context: &'static str, e: &std::io::Error) -> String {
+    log(context, &[("error", e)]);
     match e.raw_os_error() {
         Some(_) => e.to_string(),
         None => String::new(),
@@ -619,7 +620,7 @@ impl Notes {
             let mut note = match store.load(&header.id) {
                 Ok(note) => note,
                 Err(e) => {
-                    eprintln!("could not read note {}: {e}", header.id);
+                    log("could not read a note", &[("error", &e)]);
                     unreadable += 1;
                     continue;
                 }
@@ -632,7 +633,7 @@ impl Notes {
                     if note.status == NoteStatus::Recording {
                         note.status = NoteStatus::Processing;
                         if let Err(e) = store.save(&note) {
-                            eprintln!("could not save note {} as processing: {e}", note.id);
+                            log("could not save a note as processing", &[("error", &e)]);
                             saved = false;
                         }
                     }
@@ -642,7 +643,7 @@ impl Notes {
                 // Note R14: a draft nobody typed in is dropped; one that can't be is kept, and goes at a later launch.
                 NoteStatus::Draft if note.my_notes.is_empty() => {
                     if let Err(e) = store.delete(&note.id) {
-                        eprintln!("could not remove the empty draft {}: {e}", note.id);
+                        log("could not remove an empty draft", &[("error", &e)]);
                         kept.push(Held::new(note, true));
                     }
                 }
@@ -653,7 +654,7 @@ impl Notes {
         // Nothing to tell: the window reads the list once it opens.
         let headers: Vec<NoteHeader> = kept.iter().map(|n| n.header.clone()).collect();
         if let Err(e) = sweep_audio(&store, &headers, retention_bytes, |_| ()) {
-            eprintln!("could not sweep kept audio at launch: {e}");
+            log("could not sweep kept audio at launch", &[("error", &e)]);
         }
         let (jobs, inbox) = mpsc::channel::<runner::Job>();
         let inner = Arc::new(Inner {
@@ -733,7 +734,7 @@ impl Notes {
         };
         if let Err(e) = self.inner.store.save(&draft) {
             let _ = self.inner.store.delete(&id);
-            return Err(os_detail(&format!("could not save draft {id}"), &e));
+            return Err(os_detail("could not save a draft", &e));
         }
         notes.insert(0, Held::new(draft, true));
         drop(notes);
@@ -911,8 +912,9 @@ impl Notes {
                     if decoder.is_none() && inner.engines.installed(engine) {
                         match inner.shared_decoder(engine) {
                             Ok(found) => decoder = Some(found),
-                            Err(e) => {
-                                eprintln!("no live transcript for note {id}: {e}");
+                            // The reason can name the model's files: the log holds none of it.
+                            Err(_) => {
+                                log("no live transcript: the decoder did not load", &[]);
                                 return;
                             }
                         }

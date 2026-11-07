@@ -6,6 +6,7 @@
 
 use crate::notes::{self, NotesState};
 use crate::strings::s;
+use delia_core::log::log;
 use delia_core::markdown::clock;
 use delia_core::note::{NoteHeader, NoteStatus, SourceKind};
 use delia_notes::{ActionError, RecorderStatus};
@@ -461,8 +462,9 @@ fn render(app: &AppHandle) {
         if tray.art_lost.swap(false, Ordering::SeqCst) {
             shown.art = None;
         }
-        if let Err(e) = apply(app, &tray, &mut shown) {
-            eprintln!("could not update the tray menu: {e}");
+        // A device name can be in its text: the log holds none of it.
+        if apply(app, &tray, &mut shown).is_err() {
+            log("could not update the tray menu", &[]);
         }
     }
 }
@@ -522,9 +524,9 @@ fn apply(app: &AppHandle, tray: &Tray, shown: &mut Shown) -> tauri::Result<()> {
         shown.art = Some(art);
         // A taskbar that cannot take it, as while Explorer restarts, gets it at TaskbarCreated.
         if let Some(tray) = app.tray_by_id(TRAY_ID)
-            && let Err(e) = tray.set_icon(Some(icon(art.0, art.1)?))
+            && tray.set_icon(Some(icon(art.0, art.1)?)).is_err()
         {
-            eprintln!("could not change the tray icon: {e}");
+            log("could not change the tray icon", &[]);
         }
     }
     Ok(())
@@ -592,7 +594,10 @@ fn follow_system(app: &AppHandle, tray: &TrayIcon) -> tauri::Result<()> {
     let data = Box::into_raw(Box::new(app.clone())) as usize;
     // SAFETY: the window is the tray icon's, alive and on this thread; `data` is a leaked AppHandle the procedure reads.
     if unsafe { SetWindowSubclass(hwnd as HWND, Some(on_message), 1, data) } == 0 {
-        eprintln!("the tray will not follow the theme and the scale: no subclass");
+        log(
+            "the tray will not follow the theme and the scale: no subclass",
+            &[],
+        );
     }
     Ok(())
 }

@@ -1,6 +1,7 @@
 // Spec: docs/specs/recording.md
 //! R38: the PC stays awake while a recording runs, and the run after Stop goes at low priority.
 
+use delia_core::log::log;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Power::{
     PowerClearRequest, PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest,
@@ -48,18 +49,18 @@ impl Power for SystemRequired {
         let handle = unsafe { PowerCreateRequest(&context) };
         // INVALID_HANDLE_VALUE (-1) on failure.
         if handle as isize == -1 {
-            eprintln!(
-                "could not create the power request: {}",
-                std::io::Error::last_os_error()
+            log(
+                "could not create the power request",
+                &[("error", &std::io::Error::last_os_error())],
             );
             return Box::new(());
         }
         let request = Request(handle);
         // SAFETY: the handle is the power request just created.
         if unsafe { PowerSetRequest(request.0, PowerRequestSystemRequired) } == 0 {
-            eprintln!(
-                "could not set the power request: {}",
-                std::io::Error::last_os_error()
+            log(
+                "could not set the power request",
+                &[("error", &std::io::Error::last_os_error())],
             );
         }
         Box::new(request)
@@ -102,9 +103,9 @@ pub(crate) fn run_at_low_priority() {
             ) != 0
     };
     if !set {
-        eprintln!(
-            "could not lower the runner's priority: {}",
-            std::io::Error::last_os_error()
+        log(
+            "could not lower the runner's priority",
+            &[("error", &std::io::Error::last_os_error())],
         );
     }
 }

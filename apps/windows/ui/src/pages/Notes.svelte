@@ -2,15 +2,20 @@
   // The Notes page (recording R22 to R25, R30, note R9): Record pinned at the top, the list newest first, and the
   // detail of the selected note.
   import { invoke } from "@tauri-apps/api/core";
+  import { onMount, tick } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import {
+    atBottom,
     canExport,
     clock,
     errorLabel,
+    jumpToLive,
+    liveLines,
     minutes,
     noteWarnings,
     pauseAction,
     progressLabel,
+    progressbar,
     recordInto,
     speakerName,
     startsInMyNotes,
@@ -131,6 +136,31 @@
       ? progress
       : null,
   );
+
+  // R34: the page scrolls in the window's `main`. The live transcript follows its bottom only when it was there before
+  // the update, so reading older lines keeps its place; Jump to live brings it back.
+  let scroller: HTMLElement | null = null;
+  let following = $state(true);
+  const shownBottom = () =>
+    scroller === null || atBottom(scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight);
+
+  function toLive() {
+    scroller?.scrollTo({ top: scroller.scrollHeight });
+  }
+
+  onMount(() => {
+    scroller = document.querySelector("main");
+    const onScroll = () => (following = shownBottom());
+    scroller?.addEventListener("scroll", onScroll);
+    return () => scroller?.removeEventListener("scroll", onScroll);
+  });
+
+  $effect.pre(() => {
+    // Read before the new lines reach the page.
+    if (detail?.status === "recording" && detail.lines && shownBottom()) {
+      void tick().then(toLive);
+    }
+  });
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -213,7 +243,7 @@
         {/if}
       {/if}
       {#if detailWaiting !== null}
-        <p class="progress">{detailWaiting.label}</p>
+        <p class="progress" role="status">{detailWaiting.label}</p>
         {#if detailWaiting.action !== null}
           {@const { action, step } = detailWaiting}
           <button type="button" onclick={() => onAction(action, step)}>
@@ -221,9 +251,9 @@
           </button>
         {/if}
       {:else if detailProgress !== null}
-        <p class="progress">
-          {progressLabel(detailProgress.stage, detailProgress.doneMs, detailProgress.totalMs)}
-        </p>
+        {@const { stage, doneMs, totalMs } = detailProgress}
+        {@const label = progressLabel(stage, doneMs, totalMs)}
+        <p class="progress" {...progressbar(S.notesStatusProcessing(), doneMs, totalMs, label)}>{label}</p>
       {/if}
       {#key detail.id}
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
@@ -231,15 +261,25 @@
       {#if detail.lines.length === 0 && detail.status === "ready"}
         <p class="empty">{S.notesNoSpeech()}</p>
       {:else}
-        <ul class="lines">
-          {#each detail.lines as line (line.id)}
-            <li>
-              <span class="speaker">{speakerName(detail, line.speaker)}</span>
-              <span class="time">({clock(line.startMs)})</span>
-              <span>{line.text}</span>
-            </li>
-          {/each}
-        </ul>
+        <!-- R34, R35: a new list when the note stops recording, so the final transcript is never announced. -->
+        {#key liveLines(detail)}
+          <ul
+            class="lines"
+            aria-live={liveLines(detail)}
+            aria-relevant={liveLines(detail) === undefined ? undefined : "additions"}
+          >
+            {#each detail.lines as line (line.id)}
+              <li>
+                <span class="speaker">{speakerName(detail, line.speaker)}</span>
+                <span class="time">({clock(line.startMs)})</span>
+                <span>{line.text}</span>
+              </li>
+            {/each}
+          </ul>
+        {/key}
+        {#if jumpToLive(detail, following)}
+          <button type="button" class="jump" onclick={toLive}>{S.notesJumpToLive()}</button>
+        {/if}
       {/if}
       {#if canExport(detail)}
         <button
@@ -359,6 +399,17 @@
   .lines .time {
     color: var(--delia-muted);
     font-variant-numeric: tabular-nums;
+  }
+  button.jump {
+    position: sticky;
+    bottom: 16px;
+    padding: 6px 14px;
+    border: 1px solid var(--delia-accent);
+    border-radius: 999px;
+    background: var(--delia-surface);
+    color: var(--delia-text);
+    font: inherit;
+    cursor: pointer;
   }
   button.export {
     align-self: flex-start;

@@ -4,22 +4,22 @@
 // Ported from Coucou windows/src-tauri/src/speech/source.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
 // Ported from Coucou windows/src-tauri/src/speech/audio.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
 //! One recording source: its device, reopened when it fails or changes (R16), and its WAV on the recording's
-//! timeline (R13), written by a thread of its own. The audio callback only queues samples for that thread.
+//! timeline (R13), written by a thread of its own. The audio callback only queues samples for that thread, on a ring
+//! that takes no lock and allocates nothing (`crate::ring`).
 
 use crate::capture::{Capture, OpenError, Warnings, levels, warn};
 use crate::device::{default_device, device_id};
 use crate::live::{LiveBuffer, LiveParams};
+use crate::ring::{Packet, Ring};
 use crate::{SAMPLE_RATE, Source, WavWriter, config, lock};
+use delia_core::log::log;
 use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
 use std::io;
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-
-/// Samples and the time they were captured, for the writer; `None` tells it to finish.
-type Queue = SyncSender<Option<(Duration, Vec<f32>)>>;
 
 #[derive(Clone, Debug)]
 pub struct TrackStatus {
@@ -188,7 +188,10 @@ pub struct Track {
     devices: Vec<String>,
     warnings: Warnings,
     meter: Arc<Mutex<Meter>>,
-    queue: Queue,
+    /// The samples on their way from the audio thread to the writer, and the markers that end the WAV.
+    ring: Arc<Ring>,
+    /// R36: set from Pause to Resume, while the writer parks instead of polling the ring.
+    writer_parked: Arc<AtomicBool>,
     writer: Option<JoinHandle<()>>,
     last_attempt: Instant,
     /// R34: the newest audio of the WAV, for the live transcript.
@@ -228,9 +231,19 @@ impl Track {
     fn new(source: Source, origin: Instant, wav: &Path) -> io::Result<Track> {
         let channel = Channel::new(wav)?;
         let live = Arc::clone(&channel.live);
-        let (queue, samples) = mpsc::sync_channel(config().writer_queue);
-        let (warnings, meter) = (Warnings::default(), Arc::default());
-        let writer = spawn_writer(channel, samples, Arc::clone(&meter), Arc::clone(&warnings))?;
+        let ring = Arc::new(Ring::new(
+            config().writer_queue,
+            config().writer_slot_samples,
+        ));
+        let (warnings, meter, writer_parked) =
+            (Warnings::default(), Arc::default(), Arc::default());
+        let writer = spawn_writer(
+            channel,
+            Arc::clone(&ring),
+            Arc::clone(&writer_parked),
+            Arc::clone(&meter),
+            Arc::clone(&warnings),
+        )?;
         Ok(Track {
             source,
             origin,
@@ -241,7 +254,8 @@ impl Track {
             devices: Vec::new(),
             warnings,
             meter,
-            queue,
+            ring,
+            writer_parked,
             writer: Some(writer),
             last_attempt: Instant::now(),
             live,
@@ -259,7 +273,8 @@ impl Track {
 
     fn open(&mut self, device: Option<cpal::Device>) {
         let (source, origin, warnings) = (self.source, self.origin, Arc::clone(&self.warnings));
-        let sink = queue_sink(self.queue.clone(), Arc::clone(&self.warnings));
+        let ring = Arc::clone(&self.ring);
+        let sink = move |samples: &[f32], at| ring.push(samples, at);
         self.attempt(move || {
             device.map(|device| Capture::start(source, device, origin, warnings, sink))
         });
@@ -283,9 +298,12 @@ impl Track {
             }
             Some(Err(e)) => {
                 self.opened = None;
-                eprintln!(
-                    "could not open the {} device: {e}",
-                    self.source.kind().as_str()
+                log(
+                    "could not open a device",
+                    &[
+                        ("source", &self.source.kind().as_str()),
+                        ("cause", &e.code()),
+                    ],
                 );
             }
         }
@@ -347,14 +365,19 @@ impl Track {
     /// R36: closes the device. `at`, read before it closes, is where the WAV ends until Resume, cut back or padded as
     /// at Stop (R13). Answers whether it paused: a paused or stopped track changes nothing.
     pub fn pause_at(&mut self, at: Duration) -> bool {
-        if self.paused || self.writer.is_none() {
+        let Some(writer) = &self.writer else {
+            return false;
+        };
+        if self.paused {
             return false;
         }
         self.paused = true;
         self.capture = None;
         self.connected = false;
-        // Queued after everything the closed capture delivered, as Stop's marker is.
-        let _ = self.queue.send(Some((at, Vec::new())));
+        // Queued after everything the closed capture delivered, as Stop's marker is; then the writer parks.
+        queue(&self.ring, writer, |ring| ring.end(at));
+        self.writer_parked.store(true, Ordering::Release);
+        writer.thread().unpark();
         true
     }
 
@@ -369,6 +392,10 @@ impl Track {
             return false;
         }
         self.paused = false;
+        self.writer_parked.store(false, Ordering::Release);
+        if let Some(writer) = &self.writer {
+            writer.thread().unpark();
+        }
         self.open(device);
         if !self.connected {
             warn(
@@ -395,10 +422,10 @@ impl Track {
         self.capture = None;
         self.connected = false;
         if let Some(writer) = self.writer.take() {
-            // R13: an empty packet at the stop ends the WAV exactly at the stop time (`Channel::end_at`). Queued
-            // after everything the closed capture delivered; blocks only while the queue drains.
-            let _ = self.queue.send(Some((at, Vec::new())));
-            let _ = self.queue.send(None);
+            // R13: the end marker ends the WAV exactly at the stop time (`Channel::end_at`). Queued after everything
+            // the closed capture delivered; waits only while the writer makes room.
+            queue(&self.ring, &writer, |ring| ring.end(at));
+            queue(&self.ring, &writer, Ring::finish);
             let _ = writer.join();
         }
         self.status()
@@ -411,58 +438,77 @@ impl Drop for Track {
     }
 }
 
-/// The capture's sink: it only queues, and a full queue is `overrun` (R17).
-fn queue_sink(queue: Queue, warnings: Warnings) -> impl FnMut(&[f32], Duration) + Send + 'static {
-    let max = config().max_warnings_per_source;
-    move |samples, at| {
-        if let Err(TrySendError::Full(_)) = queue.try_send(Some((at, samples.to_vec()))) {
-            warn(&mut lock(&warnings), CaptureWarning::Overrun, max);
-        }
+/// Queues a marker after everything queued so far, waiting `writerPollMs` at a time while the writer makes room; a
+/// writer that is gone takes nothing. Then wakes the writer, parked or not.
+fn queue(ring: &Ring, writer: &JoinHandle<()>, write: impl Fn(&Ring) -> bool) {
+    let poll = Duration::from_millis(config().writer_poll_ms);
+    while !write(ring) && !writer.is_finished() {
+        writer.thread().unpark();
+        std::thread::sleep(poll);
     }
+    writer.thread().unpark();
 }
 
-/// The writer ends on `None`, not when every sender is gone: a capture thread left blocked in a driver after a
-/// timed-out open still holds one. A failed write is `write-failed` (R17), told once per failure, and the writing
-/// goes on once the disk takes it again.
+/// The writer takes the ring every `writerPollMs`, or at once when the recorder wakes it, and parks while `parked`
+/// is set (R36). It ends on the finish marker, not when the ring has no other holder: a capture thread left blocked
+/// in a driver after a timed-out open still holds it. Packets the audio thread dropped are `overrun`, and a failed
+/// write is `write-failed` (R17), told once per failure; the writing goes on once the disk takes it again.
 fn spawn_writer(
     mut channel: Channel,
-    samples: Receiver<Option<(Duration, Vec<f32>)>>,
+    ring: Arc<Ring>,
+    parked: Arc<AtomicBool>,
     meter: Arc<Mutex<Meter>>,
     warnings: Warnings,
 ) -> io::Result<JoinHandle<()>> {
     let max = config().max_warnings_per_source;
+    let poll = Duration::from_millis(config().writer_poll_ms);
     std::thread::Builder::new()
         .name("delia-audio-writer".into())
         .spawn(move || {
             let failed = |e: io::Error| {
-                eprintln!("could not write the recording: {e}");
+                log("could not write the recording", &[("error", &e)]);
                 warn(&mut lock(&warnings), CaptureWarning::WriteFailed, max);
             };
-            while let Ok(Some((at, chunk))) = samples.recv() {
-                let was_broken = channel.broken;
-                // An empty packet is the stop marker of `stop_at`, not audio.
-                let written = if chunk.is_empty() {
-                    channel.end_at(at)
+            let mut chunk = Vec::with_capacity(config().writer_slot_samples);
+            loop {
+                while let Some(packet) = ring.pop(&mut chunk) {
+                    let was_broken = channel.broken;
+                    let written = match packet {
+                        Packet::Audio(at) => channel.push_at(&chunk, at),
+                        Packet::End(at) => channel.end_at(at),
+                        Packet::Finish => {
+                            // Drops counted since the last look still reach this recording's warnings.
+                            if ring.take_dropped() > 0 {
+                                warn(&mut lock(&warnings), CaptureWarning::Overrun, max);
+                            }
+                            if let Err(e) = channel.close() {
+                                failed(e);
+                            }
+                            return;
+                        }
+                    };
+                    if let Err(e) = written
+                        && !was_broken
+                    {
+                        failed(e);
+                    }
+                    if let Packet::Audio(_) = packet {
+                        let (level, peak) = levels(&chunk);
+                        let mut m = lock(&meter);
+                        m.level = level;
+                        m.peak_seen = m.peak_seen.max(peak);
+                        m.received = true;
+                        m.last = Some(Instant::now());
+                    }
+                }
+                if ring.take_dropped() > 0 {
+                    warn(&mut lock(&warnings), CaptureWarning::Overrun, max);
+                }
+                if parked.load(Ordering::Acquire) {
+                    std::thread::park();
                 } else {
-                    channel.push_at(&chunk, at)
-                };
-                if let Err(e) = written
-                    && !was_broken
-                {
-                    failed(e);
+                    std::thread::park_timeout(poll);
                 }
-                if chunk.is_empty() {
-                    continue;
-                }
-                let (level, peak) = levels(&chunk);
-                let mut m = lock(&meter);
-                m.level = level;
-                m.peak_seen = m.peak_seen.max(peak);
-                m.received = true;
-                m.last = Some(Instant::now());
-            }
-            if let Err(e) = channel.close() {
-                failed(e);
             }
         })
 }
@@ -479,13 +525,21 @@ fn recovery_needed(
 
 #[cfg(test)]
 mod tests {
-    use super::{Channel, Track, TrackStatus, queue_sink, recovery_needed};
-    use crate::capture::OpenError;
+    use super::{Channel, Track, TrackStatus, queue, recovery_needed, spawn_writer};
+    use crate::capture::{OpenError, Packets, Warnings};
+    use crate::ring::Ring;
     use crate::wav::temp_path;
     use crate::{SAMPLE_RATE, Source, config, read_wav};
     use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
     use std::sync::{Arc, mpsc};
     use std::time::{Duration, Instant};
+
+    /// Queues samples as the audio thread does, but waiting while the writer makes room, as no test drops audio.
+    fn send(track: &Track, samples: &[f32], at: Duration) {
+        queue(&track.ring, track.writer.as_ref().unwrap(), |ring| {
+            ring.write(samples, at)
+        });
+    }
 
     // spec: recording R13
     #[test]
@@ -611,12 +665,12 @@ mod tests {
     }
 
     #[test]
-    fn stop_returns_while_an_orphaned_capture_thread_still_holds_a_sender() {
+    fn stop_returns_while_an_orphaned_capture_thread_still_holds_the_ring() {
         let path = temp_path("orphan.wav");
         let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
         // What a capture thread stuck in a driver call keeps after its open timed out.
-        let orphan = track.queue.clone();
-        orphan.send(Some((Duration::ZERO, vec![0.5; 160]))).unwrap();
+        let orphan = Arc::clone(&track.ring);
+        orphan.push(&[0.5; 160], Duration::ZERO);
         let (done, stopped) = mpsc::channel();
         std::thread::spawn(move || {
             // Stopped after the packet's 10 ms, which the WAV keeps (R13 cuts only what comes after the stop).
@@ -690,10 +744,7 @@ mod tests {
         let path = temp_path("cut-at-stop.wav");
         let mut track = Track::start_on(Source::System, Instant::now(), &path, None).unwrap();
         // 3 s of sound reached the writer, the last second of it while the devices were closing after the click.
-        track
-            .queue
-            .send(Some((Duration::ZERO, vec![0.2; 3 * SAMPLE_RATE as usize])))
-            .unwrap();
+        send(&track, &vec![0.2; 3 * SAMPLE_RATE as usize], Duration::ZERO);
         track.stop_at(Duration::from_secs(2));
         drop(track);
         assert_eq!(read_wav(&path).unwrap().len(), 2 * SAMPLE_RATE as usize);
@@ -794,10 +845,11 @@ mod tests {
             let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
             for event in case.events {
                 match event {
-                    PauseEvent::Packet { at_ms, ms } => track
-                        .queue
-                        .send(Some((Duration::from_millis(at_ms), vec![0.5; samples(ms)])))
-                        .unwrap(),
+                    PauseEvent::Packet { at_ms, ms } => send(
+                        &track,
+                        &vec![0.5; samples(ms)],
+                        Duration::from_millis(at_ms),
+                    ),
                     PauseEvent::Pause { at_ms } => {
                         track.pause_at(Duration::from_millis(at_ms));
                     }
@@ -835,10 +887,7 @@ mod tests {
         let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
         // Not a whole buffer of the writer: some of it is still in memory when the pause comes.
         let before = 2 * SAMPLE_RATE as usize + 123;
-        track
-            .queue
-            .send(Some((Duration::ZERO, vec![0.5; before])))
-            .unwrap();
+        send(&track, &vec![0.5; before], Duration::ZERO);
         track.pause_at(Duration::from_secs_f64(
             before as f64 / f64::from(SAMPLE_RATE),
         ));
@@ -858,10 +907,7 @@ mod tests {
         let path = temp_path("pause-live.wav");
         let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
         // 2 s of speech with no pause at its end: the live transcript waits for more.
-        track
-            .queue
-            .send(Some((Duration::ZERO, vec![0.2; 2 * SAMPLE_RATE as usize])))
-            .unwrap();
+        send(&track, &vec![0.2; 2 * SAMPLE_RATE as usize], Duration::ZERO);
         track.pause_at(Duration::from_secs(2));
         let mut taken = None;
         assert!(
@@ -888,19 +934,13 @@ mod tests {
         let path = temp_path("pause-long.wav");
         let rate = SAMPLE_RATE as usize;
         let mut track = Track::new(Source::System, Instant::now(), &path).unwrap();
-        track
-            .queue
-            .send(Some((Duration::ZERO, vec![0.2; 2 * rate])))
-            .unwrap();
+        send(&track, &vec![0.2; 2 * rate], Duration::ZERO);
         track.pause_at(Duration::from_secs(2));
         assert!(eventually(|| track.take_live_chunk().is_some()));
         // Five minutes later: Resume, then 2 s of speech and a quiet second.
         track.resume_on(None);
         for (second, level) in [(301, 0.2), (302, 0.2), (303, 0.0)] {
-            track
-                .queue
-                .send(Some((Duration::from_secs(second), vec![level; rate])))
-                .unwrap();
+            send(&track, &vec![level; rate], Duration::from_secs(second));
         }
         track.stop_at(Duration::from_secs(304));
         let keep = (config().live.keep_seconds * rate as f64) as usize;
@@ -1024,17 +1064,89 @@ mod tests {
         }
     }
 
+    // spec: recording R13 R17
+    #[test]
+    fn the_audio_thread_allocates_nothing_once_warmed_up() {
+        // The sink a capture gets (`Track::open`), on a ring of 8 slots that nothing drains, so the full ring's path
+        // runs under the count too.
+        let ring = Arc::new(Ring::new(8, config().writer_slot_samples));
+        let sink = {
+            let ring = Arc::clone(&ring);
+            move |samples: &[f32], at| ring.push(samples, at)
+        };
+        let mut packets = Packets::new(2, 48_000, sink);
+        // 10 ms of stereo at 48 kHz, as WASAPI hands it over.
+        let packet = vec![0.25_f32; 2 * 480];
+        // The warm-up: the resampler keeps up to 32 samples between packets, so its buffer reaches its size at the
+        // second packet.
+        packets.push(&packet, Duration::ZERO);
+        packets.push(&packet, Duration::from_millis(10));
+        let allocated = crate::counting::allocations_during(|| {
+            for i in 2..22u64 {
+                packets.push(&packet, Duration::from_millis(10 * i));
+            }
+        });
+        assert_eq!(allocated, 0, "allocations in 20 packets after the warm-up");
+        assert_eq!(
+            ring.take_dropped(),
+            22 - 8,
+            "each packet the full ring refused is counted"
+        );
+    }
+
     // spec: recording R17
     #[test]
-    fn a_full_queue_is_overrun() {
-        let (queue, _samples) = mpsc::sync_channel(1);
-        let warnings = Arc::default();
-        let mut sink = queue_sink(queue, Arc::clone(&warnings));
-        sink(&[0.1; 160], Duration::ZERO);
-        assert!(warnings.lock().unwrap().is_empty());
-        sink(&[0.1; 160], Duration::from_millis(10));
-        sink(&[0.1; 160], Duration::from_millis(20));
-        assert_eq!(*warnings.lock().unwrap(), [CaptureWarning::Overrun]);
+    fn packets_the_full_ring_dropped_are_overrun() {
+        let path = temp_path("overrun.wav");
+        let ring = Arc::new(Ring::new(2, 160));
+        ring.push(&[0.1; 160], Duration::ZERO);
+        // Two slots for one packet, one free: dropped whole.
+        ring.push(&[0.1; 161], Duration::from_millis(10));
+        ring.push(&[0.1; 160], Duration::from_millis(10));
+        ring.push(&[0.1; 160], Duration::from_millis(20));
+        let warnings = Warnings::default();
+        let writer = spawn_writer(
+            Channel::new(&path).unwrap(),
+            Arc::clone(&ring),
+            Arc::default(),
+            Arc::default(),
+            Arc::clone(&warnings),
+        )
+        .unwrap();
+        assert!(
+            eventually(|| *crate::lock(&warnings) == [CaptureWarning::Overrun]),
+            "{:?}",
+            crate::lock(&warnings)
+        );
+        queue(&ring, &writer, Ring::finish);
+        writer.join().unwrap();
+        let samples = read_wav(&path).unwrap();
+        assert_eq!(samples.len(), 320, "what the ring took, in its place");
+        assert!(samples.iter().all(|v| (*v - 0.1).abs() < 0.001));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R17. Stop right after the ring dropped a packet: the finish comes before the writer looked at
+    // the drops again, and the recording still says audio was lost.
+    #[test]
+    fn a_drop_just_before_stop_is_still_overrun() {
+        let path = temp_path("overrun-stop.wav");
+        let ring = Arc::new(Ring::new(2, 160));
+        ring.push(&[0.1; 160], Duration::ZERO);
+        ring.push(&[0.1; 161], Duration::from_millis(10)); // two slots, one free: dropped
+        assert!(ring.finish(), "Stop's finish takes the last slot");
+        let warnings = Warnings::default();
+        let writer = spawn_writer(
+            Channel::new(&path).unwrap(),
+            Arc::clone(&ring),
+            Arc::default(),
+            Arc::default(),
+            Arc::clone(&warnings),
+        )
+        .unwrap();
+        writer.join().unwrap();
+        assert_eq!(*crate::lock(&warnings), [CaptureWarning::Overrun]);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -4,6 +4,7 @@
 
 use crate::setup::Setup;
 use crate::system::read;
+use delia_core::log::log;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager};
@@ -75,7 +76,10 @@ fn check_with(
     let now = match read() {
         Ok(values) => denied(&values),
         Err(e) => {
-            eprintln!("could not read the microphone's consent store: {e}");
+            log(
+                "could not read the microphone's consent store",
+                &[("error", &e)],
+            );
             false
         }
     };

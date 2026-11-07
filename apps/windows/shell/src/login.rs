@@ -5,6 +5,7 @@
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::system::{read, result, wide};
+use delia_core::log::log;
 use delia_store::DataDir;
 use delia_store::settings::{Settings, save_settings};
 use std::io;
@@ -265,7 +266,10 @@ fn settle(
         // launch, reading the old file, registers again.
         match save_settings(dir, &changed) {
             Ok(()) => *settings = changed,
-            Err(e) => eprintln!("could not save that launch at login was registered: {e}"),
+            Err(e) => log(
+                "could not save that launch at login was registered",
+                &[("error", &e)],
+            ),
         }
     }
     Ok(written)
@@ -279,7 +283,10 @@ pub(crate) fn setup_complete(app: &AppHandle) {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(e) => {
-            eprintln!("could not find delia.exe for launch at login: {e}");
+            log(
+                "could not find delia.exe for launch at login",
+                &[("error", &e)],
+            );
             return;
         }
     };
@@ -297,7 +304,7 @@ pub(crate) fn setup_complete(app: &AppHandle) {
             let _ = app.emit(LOGIN_CHANGED, ());
         }
         Ok(false) => {}
-        Err(e) => eprintln!("could not register launch at login: {e}"),
+        Err(e) => log("could not register launch at login", &[("error", &e)]),
     }
 }
 

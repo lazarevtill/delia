@@ -72,10 +72,7 @@ impl NoteStore {
         let entries = match fs::read_dir(&self.root) {
             Ok(entries) => entries,
             Err(e) => {
-                eprintln!(
-                    "could not read the notes folder {}: {e}",
-                    self.root.display()
-                );
+                delia_core::log::log("could not read the notes folder", &[("error", &e)]);
                 listing.unreadable.push(self.root.display().to_string());
                 return listing;
             }

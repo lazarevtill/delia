@@ -1,6 +1,6 @@
 # Privacy and network
 
-App-owned requests in `apps/windows/crates/delia-net/src/download.rs`, the model-fetching tool `tools/delialib/models.py`, their manifests `shared/config/models.json` and `shared/config/models-mac.json`, Windows client settings in `shared/config/net.json`, and local Mac loading in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/ParakeetEngine.swift`.
+App-owned requests in `apps/windows/crates/delia-net/src/download.rs`, the model-fetching tool `tools/delialib/models.py`, their manifests `shared/config/models.json` and `shared/config/models-mac.json`, Windows client settings in `shared/config/net.json`, local Mac loading in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/ParakeetEngine.swift`, and the Windows log writer `apps/windows/crates/delia-core/src/log.rs`.
 
 ## Destinations
 
@@ -27,4 +27,15 @@ The Windows client asks ureq for `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY`, fal
 
 ## Local data
 
-Audio, transcripts, the user's My notes and voice prints stay in the data folder. Markdown export writes to the path the user chooses. There is no upload path for them. A voice print is voice-derived data, not a verified identity or an anonymity guarantee ([Voice prints](../specs/voice-prints.md)). Logs are local stderr diagnostics, without a general redaction layer ([Storage](storage.md)).
+Audio, transcripts, the user's My notes and voice prints stay in the data folder. Markdown export writes to the path the user chooses. There is no upload path for them. A voice print is voice-derived data, not a verified identity or an anonymity guarantee ([Voice prints](../specs/voice-prints.md)). The log holds none of them (Logging below).
+
+## Logging
+
+The Windows app writes `delia.log` ([Storage](storage.md)) only through `delia_core::log`: a fixed event text and safe fields, that is error codes, warning kinds, counts and durations. Call content, note titles and text, My notes, note ids, paths, device names, URLs, secrets and the text of an error never reach it:
+
+- A field takes only a number, a duration, a text written in the source (a code or a kind), or an I/O error, logged as its kind and its OS error code. A string made at run time is not a field, so a path or a name cannot be passed.
+- A device that does not open is logged with its source and a code (`no-device`, `no-answer`, `format`, `device`), and a startup failure with the catalog key of its dialog (`error.data-folder`, `error.notes-folder`, `error.unexpected`); the dialog itself names the folder and what Windows said.
+- An error whose only text is its own, such as a speech engine's or the window's, is logged by its event alone, since that text can name the model's files or the data folder.
+- Any other write to the error output fails the workspace's `clippy::print_stderr` lint in `apps/windows/Cargo.toml`; only tests may print (`apps/windows/clippy.toml`).
+
+`delia.log` is the process's error output, so a panic's message and whatever a native library such as sherpa-onnx or ONNX Runtime prints there land in it too, outside these fields.

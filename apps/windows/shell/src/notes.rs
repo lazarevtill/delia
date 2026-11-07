@@ -6,6 +6,7 @@
 
 use crate::export;
 use crate::strings::s;
+use delia_core::log::log;
 use delia_core::markdown::MarkdownLabels;
 use delia_core::note::{Language, NoteHeader};
 use delia_notes::{
@@ -424,7 +425,8 @@ pub fn first_run_draft(app: &AppHandle) -> Option<String> {
     state
         .notes
         .draft(title, stamp, language)
-        .inspect_err(|e| eprintln!("the first run opens on Setup: no draft ({e})"))
+        // The draft's own failure is logged where it happened, with its code.
+        .inspect_err(|_| log("the first run opens on Setup: no draft", &[]))
         .ok()
 }
 
