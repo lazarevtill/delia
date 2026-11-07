@@ -320,14 +320,18 @@ extension NoteStore {
         _ = try update(token.id) { $0.header.runSequence = sequence }
         return true
     }
-    public func availability(after result: RetentionResult) throws -> [AudioAvailability] {
-        try result.changed.map { id in AudioAvailability(id: id, audioKept: try audioKept(load(id).header)) }
+    /// Each changed note's audioKept, after the sweep's own failures. A note that cannot be reloaded is added to the
+    /// failures with its load code; it never discards the rest of the result.
+    public func availability(after result: RetentionResult) -> RetentionUpdate {
+        var availability: [AudioAvailability] = [], failures = result.failures
+        for id in result.changed {
+            do { availability.append(AudioAvailability(id: id, audioKept: try audioKept(load(id).header))) }
+            catch { failures.append(NoteStoreFailure(id: id, code: Self.loadFailureCode(error), source: nil)) }
+        }
+        return RetentionUpdate(availability: availability, failures: failures)
     }
     /// The sweep on its own, after a separate ready save: a failed sweep never turns that save into a failure.
-    public func sweepAvailability(budget: Int64) throws -> RetentionUpdate {
-        let result = try sweep(budget: budget)
-        return RetentionUpdate(availability: try availability(after: result), failures: result.failures)
-    }
+    public func sweepAvailability(budget: Int64) throws -> RetentionUpdate { availability(after: try sweep(budget: budget)) }
     /// Saves the language and its next revision before anyone uses it; a failed save changes nothing.
     /// After Stop has saved its cutoff, the language changes only with a re-transcription.
     public func setLanguage(_ id: String, expectedRevision: Int, to language: MeetingLanguage) throws -> StoredNote {

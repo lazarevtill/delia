@@ -271,3 +271,31 @@ private func readyAudio(_ store: NoteStore, startMs: Int64, status: NoteStatus =
     #expect(try names(store.folder(partial)) == ["note.json"])
     for id in [failed, processing] { #expect(try names(store.folder(id)) == ["mic.wav", "note.json", "system.wav"]) }
 }
+
+// spec: recording R31
+@Test func aReloadFailureKeepsTheRestOfTheSweep() async throws {
+    let tmp = try tempDir("sweep-reload")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    final class Hooks: Sendable { let blocked = Mutex<URL?>(nil), poisoned = Mutex<URL?>(nil) }
+    let hooks = Hooks()
+    let store = try NoteStore(dir: DataDir.at(tmp), headerLimit: 262144, removeRetainedFile: { url in
+        if url == hooks.blocked.withLock({ $0 }) { throw POSIXError(.EPERM) }
+        try FileManager.default.removeItem(at: url)
+        // Deleting this WAV also makes its note.json unreadable, so the reload after the sweep throws.
+        if url == hooks.poisoned.withLock({ $0 }) {
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.deletingLastPathComponent().appending(path: "note.json").path)
+        }
+    })
+    var ids: [String] = []
+    for startMs in Int64(1)...3 { ids.append(try await readyAudio(store, startMs: startMs, bytes: [.microphone: 100, .system: 100])) }
+    let unreadable = try store.folder(ids[1]).appending(path: "note.json")
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: unreadable.path) }
+    hooks.poisoned.withLock { $0 = try? store.folder(ids[1]).appending(path: CaptureSource.microphone.file) }
+    hooks.blocked.withLock { $0 = try? store.folder(ids[2]).appending(path: CaptureSource.system.file) }
+    let swept = try await store.sweepAvailability(budget: 0)
+    #expect(swept.availability == [AudioAvailability(id: ids[0], audioKept: false), AudioAvailability(id: ids[2], audioKept: false)])
+    #expect(swept.failures.map(\.id) == [ids[2], ids[1]])
+    #expect(swept.failures.map(\.code) == ["delete-failed", "note-unreadable"])
+    #expect(swept.failures.map(\.source) == [.system, nil])
+    #expect(try names(store.folder(ids[1])) == ["note.json"], "the sweep itself finished")
+}
