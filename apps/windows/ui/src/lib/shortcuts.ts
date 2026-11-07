@@ -58,27 +58,28 @@ export function endsOnWindowBlur(
 }
 
 /**
- * R5: the shell's release of the old combination while Change records, and its return, in order: `end` waits for the
- * release before it, so an end that comes quickly, as when Settings closes, never leaves the old combination released.
+ * R5, R6: the shell's release of the old combination while Change records, its return, and the setting of a new one,
+ * one after another in the order asked: each waits for the one before, whatever answered first. An end that comes
+ * quickly, as when Settings closes, never leaves the old combination released, and a Change started right after another
+ * ended never has the old combination given back under it. The page keeps one for all its Settings pages.
  */
 export function captureCommands<T>(send: (on: boolean) => Promise<T>): {
   begin(): void;
-  released(): Promise<void>;
   end(): Promise<T>;
+  run<R>(job: () => Promise<R>): Promise<R>;
 } {
-  let releasing: Promise<unknown> = Promise.resolve();
-  const released = async () => {
-    await releasing.catch(() => {});
+  let last: Promise<unknown> = Promise.resolve();
+  const run = <R>(job: () => Promise<R>): Promise<R> => {
+    const next = last.catch(() => {}).then(job);
+    last = next;
+    return next;
   };
   return {
     begin() {
-      releasing = send(true);
+      void run(() => send(true)).catch(() => {});
     },
-    released,
-    async end() {
-      await released();
-      return send(false);
-    },
+    end: () => run(() => send(false)),
+    run,
   };
 }
 

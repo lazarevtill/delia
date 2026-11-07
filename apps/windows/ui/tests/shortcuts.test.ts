@@ -116,7 +116,7 @@ test("the end of a recording waits for the release before it", async () => {
   });
   capture.begin();
   let waited = false;
-  const waiting = capture.released().then(() => (waited = true));
+  const waiting = capture.run(async () => (waited = true));
   const ending = capture.end();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(sent, [true], "the old combination is given back only after its release");
@@ -125,4 +125,29 @@ test("the end of a recording waits for the release before it", async () => {
   await waiting;
   assert.equal(await ending, "restored");
   assert.deepEqual(sent, [true, false]);
+});
+
+// spec: shortcuts R5 R6. A Change cancelled and started again at once: its return comes before the next release, so
+// the next recording never has the old combination given back under it; a new combination is set in the same order.
+test("Changes one after another keep their releases, returns and settings in order", async () => {
+  const sent: string[] = [];
+  const answers: (() => void)[] = [];
+  const send = (what: string) =>
+    new Promise<string>((resolve) => {
+      sent.push(what);
+      answers.push(() => resolve(what));
+    });
+  const capture = captureCommands<string>((on) => send(on ? "on" : "off"));
+  capture.begin(); // Change A
+  const endA = capture.end(); // Esc
+  capture.begin(); // Change B, at once
+  const set = capture.run(() => send("set")); // B chooses a combination
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < 4; i++) {
+    await settle();
+    answers[i]();
+  }
+  assert.equal(await endA, "off");
+  assert.equal(await set, "set");
+  assert.deepEqual(sent, ["on", "off", "on", "set"], "each command waits for the one before");
 });

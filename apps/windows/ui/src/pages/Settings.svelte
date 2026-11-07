@@ -1,3 +1,14 @@
+<script lang="ts" module>
+  import { invoke as invokeShell } from "@tauri-apps/api/core";
+  import { captureCommands } from "../lib/shortcuts.ts";
+
+  // Shortcuts R5, R6: one queue for every Settings page, so a page's late return never lands under the next page's
+  // recording.
+  const capture = captureCommands((on) =>
+    invokeShell<{ combination: string; registered: boolean }>("shortcut_capture", { on }),
+  );
+</script>
+
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -5,7 +16,7 @@
   import StepList from "../lib/StepList.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import type { Action, StepView } from "../lib/setup.ts";
-  import { captureCommands, endsOnWindowBlur, recorded } from "../lib/shortcuts.ts";
+  import { endsOnWindowBlur, recorded } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
 
   let {
@@ -26,8 +37,6 @@
   // Change is recording a new combination (R5), and why the last key press or change was refused.
   let capturing = $state(false);
   let shortcutError = $state<string | null>(null);
-  // The release of the old combination and its return, the return after the release, as commands answer in any order.
-  const capture = captureCommands((on) => invoke<{ combination: string; registered: boolean }>("shortcut_capture", { on }));
   // Stops listening for the window losing the focus, which ends a recording (R5).
   let stopBlur = () => {};
 
@@ -91,9 +100,8 @@
       capturing = false;
       stopBlur();
       shortcutError = null;
-      await capture.released();
       try {
-        shortcut = await invoke("shortcut_set", { combination: made.text });
+        shortcut = await capture.run(() => invoke("shortcut_set", { combination: made.text }));
       } catch (e) {
         // R6: refused, and the old combination is in use again; the page reads it back.
         shortcutError = String(e);
