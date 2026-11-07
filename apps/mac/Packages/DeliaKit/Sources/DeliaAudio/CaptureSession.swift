@@ -339,8 +339,8 @@ public actor CaptureSession {
         await enter(); defer { leave() }
         guard active, epoch == current, !suspended else { return false }
         reopening = false
-        if result.0 || result.1 || permitted.isEmpty { paused = false; return true }
-        await suspendLocked() // No source reopened: preserve the explicit pause for another Resume.
+        if result.0 || result.1 { paused = false; return true }
+        await suspendLocked() // No source reopened, permitted or not: preserve the explicit pause for another Resume.
         return false
     }
     public func didWake() async throws {

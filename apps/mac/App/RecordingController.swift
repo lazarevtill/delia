@@ -16,14 +16,16 @@ import os
             didBecomeIdle?(); transcription?.captureEnded()
         }
     }
-    /// Pause and Resume (recording R36): `.resuming` is a Resume still reopening devices, and a Pause during it wins,
-    /// because the session invalidates the pending reopen. `.running` again once the recording ends.
+    /// Pause and Resume (recording R36): `.resuming` is a Resume still reopening devices, and a Pause asked for during it
+    /// wins. `.running` again once the recording ends.
     enum PauseState: Equatable { case running, paused, resuming }
     private(set) var pauseState: PauseState = .running
     var paused: Bool { pauseState != .running }
-    /// One number per Pause or Resume: a Resume whose number is no longer the latest changes nothing when it completes.
+    /// One number per Pause or Resume: a Resume whose number is no longer the latest touches no device and changes nothing.
     private var pauseOperation = 0
-    private var pauseTask: Task<Void, Never>?
+    /// The last Pause or Resume asked for. Each waits for the one before it, so they reach the session in the order
+    /// they were asked for: separate tasks calling an actor have no order.
+    private var commands: Task<Void, Never>?
     /// The draft Record attached to, as it was, so a start with no source can make it that draft again (note R16).
     private var attached: NoteHeader?
     /// Every durable change to the recording's note, so no view lists the folder to learn of it; a removed note
@@ -57,6 +59,9 @@ import os
     // Injectable boundaries let tests hold a successful close or a store reply, without desktop input.
     var configure: @Sendable (CaptureSession) async -> Void = { _ in }
     var persistStatus: @Sendable (CaptureSnapshot) async throws -> StoredNote?
+    // The device side of Pause and Resume, which tests hold to put a command's arrival at the session out of order.
+    var pauseSession: @Sendable (CaptureSession) async -> Void = { await $0.pause() }
+    var resumeSession: @Sendable (CaptureSession) async throws -> Bool = { try await $0.resume() }
     init(store: NoteStore, config: CaptureConfig, name: String) {
         self.store = store; self.config = config; self.name = name
         persistStatus = { value in
@@ -254,22 +259,32 @@ import os
             return true
         } catch { log.error("rollback-failed"); return false }
     }
-    /// Pause wins over a Resume in progress: the state changes at once, the live worker is told, and the session's
-    /// pause invalidates the pending reopen. Each device operation runs once.
+    private func command(_ body: @escaping @MainActor () async -> Void) {
+        let previous = commands
+        commands = Task { await previous?.value; await body() }
+    }
+    /// Pause wins over a Resume asked for before it: the state changes at once and the live worker is told; the devices
+    /// close once the commands before it have run. Each device operation runs once.
     func pause() {
         guard state == .recording, pauseState != .paused, let capture = session else { return }
         pauseState = .paused; explicitlyPaused = true; transcription?.capturePaused(true)
         pauseOperation += 1
-        pauseTask = Task { await capture.pause() }
+        let token = generation, pauseSession = pauseSession
+        command { [self] in
+            guard current(token), session === capture, state == .recording else { return }
+            await pauseSession(capture)
+        }
     }
     func resume() {
         guard state == .recording, pauseState == .paused, let capture = session else { return }
         pauseState = .resuming
         pauseOperation += 1
-        let token = generation, operation = pauseOperation
-        pauseTask = Task {
+        let token = generation, operation = pauseOperation, resumeSession = resumeSession
+        command { [self] in
+            // A Pause or Resume asked for after this one leaves the devices to it.
+            guard current(token), session === capture, state == .recording, operation == pauseOperation else { return }
             var reopened = false, failed = false
-            do { reopened = try await capture.resume() } catch { failed = true }
+            do { reopened = try await resumeSession(capture) } catch { failed = true }
             // An overtaken Resume (a later Pause or Resume) changes nothing, not even the message.
             guard current(token), session === capture, state == .recording, operation == pauseOperation, pauseState == .resuming else { return }
             if failed { message = S.captureSaveFailed() } else if !reopened { message = S.captureNoSource() }
@@ -278,6 +293,6 @@ import os
     }
     /// Each source's level and state, read only when asked (the island while it shows); nothing is cached here.
     func readLevels() async -> [SourceSnapshot] { (try? await session?.snapshot()) ?? [] }
-    func pauseForCheck() async { pause(); await pauseTask?.value }
-    func resumeForCheck() async throws { resume(); await pauseTask?.value }
+    func pauseForCheck() async { pause(); await commands?.value }
+    func resumeForCheck() async throws { resume(); await commands?.value }
 }

@@ -594,3 +594,74 @@ func aSessionThatCannotBeMadeLeavesTheDraftADraftOrSaysTheRollbackFailed(rollbac
         #expect(!FileManager.default.fileExists(atPath: stale.path))
     }
 }
+
+/// Holds whoever reaches it until it opens; once open, it stays open.
+private actor CommandGate {
+    private(set) var entered = false
+    private var open = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    func hold() async { entered = true; if !open { await withCheckedContinuation { waiting.append($0) } } }
+    func release() { open = true; waiting.forEach { $0.resume() }; waiting = [] }
+}
+
+// spec: recording R36
+@MainActor @Test(.timeLimit(.minutes(1))) func pauseThenResumeAskedBackToBackEndRunningWhateverReachesTheSessionFirst() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), gate = SourceOpenGate(), held = CommandGate()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
+    // The Pause's device operation is held before it reaches the session, as a scheduler may hold it.
+    controller.pauseSession = { capture in await held.hold(); await capture.pause() }
+    controller.record(); try await waitFor { controller.state == .recording }
+    controller.pause(); controller.resume()
+    try await waitFor { await held.entered }
+    await held.release()
+    try await waitFor { controller.pauseState != .resuming }
+    // The last command was Resume: the recording runs and holds its microphone.
+    #expect(controller.pauseState == .running && controller.message.isEmpty)
+    #expect(gate.claim(.microphone) == nil)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// spec: recording R36
+@MainActor @Test(.timeLimit(.minutes(1))) func resumeThenPauseAskedBackToBackEndPausedWhateverReachesTheSessionFirst() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), gate = SourceOpenGate(), held = CommandGate()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
+    controller.record(); try await waitFor { controller.state == .recording }
+    await controller.pauseForCheck()
+    try #require(controller.pauseState == .paused && gate.claim(.microphone) != nil)
+    // The Resume's device operation is held before it reaches the session, so the Pause asked after it could pass it.
+    controller.resumeSession = { capture in await held.hold(); return try await capture.resume() }
+    controller.resume(); controller.pause()
+    await held.release()
+    await controller.pauseForCheck()
+    try await Task.sleep(for: .milliseconds(100)) // time for a Resume that passed the Pause to reopen
+    // The last command was Pause: the recording stays paused and its microphone closed.
+    #expect(controller.pauseState == .paused)
+    #expect(gate.claim(.microphone) != nil)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// spec: recording R36
+@MainActor @Test(.timeLimit(.minutes(1))) func aResumeWithEveryPermissionRevokedStaysPaused() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), gate = SourceOpenGate()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
+    controller.record(); try await waitFor { controller.state == .recording }
+    await controller.pauseForCheck()
+    controller.permissionsChanged([])
+    try await Task.sleep(for: .milliseconds(50)) // the session takes the revocation on its own task
+    try await controller.resumeForCheck()
+    #expect(controller.pauseState == .paused && controller.message == S.captureNoSource())
+    #expect(gate.claim(.microphone) != nil)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}

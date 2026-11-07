@@ -900,4 +900,18 @@ final class FinalizationFailureForTest: @unchecked Sendable {
     #expect(tail.samples == (try readWav(url)))
 }
 
+// spec: recording R36
+@Test static func resumeWithEveryPermissionRevokedStaysPaused() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(), name: "test", permitted: [.microphone]) { _ in }
+    await session.useOpening { source, _, _, _ in try syntheticHandle(source) }
+    try #require(await session.start()); await session.pause()
+    await session.setPermissions([])
+    #expect(try await !session.resume(), "no source may reopen, so Resume must not report success")
+    #expect(try await session.snapshot().allSatisfy { !$0.connected })
+    await session.setPermissions([.microphone])
+    #expect(try await session.resume())
+    _ = try await session.stop(at: mach_continuous_time())
+}
+
 }
