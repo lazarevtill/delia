@@ -38,12 +38,14 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateFontIndirectW, CreateSolidBrush, DeleteObject, EndPaint, FillRect,
-    GetMonitorInfoW, HBRUSH, HDC, HFONT, HMONITOR, InvalidateRect, LOGFONTW,
-    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
-    MonitorFromWindow, PAINTSTRUCT, PtInRect,
+    BeginPaint, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT,
+    CreateFontIndirectW, CreateSolidBrush, DeleteObject, EndPaint, FillRect, GetMonitorInfoW,
+    GetSysColor, HBRUSH, HDC, HFONT, HMONITOR, InvalidateRect, LOGFONTW, MONITOR_DEFAULTTONEAREST,
+    MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, MonitorFromWindow, PAINTSTRUCT,
+    PtInRect, SYS_COLOR_INDEX,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Controls::SetWindowTheme;
 use windows::Win32::UI::HiDpi::{
     GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SystemParametersInfoForDpi,
@@ -54,13 +56,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BM_CLICK, BM_SETSTATE, BN_CLICKED, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW,
     DestroyWindow, GWLP_USERDATA, GetClientRect, GetCursorPos, GetParent, GetWindowLongPtrW, HMENU,
     HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW, RegisterClassExW,
-    SPI_GETNONCLIENTMETRICS, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
-    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WA_INACTIVE, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_COMMAND, WM_CTLCOLORBTN, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-    WM_NCDESTROY, WM_PAINT, WM_PRINTCLIENT, WM_SETFOCUS, WM_SETFONT, WM_SETTINGCHANGE, WNDCLASSEXW,
-    WS_CHILD, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-    WS_VISIBLE,
+    SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageW, SetWindowLongPtrW, SetWindowPos,
+    SetWindowTextW, ShowWindow, SystemParametersInfoW, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_ACTIVATE, WM_CAPTURECHANGED, WM_COMMAND, WM_CTLCOLORBTN, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCDESTROY,
+    WM_PAINT, WM_PRINTCLIENT, WM_SETFOCUS, WM_SETFONT, WM_SETTINGCHANGE, WNDCLASSEXW, WS_CHILD,
+    WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::{HRESULT, HSTRING, PCWSTR, w};
 use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
@@ -229,6 +231,80 @@ fn app_mode_is_light() -> bool {
     ))
 }
 
+/// Whether a Windows contrast theme is on: `HCF_HIGHCONTRASTON` in the flags `SPI_GETHIGHCONTRAST` gives. Flags that
+/// cannot be read are no contrast theme.
+fn contrast(flags: Option<u32>) -> bool {
+    flags.is_some_and(|flags| flags & HCF_HIGHCONTRASTON.0 != 0)
+}
+
+fn contrast_is_on() -> bool {
+    let mut value = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the buffer is a HIGHCONTRASTW of the size it says.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            value.cbSize,
+            Some((&raw mut value).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    contrast(read.ok().map(|()| value.dwFlags.0))
+}
+
+/// Where a part of the island takes its colour: a brand token of the app mode, or one of Windows' system colours.
+enum Paint {
+    Token(&'static str),
+    System(SYS_COLOR_INDEX),
+}
+
+/// The colours of the island's background, clock and dot.
+struct Palette {
+    background: Paint,
+    text: Paint,
+    dot: Paint,
+}
+
+/// The island's colours: the brand tokens, or in a contrast theme its window and text colours, with the dot in its
+/// highlight colour while recording and its disabled-text colour while paused.
+fn palette(contrast: bool, model: &Model) -> Palette {
+    if contrast {
+        Palette {
+            background: Paint::System(COLOR_WINDOW),
+            text: Paint::System(COLOR_WINDOWTEXT),
+            dot: Paint::System(if model.paused {
+                COLOR_GRAYTEXT
+            } else {
+                COLOR_HIGHLIGHT
+            }),
+        }
+    } else {
+        Palette {
+            background: Paint::Token("bg"),
+            text: Paint::Token("text"),
+            dot: Paint::Token(dot(model)),
+        }
+    }
+}
+
+/// Whether the buttons take Explorer's dark visual style, `DarkMode_Explorer`: in dark mode, but never in a contrast
+/// theme, where Windows' own style draws them in the theme's colours. The dark style is undocumented and made for dark
+/// mode.
+fn dark_buttons(contrast: bool, light: bool) -> bool {
+    !contrast && !light
+}
+
+/// A paint as 0xRRGGBB: a token of the light or dark mode, or the system colour as Windows has it now.
+fn rgb(paint: Paint, light: bool) -> u32 {
+    match paint {
+        Paint::Token(token) => colour(light, token),
+        // SAFETY: a plain read of a system colour. GDI's 0x00BBGGRR, swapped back as `colorref` swaps, is 0xRRGGBB.
+        Paint::System(index) => colorref(unsafe { GetSysColor(index) }).0,
+    }
+}
+
 /// The island's window, as `Island` drives it; dropping it releases the window and everything it draws with.
 trait Surface {
     fn update(&mut self, model: &Model);
@@ -289,6 +365,8 @@ struct State {
     app: AppHandle,
     model: Model,
     light: bool,
+    /// Whether a Windows contrast theme is on, read with the app mode.
+    contrast: bool,
     buttons: [HWND; 2],
     /// The buttons' font, Windows' message font at the window's DPI.
     font: HFONT,
@@ -395,15 +473,17 @@ impl Window {
             }
             handles[id - 1] = button;
         }
-        let light = app_mode_is_light();
+        let (light, contrast) = (app_mode_is_light(), contrast_is_on());
+        let background = rgb(palette(contrast, model).background, light);
         let state = Box::new(RefCell::new(State {
             app: app.clone(),
             model: model.clone(),
             light,
+            contrast,
             buttons: handles,
             font: HFONT::default(),
             // SAFETY: a plain solid brush, deleted with the state.
-            background: unsafe { CreateSolidBrush(colorref(colour(light, "bg"))) },
+            background: unsafe { CreateSolidBrush(colorref(background)) },
             graphics: None,
         }));
         // SAFETY: the window is alive; WM_NCDESTROY takes the box back.
@@ -521,7 +601,7 @@ fn state<'a>(hwnd: HWND) -> Option<&'a RefCell<State>> {
     unsafe { (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<State>).as_ref() }
 }
 
-/// The buttons' font, place and theme for the window's DPI and the app mode.
+/// The buttons' font, place and theme for the window's DPI, the app mode and a contrast theme.
 fn layout(hwnd: HWND) -> windows::core::Result<()> {
     // SAFETY: the window is alive on this thread.
     let dpi = unsafe { GetDpiForWindow(hwnd) };
@@ -530,23 +610,26 @@ fn layout(hwnd: HWND) -> windows::core::Result<()> {
     let Some(state) = state(hwnd) else {
         return Ok(());
     };
-    let (handles, light, before) = {
+    let (handles, dark, before) = {
         let mut state = state.borrow_mut();
         let before = std::mem::replace(&mut state.font, font);
-        (state.buttons, state.light, before)
+        (
+            state.buttons,
+            dark_buttons(state.contrast, state.light),
+            before,
+        )
     };
     for (button, at) in handles.into_iter().zip(buttons(dpi, size())) {
         // SAFETY: the buttons are this island's, alive and on this thread; the font outlives them, as the state
         // deletes it after they are destroyed.
         unsafe {
             SendMessageW(button, WM_SETFONT, Some(WPARAM(font.0 as usize)), None);
-            // Windows' dark buttons in dark mode, its own otherwise.
             let _ = SetWindowTheme(
                 button,
-                if light {
-                    PCWSTR::null()
-                } else {
+                if dark {
                     w!("DarkMode_Explorer")
+                } else {
+                    PCWSTR::null()
                 },
                 PCWSTR::null(),
             );
@@ -577,20 +660,21 @@ fn place_again(hwnd: HWND) {
         return;
     };
     let at = place(work, dpi, size());
-    let light = app_mode_is_light();
+    let (light, contrast) = (app_mode_is_light(), contrast_is_on());
     if let Some(state) = state(hwnd)
         && let Ok(mut state) = state.try_borrow_mut()
     {
-        if state.light != light {
-            state.light = light;
-            // SAFETY: a plain solid brush; the one it replaces is no longer used.
-            unsafe {
-                let before = std::mem::replace(
-                    &mut state.background,
-                    CreateSolidBrush(colorref(colour(light, "bg"))),
-                );
-                let _ = DeleteObject(before.into());
-            }
+        state.light = light;
+        state.contrast = contrast;
+        // Made again even when neither changed: another contrast theme changes only the system colours.
+        let background = rgb(palette(contrast, &state.model).background, light);
+        // SAFETY: a plain solid brush; the one it replaces is no longer used.
+        unsafe {
+            let before = std::mem::replace(
+                &mut state.background,
+                CreateSolidBrush(colorref(background)),
+            );
+            let _ = DeleteObject(before.into());
         }
         // Made again at the next paint, at the new size and scale.
         state.graphics = None;
@@ -669,7 +753,7 @@ fn draw(hwnd: HWND, dc: HDC, state: &mut State) -> windows::core::Result<()> {
     let size = size();
     let height = size.height_dip as f32;
     let (centre, radius) = (height / 2.0, size.dot_dip as f32 / 2.0);
-    let dot = dot(&state.model);
+    let palette = palette(state.contrast, &state.model);
     // At 96 DPI pixels are DIPs; the clock ends a margin before the first button.
     let first = buttons(96, size)[0];
     let text: Vec<u16> = label(&state.model).encode_utf16().collect();
@@ -680,10 +764,11 @@ fn draw(hwnd: HWND, dc: HDC, state: &mut State) -> windows::core::Result<()> {
     unsafe {
         GetClientRect(hwnd, &mut client)?;
         target.BindDC(dc, &client)?;
-        let dot = target.CreateSolidColorBrush(&d2d_colour(colour(state.light, dot)), None)?;
-        let ink = target.CreateSolidColorBrush(&d2d_colour(colour(state.light, "text")), None)?;
+        let dot = target.CreateSolidColorBrush(&d2d_colour(rgb(palette.dot, state.light)), None)?;
+        let ink =
+            target.CreateSolidColorBrush(&d2d_colour(rgb(palette.text, state.light)), None)?;
         target.BeginDraw();
-        target.Clear(Some(&d2d_colour(colour(state.light, "bg"))));
+        target.Clear(Some(&d2d_colour(rgb(palette.background, state.light))));
         target.FillRoundedRectangle(
             &D2D1_ROUNDED_RECT {
                 rect: D2D_RECT_F {
@@ -893,8 +978,8 @@ unsafe extern "system" fn button_proc(
 #[cfg(test)]
 mod tests {
     use super::{
-        Island, Model, Size, Surface, buttons, clock, colorref, colour, dot, label, light, model,
-        name, place, size, toggle, toggle_text,
+        Island, Model, Paint, Size, Surface, buttons, clock, colorref, colour, contrast,
+        dark_buttons, dot, label, light, model, name, palette, place, size, toggle, toggle_text,
     };
     use crate::strings::s;
     use delia_audio::TrackStatus;
@@ -904,6 +989,9 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
     use windows::Win32::Foundation::{COLORREF, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT,
+    };
 
     /// `shared/fixtures/recording/island.json`, read strictly: an unknown key or a missing one fails.
     #[derive(Deserialize)]
@@ -915,6 +1003,8 @@ mod tests {
         buttons: Vec<Buttons>,
         models: Vec<ModelCase>,
         app_modes: Vec<AppMode>,
+        contrasts: Vec<Contrast>,
+        colours: Vec<Colours>,
     }
 
     /// Rects are `[left, top, right, bottom]` in pixels.
@@ -981,6 +1071,45 @@ mod tests {
         light: bool,
     }
 
+    /// `flags` is `SPI_GETHIGHCONTRAST`'s `dwFlags`, `null` when they cannot be read.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Contrast {
+        name: String,
+        flags: Option<u32>,
+        on: bool,
+    }
+
+    /// Each part's colour is a brand token's name or a `GetSysColor` index's name.
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Colours {
+        name: String,
+        contrast: bool,
+        light: bool,
+        paused: bool,
+        background: String,
+        text: String,
+        dot: String,
+        dark_buttons: bool,
+    }
+
+    fn paint_name(paint: Paint) -> String {
+        let system = [
+            (COLOR_WINDOW, "COLOR_WINDOW"),
+            (COLOR_WINDOWTEXT, "COLOR_WINDOWTEXT"),
+            (COLOR_HIGHLIGHT, "COLOR_HIGHLIGHT"),
+            (COLOR_GRAYTEXT, "COLOR_GRAYTEXT"),
+        ];
+        match paint {
+            Paint::Token(token) => token.to_string(),
+            Paint::System(index) => system
+                .iter()
+                .find(|(known, _)| *known == index)
+                .map_or_else(|| format!("{index:?}"), |(_, name)| name.to_string()),
+        }
+    }
+
     fn fixture() -> Fixture {
         let fixture: Fixture = serde_json::from_str(include_str!(
             "../../../../shared/fixtures/recording/island.json"
@@ -991,7 +1120,9 @@ mod tests {
             !fixture.placements.is_empty()
                 && !fixture.buttons.is_empty()
                 && !fixture.models.is_empty()
-                && !fixture.app_modes.is_empty(),
+                && !fixture.app_modes.is_empty()
+                && !fixture.contrasts.is_empty()
+                && !fixture.colours.is_empty(),
             "every kind of case has at least one"
         );
         fixture
@@ -1117,6 +1248,35 @@ mod tests {
                 other => panic!("{}: an unknown value {other}", case.name),
             };
             assert_eq!(light(read), case.light, "{}", case.name);
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn a_contrast_theme_is_on_only_when_windows_says_so() {
+        for case in &fixture().contrasts {
+            assert_eq!(contrast(case.flags), case.on, "{}", case.name);
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn a_contrast_theme_gives_the_island_windows_colours_and_buttons() {
+        for case in &fixture().colours {
+            let model = at(case.paused, 0);
+            let found = palette(case.contrast, &model);
+            assert_eq!(
+                [found.background, found.text, found.dot].map(paint_name),
+                [&case.background, &case.text, &case.dot].map(String::clone),
+                "{}",
+                case.name
+            );
+            assert_eq!(
+                dark_buttons(case.contrast, case.light),
+                case.dark_buttons,
+                "{}",
+                case.name
+            );
         }
     }
 
