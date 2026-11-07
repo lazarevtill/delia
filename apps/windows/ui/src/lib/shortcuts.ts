@@ -1,0 +1,63 @@
+// The keyboard shortcuts (docs/specs/shortcuts.md): the window's own (R7, R8) and what the Settings recorder makes of
+// a key press (R1, R5). Keys are Windows virtual keys, the `keyCode` WebView2 reports, as RegisterHotKey reads them:
+// a letter is the same key on a Latin and a Cyrillic layout, and stays the letter on AZERTY or QWERTZ.
+
+/** The parts of a key press the shortcuts read: a KeyboardEvent, or a fixture's case. */
+export type Keys = Pick<KeyboardEvent, "keyCode" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "repeat" | "isComposing">;
+
+/** R7, R8: the window's shortcuts: the key of each, its text for `title`, and its name for `aria-keyshortcuts`. */
+export const WINDOW = {
+  record: { keyCode: 82, text: "Ctrl+R", aria: "Control+R" },
+  export: { keyCode: 69, text: "Ctrl+E", aria: "Control+E" },
+  settings: { keyCode: 188, text: "Ctrl+,", aria: "Control+," },
+} as const;
+
+export type WindowCommand = keyof typeof WINDOW;
+
+const COMMANDS = Object.keys(WINDOW) as WindowCommand[];
+
+/**
+ * R7: the window command of a key press: Ctrl and one of its keys with no other modifier, so AltGr, which Windows
+ * reports as Ctrl and Alt, keeps typing its letters; never for auto-repeat or while an input method composes.
+ */
+export function windowCommand(keys: Keys): WindowCommand | null {
+  if (!keys.ctrlKey || keys.altKey || keys.shiftKey || keys.metaKey || keys.repeat || keys.isComposing) {
+    return null;
+  }
+  return COMMANDS.find((command) => WINDOW[command].keyCode === keys.keyCode) ?? null;
+}
+
+/** Shift, Ctrl, Alt and the two Windows keys: held alone, the recorder waits for the key. */
+const MODIFIERS = [16, 17, 18, 91, 92];
+
+/** R1: a key's name in a combination: A to Z, 0 to 9 on the main keys, F1 to F11; null for any other key. */
+function keyName(keyCode: number): string | null {
+  if ((keyCode >= 65 && keyCode <= 90) || (keyCode >= 48 && keyCode <= 57)) {
+    return String.fromCharCode(keyCode);
+  }
+  return keyCode >= 112 && keyCode <= 122 ? `F${keyCode - 111}` : null;
+}
+
+export type Recorded = { kind: "combination"; text: string } | { kind: "wait" | "cancel" | "pass" | "invalid" };
+
+/**
+ * R5: what a key press does in the Settings recorder: a combination (R1) is chosen; Esc cancels; Tab passes, so the
+ * focus moves on and the recording ends; modifiers held alone wait for the key; anything else is not a combination.
+ */
+export function recorded(keys: Keys): Recorded {
+  if (keys.keyCode === 27) {
+    return { kind: "cancel" };
+  }
+  if (keys.keyCode === 9) {
+    return { kind: "pass" };
+  }
+  if (MODIFIERS.includes(keys.keyCode)) {
+    return { kind: "wait" };
+  }
+  const key = keyName(keys.keyCode);
+  const held = [keys.ctrlKey && "Ctrl", keys.altKey && "Alt", keys.shiftKey && "Shift"].filter((m) => m !== false);
+  if (key === null || keys.metaKey || held.length < 2) {
+    return { kind: "invalid" };
+  }
+  return { kind: "combination", text: [...held, key].join("+") };
+}

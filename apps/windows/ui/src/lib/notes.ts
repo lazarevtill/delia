@@ -55,6 +55,11 @@ export function recordInto(note: NoteFile | null): string | null {
   return note?.status === "draft" ? note.id : null;
 }
 
+/** Note R9, shortcuts R7: whether Export, its button or Ctrl+E, can export the note shown. */
+export function canExport(note: NoteFile | null): boolean {
+  return note?.status === "ready";
+}
+
 /** Setup R13: a draft opens with the cursor in My notes, so the user can type at once. */
 export function startsInMyNotes(note: NoteFile): boolean {
   return note.status === "draft";

@@ -5,6 +5,7 @@ mod export;
 mod login;
 mod notes;
 mod setup;
+mod shortcuts;
 pub mod strings;
 mod tray;
 
@@ -64,6 +65,9 @@ pub fn run() {
             login::login_get,
             login::login_set,
             login::login_open_startup_apps,
+            shortcuts::shortcut_get,
+            shortcuts::shortcut_set,
+            shortcuts::shortcut_capture,
         ])
         .on_window_event(|window, event| match event {
             // Closing destroys the window and its WebView2, which hold about 170 MB even hidden; Delia stays in the
@@ -73,12 +77,15 @@ pub fn run() {
                 keep_closed(window);
                 destroy_after(window, close_save_wait());
             }
-            WindowEvent::Destroyed
+            WindowEvent::Destroyed => {
+                // A window closed while Settings recorded a new combination gives the old one back (shortcuts R5).
+                shortcuts::window_gone(window.app_handle());
                 if window
                     .try_state::<MainWindow>()
-                    .is_some_and(|state| state.quitting.load(Ordering::SeqCst)) =>
-            {
-                window.app_handle().exit(0);
+                    .is_some_and(|state| state.quitting.load(Ordering::SeqCst))
+                {
+                    window.app_handle().exit(0);
+                }
             }
             _ => {}
         })
@@ -106,6 +113,8 @@ pub fn run() {
             app.manage(notes::open(app.handle(), models, store, notes_dir));
             // The tray after the notes: its menu reads the last note (recording R37).
             tray::create(app)?;
+            // The global shortcut on the tray's window, whatever setup's state and whether a window opens (shortcuts R3).
+            shortcuts::open(app.handle())?;
             // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login
             // makes neither the window nor a draft (R18); the first Open does.
             if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {

@@ -7,6 +7,7 @@ pub mod note;
 pub mod pipeline;
 pub mod retention;
 pub mod setup;
+pub mod shortcut;
 pub mod text;
 pub mod transcript;
 pub mod version;

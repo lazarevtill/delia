@@ -5,6 +5,7 @@
   import StepList from "../lib/StepList.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import type { Action, StepView } from "../lib/setup.ts";
+  import { recorded } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
 
   let {
@@ -20,6 +21,13 @@
   // Launch at login as Windows has it (setup R19): `on`, `off` or `windowsOff`; null until read.
   let login = $state<string | null>(null);
   let loginError = $state<string | null>(null);
+  // The global Record/Stop combination and whether Windows gave it to Delia (shortcuts R3); null until read.
+  let shortcut = $state<{ combination: string; registered: boolean } | null>(null);
+  // Change is recording a new combination (R5), and why the last key press or change was refused.
+  let capturing = $state(false);
+  let shortcutError = $state<string | null>(null);
+  // The release of the old combination, which the end of a recording waits for, as commands answer in any order.
+  let releasing: Promise<unknown> = Promise.resolve();
 
   async function load() {
     try {
@@ -31,12 +39,77 @@
 
   let followed: FollowedLogin | null = null;
 
+  // R3: reading it registers again a combination Windows refused, as the program that held it may have quit.
+  async function loadShortcut() {
+    try {
+      shortcut = await invoke("shortcut_get");
+    } catch (e) {
+      shortcutError = String(e);
+    }
+  }
+
+  // R5: Change records the next key press, in this window only; a click on it while it records ends the recording.
+  function change() {
+    if (capturing) {
+      void endCapture();
+      return;
+    }
+    shortcutError = null;
+    capturing = true;
+    releasing = invoke("shortcut_capture", { on: true });
+  }
+
+  async function endCapture() {
+    if (!capturing) {
+      return;
+    }
+    capturing = false;
+    await releasing;
+    shortcut = await invoke("shortcut_capture", { on: false });
+  }
+
+  // R5: while Change records, a key press is never a window shortcut (R7) nor typing; Tab moves the focus on, and the
+  // blur ends the recording.
+  async function captureKey(event: KeyboardEvent) {
+    if (!capturing) {
+      return;
+    }
+    const made = recorded(event);
+    if (made.kind === "pass") {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (made.kind === "cancel") {
+      await endCapture();
+    } else if (made.kind === "invalid") {
+      shortcutError = S.settingsShortcutInvalid();
+    } else if (made.kind === "combination") {
+      capturing = false;
+      shortcutError = null;
+      await releasing;
+      try {
+        shortcut = await invoke("shortcut_set", { combination: made.text });
+      } catch (e) {
+        // R6: refused, and the old combination is in use again; the page reads it back.
+        shortcutError = String(e);
+        await loadShortcut();
+      }
+    }
+  }
+
   // Read again each time the page is shown, when the window comes back, as from Windows' own switch, and when setup
   // registers Delia while the page is open (`login-changed`).
   onMount(() => {
     void load();
+    void loadShortcut();
     let gone = false;
-    const refresh = () => followed?.refresh();
+    const refresh = () => {
+      followed?.refresh();
+      if (!capturing) {
+        void loadShortcut();
+      }
+    };
     void followLogin(
       () => invoke<string>("login_get"),
       (heard) => listen("login-changed", heard),
@@ -54,6 +127,9 @@
       gone = true;
       window.removeEventListener("focus", refresh);
       followed?.stop();
+      if (capturing) {
+        void invoke("shortcut_capture", { on: false });
+      }
     };
   });
 
@@ -126,6 +202,33 @@
   {/if}
 </section>
 <section>
+  <h2>{S.settingsShortcut()}</h2>
+  <p class="detail">{S.settingsShortcutDetail()}</p>
+  {#if shortcut !== null}
+    <p class="combination">
+      <kbd id="shortcut-combination">{shortcut.combination}</kbd>
+      <button
+        type="button"
+        class="change"
+        aria-pressed={capturing}
+        aria-describedby="shortcut-combination"
+        onclick={change}
+        onkeydown={captureKey}
+        onblur={() => void endCapture()}
+      >
+        {S.settingsShortcutChange()}
+      </button>
+    </p>
+  {/if}
+  <p class="detail" role="status">{capturing ? S.settingsShortcutPress() : ""}</p>
+  {#if shortcutError}
+    <p class="error" role="alert">{shortcutError}</p>
+  {/if}
+  {#if shortcut !== null && !shortcut.registered && !capturing}
+    <p class="error" role="alert">{S.settingsShortcutTaken(shortcut.combination)}</p>
+  {/if}
+</section>
+<section>
   <h2>{S.pageSetup()}</h2>
   <StepList {steps} {onAction} />
 </section>
@@ -140,6 +243,17 @@
   }
   .error {
     color: var(--delia-coral);
+  }
+  .combination {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  kbd {
+    padding: 2px 6px;
+    border: 1px solid var(--delia-muted);
+    border-radius: 4px;
+    font: inherit;
   }
   fieldset {
     margin: 0;

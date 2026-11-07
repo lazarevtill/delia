@@ -1,6 +1,6 @@
 # Windows
 
-The Windows app's identity, data folder, main window, tray icon and menu, single instance, launch at login and audio devices, how to build and run it, and the measurements behind its speech chunk length. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`.
+The Windows app's identity, data folder, main window, tray icon and menu, single instance, launch at login, shortcuts and audio devices, how to build and run it, and the measurements behind its speech chunk length. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`.
 
 ## Identity
 
@@ -40,6 +40,7 @@ The code is `apps/windows/shell/src/tray.rs`; what the menu holds is [Recording 
 - Each command has an access key, underlined when the menu is opened from the keyboard: the first letter starting a word of its text that no command before it has, else its first letter that none has. Open Delia, Open last note and Quit Delia get theirs first, so they keep them while recording. The catalog's texts carry no `&`, since the Mac shows its texts as they are; the shell marks the key, and doubles an `&` already in a text, as in a device name, so it shows as itself.
 - The menu stays one menu for the whole run. A report that keeps its items changes only the texts and the enabled states that differ; one that changes them, at Record, Stop, Pause and Resume, replaces the items in it. A menu open during a report is changed, never destroyed. The menu changes on the main thread, and only at a recorder report, every `monitorIntervalMs` while recording, a theme or scale message, or the launch.
 - A Record or Resume from the tray that fails shows its reason in an error dialog with no owner window.
+- Record and Stop end with the global shortcut after a tab, which Windows shows in the menu's shortcut column, while Windows gives the shortcut to Delia ([Shortcuts](../specs/shortcuts.md) R8). The shell adds it after choosing the access key, so its letters are never one.
 
 ## Single instance
 
@@ -61,6 +62,20 @@ Only one Delia runs at a time. A second launch exits with code 0 before it touch
 | `login_open_startup_apps()` | Opens Settings > Apps > Startup. |
 
 - The code is `apps/windows/shell/src/login.rs`. Its tests use a key of their own under `HKCU\Software\<identifier>-tests\`, deleted afterwards, and never read or write the real `Run` or `StartupApproved\Run`.
+
+## Shortcuts
+
+What the shortcuts do is [Shortcuts](../specs/shortcuts.md).
+
+- The global shortcut is a `RegisterHotKey` hotkey, id 1, with `MOD_NOREPEAT`, on the tray's own window, which tray-icon makes at launch and keeps until Delia exits, so it needs no main window. The shell made that window's subclass for the theme (above), and its `WM_HOTKEY` runs Stop or Record off the main thread, as the tray's commands do. It needs no permission.
+- Windows takes a hotkey only from the thread that made its window, the main thread, so each registration runs there; the commands below wait for it. Registering asks Windows whether another program holds the combination, and `delia.log` gets the OS error code when it does (`ERROR_HOTKEY_ALREADY_REGISTERED`, 1409).
+- The window's shortcuts are the page's `keydown` listeners, matched on `keyCode`, which is the Windows virtual key in WebView2. WebView2's own browser keys are on, as wry leaves them, so the page cancels Ctrl+R, Ctrl+E and Ctrl+, before WebView2 acts on them. A real key press reaching WebView2 has not been tried here, since that takes desktop input; the page's handling was checked with key events dispatched in the page.
+
+| Command | What it does |
+|---|---|
+| `shortcut_get()` | Returns `{"combination", "registered"}`, after registering again a combination Windows refused (R3). |
+| `shortcut_capture(on)` | `true` releases the combination while Settings records a new one, `false` registers it again; returns the same shape (R5). |
+| `shortcut_set(combination)` | Registers, saves and takes a new combination, and returns the same shape; refused with `settings.shortcut.taken` or `settings.error.save`, the old one kept (R6). |
 
 ## Setup on Windows
 

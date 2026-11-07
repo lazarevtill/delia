@@ -4,6 +4,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import {
+    canExport,
     clock,
     errorLabel,
     minutes,
@@ -18,6 +19,7 @@
     warningLabel,
   } from "../lib/notes.ts";
   import type { Action, StepView } from "../lib/setup.ts";
+  import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
   import MyNotes, { myNotes } from "../components/MyNotes.svelte";
@@ -101,6 +103,13 @@
     });
   }
 
+  // Shortcuts R7: Ctrl+E is Export, for the ready note shown only.
+  function onKey(event: KeyboardEvent) {
+    if (windowCommand(event) === "export" && detail !== null && canExport(detail)) {
+      exportNote(detail.id);
+    }
+  }
+
   /** R30: what a note waiting for its engine shows, from that engine's setup step; null when it does not wait. */
   function waiting(note: NoteListItem | undefined): { step: string; label: string; action: Action | null } | null {
     if (note?.status !== "processing" || note.waitingFor === null) {
@@ -121,6 +130,8 @@
       : null,
   );
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 <h1>{S.pageNotes()}</h1>
 <SetupSummary {steps} />
@@ -228,8 +239,15 @@
           {/each}
         </ul>
       {/if}
-      {#if detail.status === "ready"}
-        <button type="button" class="export" onclick={() => exportNote(detail.id)} aria-disabled={pending}>
+      {#if canExport(detail)}
+        <button
+          type="button"
+          class="export"
+          onclick={() => exportNote(detail.id)}
+          aria-disabled={pending}
+          title={WINDOW.export.text}
+          aria-keyshortcuts={WINDOW.export.aria}
+        >
           {S.notesActionExport()}
         </button>
       {/if}
