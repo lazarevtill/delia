@@ -34,7 +34,7 @@ The Windows Rust readers use `include_str!` and the Windows front end imports it
 |---|---|---|
 | `variant` | `ultra` | The Parakeet variant transcription uses. Not read yet. |
 | `diarizerSet` | `diarizer-pyannote3-campplus` | The diarizer's model set in `models-mac.json`. |
-| `fingerprint` | `dd9fe6d2…51f3` (64 hex digits) | The name stored with each voice print of this diarizer, versioned for the Mac apart from Windows ([Voice prints](../specs/voice-prints.md) R4). Not read yet. |
+| `fingerprint` | `64f52456…28ae` (64 hex digits) | The name stored with each voice print of this diarizer, versioned for the Mac apart from Windows ([Voice prints](../specs/voice-prints.md) R4): `sherpaPrintFingerprint` derives it from the set's file hashes, the linked sherpa-onnx version and how a print is made, and `theConfiguredFingerprintIsDerivedFromItsInputs` fails when this value differs. No other code reads it yet. |
 | `activityReason` | `Transcribing a recording` | The reason of the processing activity. Not read yet. |
 | `threads` | 4 | sherpa-onnx's CPU threads for segmentation and embedding. |
 | `clusterDistance` | 0.9 | sherpa-onnx's clustering threshold, with the speaker count left open, the Windows value. |

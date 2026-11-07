@@ -89,6 +89,14 @@ public struct SherpaDiarizationEngine:DiarizationEngine {
 }
 /// The version of the linked sherpa-onnx, as the library reports it.
 public func sherpaOnnxVersion()->String {String(cString:SherpaOnnxGetVersionStr())}
+/// The fingerprint stored with this diarizer's prints (voice-prints R4): `embeddingFingerprint` over every file of the
+/// set with its manifest SHA-256, and a pipeline version naming how a print is made: Delia's Mac print pipeline 1, the
+/// sherpa-onnx `version` (the linked one by default), 16 kHz mono samples, the first `printMaxSeconds` of a turn, and
+/// the 192 CAM++ values scaled to unit length. A change to any of these changes it.
+public func sherpaPrintFingerprint(manifest:ModelManifest,set:String,printMaxSeconds:Double,version:String=sherpaOnnxVersion())->String {
+    embeddingFingerprint(rows:manifest.files(of:set).map{(set+"/"+$0.path,$0.sha256)},
+        pipelineVersion:"delia-mac-prints 1; sherpa-onnx \(version); \(sampleRate) Hz mono; first \(printMaxSeconds) s of a turn; CAM++ 192; unit length")
+}
 /// A segment of a part as its turn. sherpa-onnx times whole segmentation frames, so the last turn can end a little past
 /// the part: it ends with the part, and a turn wholly past it, in the padding of the last window, is none. A time that
 /// is not finite, negative or not after the start is a failed diarization.

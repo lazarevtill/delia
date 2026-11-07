@@ -153,3 +153,22 @@ private actor Parts {
     let pin = try JSONDecoder().decode(Pin.self, from: Data(contentsOf: checkout.appending(path: "shared/config/sherpa-diarizer-mac.json")))
     #expect(sherpaOnnxVersion() == pin.version)
 }
+
+/// The configured print fingerprint is the one derived from its inputs: the set's file hashes, the linked sherpa-onnx
+/// version and how a print is made. A change to any of them changes it, so the config cannot drift.
+// spec: voice-prints R4
+@Test func theConfiguredFingerprintIsDerivedFromItsInputs() throws {
+    struct Config: Decodable {
+        struct Diarization: Decodable { let printMaxSeconds: Double }
+        let diarizerSet: String, fingerprint: String, diarization: Diarization
+    }
+    let config = try JSONDecoder().decode(Config.self, from: Data(contentsOf: checkout.appending(path: "shared/config/transcription-mac.json")))
+    let manifest = try modelManifest()
+    let derived = sherpaPrintFingerprint(manifest: manifest, set: config.diarizerSet, printMaxSeconds: config.diarization.printMaxSeconds)
+    #expect(derived == config.fingerprint)
+    #expect(derived.count == 64 && derived.allSatisfy(\.isHexDigit))
+    #expect(sherpaPrintFingerprint(manifest: manifest, set: config.diarizerSet, printMaxSeconds: 5) != derived, "the print window")
+    #expect(sherpaPrintFingerprint(manifest: manifest, set: config.diarizerSet, printMaxSeconds: config.diarization.printMaxSeconds, version: "1.13.8") != derived, "the sherpa-onnx version")
+    let other = try ModelManifest(json: Data(#"[{"name": "diarizer-pyannote3-campplus/embedding.onnx", "size": 1, "sha256": "\#(String(repeating: "0", count: 64))"}]"#.utf8))
+    #expect(sherpaPrintFingerprint(manifest: other, set: config.diarizerSet, printMaxSeconds: config.diarization.printMaxSeconds) != derived, "the model hashes")
+}
