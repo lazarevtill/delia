@@ -391,3 +391,18 @@ private func compose(settings:Data,speech:Data,manifest:Data) throws->RunParamet
         #expect(throws:LiveRuleError.config,"case \(index)") {try compose(settings:s,speech:sp,manifest:m)}
     }
 }
+// spec: speech R2; spec: recording R33
+@Test func durationsTooLargeForSamplesAreConfigurationErrors() throws {
+    // Finite, positive and far too large: converting any of them to a sample count would trap.
+    let settings=try accepted(),speech=try shared("speech.json"),manifest=try shared("models-mac.json")
+    let cases:[(Data,Data)]=[
+        (settings,try edited(speech){nested(&$0,"engines"){nested(&$0,"mac"){nested(&$0,"parakeet"){$0["maxChunkSeconds"]=1e20}}}}),
+        (settings,try edited(speech){nested(&$0,"cut"){$0["quietWindowSeconds"]=1e20}}),
+        (settings,try edited(speech){nested(&$0,"cut"){$0["searchSeconds"]=1e20}}),
+        (try edited(settings){nested(&$0,"diarization"){$0["quietWindowSeconds"]=1e20}},speech),
+        (try edited(settings){nested(&$0,"diarization"){$0["cutSearchSeconds"]=1e20}},speech),
+    ]
+    for (index,(s,sp)) in cases.enumerated() {
+        #expect(throws:LiveRuleError.config,"case \(index)") {try compose(settings:s,speech:sp,manifest:manifest)}
+    }
+}

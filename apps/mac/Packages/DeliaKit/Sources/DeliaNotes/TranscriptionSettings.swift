@@ -18,26 +18,29 @@ public struct TranscriptionSettings:Decodable,Sendable {
         let transcript:TranscriptParameters,`auto`:Auto,diarizer:Diarizer
     }
     /// The parameters of every final run, with the generated names. Every duration must be finite and positive, every
-    /// share within 0...1, every word count nonnegative, the chunk within Parakeet's window and both named sets in the
-    /// manifest; anything else, or a diarizer that has not passed its acceptance gates, is `LiveRuleError.config`.
+    /// share within 0...1, every word count nonnegative, the chunk within Parakeet's window with its cut windows inside
+    /// it, the diarizer's cut windows inside its part, and both named sets in the manifest; anything else, or a diarizer
+    /// that has not passed its acceptance gates, is `LiveRuleError.config`.
     public func parameters(speechData:Data,manifestData:Data,me:String,person:@escaping @Sendable(Int)->String) throws->RunParameters {
         try live.validate()
         let d=diarization
         guard (1...Int(Int32.max)).contains(threads),clusterDistance.isFinite,clusterDistance>0,
             [d.partSeconds,d.minSeconds,d.minPrintSeconds,d.printMaxSeconds,d.fragmentLongestSeconds,d.fragmentTotalSeconds,d.quietWindowSeconds,d.cutSearchSeconds].allSatisfy({$0.isFinite && $0>0}),
-            d.partSeconds<=1800,d.printMaxSeconds>=d.minPrintSeconds,(0...1).contains(d.fragmentShare),(-1...1).contains(d.linkSimilarity),
+            d.partSeconds<=1800,d.quietWindowSeconds<=d.partSeconds,d.cutSearchSeconds<=d.partSeconds,d.printMaxSeconds>=d.minPrintSeconds,(0...1).contains(d.fragmentShare),(-1...1).contains(d.linkSimilarity),
             d.segmentationBatch>0,d.embeddingBatch>0,d.segmentationStepRatio>0,d.segmentationStepRatio<=1,
             measurement.captureSeconds>=3600,measurement.scaleSeconds>=7200,measurement.copyBytes>0,
             fingerprint.count==64,fingerprint.allSatisfy(\.isHexDigit),!activityReason.isEmpty else {throw LiveRuleError.config}
         let config=try SpeechConfig(json:speechData).withParakeet(version:variant),fields=try JSONDecoder().decode(SpeechFields.self,from:speechData)
+        // Bounded before any conversion to samples: a finite but huge duration does not fit an Int.
+        let maxChunk=config.engine(.parakeet).maxChunkSeconds
+        guard maxChunk.isFinite,maxChunk>0,maxChunk*Double(sampleRate)<=Double(ParakeetEngine.maxSamples),
+              [config.cut.quietWindowSeconds,config.cut.searchSeconds].allSatisfy({$0.isFinite && $0>0 && $0<=maxChunk}) else {throw LiveRuleError.config}
         let manifest=try ModelManifest(json:manifestData),t=fields.transcript,plan=config.chunkPlan(.parakeet)
         guard let selected=config.parakeetVariant,variant=="ultra",retentionBytes>=0,
               [t.pauseSeconds,t.maxLineSeconds,t.assignWithinSeconds,t.echoMarginSeconds,t.echoMarginOneWordSeconds].allSatisfy({$0.isFinite && $0>0}),
               (0...1).contains(t.echoShare),
               fields.auto.detectSeconds.isFinite,fields.auto.detectSeconds>0,(0...1).contains(fields.auto.cyrillicShare),
               fields.diarizer.callWords>=0,fields.diarizer.roomWords>=0,
-              [config.cut.quietWindowSeconds,config.cut.searchSeconds,config.engine(.parakeet).maxChunkSeconds].allSatisfy({$0.isFinite && $0>0}),
-              plan.maxSamples<=ParakeetEngine.maxSamples,
               !manifest.files(of:selected.set).isEmpty,!manifest.files(of:diarizerSet).isEmpty,
               diarizerAccepted else {throw LiveRuleError.config}
         return RunParameters(engineKey:selected.set,chunkPlan:plan,transcript:t,
