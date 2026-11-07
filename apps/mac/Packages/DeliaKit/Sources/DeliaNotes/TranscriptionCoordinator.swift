@@ -139,9 +139,11 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         await queue.retry(PendingTranscription(id:id,revision:note.header.languageRevision ?? 0,engineSet:parameters.engineKey))
     }
     private func modelChanged(_ set:String,generation:Int,state:ModelState) async {
-        modelState(set,generation,state);generations[set]=generation
+        generations[set]=generation
+        // Observers hear of a ready set once the queue and live work have it, so nothing it starts comes after them.
         if state == .ready {ready.insert(set);await queue.modelReady(ModelReady(set:set,generation:generation));await restartLive()}
         else {ready.remove(set)}
+        modelState(set,generation,state)
     }
     /// A set that was ready and went missing or failed to load is forgotten until a Retry readies it again. A set
     /// still on its way, or failed and waiting for its Retry, keeps its work: its next ready wakes the note.
