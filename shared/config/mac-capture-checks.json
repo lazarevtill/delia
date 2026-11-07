@@ -19,5 +19,6 @@
   "scaleSeconds": 1,
   "quietSamples": 600,
   "quietIntervalMs": 1000,
-  "delayedTeardownSeconds": 0.75
+  "delayedTeardownSeconds": 0.75,
+  "uiAutosaveMs": 600
 }

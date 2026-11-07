@@ -15,6 +15,10 @@ import Foundation
     let library: NotesLibrary
     let feed = RecordingFeed()
     let ui = UIState()
+    let viewport = TranscriptViewport()
+    let saver: NoteSaver
+    let liveVisibility: LiveVisibility
+    let timings: AppTimings
     init(dir: DataDir) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
         func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
@@ -34,10 +38,14 @@ import Foundation
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)
         permissions = PermissionController(config: config, name: "test")
         recording = RecordingController(store: store, config: config, name: "test")
-        transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
+        timings = try json("config/mac-capture-checks.json")
+        saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
+        let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
             settings: json("config/transcription-mac.json"), speech: data("config/speech.json"), manifestData: data("config/models-mac.json"),
             transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup)
+        self.transcription = transcription
+        liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) })
-        connectNotes(recording: recording, transcription: transcription, library: library, feed: feed)
+        connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility)
     }
 }

@@ -23,6 +23,11 @@ import Observation
     /// The note whose My notes take the cursor when its page shows it: a new draft (Mac design 12). The editor clears
     /// it once focused; any other selection clears it too.
     var focusMyNotes: String?
+    /// The editor of note `id` takes the cursor mark: true once, for the marked note only.
+    func takeFocus(_ id: String) -> Bool {
+        guard focusMyNotes == id else { return false }
+        focusMyNotes = nil; return true
+    }
     private var loadTask: Task<Void, Never>?
     var selection: Selection? {
         didSet {
@@ -147,15 +152,23 @@ import Observation
 /// A draft: ready, never recorded (note R16).
 func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.recorded.isEmpty && header.endMs == nil }
 
-/// The app's composition of the notes list: each durable change the recording controller or the transcription
-/// publishes reaches the list and the recording feed, the end of a recording ends the feed, and the note the page
+/// The app's composition of the notes list: each durable change the recording controller, the transcription or the
+/// My notes saver publishes reaches the list and the recording feed, which also names the recording note for live
+/// visibility and keeps the live transcript's warning; the end of a recording ends the feed, and the note the page
 /// shows is handed to the transcription. `DeliaApp.swift` and the controller host's runtime both call it.
-@MainActor func connectNotes(recording: RecordingController, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed) {
+@MainActor func connectNotes(recording: RecordingController, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
+                             saver: NoteSaver, live: LiveVisibility) {
+    let publish: (StoredNote) -> Void = { note in
+        library.noteChanged(note); feed.noteChanged(note)
+        if live.recordingNoteID != feed.summary?.noteID { live.recordingNoteID = feed.summary?.noteID }
+    }
     library.didSelect = { transcription.select($0) }
-    recording.noteChanged = { library.noteChanged($0); feed.noteChanged($0) }
+    recording.noteChanged = publish
     recording.noteRemoved = { library.noteRemoved($0) }
-    transcription.noteSaved = { library.noteChanged($0); feed.noteChanged($0) }
+    transcription.noteSaved = publish
+    saver.saved = publish
     transcription.availabilityChanged = { library.audioKeptChanged($0, $1) }
+    transcription.coordinator.liveWarning = { feed.liveWarning($0) }
     let ended = recording.didBecomeIdle
-    recording.didBecomeIdle = { ended?(); feed.ended() }
+    recording.didBecomeIdle = { ended?(); feed.ended(); live.recordingNoteID = nil }
 }

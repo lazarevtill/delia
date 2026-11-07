@@ -10,6 +10,8 @@ struct RecordingSummary: Equatable {
     var startMs: Int64
     var pauseState: RecordingController.PauseState = .running
     var newestLine = ""
+    /// The live transcript's last failure code (`liveWarning`), until a newer live line shows it works again.
+    var liveWarning: String?
     var paused: Bool { pauseState == .paused }
 }
 
@@ -20,12 +22,15 @@ struct RecordingSummary: Equatable {
         if note.header.status == .recording {
             var next = summary?.noteID == note.header.id ? summary! : RecordingSummary(noteID: note.header.id, startMs: note.header.startMs)
             next.startMs = note.header.startMs
-            next.newestLine = note.body.lines.filter { $0.id.hasPrefix("live-") }.max(by: { $0.startMs < $1.startMs })?.text ?? next.newestLine
+            if let newest = note.body.lines.filter({ $0.id.hasPrefix("live-") }).max(by: { $0.startMs < $1.startMs })?.text, newest != next.newestLine {
+                next.newestLine = newest; next.liveWarning = nil
+            }
             if next != summary { summary = next }
         } else if summary?.noteID == note.header.id {
             summary = nil
         }
     }
     func pauseStateChanged(_ state: RecordingController.PauseState) { if var s = summary, s.pauseState != state { s.pauseState = state; summary = s } }
+    func liveWarning(_ code: String) { if var s = summary, s.liveWarning != code { s.liveWarning = code; summary = s } }
     func ended() { summary = nil }
 }

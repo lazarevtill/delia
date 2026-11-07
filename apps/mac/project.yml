@@ -43,6 +43,12 @@ targets:
       - path: ../../shared/brand/tokens/delia-colours.json
         group: Shared
         buildPhase: resources
+      - path: ../../shared/brand/wordmarks/delia-horizontal-dark.png
+        group: Shared
+        buildPhase: resources
+      - path: ../../shared/brand/wordmarks/delia-horizontal-light.png
+        group: Shared
+        buildPhase: resources
     dependencies:
       - package: DeliaCore
       - package: DeliaKit

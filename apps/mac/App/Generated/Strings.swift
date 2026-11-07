@@ -506,6 +506,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func notesJumpToLive() -> String {
+        let en = "Jump to live"
+        let ru = "К последним строкам"
+        return pick(en, ru)
+    }
+
     static func notesUnreadable(_ a0: String) -> String {
         let en = "{0} notes could not be opened. Their files were left untouched."
         let ru = "Не удалось открыть заметок: {0}. Их файлы не тронуты."
@@ -923,6 +929,54 @@ enum S {
     static func notesErrorList() -> String {
         let en = "Your notes could not be listed. Their files were left untouched."
         let ru = "Не удалось показать список заметок. Их файлы не тронуты."
+        return pick(en, ru)
+    }
+
+    static func appAbout() -> String {
+        let en = "About Delia"
+        let ru = "О программе Delia"
+        return pick(en, ru)
+    }
+
+    static func noteMyNotesPlaceholder() -> String {
+        let en = "Write your notes…"
+        let ru = "Пишите заметки…"
+        return pick(en, ru)
+    }
+
+    static func noteTranscriptShow() -> String {
+        let en = "Show Transcript"
+        let ru = "Показать расшифровку"
+        return pick(en, ru)
+    }
+
+    static func noteLiveStopped() -> String {
+        let en = "Live lines stopped. The recording goes on, and the whole call is transcribed after Stop."
+        let ru = "Живые строки остановились. Запись продолжается, весь звонок будет расшифрован после остановки."
+        return pick(en, ru)
+    }
+
+    static func exportDefaultName() -> String {
+        let en = "Note"
+        let ru = "Заметка"
+        return pick(en, ru)
+    }
+
+    static func quitUnsavedTitle() -> String {
+        let en = "Couldn't save My notes"
+        let ru = "Не удалось сохранить «Мои заметки»"
+        return pick(en, ru)
+    }
+
+    static func quitUnsavedBody() -> String {
+        let en = "Your latest text in My notes is not on disk yet. Retry the save, or quit and lose that text."
+        let ru = "Последний текст в «Моих заметках» ещё не записан на диск. Повторите сохранение или выйдите, и этот текст пропадёт."
+        return pick(en, ru)
+    }
+
+    static func quitAnyway() -> String {
+        let en = "Quit Anyway"
+        let ru = "Всё равно выйти"
         return pick(en, ru)
     }
 }

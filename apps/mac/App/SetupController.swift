@@ -37,7 +37,8 @@ final class SetupController {
     let completeAtLaunch: Bool
     private var runner: SetupRunner
     /// The model steps of `model-steps-mac.json`, after the base steps; their work reports each set's state.
-    private let modelSteps: [ModelStep]
+    /// The model and load steps of `model-steps-mac.json`; the note page offers Retry for a failed one.
+    let modelSteps: [ModelStep]
     private var modelHealth: [String: ModelState] = [:]
     private var modelPercent: [String: Int] = [:]
     private let dir: DataDir

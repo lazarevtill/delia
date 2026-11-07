@@ -24,11 +24,18 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let library: NotesLibrary
     let feed: RecordingFeed
     let ui = UIState()
+    /// The note page: where the reader is in the transcript, the My notes saver, and the live view's demand.
+    let viewport = TranscriptViewport()
+    let saver: NoteSaver
+    let liveVisibility: LiveVisibility
+    let timings: AppTimings
     private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
-                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed) {
+                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
+                 saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.feed = feed
+        self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -68,9 +75,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 settings: settings, speech: Data(contentsOf: speech), manifestData: Data(contentsOf: manifest), transfer: bundled("net"),
                 storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup)
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
-            connectNotes(recording: recording, transcription: transcription, library: library, feed: feed)
+            let timings: AppTimings = try bundled("mac-capture-checks")
+            let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
+            let liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
+            connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
-                              transcription: transcription, library: library, feed: feed)
+                              transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -95,6 +105,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             Button(S.trayOpen()) { delegate.showWindow() }
             Button(S.trayQuit()) { NSApp.terminate(nil) }
         } label: { Image(nsImage: trayIcon) }
+        .commands { AppCommands(runtime: AppRuntime.shared, show: { delegate.showWindow() }) }
     }
 }
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -107,6 +118,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         runtime.setup.start()
         if !runtime.setup.completeAtLaunch { showWindow() }
         runtime.install(Observed { runtime.feed.pauseStateChanged(runtime.recording.pauseState) })
+        runtime.install(Observed { runtime.liveVisibility.window(onScreen: runtime.ui.windowOnScreen) })
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {
             instanceCheckTask = Task {
@@ -142,6 +154,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             if let file = UserDefaults.standard.string(forKey: "DeliaCaptureCheck") {
                 let outcome = await CaptureRunCheck.run(recording: runtime.recording, report: URL(filePath: file),
                     config: { try bundled("mac-capture-checks") }, show: showWindow)
+                await runtime.saver.flush()
                 exit(outcome.exitStatus)
             }
             #endif
@@ -157,7 +170,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
 
     func showWindow() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
+            // Wide enough for the transcript inspector beside My notes; a narrower window shows it inline.
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             w.title = S.appName(); w.isReleasedWhenClosed = false; w.delegate = self
             w.contentView = NSHostingView(rootView: MainWindow(runtime: AppRuntime.shared, library: AppRuntime.shared.library))
@@ -168,6 +182,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     }
     func windowWillClose(_ notification: Notification) {
         AppRuntime.shared.ui.windowOnScreen = false
+        Task { await AppRuntime.shared.saver.flush() } // the note page's text goes to disk with the window
         window?.contentView = nil; window = nil; NSApp.hide(nil); NSApp.setActivationPolicy(.accessory)
     }
     // The window is on screen while it is visible and not miniaturized; the elapsed time ticks only then.
@@ -177,13 +192,14 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     private func windowVisibilityChanged() {
         AppRuntime.shared.ui.windowOnScreen = window.map { $0.occlusionState.contains(.visible) && !$0.isMiniaturized } ?? false
     }
+    /// Quit stops a recording and waits for it, then saves My notes; a save that still fails asks Retry or Quit Anyway.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let recording = AppRuntime.shared.recording
-        guard recording.state != .idle else { return .terminateNow }
-        recording.stop()
+        let runtime = AppRuntime.shared, recording = runtime.recording
+        guard recording.state != .idle || runtime.saver.hasPending else { return .terminateNow }
+        if recording.state != .idle { recording.stop() }
         Task {
             while recording.state != .idle { try? await Task.sleep(for: .milliseconds(recording.config.mac.writerPollMs)) }
-            NSApp.reply(toApplicationShouldTerminate: true)
+            NSApp.reply(toApplicationShouldTerminate: await flushBeforeQuit(saver: runtime.saver, ask: askAboutUnsavedNotes))
         }
         return .terminateLater
     }

@@ -366,10 +366,7 @@
     },
     "notes.jump-to-live": {
       "en": "Jump to live",
-      "ru": "К последним строкам",
-      "platforms": [
-        "windows"
-      ]
+      "ru": "К последним строкам"
     },
     "notes.unreadable": {
       "en": "{0} notes could not be opened. Their files were left untouched.",
@@ -699,6 +696,62 @@
     "notes.error.list": {
       "en": "Your notes could not be listed. Their files were left untouched.",
       "ru": "Не удалось показать список заметок. Их файлы не тронуты.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "app.about": {
+      "en": "About Delia",
+      "ru": "О программе Delia",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.my-notes.placeholder": {
+      "en": "Write your notes…",
+      "ru": "Пишите заметки…",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.transcript.show": {
+      "en": "Show Transcript",
+      "ru": "Показать расшифровку",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.live.stopped": {
+      "en": "Live lines stopped. The recording goes on, and the whole call is transcribed after Stop.",
+      "ru": "Живые строки остановились. Запись продолжается, весь звонок будет расшифрован после остановки.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "export.default-name": {
+      "en": "Note",
+      "ru": "Заметка",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "quit.unsaved.title": {
+      "en": "Couldn't save My notes",
+      "ru": "Не удалось сохранить «Мои заметки»",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "quit.unsaved.body": {
+      "en": "Your latest text in My notes is not on disk yet. Retry the save, or quit and lose that text.",
+      "ru": "Последний текст в «Моих заметках» ещё не записан на диск. Повторите сохранение или выйдите, и этот текст пропадёт.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "quit.anyway": {
+      "en": "Quit Anyway",
+      "ru": "Всё равно выйти",
       "platforms": [
         "mac"
       ]

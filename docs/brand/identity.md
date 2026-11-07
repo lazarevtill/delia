@@ -1,6 +1,6 @@
 # Brand identity
 
-Delia's look: the mascot, the app and tray icons and the wordmarks, where each asset lives and how to use it at small sizes. Assets: `shared/brand/mascot/`, `shared/brand/icons/`, `shared/brand/tray/`, `shared/brand/wordmarks/`; the Mac mascot reader: `apps/mac/App/Mascot/MascotArt.swift`.
+Delia's look: the mascot, the app and tray icons and the wordmarks, where each asset lives and how to use it at small sizes. Assets: `shared/brand/mascot/`, `shared/brand/icons/`, `shared/brand/tray/`, `shared/brand/wordmarks/`; the Mac mascot reader: `apps/mac/App/Mascot/MascotArt.swift`; the Mac wordmark: `apps/mac/App/Pages/SetupPage.swift`.
 
 ## The mascot
 
@@ -47,6 +47,7 @@ Windows shows the recording variant while recording and the solid one otherwise 
 - **Lockups:** `delia-horizontal-*` puts the mascot left of the wordmark, with a minimum width of 156 px. `delia-stacked-*` puts it above, with a minimum width of 114 px. `delia-wordmark-*` is the lettering alone.
 - **Variants:** `dark` has warm white lettering for dark backgrounds, `light` has charcoal lettering, and `coral` is one `#FF8575` ink with transparent eye cut-outs. Every background is transparent.
 - **Clear space:** at least one eye-to-eye distance around the whole lockup. Below the minimum widths, use the mascot or a tray asset instead.
+- **In the Mac app:** the Setup page shows `delia-horizontal-dark.png` or `delia-horizontal-light.png` for the current appearance, at most 240 points wide, and About Delia shows the same art (`apps/mac/App/Pages/SetupPage.swift`).
 
 ![The wordmarks](previews/wordmarks-preview.png)
 
