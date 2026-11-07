@@ -55,7 +55,7 @@ public func warmUp(_ engine: some SpeechEngine, minDecodeSamples: Int) async thr
 
 /// R6: `modelsDir/<set>` when every file of the set in the manifest is a regular file of its manifest size, else
 /// `modelMissing`. A set with no rows is missing too.
-func setDir(_ modelsDir: URL, set: String, manifest: ModelManifest) throws(SpeechError) -> URL {
+package func setDir(_ modelsDir: URL, set: String, manifest: ModelManifest) throws(SpeechError) -> URL {
     let dir = modelsDir.appending(path: set, directoryHint: .isDirectory)
     let files = manifest.files(of: set)
     guard !files.isEmpty else { throw .modelMissing(set) }

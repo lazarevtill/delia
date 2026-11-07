@@ -31,6 +31,9 @@ let package = Package(
         .target(
             name: "DeliaSpeech", dependencies: ["DeliaCore", .product(name: "FluidAudio", package: "FluidAudio"), "SherpaDiarizationC"],
             linkerSettings: [.linkedLibrary("c++"), .linkedFramework("Accelerate"), .linkedFramework("Foundation")]),
+        // The rejected FluidAudio diarizer's diagnostic adapter, linked only by the speech tests: the app's Xcode build,
+        // which enables no trait of a remote package, never compiles FluidAudio's diarizer.
+        .target(name: "DeliaFluidDiarizer", dependencies: ["DeliaSpeech", "DeliaCore", .product(name: "FluidAudio", package: "FluidAudio")]),
         // Model downloads use only system frameworks; no other Delia module is needed.
         .target(name: "DeliaNet"),
         // A note's transcription: the decoder pool's runs, the pipeline's effects and the live worker. No module depends
@@ -44,7 +47,7 @@ let package = Package(
         .testTarget(name: "DeliaCaptureHardwareTests", dependencies: ["DeliaAudio", "DeliaStore", "DeliaSpeech", "DeliaCore"]),
         // The speech tests read the references as a recording's WAV is read and find the models folder, as the
         // Windows crate's dev-dependencies do; the app never links speech to audio or store this way.
-        .testTarget(name: "DeliaSpeechTests", dependencies: ["DeliaSpeech", "DeliaAudio", "DeliaStore", "DeliaCore"]),
+        .testTarget(name: "DeliaSpeechTests", dependencies: ["DeliaSpeech", "DeliaFluidDiarizer", "DeliaAudio", "DeliaStore", "DeliaCore"]),
         .testTarget(name: "DeliaSpeechBenchTests", dependencies: ["DeliaSpeechBench"]),
         .testTarget(name: "DeliaNotesTests", dependencies: ["DeliaNotes", "DeliaSpeech", "DeliaStore", "DeliaCore"]),
         // loopback.py is the tests' local HTTP server, started with python3; it is not compiled.
