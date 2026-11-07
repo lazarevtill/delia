@@ -1790,6 +1790,54 @@ fn a_sweep_after_a_run_tells_the_app_which_note_lost_its_audio() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R5 R31
+#[test]
+fn the_ready_note_is_on_disk_before_its_audio_is_swept() {
+    let (root, store) = temp_store("save-then-sweep");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    // At each change the app hears of: what the note file says, and whether the audio is there.
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (folder, heard) = (root.join(&id), Arc::clone(&seen));
+    let notes = Notes::open(
+        store,
+        FakeEngines::new(),
+        Arc::new(SystemRequired::new("Delia test")),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        1, // one byte: the note's audio goes as soon as the note is ready
+        Arc::new(move |event| {
+            if let NotesEvent::Changed(_) = event {
+                let status = std::fs::read(folder.join("note.json"))
+                    .ok()
+                    .and_then(|bytes| delia_store::note_file::parse_note(&bytes).ok())
+                    .map(|note| note.status);
+                heard
+                    .lock()
+                    .unwrap()
+                    .push((status, folder.join("mic.wav").exists()));
+            }
+        }),
+    );
+    assert!(notes.wait_idle(IDLE));
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.contains(&(Some(NoteStatus::Ready), true)),
+        "the ready note was saved while its audio was there: {seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .all(|(status, wav)| *wav || *status == Some(NoteStatus::Ready)),
+        "no audio went before the ready note was on disk: {seen:?}"
+    );
+    assert_eq!(seen.last(), Some(&(Some(NoteStatus::Ready), false)));
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R8 R31
 #[test]
 fn a_sweep_goes_on_past_a_file_it_cannot_delete() {
