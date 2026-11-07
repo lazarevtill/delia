@@ -526,7 +526,7 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     #expect(recording.header.status == .recording && recording.header.title == "private-title" && recording.header.startMs > 1)
     #expect(recording.body.myNotes == "typed before Record")
     #expect(published.first == .recording && controller.lastID == second.header.id)
-    #expect(!(await controller.readLevels()).isEmpty)
+    #expect(try await !controller.readLevels().isEmpty)
     controller.pause(); #expect(controller.pauseState == .paused && controller.paused)
     controller.resume(); #expect(controller.pauseState == .resuming && controller.paused)
     controller.pause(); #expect(controller.pauseState == .paused) // Pause wins over the Resume in progress
@@ -539,7 +539,7 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     let saved = try await store.load(second.header.id)
     #expect(saved.header.status == .processing && saved.header.recorded == [.microphone])
     #expect(published.last == .processing && boundaries == 1 && controller.pauseState == .running)
-    #expect(await controller.readLevels().isEmpty)
+    #expect(try await controller.readLevels().isEmpty)
 }
 
 // spec: recording R36
@@ -664,4 +664,20 @@ private actor CommandGate {
     #expect(controller.pauseState == .paused && controller.message == S.captureNoSource())
     #expect(gate.claim(.microphone) != nil)
     controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// spec: recording R36
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedLevelReadIsAnErrorNotAnEmptySourceList() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening { source, _, _, _ in try controllerHandle(source) } }
+    controller.record(); try await waitFor { controller.state == .recording }
+    #expect(try await controller.readLevels().count == CaptureSource.allCases.count)
+    controller.snapshotSession = { _ in throw CaptureRuleError.invalid }
+    await #expect(throws: CaptureRuleError.self) { try await controller.readLevels() }
+    controller.stop(); try await waitFor { controller.state == .idle }
+    #expect(try await controller.readLevels().isEmpty, "with no recording there is no source to read")
 }

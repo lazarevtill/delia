@@ -62,6 +62,7 @@ import os
     // The device side of Pause and Resume, which tests hold to put a command's arrival at the session out of order.
     var pauseSession: @Sendable (CaptureSession) async -> Void = { await $0.pause() }
     var resumeSession: @Sendable (CaptureSession) async throws -> Bool = { try await $0.resume() }
+    var snapshotSession: @Sendable (CaptureSession) async throws -> [SourceSnapshot] = { try await $0.snapshot() }
     init(store: NoteStore, config: CaptureConfig, name: String) {
         self.store = store; self.config = config; self.name = name
         persistStatus = { value in
@@ -291,8 +292,12 @@ import os
             if reopened { pauseState = .running; explicitlyPaused = false; transcription?.capturePaused(false) } else { pauseState = .paused }
         }
     }
-    /// Each source's level and state, read only when asked (the island while it shows); nothing is cached here.
-    func readLevels() async -> [SourceSnapshot] { (try? await session?.snapshot()) ?? [] }
+    /// Each source's level and state, read only when asked (the island while it shows); nothing is cached here. A
+    /// failed read throws, so it never looks like a recording without sources; with no recording there is none.
+    func readLevels() async throws -> [SourceSnapshot] {
+        guard let session else { return [] }
+        return try await snapshotSession(session)
+    }
     func pauseForCheck() async { pause(); await commands?.value }
     func resumeForCheck() async throws { resume(); await commands?.value }
 }
