@@ -298,6 +298,11 @@ private actor Recorder {
     #expect(try await !catalog.installed(set:"set"))
     try FileManager.default.removeItem(at:damaged);try body.prefix(100).write(to:damaged)
     #expect(try await !catalog.installed(set:"set"))
+    // A symlinked folder on the path is not installed either, though the file behind it is right.
+    let two=root.appending(path:"set/two"),elsewhere=root.appending(path:"elsewhere")
+    try FileManager.default.moveItem(at:two,to:elsewhere);try body.write(to:elsewhere.appending(path:"deep/model.bin"))
+    try FileManager.default.createSymbolicLink(at:two,withDestinationURL:elsewhere)
+    #expect(try await !catalog.installed(set:"set"))
     // A failed set emits nothing and keeps the file that did verify.
     do {try await catalog.verifyAndInstall(set:"broken",progress:{_,_ in});Issue.record("broken should fail")}catch ModelDownloadError.checksum{}
     #expect(try Data(contentsOf:root.appending(path:"broken/a"))==body)
@@ -329,6 +334,69 @@ private actor Recorder {
     #expect(try Data(contentsOf:firstFile)==body)
     #expect(!exists(root.appending(path:"between/b")))
     #expect(await recorder.events.count==4)
+}
+
+// spec: models R6
+@Test func cancelInFinalProgressEmitsNothing() async throws {
+    let server=try await Loopback();defer{server.close()}
+    let root=try models(server),recorder=Recorder()
+    let rows=[row("model",name:"solo/model.bin"),row("delay",name:"shared/model.bin")]
+    let catalog=try ModelCatalog(json:JSONEncoder().encode(rows),root:root,downloader:ModelDownloader(root:root,config:config,testOrigin:server.origin),
+        installed:{await recorder.add($0)})
+    // The last file's final report comes after it is in place; a cancel there still cancels the set.
+    let solo=root.appending(path:"solo/model.bin")
+    do {
+        try await catalog.verifyAndInstall(set:"solo",progress:{_,_ in if exists(solo) {await catalog.cancel(set:"solo")}})
+        Issue.record("a set cancelled in its final report should fail")
+    } catch is CancellationError {}
+    #expect(await recorder.events.isEmpty)
+    // A request that joined such a set is cancelled with it.
+    let shared=root.appending(path:"shared/model.bin")
+    let owner=Task {try await catalog.verifyAndInstall(set:"shared",progress:{_,_ in if exists(shared) {await catalog.cancel(set:"shared")}})}
+    #expect(try await eventually{try server.requests("delay").count==1})
+    let joined=Task {try await catalog.verifyAndInstall(set:"shared",progress:{_,_ in})}
+    for task in [owner,joined] {
+        do {try await task.value;Issue.record("a cancelled set should fail for every waiter")}catch is CancellationError{}
+    }
+    #expect(await recorder.events.isEmpty)
+}
+
+// spec: models R4 R6
+@Test func failedFlushAndInspectionAreErrors() async throws {
+    let server=try await Loopback();defer{server.close()}
+    let root=try models(server),model=row("model")
+    // A folder that cannot be flushed after the rename fails the install; the file is in place and verifies next time.
+    let unflushed=ModelDownloader(root:root,config:config,testOrigin:server.origin,syncFolder:{_ in errno=EIO;return -1})
+    do {try await unflushed.install(model);Issue.record("a failed folder flush should fail")}catch ModelDownloadError.rename{}
+    #expect(try Data(contentsOf:root.appending(path:model.name))==body)
+    try await ModelDownloader(root:root,config:config,testOrigin:server.origin).install(model)
+    #expect(try server.requests("model").count==1)
+    // A path that cannot be inspected is an error, not a missing file.
+    let rows=[row("model",name:"locked/inner/model.bin")]
+    let catalog=try ModelCatalog(json:JSONEncoder().encode(rows),root:root,downloader:ModelDownloader(root:root,config:config,testOrigin:server.origin),
+        installed:{_ in})
+    #expect(try await !catalog.installed(set:"locked"))
+    let locked=root.appending(path:"locked")
+    try FileManager.default.createDirectory(at:locked.appending(path:"inner"),withIntermediateDirectories:true)
+    try FileManager.default.setAttributes([.posixPermissions:0],ofItemAtPath:locked.path)
+    defer{try? FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:locked.path)}
+    await #expect(throws:ModelDownloadError.path) {try await catalog.installed(set:"locked")}
+}
+
+// spec: models R1
+@Test func malformedManifestIsAManifestError() async throws {
+    let root=FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)
+    let downloader=ModelDownloader(root:root,config:config)
+    let good=#"{"name":"set/a","url":"https://huggingface.co/a/resolve/0123456789012345678901234567890123456789/a","sha256":"\#(hash)","size":1,"license":"MIT","origin":"o","allowedRedirectHosts":["huggingface.co"]}"#
+    let manifests=["[{","{}","null","[1]",#"[{"name":"set/a"}]"#,
+        good.replacingOccurrences(of:#""size":1"#,with:#""size":"1""#),good.replacingOccurrences(of:#","license":"MIT""#,with:""),
+        good.replacingOccurrences(of:#""allowedRedirectHosts":["huggingface.co"]"#,with:#""allowedRedirectHosts":"huggingface.co""#),
+        good.replacingOccurrences(of:#""url":"https://huggingface.co/a/resolve/0123456789012345678901234567890123456789/a""#,with:#""url":7"#)]
+    for json in manifests {
+        #expect(throws:ModelDownloadError.manifest,"\(json)") {_=try ModelCatalog(json:Data(json.utf8),root:root,downloader:downloader,installed:{_ in})}
+    }
+    _=try ModelCatalog(json:Data("[\(good)]".utf8),root:root,downloader:downloader,installed:{_ in})
+    #expect(!exists(root))
 }
 
 // spec: models R4 R6

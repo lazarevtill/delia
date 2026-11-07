@@ -74,16 +74,18 @@ private final class RefuseAutomaticRedirects: NSObject, URLSessionTaskDelegate, 
 public actor ModelDownloader {
     private let root: URL, config: DownloadConfig
     private let move: (@Sendable (URL,URL)throws->Void)?
+    private let syncFolder: @Sendable (Int32)->Int32
     private var jobs: [String:Task<Void,Error>]=[:]
     private let testOrigin: URL?
     public init(root:URL,config:DownloadConfig) {
         self.root=root;self.config=config;testOrigin=nil
-        move=nil
+        move=nil;syncFolder={fsync($0)}
     }
     // Test-target-only seam: no product caller can enable HTTP or replace a destination. Requests go to `testOrigin`
     // plus the last path part of the https URL being fetched; redirects are still checked against the https URL.
-    init(root:URL,config:DownloadConfig,testOrigin:URL,move:(@Sendable(URL,URL)throws->Void)?=nil) {
-        self.root=root;self.config=config;self.testOrigin=testOrigin;self.move=move
+    init(root:URL,config:DownloadConfig,testOrigin:URL,move:(@Sendable(URL,URL)throws->Void)?=nil,
+         syncFolder:@escaping @Sendable(Int32)->Int32={fsync($0)}) {
+        self.root=root;self.config=config;self.testOrigin=testOrigin;self.move=move;self.syncFolder=syncFolder
     }
     /// Verifies or fetches `row`, reporting the bytes of it on disk; a second call for the same row joins the first.
     /// Throws a `ModelDownloadError`, or `CancellationError` after `cancel`.
@@ -142,13 +144,14 @@ public actor ModelDownloader {
             do {
                 if let move {try move(d.target.appendingPathExtension("part"),d.target)}
                 else {guard renameat(d.fd,d.part,d.fd,d.name)==0 else {throw ModelDownloadError.rename}}
-                _=fsync(d.fd);return
+                break
             } catch {
                 if attempt+1==config.renameAttempts {throw ModelDownloadError.rename}
                 try await Task.sleep(for:.milliseconds(config.renameRetryMs))
             }
         }
-        throw ModelDownloadError.rename
+        // The file is in place either way; a failed folder flush is reported, and the next install finds it verified.
+        guard syncFolder(d.fd)==0 else {throw ModelDownloadError.rename}
     }
     private func download(_ row:DownloadRow,progress:@escaping @Sendable(Int) async->Void) async throws {
         try validateDownloadRows([row])
