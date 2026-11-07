@@ -48,6 +48,7 @@ pub fn open(
         }
         NotesEvent::Recorder(status) => {
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
+            crate::tray::recorder(&handle, status);
         }
         NotesEvent::NeedsEngine(kind) => handle.state::<crate::setup::Setup>().prefer(kind),
     });
@@ -79,11 +80,11 @@ pub fn open(
 /// Numbers each status the window is sent, by event or by answer, so it keeps the newest whichever arrives last.
 static NEXT_STATUS: AtomicU64 = AtomicU64::new(1);
 
-/// The payload of `notes-changed`. Its shape, and those of the other two events, are pinned by
+/// The payload of `notes-changed` and `open-note`. Its shape, and those of the other events, are pinned by
 /// `ui/tests/fixtures/events.json`, which the page's tests read too.
 #[derive(Serialize)]
-struct Changed<'a> {
-    id: &'a str,
+pub(crate) struct Changed<'a> {
+    pub(crate) id: &'a str,
 }
 
 /// One note as the list shows it.
@@ -247,8 +248,8 @@ fn parse_language(text: &str) -> Result<Language, String> {
     Language::parse(text).ok_or_else(|| s::error_unexpected(text))
 }
 
-/// What the window says when a note action is refused.
-fn action_error(error: ActionError) -> String {
+/// What the window and the tray say when a note action is refused.
+pub(crate) fn action_error(error: ActionError) -> String {
     match error {
         ActionError::NoNote => s::notes_error_gone(),
         ActionError::NotRecording => s::record_error_not_recording(),
@@ -393,14 +394,22 @@ pub async fn notes_start(
 ) -> Result<String, String> {
     let notes = Arc::clone(&state.notes);
     let language = state.settings.lock().unwrap().meeting_language;
-    tauri::async_runtime::spawn_blocking(move || {
-        let (title, stamp) = titled_now();
-        notes
-            .start(title, stamp, language, into.as_deref())
-            .map_err(start_error)
-    })
-    .await
-    .map_err(join_error)?
+    tauri::async_runtime::spawn_blocking(move || record(&notes, language, into.as_deref()))
+        .await
+        .map_err(join_error)?
+}
+
+/// The one Record of the window and the tray (R25, R37): a recording in `language`, into the draft `into` names when
+/// it is one, else into a new note (note R14). It blocks while the devices open.
+pub(crate) fn record(
+    notes: &Notes,
+    language: Language,
+    into: Option<&str>,
+) -> Result<String, String> {
+    let (title, stamp) = titled_now();
+    notes
+        .start(title, stamp, language, into)
+        .map_err(start_error)
 }
 
 /// Note R14, setup R13: the draft the first window of a first run opens on; `None`, logged, when it can't be made.
@@ -534,6 +543,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Changed { id }).unwrap(),
             fixture["notes-changed"]
+        );
+        assert_eq!(
+            serde_json::to_value(Changed { id }).unwrap(),
+            fixture["open-note"]
         );
         let progress = progress_view(&Progress {
             id: id.into(),

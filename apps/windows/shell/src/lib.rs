@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use strings::s;
 use tauri::{
-    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
-    WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    Window, WindowEvent,
 };
 use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -88,7 +88,6 @@ pub fn run() {
             let dir = DataDir::system()
                 .unwrap_or_else(|e| data_folder_failed(&app.config().identifier, &e));
             log_to_data_folder(&dir);
-            tray::create(app)?;
             let store = delia_store::notes::NoteStore::open(&dir)?;
             let models = dir.root().join("models");
             let notes_dir = delia_store::DataDir::at(dir.root().to_path_buf())?;
@@ -105,6 +104,8 @@ pub fn run() {
             });
             // The notes open after the setup state: their runner then finds the models setup reports installed.
             app.manage(notes::open(app.handle(), models, store, notes_dir));
+            // The tray after the notes: its menu reads the last note (recording R37).
+            tray::create(app)?;
             // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login
             // makes neither the window nor a draft (R18); the first Open does.
             if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {
@@ -246,26 +247,33 @@ fn shown_maximized(placement: &WINDOWPLACEMENT) -> bool {
             && placement.flags & WPF_RESTORETOMAXIMIZED != 0)
 }
 
-/// A new main window, hidden; `None` when one is already being made, which then shows itself as its caller does.
-fn main_window(app: &AppHandle) -> tauri::Result<Option<WebviewWindow>> {
+/// A new main window, hidden, at the path `at` or else where the closed one was; `None` when one is already being
+/// made, which then shows itself as its caller does.
+fn main_window(app: &AppHandle, at: Option<String>) -> tauri::Result<Option<WebviewWindow>> {
     let state = app.state::<MainWindow>();
     if state.building.swap(true, Ordering::SeqCst) {
         return Ok(None);
     }
-    let made = make_window(app, &state);
+    let made = make_window(app, &state, at);
     state.building.store(false, Ordering::SeqCst);
     made.map(Some)
 }
 
-/// The window from tauri.conf.json, hidden, where the closed one was: at its URL (`window_path`), and at its place on
-/// the screen. Its WebView2 profile, `EBWebView`, goes in the data folder.
-fn make_window(app: &AppHandle, state: &MainWindow) -> tauri::Result<WebviewWindow> {
+/// The window from tauri.conf.json, hidden, at the path `at` or else where the closed one was: at its URL
+/// (`window_path`), and at its place on the screen. Its WebView2 profile, `EBWebView`, goes in the data folder.
+fn make_window(
+    app: &AppHandle,
+    state: &MainWindow,
+    at: Option<String>,
+) -> tauri::Result<WebviewWindow> {
     let closed = state.closed.lock().unwrap().clone();
-    let path = window_path(
-        closed.url.as_ref(),
-        app.state::<Setup>().is_complete(),
-        || notes::first_run_draft(app),
-    );
+    let path = at.unwrap_or_else(|| {
+        window_path(
+            closed.url.as_ref(),
+            app.state::<Setup>().is_complete(),
+            || notes::first_run_draft(app),
+        )
+    });
     let mut config = app.config().app.windows[0].clone();
     config.url = WebviewUrl::App(path.into());
     let window = WebviewWindowBuilder::from_config(app, &config)?
@@ -322,18 +330,38 @@ fn window_path(
         }
         None if setup_complete => "index.html".into(),
         None => match draft() {
-            Some(id) => format!("index.html?note={id}#notes"),
+            Some(id) => note_path(&id),
             None => "index.html#setup".into(),
         },
     }
 }
 
+/// The window's path on a note in Notes (`apps/windows/ui/src/lib/view.ts`).
+fn note_path(id: &str) -> String {
+    format!("index.html?note={id}#notes")
+}
+
 /// Shows, restores and focuses the main window, made again if it was closed: from the tray, and when Delia is
 /// launched a second time.
 fn show_main(app: &AppHandle) {
+    show_window(app, None);
+}
+
+/// Open last note (recording R37): the window on that note in Notes. An open window goes there as a click in its list
+/// does, so the My notes it leaves are saved (note R12); a closed one is made again on it.
+fn show_note(app: &AppHandle, id: &str) {
+    if app.get_webview_window("main").is_some() {
+        let _ = app.emit("open-note", &notes::Changed { id });
+    }
+    show_window(app, Some(note_path(id)));
+}
+
+/// Shows, restores and focuses the main window, made again at the path `at`, or where the closed one was, if it was
+/// closed.
+fn show_window(app: &AppHandle, at: Option<String>) {
     let window = match app.get_webview_window("main") {
         Some(window) => window,
-        None => match main_window(app) {
+        None => match main_window(app, at) {
             Ok(Some(window)) => window,
             // Another Open is making the window, and shows it when it is made.
             Ok(None) => return,
@@ -354,7 +382,15 @@ fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "%LOCALAPPDATA%".into());
     let folder = PathBuf::from(base).join(identifier);
-    let text = s::error_data_folder(&folder.display().to_string(), &error.to_string());
+    error_dialog(&s::error_data_folder(
+        &folder.display().to_string(),
+        &error.to_string(),
+    ));
+    std::process::exit(1);
+}
+
+/// A native error dialog with no owner window, for what has no window to say it in.
+fn error_dialog(text: &str) {
     let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
     let caption: Vec<u16> = s::app_name().encode_utf16().chain([0]).collect();
     // SAFETY: both buffers are NUL-terminated UTF-16 that outlive the call; the dialog has no owner window.
@@ -366,7 +402,6 @@ fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
             MB_OK | MB_ICONERROR,
         )
     };
-    std::process::exit(1);
 }
 
 #[cfg(test)]

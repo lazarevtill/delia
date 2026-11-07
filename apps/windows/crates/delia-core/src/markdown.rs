@@ -49,8 +49,8 @@ pub fn markdown(note: &Note, labels: &MarkdownLabels) -> String {
         .join("\n")
 }
 
-/// `m:ss`, or `h:mm:ss` from one hour on.
-fn clock(ms: u64) -> String {
+/// `m:ss`, or `h:mm:ss` from one hour on: a line's start in the export, and the elapsed time in the tray menu.
+pub fn clock(ms: u64) -> String {
     let s = ms / 1000;
     if s >= 3600 {
         format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)

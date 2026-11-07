@@ -104,6 +104,11 @@
       }),
       listen<ProgressView>("notes-progress", (event) => (progress = event.payload)),
       listen<StatusView>("recorder-status", (event) => (status = newerStatus(status, event.payload))),
+      // Open last note in the tray (recording R37): the note and Notes, as a click in the list and the sidebar.
+      listen<NotesChanged>("open-note", (event) => {
+        selectNote(event.payload.id);
+        location.hash = "#notes";
+      }),
     ];
     void Promise.all(unlistens).then(() => {
       void invoke<StepView[]>("setup_view").then((view) => {
