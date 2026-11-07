@@ -188,7 +188,9 @@ pub fn download_file(
     {
         return Ok(());
     }
-    let part = dir.join(format!("{}.part", file.file()));
+    let part_name = part_name(file);
+    remove_other_parts(dir, file, &part_name);
+    let part = dir.join(part_name);
     let result = fetch(http, file, &part, progress)
         .and_then(|()| fs::rename(&part, &target).map_err(io_error));
     // R3, R5: wrong bytes never stay; a download cut off, or a checked file whose rename failed, stays to go on from.
@@ -199,6 +201,42 @@ pub fn download_file(
         let _ = fs::remove_file(&part);
     }
     result
+}
+
+/// R5: where `file` is staged, `<file>.<the first 16 hex digits of its sha256>.part`, so a `.part` of another version
+/// of the file is never resumed.
+fn part_name(file: &ModelFile) -> String {
+    let sha256 = file.sha256.get(..16).unwrap_or(&file.sha256);
+    format!("{}.{}.part", file.file(), sha256.to_ascii_lowercase())
+}
+
+/// R5: deletes the `.part` files that other versions of `file` left in `dir`: one named after another sha256, or one
+/// named `<file>.part`, without a sha256. A file that can't be deleted is left; it is never resumed.
+fn remove_other_parts(dir: &Path, file: &ModelFile, keep: &str) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|name| *name != keep) else {
+            continue;
+        };
+        let other = match name
+            .strip_prefix(file.file())
+            .and_then(|rest| rest.strip_suffix(".part"))
+        {
+            Some("") => true,
+            Some(rest) => {
+                rest.len() == 17
+                    && rest.starts_with('.')
+                    && rest[1..].bytes().all(|b| b.is_ascii_hexdigit())
+            }
+            None => false,
+        };
+        if other {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Puts the checked file in `part`, going on from the bytes an earlier attempt left there (R5): all of them with the
@@ -468,6 +506,11 @@ mod tests {
     /// The sha256 of `b"abc"`, from FIPS 180-2.
     const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
+    /// Where `row`'s file is staged (R5): named after the first 16 hex digits of its sha256.
+    fn part(dir: &Path) -> PathBuf {
+        dir.join(format!("model.bin.{}.part", &ABC[..16]))
+    }
+
     fn row(url: &str, size: u64, sha256: &str) -> ModelFile {
         ModelFile {
             name: "test-set/model.bin".to_string(),
@@ -579,10 +622,7 @@ mod tests {
     fn download_checks_size_and_sha256_and_renames() {
         let server = serve(|path| ok(if path == "/right" { b"abc" } else { b"abd" }));
         let tmp = TempDir::new("checks");
-        let (target, part) = (
-            tmp.path().join("model.bin"),
-            tmp.path().join("model.bin.part"),
-        );
+        let (target, part) = (tmp.path().join("model.bin"), part(tmp.path()));
         let mut seen = 0;
         let right = row(&format!("{}/right", server.url), 3, ABC);
         download_file(&Http::loopback(), &right, tmp.path(), &mut |n| seen = n).unwrap();
@@ -612,7 +652,7 @@ mod tests {
             "{result:?}"
         );
         assert!(!tmp.path().join("model.bin").exists());
-        assert!(!tmp.path().join("model.bin.part").exists());
+        assert!(!part(tmp.path()).exists());
     }
 
     #[test]
@@ -633,7 +673,7 @@ mod tests {
             matches!(&result, Err(NetError::TooLong { file }) if file == "model.bin"),
             "{result:?}"
         );
-        assert!(!tmp.path().join("model.bin.part").exists());
+        assert!(!part(tmp.path()).exists());
     }
 
     #[test]
@@ -648,12 +688,40 @@ mod tests {
         let file = row(&format!("{}/model.bin", server.url), 3, ABC);
         for left in [&b"left by an earlier attempt"[..], b"abd"] {
             let _ = fs::remove_file(tmp.path().join("model.bin"));
-            fs::write(tmp.path().join("model.bin.part"), left).unwrap();
+            fs::write(part(tmp.path()), left).unwrap();
             download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {}).unwrap();
             assert_eq!(fs::read(tmp.path().join("model.bin")).unwrap(), b"abc");
-            assert!(!tmp.path().join("model.bin.part").exists());
+            assert!(!part(tmp.path()).exists());
         }
         assert_eq!(*ranges.lock().unwrap(), [None, None], "both from the start");
+    }
+
+    #[test]
+    fn a_part_of_another_version_of_the_file_is_never_resumed_and_is_removed() {
+        let ranges = Arc::new(Mutex::new(Vec::new()));
+        let seen = ranges.clone();
+        let server = serve_ranged(move |_, range| {
+            seen.lock().unwrap().push(range.map(str::to_string));
+            ok(b"abc")
+        });
+        let tmp = TempDir::new("other-version");
+        // Left by other versions of the file: one of an earlier sha256, and one named without a sha256. Each begins as
+        // the current file does, so resuming either would look right until the end.
+        let older = tmp.path().join("model.bin.0123456789abcdef.part");
+        let unnamed = tmp.path().join("model.bin.part");
+        fs::write(&older, b"a").unwrap();
+        fs::write(&unnamed, b"ab").unwrap();
+        // Another file's part is not this file's.
+        let other_file = tmp.path().join("model.bin.extra.part");
+        fs::write(&other_file, b"x").unwrap();
+        let file = row(&format!("{}/model.bin", server.url), 3, ABC);
+        download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {}).unwrap();
+        assert_eq!(fs::read(tmp.path().join("model.bin")).unwrap(), b"abc");
+        assert_eq!(*ranges.lock().unwrap(), [None], "downloaded from the start");
+        assert!(!older.exists(), "the earlier version's part is removed");
+        assert!(!unnamed.exists(), "so is the part named without a sha256");
+        assert!(!part(tmp.path()).exists());
+        assert!(other_file.exists());
     }
 
     /// The head of a `206` answer with `body`, the bytes of a `total`-byte file from `from`.
@@ -684,12 +752,12 @@ mod tests {
         let file = row(&format!("{}/model.bin", server.url), 3, ABC);
         let cut = download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {});
         assert!(matches!(cut, Err(NetError::Network(_))), "{cut:?}");
-        assert_eq!(fs::read(tmp.path().join("model.bin.part")).unwrap(), b"a");
+        assert_eq!(fs::read(part(tmp.path())).unwrap(), b"a");
 
         let mut seen = Vec::new();
         download_file(&Http::loopback(), &file, tmp.path(), &mut |n| seen.push(n)).unwrap();
         assert_eq!(fs::read(tmp.path().join("model.bin")).unwrap(), b"abc");
-        assert!(!tmp.path().join("model.bin.part").exists());
+        assert!(!part(tmp.path()).exists());
         assert_eq!(seen, [3], "progress counts the byte already there");
         assert_eq!(
             *ranges.lock().unwrap(),
@@ -701,7 +769,7 @@ mod tests {
     fn a_server_that_ignores_the_range_sends_the_file_again_from_the_start() {
         let server = serve_ranged(|_, _| ok(b"abc"));
         let tmp = TempDir::new("range-ignored");
-        fs::write(tmp.path().join("model.bin.part"), b"a").unwrap();
+        fs::write(part(tmp.path()), b"a").unwrap();
         let file = row(&format!("{}/model.bin", server.url), 3, ABC);
         download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {}).unwrap();
         assert_eq!(fs::read(tmp.path().join("model.bin")).unwrap(), b"abc");
@@ -716,11 +784,11 @@ mod tests {
         });
         let tmp = TempDir::new("resume-wrong");
         // Not the file's first byte.
-        fs::write(tmp.path().join("model.bin.part"), b"x").unwrap();
+        fs::write(part(tmp.path()), b"x").unwrap();
         let file = row(&format!("{}/model.bin", server.url), 3, ABC);
         let wrong = download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {});
         assert!(matches!(wrong, Err(NetError::Checksum { .. })), "{wrong:?}");
-        assert!(!tmp.path().join("model.bin.part").exists());
+        assert!(!part(tmp.path()).exists());
         download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {}).unwrap();
         assert_eq!(fs::read(tmp.path().join("model.bin")).unwrap(), b"abc");
     }
@@ -735,12 +803,12 @@ mod tests {
         let file = row(&format!("{}/model.bin", server.url), 3, ABC);
         let failed = download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {});
         assert!(matches!(failed, Err(NetError::Io(_))), "{failed:?}");
-        assert_eq!(fs::read(tmp.path().join("model.bin.part")).unwrap(), b"abc");
+        assert_eq!(fs::read(part(tmp.path())).unwrap(), b"abc");
 
         fs::remove_dir_all(&target).unwrap();
         download_file(&Http::loopback(), &file, tmp.path(), &mut |_| {}).unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"abc");
-        assert!(!tmp.path().join("model.bin.part").exists());
+        assert!(!part(tmp.path()).exists());
         assert_eq!(
             server.requests.load(Ordering::SeqCst),
             1,
