@@ -1,6 +1,6 @@
 # Mascot motion
 
-The static states and three animated SVG references in `shared/brand/mascot/`, their reduced-motion branches, and the Mac's `apps/mac/App/Mascot/MascotView.swift`.
+The static states and three animated SVG references in `shared/brand/mascot/`, their reduced-motion branches, and the Mac's `apps/mac/App/Mascot/MascotView.swift` and `apps/mac/App/Mascot/MascotMotion.swift`.
 
 Neither app loads these animated files. Both tray icons are still: the Mac's is the solid art, and Windows' is the solid art at rest and the recording art while recording. The Mac's `MascotView` draws the listening wave, a blink and the ready turn itself, from the still SVGs ([Mac mascot view](#mac-mascot-view)); no window shows it yet. Windows has no mascot motion code, and neither app has meeting-detection motion.
 
@@ -23,16 +23,16 @@ The idle and ready SVGs disable their CSS animations under `prefers-reduced-moti
 
 ## Mac mascot view
 
-`MascotView` draws her in a `Canvas` from `delia-base.svg`, `delia-recording.svg` and `delia-ready.svg`, sized to fit its frame, with the timings of `shared/config/presence.json`. A `TimelineView` drives the frames only for the ready turn, and only while the view is visible; at rest no timer runs.
+`MascotView` draws her in a `Canvas` from `delia-base.svg`, `delia-recording.svg` and `delia-ready.svg`, sized to fit its frame, with the timings of `shared/config/presence.json`. Her clocks are in `MascotMotion`: one blink, the end of the ready turn and the wave's cap. A `TimelineView` drives frames only for the ready turn, and only while the view is visible; at rest no timer runs. The Canvas redraws only when the frame it draws changes.
 
 | State | What it draws |
 |---|---|
 | Idle | The base art, still. |
-| Listening | The recording art's body and eyes, scaled and moved by its group transform, and the red light where its file places it. The wave replaces the bottom segment at the sampled level, 0 to 1 ([Brand identity](identity.md)). It redraws only when the level it is given changes, never on a clock, and `presence.json` may not read the level faster than `waveFps` (`levelIntervalMs` ≥ 1000 / `waveFps`). |
+| Listening | The recording art's body and eyes, scaled and moved by its group transform, and the red light where its file places it. The wave replaces the bottom segment at the sampled level, 0 to 1 ([Brand identity](identity.md)). The wave redraws at most `waveFps` times a second: a level that comes within one frame of the last redraw waits for that frame's end, and only the newest waiting level is drawn. `presence.json` may not read the level faster than that either (`levelIntervalMs` ≥ 1000 / `waveFps`). |
 | Paused | The listening drawing without the wave, with the light in the `muted` token. |
 | Ready | One linear turn of `readySpinMs` about the body's own centre, at most `waveFps` frames a second. The check appears at `readyCheckMs` and stays; the timeline then stops. When the view is not visible, the check lands at once and nothing turns. |
 
-- **Blink:** one blink at a time, only while visible: after a random wait from `blinkMinMs` to `blinkMaxMs`, the eyes close to short lines for `blinkMs`. It draws twice, at the close and at the open, with no frames in between.
-- **Reduce Motion:** no wave, no turn and no blink; the ready check shows at once. The light and the still shapes stay.
+- **Blink:** only while she is listening or paused, visible and with motion allowed; never at rest in Idle, nor in Ready. One blink at a time: after a random wait from `blinkMinMs` to `blinkMaxMs`, the eyes close to short lines for `blinkMs`. It draws twice, at the close and at the open, with no frames in between. Leaving those states, hiding her or turning on Reduce Motion cancels the pending blink and opens her eyes.
+- **Reduce Motion:** no wave, no turn and no blink, and nothing is scheduled; the ready check shows at once. The light and the still shapes stay.
 - **Colours:** the body takes the base file's gradient stops, corner to corner of the body's box, turning with her; the eyes take the `eyes` token. Whatever the system appearance, the light takes the dark mode's `recording` token (`muted` when paused) and the check its `success` token ([Brand colours](colours.md)).
 - **Accessibility:** one image element with the label its caller passes.
