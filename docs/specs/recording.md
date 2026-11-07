@@ -70,10 +70,10 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 - **R18** Consecutive words of one speaker join a line only when the next word starts less than `pauseSeconds` after the previous one ends and its end keeps the line strictly under `maxLineSeconds`. A word that cannot join starts its own line; a single long word is not split.
 - **R19** Microphone words are the user's, Me. A word from the computer's sound goes to the voice whose turn contains its midpoint, else to the nearest turn strictly less than `assignWithinSeconds` away, else to one voice shared by the others.
 - **R20** A microphone line is echo, and is dropped, when the computer's sound has the same words at the same time:
-  - For a line of two words or more: at least `echoShare` of its normalized words appear in system lines overlapping it within `echoMarginSeconds`.
-  - For a single word: that normalized word appears in a system line overlapping it within `echoMarginOneWordSeconds`.
+  - For a line of two words or more: at least `echoShare` of its normalized words appear among the computer's words that overlap it within `echoMarginSeconds`.
+  - For a single word: that normalized word appears among the computer's words that overlap it within `echoMarginOneWordSeconds`.
 
-  Normalization is the speech test normalization ([Speech](speech.md)). Matching uses membership, not word order or occurrence counts; each repeated microphone word can match the same system word.
+  Each of the computer's words counts by its own time, not by the line it is in, which can run for `maxLineSeconds`. Normalization is the speech test normalization ([Speech](speech.md)). Matching uses membership, not word order or occurrence counts; each repeated microphone word can match the same system word.
 - **R21** Lines are in time order, with ids `l1`, `l2`, …. Me comes first among the speakers, when Me has lines or there are no system words. The others follow as "Person 2", "Person 3", … in the order they first speak, with colours 0, 1, 2, … (as [the note file](note.md) fixes them: `me` 0, `p2` 1, `p3` 2).
 - **R22** At launch, every note saved as recording or processing is run from `stop`, so a call cut short by a crash or a quit still gets its transcript; one saved as recording becomes processing in memory before it waits its turn, and a save is attempted. A failed save is logged; the next launch can still read recording from disk. A missing end time becomes the start plus its longest recording. Audio left in the folder of a ready note is swept by the retention budget (R31). A failed note keeps its audio and waits for Retry.
 

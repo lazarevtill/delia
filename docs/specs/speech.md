@@ -66,7 +66,7 @@ Windows selects an engine for both recording sources; it does not switch languag
 | `transcript.pauseSeconds` | 1.4 | Words of one speaker this far apart or further start a new line ([Recording and transcription](recording.md) R18). |
 | `transcript.maxLineSeconds` | 40 | Joining a word must leave the line strictly shorter than this; a single word is not split ([Recording and transcription](recording.md) R18). |
 | `transcript.assignWithinSeconds` | 2.0 | A word outside every turn must be strictly nearer than this to join the nearest turn ([Recording and transcription](recording.md) R19). |
-| `transcript.echoMarginSeconds` | 1.5 | How far a system line may sit from a microphone line of two words or more and still prove it echo ([Recording and transcription](recording.md) R20). |
+| `transcript.echoMarginSeconds` | 1.5 | How far a word of the computer's sound may sit from a microphone line of two words or more and still prove it echo ([Recording and transcription](recording.md) R20). |
 | `transcript.echoMarginOneWordSeconds` | 0.8 | The same for a single-word microphone line ([Recording and transcription](recording.md) R20). |
 | `transcript.echoShare` | 0.6 | The share of a line's words the computer's sound must repeat for it to be echo ([Recording and transcription](recording.md) R20). |
 | `diarizer.set` | `diarizer-pyannote3-campplus` | The diarizer's model set in `shared/config/models.json`: pyannote's segmentation and the CAM++ speaker embedding. |

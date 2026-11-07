@@ -125,14 +125,18 @@ fn lines(words: &[(String, TimedWord)], params: &BuildParams) -> Vec<Draft> {
     out
 }
 
-fn overlaps(a: &Draft, b: &Draft, margin: f64) -> bool {
-    a.start < b.end + margin && b.start < a.end + margin
-}
-
 /// R20: a microphone line is echo, and is dropped, when the computer's sound has the same words at the same time.
-/// For a line of two words or more: at least `share` of its words appear in system lines overlapping it within
-/// `margin`. For a single word: that word appears in a system line overlapping it within `one_word_margin`.
-fn removing_echo(mine: &[Draft], others: &[Draft], params: &BuildParams) -> Vec<Draft> {
+/// For a line of two words or more: at least `share` of its words appear among the computer's words that overlap it
+/// within `margin`. For a single word: that word appears among the computer's words that overlap it within
+/// `one_word_margin`. The computer's words count one by one, not by their line, which can run for `maxLineSeconds`.
+fn removing_echo(mine: &[Draft], others: &[TimedWord], params: &BuildParams) -> Vec<Draft> {
+    let near = |line: &Draft, margin: f64| -> Vec<String> {
+        others
+            .iter()
+            .filter(|o| o.start < line.end + margin && line.start < o.end + margin)
+            .flat_map(|o| normalized_words(&o.text))
+            .collect()
+    };
     mine.iter()
         .filter(|line| {
             let words = normalized_words(&line.text);
@@ -140,16 +144,9 @@ fn removing_echo(mine: &[Draft], others: &[Draft], params: &BuildParams) -> Vec<
                 let Some(first) = words.first() else {
                     return true;
                 };
-                return !others.iter().any(|o| {
-                    overlaps(o, line, params.echo_margin_one_word_s)
-                        && normalized_words(&o.text).contains(first)
-                });
+                return !near(line, params.echo_margin_one_word_s).contains(first);
             }
-            let near: Vec<String> = others
-                .iter()
-                .filter(|o| overlaps(o, line, params.echo_margin_s))
-                .flat_map(|o| normalized_words(&o.text))
-                .collect();
+            let near = near(line, params.echo_margin_s);
             if near.is_empty() {
                 return true;
             }
@@ -178,7 +175,7 @@ pub fn build(
         params,
     );
     let their_lines = lines(&assign(others, turns, params.assign_within_s), params);
-    let mut all = removing_echo(&my_lines, &their_lines, params);
+    let mut all = removing_echo(&my_lines, others, params);
     // R21: Me is listed for lines that survived echo removal, not for lines that were the others heard again.
     let me_has_lines = !all.is_empty();
     all.extend(their_lines);
@@ -244,7 +241,7 @@ pub fn build_room(
             .collect::<Vec<_>>(),
         params,
     );
-    let mut all = removing_echo(&room_lines, &their_lines, params);
+    let mut all = removing_echo(&room_lines, system, params);
     all.extend(their_lines);
     all.sort_by(|a, b| a.start.total_cmp(&b.start));
     let mut speakers: Vec<Speaker> = Vec::new();
@@ -477,27 +474,54 @@ mod tests {
                 w("oui", 10.0, 10.2),
             ],
         );
-        let others = draft(
-            "A",
-            &[
-                w("on", 1.05, 1.15),
-                w("se", 1.25, 1.35),
-                w("voit", 1.45, 1.65),
-                w("demain", 1.75, 2.05),
-            ],
-        );
+        let others = [
+            w("on", 1.05, 1.15),
+            w("se", 1.25, 1.35),
+            w("voit", 1.45, 1.65),
+            w("demain", 1.75, 2.05),
+        ];
         let kept = removing_echo(&mine, &others, &params());
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].text, "oui");
 
         // A single word that comes back within the one-word margin is echo too.
         let mine = draft("me", &[w("exactement", 4.0, 4.3), w("merci", 9.0, 9.2)]);
-        let others = draft("A", &[w("exactement", 4.1, 4.4)]);
+        let others = [w("exactement", 4.1, 4.4)];
         let kept = removing_echo(&mine, &others, &params());
         assert_eq!(
             kept.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
             ["merci"]
         );
+    }
+
+    // spec: recording R20
+    #[test]
+    fn echo_is_matched_against_the_others_words_near_the_line_not_their_whole_line() {
+        // The others talk without a pause from 1 s to 30 s: one line, which overlaps everything the user says.
+        let mut others: Vec<TimedWord> = (1..=30)
+            .map(|s| w("mot", s as f64, s as f64 + 0.5))
+            .collect();
+        others[28] = w("oui", 29.0, 29.5);
+        for (i, text) in ["on", "se", "voit", "demain"].into_iter().enumerate() {
+            others[19 + i] = w(text, 20.0 + i as f64, 20.5 + i as f64);
+        }
+        assert_eq!(lines(&assign(&others, &[], 2.0), &params()).len(), 1);
+        // The user says the same words ten seconds away from the others': not echo.
+        let mine = [
+            w("oui", 10.0, 10.2),
+            w("on", 13.0, 13.1),
+            w("se", 13.2, 13.3),
+            w("voit", 13.4, 13.6),
+            w("demain", 13.7, 14.0),
+        ];
+        let transcript = build(&mine, &others, &[], &params(), "Me", &person);
+        let me: Vec<&str> = transcript
+            .lines
+            .iter()
+            .filter(|l| l.speaker == "me")
+            .map(|l| l.text.as_str())
+            .collect();
+        assert_eq!(me, ["oui", "on se voit demain"]);
     }
 
     // spec: recording R21
