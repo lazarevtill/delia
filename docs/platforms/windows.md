@@ -25,6 +25,15 @@ The Windows app's identity, data folder, main window, tray icon and menu, island
 - Quit is in the tray menu. With the window open, Quit closes it as its close button does, so My notes are saved, and exits once it is gone. Quit during a call stops the recording as Stop does, and its transcript runs at the next launch ([Recording and transcription](../specs/recording.md) R22).
 - A sidebar leads to Home, Notes and Settings, and to Setup when setup was not complete at launch; every page works during setup. The shell tells the page whether setup was complete at launch as `globalThis.deliaSetupCompleteAtLaunch`, set when it makes the window. The page is the URL hash and the selected note the query, `?note=<id>` (`apps/windows/ui/src/lib/view.ts`), so a reload keeps both. Back and Forward change the page, not the note shown, and the URL keeps naming the note shown. With no window closed yet, the window opens on Home once setup is complete, else on `?note=<draft>#notes`, or on `#setup` when no draft can be made.
 - Colours come from the brand tokens, `shared/brand/tokens/delia-colours.css`, built into the front end. The `data-theme` attribute on `<html>` follows the system's light or dark mode, also when it changes while Delia runs.
+- In a Windows contrast theme WebView2 turns on forced colours (`forced-colors: active`): text, backgrounds and borders take the theme's system colours, and background gradients are dropped. Where a background, gradient or border colour alone carried meaning, the page draws it again in system colours under `@media (forced-colors: active)`:
+  - a source's level meter: the fill in `Highlight`, the track outlined in `CanvasText`;
+  - Record/Stop and Export: an edge in `ButtonText`, as the other buttons have;
+  - the selected note: `Highlight` with `HighlightText`, with `forced-color-adjust: none` so its text gets no backplate in the window colour;
+  - the sidebar: only the current page's bar shows, in `Highlight`; the other links' bars are `Canvas`;
+  - the step list: only a failed step's bar shows, in `CanvasText`.
+
+  Everything else, text, buttons with a border, fields and focus rings, takes the theme's colours as WebView2 forces them. This was checked with forced colours emulated through the DevTools protocol (`Emulation.setEmulatedMedia`), with a dark and a light colour scheme; a real contrast theme has not been tried.
+- No motion: the page has no CSS transitions or animations and no smooth scrolling, and the live transcript's jump to its bottom is instant. The island draws nothing between the recorder's reports. Windows' Animation effects setting therefore has nothing to stop in the window or the island.
 - Texts are in the system UI language ([Strings](../development/strings.md)), and `lang` on `<html>` names it.
 - Screen readers get each control's state and value, not only its name:
   - Record/Stop and Pause/Resume say their state in their label, which changes with it; they carry no `aria-pressed`, which would name the opposite action as pressed.

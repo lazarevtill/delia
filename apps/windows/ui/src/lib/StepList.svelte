@@ -81,4 +81,13 @@
   button:hover {
     background: var(--delia-bg);
   }
+  /* In a Windows contrast theme the transparent bars would show on every step: only a failed step's shows. */
+  @media (forced-colors: active) {
+    li {
+      border-left-color: Canvas;
+    }
+    li.failed {
+      border-left-color: CanvasText;
+    }
+  }
 </style>

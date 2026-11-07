@@ -428,4 +428,19 @@
   .exported {
     color: var(--delia-muted);
   }
+  /* In a Windows contrast theme the selected note takes its selection colours, and Export its button edge. Without
+     forced-color-adjust, the text would sit on a backplate of the window colour, as dark as HighlightText. */
+  @media (forced-colors: active) {
+    .note[aria-current="true"] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+    .note[aria-current="true"] .meta {
+      color: inherit;
+    }
+    button.export {
+      border: 1px solid ButtonText;
+    }
+  }
 </style>

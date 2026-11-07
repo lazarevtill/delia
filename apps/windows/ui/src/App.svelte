@@ -252,4 +252,16 @@
     overflow: auto;
     padding: 24px 32px;
   }
+  /* In a Windows contrast theme the transparent bars would show on every link: only the current page's shows, in its
+     selection colour instead of the gradient. */
+  @media (forced-colors: active) {
+    nav a {
+      border-left-color: Canvas;
+    }
+    nav a[aria-current="page"] {
+      /* The longhand: the build's minifier, lightningcss 1.33.0, writes the shorthand's `none` as nothing. */
+      border-image-source: none;
+      border-left-color: Highlight;
+    }
+  }
 </style>
