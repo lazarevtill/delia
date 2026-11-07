@@ -6,11 +6,15 @@ struct ElapsedText: View {
     let startMs: Int64
     let paused: Bool
     let visible: Bool
+    /// Only the clock, for the island, whose mascot shows recording or paused; VoiceOver still reads the whole line.
+    var compact = false
     var body: some View {
         TimelineView(.animation(minimumInterval: 1, paused: !visible)) { context in
             let clock = clockText(max(0, Int64(context.date.timeIntervalSince1970 * 1000) - startMs))
-            Text(paused ? S.recordPausedElapsed(clock) : S.recordElapsed(clock))
+            let line = paused ? S.recordPausedElapsed(clock) : S.recordElapsed(clock)
+            Text(compact ? clock : line)
                 .font(.system(.caption, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.7)
+                .accessibilityLabel(line)
         }
     }
 }

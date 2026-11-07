@@ -1039,4 +1039,34 @@ enum S {
         let ru = "{0}: во время звонка источник звука сменился, часть звука могла пропасть."
         return fill(pick(en, ru), [a0])
     }
+
+    static func islandOpen() -> String {
+        let en = "Open note"
+        let ru = "Открыть заметку"
+        return pick(en, ru)
+    }
+
+    static func islandNotesReady() -> String {
+        let en = "Notes ready"
+        let ru = "Заметки готовы"
+        return pick(en, ru)
+    }
+
+    static func islandMascotRecording() -> String {
+        let en = "Delia is recording"
+        let ru = "Delia записывает"
+        return pick(en, ru)
+    }
+
+    static func islandMascotPaused() -> String {
+        let en = "Delia is paused"
+        let ru = "Delia на паузе"
+        return pick(en, ru)
+    }
+
+    static func islandMascotReady() -> String {
+        let en = "Delia has your notes ready"
+        let ru = "Delia подготовила заметки"
+        return pick(en, ru)
+    }
 }

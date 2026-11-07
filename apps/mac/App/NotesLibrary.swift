@@ -155,13 +155,20 @@ func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.r
 /// The app's composition of the notes list: each durable change the recording controller, the transcription or the
 /// My notes saver publishes reaches the list and the recording feed, which also names the recording note for live
 /// visibility and keeps the live transcript's warning; the end of a recording ends the feed, and the note the page
-/// shows is handed to the transcription. `DeliaApp.swift` and the controller host's runtime both call it.
+/// shows is handed to the transcription. A publication that moves a note from processing to ready, by the status last
+/// published or else its listed one, shows notes-ready on the island, and the island's hover card is live demand.
+/// `DeliaApp.swift` and the controller host's runtime both call it.
 @MainActor func connectNotes(recording: RecordingController, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
-                             saver: NoteSaver, live: LiveVisibility) {
+                             saver: NoteSaver, live: LiveVisibility, island: IslandController) {
+    var statuses: [String: NoteStatus] = [:]
     let publish: (StoredNote) -> Void = { note in
+        let id = note.header.id
+        let previous = statuses.updateValue(note.header.status, forKey: id) ?? library.rows.first { $0.id == id }?.header.status
         library.noteChanged(note); feed.noteChanged(note)
         if live.recordingNoteID != feed.summary?.noteID { live.recordingNoteID = feed.summary?.noteID }
+        if previous == .processing, note.header.status == .ready { island.showReady(noteID: id) }
     }
+    island.hoverCardChanged = { live.hoverCard($0) }
     library.didSelect = { transcription.select($0) }
     recording.noteChanged = publish
     recording.noteRemoved = { library.noteRemoved($0) }

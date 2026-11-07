@@ -825,6 +825,41 @@
       "platforms": [
         "mac"
       ]
+    },
+    "island.open": {
+      "en": "Open note",
+      "ru": "Открыть заметку",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "island.notes-ready": {
+      "en": "Notes ready",
+      "ru": "Заметки готовы",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "island.mascot.recording": {
+      "en": "Delia is recording",
+      "ru": "Delia записывает",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "island.mascot.paused": {
+      "en": "Delia is paused",
+      "ru": "Delia на паузе",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "island.mascot.ready": {
+      "en": "Delia has your notes ready",
+      "ru": "Delia подготовила заметки",
+      "platforms": [
+        "mac"
+      ]
     }
   }
 }

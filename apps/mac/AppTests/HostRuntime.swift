@@ -5,6 +5,7 @@ import DeliaCore
 import DeliaNotes
 import DeliaStore
 import Foundation
+import SwiftUI
 
 @MainActor final class AppRuntime {
     let setup: SetupController
@@ -19,6 +20,7 @@ import Foundation
     let saver: NoteSaver
     let liveVisibility: LiveVisibility
     let timings: AppTimings
+    let island: IslandController
     init(dir: DataDir) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
         func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
@@ -46,6 +48,10 @@ import Foundation
         self.transcription = transcription
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) })
-        connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility)
+        let art = mascot.art, colours = mascot.colours
+        island = IslandController(presence: mascot.presence, actions: IslandActions(),
+                                  makeView: { AnyView(IslandView(island: $0, art: art, colours: colours)) })
+        connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
+                     island: island)
     }
 }

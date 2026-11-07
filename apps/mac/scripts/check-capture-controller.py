@@ -33,7 +33,11 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/NoteSaver.swift', 'apps/mac/App/LiveVisibility.swift', 'apps/mac/App/Export.swift',
                      'apps/mac/App/TranscriptViewport.swift', 'apps/mac/App/QuitFlow.swift', 'apps/mac/App/AppCommands.swift',
                      'apps/mac/App/Pages/TranscriptView.swift', 'apps/mac/AppTests/NotePageTests.swift',
-                     'apps/mac/AppTests/TranscriptViewRenderTests.swift']:
+                     'apps/mac/AppTests/TranscriptViewRenderTests.swift',
+                     # The notch island, with the mascot's view it shows.
+                     'apps/mac/App/Mascot/MascotView.swift', 'apps/mac/App/Island/IslandPanel.swift',
+                     'apps/mac/App/Island/IslandController.swift', 'apps/mac/App/Island/IslandView.swift',
+                     'apps/mac/AppTests/IslandTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
     # The tests read these from the package root, as they read them from the checkout.
     for relative in ['shared/config/recording.json', 'shared/config/presence.json', 'shared/brand/tokens/delia-colours.json',

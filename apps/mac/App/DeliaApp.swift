@@ -29,13 +29,15 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let saver: NoteSaver
     let liveVisibility: LiveVisibility
     let timings: AppTimings
+    /// The notch island: the recording while it runs, then notes-ready (Mac design 6).
+    let island: IslandController
     private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
-                 saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings) {
+                 saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.feed = feed
-        self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings
+        self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -78,9 +80,16 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
             let liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
-            connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility)
+            // Open is set by the app delegate, which shows the window.
+            let island = IslandController(presence: mascot.presence,
+                actions: IslandActions(stop: { recording.stop() }, pause: { recording.pause() }, resume: { recording.resume() }),
+                makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours)) })
+            island.levels = { try await recording.readLevels() }
+            connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
+                         island: island)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
-                              transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings)
+                              transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
+                              island: island)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -119,6 +128,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         if !runtime.setup.completeAtLaunch { showWindow() }
         runtime.install(Observed { runtime.feed.pauseStateChanged(runtime.recording.pauseState) })
         runtime.install(Observed { runtime.liveVisibility.window(onScreen: runtime.ui.windowOnScreen) })
+        // The island follows the recording feed; showing the same summary again changes nothing.
+        runtime.island.actions.open = { [weak self] in self?.openNote($0) }
+        runtime.install(Observed {
+            if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }
+            else if runtime.island.recording != nil { runtime.island.hide() }
+        })
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {
             instanceCheckTask = Task {
@@ -179,6 +194,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
+    }
+    /// Shows the window on note `id`; a missing note ends in the page's error state.
+    func openNote(_ id: String?) {
+        showWindow()
+        guard let id else { return }
+        Task { await AppRuntime.shared.library.select(id) }
     }
     func windowWillClose(_ notification: Notification) {
         AppRuntime.shared.ui.windowOnScreen = false

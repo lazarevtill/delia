@@ -2,7 +2,7 @@
 
 The static states and three animated SVG references in `shared/brand/mascot/`, their reduced-motion branches, and the Mac's `apps/mac/App/Mascot/MascotView.swift` and `apps/mac/App/Mascot/MascotMotion.swift`.
 
-Neither app loads these animated files. Both tray icons are still: the Mac's is the solid art, and Windows' is the solid art at rest and the recording art while recording. The Mac's `MascotView` draws the listening wave, a blink and the ready turn itself, from the still SVGs ([Mac mascot view](#mac-mascot-view)); no window shows it yet. Windows has no mascot motion code, and neither app has meeting-detection motion.
+Neither app loads these animated files. Both tray icons are still: the Mac's is the solid art, and Windows' is the solid art at rest and the recording art while recording. The Mac's `MascotView` draws the listening wave, a blink and the ready turn itself, from the still SVGs ([Mac mascot view](#mac-mascot-view)); the notch island shows her while recording and when notes are ready ([Mac](../platforms/mac.md#the-notch-island)). Windows has no mascot motion code, and neither app has meeting-detection motion.
 
 ## Reference assets
 
@@ -36,3 +36,4 @@ The idle and ready SVGs disable their CSS animations under `prefers-reduced-moti
 - **Reduce Motion:** no wave, no turn and no blink, and nothing is scheduled; the ready check shows at once. The light and the still shapes stay.
 - **Colours:** the body takes the base file's gradient stops, corner to corner of the body's box, turning with her; the eyes take the `eyes` token. Whatever the system appearance, the light takes the dark mode's `recording` token (`muted` when paused) and the check its `success` token ([Brand colours](colours.md)).
 - **Accessibility:** one image element with the label its caller passes.
+- **The island:** it passes whether its panel is visible, so while the island is covered or off screen nothing is scheduled and the ready check lands at once. It samples the level every `levelIntervalMs` only while it is visible and recording, so the wave redraws only when the sampled level changes.
