@@ -80,6 +80,10 @@ import os
     var preferredMicrophone: () -> String? = { nil }
     var recordsCallSound: () -> Bool = { true }
     private func recorded(_ sources: Set<CaptureSource>) -> Set<CaptureSource> { recordsCallSound() ? sources : sources.subtracting([.system]) }
+    /// Each change of what the recording may open is numbered: the session drops one older than one it already
+    /// applied, so a slow change never brings back a source turned off meanwhile.
+    private var sourcesRevision = 0
+    private func nextRevision() -> Int { sourcesRevision += 1; return sourcesRevision }
     // Injectable boundaries let tests hold a successful close or a store reply, without desktop input.
     var configure: @Sendable (CaptureSession) async -> Void = { _ in }
     var persistStatus: @Sendable (CaptureSnapshot) async throws -> StoredNote?
@@ -157,8 +161,8 @@ import os
             if let tick = stopTick { await finish(at: tick); return }
             // A permission update while session was nil reached no session; later ones reach this one.
             let latest = recorded(allowed())
-            if latest != permitted { await capture.setPermissions(latest) }
-            await capture.setPreferredMicrophone(uid: preferredMicrophone())
+            if latest != permitted { await capture.setPermissions(latest, revision: nextRevision()) }
+            await capture.setPreferredMicrophone(uid: preferredMicrophone(), revision: nextRevision())
             let opened = await capture.start()
             guard current(token, id: id), session === capture, state != .stopping else { return }
             guard opened else {
@@ -264,13 +268,15 @@ import os
         session = nil; state = .idle
     }
     func permissionsChanged(_ sources: Set<CaptureSource>) {
-        if let session { let sources = recorded(sources); Task { await session.setPermissions(sources) } }
+        guard let session else { return }
+        let sources = recorded(sources), revision = nextRevision()
+        Task { await session.setPermissions(sources, revision: revision) }
     }
     /// A new choice of microphone or of the call's sound reaches the running recording at once (recording R41).
     func choicesChanged() {
         guard let session else { return }
-        let uid = preferredMicrophone(), sources = recorded(allowed())
-        Task { await session.setPreferredMicrophone(uid: uid); await session.setPermissions(sources) }
+        let uid = preferredMicrophone(), sources = recorded(allowed()), revision = nextRevision()
+        Task { await session.setPreferredMicrophone(uid: uid, revision: revision); await session.setPermissions(sources, revision: revision) }
     }
     func willSleep() { transcription?.capturePaused(true); if let session { Task { await session.willSleep() } } }
     func didWake() {

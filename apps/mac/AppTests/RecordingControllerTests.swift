@@ -6,19 +6,21 @@ import DeliaStore
 import Foundation
 import Testing
 
-private func controllerConfig(retentionBudget: Int64? = nil, deviceAnswerMs: Int? = nil, probeSeconds: Double = 0.01) throws -> CaptureConfig {
+private func controllerConfig(retentionBudget: Int64? = nil, deviceAnswerMs: Int? = nil, probeSeconds: Double = 0.01,
+                              reopenAfterMs: Int? = nil) throws -> CaptureConfig {
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/config/recording.json"))) as? [String: Any])
     json["probeSeconds"] = probeSeconds
     if let retentionBudget { json["audioRetentionBytes"] = retentionBudget }
     if let deviceAnswerMs { json["deviceAnswerMs"] = deviceAnswerMs }
+    if let reopenAfterMs { json["reopenAfterMs"] = reopenAfterMs }
     return try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
 }
-private func controllerHandle(_ source: CaptureSource) throws -> HALDevice {
+private func controllerHandle(_ source: CaptureSource, binding: MicrophoneBinding = .followsDefault) throws -> HALDevice {
     let f = AudioStreamBasicDescription(mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
         mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4, mFramesPerPacket: 1,
         mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
-    return HALDevice(testSource: source, format: f, ring: try PacketRing(slots: 4, frames: 16, format: f, number: 1))
+    return HALDevice(testSource: source, format: f, ring: try PacketRing(slots: 4, frames: 16, format: f, number: 1), binding: binding)
 }
 
 // spec: recording R22 R31
@@ -807,4 +809,41 @@ func audioAfterThePauseClickNeverReachesTheWavOrTheLiveTail(stopFirst: Bool) asy
         let text = notice.text
         #expect(!text.isEmpty && !text.contains("{") && text.range(of: #"[a-z0-9]+-[a-z0-9]+"#, options: .regularExpression) == nil, "\(notice)")
     }
+}
+
+// A slow change of microphone never brings back the call's sound turned off meanwhile: each change of what the recording
+// may open is numbered, and the session drops one older than what it already applied.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func aSlowMicrophoneChangeNeverBringsBackTheCallSoundTurnedOffMeanwhile() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(reopenAfterMs: 10), slow = ControllerOpenBarrier(), systemOpens = ControllerCounter()
+    defer { slow.release() }
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    var microphone: String?, callSound = true
+    controller.allowed = { [.microphone, .system] }
+    controller.preferredMicrophone = { microphone }
+    controller.recordsCallSound = { callSound }
+    controller.configure = { session in
+        await session.useMicrophoneOpening(present: { _ in true }) { source, _, _, _, preferred in
+            if source == .system { _ = systemOpens.increment() }
+            if preferred == "usb" { slow.hold() } // the switch to the new microphone is slow
+            return try controllerHandle(source, binding: preferred == nil ? .followsDefault : .preferred)
+        }
+    }
+    func connected(_ source: CaptureSource) async throws -> Bool {
+        try await controller.readLevels().first { $0.info.kind == source }?.connected == true
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    try await waitFor { let mic = try await connected(.microphone); let system = try await connected(.system); return mic && system }
+    microphone = "usb"; controller.choicesChanged()
+    try await waitFor { slow.entered }
+    callSound = false; controller.choicesChanged()
+    try await waitFor { try await !connected(.system) }
+    slow.release()
+    try await waitFor { try await connected(.microphone) }
+    try await Task.sleep(for: .milliseconds(200)) // well past the reopen delay a stale change would schedule
+    let system = try await connected(.system)
+    #expect(!system && systemOpens.value == 1)
+    controller.stop(); try await waitFor { controller.state == .idle }
 }

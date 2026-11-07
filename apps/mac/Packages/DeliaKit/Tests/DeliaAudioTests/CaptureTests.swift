@@ -347,9 +347,9 @@ final class CloseBarrier: @unchecked Sendable {
     }
     func release() { condition.lock(); released = true; condition.broadcast(); condition.unlock() }
 }
-static func fastConfig() throws -> CaptureConfig {
+static func fastConfig(deviceAnswerMs: Int = 20) throws -> CaptureConfig {
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: checkout.appending(path: "shared/config/recording.json"))) as? [String: Any])
-    json["deviceAnswerMs"] = 20; json["reopenAfterMs"] = 10; json["probeSeconds"] = 0.01
+    json["deviceAnswerMs"] = deviceAnswerMs; json["reopenAfterMs"] = 10; json["probeSeconds"] = 0.01
     return try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
 }
 static func syntheticHandle(_ source: CaptureSource, closing: @escaping @Sendable () -> Void = {},
@@ -1054,7 +1054,7 @@ final class OpeningsForTest: @unchecked Sendable {
         return try syntheticHandle(source, binding: binding)
     }
     func microphone() async throws -> SourceSnapshot { try #require(try await session.snapshot().first { $0.info.kind == .microphone }) }
-    await session.setPreferredMicrophone(uid: "airpods")
+    try await session.setPreferredMicrophone(uid: "airpods")
     try #require(await session.start())
     #expect(openings.preferred == ["airpods"])
     let first = try await microphone()
@@ -1068,14 +1068,14 @@ final class OpeningsForTest: @unchecked Sendable {
     #expect(!returned.fallback && !returned.info.warnings.contains(.disconnected))
     try await session.deviceListChangedForTest() // bound to the choice: nothing reopens
     openings.connect("usb")
-    await session.setPreferredMicrophone(uid: "usb")
+    try await session.setPreferredMicrophone(uid: "usb")
     try await until { let mic = try await microphone(); return openings.preferred == ["airpods", "airpods", "usb"] && mic.connected }
     let chosen = try await microphone()
     try await session.defaultChangedForTest(source: .microphone) // a chosen microphone does not follow the default
     let after = try await microphone()
     #expect(after.connected && after.generation == chosen.generation && openings.preferred.count == 3)
     await session.pause()
-    await session.setPreferredMicrophone(uid: nil)
+    try await session.setPreferredMicrophone(uid: nil)
     #expect(openings.preferred.count == 3)
     #expect(try await session.resume())
     #expect(openings.preferred == ["airpods", "airpods", "usb", nil])
@@ -1090,5 +1090,54 @@ final class OpeningsForTest: @unchecked Sendable {
     await probes.useMicrophoneOpening { source, _, _, _, preferred in openings.record(preferred); return try syntheticHandle(source) }
     _ = await probes.run(.microphone, config: try fastConfig(), name: "test", preferred: "usb")
     #expect(openings.preferred == ["usb"])
+}
+
+// A chosen microphone that comes back while its stand-in is still opening takes over once that open ends: the device
+// list's change was spent while the open ran, so a stand-in never stays on the wrong microphone.
+// spec: recording R41
+@Test static func aChosenMicrophoneThatComesBackWhileItsStandInOpensTakesOverAfterwards() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let openings = OpeningsForTest(), slow = CloseBarrier()
+    defer { slow.release() }
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(deviceAnswerMs: 2000), name: "test") { _ in }
+    await session.useMicrophoneOpening(present: { openings.present($0) }) { source, _, _, _, preferred in
+        guard source == .microphone else { return try syntheticHandle(source) }
+        let binding: MicrophoneBinding = preferred.map { openings.present($0) } == true ? .preferred : .fallback
+        openings.record(preferred)
+        if openings.preferred.count == 1 { slow.block() } // the stand-in's open is slow
+        return try syntheticHandle(source, binding: binding)
+    }
+    func microphone() async throws -> SourceSnapshot { try #require(try await session.snapshot().first { $0.info.kind == .microphone }) }
+    try await session.setPreferredMicrophone(uid: "airpods")
+    let started = Task { await session.start() }
+    try await until { slow.entered }
+    openings.connect("airpods")
+    try await session.deviceListChangedForTest() // the microphone is still opening
+    slow.release()
+    #expect(await started.value)
+    try await until { let mic = try await microphone(); return openings.preferred == ["airpods", "airpods"] && mic.connected && !mic.fallback }
+    _ = try await session.stop(at: mach_continuous_time())
+}
+// The HAL lookup of a returning microphone never holds Pause or Stop: it runs outside the transition gate, within the
+// open deadline, and changes nothing once the recording has moved on.
+// spec: recording R16 R36 R41
+@Test static func aStalledLookupOfTheChosenMicrophoneNeverHoldsPauseOrStop() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let stall = CloseBarrier(), lookups = CounterForTest(), paused = CounterForTest()
+    defer { stall.release() }
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(deviceAnswerMs: 2000), name: "test") { _ in }
+    await session.useMicrophoneOpening(present: { _ in lookups.increment(); stall.block(); return true }) { source, _, _, _, preferred in
+        try syntheticHandle(source, binding: source == .microphone && preferred != nil ? .fallback : .followsDefault)
+    }
+    try await session.setPreferredMicrophone(uid: "airpods")
+    #expect(await session.start())
+    let changed = Task { try await session.deviceListChangedForTest() }
+    try await until { lookups.value >= 1 }
+    let pause = Task { await session.pause(); paused.increment() }
+    try await until { paused.value == 1 }
+    let result = try await session.stop(at: mach_continuous_time())
+    #expect(result.isComplete && stall.entered)
+    stall.release()
+    _ = try? await changed.value; await pause.value
 }
 }
