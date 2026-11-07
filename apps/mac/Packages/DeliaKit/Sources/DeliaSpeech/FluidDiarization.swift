@@ -15,7 +15,25 @@ public func embeddingFingerprint(rows: [(path:String,sha256:String)], pipelineVe
     let canonical=pipelineVersion+"\n"+rows.sorted{$0.path<$1.path}.map{$0.path+":"+$0.sha256}.joined(separator:"\n")+"\n"
     return SHA256.hash(data:Data(canonical.utf8)).map{String(format:"%02x",$0)}.joined()
 }
-func loadOfflineModels(_ root: URL) throws -> OfflineDiarizerModels {
+/// One Core ML prediction: the seam through which tests make the warm-up fail.
+typealias Prediction=(MLFeatureProvider) throws->MLFeatureProvider
+/// One FBank and one embedding prediction on a fixed input, each output nonempty and finite. FluidAudio's own warm-up
+/// discards these failures, so a model that cannot run fails here, at load.
+func warmUpEmbedding(audio:[Int],weights:[Int],fbank:Prediction,embedding:Prediction) throws {
+    func input(_ shape:[Int],_ value:(Int)->Float)->MLMultiArray {
+        MLMultiArray(MLShapedArray<Float>(scalars:(0..<shape.reduce(1,*)).map(value),shape:shape))
+    }
+    func output(_ result:MLFeatureProvider,_ name:String) throws->MLMultiArray {
+        guard let array=result.featureValue(for:name)?.multiArrayValue,array.count>0,
+              MLShapedArray<Float>(converting:array).scalars.allSatisfy(\.isFinite) else {throw SpeechError.loadFailed("diarizer-warm-up")}
+        return array
+    }
+    // A quiet 440 Hz tone: digital silence could drive a log-mel frontend to a nonfinite output.
+    let tone={(i:Int) in Float(0.1*sin(2*Double.pi*440*Double(i)/Double(sampleRate)))}
+    let features=try output(fbank(MLDictionaryFeatureProvider(dictionary:["audio":input(audio,tone)])),"fbank_features")
+    _=try output(embedding(MLDictionaryFeatureProvider(dictionary:["fbank_features":features,"weights":input(weights){_ in 1}])),"embedding")
+}
+func loadOfflineModels(_ root: URL, predict:(MLModel,MLFeatureProvider) throws->MLFeatureProvider={try $0.prediction(from:$1)}) throws -> OfflineDiarizerModels {
     func model(_ name: String, cpu: Bool = false) throws -> MLModel {
         let c=MLModelConfiguration();c.computeUnits=cpu ? .cpuOnly : .all
         return try MLModel(contentsOf:root.appending(path:name+".mlmodelc"),configuration:c)
@@ -27,8 +45,16 @@ func loadOfflineModels(_ root: URL) throws -> OfflineDiarizerModels {
         Double(Float(bitPattern:UInt32(littleEndian:b.loadUnaligned(fromByteOffset:$0,as:UInt32.self))))
     }}
     guard values.allSatisfy(\.isFinite) else {throw SpeechError.loadFailed("diarizer-parameters")}
-    return try OfflineDiarizerModels(segmentationModel:model("Segmentation"),fbankModel:model("FBank",cpu:true),
-        embeddingModel:model("Embedding"),pldaRhoModel:model("PldaRho"),pldaPsi:values,compilationDuration:0)
+    func shape(_ model:MLModel,_ input:String) throws->[Int] {
+        guard let shape=model.modelDescription.inputDescriptionsByName[input]?.multiArrayConstraint?.shape.map(\.intValue),
+              !shape.isEmpty,shape.allSatisfy({$0>0}) else {throw SpeechError.loadFailed("diarizer-warm-up")}
+        return shape
+    }
+    let fbank=try model("FBank",cpu:true),embedding=try model("Embedding")
+    try warmUpEmbedding(audio:shape(fbank,"audio"),weights:shape(embedding,"weights"),
+        fbank:{try predict(fbank,$0)},embedding:{try predict(embedding,$0)})
+    return try OfflineDiarizerModels(segmentationModel:model("Segmentation"),fbankModel:fbank,
+        embeddingModel:embedding,pldaRhoModel:model("PldaRho"),pldaPsi:values,compilationDuration:0)
 }
 /// A single invocation owns its manager. The residency coordinator admits at most one such invocation.
 /// The caller verifies both complete sets first and passes a reader of a closed, reconciled WAV.
