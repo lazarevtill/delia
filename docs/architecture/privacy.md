@@ -19,7 +19,7 @@ This table describes Delia's own HTTP calls. It is not a process-level network f
 
 ## Model-fetching tool
 
-The `models` command in `tools/delialib/models.py` downloads files for hardware tests and the bench from the selected model manifest, defaulting to `shared/config/models-mac.json`. The checked-in manifests use the Hugging Face hosts above. The tool uses Python's standard `urllib` client and user agent, with its proxy and redirect behavior; it does not enforce the app's R2 redirect-host allowlist. It sends no call content.
+The `models` command in `tools/delialib/models.py` downloads files for hardware tests and the bench from the selected model manifest, defaulting to `shared/config/models.json` on Windows and `shared/config/models-mac.json` elsewhere. The checked-in manifests use the Hugging Face hosts above. The tool uses Python's standard `urllib` client and user agent, with its proxy and redirect behavior; it does not enforce the app's R2 redirect-host allowlist. It sends no call content.
 
 ## Proxies
 
