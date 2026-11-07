@@ -29,6 +29,8 @@ struct TransferSettings:Decodable {
     private(set) var retentionFailures:[String]=[]
     private(set) var availability:[String:Bool]=[:]
     private(set) var gaps:[CaptureSource:Int]=[:]
+    /// The code of the last failure that stopped live work, until a live view opens again.
+    private(set) var liveWarning:String?
     private var bridge:SetupModelBridge?
     private var lastSequence=0
     var atBottom=true
@@ -82,9 +84,10 @@ struct TransferSettings:Decodable {
         }
         coordinator.runStarted={[weak self] token in guard let self,self.transcript.noteID==token.id else{return};self.progress.expect(token)}
         coordinator.liveGap={[weak self] source,count in self?.gaps[source,default:0]+=count}
+        coordinator.liveWarning={[weak self] in self?.liveWarning=$0}
     }
     // Plan 4 aggregates the two visible surfaces and calls this on visibility transitions.
-    func setLiveViewVisible(_ visible:Bool){coordinator.setLiveViewVisible(visible)}
+    func setLiveViewVisible(_ visible:Bool){if visible {liveWarning=nil};coordinator.setLiveViewVisible(visible)}
     func select(_ note:StoredNote){transcript.select(note);lastSequence=0;refreshAvailability(note)}
     private func refreshAvailability(_ note:StoredNote) {
         Task {let kept=(try? await coordinator.store.audioKept(note.header)) ?? false;availability[note.header.id]=kept}

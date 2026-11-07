@@ -25,7 +25,8 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     private var reader:(@Sendable(CaptureSource)async throws->TranscriptionSlice)?
     public var runStarted:@MainActor (RunToken)->Void = {_ in}
     public var liveGap:@MainActor (CaptureSource,Int)->Void = {_,_ in}
-    /// A code when live work stops on a failure that is not the view, Pause, Stop or the language: `live-save-failed`.
+    /// A code when live work stops on a failure that is not the view, Pause, Stop or the language: `live-read-failed`,
+    /// `live-decode-failed`, `live-save-failed` or `live-failed`.
     public var liveWarning:@MainActor (String)->Void = {_ in}
     private var liveViewVisible=false,acceptsLive=false
     private var checkpoint=LiveProgress(),liveSequence=0,paused=false,ready=Set<String>()
@@ -171,7 +172,11 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         let expected=epoch,capture=captureGeneration
         guard let note=try? await store.load(id),current(expected,id:id),liveTask==nil else{return}
         revision=note.header.languageRevision ?? 0;let language=revision,checkpoint=checkpoint
-        let inputs=LiveInputs(read:reader,current:{[weak self] in await self?.current(expected,id:id) ?? false},publish:{[weak self] source,lines in
+        let inputs=LiveInputs(read:{source in
+            do {return try await reader(source)}
+            catch let error where error is CancellationError || Task.isCancelled {throw error}
+            catch {throw RunnerFailure("live-read-failed")}
+        },current:{[weak self] in await self?.current(expected,id:id) ?? false},publish:{[weak self] source,lines in
             guard let self else {throw CancellationError()}
             try await self.publishLive(lines,source:source,expected:expected,id:id,capture:capture,language:language)
         },gap:{[weak self] source,count in await self?.liveGap(source,count)})
@@ -180,10 +185,14 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
             guard current(expected,id:id) else{return}
             do {try await runLive(pool:pool,key:parameters.engineKey,sources:CaptureSource.allCases,config:liveConfig,
                 transcript:parameters.transcript,progress:checkpoint,inputs:inputs,clock:liveClock,catchUp:true)}
+            // Hiding the view, Pause, Stop or a language change ended it: nothing failed.
+            catch let error where error is CancellationError || Task.isCancelled {}
             catch let error as ModelAvailabilityError {_ = await invalidate(PendingTranscription(id:id,revision:language,engineSet:parameters.engineKey),error:error)}
-            // Capture and its WAVs go on; the view, Pause, Resume or the language starting live work again retries.
-            catch let failure as RunnerFailure {log.error("\(failure.code,privacy:.public)");liveWarning(failure.code)}
-            catch {} // Live lines are a preview: the final run after Stop transcribes the whole recording.
+            catch {
+                // Capture and its WAVs go on; the view, Pause, Resume or the language starting live work again retries.
+                let code=(error as? RunnerFailure)?.code ?? (error is SpeechError ? "live-decode-failed" : "live-failed")
+                log.error("\(code,privacy:.public)");liveWarning(code)
+            }
             if epoch==expected {liveTask=nil}
         }
     }

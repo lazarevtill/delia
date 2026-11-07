@@ -105,13 +105,15 @@ private actor Gate {
 /// fail note writes or hold the next engine load until the test signals it.
 private final class Flags:Sendable {
     let reads=Mutex(0),loads=Mutex(0),decodes=Mutex(0),failWrites=Mutex(false),holdLoad=Mutex(false),loading=Mutex(false)
+    let failReads=Mutex(false),failDecodes=Mutex(false)
     let loadGate=DispatchSemaphore(value:0)
 }
 private final class Words:SpeechEngine,Sendable {
     let chunkPlan=ChunkPlan(maxSamples:240000,quietWindow:1600,search:4000),flags:Flags
     init(_ flags:Flags){self.flags=flags}
     func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {
-        flags.decodes.withLock{$0+=1};return [TimedWord(text:"words",start:offset+0.1,end:offset+0.4)]
+        flags.decodes.withLock{$0+=1}
+        return flags.failDecodes.withLock{$0} ? nil : [TimedWord(text:"words",start:offset+0.1,end:offset+0.4)]
     }
 }
 @MainActor private final class Seen {
@@ -145,7 +147,11 @@ private final class Words:SpeechEngine,Sendable {
 }
 @MainActor private func start(_ c:TranscriptionCoordinator,_ id:String,_ flags:Flags) {
     c.captureRequested()
-    c.captureStarted(id:id,generation:"capture",read:{_ in flags.reads.withLock{$0+=1};return TranscriptionSlice(start:0,samples:[Float](repeating:0.2,count:samples(10)))})
+    c.captureStarted(id:id,generation:"capture",read:{_ in
+        flags.reads.withLock{$0+=1}
+        if flags.failReads.withLock({$0}) {throw CocoaError(.fileReadUnknown)}
+        return TranscriptionSlice(start:0,samples:[Float](repeating:0.2,count:samples(10)))
+    })
 }
 @MainActor private func ready(_ c:TranscriptionCoordinator,_ seen:Seen) async throws {
     await c.models.request("test");try await until{seen.ready}
@@ -218,6 +224,23 @@ private func idle(_ pool:DecoderPool) async throws {
         c.setLiveViewVisible(false);c.setLiveViewVisible(true)
         for _ in 0..<2000 {await Task.yield()}
         #expect(seen.live.isEmpty);#expect(flags.reads.withLock{$0}==0);#expect(try await store.load(id).header.liveSequence==nil)
+        c.captureEnded()
+    }
+    // spec: recording R34
+    @Test func aLiveReadOrDecodeFailureWarnsWithItsCodeAndCancellationDoesNot() async throws {
+        let (c,_,pool,flags,seen,id,root)=try await rig();defer{try? FileManager.default.removeItem(at:root)}
+        try await ready(c,seen);start(c,id,flags)
+        flags.failReads.withLock{$0=true}
+        c.setLiveViewVisible(true);try await until{seen.warnings.count==1};try await idle(pool)
+        flags.failReads.withLock{$0=false};flags.failDecodes.withLock{$0=true}
+        c.setLiveViewVisible(false);c.setLiveViewVisible(true);try await until{seen.warnings.count==2};try await idle(pool)
+        #expect(seen.warnings==["live-read-failed","live-decode-failed"])
+        // Hiding the view cancels live work in its sleep: that is no failure.
+        flags.failDecodes.withLock{$0=false}
+        c.setLiveViewVisible(false);c.setLiveViewVisible(true);try await until{seen.live.count==2}
+        c.setLiveViewVisible(false);try await idle(pool)
+        for _ in 0..<2000 {await Task.yield()}
+        #expect(seen.warnings==["live-read-failed","live-decode-failed"])
         c.captureEnded()
     }
     // spec: recording R34
