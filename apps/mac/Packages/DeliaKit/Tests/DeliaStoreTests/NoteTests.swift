@@ -333,6 +333,21 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(try await store.setLanguage(note.header.id, expectedRevision: 1, to: .auto).header.languageRevision == 2)
 }
 
+// spec: recording R29
+@Test func languageChangeAfterStopIsRefused() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let created = try await store.create(startMs: 1, title: "test", startLocal: "test")
+    // Stop saves its cutoff before teardown, while the status is still recording.
+    let stopped = try await store.update(created.header.id) { $0.header.endMs = 2; $0.header.stopSamples = 1 }
+    #expect(stopped.header.status == .recording)
+    let file = try store.folder(created.header.id).appending(path: "note.json"), before = try Data(contentsOf: file)
+    do { _ = try await store.setLanguage(created.header.id, expectedRevision: 0, to: .ru); Issue.record("a stopped recording changed language") }
+    catch RunStoreError.invalidState {}
+    #expect(try Data(contentsOf: file) == before)
+}
+
 // spec: recording R32
 @Test func missingRecordedSourcePreservesTranscript() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))

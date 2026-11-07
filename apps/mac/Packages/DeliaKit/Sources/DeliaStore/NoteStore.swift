@@ -329,10 +329,13 @@ extension NoteStore {
         return RetentionUpdate(availability: try availability(after: result), failures: result.failures)
     }
     /// Saves the language and its next revision before anyone uses it; a failed save changes nothing.
+    /// After Stop has saved its cutoff, the language changes only with a re-transcription.
     public func setLanguage(_ id: String, expectedRevision: Int, to language: MeetingLanguage) throws -> StoredNote {
         try update(id) { note in
             guard (note.header.languageRevision ?? 0) == expectedRevision else { throw RunStoreError.stale }
-            guard note.header.status == .recording || note.header.status == .failed else { throw RunStoreError.invalidState }
+            guard (note.header.status == .recording && note.header.endMs == nil) || note.header.status == .failed else {
+                throw RunStoreError.invalidState
+            }
             guard expectedRevision >= 0, expectedRevision < Int.max else { throw RunStoreError.revisionOverflow }
             note.header.language = language; note.header.languageRevision = expectedRevision + 1
             note.header.detectedLanguage = nil
