@@ -644,7 +644,8 @@ mod tests {
         }
     }
 
-    // spec: recording R37, note R7, note R13
+    // spec: recording R37
+    // spec: note R7 R13
     #[test]
     fn the_last_note_is_the_newest_that_is_not_a_draft() {
         let note = |id: &str, file: &[u8]| {
