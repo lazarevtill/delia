@@ -133,6 +133,12 @@
 
 The in-app run check (gap 26) belongs to Task 19: the WinUI design replaces `ui-check.mjs` with a UI Automation run check.
 
+### Wave 7: gaps left in the landed tasks
+
+24. **Disabled controls:** a control while an action runs (`aria-disabled`) looks disabled on every page, and in a Windows contrast theme it is drawn in `GrayText` at full opacity instead of dimmed.
+25. **COM for the default devices:** asking for a default device (`device.rs`) never ends COM for the process while a device it returned is still in use.
+26. **A default that moves away and back:** a source whose default moved and came back to the device it records before `reopenAfterMs` is shown connected again, instead of disconnected for the rest of the recording.
+
 ## Order
 
 Waves in order. Within a wave, tasks may run in parallel on separate branches. Task 5 comes before 8, 6 before 10 and 17, and 7 before 8.

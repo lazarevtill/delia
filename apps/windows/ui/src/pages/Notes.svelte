@@ -421,15 +421,18 @@
     font: 600 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     cursor: pointer;
   }
-  button:disabled {
+  /* While an action runs (`pending`); after the buttons' own rules, which it overrides. */
+  button[aria-disabled="true"],
+  select[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
   }
   .exported {
     color: var(--delia-muted);
   }
-  /* In a Windows contrast theme the selected note takes its selection colours, and Export its button edge. Without
-     forced-color-adjust, the text would sit on a backplate of the window colour, as dark as HighlightText. */
+  /* In a Windows contrast theme the selected note takes its selection colours, Export its button edge, and a control
+     while an action runs GrayText, as Windows draws a disabled control. Without forced-color-adjust, the selected
+     note's text would sit on a backplate of the window colour, as dark as HighlightText. */
   @media (forced-colors: active) {
     .note[aria-current="true"] {
       forced-color-adjust: none;
@@ -441,6 +444,12 @@
     }
     button.export {
       border: 1px solid ButtonText;
+    }
+    button[aria-disabled="true"],
+    select[aria-disabled="true"] {
+      opacity: 1;
+      color: GrayText;
+      border-color: GrayText;
     }
   }
 </style>

@@ -30,7 +30,8 @@ The Windows app's identity, data folder, main window, tray icon and menu, island
   - Record/Stop and Export: an edge in `ButtonText`, as the other buttons have;
   - the selected note: `Highlight` with `HighlightText`, with `forced-color-adjust: none` so its text gets no backplate in the window colour;
   - the sidebar: only the current page's bar shows, in `Highlight`; the other links' bars are `Canvas`;
-  - the step list: only a failed step's bar shows, in `CanvasText`.
+  - the step list: only a failed step's bar shows, in `CanvasText`;
+  - a button or drop-down list while an action runs (`aria-disabled`), which is otherwise dimmed: its text and edge in `GrayText`, at full opacity, as Windows draws a disabled control.
 
   Everything else, text, buttons with a border, fields and focus rings, takes the theme's colours as WebView2 forces them; the selected note, which is not forced, keeps Chromium's own two-tone focus ring. This was checked with forced colours emulated through the DevTools protocol (`Emulation.setEmulatedMedia`), with a dark and a light colour scheme, focus rings included; a real contrast theme has not been tried.
 - No motion of Delia's own: the page has no CSS transitions or animations and no smooth scrolling, and the live transcript's jump to its bottom is instant; the island draws only at the recorder's reports and animates nothing. Windows' Animation effects setting has nothing of Delia's to stop; the island's buttons are Windows' own controls.
