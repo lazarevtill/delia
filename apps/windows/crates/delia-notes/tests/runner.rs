@@ -1275,6 +1275,35 @@ fn auto_stays_on_parakeet_once_the_gigaam_download_fails() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R6 R29
+#[test]
+fn a_decode_failure_in_auto_detection_fails_the_run_and_chooses_no_engine() {
+    let (root, store) = temp_store("auto-decode-fails");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 5.0, 0.1);
+    let engines = FakeEngines::new();
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    // The detection's first decode fails: no word decides the engine.
+    *engines.fail_next.lock().unwrap() = Some(1);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    let failed = notes.get(&id).unwrap();
+    assert_eq!(failed.status, NoteStatus::Failed, "{failed:?}");
+    assert_eq!(
+        failed.error.as_ref().map(|e| e.code),
+        Some(ErrorCode::DecodeFailed)
+    );
+    assert!(failed.lines.is_empty());
+    assert_eq!(
+        *engines.seen.lock().unwrap(),
+        ["parakeet"],
+        "GigaAM never ran"
+    );
+    assert!(root.join(&id).join("mic.wav").exists(), "kept for Retry");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R31
 #[test]
 fn a_ready_note_keeps_its_audio_under_the_budget() {
