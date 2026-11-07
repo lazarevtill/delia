@@ -344,16 +344,20 @@ impl Track {
         let current = look();
         let current_id = current.as_ref().and_then(device_id);
         let failed = self.capture.as_ref().is_some_and(|c| c.error().is_some());
-        if failed || (self.capture.is_some() && current_id != self.opened) {
-            self.connected = false;
-            if !failed {
-                warn(
-                    &mut lock(&self.warnings),
-                    CaptureWarning::Disconnected,
-                    config().max_warnings_per_source,
-                );
-            }
+        if !failed && self.capture.is_some() && current_id != self.opened {
+            warn(
+                &mut lock(&self.warnings),
+                CaptureWarning::Disconnected,
+                config().max_warnings_per_source,
+            );
         }
+        self.connected = connected_after_look(
+            self.connected,
+            self.capture.is_some(),
+            failed,
+            self.opened.as_deref(),
+            current_id.as_deref(),
+        );
         let wait = Duration::from_millis(config().reopen_after_ms);
         if recovery_needed(
             self.capture.is_some(),
@@ -550,6 +554,23 @@ fn look_needed(changed: bool, streaming: bool, waited: bool) -> bool {
     changed || (!streaming && waited)
 }
 
+/// R16, R17: whether a source counts as connected after a look at its default device: its stream has not failed and
+/// is on the default, also when the default moved away and came back before `reopenAfterMs` allowed a reopen. With no
+/// stream, a look changes nothing; an open decides.
+fn connected_after_look(
+    was: bool,
+    open: bool,
+    failed: bool,
+    opened_id: Option<&str>,
+    current_id: Option<&str>,
+) -> bool {
+    if open {
+        !failed && opened_id == current_id
+    } else {
+        was
+    }
+}
+
 /// R16: whether a source needs reopening.
 fn recovery_needed(
     open: bool,
@@ -562,7 +583,10 @@ fn recovery_needed(
 
 #[cfg(test)]
 mod tests {
-    use super::{Channel, Track, TrackStatus, look_needed, queue, recovery_needed, spawn_writer};
+    use super::{
+        Channel, Track, TrackStatus, connected_after_look, look_needed, queue, recovery_needed,
+        spawn_writer,
+    };
     use crate::capture::{OpenError, Packets, Warnings};
     use crate::ring::Ring;
     use crate::wav::temp_path;
@@ -1081,6 +1105,32 @@ mod tests {
         assert!(!track.status().connected);
         drop(track);
         std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R16 R17
+    #[test]
+    fn a_source_is_connected_again_when_its_default_comes_back_before_a_reopen() {
+        for (was, open, failed, from, to, expected) in [
+            // Recording on its default: stays connected.
+            (true, true, false, Some("buds"), Some("buds"), true),
+            // The default moved away: disconnected (R17), until `reopenAfterMs` allows a reopen (R16).
+            (true, true, false, Some("buds"), Some("speakers"), false),
+            (true, true, false, Some("buds"), None, false),
+            // It came back to the device the stream never left, before any reopen: connected again.
+            (false, true, false, Some("buds"), Some("buds"), true),
+            // A failed stream is not connected, wherever the default is.
+            (true, true, true, Some("buds"), Some("buds"), false),
+            (false, true, true, Some("buds"), Some("buds"), false),
+            // No stream: a look changes nothing, an open decides.
+            (false, false, false, None, Some("buds"), false),
+            (false, false, false, None, None, false),
+        ] {
+            assert_eq!(
+                connected_after_look(was, open, failed, from, to),
+                expected,
+                "was {was}, open {open}, failed {failed}, {from:?} → {to:?}"
+            );
+        }
     }
 
     // spec: recording R16
