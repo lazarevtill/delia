@@ -37,7 +37,12 @@ public actor TranscriptionQueue {
         guard event.generation>(blocked[event.set] ?? -1),event.generation>(ready[event.set] ?? -1) else {return}
         ready[event.set]=event.generation;startNext()
     }
-    public func modelUnavailable(_ set:String,generation:Int) {ready[set]=nil;blocked[set]=max(blocked[set] ?? -1,generation)}
+    /// Forgets readiness up to `generation`; a ready event of a newer one, as from a Retry while the loss was being
+    /// reported, stays.
+    public func modelUnavailable(_ set:String,generation:Int) {
+        if let current=ready[set],current<=generation {ready[set]=nil}
+        blocked[set]=max(blocked[set] ?? -1,generation)
+    }
     /// Recording stops the final run in progress, which goes back to the front of the queue, and holds the queue
     /// until it ends.
     public func recordingChanged(active:Bool) {liveActive=active;if active {self.active?.2.cancel()} else {startNext()}}

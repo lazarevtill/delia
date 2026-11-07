@@ -147,6 +147,22 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         await q.recordingChanged(active:false);await done.wait()
         #expect(attempts.withLock{$0}==2)
     }
+    // spec: setup R21 R22
+    @Test func aFreshReadyDuringTheLossReportIsKept() async throws {
+        let reporting=Door(),proceed=Door(),runs=Mutex(0)
+        let q=TranscriptionQueue(run:{_ in
+            if runs.withLock({$0+=1;return $0})==1 {throw ModelAvailabilityError.unavailable("engine")}
+        },failed:{_,_ in Issue.record("a lost engine is not a failure")},unavailable:{_,_ in
+            await reporting.release();await proceed.wait();return 2
+        })
+        await q.modelReady(ModelReady(set:"engine",generation:1))
+        await q.enqueue(PendingTranscription(id:"1",revision:0,engineSet:"engine"));await reporting.wait()
+        // While the loss of generation 1 is reported as generation 2, a Retry's work reports generation 3 ready.
+        await q.modelReady(ModelReady(set:"engine",generation:3))
+        await proceed.release()
+        await q.waitForFinalRelease();await q.waitForFinalRelease()
+        #expect(runs.withLock{$0}==2)
+    }
     // spec: setup R15 R21 R22 recording R22
     @Test func parakeetDisappearingAfterReadyParksAndFreshReadyResumesExactlyOnce() async throws {
         let root=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
