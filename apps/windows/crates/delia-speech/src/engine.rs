@@ -138,6 +138,22 @@ impl Recognizer {
     }
 }
 
+/// The level of the warm-up's near-silence: not 0.0, since R3 never decodes a silent chunk.
+const WARM_UP_LEVEL: f32 = 0.001;
+
+/// R3: `decode` given `minDecodeSeconds` of near-silence once, at offset 0, right after an engine loads, so its first
+/// real chunk finds it ready. A warm-up that gives no result is a load failure.
+pub fn warm_up(
+    decode: impl FnOnce(&[f32], f64) -> Option<Vec<TimedWord>>,
+) -> Result<(), SpeechError> {
+    decode(
+        &vec![WARM_UP_LEVEL; samples(config().min_decode_seconds)],
+        0.0,
+    )
+    .map(|_| ())
+    .ok_or_else(|| SpeechError::LoadFailed("the first decode gave no result".into()))
+}
+
 /// Every chunk of `samples` decoded in order, the silent ones skipped (R3). None if any chunk fails: a failed chunk
 /// never becomes a complete transcript.
 pub fn transcribe(rec: &Recognizer, samples: &[f32], kind: EngineKind) -> Option<Vec<TimedWord>> {
@@ -165,6 +181,35 @@ mod tests {
     use delia_core::transcript::TimedWord;
     use std::path::{Path, PathBuf};
     use std::time::Instant;
+
+    #[test]
+    fn the_warm_up_decodes_near_silence_once_at_the_floor() {
+        // spec: speech R3
+        let mut calls = Vec::new();
+        let result = super::warm_up(|chunk, offset| {
+            calls.push((chunk.to_vec(), offset));
+            Some(Vec::new())
+        });
+        assert!(result.is_ok());
+        assert_eq!(calls.len(), 1);
+        let (chunk, offset) = &calls[0];
+        assert_eq!(*offset, 0.0);
+        assert_eq!(
+            chunk.len(),
+            crate::samples(crate::config().min_decode_seconds)
+        );
+        // Near-silence, not silence: R3 never decodes a chunk of zeros.
+        assert!(chunk.iter().all(|&s| s == 0.001));
+    }
+
+    #[test]
+    fn a_warm_up_with_no_result_is_a_load_failure() {
+        // spec: speech R3
+        assert!(matches!(
+            super::warm_up(|_, _| None),
+            Err(SpeechError::LoadFailed(_))
+        ));
+    }
 
     #[test]
     fn threads_are_capped_by_the_cpu() {
