@@ -53,7 +53,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 
   Mac: R15 selects the default input device and default output device. System capture is a private, unmuted process tap bound to the output UID, excluding Delia. The output is the aggregate's main subdevice, tap drift compensation is on and tapautostart is off. A default-output change rebuilds the tap and aggregate.
 
-- **R16** A source whose device failed, disappeared or changed is reopened on the current device, at most once per `reopenAfterMs`, while the other source keeps recording.
+- **R16** A source whose device failed, disappeared or changed is reopened on the current device, `reopenAfterMs` or more after the previous attempt ended, while the other source keeps recording: an open that the driver answers late, after up to `deviceAnswerMs`, is never followed at once by another.
 
   Mac: R16 uses recording-scoped Core Audio property listeners instead of a device polling timer. Each source permits one open in flight and one cancellable retry, scheduled reopenAfterMs after the prior attempt completes. deviceAnswerMs bounds the caller's wait after permissions are resolved, including suspended source enrollment. Enrollment releases the transition gate, and completion revalidates its generation before attachment. A timed-out driver call or enrollment retains the source lease and prevents another open until it returns. Stop rejects late results. A format notification immediately retires the writer's converter generation; queued packets and tentative conversion output with ambiguous format are discarded before rebuilding. Stop, IOProc destruction, aggregate/tap destruction and listener removal are checked. Failed cleanup retains callback storage, registrations and the source lease until a successful retry; source snapshots report operation, object id and OSStatus codes in cleanupFailures.
 
@@ -126,7 +126,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 | Key | Default | Meaning |
 |---|---|---|
 | `monitorIntervalMs` | 1000 | Windows: how often a recording checks its sources' devices (R16) and reports their levels, and so how often the elapsed time and the sources' states change in the window and the tray menu (R37). Mac: status and levels only; Core Audio listeners signal device changes. A level with no audio for this long shows as 0. |
-| `reopenAfterMs` | 2000 | Windows: the shortest time between two reopen attempts (R16). Mac: the retry delay begins when the prior attempt completes; a timed-out call keeps its open slot until cleanup finishes. |
+| `reopenAfterMs` | 2000 | Windows: the shortest time from the end of one reopen attempt to the start of the next (R16). Mac: the retry delay begins when the prior attempt completes; a timed-out call keeps its open slot until cleanup finishes. |
 | `deviceAnswerMs` | 5000 | How long opening a device may take before it counts as failed. On Mac it bounds the caller's wait after permission resolution, including device start; it cannot cancel a blocked OS call. |
 | `writerQueue` | 256 | How many packets of audio wait for the WAV writer; one more is dropped as `overrun` (R17). |
 | `alignToleranceMs` | 20 | How far a packet may land from the end of what is written before a gap is filled with silence or early audio is dropped (R13). |
