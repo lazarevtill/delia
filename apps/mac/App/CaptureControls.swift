@@ -9,11 +9,16 @@ struct CaptureControls: View {
     /// The surface's own visibility: the menu passes true (its content exists only while open); a page passes the
     /// window's on-screen state.
     let visible: Bool
+    /// The menu has the microphone in its own submenu and no tip.
+    var menu = false
     var body: some View {
         let recording = runtime.recording, permissions = runtime.permissions
         VStack(alignment: .leading) {
-            Button(recording.state == .idle ? S.recordStart() : S.recordStop()) { toggleRecording(runtime, library) }
-                .disabled(recording.state == .stopping)
+            HStack {
+                Button(recording.state == .idle ? S.recordStart() : S.recordStop()) { toggleRecording(runtime, library) }
+                    .disabled(recording.state == .stopping)
+                if !menu { MicrophoneButton(runtime: runtime) }
+            }
             if recording.state == .recording {
                 // Pause while running or resuming (a Pause wins over a Resume still reopening), Resume only while paused.
                 Button(recording.pauseState == .paused ? S.recordResume() : S.recordPause()) {
@@ -24,8 +29,10 @@ struct CaptureControls: View {
                     if !summary.newestLine.isEmpty { Text(summary.newestLine).lineLimit(2).font(.callout) }
                 }
             }
+            MicrophoneLines(runtime: runtime, tip: !menu)
             if !recording.message.isEmpty { Text(recording.message) }
-            ForEach(recording.snapshots, id: \.info.kind) { source in
+            // The call's sound turned off has no line.
+            ForEach(recording.snapshots.filter { $0.info.kind == .microphone || runtime.appSettings.value.recordCallSound }, id: \.info.kind) { source in
                 let name = source.info.kind == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem()
                 Text(S.captureSourceState(name, source.connected ? S.notesStatusRecording() : S.recordSourceOff()))
                 ProgressView(value: Double(source.level), total: 1).accessibilityLabel(name)

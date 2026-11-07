@@ -352,11 +352,13 @@ static func fastConfig() throws -> CaptureConfig {
     json["deviceAnswerMs"] = 20; json["reopenAfterMs"] = 10; json["probeSeconds"] = 0.01
     return try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
 }
-static func syntheticHandle(_ source: CaptureSource, closing: @escaping @Sendable () -> Void = {}) throws -> HALDevice {
+static func syntheticHandle(_ source: CaptureSource, closing: @escaping @Sendable () -> Void = {},
+                            binding: MicrophoneBinding = .followsDefault) throws -> HALDevice {
     let format = AudioStreamBasicDescription(mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
         mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4,
         mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
-    return HALDevice(testSource: source, format: format, ring: try PacketRing(slots: 4, frames: 16, format: format, number: 1), closing: closing)
+    return HALDevice(testSource: source, format: format, ring: try PacketRing(slots: 4, frames: 16, format: format, number: 1),
+                     closing: closing, binding: binding)
 }
 final class RefillingRing: @unchecked Sendable {
     private let lock = NSLock()
@@ -1018,4 +1020,75 @@ final class FailingTruncation: @unchecked Sendable {
     }
 }
 
+
+// spec: recording R41
+@Test static func aChosenMicrophoneIsBoundWhileConnectedAndTheDefaultStandsInWhileMissing() {
+    let devices: [String: AudioObjectID] = ["usb": 41]
+    func find(_ uid: String) -> AudioObjectID? { devices[uid] }
+    #expect(microphoneBinding(preferred: nil, defaultDevice: 7, find: find) == (7, .followsDefault))
+    #expect(microphoneBinding(preferred: "usb", defaultDevice: 7, find: find) == (41, .preferred))
+    #expect(microphoneBinding(preferred: "airpods", defaultDevice: 7, find: find) == (7, .fallback))
+}
+final class OpeningsForTest: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [String?] = []
+    private var connected: Set<String> = []
+    var preferred: [String?] { lock.withLock { stored } }
+    func record(_ uid: String?) { lock.withLock { stored.append(uid) } }
+    func connect(_ uid: String) { lock.withLock { _ = connected.insert(uid) } }
+    func present(_ uid: String) -> Bool { lock.withLock { connected.contains(uid) } }
+}
+// The chosen microphone through a fake HAL: missing at Record, so the default stands in; it comes back during the
+// recording and takes over; another choice takes over at once and ignores a change of the default input; a choice made
+// while paused waits for Resume; a change of the device list that brings nothing back reopens nothing; the timeline
+// goes on throughout.
+// spec: recording R41
+@Test static func aChosenMicrophoneFallsBackTakesOverWhenItComesBackAndSwitchesAtOnceOrAtResume() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let openings = OpeningsForTest()
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(), name: "test") { _ in }
+    await session.useMicrophoneOpening(present: { openings.present($0) }) { source, _, _, _, preferred in
+        guard source == .microphone else { return try syntheticHandle(source) }
+        openings.record(preferred)
+        let binding: MicrophoneBinding = preferred == nil ? .followsDefault : openings.present(preferred!) ? .preferred : .fallback
+        return try syntheticHandle(source, binding: binding)
+    }
+    func microphone() async throws -> SourceSnapshot { try #require(try await session.snapshot().first { $0.info.kind == .microphone }) }
+    await session.setPreferredMicrophone(uid: "airpods")
+    try #require(await session.start())
+    #expect(openings.preferred == ["airpods"])
+    let first = try await microphone()
+    #expect(first.connected && first.fallback)
+    try await session.deviceListChangedForTest() // a list change that brings nothing back
+    #expect(openings.preferred == ["airpods"])
+    openings.connect("airpods")
+    try await session.deviceListChangedForTest()
+    try await until { let mic = try await microphone(); return openings.preferred.count == 2 && mic.connected }
+    let returned = try await microphone()
+    #expect(!returned.fallback && !returned.info.warnings.contains(.disconnected))
+    try await session.deviceListChangedForTest() // bound to the choice: nothing reopens
+    openings.connect("usb")
+    await session.setPreferredMicrophone(uid: "usb")
+    try await until { let mic = try await microphone(); return openings.preferred == ["airpods", "airpods", "usb"] && mic.connected }
+    let chosen = try await microphone()
+    try await session.defaultChangedForTest(source: .microphone) // a chosen microphone does not follow the default
+    let after = try await microphone()
+    #expect(after.connected && after.generation == chosen.generation && openings.preferred.count == 3)
+    await session.pause()
+    await session.setPreferredMicrophone(uid: nil)
+    #expect(openings.preferred.count == 3)
+    #expect(try await session.resume())
+    #expect(openings.preferred == ["airpods", "airpods", "usb", nil])
+    let result = try await session.stop(at: mach_continuous_time())
+    let recorded = try recordedSampleCount(dir.appending(path: CaptureSource.microphone.file))
+    #expect(result.isComplete && recorded == result.samples)
+}
+// The setup microphone test opens the chosen microphone too.
+// spec: recording R41
+@Test static func theMicrophoneProbeOpensTheChosenMicrophone() async throws {
+    let openings = OpeningsForTest(), probes = PermissionProbes()
+    await probes.useMicrophoneOpening { source, _, _, _, preferred in openings.record(preferred); return try syntheticHandle(source) }
+    _ = await probes.run(.microphone, config: try fastConfig(), name: "test", preferred: "usb")
+    #expect(openings.preferred == ["usb"])
+}
 }

@@ -1,5 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
+import DeliaAudio
+import DeliaCore
 import DeliaStore
 import Foundation
 import Testing
@@ -128,4 +130,46 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     #expect(HotKey.dispatch(press) == noErr)
     while runtime.recording.state != .idle { try await Task.sleep(for: .milliseconds(10)) }
     #expect(try await runtime.recording.store.list().notes.isEmpty) // the note of a start with no source is removed
+}
+
+// A settings file from before the microphone choice keeps its values and reads as Automatic, with the call's sound on;
+// Automatic is saved as `"microphone": null`.
+// spec: recording R28 R41
+@MainActor @Test func anOlderSettingsFileReadsAsAutomaticAndTheChoiceRoundTrips() throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    try Data(#"{"launchAtLoginRegistered": true, "version": 1}"#.utf8).write(to: file)
+    let older = AppSettings(dir: dir)
+    #expect(older.value.launchAtLoginRegistered && older.value.microphone == nil && older.value.recordCallSound && !older.value.tipHeadphonesDismissed)
+    #expect(!FileManager.default.fileExists(atPath: file.path + ".bad"))
+    try older.update { $0.recordCallSound = false }
+    let saved = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+    #expect(saved["microphone"] is NSNull && saved["recordCallSound"] as? Bool == false)
+    let chosen = ChosenMicrophone(uid: "F0-B3-EC-77-88-99:input", name: "Anna's AirPods Pro")
+    try older.update { $0.microphone = chosen; $0.tipHeadphonesDismissed = true }
+    let again = AppSettings(dir: dir).value
+    #expect(again.microphone == chosen && again.tipHeadphonesDismissed && !again.recordCallSound && again.launchAtLoginRegistered)
+}
+
+// The choice as a person sees it: Automatic with what it uses now, then plain names and symbols, at most the limit;
+// the composition hands the choice and the call's sound to the recording and the microphone test.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func theMicrophoneChoiceShowsPlainNamesAndReachesRecording() async throws {
+    let devices = [AudioDevice(uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone", transport: "bltn", inputStreams: 1, aggregate: false),
+                   AudioDevice(uid: "zoom", name: "ZoomAudioDevice", transport: "virt", inputStreams: 1, aggregate: false),
+                   AudioDevice(uid: "phone", name: "Anna's iPhone Microphone", transport: "ccwl", inputStreams: 1, aggregate: false),
+                   AudioDevice(uid: "pods", name: "Anna's AirPods Pro", transport: "blea", inputStreams: 1, aggregate: false)]
+    let speakers = AudioDevice(uid: "BuiltInSpeakerDevice", name: "MacBook Pro Speakers", transport: "bltn", inputStreams: 0, aggregate: false)
+    let list = MicrophoneList(limit: 2, read: { AudioDevices(all: devices, defaultInput: devices[0], defaultOutput: speakers) })
+    await list.refresh()
+    #expect(list.options == [MicrophoneOption(uid: "BuiltInMicrophoneDevice", name: S.microphoneMacbook(), symbol: "laptopcomputer"),
+                             MicrophoneOption(uid: "pods", name: "Anna's AirPods Pro", symbol: "airpods")])
+    #expect(list.automatic?.name == S.microphoneMacbook())
+    #expect(list.headphonesTip(chosen: nil) && !list.headphonesTip(chosen: "pods"))
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir)
+    #expect(runtime.recording.preferredMicrophone() == nil && runtime.recording.recordsCallSound())
+    runtime.choose { $0.microphone = ChosenMicrophone(uid: "pods", name: "Anna's AirPods Pro"); $0.recordCallSound = false }
+    #expect(runtime.recording.preferredMicrophone() == "pods" && !runtime.recording.recordsCallSound())
+    #expect(AppSettings(dir: dir).value.microphone?.uid == "pods")
 }

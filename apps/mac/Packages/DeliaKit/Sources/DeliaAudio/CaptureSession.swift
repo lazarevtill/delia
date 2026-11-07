@@ -45,9 +45,14 @@ public actor CaptureSession {
     private var deadline: [CaptureSource: Task<Void, Never>] = [:]
     private var waiting: [CaptureSource: CheckedContinuation<Bool, Never>] = [:]
     private var expired = Set<CaptureSource>()
-    private var opening: @Sendable (CaptureSource, CaptureConfig, Int, String) throws -> HALDevice = {
-        try HALDevice.open($0, config: $1, number: $2, name: $3)
+    private var opening: @Sendable (CaptureSource, CaptureConfig, Int, String, String?) throws -> HALDevice = {
+        try HALDevice.open($0, config: $1, number: $2, name: $3, preferred: $4)
     }
+    /// The microphone the user chose (recording R41), nil for Automatic; `present` says whether it is connected.
+    private var preferredMicrophone: String?
+    private var present: @Sendable (String) -> Bool = { inputDevice(uid: $0) != nil }
+    /// While a microphone is chosen, the device list is watched, so one that comes back takes over from the default.
+    private var deviceList: HALListeners?
     private var openGate = SourceOpenGate.shared
     private var closing: @Sendable (HALDevice) -> [HALCleanupFailure] = { $0.close() }
     func useClosing(_ value: @escaping @Sendable (HALDevice) -> [HALCleanupFailure]) { precondition(!started); closing = value }
@@ -86,7 +91,12 @@ public actor CaptureSession {
     }
     func useOpening(gate: SourceOpenGate = SourceOpenGate(),
                     _ opening: @escaping @Sendable (CaptureSource, CaptureConfig, Int, String) throws -> HALDevice) {
-        precondition(!started); self.opening = opening; openGate = gate; watchDefaults = false
+        useMicrophoneOpening(gate: gate) { source, config, number, name, _ in try opening(source, config, number, name) }
+    }
+    /// The test seam of the microphone choice: the opening gets the preferred UID, and `present` stands in for the HAL.
+    func useMicrophoneOpening(gate: SourceOpenGate = SourceOpenGate(), present: @escaping @Sendable (String) -> Bool = { _ in false },
+                              _ opening: @escaping @Sendable (CaptureSource, CaptureConfig, Int, String, String?) throws -> HALDevice) {
+        precondition(!started); self.opening = opening; self.present = present; openGate = gate; watchDefaults = false
     }
     public init(folder: URL, clock: CaptureClock, config: CaptureConfig, name: String,
                 recordingID: String = UUID().uuidString, generation: String = UUID().uuidString,
@@ -118,6 +128,17 @@ public actor CaptureSession {
             }
             defaults[source] = watch
         }
+        if preferredMicrophone != nil && deviceList == nil {
+            let watch = HALListeners(calls: listenerCalls)
+            if watchDefaults { try watch.add(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices) }
+            deviceList = watch
+        }
+    }
+    func deviceListChangedForTest() async throws {
+        guard let watch = deviceList else { throw CaptureRuleError.invalid }
+        var address = AudioObjectPropertyAddress()
+        _ = DeliaAudioRTChanged(0, 1, &address, UnsafeMutableRawPointer(watch.flags))
+        await publish()
     }
     func defaultChangedForTest(source: CaptureSource = .system) async throws {
         guard let watch = defaults[source] else { throw CaptureRuleError.invalid }
@@ -153,12 +174,13 @@ public actor CaptureSession {
         guard let lease = openGate.claim(source) else { schedule(source); leave(); return false }
         serial += 1
         let number = serial, current = epoch, config = config, name = name, opening = opening
+        let preferred = source == .microphone ? preferredMicrophone : nil
         phases[source] = .opening(number); expired.remove(source)
         return await withCheckedContinuation { continuation in
             waiting[source] = continuation
             // Dedicated OS worker, never a cooperative executor blocked in a driver.
             Thread.detachNewThread {
-                let result = Result { try lease.open { try opening(source, config, number, name) } }
+                let result = Result { try lease.open { try opening(source, config, number, name, preferred) } }
                 Task { await self.opened(source, number: number, epoch: current, result: result) }
             }
             deadline[source] = Task {
@@ -314,6 +336,10 @@ public actor CaptureSession {
             defaultCleanupErrors[source] = failures
             await reportCleanup(source)
         }
+        if let watch = deviceList {
+            let failures = watch.remove()
+            if failures.isEmpty { deviceList = nil } else { defaultCleanupErrors[.microphone, default: []] += failures; await reportCleanup(.microphone) }
+        }
         cancelWaiting()
         for source in CaptureSource.allCases { await retryCleanup(source) }
         for source in CaptureSource.allCases { await closeAttached(source) }
@@ -330,6 +356,36 @@ public actor CaptureSession {
         await enter(); defer { leave() }
         guard active, !paused || reopening else { return }; paused = true; await suspendLocked()
         try await writer.end(at: max(0, clock.position(tick)))
+    }
+    /// The microphone the user chose (recording R41), nil for Automatic. While recording it takes over at once, through
+    /// the device-change reopen; while paused, at Resume. The timeline and the WAVs go on, the gap being silence.
+    public func setPreferredMicrophone(uid: String?) async {
+        await enter()
+        guard uid != preferredMicrophone else { leave(); return }
+        preferredMicrophone = uid
+        guard active, started, !suspended else { leave(); return }
+        try? installDefaults() // the device list, now that a microphone is chosen
+        switch phases[.microphone] {
+        case .attached?:
+            await closeAttached(.microphone)
+            leave()
+            _ = await open(.microphone) // a failed open schedules its own retry
+        case .opening?:
+            // The open in flight used the old choice: its result is dropped and the microphone opened again.
+            expired.insert(.microphone); leave()
+        default: leave()
+        }
+    }
+    /// A chosen microphone that came back takes over from the default standing in for it. Any other change of the
+    /// device list, Delia's own private devices included, reopens nothing.
+    private func preferredReturned() async {
+        guard let preferred = preferredMicrophone, case .attached(_, let handle) = phases[.microphone], handle.binding == .fallback else { return }
+        let present = present
+        let back = await withCheckedContinuation { continuation in
+            Thread.detachNewThread { continuation.resume(returning: present(preferred)) } // a HAL read, off the actor's executor
+        }
+        guard back, case .attached(_, let still) = phases[.microphone], still === handle else { return }
+        await closeAttached(.microphone); schedule(.microphone)
     }
     public func willSleep() async {
         await enter(); defer { leave() }
@@ -381,7 +437,9 @@ public actor CaptureSession {
             let source = sources[index].info.kind
             sources[index].cleanupFailures = (cleanupErrors[source] ?? []) + (defaultCleanupErrors[source] ?? [])
         }
-        let pending = CaptureSource.allCases.filter { phases[$0] != nil || pendingCleanup[$0] != nil || defaults[$0] != nil }
+        let pending = CaptureSource.allCases.filter {
+            phases[$0] != nil || pendingCleanup[$0] != nil || defaults[$0] != nil || ($0 == .microphone && deviceList != nil)
+        }
         return CaptureResult(finalization: result.finalization, cleanupPendingSources: pending, samples: result.samples, sources: sources)
     }
     /// `pausedAt` is the instant of a Pause this Stop overtook: the audio after it goes, as the Pause would have dropped it.
@@ -411,6 +469,7 @@ public actor CaptureSession {
         await enter()
         guard active, !suspended else { leave(); return }
         let changedDefaults = Set(defaults.compactMap { source, watch in watch.takeFlags() != 0 ? source : nil })
+        let listChanged = (deviceList?.takeFlags() ?? 0) != 0
         for source in changedDefaults {
             if case .opening = phases[source] {
                 expired.insert(source); waiting.removeValue(forKey: source)?.resume(returning: false)
@@ -418,12 +477,15 @@ public actor CaptureSession {
         }
         if let values = try? await writer.snapshot(now: mach_continuous_time()) {
             for value in values where changedDefaults.contains(value.info.kind) || value.requiresReopen {
-                if case .attached(let number, _) = phases[value.info.kind], number == value.generation {
+                // A chosen microphone that is connected does not follow the default input.
+                if case .attached(let number, let handle) = phases[value.info.kind], number == value.generation,
+                   value.requiresReopen || handle.binding != .preferred {
                     try? await writer.warn(value.info.kind, .disconnected)
                     await closeAttached(value.info.kind); schedule(value.info.kind)
                 }
             }
         }
+        if listChanged { await preferredReturned() }
         guard let values = try? await writer.snapshot(now: mach_continuous_time()) else { leave(); return }
         sequence += 1
         let snapshot = CaptureSnapshot(recordingID: recordingID, generation: generation, sequence: sequence, sources: values)

@@ -931,4 +931,70 @@ enum S {
         let ru = "Delia ведёт запись"
         return pick(en, ru)
     }
+
+    static func microphoneAutomatic() -> String {
+        let en = "Automatic"
+        let ru = "Автоматически"
+        return pick(en, ru)
+    }
+
+    static func microphoneAutomaticNow(_ a0: String) -> String {
+        let en = "Automatic · {0}"
+        let ru = "Автоматически · {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func microphoneMacbook() -> String {
+        let en = "MacBook microphone"
+        let ru = "Микрофон MacBook"
+        return pick(en, ru)
+    }
+
+    static func microphoneIphone() -> String {
+        let en = "iPhone microphone"
+        let ru = "Микрофон iPhone"
+        return pick(en, ru)
+    }
+
+    static func microphoneHeadphones() -> String {
+        let en = "Headphones"
+        let ru = "Наушники"
+        return pick(en, ru)
+    }
+
+    static func microphoneNotConnected(_ a0: String) -> String {
+        let en = "{0} · not connected"
+        let ru = "{0} · нет связи"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func microphoneFallback(_ a0: String, _ a1: String) -> String {
+        let en = "“{0}” isn't connected, so Delia is using “{1}”."
+        let ru = "Нет связи с «{0}», поэтому Delia записывает через «{1}»."
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func settingsRecording() -> String {
+        let en = "Recording"
+        let ru = "Запись"
+        return pick(en, ru)
+    }
+
+    static func settingsCallSound() -> String {
+        let en = "Also record the call's sound"
+        let ru = "Записывать и звук звонка"
+        return pick(en, ru)
+    }
+
+    static func tipHeadphones() -> String {
+        let en = "Tip: headphones give a cleaner transcript."
+        let ru = "Совет: в наушниках расшифровка получается чище."
+        return pick(en, ru)
+    }
+
+    static func tipClose() -> String {
+        let en = "Hide this tip"
+        let ru = "Скрыть совет"
+        return pick(en, ru)
+    }
 }

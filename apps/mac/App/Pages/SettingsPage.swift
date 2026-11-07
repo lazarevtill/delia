@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings: the Record/Stop shortcut and the Setup section (setup R14).
+/// Settings: the Record/Stop shortcut, the microphone and the call's sound (recording R41), and the Setup section (setup R14).
 struct SettingsPage: View {
     let runtime: AppRuntime
     /// What the last change of the shortcut, or its registration, ran into.
@@ -13,6 +13,11 @@ struct SettingsPage: View {
                 Text(S.settingsShortcutDetail()).font(.caption).foregroundStyle(.secondary)
                 Text(S.settingsShortcutHint()).font(.caption).foregroundStyle(.secondary)
                 if let problem { Text(problem).font(.caption) }
+            }
+            Section(S.settingsRecording()) {
+                MicrophonePicker(runtime: runtime)
+                Toggle(S.settingsCallSound(), isOn: Binding(get: { runtime.appSettings.value.recordCallSound },
+                                                            set: { on in runtime.choose { $0.recordCallSound = on } }))
             }
             Section(S.pageSetup()) { StepList(setup: runtime.setup) }
         }

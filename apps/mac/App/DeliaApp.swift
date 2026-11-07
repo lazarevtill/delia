@@ -27,14 +27,15 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     /// `settings.json` and the Record/Stop shortcut's default and registration.
     let appSettings: AppSettings
     let shortcuts: ShortcutsConfig
+    let microphones: MicrophoneList
     private(set) lazy var hotKeys = HotKey.Registry { [unowned self] in toggleRecording(self, library) }
     private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
-                 appSettings: AppSettings, shortcuts: ShortcutsConfig) {
+                 appSettings: AppSettings, shortcuts: ShortcutsConfig, microphones: MicrophoneList) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.feed = feed
-        self.appSettings = appSettings; self.shortcuts = shortcuts
+        self.appSettings = appSettings; self.shortcuts = shortcuts; self.microphones = microphones
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -78,8 +79,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup)
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed)
+            connectMicrophone(settings: appSettings, recording: recording, permissions: permissions)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
-                              transcription: transcription, library: library, feed: feed, appSettings: appSettings, shortcuts: shortcuts)
+                              transcription: transcription, library: library, feed: feed, appSettings: appSettings, shortcuts: shortcuts,
+                              microphones: MicrophoneList(limit: config.mac.microphoneChoices))
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -99,7 +102,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     var body: some Scene {
         MenuBarExtra {
             // The menu's content exists only while the menu is open.
-            CaptureControls(runtime: AppRuntime.shared, library: AppRuntime.shared.library, visible: true)
+            CaptureControls(runtime: AppRuntime.shared, library: AppRuntime.shared.library, visible: true, menu: true)
+            MicrophonePicker(runtime: AppRuntime.shared)
             Divider()
             Button(S.trayOpen()) { delegate.showWindow() }
             TrayItems(delegate: delegate, library: AppRuntime.shared.library)

@@ -7,6 +7,8 @@ public struct SourceSnapshot: Sendable {
     public var packets = 0
     public var generation = 0
     public var requiresReopen = false
+    /// The microphone records the default input because the chosen one is missing (recording R41).
+    public var fallback = false
     public var info: SourceInfo
     public var connected: Bool
     public var level: Float
@@ -155,6 +157,7 @@ final class CaptureWriter: @unchecked Sendable {
             state.status[handle.source]!.requiresReopen = false
             state.inputs[handle.source] = WriterState.Input(handle: handle, converter: try SourceConverter(handle.format))
             state.status[handle.source]!.connected = true
+            state.status[handle.source]!.fallback = handle.binding == .fallback
             if !state.status[handle.source]!.info.devices.contains(handle.name) { state.status[handle.source]!.info.devices.append(handle.name) }
         }
     }

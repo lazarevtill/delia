@@ -709,6 +709,83 @@
       "platforms": [
         "mac"
       ]
+    },
+    "microphone.automatic": {
+      "en": "Automatic",
+      "ru": "Автоматически",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.automatic-now": {
+      "en": "Automatic · {0}",
+      "ru": "Автоматически · {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.macbook": {
+      "en": "MacBook microphone",
+      "ru": "Микрофон MacBook",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.iphone": {
+      "en": "iPhone microphone",
+      "ru": "Микрофон iPhone",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.headphones": {
+      "en": "Headphones",
+      "ru": "Наушники",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.not-connected": {
+      "en": "{0} · not connected",
+      "ru": "{0} · нет связи",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.fallback": {
+      "en": "“{0}” isn't connected, so Delia is using “{1}”.",
+      "ru": "Нет связи с «{0}», поэтому Delia записывает через «{1}».",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.recording": {
+      "en": "Recording",
+      "ru": "Запись",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.call-sound": {
+      "en": "Also record the call's sound",
+      "ru": "Записывать и звук звонка",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "tip.headphones": {
+      "en": "Tip: headphones give a cleaner transcript.",
+      "ru": "Совет: в наушниках расшифровка получается чище.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "tip.close": {
+      "en": "Hide this tip",
+      "ru": "Скрыть совет",
+      "platforms": [
+        "mac"
+      ]
     }
   }
 }

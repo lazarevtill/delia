@@ -1,6 +1,7 @@
 // The test-only runtime: the fields of `DeliaApp.swift`'s `AppRuntime` that the views and tests read, built with the
 // real controllers and transcription over a temporary data folder and the shared files the host copies (the host never
 // compiles `DeliaApp.swift`). The composition is the app's own `connectNotes`.
+import DeliaAudio
 import DeliaCore
 import DeliaNotes
 import DeliaStore
@@ -17,6 +18,7 @@ import Foundation
     let ui = UIState()
     let appSettings: AppSettings
     let shortcuts: ShortcutsConfig
+    let microphones: MicrophoneList
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     init(dir: DataDir) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
@@ -44,5 +46,7 @@ import Foundation
             transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup)
         library = NotesLibrary(store: store, load: { try await store.load($0) })
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed)
+        microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
+        connectMicrophone(settings: appSettings, recording: recording, permissions: permissions)
     }
 }

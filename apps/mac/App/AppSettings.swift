@@ -11,6 +11,34 @@ struct MacSettings: Codable, Equatable, Sendable {
     var version = 1
     var recordShortcut: Shortcut?
     var launchAtLoginRegistered = false
+    /// The chosen microphone, nil for Automatic, and whether the call's sound is recorded (recording R41).
+    var microphone: ChosenMicrophone?
+    var recordCallSound = true
+    var tipHeadphonesDismissed = false
+    init() {}
+    private enum CodingKeys: String, CodingKey {
+        case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed
+    }
+    // A file from before a key existed keeps its other values and takes that key's default.
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        recordShortcut = try c.decodeIfPresent(Shortcut.self, forKey: .recordShortcut)
+        launchAtLoginRegistered = try c.decode(Bool.self, forKey: .launchAtLoginRegistered)
+        microphone = try c.decodeIfPresent(ChosenMicrophone.self, forKey: .microphone)
+        recordCallSound = try c.decodeIfPresent(Bool.self, forKey: .recordCallSound) ?? true
+        tipHeadphonesDismissed = try c.decodeIfPresent(Bool.self, forKey: .tipHeadphonesDismissed) ?? false
+    }
+    // Automatic is written as `"microphone": null`.
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(version, forKey: .version)
+        try c.encodeIfPresent(recordShortcut, forKey: .recordShortcut)
+        try c.encode(launchAtLoginRegistered, forKey: .launchAtLoginRegistered)
+        try c.encode(microphone, forKey: .microphone)
+        try c.encode(recordCallSound, forKey: .recordCallSound)
+        try c.encode(tipHeadphonesDismissed, forKey: .tipHeadphonesDismissed)
+    }
 }
 
 @MainActor @Observable final class AppSettings {

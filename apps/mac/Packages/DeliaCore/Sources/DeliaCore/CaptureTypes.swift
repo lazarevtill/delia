@@ -100,6 +100,8 @@ public struct CaptureConfig: Decodable, Sendable {
         public let microphoneSettings: String
         public let systemAudioSettings: String
         public let activityReason: String
+        /// The most microphones the choice offers after Automatic (recording R41).
+        public let microphoneChoices: Int
     }
     public let reopenAfterMs: Int
     public let deviceAnswerMs: Int
@@ -115,7 +117,7 @@ public struct CaptureConfig: Decodable, Sendable {
     public func validate() throws {
         guard writerQueue > 1, mac.ringFrames > 0, mac.ringChannels > 0,
               mac.writerPollMs > 0, mac.headerLimitBytes > 0, mac.instanceWaitMs > 0,
-              mac.instanceRetryMs > 0, reopenAfterMs > 0, deviceAnswerMs > 0,
+              mac.instanceRetryMs > 0, mac.microphoneChoices > 0, reopenAfterMs > 0, deviceAnswerMs > 0,
               maxCaptureLatencyMs > 0, alignToleranceMs >= 0, maxWarningsPerSource > 0,
               monitorIntervalMs > 0, probeSeconds > 0, live.keepSeconds > 0,
               audioRetentionBytes >= 0 else { throw CaptureRuleError.invalid }
