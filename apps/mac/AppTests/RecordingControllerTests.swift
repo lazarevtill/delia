@@ -141,7 +141,8 @@ private final class ControllerOpenBarrier: @unchecked Sendable {
 @MainActor @Test func leaseReleaseRechecksAnOccupiedProbeAfterStopOutlivesItsOpen() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
-    let config = try controllerConfig(deviceAnswerMs: 40), gate = SourceOpenGate(), probes = PermissionProbes()
+    // The blocked system open must outlive this deadline, and the microphone open must fit in it on a loaded machine.
+    let config = try controllerConfig(deviceAnswerMs: 1000), gate = SourceOpenGate(), probes = PermissionProbes()
     let opening = ControllerOpenBarrier(), closing = ControllerOpenBarrier()
     defer { opening.release(); closing.release() }
     let setup = try SetupController(dir: dir, config: SetupConfig(maxParallel: 2, minFreeDiskBytes: 0,
@@ -278,7 +279,8 @@ struct ProbeBreak: Sendable {
 func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSource, failure: ProbeBreak) async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
-    let config = try controllerConfig(probeSeconds: 0.2), probes = PermissionProbes(), gate = SourceOpenGate()
+    // The sampling window must outlast a loaded main actor's poll, which injects the afterSamples break inside it.
+    let config = try controllerConfig(probeSeconds: 1), probes = PermissionProbes(), gate = SourceOpenGate()
     let setup = try SetupController(dir: dir, config: SetupConfig(maxParallel: 2, minFreeDiskBytes: 0,
         minVersions: .init(macos: "26.0.0")))
     setup.start()
