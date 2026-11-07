@@ -212,6 +212,27 @@
       "en": "Not connected",
       "ru": "Не подключено"
     },
+    "record.source.denied": {
+      "en": "Access is off in Windows Settings",
+      "ru": "Доступ выключен в параметрах Windows",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "permissions.mic-denied": {
+      "en": "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone.",
+      "ru": "Доступ к микрофону выключен, поэтому Delia записывает только звук компьютера. «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "permissions.open-mic-settings": {
+      "en": "Open microphone settings",
+      "ru": "Открыть параметры микрофона",
+      "platforms": [
+        "windows"
+      ]
+    },
     "record.needs-model": {
       "en": "The speech model has not downloaded yet.",
       "ru": "Модель распознавания ещё не загрузилась."

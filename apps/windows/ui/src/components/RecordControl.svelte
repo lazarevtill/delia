@@ -1,19 +1,29 @@
 <script lang="ts">
   // The one Record/Stop button (recording R25, R26, R30) and Pause/Resume (R36): pinned at the top of the Home and
   // Notes pages, whatever the speech models are doing, disabled while an action is pending, keeping a failed action's
-  // error visible. Record records into the draft `into` names, else into a new note (note R14).
+  // error visible. Record records into the draft `into` names, else into a new note (note R14). While microphone
+  // access is off, the microphone's card shows above Record until a recording runs, and then the microphone's line
+  // says so (setup R20).
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
   import { clock, pauseAction, sourceLabel, warningLabel } from "../lib/notes.ts";
+  import { showsMicCard, sourceState } from "../lib/permissions.ts";
   import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import type { StatusView } from "../lib/note-file.ts";
 
   let {
     status,
+    micDenied,
     into = null,
     pending = $bindable(false),
     error = $bindable(null),
-  }: { status: StatusView; into?: string | null; pending?: boolean; error?: string | null } = $props();
+  }: {
+    status: StatusView;
+    micDenied: boolean;
+    into?: string | null;
+    pending?: boolean;
+    error?: string | null;
+  } = $props();
 
   const recording = $derived(status.recording !== null);
   const pause = $derived(pauseAction(status));
@@ -48,6 +58,14 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="control">
+  {#if showsMicCard(micDenied, status.recording)}
+    <div class="mic-card" role="status">
+      <p>{S.permissionsMicDenied()}</p>
+      <button type="button" class="settings" onclick={() => run("permissions_open_settings")} aria-disabled={pending}>
+        {S.permissionsOpenMicSettings()}
+      </button>
+    </div>
+  {/if}
   <div class="buttons">
     <button
       type="button"
@@ -87,9 +105,9 @@
         >
           <span class="fill" style="width: {Math.min(100, source.level / 10)}%"></span>
         </span>
-        <!-- R36: a paused source is closed on purpose, not "not connected". -->
+        <!-- R36: a paused source is closed on purpose, not "not connected"; setup R20: so is a denied microphone. -->
         {#if !status.paused}
-          <span class="state">{source.connected ? source.device : S.recordSourceOff()}</span>
+          <span class="state">{sourceState(source, micDenied)}</span>
         {/if}
         {#each source.warnings as code (code)}
           <span class="warning">{warningLabel(source.kind, code)}</span>
@@ -115,6 +133,32 @@
   .buttons {
     display: flex;
     gap: 8px;
+  }
+  .mic-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--delia-coral);
+    border-radius: 6px;
+    background: var(--delia-bg);
+  }
+  .mic-card p {
+    flex: 1;
+    margin: 0;
+  }
+  button.settings {
+    padding: 4px 12px;
+    border: 1px solid var(--delia-accent);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--delia-text);
+    font: inherit;
+    cursor: pointer;
+  }
+  button.settings[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
   }
   button.pause {
     padding: 8px 20px;

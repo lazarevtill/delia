@@ -1,6 +1,6 @@
 # Hardware tests
 
-Every opt-in test that needs real devices, the downloaded models or the network: what it plays, records or reads, its variables and how to run it. Code: `apps/mac/Packages/DeliaKit/Tests/DeliaCaptureHardwareTests/CaptureHardwareTests.swift`, `apps/mac/Packages/DeliaKit/Tests/DeliaStoreTests/NoteScaleTests.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/CaptureSession.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/HALDevice.swift`, `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`, `apps/windows/crates/delia-speech/src/diarize.rs`, `apps/windows/crates/delia-speech/tests/speech_bench.rs`, `apps/windows/crates/delia-notes/tests/hw_loopback.rs`, `apps/windows/crates/delia-net/src/download.rs`, `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/HardwareTests.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench/main.swift`, `tools/gigaam-meetings.py`, `tools/speech-bench.py`, `tools/meetings-fetch.sh`, `shared/config/meetings.json` and `apps/mac/scripts/speech-energy.sh`.
+Every opt-in test that needs real devices, the downloaded models or the network: what it plays, records or reads, its variables and how to run it. Code: `apps/mac/Packages/DeliaKit/Tests/DeliaCaptureHardwareTests/CaptureHardwareTests.swift`, `apps/mac/Packages/DeliaKit/Tests/DeliaStoreTests/NoteScaleTests.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/CaptureSession.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/HALDevice.swift`, `apps/windows/crates/delia-audio/src/track.rs`, `apps/windows/crates/delia-speech/src/engine.rs`, `apps/windows/crates/delia-speech/src/diarize.rs`, `apps/windows/crates/delia-speech/tests/speech_bench.rs`, `apps/windows/crates/delia-notes/tests/hw_loopback.rs`, `apps/windows/crates/delia-net/src/download.rs`, `apps/windows/shell/src/permissions.rs`, `apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/HardwareTests.swift`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench/main.swift`, `tools/gigaam-meetings.py`, `tools/speech-bench.py`, `tools/meetings-fetch.sh`, `shared/config/meetings.json` and `apps/mac/scripts/speech-energy.sh`.
 
 The Windows tests are marked `#[ignore = "hardware: …"]`, except the model-host check, marked `network: …`, so `cargo test --workspace --locked` skips them. Each one fails with a message saying so unless `DELIA_HW_TESTS=1` is set. They run on a Windows PC from `apps/windows/`. The audio tests need a microphone and a playback device; the loopback proof plays about 47 s of speech aloud. The speech tests need the models that guided setup downloads, in `DELIA_MODELS_DIR`, else in `%LOCALAPPDATA%\cloud.lazarev.delia\models`; without them they fail with a missing-model assertion. None of these tests runs from the normal app checks.
 
@@ -264,6 +264,30 @@ python tools/speech-bench.py report (Get-ChildItem "$out\*.json").FullName
 ```
 
 A candidate is measured the same way with `--set-dir <folder>` added to each `run`, and another chunk length with `--max-chunk-seconds <s>`. `report` prints one row per result with its chunk length, then each meeting result's languages with their insertions, deletions and substitutions ("–" for a result written before they were counted), and its items.
+
+## Windows microphone permission
+
+The owner checks [Guided setup](../specs/setup.md) R20 by hand with a built `delia.exe`, changing the switches only in Settings > Privacy & security > Microphone and turning them back on afterwards. No agent changes these switches or writes the consent store; the automatic tests and run checks read a throwaway key instead. Every row is unverified until the owner records it.
+
+Before and after each change, record what Windows wrote and what it tells a desktop process, from Windows PowerShell:
+
+```powershell
+$store = "Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+foreach ($key in "HKLM:\$store", "HKLM:\$store\NonPackaged", "HKCU:\$store", "HKCU:\$store\NonPackaged") {
+    "$key = $((Get-ItemProperty -Path $key -Name Value -ErrorAction SilentlyContinue).Value)"
+}
+$null = [Windows.Security.Authorization.AppCapabilityAccess.AppCapability, Windows.Security.Authorization.AppCapabilityAccess, ContentType=WindowsRuntime]
+[Windows.Security.Authorization.AppCapabilityAccess.AppCapability]::Create("microphone").CheckAccess()
+```
+
+`CheckAccess()` saying `DeniedByUser` or `DeniedBySystem` while no `Value` reads `Deny` means Delia reads the wrong values on that build.
+
+| Switch | Required observation |
+|---|---|
+| "Let desktop apps access your microphone" off | Which `Value` changed. Coming back to Delia shows one card on Home and on Notes. Its button opens the Microphone page. Run again on `mic-test` fails with the card's text, with Open microphone settings and Skip. Record records the computer's sound alone: the microphone does not open (record the error, or silence if it opens), and its line says "Access is off in Windows Settings". |
+| "Microphone access" off | The same observations, and which `Value` changed. |
+| Turned back on | Coming back to Delia removes the card with no click; a failed `mic-test` runs again by itself and passes. |
+| Turned off during a recording | What the open microphone does: a stream error (`disconnected`) or silence that keeps it connected. The computer's sound records on; after the next focus the microphone's line says "Access is off in Windows Settings"; the note's warnings after Stop. |
 
 ## Rebuild the hour inputs
 

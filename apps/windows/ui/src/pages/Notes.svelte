@@ -31,6 +31,7 @@
     detail = $bindable(),
     progress,
     steps,
+    micDenied,
     onAction,
     onSelect,
   }: {
@@ -39,6 +40,7 @@
     detail: NoteFile | null;
     progress: ProgressView | null;
     steps: StepView[];
+    micDenied: boolean;
     onAction: (action: Action, id: string) => void;
     onSelect: (id: string) => void;
   } = $props();
@@ -135,7 +137,7 @@
 
 <h1>{S.pageNotes()}</h1>
 <SetupSummary {steps} />
-<RecordControl {status} into={recordInto(detail)} bind:pending bind:error />
+<RecordControl {status} {micDenied} into={recordInto(detail)} bind:pending bind:error />
 
 <div class="columns">
   <section class="list">

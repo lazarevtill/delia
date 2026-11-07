@@ -8,6 +8,7 @@
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
   import { latest, newerStatus } from "./lib/notes.ts";
+  import { followPermissions } from "./lib/permissions.ts";
   import { S } from "./lib/strings.ts";
   import { WINDOW, windowCommand, windowKey } from "./lib/shortcuts.ts";
   import { followingShown, noteOf, pageOf, sidebar, withNote } from "./lib/view.ts";
@@ -17,7 +18,12 @@
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
 
-  const COMMAND: Record<Action, string> = { retry: "setup_retry", skip: "setup_skip", runAgain: "setup_rerun" };
+  const COMMAND: Record<Action, string> = {
+    retry: "setup_retry",
+    skip: "setup_skip",
+    runAgain: "setup_rerun",
+    openMicSettings: "permissions_open_settings",
+  };
   const TITLE: Record<Page, () => string> = {
     home: S.pageHome,
     notes: S.pageNotes,
@@ -41,6 +47,8 @@
   let list = $state<{ notes: NoteListItem[]; unreadable: number }>({ notes: [], unreadable: 0 });
   let detail = $state<NoteFile | null>(null);
   let progress = $state<ProgressView | null>(null);
+  // Setup R20: microphone access is off in Windows' privacy settings, as the last check found it.
+  let micDenied = $state(false);
 
   // Commands answer in any order: two changes in a row ask twice, and only the newer answer is shown.
   const askList = latest<{ notes: NoteListItem[]; unreadable: number }>();
@@ -90,6 +98,15 @@
     };
     window.addEventListener("hashchange", onHistory);
     window.addEventListener("popstate", onHistory);
+    // Setup R20: checked when the window starts and each time it gets the focus, as after Windows Settings; no timer.
+    const stopPermissions = followPermissions(
+      () => invoke<boolean>("permissions_check"),
+      (heard) => {
+        window.addEventListener("focus", heard);
+        return () => window.removeEventListener("focus", heard);
+      },
+      (denied) => (micDenied = denied),
+    );
     // Every listener is up before its first ask, so no change is missed; the asks only fill in until the
     // first event arrives.
     const unlistens = [
@@ -126,6 +143,7 @@
     return () => {
       window.removeEventListener("hashchange", onHistory);
       window.removeEventListener("popstate", onHistory);
+      stopPermissions();
       for (const stop of unlistens) {
         void stop.then((unlisten) => unlisten());
       }
@@ -169,13 +187,13 @@
 
 <main>
   {#if page === "home"}
-    <Home {steps} {status} />
+    <Home {steps} {status} {micDenied} />
   {:else if page === "notes"}
-    <Notes {status} {list} bind:detail {progress} {steps} {onAction} onSelect={selectNote} />
+    <Notes {status} {list} bind:detail {progress} {steps} {micDenied} {onAction} onSelect={selectNote} />
   {:else if page === "settings"}
-    <Settings {steps} {onAction} />
+    <Settings {steps} {micDenied} {onAction} />
   {:else}
-    <Setup {steps} {onAction} />
+    <Setup {steps} {micDenied} {onAction} />
   {/if}
 </main>
 

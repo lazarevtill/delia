@@ -360,6 +360,24 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn record_source_denied() -> String {
+        let en = "Access is off in Windows Settings";
+        let ru = "Доступ выключен в параметрах Windows";
+        pick(en, ru).to_string()
+    }
+
+    pub fn permissions_mic_denied() -> String {
+        let en = "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone.";
+        let ru = "Доступ к микрофону выключен, поэтому Delia записывает только звук компьютера. «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
+        pick(en, ru).to_string()
+    }
+
+    pub fn permissions_open_mic_settings() -> String {
+        let en = "Open microphone settings";
+        let ru = "Открыть параметры микрофона";
+        pick(en, ru).to_string()
+    }
+
     pub fn record_needs_model() -> String {
         let en = "The speech model has not downloaded yet.";
         let ru = "Модель распознавания ещё не загрузилась.";
