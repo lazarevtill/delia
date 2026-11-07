@@ -1,6 +1,7 @@
 // The selected note's observable transcript (docs/specs/recording.md R34, R35): the view follows only from the bottom,
 // the final transcript replaces every live line and keeps the reader's place by time, and an update for another
-// selection, an older sequence or a live update after the final one changes nothing.
+// selection or with an older sequence, such as a live publication that arrives after the final transcript, changes
+// nothing.
 import Foundation
 import Testing
 import DeliaCore
@@ -51,16 +52,23 @@ private let live=liveSpeakers(me:"Me",others:"Others")
     @Test func liveLateAppendAfterFinalIsIgnored() {
         let model=TranscriptModel(),epoch=model.select(note("1"))
         model.apply(.live(.microphone,[line("live-microphone-0","me",1000,"hello")],live),stamp:.init(noteID:"1",epoch:epoch,sequence:1),wasAtBottom:true,anchor:nil)
-        model.apply(.replace(BuiltTranscript(speakers:[live[0]],lines:[line("l1","me",1000,"hello")])),stamp:.init(noteID:"1",epoch:epoch,sequence:2),wasAtBottom:true,anchor:nil)
+        // A live publication taken before the final transcript's reaches the model after it: its sequence is the one
+        // it took before its work, older than the final one's, so it changes nothing.
+        model.apply(.replace(BuiltTranscript(speakers:[live[0]],lines:[line("l1","me",1000,"hello")])),stamp:.init(noteID:"1",epoch:epoch,sequence:3),wasAtBottom:true,anchor:nil)
         let revision=model.followRevision
-        // A live publication that arrives after the final transcript, even with a newer sequence, adds nothing.
         model.apply(.live(.microphone,[line("live-microphone-0","me",1000,"hello"),line("live-microphone-1","me",2000,"late")],live),
-            stamp:.init(noteID:"1",epoch:epoch,sequence:3),wasAtBottom:true,anchor:nil)
+            stamp:.init(noteID:"1",epoch:epoch,sequence:2),wasAtBottom:true,anchor:nil)
         #expect(model.lines.map(\.id)==["l1"]);#expect(model.speakers.map(\.id)==["me"]);#expect(model.followRevision==revision)
-        // A ready note selected afresh is final too.
-        let again=model.select(note("1",status:.ready))
-        model.apply(.live(.system,[line("live-system-0","others",3000,"late")],live),stamp:.init(noteID:"1",epoch:again,sequence:1),wasAtBottom:true,anchor:nil)
-        #expect(model.lines.isEmpty)
+    }
+    // spec: recording R34
+    @Test func aNewerLiveUpdateStillAppliesAfterTheFinalTranscript() {
+        // A note selected ready, with its final transcript, then a newer live update, as the window's own check sends.
+        var ready=note("1",status:.ready);ready.body.lines=[line("l1","me",1000,"final")];ready.body.speakers=[live[0]]
+        let model=TranscriptModel(),epoch=model.select(ready)
+        model.apply(.replace(BuiltTranscript(speakers:[live[0]],lines:[line("f1","me",1000,"final")])),stamp:.init(noteID:"1",epoch:epoch,sequence:1),
+            wasAtBottom:false,anchor:ViewportAnchor(timeMs:1000,offset:5))
+        model.apply(.live(.microphone,[line("live-microphone-0","me",2000,"live")],[live[0]]),stamp:.init(noteID:"1",epoch:epoch,sequence:2),wasAtBottom:true,anchor:nil)
+        #expect(model.lines.map(\.id)==["f1","live-microphone-0"]);#expect(model.follow == .bottom)
     }
     // spec: recording R34 R35
     @Test func selectingAnotherNoteRejectsOldDeltas() {
