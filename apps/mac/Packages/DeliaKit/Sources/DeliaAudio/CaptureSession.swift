@@ -69,6 +69,7 @@ public actor CaptureSession {
     private var stopped: CaptureResult?
     private var stopAttempt: CaptureResult?
     private var stopTarget: Int?
+    private var stopPause: Int?
     private var writerRunning = false
     private var finalTails: [CaptureSource: LiveSlice] = [:]
     // An actor alone is reentrant at await. This FIFO gate serializes complete transitions, including cleanup.
@@ -318,9 +319,12 @@ public actor CaptureSession {
         for source in CaptureSource.allCases { await closeAttached(source) }
         writer.park(true)
     }
-    public func pause() async {
+    /// `tick` is the Pause's instant, read at the click (R36): once both producers are quiet, both WAVs and their live
+    /// tails end there, so audio a device delivered after the click, as while a Resume was still reopening, goes.
+    public func pause(at tick: UInt64? = nil) async {
         await enter(); defer { leave() }
         guard active, !paused || reopening else { return }; paused = true; await suspendLocked()
+        if let tick { try? await writer.end(at: max(0, clock.position(tick))) } // a failed end warns write-failed
     }
     public func willSleep() async {
         await enter(); defer { leave() }
@@ -373,14 +377,18 @@ public actor CaptureSession {
         let pending = CaptureSource.allCases.filter { phases[$0] != nil || pendingCleanup[$0] != nil || defaults[$0] != nil }
         return CaptureResult(finalization: result.finalization, cleanupPendingSources: pending, samples: result.samples, sources: sources)
     }
-    public func stop(at tick: UInt64) async throws -> CaptureResult {
+    /// `pausedAt` is the instant of a Pause this Stop overtook: the audio after it goes, as the Pause would have dropped it.
+    public func stop(at tick: UInt64, pausedAt pause: UInt64? = nil) async throws -> CaptureResult {
         await enter(); defer { leave() }
         if let stopped { return stopped }
-        if stopTarget == nil { stopTarget = max(0, clock.position(tick)) }
+        if stopTarget == nil {
+            stopTarget = max(0, clock.position(tick))
+            stopPause = pause.map { min(stopTarget!, max(0, clock.position($0))) }
+        }
         if !writerRunning { started = true; writer.start(); writerRunning = true }
         active = false; await suspendLocked()
         let samples = stopTarget!
-        let finished = try await writer.finish(at: samples)
+        let finished = try await writer.finish(at: samples, silentFrom: stopPause)
         let result = currentResult(CaptureResult(finalization: finished.incomplete.isEmpty ? .complete : .incomplete(finished.incomplete),
             samples: samples, sources: finished.sources))
         finalTails = try await writer.tails()

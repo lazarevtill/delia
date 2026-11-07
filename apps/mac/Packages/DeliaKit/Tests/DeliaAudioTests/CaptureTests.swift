@@ -914,4 +914,47 @@ final class FinalizationFailureForTest: @unchecked Sendable {
     _ = try await session.stop(at: mach_continuous_time())
 }
 
+// spec: recording R13 R34 R36
+@Test(arguments: [false, true]) static func pauseAndStopEndTheWavAndLiveTailAtThePauseClick(stopFirst: Bool) async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let clock = CaptureClock(), mic = try syntheticHandle(.microphone)
+    // The normal open deadline: the reopen after the flushed Pause must not race fastConfig's 20 ms under a loaded suite.
+    let session = try CaptureSession(folder: dir, clock: clock, config: captureConfig(), name: "test", permitted: [.microphone]) { _ in }
+    let opens = CounterForTest()
+    await session.useOpening { source, _, _, _ in opens.increment(); return opens.value == 1 ? mic : try syntheticHandle(source) }
+    try #require(await session.start())
+    func push(_ value: Float) {
+        var samples = [Float](repeating: value, count: 16), time = AudioTimeStamp()
+        samples.withUnsafeMutableBytes { bytes in
+            var list = AudioBufferList(mNumberBuffers: 1,
+                mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+            mic.ring.push(&list, &time)
+        }
+    }
+    func packets() async throws -> Int { try await session.snapshot().first { $0.info.kind == .microphone }!.packets }
+    push(0.5); try await until { try await packets() >= 1 }
+    // Longer than alignToleranceMs, so the next packet is placed by its own time, after the click, not joined to this one.
+    try await Task.sleep(for: .milliseconds(50))
+    let click = mach_continuous_time()
+    push(0.25); try await until { try await packets() >= 2 } // delivered after the click, before the devices close
+    let url = dir.appending(path: CaptureSource.microphone.file)
+    if stopFirst {
+        let result = try await session.stop(at: mach_continuous_time(), pausedAt: click)
+        #expect(result.isComplete && result.samples > clock.position(click))
+        #expect(try recordedSampleCount(url) == result.samples)
+    } else {
+        await session.pause(at: click)
+        #expect(try recordedSampleCount(url) == clock.position(click), "the WAV ends at the click, flushed")
+    }
+    let wav = try readWav(url), live = try await session.live(.microphone).samples
+    #expect(wav.filter { $0 != 0 }.count == 16 && !wav.contains(0.25))
+    #expect(live.filter { $0 != 0 }.count == 16 && !live.contains(0.25))
+    if !stopFirst {
+        #expect(try await session.resume(), "Resume after the trimmed Pause reopens on the same timeline")
+        let result = try await session.stop(at: mach_continuous_time())
+        #expect(result.isComplete)
+        #expect(try readWav(url).filter { $0 != 0 }.count == 16)
+    }
+}
+
 }

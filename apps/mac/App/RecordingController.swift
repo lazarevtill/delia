@@ -12,7 +12,7 @@ import os
     private(set) var state: State = .idle {
         didSet {
             guard state == .idle && oldValue != .idle else { return }
-            pauseState = .running; explicitlyPaused = false
+            pauseState = .running; explicitlyPaused = false; pauseTick = nil
             didBecomeIdle?(); transcription?.captureEnded()
         }
     }
@@ -26,6 +26,9 @@ import os
     /// The last Pause or Resume asked for. Each waits for the one before it, so they reach the session in the order
     /// they were asked for: separate tasks calling an actor have no order.
     private var commands: Task<Void, Never>?
+    /// The instant of the latest Pause click, until a Resume succeeds: the WAVs end there however late the devices
+    /// close, and Stop passes it on when it overtakes the queued Pause (R36).
+    private var pauseTick: UInt64?
     /// The draft Record attached to, as it was, so a start with no source can make it that draft again (note R16).
     private var attached: NoteHeader?
     /// Every durable change to the recording's note, so no view lists the folder to learn of it; a removed note
@@ -60,7 +63,7 @@ import os
     var configure: @Sendable (CaptureSession) async -> Void = { _ in }
     var persistStatus: @Sendable (CaptureSnapshot) async throws -> StoredNote?
     // The device side of Pause and Resume, which tests hold to put a command's arrival at the session out of order.
-    var pauseSession: @Sendable (CaptureSession) async -> Void = { await $0.pause() }
+    var pauseSession: @Sendable (CaptureSession, UInt64) async -> Void = { await $0.pause(at: $1) }
     var resumeSession: @Sendable (CaptureSession) async throws -> Bool = { try await $0.resume() }
     var snapshotSession: @Sendable (CaptureSession) async throws -> [SourceSnapshot] = { try await $0.snapshot() }
     init(store: NoteStore, config: CaptureConfig, name: String) {
@@ -84,7 +87,7 @@ import os
     func record(into draft: String? = nil) {
         guard state == .idle else { return }
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
-        generation = token; sequence = 0; note = nil; snapshots = []; attached = nil
+        generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pauseTick = nil
         state = .starting; message = ""; stopTick = nil; explicitlyPaused = false
         willStart?()
         transcription?.captureRequested()
@@ -190,10 +193,10 @@ import os
         stopTick = tick
         if session != nil { state = .stopping; Task { await finish(at: tick) } }
     }
-    private func stopCapture(_ capture: CaptureSession, at tick: UInt64) async throws -> CaptureResult {
+    private func stopCapture(_ capture: CaptureSession, at tick: UInt64, pausedAt pause: UInt64? = nil) async throws -> CaptureResult {
         // Keep the retry owner even if Stop throws or a late open still owns its source lease.
         if !incompleteSessions.contains(where: { $0 === capture }) { incompleteSessions.append(capture) }
-        let result = try await Task.detached(priority: .userInitiated) { try await capture.stop(at: tick) }.value
+        let result = try await Task.detached(priority: .userInitiated) { try await capture.stop(at: tick, pausedAt: pause) }.value
         if result.isComplete { incompleteSessions.removeAll { $0 === capture } }
         return result
     }
@@ -207,7 +210,7 @@ import os
         catch { if current(token, id: id) { message = S.captureSaveFailed() } }
         guard current(token, id: id) else { return }
         do {
-            let result = try await stopCapture(capture, at: tick)
+            let result = try await stopCapture(capture, at: tick, pausedAt: pauseTick)
             guard current(token, id: id) else { return }
             snapshots = result.sources
             let persisted = try await store.load(id)
@@ -265,15 +268,16 @@ import os
         commands = Task { await previous?.value; await body() }
     }
     /// Pause wins over a Resume asked for before it: the state changes at once and the live worker is told; the devices
-    /// close once the commands before it have run. Each device operation runs once.
+    /// close once the commands before it have run, and the audio ends at the click. Each device operation runs once.
     func pause() {
+        let tick = mach_continuous_time() // spec: recording R36: the Pause's instant, before any wait
         guard state == .recording, pauseState != .paused, let capture = session else { return }
-        pauseState = .paused; explicitlyPaused = true; transcription?.capturePaused(true)
+        pauseState = .paused; explicitlyPaused = true; transcription?.capturePaused(true); pauseTick = tick
         pauseOperation += 1
         let token = generation, pauseSession = pauseSession
         command { [self] in
             guard current(token), session === capture, state == .recording else { return }
-            await pauseSession(capture)
+            await pauseSession(capture, tick)
         }
     }
     func resume() {
@@ -289,7 +293,7 @@ import os
             // An overtaken Resume (a later Pause or Resume) changes nothing, not even the message.
             guard current(token), session === capture, state == .recording, operation == pauseOperation, pauseState == .resuming else { return }
             if failed { message = S.captureSaveFailed() } else if !reopened { message = S.captureNoSource() }
-            if reopened { pauseState = .running; explicitlyPaused = false; transcription?.capturePaused(false) } else { pauseState = .paused }
+            if reopened { pauseState = .running; explicitlyPaused = false; pauseTick = nil; transcription?.capturePaused(false) } else { pauseState = .paused }
         }
     }
     /// Each source's level and state, read only when asked (the island while it shows); nothing is cached here. A

@@ -182,13 +182,26 @@ final class CaptureWriter: @unchecked Sendable {
         let sources: [SourceSnapshot]
         let incomplete: [CaptureSource]
     }
-    func finish(at position: Int) async throws -> Finalization {
+    /// Pause (recording R36): with the producers quiet, each WAV ends at the Pause's position, cut back or padded and
+    /// flushed, and its live tail with it, so samples a device delivered after the click go.
+    func end(at position: Int) async throws {
+        try await submit { state in
+            for source in CaptureSource.allCases {
+                state.detach(source)
+                do { try state.files[source]!.end(at: position) } catch { state.warn(source, .writeFailed) }
+            }
+        }
+    }
+    /// `silentFrom` is a Pause's position that Stop overtook: each WAV is cut back to it before it is padded to Stop's.
+    func finish(at position: Int, silentFrom pause: Int? = nil) async throws -> Finalization {
         let result = try await submit { state in
             var incomplete: [CaptureSource] = []
             for source in CaptureSource.allCases {
                 state.detach(source)
-                do { try state.files[source]!.end(at: position) }
-                catch { state.warn(source, .writeFailed); incomplete.append(source) }
+                do {
+                    if let pause { try state.files[source]!.end(at: pause) }
+                    try state.files[source]!.end(at: position)
+                } catch { state.warn(source, .writeFailed); incomplete.append(source) }
             }
             return Finalization(sources: CaptureSource.allCases.map { state.status[$0]! }, incomplete: incomplete)
         }
