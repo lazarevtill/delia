@@ -1,8 +1,8 @@
 // Spec: docs/specs/recording.md
 // Ported from Coucou windows/src-tauri/src/notes/mod.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
 //! The Windows `notes` module (design 6.2, 7.3): the recorder started from one click (R22 to R26), the note list in
-//! memory with every change saved, and the pipeline runner behind them. `Track::start`, `refresh` and `stop` block
-//! on a driver, so the monitor and the stop run on their own threads, never the UI thread.
+//! memory as headers (note R15) with every change saved, and the pipeline runner behind them. `Track::start`,
+//! `refresh` and `stop` block on a driver, so the monitor and the stop run on their own threads, never the UI thread.
 
 mod engines;
 mod power;
@@ -12,7 +12,8 @@ mod runner;
 use delia_audio::TrackStatus;
 use delia_audio::config as audio_config;
 use delia_core::note::{
-    CaptureWarning, ErrorCode, Line, Note, NoteError, NoteStatus, SourceInfo, SourceKind, Speaker,
+    CaptureWarning, ErrorCode, Line, Note, NoteError, NoteHeader, NoteStatus, SourceInfo,
+    SourceKind, Speaker,
 };
 use delia_core::retention::{KeptAudio, next_to_sweep};
 use delia_store::notes::NoteStore;
@@ -111,6 +112,25 @@ impl Begun {
     }
 }
 
+/// One note of the list (note R15): its header, and the whole note only while the recorder or the runner works on it
+/// (recording or processing), or while its last save failed, as memory then holds what its file does not. Any other
+/// note is read from its file when it is asked for.
+struct Held {
+    header: NoteHeader,
+    whole: Option<Note>,
+}
+
+impl Held {
+    /// The note as a save left it; `saved` says whether the save succeeded.
+    fn new(note: Note, saved: bool) -> Held {
+        let keep = !saved || matches!(note.status, NoteStatus::Recording | NoteStatus::Processing);
+        Held {
+            header: note.header(),
+            whole: keep.then_some(note),
+        }
+    }
+}
+
 /// Everything the threads share. Lock order: `notes` before `recorder`, never the other way.
 struct Inner {
     store: NoteStore,
@@ -121,8 +141,9 @@ struct Inner {
     /// R31: the most kept audio of finished notes, in bytes.
     retention_bytes: u64,
     emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
-    /// Every note, newest first; the list and each note are served from here.
-    notes: Mutex<Vec<Note>>,
+    /// Every note, newest first (note R7). A note that is not held whole is read from its file under this lock, so no
+    /// save lands between the read and a change.
+    notes: Mutex<Vec<Held>>,
     /// How many note files could not be opened at launch.
     unreadable: usize,
     recorder: Mutex<Option<Live>>,
@@ -179,47 +200,87 @@ impl Inner {
         EngineState::Waiting
     }
 
+    /// The whole note (note R15); a file that can't be read is logged and gives none.
     fn note(&self, id: &str) -> Option<Note> {
-        self.notes
-            .lock()
-            .unwrap()
+        let notes = self.notes.lock().unwrap();
+        let held = notes.iter().find(|n| n.header.id == id)?;
+        self.whole(held)
+            .inspect_err(|e| eprintln!("could not read note {id}: {e}"))
+            .ok()
+    }
+
+    /// The note held, copied, else the note its file holds.
+    fn whole(&self, held: &Held) -> std::io::Result<Note> {
+        match &held.whole {
+            Some(note) => Ok(note.clone()),
+            None => self.store.load(&held.header.id),
+        }
+    }
+
+    fn status(&self, id: &str) -> Option<NoteStatus> {
+        let notes = self.notes.lock().unwrap();
+        notes
             .iter()
-            .find(|n| n.id == id)
-            .cloned()
+            .find(|n| n.header.id == id)
+            .map(|n| n.header.status)
+    }
+
+    /// Every note's header, newest first.
+    fn headers(&self) -> Vec<NoteHeader> {
+        let notes = self.notes.lock().unwrap();
+        notes.iter().map(|n| n.header.clone()).collect()
     }
 
     /// Changes the note under the list lock, so two writers never undo each other's fields, then saves it and
     /// tells the app. `change` answers whether it changed anything; nothing is saved when it did not. A failed save
-    /// is logged and memory keeps the change.
+    /// is logged and memory keeps the change, holding the whole note (note R15). A note whose file can't be read is
+    /// logged and stays as it is.
     fn update(&self, id: &str, change: impl FnOnce(&mut Note) -> bool) {
         let mut notes = self.notes.lock().unwrap();
-        let Some(note) = notes.iter_mut().find(|n| n.id == id) else {
+        let Some(held) = notes.iter_mut().find(|n| n.header.id == id) else {
             return;
         };
-        if !change(note) {
+        let was_held = held.whole.is_some();
+        // Taken, not copied: a live line joins the recording without a copy of its transcript.
+        let mut note = match held.whole.take() {
+            Some(note) => note,
+            None => match self.store.load(id) {
+                Ok(note) => note,
+                Err(e) => {
+                    eprintln!("could not read note {id}: {e}");
+                    return;
+                }
+            },
+        };
+        if !change(&mut note) {
+            held.whole = was_held.then_some(note);
             return;
         }
-        if let Err(e) = self.store.save(note) {
+        let saved = self.store.save(&note);
+        if let Err(e) = &saved {
             eprintln!("could not save note {id}: {e}");
         }
+        *held = Held::new(note, saved.is_ok());
         drop(notes);
         (self.emit)(NotesEvent::Changed(id.to_string()));
     }
 
     /// R6: like `update`, but the changed note is saved before memory takes it: a failed save keeps the note as it
-    /// was and answers why, as a note's error detail.
+    /// was and answers why, as a note's error detail, and so does a note whose file can't be read.
     fn update_saved(&self, id: &str, change: impl FnOnce(&mut Note)) -> Result<(), String> {
         let mut notes = self.notes.lock().unwrap();
-        let Some(note) = notes.iter_mut().find(|n| n.id == id) else {
+        let Some(held) = notes.iter_mut().find(|n| n.header.id == id) else {
             eprintln!("could not save note {id}: it is gone");
             return Err(String::new());
         };
-        let mut changed = note.clone();
+        let mut changed = self
+            .whole(held)
+            .map_err(|e| os_detail(&format!("could not read note {id}"), &e))?;
         change(&mut changed);
         self.store
             .save(&changed)
             .map_err(|e| os_detail(&format!("could not save note {id}"), &e))?;
-        *note = changed;
+        *held = Held::new(changed, true);
         drop(notes);
         (self.emit)(NotesEvent::Changed(id.to_string()));
         Ok(())
@@ -320,14 +381,14 @@ impl Inner {
                 self.store
                     .save(&note)
                     .map_err(|e| StartError::Io(e.to_string()))?;
-                self.notes.lock().unwrap().insert(0, note); // newest first
+                self.notes.lock().unwrap().insert(0, Held::new(note, true)); // newest first
                 (self.emit)(NotesEvent::Changed(recording.id.clone()));
             }
             Begun::Draft(draft) => {
                 self.update_saved(&draft.id, |note| note.sources = sources)
                     .map_err(StartError::Io)?;
                 let mut notes = self.notes.lock().unwrap();
-                if let Some(at) = notes.iter().position(|n| n.id == draft.id) {
+                if let Some(at) = notes.iter().position(|n| n.header.id == draft.id) {
                     let note = notes.remove(at);
                     notes.insert(0, note);
                 }
@@ -365,7 +426,7 @@ impl Inner {
 /// `swept` hears each note whose audio was deleted, which can no longer be transcribed again (R32).
 pub fn sweep_audio(
     store: &NoteStore,
-    notes: &[delia_core::note::Note],
+    notes: &[NoteHeader],
     budget: u64,
     mut swept: impl FnMut(&str),
 ) -> std::io::Result<()> {
@@ -525,6 +586,59 @@ impl Notes {
         open: Open,
     ) -> Notes {
         let listing = store.list();
+        let mut unreadable = listing.unreadable.len();
+        let mut queued = Vec::new();
+        let mut kept = Vec::new();
+        for header in listing.notes {
+            if matches!(header.status, NoteStatus::Ready | NoteStatus::Failed) {
+                // R31: audio in the folder of a finished note is kept under the retention budget; a failed note
+                // keeps its audio for Retry.
+                kept.push(Held {
+                    header,
+                    whole: None,
+                });
+                continue;
+            }
+            // The runner works on the notes still recording or processing, and an empty draft goes: read them whole.
+            let mut note = match store.load(&header.id) {
+                Ok(note) => note,
+                Err(e) => {
+                    eprintln!("could not read note {}: {e}", header.id);
+                    unreadable += 1;
+                    continue;
+                }
+            };
+            match note.status {
+                NoteStatus::Recording | NoteStatus::Processing => {
+                    // R11, R22: a call cut off while recording runs from its stop like any other, and says so while
+                    // it waits its turn. A failed save keeps it recording on disk, which the next launch resumes too.
+                    let mut saved = true;
+                    if note.status == NoteStatus::Recording {
+                        note.status = NoteStatus::Processing;
+                        if let Err(e) = store.save(&note) {
+                            eprintln!("could not save note {} as processing: {e}", note.id);
+                            saved = false;
+                        }
+                    }
+                    queued.push(note.id.clone());
+                    kept.push(Held::new(note, saved));
+                }
+                // Note R14: a draft nobody typed in is dropped; one that can't be is kept, and goes at a later launch.
+                NoteStatus::Draft if note.my_notes.is_empty() => {
+                    if let Err(e) = store.delete(&note.id) {
+                        eprintln!("could not remove the empty draft {}: {e}", note.id);
+                        kept.push(Held::new(note, true));
+                    }
+                }
+                _ => kept.push(Held::new(note, true)), // a draft: no recording, nothing to run
+            }
+        }
+        // R22, R31: audio left over the budget, by a failed sweep or a smaller budget, goes at launch.
+        // Nothing to tell: the window reads the list once it opens.
+        let headers: Vec<NoteHeader> = kept.iter().map(|n| n.header.clone()).collect();
+        if let Err(e) = sweep_audio(&store, &headers, retention_bytes, |_| ()) {
+            eprintln!("could not sweep kept audio at launch: {e}");
+        }
         let (jobs, inbox) = mpsc::channel::<runner::Job>();
         let inner = Arc::new(Inner {
             store,
@@ -534,8 +648,8 @@ impl Notes {
             labels,
             retention_bytes,
             emit,
-            notes: Mutex::new(Vec::new()),
-            unreadable: listing.unreadable.len(),
+            notes: Mutex::new(kept),
+            unreadable,
             recorder: Mutex::new(None),
             starting: AtomicBool::new(false),
             jobs,
@@ -553,55 +667,16 @@ impl Notes {
                 move || runner::serve(inner, inbox)
             })
             .expect("the notes runner thread");
-        let mut queued = Vec::new();
-        let mut kept = Vec::new();
-        for mut note in listing.notes {
-            match note.status {
-                NoteStatus::Ready => {
-                    // R31: audio in the folder of a finished note is kept under the retention budget.
-                    kept.push(note);
-                }
-                NoteStatus::Recording | NoteStatus::Processing => {
-                    // R11, R22: a call cut off while recording runs from its stop like any other, and says so while
-                    // it waits its turn. A failed save keeps it recording on disk, which the next launch resumes too.
-                    if note.status == NoteStatus::Recording {
-                        note.status = NoteStatus::Processing;
-                        if let Err(e) = inner.store.save(&note) {
-                            eprintln!("could not save note {} as processing: {e}", note.id);
-                        }
-                    }
-                    queued.push(note.id.clone());
-                    kept.push(note);
-                }
-                NoteStatus::Failed => kept.push(note), // keeps its audio for Retry
-                // Note R14: a draft nobody typed in is dropped; one that can't be is kept, and goes at a later launch.
-                NoteStatus::Draft if note.my_notes.is_empty() => {
-                    if let Err(e) = inner.store.delete(&note.id) {
-                        eprintln!("could not remove the empty draft {}: {e}", note.id);
-                        kept.push(note);
-                    }
-                }
-                NoteStatus::Draft => kept.push(note), // no recording, nothing to run
-            }
-        }
-        // R22, R31: audio left over the budget, by a failed sweep or a smaller budget, goes at launch.
-        // Nothing to tell: the window reads the list once it opens.
-        if let Err(e) = sweep_audio(&inner.store, &kept, inner.retention_bytes, |_| ()) {
-            eprintln!("could not sweep kept audio at launch: {e}");
-        }
-        *inner.notes.lock().unwrap() = kept;
         for id in queued {
             inner.queue(runner::Job::Stop(id));
         }
         Notes { inner }
     }
 
-    /// The notes newest first, and how many could not be opened at launch.
-    pub fn list(&self) -> (Vec<Note>, usize) {
-        (
-            self.inner.notes.lock().unwrap().clone(),
-            self.inner.unreadable,
-        )
+    /// The notes' headers newest first, never their transcripts (note R15), and how many could not be opened at
+    /// launch.
+    pub fn list(&self) -> (Vec<NoteHeader>, usize) {
+        (self.inner.headers(), self.inner.unreadable)
     }
 
     pub fn get(&self, id: &str) -> Option<Note> {
@@ -617,8 +692,8 @@ impl Notes {
         language: delia_core::note::Language,
     ) -> Result<String, String> {
         let mut notes = self.inner.notes.lock().unwrap();
-        if let Some(draft) = notes.iter().find(|n| n.status == NoteStatus::Draft) {
-            return Ok(draft.id.clone()); // newest first
+        if let Some(draft) = notes.iter().find(|n| n.header.status == NoteStatus::Draft) {
+            return Ok(draft.header.id.clone()); // newest first
         }
         let start_ms = delia_store::now_ms();
         let id = self
@@ -644,7 +719,7 @@ impl Notes {
             let _ = self.inner.store.delete(&id);
             return Err(os_detail(&format!("could not save draft {id}"), &e));
         }
-        notes.insert(0, draft);
+        notes.insert(0, Held::new(draft, true));
         drop(notes);
         (self.inner.emit)(NotesEvent::Changed(id.clone()));
         Ok(id)
@@ -966,7 +1041,7 @@ impl Notes {
     /// Note R11: the user's My notes, in any state of the note. The note is saved before memory takes them, so a failed
     /// save keeps the note as it was. Every other writer changes only its own fields, so none undoes them.
     pub fn set_my_notes(&self, id: &str, text: String) -> Result<(), ActionError> {
-        if self.inner.note(id).is_none() {
+        if self.inner.status(id).is_none() {
             return Err(ActionError::NoNote);
         }
         self.inner
@@ -986,7 +1061,7 @@ impl Notes {
         language: delia_core::note::Language,
     ) -> Result<(), ActionError> {
         let kind = delia_speech::EngineKind::for_language(language);
-        match self.inner.note(id).map(|n| n.status) {
+        match self.inner.status(id) {
             Some(NoteStatus::Ready) if self.audio_kept(id) => {
                 if !self.inner.engines.installed(kind) {
                     return Err(ActionError::ModelMissing(kind));
@@ -1002,7 +1077,7 @@ impl Notes {
 
     /// Runs a failed note again from its audio.
     pub fn retry(&self, id: &str) -> Result<(), ActionError> {
-        match self.inner.note(id).map(|n| n.status) {
+        match self.inner.status(id) {
             Some(NoteStatus::Failed) => {
                 self.inner.queue(runner::Job::Retry(id.to_string()));
                 Ok(())
@@ -1080,7 +1155,7 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::{
-        ActionError, Begun, Decoder, Engines, Labels, Live, Notes, Open, Power, Recorder,
+        ActionError, Begun, Decoder, Engines, Held, Labels, Live, Notes, Open, Power, Recorder,
         SpeechEngines, StartError, add_live_line, opened_sources, pin_stop, runner,
     };
     use delia_audio::{TrackStatus, WavWriter};
@@ -1280,7 +1355,11 @@ mod tests {
             lines: Vec::new(),
         };
         inner.store.save(&recording).unwrap();
-        inner.notes.lock().unwrap().insert(0, recording);
+        inner
+            .notes
+            .lock()
+            .unwrap()
+            .insert(0, Held::new(recording, true));
 
         // Typing, the live transcript and Stop take turns on the note.
         notes.set_my_notes(&id, "Agenda".into()).unwrap();

@@ -7,7 +7,7 @@
 use crate::notes::{self, NotesState};
 use crate::strings::s;
 use delia_core::markdown::clock;
-use delia_core::note::{Note, NoteStatus, SourceKind};
+use delia_core::note::{NoteHeader, NoteStatus, SourceKind};
 use delia_notes::{ActionError, RecorderStatus};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -230,7 +230,7 @@ fn menu(status: &RecorderStatus, last_note: bool) -> Vec<Entry> {
 }
 
 /// The last note (R37): the newest note of the list (note R7) that is not a draft.
-fn last_note(notes: &[Note]) -> Option<String> {
+fn last_note(notes: &[NoteHeader]) -> Option<String> {
     notes
         .iter()
         .find(|note| note.status != NoteStatus::Draft)
@@ -680,7 +680,7 @@ mod tests {
         let note = |id: &str, file: &[u8]| {
             let mut note = parse_note(file).unwrap();
             note.id = id.into();
-            note
+            note.header()
         };
         let draft = include_bytes!("../../../../shared/fixtures/note/valid/draft.json");
         let ready = include_bytes!("../../../../shared/fixtures/note/valid/ready-call.json");
