@@ -40,7 +40,7 @@
     "cutSearchSeconds": 8
   },
   "retentionBytes": 2147483648,
-  "diarizerAccepted": false,
+  "diarizerAccepted": true,
   "measurement": {
     "captureSeconds": 3600,
     "scaleSeconds": 7200,

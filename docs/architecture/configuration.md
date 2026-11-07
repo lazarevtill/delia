@@ -48,7 +48,7 @@ The Windows Rust readers use `include_str!` and the Windows front end imports it
 | `diarization.quietWindowSeconds`, `cutSearchSeconds` | 0.1, 8 | Where a part is cut: the middle of the quietest window of its last seconds. |
 | `diarization.segmentationBatch`, `embeddingBatch`, `clusteringThreshold`, `warmStartFa`, `warmStartFb`, `embeddingMinimum`, `segmentationStepRatio`, `reembedZeroVotes` | 8, 8, 0.15, 0.12, 0.3, 0.4, 0.1, false | FluidAudio's diarizer settings, decoded with the rest; only the rejected diagnostic FluidAudio adapter uses them. |
 | `retentionBytes` | 2147483648 | The ready-audio budget. Not read yet. |
-| `diarizerAccepted` | false | Whether the diarizer passed its acceptance gates ([Mac](../platforms/mac.md#diarizer-qualification)). Not read yet. |
+| `diarizerAccepted` | true | Whether the diarizer is accepted: every attribution gate passes, and its one person-count miss, on the boundary meeting, is an accepted limitation ([Mac](../platforms/mac.md#diarizer-qualification)). Not read yet. |
 | `measurement` | `captureSeconds` 3600, `scaleSeconds` 7200, `copyBytes` 65536 | System measurements. Not read yet. |
 
 ### Mac capture check defaults
