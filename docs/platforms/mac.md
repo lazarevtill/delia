@@ -430,7 +430,37 @@ The informational rnnt pin comes from [the sherpa-onnx conversion](https://huggi
 
 No Mac diarizer is accepted, and the app does not tell voices apart. The selected diarizer is `SherpaDiarizationEngine` in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/SherpaDiarization.swift`: sherpa-onnx 1.13.8's offline diarizer, pyannote segmentation 3.0 (int8) with the CAM++ embedding, the two files of the Windows diarizer (`diarizer-pyannote3-campplus` in `shared/config/models-mac.json`), on the CPU through the C API of the statically linked `SherpaDiarizationC` ([Build](../operations/build.md)). It runs with 4 threads, cluster distance 0.9 and no speaker count, takes a 192-dimensional CAM++ print of each turn of at least 1.5 s with a second extractor, and joins parts at link similarity 0.5, all from `shared/config/transcription-mac.json` ([Shared configuration](../architecture/configuration.md#mac-transcription-defaults)). sherpa-onnx ends the process on a model file it cannot parse, with an uncaught onnxruntime exception, so the adapter checks both files' sizes and SHA-256 against the manifest before any sherpa-onnx call; with the files in place it writes nothing to standard output or error.
 
-Its acceptance gates are the opt-in hardware tests `sherpaDiarizerKeepsThePeopleOfMeetingsApart` and `sherpaDiarizerJoinsTheSameVoiceAcrossParts` ([Hardware tests](../development/hardware-tests.md)): `two-voices.wav` exactly 2 persons and 90 % right; `ami-es2004a.wav`, the held-out AMI EN2005a excerpt and the real boundary meeting AMI TS3003b, 4 or 5 persons and 80 % right; the 60 s cross-part composite 85 % of the English speech right, each English reader one person and no Russian speech in an English person; and the test process's peak footprint and swap growth with only the diarizer loaded. They have not run at a tested commit yet, so `diarizerAccepted` in `shared/config/transcription-mac.json` is false. No 8 GB Mac has been measured.
+Its acceptance gates are the opt-in hardware tests `sherpaDiarizerKeepsThePeopleOfMeetingsApart` and `sherpaDiarizerJoinsTheSameVoiceAcrossParts` ([Hardware tests](../development/hardware-tests.md)): `two-voices.wav` exactly 2 persons and 90 % right; `ami-es2004a.wav`, the held-out AMI EN2005a excerpt and the real boundary meeting AMI TS3003b, 4 or 5 persons and 80 % right; the 60 s cross-part composite 85 % of the English speech right, each English reader one person and no Russian speech in an English person; and the test process's peak footprint and swap growth with only the diarizer loaded.
+
+Measured on 2026-11-07 at the tested commit `ab14c7acbe32d240bfddaa13c439bc14de888a41`, on an Apple M3 (4 performance and 4 efficiency cores), 16 GiB, macOS 27.0.1, on AC power, the selected diarizer is **not accepted**: it fails the real boundary meeting's person count, so `diarizerAccepted` in `shared/config/transcription-mac.json` stays false and blocks the system's acceptance. Link similarity 0.5 and the fingerprint were fixed in that commit before any run; the boundary meeting ran last. Each recording is scored on the 10 ms grid, raw (no fragment merge) and merged (as the runner diarizes); the gates hold for the merged, and the overlap columns are the merged ones:
+
+| Recording | Raw persons / right | Merged persons / right | Mixed persons | Missed / false speech | Overlap found / true; false overlap | Gate |
+|---|---:|---:|---:|---:|---:|---|
+| `two-voices.wav` (2 speakers, 53 s) | 2 / 94.987 % | 2 / 94.987 % | 0 | 2.60 / 0.00 s | 0 / 0 s; 0 s | pass |
+| `ami-es2004a.wav` (4 speakers, 150 s) | 6 / 83.517 % | 4 / 82.581 % | 1 | 12.00 / 1.84 s | 11.85 / 18.40 s; 11.50 s | pass |
+| AMI EN2005a, held out (4 speakers, 789.36 s) | 7 / 97.841 % | 5 / 97.841 % | 2 | 9.22 / 0.09 s | 49.66 / 65.10 s; 8.38 s | pass |
+| AMI TS3003b, boundary (4 speakers, 2,210.304 s, two parts) | 21 / 92.296 % | 7 / 92.790 % | 0 | 101.00 / 75.38 s | 34.80 / 150.79 s; 5.92 s | **fail**: 7 persons |
+
+On the cross-part composite (197.24 s in 60 s parts), every link similarity from .20 to .70 gave the same result: readers 6930 and 1320 one person each, 86.611 % of the 151.00 s of English speech on its reader's person, no Russian speech in an English person, and five persons, the other three the Russian readers'. It passes. In TS3003b, four persons hold 774.77, 606.34, 285.46 and 170.35 s, each mostly one speaker. The three others hold 10.73 s (four turns) and 6.63 s (four turns) in the first part and 5.26 s (one turn) in the second, over a stretch with no annotated speech; each has a turn of at least 3 s, so the fragment merge keeps it as a voice of its own ([Voice prints](../specs/voice-prints.md) R2). Every other voice of the second part joined a person of the first. The 80 % attribution holds; the count of four or five does not.
+
+| Run | Peak footprint | Maximum resident set | Wall / user CPU |
+|---|---:|---:|---:|
+| Smoke (`two-voices.wav`, `ami-es2004a.wav`) | 249,365,536 bytes | 389,939,200 bytes | 12.33 / 42.37 s |
+| Composite, six link similarities | 353,207,328 bytes | 413,761,536 bytes | 87.52 / 309.46 s |
+| Meeting gates with EN2005a | 497,304,752 bytes | 463,536,128 bytes | 128.62 / 497.32 s |
+| Meeting gates with TS3003b (an 1,800 s part) | 856,032,744 bytes | 940,277,760 bytes | 293.74 / 1,153.52 s |
+
+Each run is its own test process under `/usr/bin/time -l` ([Hardware tests](../development/hardware-tests.md#mac-diarizer-gate-recordings)); only the diarizer loads in it, as `ModelAdmission` admits the diarizer only alone. The footprints include the test's own copy of the whole recording, 141,459,456 bytes for TS3003b, which a runner reading parts does not hold. Swap in use stayed at 2,634.12 MiB before and after every run. No 8 GB Mac has been measured, so an 8 GB Mac is not qualified.
+
+The ignored folder `_prive/transcription/ab14c7acbe32d240bfddaa13c439bc14de888a41/` holds each run's output and scores, the turns, the runner script and `index.json` (SHA-256 `14960392ec2cca29da8315ba8c66ad4e737da1071482219c0e9148828484ee40`), which lists the hash of every file, the models, the inputs and the config blobs:
+
+| Artifact | SHA-256 |
+|---|---|
+| `held-out.json` (two-voices, ES2004a, EN2005a) | `847fcf55b7c9e696d55e61655dcb73c0f4e22f1026b59d8ecef5a7011b1ea706` |
+| `boundary.json` (two-voices, ES2004a, TS3003b) | `3ada72296b4c9516a88666d53718262ad446df33c548f128e73c1b1f5082b6ba` |
+| `composite.json` | `274010e19f79e7d34966e11fecb536f925e025927d4a7f56038f31f1fe2527df` |
+| `smoke.json` | `d6f354814a62c5611cf1027e7dfd37459dfda2fd65ab6299add22f2b1fe1bf66` |
+| `boundary-run.txt` | `7b4d74214db0adc4ee4e81c7f8a2250c996525f43123dc8860e55bf093bdc9f4` |
 
 ### The rejected FluidAudio diarizer
 
