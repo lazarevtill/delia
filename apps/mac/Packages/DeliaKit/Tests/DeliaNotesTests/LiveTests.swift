@@ -13,7 +13,7 @@ private let lp=LiveParameters(intervalMs:250,maximumSeconds:6,minimumWindowSecon
 private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWithinSeconds:2,echoMarginSeconds:1.5,echoMarginOneWordSeconds:0.8,echoShare:0.6)
 
 // spec: recording R12 R29 R35
-@Test @MainActor func progressRejectsStaleGenerationAndSequence() {
+@Test(.timeLimit(.minutes(1))) @MainActor func progressRejectsStaleGenerationAndSequence() {
     let model=ProgressModel(),a=RunToken(id:"1",generation:"old",languageRevision:0),b=RunToken(id:"1",generation:"new",languageRevision:1)
     model.expect(b)
     model.receive(RunProgress(token:a,sequence:99,stage:.diarizing,completed:10,total:10));#expect(model.value==nil)
@@ -22,7 +22,7 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
     #expect(model.value?.sequence==2)
 }
 // spec: recording R34 R35; spec: speech R4
-@Test func closedWindowsBoundedCutsAndResidualPadding() throws {
+@Test(.timeLimit(.minutes(1))) func closedWindowsBoundedCutsAndResidualPadding() throws {
     try lp.validate()
     let speech=[Float](repeating:0.2,count:samples(6))
     #expect(liveDecision(start:0,audio:Array(speech.prefix(samples(5))),cursor:0,config:lp)==nil)
@@ -42,7 +42,7 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
     #expect(residual.count==50);#expect(padded([Float](repeating:0.2,count:50),to:samples(lp.minimumInputSeconds)).count==4800)
 }
 // spec: recording R34
-@Test func liveSettingsOutsideTheirBoundsAreRefused() throws {
+@Test(.timeLimit(.minutes(1))) func liveSettingsOutsideTheirBoundsAreRefused() throws {
     let root=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let settings=try JSONDecoder().decode(TranscriptionSettings.self,from:Data(contentsOf:root.appending(path:"shared/config/transcription-mac.json")))
@@ -52,7 +52,7 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
     #expect(throws:LiveRuleError.config) {try bad.validate()}
 }
 // spec: recording R34 R35; no wall-clock sleeps, real worker + serialized decoder lane.
-@Test func injectedClockWaitsForMaximumAndStopsWithoutLatePublication() async throws {
+@Test(.timeLimit(.minutes(1))) func injectedClockWaitsForMaximumAndStopsWithoutLatePublication() async throws {
     let time=Mutex(0.0),published=Mutex(0)
     final class ClockDecoder:SpeechEngine,Sendable {
         let chunkPlan=ChunkPlan(maxSamples:100800,quietWindow:1600,search:4000)
@@ -68,7 +68,7 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
     #expect(await pool.admission.occupancy().isEmpty)
 }
 // spec: recording R34; spec: speech R4
-@Test func blankRecoveryIsOneClosedWindowRetryAndThenProgresses() async throws {
+@Test(.timeLimit(.minutes(1))) func blankRecoveryIsOneClosedWindowRetryAndThenProgresses() async throws {
     let time=Mutex(0.0),published=Mutex(0),gaps=Mutex(0)
     final class BlankDecoder:SpeechEngine,Sendable {
         let chunkPlan=ChunkPlan(maxSamples:240000,quietWindow:1600,search:4000)
@@ -90,7 +90,7 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
     #expect(published.withLock{$0}==1);#expect(gaps.withLock{$0}>0);#expect(await progress.cursor(.microphone)>samples(11))
 }
 // spec: recording R34 R35
-@Test func hiddenWorkerLoadsNoModel() async throws {
+@Test(.timeLimit(.minutes(1))) func hiddenWorkerLoadsNoModel() async throws {
     let loads=Mutex(0)
     final class Hidden:SpeechEngine,Sendable {
         let chunkPlan=ChunkPlan(maxSamples:240000,quietWindow:1600,search:4000)
@@ -103,7 +103,7 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
     #expect(loads.withLock{$0}==0)
 }
 // spec: recording R34 R35
-@Test @MainActor func closedLiveLinesKeepIDsAndFinalRemovesOthers() throws {
+@Test(.timeLimit(.minutes(1))) @MainActor func closedLiveLinesKeepIDsAndFinalRemovesOthers() throws {
     let model=TranscriptModel(),note=StoredNote(header:NoteHeader(id:"1",title:"",startMs:0,startLocal:""))
     let epoch=model.select(note)
     var transcript=LiveTranscript()

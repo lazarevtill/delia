@@ -82,8 +82,10 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
     #expect(count.state.withLock{$0.alive}==0)
 }
 
+// Every test has a one-minute limit: a run that deadlocks, as one holding a decoder lease into diarization would,
+// fails instead of hanging the gate.
 // spec: recording R2 R29 R33 R35
-@Test func autoDecodesEachChunkOnceAndAcquiresOneDecoderPerRun() async throws {
+@Test(.timeLimit(.minutes(1))) func autoDecodesEachChunkOnceAndAcquiresOneDecoderPerRun() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
     let count=Counts(),pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(count)})
     let reader:@Sendable(URL,Int,Int)throws->[Float]={_,_,n in [Float](repeating:0.2,count:n)}
@@ -103,7 +105,7 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
     #expect(!saved.body.speakers.contains{$0.id=="others"})
 }
 // spec: recording R5 R8 R31
-@Test func saveBeforeSweepAndDeleteFailureStaysReady() async throws {
+@Test(.timeLimit(.minutes(1))) func saveBeforeSweepAndDeleteFailureStaysReady() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
     let pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(Counts())})
     let io=RunIO(length:{_ in 40000},read:{_,_,n in [Float](repeating:0,count:n)},diarize:{_,_,_ in []},sweep:{
@@ -114,7 +116,7 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
     let saved=try await store.load(id);#expect(saved.header.status == .ready)
 }
 // spec: recording R32
-@Test func missingRecordedSourcePreservesTranscript() async throws {
+@Test(.timeLimit(.minutes(1))) func missingRecordedSourcePreservesTranscript() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
     _=try await store.update(id){$0.header.status = .ready}
     let before=try await store.load(id)
@@ -124,7 +126,7 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
     #expect(try await store.load(id)==before)
 }
 // spec: recording R34 R35
-@Test func followOnlyIfPreviouslyAtBottomAndFinalAnchorsByTime() {
+@Test(.timeLimit(.minutes(1))) func followOnlyIfPreviouslyAtBottomAndFinalAnchorsByTime() {
     var next=0
     let lines=liveLines([TimedWord(text:"a",start:1,end:2),TimedWord(text:"b",start:10,end:11)],
         source:.microphone,nextID:&next,parameters:transcriptParameters)
@@ -132,7 +134,7 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
     #expect(followAction(wasAtBottom:false,anchor:.init(timeMs:10500,offset:7),lines:lines) == .anchor(lineID:lines[1].id,offset:7))
 }
 // spec: recording R5 R31; one failed unlink still reports the affected note and disables re-transcription.
-@Test func partialRetentionPublishesAffectedIDWithoutUndoingReady() async throws {
+@Test(.timeLimit(.minutes(1))) func partialRetentionPublishesAffectedIDWithoutUndoingReady() async throws {
     let root=FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)
     defer{try? FileManager.default.removeItem(at:root)}
     let store=try NoteStore(dir:DataDir.at(root),headerLimit:65536,removeRetainedFile:{url in
@@ -153,7 +155,7 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
 }
 
 // spec: recording R3 R4 R24
-@Test func oneDecoderAcquisitionPerRun() async throws {
+@Test(.timeLimit(.minutes(1))) func oneDecoderAcquisitionPerRun() async throws {
     // Exact digital silence decodes nothing and loads no engine; speech loads one, shared by both sources.
     for silent in [true,false] {
         let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
@@ -179,7 +181,7 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
 /// saved after a chunk, the diarizer, the ready save or the sweep after it.
 enum RunFault:CaseIterable {case prepare,length,decode,progress,diarize,save,sweep}
 // spec: recording R5 R6 R7 R8 R32 R35
-@Test(arguments:RunFault.allCases) func activityEndsOnEveryExit(_ fault:RunFault) async throws {
+@Test(.timeLimit(.minutes(1)),arguments:RunFault.allCases) func activityEndsOnEveryExit(_ fault:RunFault) async throws {
     let failReady=Mutex(fault == .save)
     let(store,root,id)=try await fixtureStore(atomicWrite:{data,url in
         let header=(try? NoteCodec.decode(data))?.header
@@ -225,7 +227,7 @@ enum RunFault:CaseIterable {case prepare,length,decode,progress,diarize,save,swe
 }
 
 // spec: recording R6 R33
-@Test func aProgressWriteFailureStopsTheDiarizer() async throws {
+@Test(.timeLimit(.minutes(1))) func aProgressWriteFailureStopsTheDiarizer() async throws {
     let failNext=Mutex(false),parts=Mutex(0)
     let(store,root,id)=try await fixtureStore(atomicWrite:{data,url in
         if failNext.withLock({defer{$0=false};return $0}) {throw POSIXError(.EIO)}
@@ -251,7 +253,7 @@ enum RunFault:CaseIterable {case prepare,length,decode,progress,diarize,save,swe
 
 enum RunBoundary:CaseIterable {case load,decode,save}
 // spec: recording R12 R22 R35
-@Test(arguments:RunBoundary.allCases) func cancellationLeavesTheNoteProcessing(_ boundary:RunBoundary) async throws {
+@Test(.timeLimit(.minutes(1)),arguments:RunBoundary.allCases) func cancellationLeavesTheNoteProcessing(_ boundary:RunBoundary) async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
     let count=Counts(),gate=Gate(),loading=Mutex(false),loaded=DispatchSemaphore(value:0)
     let pool=DecoderPool(plans:fakePlans,factory:{_ in
@@ -276,7 +278,7 @@ enum RunBoundary:CaseIterable {case load,decode,save}
     #expect(saved.body.lines==before.body.lines)
 }
 // spec: recording R22 R35
-@Test func aCancelDuringTheSavingProgressSavesNothing() async throws {
+@Test(.timeLimit(.minutes(1))) func aCancelDuringTheSavingProgressSavesNothing() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
     let count=Counts(),gate=Gate(),pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(count)})
     let quiet=fakeIO(count)
@@ -294,7 +296,7 @@ enum RunBoundary:CaseIterable {case load,decode,save}
     #expect(saved.header.status == .processing);#expect(saved.body.lines==before.body.lines)
 }
 // spec: recording R35
-@Test func aCancelledCallerCannotFinishARun() async throws {
+@Test(.timeLimit(.minutes(1))) func aCancelledCallerCannotFinishARun() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
     let (token,_)=try await store.beginRun(id,generation:"g",purpose:.stopped,length:{_ in 40000})
     let before=try await store.load(id)
@@ -306,7 +308,7 @@ enum RunBoundary:CaseIterable {case load,decode,save}
     #expect(try await store.load(id)==before)
 }
 // spec: recording R9 R35
-@Test func staleRunCannotOverwriteANewerRun() async throws {
+@Test(.timeLimit(.minutes(1))) func staleRunCannotOverwriteANewerRun() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
     let count=Counts(),gate=Gate(),pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(count,gate:gate)})
     let run=Task {try await NoteRunner(store:store,pool:pool).run(id:id,purpose:.stopped,parameters:parameters(diarize:true),io:fakeIO(count),activity:hooks(count))}
@@ -322,7 +324,7 @@ enum RunBoundary:CaseIterable {case load,decode,save}
     #expect(saved.body.lines.map(\.text)==["old"]);#expect(saved.body.error==nil)
 }
 // spec: speech R2; spec: recording R9 R32
-@Test(arguments:[true,false]) func aChunkPlanOtherThanTheEnginesIsRefusedBeforeAdmission(silent:Bool) async throws {
+@Test(.timeLimit(.minutes(1)),arguments:[true,false]) func aChunkPlanOtherThanTheEnginesIsRefusedBeforeAdmission(silent:Bool) async throws {
     // A silent re-transcription would decode nothing; a run with sound would load the engine. Neither may start.
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
     if silent {_=try await store.update(id){$0.header.status = .ready}}
@@ -357,7 +359,7 @@ private func compose(settings:Data,speech:Data,manifest:Data) throws->RunParamet
         .parameters(speechData:speech,manifestData:manifest,me:"Me",person:{"Person \($0)"})
 }
 // spec: recording R33
-@Test func productSettingsRefuseTheUnacceptedDiarizer() throws {
+@Test(.timeLimit(.minutes(1))) func productSettingsRefuseTheUnacceptedDiarizer() throws {
     let settings=try JSONDecoder().decode(TranscriptionSettings.self,from:shared("transcription-mac.json"))
     #expect(!settings.diarizerAccepted)
     #expect(throws:LiveRuleError.config) {
@@ -365,7 +367,7 @@ private func compose(settings:Data,speech:Data,manifest:Data) throws->RunParamet
     }
 }
 // spec: recording R29 R33; spec: speech R2
-@Test func fixtureAcceptanceComposesTheCheckedInSettings() throws {
+@Test(.timeLimit(.minutes(1))) func fixtureAcceptanceComposesTheCheckedInSettings() throws {
     let p=try compose(settings:accepted(),speech:shared("speech.json"),manifest:shared("models-mac.json"))
     let config=try SpeechConfig(json:shared("speech.json"))
     #expect(p.engineKey=="parakeet-ultra-coreml");#expect(p.chunkPlan==config.chunkPlan(.parakeet))
@@ -375,7 +377,7 @@ private func compose(settings:Data,speech:Data,manifest:Data) throws->RunParamet
     #expect(p.fingerprint.count==64)
 }
 // spec: speech R2; spec: recording R33
-@Test func invalidSettingsAreConfigurationErrors() throws {
+@Test(.timeLimit(.minutes(1))) func invalidSettingsAreConfigurationErrors() throws {
     let settings=try accepted(),speech=try shared("speech.json"),manifest=try shared("models-mac.json")
     let rows=try #require(try JSONSerialization.jsonObject(with:manifest) as? [[String:Any]])
     let withoutDiarizer=try JSONSerialization.data(withJSONObject:rows.filter{!(($0["name"] as? String) ?? "").hasPrefix("diarizer-pyannote3-campplus/")})
@@ -399,7 +401,7 @@ private func compose(settings:Data,speech:Data,manifest:Data) throws->RunParamet
     }
 }
 // spec: speech R2; spec: recording R33
-@Test func durationsTooLargeForSamplesAreConfigurationErrors() throws {
+@Test(.timeLimit(.minutes(1))) func durationsTooLargeForSamplesAreConfigurationErrors() throws {
     // Finite, positive and far too large: converting any of them to a sample count would trap.
     let settings=try accepted(),speech=try shared("speech.json"),manifest=try shared("models-mac.json")
     let cases:[(Data,Data)]=[

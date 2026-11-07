@@ -39,7 +39,7 @@ private func until(_ condition:@Sendable()async->Bool) async throws {
 }
 
 // spec: recording R33
-@Test func poolSharesOneEngineAndSerializesItsDecodes() async throws {
+@Test(.timeLimit(.minutes(1))) func poolSharesOneEngineAndSerializesItsDecodes() async throws {
     let probe=Probe(),door=Door(),pool=DecoderPool(plans:probePlans,factory:{_ in ProbeEngine(probe,door:door)})
     let live=try await pool.acquire("ultra",priority:.userInitiated,live:true)
     let final=try await pool.acquire("ultra",priority:.utility)
@@ -60,7 +60,7 @@ private func until(_ condition:@Sendable()async->Bool) async throws {
     await #expect(throws:CancellationError.self) {try await pool.decode(live,[0.1],at:0,priority:.utility)}
 }
 // spec: recording R33; spec: speech R6
-@Test func failedOrCancelledAcquisitionLeavesNothing() async throws {
+@Test(.timeLimit(.minutes(1))) func failedOrCancelledAcquisitionLeavesNothing() async throws {
     let missing=DecoderPool(plans:probePlans,factory:{_ in throw SpeechError.modelMissing("ultra")})
     await #expect(throws:ModelAvailabilityError.unavailable("ultra")) {try await missing.acquire("ultra",priority:.utility)}
     let broken=DecoderPool(plans:probePlans,factory:{_ in throw SpeechError.loadFailed("reason")})
@@ -77,7 +77,7 @@ private func until(_ condition:@Sendable()async->Bool) async throws {
     #expect(probe.state.withLock{$0.loads}==0);#expect(await pool.leaseCount==0);#expect(await pool.admission.occupancy().isEmpty)
 }
 // spec: speech R2
-@Test func anEngineWhosePlanDiffersFromThePoolsNeverLoads() async throws {
+@Test(.timeLimit(.minutes(1))) func anEngineWhosePlanDiffersFromThePoolsNeverLoads() async throws {
     let probe=Probe(),door=Door()
     let pool=DecoderPool(plans:["ultra":ChunkPlan(maxSamples:8000,quietWindow:160,search:1600)],factory:{_ in ProbeEngine(probe,door:door)})
     #expect(pool.plan("ultra")?.maxSamples==8000);#expect(pool.plan("other")==nil)
@@ -87,7 +87,7 @@ private func until(_ condition:@Sendable()async->Bool) async throws {
     #expect(probe.state.withLock{$0.alive}==0)
 }
 // spec: speech R3
-@Test func warmUpWithNoResultIsALoadFailure() async throws {
+@Test(.timeLimit(.minutes(1))) func warmUpWithNoResultIsALoadFailure() async throws {
     let probe=Probe(),door=Door(),pool=DecoderPool(plans:probePlans,factory:{_ in ProbeEngine(probe,door:door,result:nil)})
     await door.release()
     await #expect(throws:ModelAvailabilityError.loadFailed("ultra")) {try await pool.warm("ultra",minimum:4800)}
