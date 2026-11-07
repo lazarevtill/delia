@@ -13,7 +13,8 @@ import Observation
     private(set) var selected: StoredNote?
     /// The last note the user had open: the Record target while it is a draft, whichever page is shown now.
     private(set) var lastNoteID: String?
-    /// The id whose read failed (missing, unreadable, quarantined); the page says the note is no longer there.
+    /// The id whose read failed (missing, unreadable, quarantined) or that was removed while shown; the page says
+    /// the note is no longer there.
     private(set) var loadFailed: String?
     private var loadTask: Task<Void, Never>?
     var selection: Selection? {
@@ -32,13 +33,26 @@ import Observation
     var didSelect: (StoredNote) -> Void = { _ in }
     private let store: NoteStore
     private let load: (String) async throws -> StoredNote
+    private let list: () async throws -> NoteListing
     private var loadToken = UUID()
+    /// The changes published while a listing runs, replayed in order over its result, which may predate them.
+    private var duringListing: [Change]?
+    private enum Change { case changed(StoredNote), removed(String), audio(String, Bool) }
 
-    init(store: NoteStore, load: @escaping (String) async throws -> StoredNote) { self.store = store; self.load = load }
+    /// `list` is the store's listing unless a test holds it.
+    init(store: NoteStore, load: @escaping (String) async throws -> StoredNote, list: (() async throws -> NoteListing)? = nil) {
+        self.store = store; self.load = load; self.list = list ?? { try await store.list() }
+    }
 
     func reload() async {
-        guard let listing = try? await store.list() else { appLog.error("notes-list-failed"); return }
+        guard duringListing == nil else { return } // one listing at a time
+        duringListing = []
+        let listing: NoteListing
+        do { listing = try await list() }
+        catch { duringListing = nil; appLog.error("notes-list-failed"); return }
+        let changes = duringListing ?? []; duringListing = nil
         rows = listing.notes; unreadable = listing.unreadable
+        for change in changes { _ = apply(change) }
         regroup()
     }
     private func regroup() { groups = groupByDay(rows.map { ($0.id, $0.header.startLocal) }) }
@@ -60,30 +74,41 @@ import Observation
         selected = note
         didSelect(note)
     }
-    /// A note the controller removed (a new recording no source opened for): its row goes too.
-    func noteRemoved(_ id: String) {
-        rows.removeAll { $0.id == id }
-        if selected?.header.id == id { selected = nil }
-        if lastNoteID == id { lastNoteID = nil }
-        regroup()
-    }
+    /// A note the controller removed (a new recording no source opened for): its row goes too. Shown or still being
+    /// read, it is shown as gone, and its read is invalidated, so it never brings the note back.
+    func noteRemoved(_ id: String) { publish(.removed(id)) }
     /// One changed note, from the recording controller or the transcription: its row is replaced in place, so a level
     /// tick or a live line never lists the folder. A changed start time re-sorts; a new id goes to the front (note R7).
-    func noteChanged(_ note: StoredNote) {
-        if selected?.header.id == note.header.id { selected = note }
-        if let index = rows.firstIndex(where: { $0.id == note.header.id }) {
+    func noteChanged(_ note: StoredNote) { publish(.changed(note)) }
+    func audioKeptChanged(_ id: String, _ kept: Bool) { publish(.audio(id, kept)) }
+    private func publish(_ change: Change) {
+        duringListing?.append(change)
+        if apply(change) { regroup() }
+    }
+    /// Applies one change to the rows and the selection; true when the grouping must be computed again.
+    private func apply(_ change: Change) -> Bool {
+        switch change {
+        case .changed(let note):
+            if selected?.header.id == note.header.id { selected = note }
+            guard let index = rows.firstIndex(where: { $0.id == note.header.id }) else {
+                rows.insert(ListedNote(header: note.header, audioKept: false), at: 0); return true
+            }
             let previous = rows[index].header
-            guard previous != note.header else { return }
+            guard previous != note.header else { return false }
             rows[index] = ListedNote(header: note.header, audioKept: rows[index].audioKept)
             if previous.startMs != note.header.startMs { rows.sort { $0.header.startMs > $1.header.startMs } }
-        } else {
-            rows.insert(ListedNote(header: note.header, audioKept: false), at: 0)
+            return true
+        case .removed(let id):
+            rows.removeAll { $0.id == id }
+            if selection == .note(id) { loadToken = UUID(); selected = nil; loadFailed = id }
+            if lastNoteID == id { lastNoteID = nil }
+            return true
+        case .audio(let id, let kept):
+            if let index = rows.firstIndex(where: { $0.id == id }), rows[index].audioKept != kept {
+                rows[index] = ListedNote(header: rows[index].header, audioKept: kept)
+            }
+            return false
         }
-        regroup()
-    }
-    func audioKeptChanged(_ id: String, _ kept: Bool) {
-        guard let index = rows.firstIndex(where: { $0.id == id }), rows[index].audioKept != kept else { return }
-        rows[index] = ListedNote(header: rows[index].header, audioKept: kept)
     }
     /// A new draft (note R16), saved, selected and at the front.
     @discardableResult func newNote() async -> StoredNote? {
@@ -93,8 +118,7 @@ import Observation
         let note: StoredNote
         do { note = try await store.create(startMs: now, title: S.noteNew(), startLocal: local, status: .ready) }
         catch { appLog.error("note-create-failed"); return nil }
-        rows.insert(ListedNote(header: note.header, audioKept: false), at: 0)
-        regroup()
+        publish(.changed(note))
         selected = note; selection = .note(note.header.id); didSelect(note)
         return note
     }

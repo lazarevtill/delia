@@ -91,3 +91,58 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     runtime.recording.noteRemoved("5")
     #expect(runtime.library.rows.isEmpty && runtime.library.selected == nil)
 }
+
+// The listing keeps what was published while it ran: a newer status, a new note and a removal win over its result.
+// spec: note R6 R7
+@MainActor @Test(.timeLimit(.minutes(1))) func aListingKeepsTheChangesPublishedWhileItRuns() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let a = try await store.create(startMs: 1, title: "a", startLocal: "2026-11-06 09:00", status: .recording)
+    let b = try await store.create(startMs: 2, title: "b", startLocal: "2026-11-06 10:00", status: .ready)
+    let gate = AsyncGate()
+    var listed = false
+    let library = NotesLibrary(store: store, load: { try await store.load($0) },
+                               list: { let listing = try await store.list(); listed = true; await gate.wait(); return listing })
+    let reload = Task { await library.reload() }
+    while !listed { await Task.yield() } // the listing holds its result from before the changes below
+    let processing = try await store.update(a.header.id) { $0.header.status = .processing }
+    library.noteChanged(processing)
+    let c = try await store.create(startMs: 3, title: "c", startLocal: "2026-11-07 09:00", status: .recording)
+    library.noteChanged(c)
+    try FileManager.default.removeItem(at: store.folder(b.header.id))
+    library.noteRemoved(b.header.id)
+    library.audioKeptChanged(a.header.id, true)
+    await gate.open(); await reload.value
+    #expect(library.rows.map(\.id) == ["3", "1"] && library.rows.map(\.header.status) == [.recording, .processing])
+    #expect(library.rows.map(\.audioKept) == [false, true])
+    #expect(library.groups.map(\.day) == ["2026-11-07", "2026-11-06"])
+    // Without a listing in flight nothing is kept for later: the next listing is the disk's.
+    await library.reload()
+    #expect(library.rows.map(\.id) == ["3", "1"] && library.rows.map(\.audioKept) == [false, false])
+}
+
+// A removed note that is shown, or still being read, is shown as gone; its read never brings it back.
+// spec: note R6 recording R25
+@MainActor @Test(.timeLimit(.minutes(1))) func removingTheShownNoteInvalidatesItsReadAndShowsItGone() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    for ms in [1, 2] { _ = try await store.create(startMs: Int64(ms), title: "t\(ms)", startLocal: "2026-11-06 09:00", status: .ready) }
+    var loads = 0
+    let gate = AsyncGate()
+    // The read takes the note's content before the removal and returns it after.
+    let library = NotesLibrary(store: store, load: { id in loads += 1; let note = try await store.load(id); if id == "1" { await gate.wait() }; return note })
+    await library.reload()
+    // During the read.
+    library.selection = .note("1")
+    while loads == 0 { await Task.yield() }
+    try FileManager.default.removeItem(at: store.folder("1")); library.noteRemoved("1")
+    await gate.open()
+    await library.select("1") // waits for the outstanding read
+    #expect(library.selected == nil && library.loadFailed == "1" && library.selection == .note("1"))
+    #expect(library.rows.map(\.id) == ["2"] && library.lastNoteID == nil && library.recordTarget == nil)
+    // After the read.
+    await library.select("2")
+    #expect(library.selected?.header.id == "2")
+    try FileManager.default.removeItem(at: store.folder("2")); library.noteRemoved("2")
+    #expect(library.selected == nil && library.loadFailed == "2" && library.rows.isEmpty && library.recordTarget == nil)
+}
