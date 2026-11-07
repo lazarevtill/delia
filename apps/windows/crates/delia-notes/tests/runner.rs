@@ -419,20 +419,27 @@ fn the_run_after_stop_goes_at_low_priority() {
     store.save(&note(&id, NoteStatus::Processing)).unwrap();
     write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
     let engines = FakeEngines::new();
-    // The decoder loads on the thread that runs the note.
+    // The decoder loads on the thread that runs the note, and the engine's worker threads start there.
     let seen = Arc::new(Mutex::new(None));
     let heard = Arc::clone(&seen);
     *engines.before.lock().unwrap() = Some(Box::new(move || {
-        *heard.lock().unwrap() = Some(thread_power());
+        let worker = std::thread::spawn(thread_power).join().unwrap();
+        *heard.lock().unwrap() = Some((thread_power(), worker));
     }));
 
     let notes = open(store, engines);
     assert!(notes.wait_idle(IDLE));
     assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
+    let (runner, worker) = seen.lock().unwrap().expect("the decoder loaded");
     assert_eq!(
-        *seen.lock().unwrap(),
-        Some((THREAD_PRIORITY_BELOW_NORMAL, true)),
+        runner,
+        (THREAD_PRIORITY_BELOW_NORMAL, true),
         "below normal, with EcoQoS"
+    );
+    assert_eq!(
+        worker,
+        (THREAD_PRIORITY_NORMAL, false),
+        "a thread the runner starts, as the engine's workers, inherits neither"
     );
     assert_eq!(
         thread_power(),
