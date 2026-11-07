@@ -131,7 +131,7 @@ fn icon(png: &[u8], light: bool) -> tauri::Result<Image<'static>> {
 /// What a menu command does; its id is the menu item's and the fixture's name for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum Command {
+pub(crate) enum Command {
     Record,
     Stop,
     Pause,
@@ -542,7 +542,7 @@ fn primary_scale(app: &AppHandle) -> f64 {
 
 /// What a click on a command does. Record, Stop, Pause and Resume are the window's own (R36), run off the main thread
 /// as its commands are, since a device can take `deviceAnswerMs` to open.
-fn run(app: &AppHandle, command: Command) {
+pub(crate) fn run(app: &AppHandle, command: Command) {
     let notes_state = app.state::<NotesState>();
     let notes = Arc::clone(&notes_state.notes);
     let language = notes_state.settings.lock().unwrap().meeting_language;

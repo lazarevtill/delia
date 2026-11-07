@@ -2,6 +2,7 @@
 //! Tauri commands only parse input, call a module and return.
 
 mod export;
+mod island;
 mod login;
 mod notes;
 mod permissions;
