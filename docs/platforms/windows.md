@@ -1,6 +1,6 @@
 # Windows
 
-The Windows app's identity, data folder, main window, tray icon and menu, island and its measured cost, single instance, launch at login, the microphone permission, shortcuts and audio devices, how to build and run it, and the measurements behind its speech chunk length. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`, `shared/config/presence.json`.
+The Windows app's identity, data folder, main window, tray icon and menu, island and its measured cost, single instance, launch at login, the microphone permission, shortcuts and audio devices, how to build and run it, the measurements behind its speech chunk length, and how its energy and idle are measured, with their baselines and what wakes at rest. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`, `shared/config/presence.json`, `tools/windows-energy.py`.
 
 ## Identity
 
@@ -229,6 +229,71 @@ The R11 column comes from the bench's word times, aligned as `parakeet_times_the
 - GigaAM's Russian meetings measure 18.08 % at 28 s against 19.35 % at its 20 s, mostly fewer insertions; FLEURS Russian is 2 errors at every length.
 - R2's cut fits a 14.96 s chunk: with `cut.searchSeconds` at 8, each cut falls in the chunk's last 8 s, so every chunk but the last is at least 7 s long.
 - The real-time factors are not compared: other work shared the PC during the runs. v3's meeting runs decoded at 14.7, 23.2 and 12.2 times real time at 14.96, 20 and 28 s.
+
+## Energy and idle
+
+The rule is the Mac's ([Mac](mac.md)), for both apps. **Quiet** is Delia with no recording, no processing, no setup step or download running, and its window closed: in the tray, at rest. Then Delia runs no timer, no polling and no thread that wakes on its own; it only waits on messages and events. A window open is not quiet. Each measurement is the median of three runs, and no later change may make a baseline more than 20 % worse (`energy.worseLimit` in `shared/config/speech.json`) without a reason recorded with the new baseline.
+
+### What is measured
+
+`tools/windows-energy.py` ([The delia.py tool](../development/tools.md#the-windows-energy-tool)) measures `delia.exe` and every process it started, its WebView2 while the window is open, in a normal user session, without administrator rights:
+
+- **Wakeups:** each thread's context switches, from the system's process snapshot (`NtQuerySystemInformation` with `SystemProcessInformation`), which any user may read. A thread that waits on messages or events switches only when one comes, so at rest each switch is a wakeup. With each thread go its name, the module its start address is in, its wait reason, and in how many one-second samples it woke, which tells a timer from a burst.
+- **CPU:** each process's and thread's kernel and user time from the same snapshot, which Windows counts in clock ticks of 15.625 ms, and processor cycles (`CycleTime`, `QueryThreadCycleTime`), which it counts exactly.
+- **Memory:** the private bytes (commit) of the process and its children at each sample and the largest of them, and each process's peak commit (`PeakPagefileUsage`) and peak working set.
+- **Energy:** the Energy Meter Interface, which a normal user can read: on this PC the processor's RAPL counters `RAPL_Package0_PKG` (the package), `PP0` (the cores), `PP1` (the graphics) and `DRAM` (0 here). They cover the whole package, Delia and everything else running, so the result keeps them under `machine` as information, and the 20 % rule does not apply to them. On a PC whose meter does not open, the result says why.
+
+Without administrator rights Windows gives no per-process energy: the Energy Estimation Engine's per-app estimates are in SRUM, which `powercfg /srumutil` reads only as administrator (as a normal user it ends with status 5, access denied), and which Windows writes about once an hour. Which timer or call woke a thread takes an ETW trace with stacks (Windows Performance Recorder, as administrator). Both are the owner's to run, by hand, when a wakeup needs more than its thread's name and module.
+
+### How to measure
+
+From the repository root, after `npm run tauri build -- --no-bundle` in `apps/windows/` from a clean tree, with no other Delia running, since a second launch hands over to it. Results go to `_prive\energy\<commit>\`, which git ignores; a result is never replaced.
+
+1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put the `settings.json` of the UI run check below and a `setup-state.json` with `os-version` and `disk-space` done and the other five steps skipped, so nothing downloads and no device opens at launch.
+2. Start `apps\windows\target\release\delia.exe` on a desktop of its own (`CreateDesktop`, then `CreateProcess` with that desktop in `lpDesktop`), so nothing shows on the screen and no input reaches it. Setup is complete, so Delia makes only its tray icon, for which that desktop has no taskbar: `delia.log` says `could not change the tray icon`.
+3. **Quiet:** wait 60 s, then `python tools/windows-energy.py measure --pid <pid> --label quiet --output <folder>\quiet-<n>.json`, 10 minutes.
+4. **Window open, idle:** start `delia.exe` again on that desktop; it hands over, and the first opens its window on Home. After 10 s, `measure --label window --seconds 60`. Close the window with `WM_CLOSE` and wait until no `msedgewebview2.exe` names the data folder's `EBWebView\`.
+5. **Quiet after the window:** wait 60 s, then `measure --label after-window`, 10 minutes.
+6. **Recording:** post `WM_HOTKEY` with id 1 to Delia's tray window, of the class `tray_icon_app`, the message the global shortcut brings. Delia records the real microphone and the computer's sound with its window closed, its island shown. After 3 s, `measure --label recording --seconds 120`, then post it again to Stop. Play nothing; the recordings go with the temporary folder.
+7. **Transcription:** in a new temporary folder, with `model-parakeet` and `model-gigaam` done and their sets in `models\` as hard links to a copy of the installed sets, and `model-diarizer` skipped, put a `note.json` left `recording`, its microphone received, in `notes\<id>\`, with a meeting WAV of `_prive\meetings\` copied as its `mic.wav`: `en-ami-en2004a.wav` (12 minutes) with the language `auto`, or `ru-kremlin-20230729.wav` (17 minutes) with `ru`. Start `delia.exe` on its own desktop: it transcribes the note at launch, as after a Stop ([Recording and transcription](../specs/recording.md) R22), and right away `measure --label english --until-ready <data folder>\notes\<id>\note.json --seconds 3600` (or `russian`) measures it from the launch to the ready note.
+8. Three runs of each, each with its own launch and folder. `python tools/windows-energy.py compare --baseline <the baseline's results> --runs <the new results>` applies the 20 % rule to one label's metrics.
+
+### Baselines
+
+Measured on 2026-11-07 on the owner's PC: an Intel Core Ultra 7 255H with 16 logical processors and 31.4 GB of memory, Windows 11 Enterprise build 26300, on AC power, in a normal user session. The build is release, `npm run tauri build -- --no-bundle` from commit `7a7bf47ff2497386614c1b4301c1a5f6e0c0624c` with a clean tree, `delia.exe` SHA-256 `77ccc6d1a2d3439bf79c79598a81f53ac7840f3ede3eb772f88dc915360d9180`; the results are in `_prive\energy\7a7bf47ff2497386614c1b4301c1a5f6e0c0624c\` on that PC. Each figure is the median of three launches, the lowest and the highest in parentheses where they differ; the launches took turns, rest, English, Russian. Other work shared the PC throughout, the busiest of it Task Manager, another program's WebView2, Microsoft Defender (`MsMpEng.exe`) and the kernel (`System`), so CPU time, wall time and energy vary from run to run; wakeups do not.
+
+| State | CPU time | Cycles | Context switches | Commit |
+|---|---|---|---|---|
+| Quiet, the window never opened, 10 minutes | 0 ms in every run | 4.1 million (3.7 to 8.3 million) | 18 (11 to 34), all in workers of ntdll's thread pool | 3.1 MB |
+| Quiet after the window was open, 10 minutes | 16 ms (0 to 16) | 27 million (26 to 55 million) | 95 (91 to 106) | 6.7 MB |
+| Window open, idle on Home, `delia.exe` and its WebView2 | 203 ms per minute (141 to 297) | 895 million per minute (889 million to 1.03 billion) | 2,298 per minute (2,137 to 2,364) | 191 MB (180 to 191) |
+| Recording, the window closed, the island shown | 430 ms per minute (398 to 523) | 1.82 billion per minute (1.81 to 1.82 billion) | 15,617 per minute (15,597 to 15,809) | 16.1 MB (15.6 to 16.4) |
+
+| Transcription, from the launch to the ready note | CPU time | Wall time | Peak commit | Package energy |
+|---|---|---|---|---|
+| English meeting, 12.0 minutes, language `auto` | 230.1 s (229.1 to 230.9) | 28.3 s (28.2 to 28.5) | 966 MB (965 to 966) | 861 J (860 to 916), 29.7 W |
+| Russian meeting, 17.1 minutes, language `ru` | 234.0 s (233.2 to 235.0) | 27.2 s (27.1 to 27.4) | 337 MB (337 to 339) | 899 J (883 to 941), 32.7 W |
+
+Commit is the largest private bytes of the process and its children at one sample, in MB of 1,048,576 bytes; for a transcription, the process's peak commit. Package energy is the whole processor package, every process on the PC: 10.5 W on average during the quiet intervals, the floor the others stand on; 10.7 W after the window, 10.2 W with it open and 11.9 W (11.4 to 12.7) while recording. A transcription's CPU time is about eight processors' worth of its wall time, spent in nine onnxruntime threads, three sessions of three, and the runner. The English run is Auto's path, Parakeet, whose first 20 s of speech also tell that the meeting is not Russian ([Recording and transcription](../specs/recording.md) R29); the Russian one is GigaAM.
+
+### Wakeups at rest
+
+Delia's own threads at rest are three: the main thread, which runs Tauri's event loop with `ControlFlow::Wait` and waits for messages (`WrUserRequest`); tao's wait thread, which waits for messages too and serves only `ControlFlow::WaitUntil`, which Tauri does not use; and `delia-notes`, the runner, which waits for its next job. None of them woke in any quiet interval with the window never opened; after the window was open, the main thread woke once in each run, 2 or 3 switches, for a reason not found. Delia's code and the crates that run at rest (tao 0.37.2, tray-icon 0.25.1, muda 0.20.0, wry 0.57.1, Tauri 2.12.5, its single-instance plugin 2.5.5) set no Win32 timer and no thread-pool timer or wait, apart from tray-icon's timer for the pointer leaving the icon. What woke at rest is Windows' and WebView2's:
+
+- **ntdll's thread pool, at launch and every 5 minutes:** three workers (start `ntdll.dll+0x24990`) wake once each to exit about 25 to 30 s after the launch, when the pool's idle time runs out; the 60 s before the quiet interval covers them. Then, with the window never opened, workers start, run a few work items and exit later, 11 to 34 switches per 10 minutes. In a timeline run of one-second samples they came 300 and 600 s after the launch, and the power source and battery level did not change then. Delia queues no work there; a Windows component loaded in `delia.exe` does, and naming it takes an ETW trace with stacks.
+- **After the window was open:** WebView2 and COM leave threads in `delia.exe` that wake on their own after the window and its WebView2 processes are gone. A thread of `combase.dll` (start `combase.dll+0x1121e0`) wakes every 64 s and exited within the 10 minutes in every run. WebView2's `MojoThread` (`EmbeddedBrowserWebView.dll`) woke 2, 10, 26, 58, 122 and 250 s after the close in the timeline run, each wait twice the one before, and was still there after 10 minutes. Thread-pool workers start and exit around them. Ending these takes WebView2 out of `delia.exe`: a WinUI window, or the window in a process of its own.
+- **After a recording,** with the window never opened: the thread pool runs a few work items, at five moments in the 7 minutes of the timeline run, after the Windows audio components the recording used; no Delia thread wakes.
+- **After a command from the window or the shortcut:** the tokio runtime Tauri starts at the first command keeps its workers, which did not wake at rest; a blocking thread wakes once to exit, after tokio's keep-alive of 10 s.
+- **Window open, which is not quiet:** the main thread woke about 6 times a second, in every second, with no CPU time Windows counted, in the same seconds as the Text Services Framework's monitor thread in the WebView2 browser process (`msctfmonitor.dll`), which suggests that one but does not show it; Chromium's thread pools in the WebView2 processes wake most. A hidden desktop is not the input desktop, so text services may behave otherwise on the screen.
+- **Recording, which is not quiet either:** the microphone's capture thread wakes at each WASAPI packet, about 100 times a second, and the loopback's not at all, as nothing played; each source's writer takes the ring every `writerPollMs` (10 ms), whether or not audio came, which Windows' timer makes about 68 times a second; the recorder's watch and the live transcript wake every second, and the main thread about 5 times a second for the tray menu and the island.
+
+### Limits
+
+- A thread that starts and exits between two one-second samples is not in the thread table; its CPU time and cycles are in its process's totals. A child process that starts and exits between two samples is not counted at all.
+- CPU time comes in clock ticks of 15.625 ms, so a few short wakeups read 0 ms; cycles beside it count them.
+- Over a baseline of 0, as quiet's CPU time, the 20 % rule fails on any increase. Quiet's context switches and cycles come from Windows' thread pool and spread widely between runs, 11 to 34 switches and 3.7 to 8.3 million cycles, so a quiet comparison that fails on them alone needs the thread table read before it counts as a regression.
+- One PC, on AC power; battery power was not measured.
+- On the hidden desktop Delia's tray icon is not shown, and the island and the window draw there, not on the screen.
 
 ## Build and run
 
