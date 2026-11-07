@@ -1,4 +1,4 @@
-// The Mac diarizer (docs/specs/recording.md R33, docs/specs/voice-prints.md R1, R2, R6): sherpa-onnx 1.13.8's
+// The Mac diarizer (docs/specs/recording.md R33, docs/specs/voice-prints.md R1, R2, R6): sherpa-onnx 2.0.0's
 // pyannote segmentation 3.0 and CAM++ embedding, the Windows diarizer's two files, on the CPU through the C API.
 import Foundation
 import CryptoKit
@@ -87,6 +87,8 @@ public struct SherpaDiarizationEngine:DiarizationEngine {
         try await diarizeParts(total:total,read:read,parameters:parameters,progress:progress) {try await part($0)}
     }
 }
+/// The version of the linked sherpa-onnx, as the library reports it.
+public func sherpaOnnxVersion()->String {String(cString:SherpaOnnxGetVersionStr())}
 /// A segment of a part as its turn. sherpa-onnx times whole segmentation frames, so the last turn can end a little past
 /// the part: it ends with the part, and a turn wholly past it, in the padding of the last window, is none. A time that
 /// is not finite, negative or not after the start is a failed diarization.

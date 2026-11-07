@@ -144,3 +144,12 @@ private actor Parts {
         #expect(throws: SpeechError.loadFailed("diarize-failed")) { try segmentTurn(speaker: 0, start: start, end: end, partSeconds: 59.95) }
     }
 }
+
+/// The linked sherpa-onnx is the release `shared/config/sherpa-diarizer-mac.json` pins, so a pin change cannot pass
+/// with an old framework.
+// spec: voice-prints R4
+@Test func theLinkedSherpaOnnxIsThePinnedRelease() throws {
+    struct Pin: Decodable { let version: String }
+    let pin = try JSONDecoder().decode(Pin.self, from: Data(contentsOf: checkout.appending(path: "shared/config/sherpa-diarizer-mac.json")))
+    #expect(sherpaOnnxVersion() == pin.version)
+}
