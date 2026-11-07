@@ -64,7 +64,7 @@ import os
     var configure: @Sendable (CaptureSession) async -> Void = { _ in }
     var persistStatus: @Sendable (CaptureSnapshot) async throws -> StoredNote?
     // The device side of Pause and Resume, which tests hold to put a command's arrival at the session out of order.
-    var pauseSession: @Sendable (CaptureSession, UInt64) async -> Void = { await $0.pause(at: $1) }
+    var pauseSession: @Sendable (CaptureSession, UInt64) async throws -> Void = { try await $0.pause(at: $1) }
     var resumeSession: @Sendable (CaptureSession) async throws -> Bool = { try await $0.resume() }
     var snapshotSession: @Sendable (CaptureSession) async throws -> [SourceSnapshot] = { try await $0.snapshot() }
     init(store: NoteStore, config: CaptureConfig, name: String) {
@@ -278,7 +278,9 @@ import os
         let token = generation, pauseSession = pauseSession
         command { [self] in
             guard current(token), session === capture, state == .recording else { return }
-            await pauseSession(capture, tick)
+            // A failed cut is the session's to retry before any reopen and at Stop; the window says it failed.
+            do { try await pauseSession(capture, tick) }
+            catch { if current(token), session === capture { message = S.captureSaveFailed() } }
             pendingPauses.removeAll { $0 == tick }
         }
     }

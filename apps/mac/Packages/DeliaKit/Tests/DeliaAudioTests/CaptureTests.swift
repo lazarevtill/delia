@@ -943,7 +943,7 @@ final class FinalizationFailureForTest: @unchecked Sendable {
         #expect(result.isComplete && result.samples > clock.position(click))
         #expect(try recordedSampleCount(url) == result.samples)
     } else {
-        await session.pause(at: click)
+        try await session.pause(at: click)
         #expect(try recordedSampleCount(url) == clock.position(click), "the WAV ends at the click, flushed")
     }
     let wav = try readWav(url), live = try await session.live(.microphone).samples
@@ -954,6 +954,67 @@ final class FinalizationFailureForTest: @unchecked Sendable {
         let result = try await session.stop(at: mach_continuous_time())
         #expect(result.isComplete)
         #expect(try readWav(url).filter { $0 != 0 }.count == 16)
+    }
+}
+
+/// Fails the microphone WAV's truncation while `on` is set.
+final class FailingTruncation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = false
+    var on: Bool {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
+// spec: recording R13 R34 R36
+@Test(arguments: [false, true]) static func aFailedPauseCutIsKeptAndBlocksResumeAndFinalizationUntilRepaired(resumeRepairs: Bool) async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let clock = CaptureClock(), mic = try syntheticHandle(.microphone), opens = CounterForTest(), failing = FailingTruncation()
+    let session = try CaptureSession(folder: dir, clock: clock, config: captureConfig(), name: "test", permitted: [.microphone],
+        makeFile: { url, config in
+            try TimelineFile(url: url, config: config, truncate: { file, offset in
+                if failing.on && url.lastPathComponent == CaptureSource.microphone.file { throw POSIXError(.EIO) }
+                try file.truncate(atOffset: offset)
+            })
+        }) { _ in }
+    await session.useOpening { source, _, _, _ in opens.increment(); return opens.value == 1 ? mic : try syntheticHandle(source) }
+    try #require(await session.start())
+    func push(_ value: Float) {
+        var samples = [Float](repeating: value, count: 16), time = AudioTimeStamp()
+        samples.withUnsafeMutableBytes { bytes in
+            var list = AudioBufferList(mNumberBuffers: 1,
+                mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+            mic.ring.push(&list, &time)
+        }
+    }
+    func packets() async throws -> Int { try await session.snapshot().first { $0.info.kind == .microphone }!.packets }
+    push(0.5); try await until { try await packets() >= 1 }
+    try await Task.sleep(for: .milliseconds(50)) // longer than alignToleranceMs
+    let click = mach_continuous_time()
+    push(0.25); try await until { try await packets() >= 2 }
+    let url = dir.appending(path: CaptureSource.microphone.file)
+    failing.on = true
+    await #expect(throws: POSIXError.self, "a failed cut is reported") { try await session.pause(at: click) }
+    #expect(try readWav(url).contains(0.25), "the failed cut left the audio after the click")
+    await #expect(throws: POSIXError.self, "Resume is refused while the cut fails") { try await session.resume() }
+    #expect(opens.value == 1, "no device reopens before the cut is repaired")
+    if resumeRepairs {
+        failing.on = false
+        #expect(try await session.resume(), "Resume repairs the cut, then reopens")
+        let wav = try readWav(url), live = try await session.live(.microphone).samples
+        #expect(wav.filter { $0 != 0 }.count == 16 && !wav.contains(0.25))
+        #expect(live.filter { $0 != 0 }.count == 16 && !live.contains(0.25))
+        #expect(try await session.stop(at: mach_continuous_time()).isComplete)
+    } else {
+        let first = try await session.stop(at: mach_continuous_time())
+        #expect(!first.isComplete, "a cut still failing never finishes complete")
+        failing.on = false
+        let second = try await session.stop(at: mach_continuous_time())
+        #expect(second.isComplete && second.samples == first.samples)
+        let wav = try readWav(url), live = try await session.live(.microphone).samples
+        #expect(wav.filter { $0 != 0 }.count == 16 && !wav.contains(0.25) && wav.count == second.samples)
+        #expect(live.filter { $0 != 0 }.count == 16 && !live.contains(0.25))
     }
 }
 

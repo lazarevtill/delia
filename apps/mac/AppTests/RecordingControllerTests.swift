@@ -613,7 +613,7 @@ private actor CommandGate {
     controller.allowed = { [.microphone] }
     controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
     // The Pause's device operation is held before it reaches the session, as a scheduler may hold it.
-    controller.pauseSession = { capture, tick in await held.hold(); await capture.pause(at: tick) }
+    controller.pauseSession = { capture, tick in await held.hold(); try await capture.pause(at: tick) }
     controller.record(); try await waitFor { controller.state == .recording }
     controller.pause(); controller.resume()
     try await waitFor { await held.entered }

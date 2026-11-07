@@ -319,12 +319,17 @@ public actor CaptureSession {
         for source in CaptureSource.allCases { await closeAttached(source) }
         writer.park(true)
     }
-    /// `tick` is the Pause's instant, read at the click (R36): once both producers are quiet, both WAVs and their live
-    /// tails end there, so audio a device delivered after the click, as while a Resume was still reopening, goes.
-    public func pause(at tick: UInt64? = nil) async {
+    public func pause() async {
         await enter(); defer { leave() }
         guard active, !paused || reopening else { return }; paused = true; await suspendLocked()
-        if let tick { try? await writer.end(at: max(0, clock.position(tick))) } // a failed end warns write-failed
+    }
+    /// `tick` is the Pause's instant, read at the click (R36): once both producers are quiet, both WAVs and their live
+    /// tails end there, so audio a device delivered after the click, as while a Resume was still reopening, goes. A cut
+    /// that fails is thrown and kept: Resume and Stop retry it first.
+    public func pause(at tick: UInt64) async throws {
+        await enter(); defer { leave() }
+        guard active, !paused || reopening else { return }; paused = true; await suspendLocked()
+        try await writer.end(at: max(0, clock.position(tick)))
     }
     public func willSleep() async {
         await enter(); defer { leave() }
@@ -333,6 +338,8 @@ public actor CaptureSession {
     @discardableResult public func resume() async throws -> Bool {
         await enter()
         guard active, paused, !reopening else { leave(); return false }
+        // No device reopens over audio a failed Pause cut left after its boundary (R36).
+        do { try await writer.repair() } catch { leave(); throw error }
         do { try reopenLocked() } catch { await suspendLocked(); leave(); throw error }
         reopening = true
         let current = epoch

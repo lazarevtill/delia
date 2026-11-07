@@ -22,12 +22,27 @@ private final class WriterState {
         ($0, SourceSnapshot(info: SourceInfo($0), connected: false, level: 0))
     })
     var lastPacket: [CaptureSource: UInt64] = [:]
+    /// A Pause boundary a source could not be cut back to; Resume and Stop retry it before they go on.
+    var cutoffs: [CaptureSource: Int] = [:]
     init(folder: URL, clock: CaptureClock, config: CaptureConfig,
          makeFile: CaptureFileFactory = { try TimelineFile(url: $0, config: $1) }) throws {
         self.clock = clock; self.config = config
         for source in CaptureSource.allCases { files[source] = try makeFile(folder.appending(path: source.file), config) }
     }
     func warn(_ source: CaptureSource, _ kind: CaptureWarning) { status[source]!.info.warn(kind, limit: config.maxWarningsPerSource) }
+    /// Ends a source at a Pause boundary, or at the one an earlier cut failed to reach, whichever is earlier: the WAV is
+    /// cut back or padded and flushed, and the live tail rebuilt. A failure is kept for a retry, warned and thrown.
+    func cut(_ source: CaptureSource, at position: Int?) throws {
+        guard let target = [position, cutoffs[source]].compactMap({ $0 }).min() else { return }
+        do { try files[source]!.end(at: target); cutoffs[source] = nil }
+        catch { cutoffs[source] = target; warn(source, .writeFailed); throw error }
+    }
+    /// Runs `body` for every source, then throws the first failure, so one source's failure never skips the other.
+    func each(_ body: (CaptureSource) throws -> Void) throws {
+        var failure: (any Error)?
+        for source in CaptureSource.allCases { do { try body(source) } catch { failure = failure ?? error } }
+        if let failure { throw failure }
+    }
     func write(_ source: CaptureSource, _ chunks: [(Int, [Float])]) {
         for (at, samples) in chunks {
             do { try files[source]!.append(samples, at: at) }
@@ -183,25 +198,24 @@ final class CaptureWriter: @unchecked Sendable {
         let incomplete: [CaptureSource]
     }
     /// Pause (recording R36): with the producers quiet, each WAV ends at the Pause's position, cut back or padded and
-    /// flushed, and its live tail with it, so samples a device delivered after the click go.
+    /// flushed, and its live tail with it, so samples a device delivered after the click go. A failed cut is thrown.
     func end(at position: Int) async throws {
-        try await submit { state in
-            for source in CaptureSource.allCases {
-                state.detach(source)
-                do { try state.files[source]!.end(at: position) } catch { state.warn(source, .writeFailed) }
-            }
-        }
+        try await submit { state in try state.each { source in state.detach(source); try state.cut(source, at: position) } }
     }
-    /// `silentFrom` is a Pause's position that Stop overtook: each WAV is cut back to it before it is padded to Stop's.
+    /// Before any reopen: retries each failed cut, with its flush and live tail, and throws while one still fails.
+    func repair() async throws {
+        try await submit { state in try state.each { try state.cut($0, at: nil) } }
+    }
+    /// `silentFrom` is a Pause's position that Stop overtook: each WAV is cut back to it, or to an earlier failed cut,
+    /// before it is padded to Stop's.
     func finish(at position: Int, silentFrom pause: Int? = nil) async throws -> Finalization {
         let result = try await submit { state in
             var incomplete: [CaptureSource] = []
             for source in CaptureSource.allCases {
                 state.detach(source)
-                do {
-                    if let pause { try state.files[source]!.end(at: pause) }
-                    try state.files[source]!.end(at: position)
-                } catch { state.warn(source, .writeFailed); incomplete.append(source) }
+                // A cut that still fails leaves the source incomplete, never padded over the audio after its Pause.
+                do { try state.cut(source, at: pause); try state.files[source]!.end(at: position) }
+                catch { state.warn(source, .writeFailed); incomplete.append(source) }
             }
             return Finalization(sources: CaptureSource.allCases.map { state.status[$0]! }, incomplete: incomplete)
         }
