@@ -206,7 +206,7 @@ private final class Tail:Sendable {
             "fileSeconds":seconds(setup.audio.count),"timelineSeconds":seconds(total),"shiftSeconds":seconds(setup.shift),"tailSeconds":seconds(setup.tail),
             "feedSeconds":seconds(setup.feed),"loadSeconds":loaded-loadStart,"warmSeconds":warmed-loaded,"replayWallSeconds":wall,"replayCPUSeconds":cpu,
             "processCPUSecondsFromLoad":cpuSeconds()-processStart,"decodes":calls.filter{$0.count>0}.count,
-            "recoveries":windows.map{$0["recoveries"] as? Int ?? 0}.reduce(0,+),"windows":windows.count,"overlaps":overlaps,"decodedAudioRatio":Double(decodedSamples)/Double(2*total),
+            "recoveries":windows.map{$0["recoveries"] as? Int ?? 0}.reduce(0,+),"windowCount":windows.count,"overlaps":overlaps,"decodedAudioRatio":Double(decodedSamples)/Double(2*total),
             "apiInputRatio":Double(calls.map(\.count).reduce(0,+))/Double(2*total),"sources":sources,"windows":windows,
             "words":words.map{["source":$0.source.rawValue,"text":$0.word.text,"start":$0.word.start,"end":$0.word.end,"published":$0.at-start,"latency":$0.at-(start+$0.word.end)]}]
         try setup.write(result)
