@@ -266,8 +266,9 @@ impl Inner {
     }
 
     /// R6: like `update`, but the changed note is saved before memory takes it: a failed save keeps the note as it
-    /// was and answers why, as a note's error detail, and so does a note whose file can't be read.
-    fn update_saved(&self, id: &str, change: impl FnOnce(&mut Note)) -> Result<(), String> {
+    /// was and answers why, as a note's error detail, and so does a note whose file can't be read. `change` answers
+    /// whether it changed anything; nothing is saved when it did not.
+    fn update_saved(&self, id: &str, change: impl FnOnce(&mut Note) -> bool) -> Result<(), String> {
         let mut notes = self.notes.lock().unwrap();
         let Some(held) = notes.iter_mut().find(|n| n.header.id == id) else {
             eprintln!("could not save note {id}: it is gone");
@@ -276,7 +277,9 @@ impl Inner {
         let mut changed = self
             .whole(held)
             .map_err(|e| os_detail(&format!("could not read note {id}"), &e))?;
-        change(&mut changed);
+        if !change(&mut changed) {
+            return Ok(());
+        }
         self.store
             .save(&changed)
             .map_err(|e| os_detail(&format!("could not save note {id}"), &e))?;
@@ -385,8 +388,11 @@ impl Inner {
                 (self.emit)(NotesEvent::Changed(recording.id.clone()));
             }
             Begun::Draft(draft) => {
-                self.update_saved(&draft.id, |note| note.sources = sources)
-                    .map_err(StartError::Io)?;
+                self.update_saved(&draft.id, |note| {
+                    note.sources = sources;
+                    true
+                })
+                .map_err(StartError::Io)?;
                 let mut notes = self.notes.lock().unwrap();
                 if let Some(at) = notes.iter().position(|n| n.header.id == draft.id) {
                     let note = notes.remove(at);
@@ -500,12 +506,13 @@ fn pin_stop(note: &mut Note, end_ms: i64, sources: Vec<SourceInfo>) -> bool {
 
 /// Note R14: Record on a draft records into it: the draft takes the recording's title, start and language, and keeps
 /// its id and My notes.
-fn attach(note: &mut Note, recording: &Note) {
+fn attach(note: &mut Note, recording: &Note) -> bool {
     note.title = recording.title.clone();
     note.start_ms = recording.start_ms;
     note.start_local = recording.start_local.clone();
     note.status = NoteStatus::Recording;
     note.language = recording.language;
+    true
 }
 
 /// R25, note R14: a start into a draft that failed makes it the draft it was, with the My notes typed meanwhile.
@@ -1013,7 +1020,8 @@ impl Notes {
     }
 
     /// R29: changes a note's language while it is recording or failed; the next run uses the new engine, which must
-    /// be installed (R30).
+    /// be installed (R30). The note is saved before memory takes the change, so one that can't be saved is refused
+    /// and the note keeps its language.
     pub fn set_language(
         &self,
         id: &str,
@@ -1021,7 +1029,7 @@ impl Notes {
     ) -> Result<(), ActionError> {
         let kind = delia_speech::EngineKind::for_language(language);
         let mut outcome = Err(ActionError::NoNote);
-        self.inner.update(id, |note| {
+        let saved = self.inner.update_saved(id, |note| {
             if !matches!(note.status, NoteStatus::Recording | NoteStatus::Failed) {
                 outcome = Err(ActionError::Changed);
                 return false;
@@ -1035,7 +1043,11 @@ impl Notes {
             note.language = language;
             changed
         });
-        outcome
+        match saved {
+            Err(_) if outcome.is_err() => outcome,
+            Err(detail) => Err(ActionError::SaveFailed(detail)),
+            Ok(()) => outcome,
+        }
     }
 
     /// Note R11: the user's My notes, in any state of the note. The note is saved before memory takes them, so a failed
@@ -1045,7 +1057,10 @@ impl Notes {
             return Err(ActionError::NoNote);
         }
         self.inner
-            .update_saved(id, |note| note.my_notes = text)
+            .update_saved(id, |note| {
+                note.my_notes = text;
+                true
+            })
             .map_err(ActionError::SaveFailed)
     }
 

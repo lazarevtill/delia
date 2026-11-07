@@ -868,6 +868,41 @@ fn language_can_change_only_while_recording_or_failed() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R29
+#[test]
+fn a_language_change_that_cannot_be_saved_is_refused_and_changes_nothing() {
+    let (root, store) = temp_store("set-language-save-failed");
+    let id = store.create(1000).unwrap();
+    let mut failed = note(&id, NoteStatus::Failed);
+    failed.error = Some(delia_core::note::NoteError {
+        code: ErrorCode::DecodeFailed,
+        detail: String::new(),
+    });
+    store.save(&failed).unwrap();
+    let engines = FakeEngines::new();
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    let notes = open(store, engines);
+    assert!(notes.wait_idle(IDLE));
+
+    // The note file is read-only: the save cannot replace it.
+    let file = root.join(&id).join("note.json");
+    let writable = std::fs::metadata(&file).unwrap().permissions();
+    let mut read_only = writable.clone();
+    read_only.set_readonly(true);
+    std::fs::set_permissions(&file, read_only).unwrap();
+    assert!(matches!(
+        notes.set_language(&id, Language::Russian),
+        Err(ActionError::SaveFailed(_))
+    ));
+    assert_eq!(notes.get(&id).unwrap().language, Language::Auto);
+    std::fs::set_permissions(&file, writable).unwrap();
+    assert_eq!(on_disk(&root, &id).language, Language::Auto);
+
+    notes.set_language(&id, Language::Russian).unwrap();
+    assert_eq!(on_disk(&root, &id).language, Language::Russian);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 fn turn(speaker: &str, start: f64, end: f64, print: &[f32]) -> Turn {
     Turn {
         speaker: speaker.into(),

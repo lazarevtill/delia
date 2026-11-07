@@ -546,6 +546,7 @@ fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
         note.error = None;
         note.speakers = transcript.speakers;
         note.lines = transcript.lines;
+        true
     });
     match saved {
         Ok(()) => Some(Ev::Saved),
