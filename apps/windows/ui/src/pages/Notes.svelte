@@ -10,10 +10,12 @@
     clock,
     errorLabel,
     jumpToLive,
+    liveLines,
     minutes,
     noteWarnings,
     pauseAction,
     progressLabel,
+    progressbar,
     recordInto,
     speakerName,
     startsInMyNotes,
@@ -241,7 +243,7 @@
         {/if}
       {/if}
       {#if detailWaiting !== null}
-        <p class="progress">{detailWaiting.label}</p>
+        <p class="progress" role="status">{detailWaiting.label}</p>
         {#if detailWaiting.action !== null}
           {@const { action, step } = detailWaiting}
           <button type="button" onclick={() => onAction(action, step)}>
@@ -249,9 +251,9 @@
           </button>
         {/if}
       {:else if detailProgress !== null}
-        <p class="progress">
-          {progressLabel(detailProgress.stage, detailProgress.doneMs, detailProgress.totalMs)}
-        </p>
+        {@const { stage, doneMs, totalMs } = detailProgress}
+        {@const label = progressLabel(stage, doneMs, totalMs)}
+        <p class="progress" {...progressbar(S.notesStatusProcessing(), doneMs, totalMs, label)}>{label}</p>
       {/if}
       {#key detail.id}
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
@@ -259,15 +261,22 @@
       {#if detail.lines.length === 0 && detail.status === "ready"}
         <p class="empty">{S.notesNoSpeech()}</p>
       {:else}
-        <ul class="lines">
-          {#each detail.lines as line (line.id)}
-            <li>
-              <span class="speaker">{speakerName(detail, line.speaker)}</span>
-              <span class="time">({clock(line.startMs)})</span>
-              <span>{line.text}</span>
-            </li>
-          {/each}
-        </ul>
+        <!-- R34, R35: a new list when the note stops recording, so the final transcript is never announced. -->
+        {#key liveLines(detail)}
+          <ul
+            class="lines"
+            aria-live={liveLines(detail)}
+            aria-relevant={liveLines(detail) === undefined ? undefined : "additions"}
+          >
+            {#each detail.lines as line (line.id)}
+              <li>
+                <span class="speaker">{speakerName(detail, line.speaker)}</span>
+                <span class="time">({clock(line.startMs)})</span>
+                <span>{line.text}</span>
+              </li>
+            {/each}
+          </ul>
+        {/key}
         {#if jumpToLive(detail, following)}
           <button type="button" class="jump" onclick={toLive}>{S.notesJumpToLive()}</button>
         {/if}

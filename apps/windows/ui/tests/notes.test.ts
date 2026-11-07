@@ -9,6 +9,8 @@ import {
   errorLabel,
   jumpToLive,
   latest,
+  liveLines,
+  progressbar,
   minutes,
   newerStatus,
   noteWarnings,
@@ -158,4 +160,31 @@ test("the live transcript follows only from the bottom, and Jump to live shows w
     assert.equal(jumpToLive({ ...note, status }, false), false, status);
   }
   assert.equal(jumpToLive(null, false), false);
+});
+
+// spec: recording R34 R35
+test("live lines are a polite live region while recording, and the final transcript is announced by nobody", () => {
+  const note = fixture();
+  assert.equal(liveLines({ ...note, status: "recording" }), "polite");
+  for (const status of ["draft", "processing", "ready", "failed"] as const) {
+    assert.equal(liveLines({ ...note, status }), undefined, status);
+  }
+});
+
+test("a progress bar names its value in words and has none while its total is unknown", () => {
+  assert.deepEqual(progressbar("Transcribing", 30_000, 120_000, "0:30 of 2:00"), {
+    role: "progressbar",
+    "aria-label": "Transcribing",
+    "aria-valuemin": 0,
+    "aria-valuemax": 120_000,
+    "aria-valuenow": 30_000,
+    "aria-valuetext": "0:30 of 2:00",
+  });
+  // A report past its total, as rounding can give, stays within it.
+  assert.equal(progressbar("Transcribing", 130_000, 120_000, "")["aria-valuenow"], 120_000);
+  // Nothing to measure yet: an indeterminate bar.
+  const unknown = progressbar("Speakers", 0, 0, "Telling the voices apart");
+  assert.equal(unknown["aria-valuenow"], undefined);
+  assert.equal(unknown["aria-valuemax"], undefined);
+  assert.equal(unknown["aria-valuetext"], "Telling the voices apart");
 });

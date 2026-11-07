@@ -26,6 +26,12 @@ The Windows app's identity, data folder, main window, tray icon and menu, single
 - A sidebar leads to Home, Notes and Settings, and to Setup when setup was not complete at launch; every page works during setup. The shell tells the page whether setup was complete at launch as `globalThis.deliaSetupCompleteAtLaunch`, set when it makes the window. The page is the URL hash and the selected note the query, `?note=<id>` (`apps/windows/ui/src/lib/view.ts`), so a reload keeps both. Back and Forward change the page, not the note shown, and the URL keeps naming the note shown. With no window closed yet, the window opens on Home once setup is complete, else on `?note=<draft>#notes`, or on `#setup` when no draft can be made.
 - Colours come from the brand tokens, `shared/brand/tokens/delia-colours.css`, built into the front end. The `data-theme` attribute on `<html>` follows the system's light or dark mode, also when it changes while Delia runs.
 - Texts are in the system UI language ([Strings](../development/strings.md)), and `lang` on `<html>` names it.
+- Screen readers get each control's state and value, not only its name:
+  - Record/Stop and Pause/Resume say their state in their label, which changes with it; they carry no `aria-pressed`, which would name the opposite action as pressed.
+  - The elapsed time is a `timer`, which is never announced by itself. "Paused" is a `status`, announced when Pause takes effect.
+  - Each source's level is a `meter` from 0 to 1000, named by its source. Its state and warnings are a `status`, so "Not connected" or a new warning is announced.
+  - The transcription progress and a model download's percent are progress bars with their value in words (`aria-valuetext`), never announced by themselves. The Setup page's "3 of 7 done" and a note's wait for its engine are a `status`.
+  - The live lines are a polite live region while the note records ([Recording and transcription](../specs/recording.md) R34). Failures are `alert`s, and Ready and a finished export are a `status`.
 
 ## The tray icon and menu
 

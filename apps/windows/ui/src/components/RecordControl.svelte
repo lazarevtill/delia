@@ -85,9 +85,10 @@
     {/if}
   </div>
   {#if recording}
+    <!-- The elapsed time is a timer, which nobody announces each second; "Paused" is announced as it comes. -->
     <span class="clock">
-      {clock(status.elapsedMs)}
-      {#if status.paused}<span class="paused">{S.recordPaused()}</span>{/if}
+      <span role="timer">{clock(status.elapsedMs)}</span>
+      <span class="paused" role="status">{status.paused ? S.recordPaused() : ""}</span>
     </span>
   {/if}
   <div class="sources">
@@ -105,13 +106,16 @@
         >
           <span class="fill" style="width: {Math.min(100, source.level / 10)}%"></span>
         </span>
-        <!-- R36: a paused source is closed on purpose, not "not connected"; setup R20: so is a denied microphone. -->
-        {#if !status.paused}
-          <span class="state">{sourceState(source, micDenied)}</span>
-        {/if}
-        {#each source.warnings as code (code)}
-          <span class="warning">{warningLabel(source.kind, code)}</span>
-        {/each}
+        <!-- R36: a paused source is closed on purpose, not "not connected"; setup R20: so is a denied microphone. A
+             change of state and a new warning are announced. -->
+        <span class="status" role="status">
+          {#if !status.paused}
+            <span class="state">{sourceState(source, micDenied)}</span>
+          {/if}
+          {#each source.warnings as code (code)}
+            <span class="warning">{warningLabel(source.kind, code)}</span>
+          {/each}
+        </span>
       </p>
     {/each}
   </div>
@@ -214,6 +218,12 @@
   }
   .source .name {
     min-width: 130px;
+  }
+  .source .status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
   }
   .bar {
     width: 120px;
