@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { type Keys, WINDOW, endsOnWindowBlur, recorded, windowCommand, windowKey } from "../src/lib/shortcuts.ts";
+import { type Keys, WINDOW, captureCommands, endsOnWindowBlur, recorded, windowCommand, windowKey } from "../src/lib/shortcuts.ts";
 import { canExport } from "../src/lib/notes.ts";
 import type { NoteFile } from "../src/lib/note-file.ts";
 
@@ -103,4 +103,26 @@ test("Change ends when the window loses the focus, once", () => {
   assert.ok(!listeners.has("blur"), "a recording ended otherwise stops listening");
   stop();
   assert.equal(ended, 1);
+});
+
+// spec: shortcuts R5. Leaving Settings while the release of the old combination is still on its way gives it back after
+// the release, never before it, so the old combination is never left released.
+test("the end of a recording waits for the release before it", async () => {
+  const sent: boolean[] = [];
+  let released: () => void = () => {};
+  const capture = captureCommands<string>((on) => {
+    sent.push(on);
+    return on ? new Promise<string>((resolve) => (released = () => resolve("released"))) : Promise.resolve("restored");
+  });
+  capture.begin();
+  let waited = false;
+  const waiting = capture.released().then(() => (waited = true));
+  const ending = capture.end();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, [true], "the old combination is given back only after its release");
+  assert.ok(!waited, "a new combination is set only after the release");
+  released();
+  await waiting;
+  assert.equal(await ending, "restored");
+  assert.deepEqual(sent, [true, false]);
 });

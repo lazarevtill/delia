@@ -5,7 +5,7 @@
   import StepList from "../lib/StepList.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import type { Action, StepView } from "../lib/setup.ts";
-  import { endsOnWindowBlur, recorded } from "../lib/shortcuts.ts";
+  import { captureCommands, endsOnWindowBlur, recorded } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
 
   let {
@@ -26,8 +26,8 @@
   // Change is recording a new combination (R5), and why the last key press or change was refused.
   let capturing = $state(false);
   let shortcutError = $state<string | null>(null);
-  // The release of the old combination, which the end of a recording waits for, as commands answer in any order.
-  let releasing: Promise<unknown> = Promise.resolve();
+  // The release of the old combination and its return, the return after the release, as commands answer in any order.
+  const capture = captureCommands((on) => invoke<{ combination: string; registered: boolean }>("shortcut_capture", { on }));
   // Stops listening for the window losing the focus, which ends a recording (R5).
   let stopBlur = () => {};
 
@@ -59,7 +59,7 @@
     shortcutError = null;
     capturing = true;
     stopBlur = endsOnWindowBlur(window, () => void endCapture());
-    releasing = invoke("shortcut_capture", { on: true });
+    capture.begin();
   }
 
   async function endCapture() {
@@ -68,8 +68,7 @@
     }
     capturing = false;
     stopBlur();
-    await releasing;
-    shortcut = await invoke("shortcut_capture", { on: false });
+    shortcut = await capture.end();
   }
 
   // R5: while Change records, a key press is never a window shortcut (R7) nor typing; Tab moves the focus on, and the
@@ -92,7 +91,7 @@
       capturing = false;
       stopBlur();
       shortcutError = null;
-      await releasing;
+      await capture.released();
       try {
         shortcut = await invoke("shortcut_set", { combination: made.text });
       } catch (e) {
@@ -132,10 +131,8 @@
       gone = true;
       window.removeEventListener("focus", refresh);
       followed?.stop();
-      stopBlur();
-      if (capturing) {
-        void invoke("shortcut_capture", { on: false });
-      }
+      // Leaving Settings while Change records gives the old combination back, after its release.
+      void endCapture();
     };
   });
 

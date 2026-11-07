@@ -57,6 +57,31 @@ export function endsOnWindowBlur(
   return () => target.removeEventListener("blur", listener);
 }
 
+/**
+ * R5: the shell's release of the old combination while Change records, and its return, in order: `end` waits for the
+ * release before it, so an end that comes quickly, as when Settings closes, never leaves the old combination released.
+ */
+export function captureCommands<T>(send: (on: boolean) => Promise<T>): {
+  begin(): void;
+  released(): Promise<void>;
+  end(): Promise<T>;
+} {
+  let releasing: Promise<unknown> = Promise.resolve();
+  const released = async () => {
+    await releasing.catch(() => {});
+  };
+  return {
+    begin() {
+      releasing = send(true);
+    },
+    released,
+    async end() {
+      await released();
+      return send(false);
+    },
+  };
+}
+
 /** Shift, Ctrl, Alt and the two Windows keys: held alone, the recorder waits for the key. */
 const MODIFIERS = [16, 17, 18, 91, 92];
 
