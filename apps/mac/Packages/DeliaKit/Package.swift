@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "DeliaAudio", targets: ["DeliaAudio"]),
         .library(name: "DeliaSpeech", targets: ["DeliaSpeech"]),
         .library(name: "DeliaNet", targets: ["DeliaNet"]),
+        .library(name: "DeliaNotes", targets: ["DeliaNotes"]),
         // The engine stage's measurements; never linked by the app.
         .executable(name: "delia-speech-bench", targets: ["DeliaSpeechBench"]),
     ],
@@ -32,6 +33,9 @@ let package = Package(
             linkerSettings: [.linkedLibrary("c++"), .linkedFramework("Accelerate"), .linkedFramework("Foundation")]),
         // Model downloads use only system frameworks; no other Delia module is needed.
         .target(name: "DeliaNet"),
+        // A note's transcription: the decoder pool's runs, the pipeline's effects and the live worker. No module depends
+        // back on it.
+        .target(name: "DeliaNotes", dependencies: ["DeliaCore", "DeliaStore", "DeliaSpeech"]),
         .executableTarget(name: "DeliaSpeechBench", dependencies: ["DeliaSpeech", "DeliaAudio", "DeliaCore"]),
         .testTarget(name: "DeliaStoreTests", dependencies: ["DeliaStore", "DeliaCore"]),
         .testTarget(name: "DeliaAudioTests", dependencies: ["DeliaAudio", "DeliaCore"]),
@@ -40,6 +44,7 @@ let package = Package(
         // Windows crate's dev-dependencies do; the app never links speech to audio or store this way.
         .testTarget(name: "DeliaSpeechTests", dependencies: ["DeliaSpeech", "DeliaAudio", "DeliaStore", "DeliaCore"]),
         .testTarget(name: "DeliaSpeechBenchTests", dependencies: ["DeliaSpeechBench"]),
+        .testTarget(name: "DeliaNotesTests", dependencies: ["DeliaNotes", "DeliaSpeech", "DeliaStore", "DeliaCore"]),
         // loopback.py is the tests' local HTTP server, started with python3; it is not compiled.
         .testTarget(name: "DeliaNetTests", dependencies: ["DeliaNet"], exclude: ["loopback.py"]),
     ]
