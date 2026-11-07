@@ -20,11 +20,11 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    RegisterWindowMessageW, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE,
+    RegisterWindowMessageW, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_SETTINGCHANGE,
 };
 use windows_sys::core::w;
 
-const TRAY_ID: &str = "main";
+pub(crate) const TRAY_ID: &str = "main";
 
 /// The display scale each tray size is made for, its size in pixels, and its solid and recording PNGs.
 const ART: [(f64, u32, &[u8], &[u8]); 7] = [
@@ -273,7 +273,9 @@ fn label(entry: &Entry) -> String {
 
 /// Each entry's text as the menu shows it: every `&` doubled, so it shows as itself, and an `&` before each command's
 /// access key (`with_key`). Open Delia, Open last note and Quit take theirs first, so they keep them while recording.
-fn texts(entries: &[Entry]) -> Vec<String> {
+/// Record and Stop end with the global combination, `shortcut`, after a tab: Windows shows it in the menu's shortcut
+/// column (shortcuts R8).
+fn texts(entries: &[Entry], shortcut: Option<&str>) -> Vec<String> {
     let mut order: Vec<usize> = (0..entries.len()).collect();
     // A stable sort: the three first, in menu order, then the rest in menu order.
     order.sort_by_key(|&index| {
@@ -290,7 +292,16 @@ fn texts(entries: &[Entry]) -> Vec<String> {
     for index in order {
         let text = label(&entries[index]);
         texts[index] = match entries[index] {
-            Entry::Command { .. } => with_key(&text, &mut taken),
+            Entry::Command { command, .. } => {
+                // The combination follows the access key's choice, so its letters are never one.
+                let keyed = with_key(&text, &mut taken);
+                match shortcut {
+                    Some(shortcut) if matches!(command, Command::Record | Command::Stop) => {
+                        format!("{keyed}	{shortcut}")
+                    }
+                    _ => keyed,
+                }
+            }
             _ => text.replace('&', "&&"),
         };
     }
@@ -345,6 +356,8 @@ pub struct Tray {
     menu: Menu<Wry>,
     /// The recorder's last report and the last note. Never held across a Win32 call, so any thread may set it.
     state: Mutex<(RecorderStatus, Option<String>)>,
+    /// The global combination while Windows gives it to Delia (shortcuts R8), set as `state` is.
+    shortcut: Mutex<Option<String>>,
     /// What the menu and the icon show, changed on the main thread only.
     shown: Mutex<Shown>,
     /// Set by each change. A render that finds another one running leaves it to that one, which goes round again: a
@@ -396,6 +409,7 @@ pub fn create(app: &App) -> tauri::Result<()> {
     app.manage(Tray {
         menu,
         state: Mutex::new((RecorderStatus::default(), last)),
+        shortcut: Mutex::new(None),
         shown: Mutex::new(Shown {
             art: Some((png, light)),
             ..Shown::default()
@@ -420,6 +434,16 @@ pub fn recorder(app: &AppHandle, status: RecorderStatus) {
         }
         state.0 = status;
     }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || render(&handle));
+}
+
+/// The global combination changed (shortcuts R8): Record and Stop show it, or none when Windows does not give it.
+pub fn shortcut(app: &AppHandle, shortcut: Option<String>) {
+    let Some(tray) = app.try_state::<Tray>() else {
+        return;
+    };
+    *tray.shortcut.lock().unwrap() = shortcut;
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || render(&handle));
 }
@@ -449,7 +473,8 @@ fn apply(app: &AppHandle, tray: &Tray, shown: &mut Shown) -> tauri::Result<()> {
     let (status, last) = tray.state.lock().unwrap().clone();
     let recording = status.recording.is_some();
     let entries = menu(&status, last.is_some());
-    let texts = texts(&entries);
+    let shortcut = tray.shortcut.lock().unwrap().clone();
+    let texts = texts(&entries, shortcut.as_deref());
     if entries.iter().map(key).eq(shown.entries.iter().map(key)) {
         let items = tray.menu.items()?;
         for (index, (entry, text)) in entries.iter().zip(&texts).enumerate() {
@@ -557,7 +582,7 @@ fn taskbar_created() -> u32 {
 }
 
 /// Follows the theme and the scale on the tray's own window, tray-icon's hidden top-level window, which muda subclasses
-/// for the menu too. Windows sends it WM_SETTINGCHANGE when the taskbar's theme changes, WM_DISPLAYCHANGE when the
+/// for the menu too, and takes the global shortcut's `WM_HOTKEY` there (shortcuts R3). Windows sends it WM_SETTINGCHANGE when the taskbar's theme changes, WM_DISPLAYCHANGE when the
 /// displays change, and WM_DPICHANGED when the scale of its monitor, the primary one, changes. Tauri reports these only
 /// for its own windows, and with the main window closed there is none.
 fn follow_system(app: &AppHandle, tray: &TrayIcon) -> tauri::Result<()> {
@@ -583,6 +608,10 @@ unsafe extern "system" fn on_message(
     // tray-icon handles each message first: at TaskbarCreated it adds the icon again, which can then change.
     // SAFETY: the arguments are the ones this subclass procedure was called with.
     let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+    if message == WM_HOTKEY && wparam == crate::shortcuts::HOTKEY_ID as WPARAM {
+        // SAFETY: `data` is the AppHandle `follow_system` leaked for this window.
+        crate::shortcuts::pressed(unsafe { &*(data as *const AppHandle) });
+    }
     let taskbar = message == taskbar_created();
     if taskbar || matches!(message, WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED) {
         // SAFETY: `data` is the AppHandle `follow_system` leaked for this window.
@@ -702,11 +731,11 @@ mod tests {
                 .iter()
                 .position(|e| matches!(e, Entry::Command { command: c, .. } if *c == command))
                 .unwrap();
-            texts(entries)[at].clone()
+            texts(entries, None)[at].clone()
         };
         for entries in &states {
             let mut keys = Vec::new();
-            for (entry, text) in entries.iter().zip(texts(entries)) {
+            for (entry, text) in entries.iter().zip(texts(entries, None)) {
                 if !matches!(entry, Entry::Command { .. }) {
                     continue;
                 }
@@ -725,11 +754,42 @@ mod tests {
         }
     }
 
+    // spec: shortcuts R8
+    #[test]
+    fn record_and_stop_show_the_global_combination_in_the_shortcut_column() {
+        let combination = Some("Ctrl+Alt+Shift+R");
+        let rest = menu(&RecorderStatus::default(), true);
+        let keyed = texts(&rest, combination);
+        assert_eq!(
+            keyed[0],
+            format!("{}\tCtrl+Alt+Shift+R", texts(&rest, None)[0])
+        );
+        assert!(
+            keyed[0].starts_with("&"),
+            "the access key is the text's: {}",
+            keyed[0]
+        );
+        let recording = menu(&recording(false, "Mic"), true);
+        let keyed = texts(&recording, combination);
+        for (entry, text) in recording.iter().zip(&keyed) {
+            let shows = text.ends_with("\tCtrl+Alt+Shift+R");
+            match entry {
+                Entry::Command {
+                    command: Command::Stop,
+                    ..
+                } => assert!(shows, "{text}"),
+                _ => assert!(!shows && !text.contains('\t'), "{text}"),
+            }
+        }
+        // No combination while Windows does not give it: no shortcut column.
+        assert!(texts(&rest, None).iter().all(|text| !text.contains('\t')));
+    }
+
     // spec: recording R37
     #[test]
     fn an_ampersand_in_a_device_name_shows_as_itself() {
         let entries = menu(&recording(false, "Jabra & Co"), true);
-        let line = &texts(&entries)[1];
+        let line = &texts(&entries, None)[1];
         assert!(line.ends_with("Jabra && Co"), "{line}");
     }
 

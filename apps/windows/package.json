@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test ui/tests/setup.test.ts ui/tests/notes.test.ts ui/tests/view.test.ts ui/tests/my-notes.test.ts ui/tests/login.test.ts scripts/test-counts.test.mjs scripts/deepmerge.test.mjs",
+    "test": "node --test ui/tests/setup.test.ts ui/tests/notes.test.ts ui/tests/view.test.ts ui/tests/my-notes.test.ts ui/tests/login.test.ts ui/tests/shortcuts.test.ts scripts/test-counts.test.mjs scripts/deepmerge.test.mjs",
     "check": "svelte-check",
     "tauri": "tauri"
   },

@@ -5,6 +5,7 @@ mod export;
 mod login;
 mod notes;
 mod setup;
+mod shortcuts;
 pub mod strings;
 mod tray;
 
@@ -15,7 +16,7 @@ use setup::Setup;
 use std::os::windows::io::IntoRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use strings::s;
 use tauri::{
@@ -64,6 +65,9 @@ pub fn run() {
             login::login_get,
             login::login_set,
             login::login_open_startup_apps,
+            shortcuts::shortcut_get,
+            shortcuts::shortcut_set,
+            shortcuts::shortcut_capture,
         ])
         .on_window_event(|window, event| match event {
             // Closing destroys the window and its WebView2, which hold about 170 MB even hidden; Delia stays in the
@@ -73,12 +77,18 @@ pub fn run() {
                 keep_closed(window);
                 destroy_after(window, close_save_wait());
             }
-            WindowEvent::Destroyed
+            WindowEvent::Destroyed => {
+                // A window closed while Settings recorded a new combination gives the old one back (shortcuts R5).
+                let number = window
+                    .try_state::<MainWindow>()
+                    .map_or(0, |state| state.number.load(Ordering::SeqCst));
+                shortcuts::window_gone(window.app_handle(), number);
                 if window
                     .try_state::<MainWindow>()
-                    .is_some_and(|state| state.quitting.load(Ordering::SeqCst)) =>
-            {
-                window.app_handle().exit(0);
+                    .is_some_and(|state| state.quitting.load(Ordering::SeqCst))
+                {
+                    window.app_handle().exit(0);
+                }
             }
             _ => {}
         })
@@ -100,12 +110,15 @@ pub fn run() {
                 closed: Mutex::default(),
                 building: AtomicBool::new(false),
                 quitting: AtomicBool::new(false),
+                number: AtomicU64::new(0),
                 setup_complete_at_launch: complete,
             });
             // The notes open after the setup state: their runner then finds the models setup reports installed.
             app.manage(notes::open(app.handle(), models, store, notes_dir));
             // The tray after the notes: its menu reads the last note (recording R37).
             tray::create(app)?;
+            // The global shortcut on the tray's window, whatever setup's state and whether a window opens (shortcuts R3).
+            shortcuts::open(app.handle())?;
             // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login
             // makes neither the window nor a draft (R18); the first Open does.
             if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {
@@ -159,6 +172,8 @@ struct MainWindow {
     building: AtomicBool,
     /// Whether Quit is closing the window, after which Delia exits.
     quitting: AtomicBool,
+    /// The number of the window made last, which its page sends with its shortcut commands (shortcuts R5).
+    number: AtomicU64,
     /// Whether setup was complete at launch: the page then leaves Setup out of its sidebar and never says Ready
     /// (setup R13).
     setup_complete_at_launch: bool,
@@ -266,6 +281,7 @@ fn make_window(
     state: &MainWindow,
     at: Option<String>,
 ) -> tauri::Result<WebviewWindow> {
+    let number = state.number.fetch_add(1, Ordering::SeqCst) + 1;
     let closed = state.closed.lock().unwrap().clone();
     let path = at.unwrap_or_else(|| {
         window_path(
@@ -281,9 +297,12 @@ fn make_window(
         .initialization_script(page_globals(
             &s::app_language(),
             state.setup_complete_at_launch,
+            number,
         ))
         .data_directory(state.data.clone())
         .build()?;
+    // Settings in this window may record a new combination (shortcuts R5).
+    shortcuts::window_made(app, number);
     if let (Some(mut placement), Ok(hwnd)) = (closed.placement, window.hwnd()) {
         // Still hidden: shown later where it stood. Windows moves a place on a monitor unplugged since the close back
         // onto the screen.
@@ -306,10 +325,11 @@ fn opens_at_launch(setup_complete: bool, args: &[String]) -> bool {
 }
 
 /// What the page reads before it starts: the shell's language, in which it words itself
-/// (docs/development/strings.md), not the WebView's own, and whether setup was complete at launch (setup R13).
-fn page_globals(language: &str, setup_complete_at_launch: bool) -> String {
+/// (docs/development/strings.md), not the WebView's own, whether setup was complete at launch (setup R13), and its
+/// window's number, which it sends with its shortcut commands (shortcuts R5).
+fn page_globals(language: &str, setup_complete_at_launch: bool, window: u64) -> String {
     format!(
-        "globalThis.deliaLanguage = {}; globalThis.deliaSetupCompleteAtLaunch = {setup_complete_at_launch};",
+        "globalThis.deliaLanguage = {}; globalThis.deliaSetupCompleteAtLaunch = {setup_complete_at_launch}; globalThis.deliaWindow = {window};",
         serde_json::Value::from(language)
     )
 }
@@ -469,15 +489,16 @@ mod tests {
         assert_eq!(window_path(None, false, || None), "index.html#setup");
     }
 
-    // spec: setup R13. The page reads both globals by these names (ui/src/lib/strings.ts, ui/src/lib/setup.ts).
+    // spec: setup R13, shortcuts R5. The page reads these globals by these names (ui/src/lib/strings.ts,
+    // ui/src/lib/setup.ts, ui/src/pages/Settings.svelte).
     #[test]
-    fn the_page_learns_the_language_and_whether_setup_was_complete_at_launch() {
+    fn the_page_learns_the_language_whether_setup_was_complete_at_launch_and_its_window() {
         assert_eq!(
-            page_globals("ru", false),
-            "globalThis.deliaLanguage = \"ru\"; globalThis.deliaSetupCompleteAtLaunch = false;"
+            page_globals("ru", false, 3),
+            "globalThis.deliaLanguage = \"ru\"; globalThis.deliaSetupCompleteAtLaunch = false; globalThis.deliaWindow = 3;"
         );
         assert!(
-            page_globals("en", true).ends_with("globalThis.deliaSetupCompleteAtLaunch = true;")
+            page_globals("en", true, 1).contains("globalThis.deliaSetupCompleteAtLaunch = true;")
         );
     }
 

@@ -5,6 +5,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
   import { clock, pauseAction, sourceLabel, warningLabel } from "../lib/notes.ts";
+  import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import type { StatusView } from "../lib/note-file.ts";
 
   let {
@@ -31,15 +32,30 @@
       pending = false;
     }
   }
+
+  function recordOrStop() {
+    void (recording ? run("notes_stop") : run("notes_start", { into }));
+  }
+
+  // Shortcuts R7: Ctrl+R is this button, with its rules: into the draft shown, and nothing while an action runs.
+  function onKey(event: KeyboardEvent) {
+    if (windowCommand(event) === "record") {
+      recordOrStop();
+    }
+  }
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 <div class="control">
   <div class="buttons">
     <button
       type="button"
       class="record"
-      onclick={() => (recording ? run("notes_stop") : run("notes_start", { into }))}
+      onclick={recordOrStop}
       aria-disabled={pending}
+      title={WINDOW.record.text}
+      aria-keyshortcuts={WINDOW.record.aria}
       data-recording={recording ? "true" : undefined}
     >
       {recording ? S.recordStop() : S.recordStart()}

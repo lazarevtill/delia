@@ -420,6 +420,30 @@
       "en": "Open Startup apps",
       "ru": "Открыть автозагрузку"
     },
+    "settings.shortcut": {
+      "en": "Shortcut for Record and Stop",
+      "ru": "Сочетание клавиш для записи и остановки"
+    },
+    "settings.shortcut.detail": {
+      "en": "Works in any program, also with Delia's window closed.",
+      "ru": "Работает в любой программе, даже когда окно Delia закрыто."
+    },
+    "settings.shortcut.change": {
+      "en": "Change",
+      "ru": "Изменить"
+    },
+    "settings.shortcut.press": {
+      "en": "Press the new shortcut. Esc cancels.",
+      "ru": "Нажмите новое сочетание клавиш. Esc — отмена."
+    },
+    "settings.shortcut.invalid": {
+      "en": "Hold at least two of Ctrl, Alt and Shift, and press a letter, a digit or F1 to F11.",
+      "ru": "Удерживайте хотя бы две клавиши из Ctrl, Alt и Shift и нажмите букву, цифру или F1–F11."
+    },
+    "settings.shortcut.taken": {
+      "en": "Another program uses {0}, so it does nothing in Delia. Choose another shortcut.",
+      "ru": "Сочетание {0} занято другой программой, поэтому в Delia оно не работает. Выберите другое."
+    },
     "notes.language": {
       "en": "Language",
       "ru": "Язык"

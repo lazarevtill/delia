@@ -672,6 +672,42 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn settings_shortcut() -> String {
+        let en = "Shortcut for Record and Stop";
+        let ru = "Сочетание клавиш для записи и остановки";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_shortcut_detail() -> String {
+        let en = "Works in any program, also with Delia's window closed.";
+        let ru = "Работает в любой программе, даже когда окно Delia закрыто.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_shortcut_change() -> String {
+        let en = "Change";
+        let ru = "Изменить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_shortcut_press() -> String {
+        let en = "Press the new shortcut. Esc cancels.";
+        let ru = "Нажмите новое сочетание клавиш. Esc — отмена.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_shortcut_invalid() -> String {
+        let en = "Hold at least two of Ctrl, Alt and Shift, and press a letter, a digit or F1 to F11.";
+        let ru = "Удерживайте хотя бы две клавиши из Ctrl, Alt и Shift и нажмите букву, цифру или F1–F11.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_shortcut_taken(a0: &str) -> String {
+        let en = "Another program uses {0}, so it does nothing in Delia. Choose another shortcut.";
+        let ru = "Сочетание {0} занято другой программой, поэтому в Delia оно не работает. Выберите другое.";
+        fill(pick(en, ru), &[a0])
+    }
+
     pub fn notes_language() -> String {
         let en = "Language";
         let ru = "Язык";
