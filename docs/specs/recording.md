@@ -135,7 +135,7 @@ The pipeline is a state machine: the stage and an event give the next stage and 
 | `deviceAnswerMs` | 5000 | How long opening a device may take before it counts as failed. On Mac it bounds the caller's wait after permission resolution, including device start; it cannot cancel a blocked OS call. |
 | `writerQueue` | 256 | How many slots of audio wait for the WAV writer; a packet that finds too few free is dropped whole as `overrun` (R17). On Windows a packet takes one slot per `writerSlotSamples` it holds. |
 | `writerSlotSamples` | 512 | Windows: the most 16 kHz samples one slot of the writer queue holds (R17). |
-| `writerPollMs` | 10 | Windows: how often the WAV writer takes the queue while recording; it parks while paused (R36). |
+| `writerPollMs` | 100 | Windows: how often the WAV writer takes the queue while recording; it parks while paused (R36), and Pause and Stop wake it at once. Each packet takes a slot, and WASAPI delivers about 100 a second per source, so at that pace `writerQueue` holds about 2.5 s, 25 takes. The WAV, the levels and the live buffer (R34) get the audio up to this much later. |
 | `alignToleranceMs` | 20 | How far a packet may land from the end of what is written before a gap is filled with silence or early audio is dropped (R13). |
 | `maxCaptureLatencyMs` | 1000 | The longest a device may report between capturing a packet and handing it over; a longer one is a bad timestamp, and the packet lands when it arrives (R13). |
 | `loopbackIdleMs` | 100 | Windows: how long the computer's sound may deliver no packet before a discontinuity counts as idle rather than `interrupted` (R17). The Mac capture module does not consume this key. |
