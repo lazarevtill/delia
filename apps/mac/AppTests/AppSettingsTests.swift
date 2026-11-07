@@ -39,6 +39,18 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     #expect(AppSettings(dir: dir).value.launchAtLoginRegistered)
 }
 
+// spec: recording R28
+@MainActor @Test func aBadFileThatCannotBeQuarantinedIsKeptAndRefusesSaves() throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    try Data("{".utf8).write(to: file)
+    try FileManager.default.createDirectory(at: dir.root.appending(path: "settings.json.bad"), withIntermediateDirectories: false)
+    let settings = AppSettings(dir: dir)
+    #expect(settings.value == MacSettings())
+    #expect(throws: CocoaError.self) { try settings.update { $0.launchAtLoginRegistered = true } }
+    #expect(try Data(contentsOf: file) == Data("{".utf8))
+}
+
 // Mac design 12: a hot key is exclusive, an unchanged setting is a no-op, replacement is rollback-safe
 @MainActor @Test func hotKeyReplacementRegistersBeforeReleasingAndKeepsTheOldOneOnFailure() throws {
     _ = NSApplication.shared

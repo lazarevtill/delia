@@ -19,7 +19,8 @@ struct MacSettings: Codable, Equatable, Sendable {
     private let writable: Bool
 
     /// A missing file is the defaults. An invalid one is renamed `.bad` and the defaults apply. One that cannot be
-    /// read leaves the file alone, applies the defaults and refuses saves for this launch (R28).
+    /// read, or an invalid one that cannot be renamed, is left alone; the defaults apply and saves are refused for
+    /// this launch (R28).
     init(dir: DataDir) {
         file = dir.root.appending(path: "settings.json")
         var loaded = MacSettings(), writable = true
@@ -32,7 +33,12 @@ struct MacSettings: Codable, Equatable, Sendable {
                     loaded = parsed
                 } catch {
                     log.error("settings-invalid")
-                    _ = rename(file.path, file.path + ".bad")
+                    // An original that could not be set aside must never be overwritten.
+                    if rename(file.path, file.path + ".bad") != 0 {
+                        let code = errno
+                        log.error("settings-quarantine \(code, privacy: .public)")
+                        writable = false
+                    }
                 }
             } catch {
                 log.error("settings-unreadable \((error as NSError).code, privacy: .public)")
