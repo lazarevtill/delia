@@ -43,6 +43,11 @@ public actor TranscriptionQueue {
         if let current=ready[set],current<=generation {ready[set]=nil}
         blocked[set]=max(blocked[set] ?? -1,generation)
     }
+    /// Stops waiting for every set `skipped` names, as for the diarizer when speaker separation is skipped, and runs
+    /// what can now run.
+    public func stopWaiting(for skipped:@Sendable(String)->Bool) {
+        waitingFor=waitingFor.mapValues{$0.filter{!skipped($0)}};startNext()
+    }
     /// Recording stops the final run in progress, which goes back to the front of the queue, and holds the queue
     /// until it ends.
     public func recordingChanged(active:Bool) {liveActive=active;if active {self.active?.2.cancel()} else {startNext()}}

@@ -240,6 +240,21 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         #expect(seen.saved.isEmpty && seen.started==0);#expect(try await store.load(id)==before)
     }
     // spec: setup R22 recording R33
+    @Test @MainActor func skippingSeparationRunsANoteWaitingForTheDiarizerAtOnce() async throws {
+        let store=try store(),id=try await note(store),seen=Seen(),done=Door(),held=Door()
+        seen.ready=done
+        let c=coordinator(store,DecoderPool(plans:["engine":plan],factory:{_ in Words()}),seen,diarize:true,
+            download:{set in if set=="diarizer" {await held.wait()}},diarizer:{Turns(missing:{true})})
+        try await ready(c,seen);await c.models.request("diarizer")
+        c.recovered([ResumeCandidate(id:id,endMs:3)])
+        try await until{seen.started==1};await c.queue.waitForFinalRelease()
+        #expect(try await store.load(id).header.status == .processing)
+        // Skip of speaker separation: the waiting note runs now, without the diarizer still downloading.
+        c.separationEnabled(false);await done.wait()
+        #expect(seen.started==2);#expect(try await store.load(id).header.status == .ready)
+        await held.release()
+    }
+    // spec: setup R22 recording R33
     @Test @MainActor func aDiarizerStillOnItsWayIsWaitedForNotCancelled() async throws {
         let store=try store(),id=try await note(store),seen=Seen(),done=Door(),held=Door(),cancels=Mutex(0),missing=Mutex(true)
         seen.ready=done

@@ -65,9 +65,11 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
             guard current(expected,id:id) else {return};await restartLive()
         }
     }
-    /// shortcut: a note already waiting for a missing diarizer keeps waiting for it after Skip, until the next launch
-    /// runs it again without speaker separation (R22); release it here if that wait matters.
-    public func separationEnabled(_ value:Bool){parameters.needsDiarization=value}
+    /// Without speaker separation, runs skip the diarizer, and a note waiting for a missing one runs at once.
+    public func separationEnabled(_ value:Bool){
+        parameters.needsDiarization=value
+        if !value {let isDiarizer=loader.isDiarizer;Task {await queue.stopWaiting(for:isDiarizer)}}
+    }
     public func recovered(_ values:[ResumeCandidate]) {for value in values {captureFinished(value)}}
     public func captureRequested() {
         stopAccepting();changeRecording(true)
