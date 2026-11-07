@@ -760,15 +760,34 @@ mod tests {
     // spec: recording R13 R36
     #[test]
     fn the_pause_fixture_keeps_one_timeline_with_exact_silence_for_each_pause() {
-        let fixture: PauseFixture = serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../../shared/fixtures/recording/pause.json"
-        )))
-        .unwrap();
-        assert!(!fixture.cases.is_empty(), "pause.json: no cases");
+        replay_timeline(
+            "pause.json",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../../shared/fixtures/recording/pause.json"
+            )),
+        );
+    }
+
+    // spec: recording R13 R39
+    #[test]
+    fn the_sleep_fixture_counts_a_sleep_as_silence_on_the_timeline() {
+        replay_timeline(
+            "sleep.json",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../../shared/fixtures/recording/sleep.json"
+            )),
+        );
+    }
+
+    /// One source's WAV through the events of a timeline fixture, `pause.json` or `sleep.json`.
+    fn replay_timeline(file: &str, text: &str) {
+        let fixture: PauseFixture = serde_json::from_str(text).unwrap();
+        assert!(!fixture.cases.is_empty(), "{file}: no cases");
         let samples = |ms: u64| (ms * u64::from(SAMPLE_RATE) / 1000) as usize;
         for case in fixture.cases {
-            let path = temp_path("pause-fixture.wav");
+            let path = temp_path("timeline-fixture.wav");
             let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
             for event in case.events {
                 match event {

@@ -31,6 +31,32 @@ On the Mac the accuracy tests are Swift Testing tests enabled only with `DELIA_H
 
 The playback tests use the default output, while capture prefers the communications output. Both must resolve to the intended device. Temporary recordings can remain if a test panics before cleanup. The multipart test uses 60 s parts in its body; its ignore message says 30 s. These are test assertions and prerequisites, not results from a current hardware run.
 
+## Windows sleep and wake
+
+A sleep in the middle of a call ([Recording and transcription](../specs/recording.md) R38, R39) needs a real sleep, which no test and no agent starts: the owner runs it by hand. On a Modern Standby PC, where `powercfg /a` lists "Standby (S0 Low Power Idle)", the sleep is Modern Standby; on another PC it is S3. Use the normal Delia with Parakeet installed, on AC power, with nothing else playing, and write what each step shows, with the PC's sleep state, in `_prive/capture/windows-sleep.md`. A and B below are the elapsed times the window or the tray menu shows; the silence check reads a WAV of the note's folder, `%LOCALAPPDATA%\cloud.lazarev.delia\notes\<id>\`, with this command, where `<from>` and `<to>` are seconds on the recording:
+
+```powershell
+python -c "import sys, wave, array; w = wave.open(sys.argv[1]); a = array.array('h', w.readframes(w.getnframes())); r = w.getframerate(); s, e = (int(float(t) * r) for t in sys.argv[2:4]); print(f'{len(a) / r:.1f} s long; {sum(1 for v in a[s:e] if v)} non-zero samples from {sys.argv[2]} s to {sys.argv[3]} s')" <wav> <from> <to>
+```
+
+1. **The request.** Record. In an administrator terminal, `powercfg /requests` lists `delia.exe` under SYSTEM with "Recording a call" ("Идёт запись звонка" in Russian), and not under DISPLAY. Pause: it is still listed. Resume, then Stop: it is gone.
+2. **A sleep while recording.** Record and say "one, two, three". Note A, then sleep the PC from Start > Power > Sleep. Leave it asleep for at least 2 minutes by a clock, then wake it and sign in. Note B as soon as Delia shows it, run `powercfg /requests` in the administrator terminal and note whether `delia.exe` is still listed. Say "four, five, six", wait 10 s, then Stop. It passes when:
+   - B − A is at least the time asleep, less a few seconds;
+   - within a few seconds of the wake, each source shows its device again in the tray menu, and the microphone's level moves when you speak;
+   - once the note is ready, its transcript holds both phrases, the second at a time after B;
+   - the silence check on `mic.wav` from A + 2 to B − 2 prints 0 non-zero samples, and the WAV's length is the note's, within a second.
+
+   Also note the warnings the note keeps on each source.
+3. **A sleep while paused.** Record, say "one, two, three", Pause and note A. Sleep for at least 2 minutes, then wake. Delia still says "Paused", both sources say "Paused" in the tray menu, the microphone's privacy indicator stays off and the elapsed time counts the sleep. Resume, note B, say "four, five, six", wait 10 s, then Stop. It passes when the transcript holds both phrases and the silence check on `mic.wav` from A + 2 to B − 2 prints 0 non-zero samples.
+4. **The idle timeout.** This takes as long as the sleep timeout in Settings > System > Power > Screen and sleep, which stays as it is. Note the clock time, Record, and leave the PC untouched for the plug-in sleep timeout plus 5 minutes; the screen may turn off. Then Stop, and list the sleeps Windows logged since that time (506 enters Modern Standby, 42 enters S3):
+
+   ```powershell
+   Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-Kernel-Power'; Id=42,506,507; StartTime='<clock time>'} -ErrorAction SilentlyContinue | Format-Table TimeCreated, Id
+   ```
+
+   It passes when no 506 or 42 is listed after that time. For one that is, run the silence check on `mic.wav` across its time, and note whether the recording went silent there. Repeat while paused.
+5. Delete the test notes.
+
 ## Mac accuracy evidence
 
 Commit and push the implementation, tests and command docs before a measured run. Require `git status --porcelain` to be empty, build from that commit, and check the tree again. Keep the measured output under the full tested SHA, separate from later documentation commits. With the retained model set in place, run from the repository root:

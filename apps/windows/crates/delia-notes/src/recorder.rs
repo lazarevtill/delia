@@ -11,6 +11,7 @@ use std::time::Instant;
 /// One recording in progress: the two tracks, started on one `origin` so their WAVs share a timeline (R13).
 pub(crate) struct Recorder {
     pub id: String,
+    /// `Instant` is QueryPerformanceCounter, which counts the time the PC sleeps (R39), measured on a Modern Standby PC.
     origin: Instant,
     /// The microphone, then the computer's sound.
     tracks: [Track; 2],
