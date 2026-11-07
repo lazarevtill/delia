@@ -855,14 +855,14 @@ enum S {
     }
 
     static func captureNoSource() -> String {
-        let en = "Neither audio source could be opened. Check audio permissions in Settings."
-        let ru = "Не удалось открыть ни один источник звука. Проверьте разрешения в Настройках."
+        let en = "Delia couldn't hear the microphone or the call, so nothing was recorded; try Record again."
+        let ru = "Delia не слышит ни микрофон, ни звонок, поэтому ничего не записано; попробуйте записать ещё раз."
         return pick(en, ru)
     }
 
     static func captureSaveFailed() -> String {
-        let en = "The recording could not be saved completely. Its audio has been kept."
-        let ru = "Запись не удалось сохранить полностью. Аудиофайлы сохранены."
+        let en = "Delia couldn't finish saving this recording, but its audio is kept."
+        let ru = "Delia не удалось до конца сохранить эту запись, но её звук сохранён."
         return pick(en, ru)
     }
 
@@ -995,6 +995,24 @@ enum S {
     static func tipClose() -> String {
         let en = "Hide this tip"
         let ru = "Скрыть совет"
+        return pick(en, ru)
+    }
+
+    static func captureNoSourceResume() -> String {
+        let en = "Delia couldn't hear the microphone or the call, so the recording stays paused; try Resume again."
+        let ru = "Delia не слышит ни микрофон, ни звонок, поэтому запись остаётся на паузе; попробуйте продолжить ещё раз."
+        return pick(en, ru)
+    }
+
+    static func captureRollbackFailed() -> String {
+        let en = "Nothing was recorded, but Delia couldn't remove the empty note."
+        let ru = "Ничего не записано, но Delia не удалось убрать пустую заметку."
+        return pick(en, ru)
+    }
+
+    static func captureRecoveryFailed() -> String {
+        let en = "Delia couldn't open or tidy up some earlier recordings; their files are kept."
+        let ru = "Delia не удалось открыть или прибрать некоторые прошлые записи; их файлы сохранены."
         return pick(en, ru)
     }
 }

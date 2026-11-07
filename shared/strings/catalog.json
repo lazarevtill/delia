@@ -620,15 +620,15 @@
       ]
     },
     "capture.no-source": {
-      "en": "Neither audio source could be opened. Check audio permissions in Settings.",
-      "ru": "Не удалось открыть ни один источник звука. Проверьте разрешения в Настройках.",
+      "en": "Delia couldn't hear the microphone or the call, so nothing was recorded; try Record again.",
+      "ru": "Delia не слышит ни микрофон, ни звонок, поэтому ничего не записано; попробуйте записать ещё раз.",
       "platforms": [
         "mac"
       ]
     },
     "capture.save-failed": {
-      "en": "The recording could not be saved completely. Its audio has been kept.",
-      "ru": "Запись не удалось сохранить полностью. Аудиофайлы сохранены.",
+      "en": "Delia couldn't finish saving this recording, but its audio is kept.",
+      "ru": "Delia не удалось до конца сохранить эту запись, но её звук сохранён.",
       "platforms": [
         "mac"
       ]
@@ -783,6 +783,27 @@
     "tip.close": {
       "en": "Hide this tip",
       "ru": "Скрыть совет",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.no-source-resume": {
+      "en": "Delia couldn't hear the microphone or the call, so the recording stays paused; try Resume again.",
+      "ru": "Delia не слышит ни микрофон, ни звонок, поэтому запись остаётся на паузе; попробуйте продолжить ещё раз.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.rollback-failed": {
+      "en": "Nothing was recorded, but Delia couldn't remove the empty note.",
+      "ru": "Ничего не записано, но Delia не удалось убрать пустую заметку.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.recovery-failed": {
+      "en": "Delia couldn't open or tidy up some earlier recordings; their files are kept.",
+      "ru": "Delia не удалось открыть или прибрать некоторые прошлые записи; их файлы сохранены.",
       "platforms": [
         "mac"
       ]

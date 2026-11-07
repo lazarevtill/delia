@@ -42,7 +42,7 @@ private func controllerHandle(_ source: CaptureSource) throws -> HALDevice {
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path) }
     let controller = RecordingController(store: store, config: config, name: "test")
     try await controller.launch()
-    #expect(controller.message == S.errorUnexpected("delete-failed, note-invalid"))
+    #expect(controller.notice == .recoveryFailed)
     #expect(controller.pending.map(\.id) == ["4"])
     #expect(try await store.load("4").header.status == .processing)
     #expect(!FileManager.default.fileExists(atPath: try store.folder("3").appending(path: "mic.wav").path))
@@ -69,7 +69,7 @@ private func controllerHandle(_ source: CaptureSource) throws -> HALDevice {
     try await controller.launch()
     #expect(controller.pending.map(\.id) == ["1"])
     #expect(try await store.load("1").header.status == .processing)
-    #expect(controller.message == S.errorUnexpected("note-invalid"))
+    #expect(controller.notice == .recoveryFailed)
     #expect(FileManager.default.fileExists(atPath: damaged.path + ".bad"))
     #expect(FileManager.default.fileExists(atPath: try store.folder("2").appending(path: "mic.wav").path))
 }
@@ -559,7 +559,7 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     await controller.pauseForCheck()
     #expect(controller.pauseState == .paused && controller.message.isEmpty)
     try await controller.resumeForCheck()
-    #expect(controller.pauseState == .paused && controller.message == S.captureNoSource() && opens.value == 2)
+    #expect(controller.pauseState == .paused && controller.notice == .noSourceAtResume && opens.value == 2)
     controller.stop(); try await waitFor { controller.state == .idle }
     #expect(controller.pauseState == .running)
 }
@@ -587,7 +587,7 @@ func aSessionThatCannotBeMadeLeavesTheDraftADraftOrSaysTheRollbackFailed(rollbac
     let note = try await store.load(draft.header.id)
     if rollbackFails {
         #expect(note.header.status == .recording && published == [.recording])
-        #expect(controller.message == S.errorUnexpected("rollback-failed"))
+        #expect(controller.notice == .rollbackFailed)
     } else {
         #expect(note.header.status == .ready && note.header.title == S.noteNew() && note.header.startMs == 1)
         #expect(published == [.recording, .ready] && controller.lastID == nil && controller.message == S.captureSaveFailed())
@@ -661,7 +661,7 @@ private actor CommandGate {
     controller.permissionsChanged([])
     try await Task.sleep(for: .milliseconds(50)) // the session takes the revocation on its own task
     try await controller.resumeForCheck()
-    #expect(controller.pauseState == .paused && controller.message == S.captureNoSource())
+    #expect(controller.pauseState == .paused && controller.notice == .noSourceAtResume)
     #expect(gate.claim(.microphone) != nil)
     controller.stop(); try await waitFor { controller.state == .idle }
 }
@@ -797,4 +797,14 @@ func audioAfterThePauseClickNeverReachesTheWavOrTheLiveTail(stopFirst: Bool) asy
     let wav = try run.wav(), live = try await run.live()
     #expect(wav.filter { $0 == 0.5 }.count == 16, "the Pause that already ran does not bind Stop")
     #expect(live.filter { $0 == 0.5 }.count == 16)
+}
+
+// Every message the controls can show about recording is one plain sentence from the catalog, never a code; the codes
+// go only to the log (the launch test above shows `.recoveryFailed` for two codes).
+// spec: recording R25 R36
+@Test func everyRecordingMessageIsAPlainSentenceWithoutACode() {
+    for notice in RecordingController.Notice.allCases {
+        let text = notice.text
+        #expect(!text.isEmpty && !text.contains("{") && text.range(of: #"[a-z0-9]+-[a-z0-9]+"#, options: .regularExpression) == nil, "\(notice)")
+    }
 }
