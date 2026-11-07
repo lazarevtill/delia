@@ -16,11 +16,19 @@ import Observation
     /// The id whose read failed (missing, unreadable, quarantined) or that was removed while shown; the page says
     /// the note is no longer there.
     private(set) var loadFailed: String?
+    /// The last listing failed, so the list is unknown, which is not an empty library.
+    private(set) var listFailed = false
+    /// The last New note could not be saved.
+    private(set) var newNoteFailed = false
+    /// The note whose My notes take the cursor when its page shows it: a new draft (Mac design 12). The editor clears
+    /// it once focused; any other selection clears it too.
+    var focusMyNotes: String?
     private var loadTask: Task<Void, Never>?
     var selection: Selection? {
         didSet {
             guard selection != oldValue else { return }
             loadToken = UUID() // every navigation invalidates an outstanding read
+            if selection != focusMyNotes.map(Selection.note) { focusMyNotes = nil }
             switch selection {
             case .note(let id):
                 lastNoteID = id; loadFailed = nil
@@ -49,9 +57,9 @@ import Observation
         duringListing = []
         let listing: NoteListing
         do { listing = try await list() }
-        catch { duringListing = nil; appLog.error("notes-list-failed"); return }
+        catch { duringListing = nil; listFailed = true; appLog.error("notes-list-failed"); return }
         let changes = duringListing ?? []; duringListing = nil
-        rows = listing.notes; unreadable = listing.unreadable
+        rows = listing.notes; unreadable = listing.unreadable; listFailed = false
         for change in changes { _ = apply(change) }
         regroup()
     }
@@ -102,6 +110,7 @@ import Observation
             rows.removeAll { $0.id == id }
             if selection == .note(id) { loadToken = UUID(); selected = nil; loadFailed = id }
             if lastNoteID == id { lastNoteID = nil }
+            if focusMyNotes == id { focusMyNotes = nil }
             return true
         case .audio(let id, let kept):
             if let index = rows.firstIndex(where: { $0.id == id }), rows[index].audioKept != kept {
@@ -117,14 +126,15 @@ import Observation
         let local = formatter.string(from: Date(timeIntervalSince1970: Double(now) / 1000))
         let note: StoredNote
         do { note = try await store.create(startMs: now, title: S.noteNew(), startLocal: local, status: .ready) }
-        catch { appLog.error("note-create-failed"); return nil }
+        catch { newNoteFailed = true; appLog.error("note-create-failed"); return nil }
+        newNoteFailed = false
         publish(.changed(note))
-        selected = note; selection = .note(note.header.id); didSelect(note)
+        selected = note; selection = .note(note.header.id); focusMyNotes = note.header.id; didSelect(note)
         return note
     }
-    /// The first launch's blank note: only when there is no note at all, readable or not (Mac design 12).
+    /// The first launch's blank note: only after a listing that found no note at all, readable or not (Mac design 12).
     func openFirstLaunchNote() async {
-        guard rows.isEmpty, unreadable == 0 else { return }
+        guard !listFailed, rows.isEmpty, unreadable == 0 else { return }
         await newNote()
     }
     /// Record goes into the last-opened note while it is a draft, else into a new note.

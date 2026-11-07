@@ -913,4 +913,16 @@ enum S {
         let ru = "Новая заметка"
         return pick(en, ru)
     }
+
+    static func noteNewFailed() -> String {
+        let en = "A new note could not be made."
+        let ru = "Не удалось создать заметку."
+        return pick(en, ru)
+    }
+
+    static func notesErrorList() -> String {
+        let en = "Your notes could not be listed. Their files were left untouched."
+        let ru = "Не удалось показать список заметок. Их файлы не тронуты."
+        return pick(en, ru)
+    }
 }

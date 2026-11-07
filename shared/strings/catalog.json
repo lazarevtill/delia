@@ -688,6 +688,20 @@
       "platforms": [
         "mac"
       ]
+    },
+    "note.new.failed": {
+      "en": "A new note could not be made.",
+      "ru": "Не удалось создать заметку.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.error.list": {
+      "en": "Your notes could not be listed. Their files were left untouched.",
+      "ru": "Не удалось показать список заметок. Их файлы не тронуты.",
+      "platforms": [
+        "mac"
+      ]
     }
   }
 }

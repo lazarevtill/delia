@@ -1,6 +1,7 @@
 import DeliaCore
 import DeliaStore
 import Foundation
+import Synchronization
 import Testing
 
 /// Holds a read until the test opens it.
@@ -50,8 +51,10 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     await library.reload(); await library.openFirstLaunchNote()
     #expect(library.rows.count == 1 && library.selected?.header.title == S.noteNew() && library.selection == .note(library.rows[0].id))
     #expect(library.selected.map { isDraft($0.header) } == true)
+    #expect(library.focusMyNotes == library.rows[0].id) // the note editor takes the cursor when it shows this note
     await library.openFirstLaunchNote(); #expect(library.rows.count == 1)
     library.selection = .page(.home)
+    #expect(library.focusMyNotes == nil)
     #expect(library.recordTarget == library.rows[0].id) // the draft stays the target from Home
     let attached = try await store.attachCapture(library.rows[0].id, startMs: 5, startLocal: "x", title: "y", generation: "g")
     library.noteChanged(attached)
@@ -115,7 +118,7 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     await gate.open(); await reload.value
     #expect(library.rows.map(\.id) == ["3", "1"] && library.rows.map(\.header.status) == [.recording, .processing])
     #expect(library.rows.map(\.audioKept) == [false, true])
-    #expect(library.groups.map(\.day) == ["2026-11-07", "2026-11-06"])
+    #expect(library.groups.map(\.day) == ["2026-11-07", "2026-11-06"] && !library.listFailed)
     // Without a listing in flight nothing is kept for later: the next listing is the disk's.
     await library.reload()
     #expect(library.rows.map(\.id) == ["3", "1"] && library.rows.map(\.audioKept) == [false, false])
@@ -145,4 +148,30 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     #expect(library.selected?.header.id == "2")
     try FileManager.default.removeItem(at: store.folder("2")); library.noteRemoved("2")
     #expect(library.selected == nil && library.loadFailed == "2" && library.rows.isEmpty && library.recordTarget == nil)
+}
+
+// A listing that fails is not an empty library, and makes no first-launch note; a New note that fails says so.
+// spec: note R6 R16
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedListingOrNewNoteIsShownAndMakesNoFirstLaunchNote() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var failing = true
+    let library = NotesLibrary(store: store, load: { try await store.load($0) },
+                               list: { if failing { throw CocoaError(.fileReadNoPermission) }; return try await store.list() })
+    await library.reload(); await library.openFirstLaunchNote()
+    #expect(library.listFailed && library.rows.isEmpty && library.selection == nil)
+    #expect(try await store.list().notes.isEmpty)
+    failing = false; await library.reload()
+    #expect(!library.listFailed)
+    let diskFull = Mutex(true)
+    let fullDir = try tempDir(); defer { try? FileManager.default.removeItem(at: fullDir.root) }
+    let full = try NoteStore(dir: fullDir, headerLimit: 262144, atomicWrite: { data, url in
+        if diskFull.withLock({ $0 }) { throw POSIXError(.ENOSPC) }; try writeAtomic(data, to: url)
+    })
+    let refused = NotesLibrary(store: full, load: { try await full.load($0) })
+    await refused.reload()
+    #expect(await refused.newNote() == nil)
+    #expect(refused.newNoteFailed && refused.rows.isEmpty && refused.selection == nil)
+    diskFull.withLock { $0 = false }
+    #expect(await refused.newNote() != nil && !refused.newNoteFailed && refused.rows.count == 1)
 }
