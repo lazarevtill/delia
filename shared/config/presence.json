@@ -3,6 +3,7 @@
   "levelIntervalMs": 100,
   "blinkMinMs": 5000,
   "blinkMaxMs": 8000,
+  "blinkMs": 120,
   "readySpinMs": 700,
   "readyCheckMs": 850,
   "readyHideMs": 4000,

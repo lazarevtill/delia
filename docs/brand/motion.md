@@ -1,8 +1,8 @@
 # Mascot motion
 
-The static states and three animated SVG references in `shared/brand/mascot/`, and their reduced-motion branches.
+The static states and three animated SVG references in `shared/brand/mascot/`, their reduced-motion branches, and the Mac's `apps/mac/App/Mascot/MascotView.swift`.
 
-Neither app loads these animations. Both tray icons are still: the Mac's is the solid art, and Windows' is the solid art at rest and the recording art while recording. There is no animated meeting-detection, blink or ready-state code in either app.
+Neither app loads these animated files. Both tray icons are still: the Mac's is the solid art, and Windows' is the solid art at rest and the recording art while recording. The Mac's `MascotView` draws the listening wave, a blink and the ready turn itself, from the still SVGs ([Mac mascot view](#mac-mascot-view)); no window shows it yet. Windows has no mascot motion code, and neither app has meeting-detection motion.
 
 ## Reference assets
 
@@ -13,10 +13,26 @@ Neither app loads these animations. Both tray icons are still: the Mac's is the 
 | Recording | `delia-recording.svg`: a still detached red light, with a dark gap around it. |
 | Meeting detected | `delia-detected.svg`: a still peek, clipped at y = 64, with the eyes raised and moved inward. There is no entrance or exit animation. |
 | Notes ready | `delia-ready-animated.svg`: one 700 ms turn. The check uses an 850 ms `step-end` animation and appears at the end; it has no 150 ms fade. |
-| Blink | `delia-blink.svg`: still closed strokes with lashes. There is no blink timer. |
+| Blink | `delia-blink.svg`: still closed strokes with lashes. The asset has no blink timer. |
 
 The small tray assets are still shapes. The motion marks on the character-sheet preview explain the illustrations; they are not app effects.
 
 ## Reduced motion
 
 The idle and ready SVGs disable their CSS animations under `prefers-reduced-motion: reduce`. Idle stays still and the ready check is visible immediately. The listening SMIL asset has no reduced-motion branch. A still `delia-listening.svg` exists, but there is no app code that substitutes it.
+
+## Mac mascot view
+
+`MascotView` draws her in a `Canvas` from `delia-base.svg`, `delia-recording.svg` and `delia-ready.svg`, sized to fit its frame, with the timings of `shared/config/presence.json`. A `TimelineView` drives the frames only for the ready turn, and only while the view is visible; at rest no timer runs.
+
+| State | What it draws |
+|---|---|
+| Idle | The base art, still. |
+| Listening | The recording art's body and eyes, scaled and moved by its group transform, and the red light where its file places it. The wave replaces the bottom segment at the sampled level, 0 to 1 ([Brand identity](identity.md)). It redraws only when the level it is given changes, never on a clock. |
+| Paused | The listening drawing without the wave, with the light in the `muted` token. |
+| Ready | One linear turn of `readySpinMs` about the body's own centre, at most `waveFps` frames a second. The check appears at `readyCheckMs` and stays; the timeline then stops. When the view is not visible, the check lands at once and nothing turns. |
+
+- **Blink:** one blink at a time, only while visible: after a random wait from `blinkMinMs` to `blinkMaxMs`, the eyes close to short lines for `blinkMs`. It draws twice, at the close and at the open, with no frames in between.
+- **Reduce Motion:** no wave, no turn and no blink; the ready check shows at once. The light and the still shapes stay.
+- **Colours:** the body takes the base file's gradient stops, corner to corner of the body's box, turning with her; the eyes take the `eyes` token. Whatever the system appearance, the light takes the dark mode's `recording` token (`muted` when paused) and the check its `success` token ([Brand colours](colours.md)).
+- **Accessibility:** one image element with the label its caller passes.

@@ -11,12 +11,15 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
     package = Path(temporary)
     tests = package / 'Tests'; tests.mkdir()
     for relative in ['apps/mac/App/RecordingController.swift', 'apps/mac/App/PermissionController.swift',
-                     'apps/mac/App/SetupController.swift', 'apps/mac/App/CaptureRunCheck.swift',
+                     'apps/mac/App/SetupController.swift', 'apps/mac/App/CaptureRunCheck.swift', 'apps/mac/App/Mascot/MascotArt.swift',
                      'apps/mac/App/Generated/Strings.swift', 'apps/mac/AppTests/RecordingControllerTests.swift',
-                     'apps/mac/AppTests/CaptureRunCheckTests.swift']:
+                     'apps/mac/AppTests/CaptureRunCheckTests.swift', 'apps/mac/AppTests/MascotArtTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
-    config = package / 'shared/config/recording.json'; config.parent.mkdir(parents=True)
-    shutil.copyfile(repo / 'shared/config/recording.json', config)
+    # The tests read these from the package root, as they read them from the checkout.
+    for relative in ['shared/config/recording.json', 'shared/brand/mascot/delia-base.svg',
+                     'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
+        (package / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(repo / relative, package / relative)
     core = json.dumps(str(repo / 'apps/mac/Packages/DeliaCore'))
     kit = json.dumps(str(repo / 'apps/mac/Packages/DeliaKit'))
     (package / 'Package.swift').write_text('''// swift-tools-version: 6.4

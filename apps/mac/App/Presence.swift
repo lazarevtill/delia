@@ -8,12 +8,13 @@ struct PresenceConfig: Decodable, Sendable {
     let levelIntervalMs: Int
     let blinkMinMs: Int
     let blinkMaxMs: Int
+    let blinkMs: Int
     let readySpinMs: Int
     let readyCheckMs: Int
     let readyHideMs: Int
     let mascotPoints: Double
     func validate() throws {
-        guard waveFps > 0, levelIntervalMs > 0, blinkMinMs > 0, blinkMaxMs >= blinkMinMs, readySpinMs > 0,
+        guard waveFps > 0, levelIntervalMs > 0, blinkMinMs > 0, blinkMaxMs >= blinkMinMs, blinkMs > 0, readySpinMs > 0,
               readyCheckMs >= readySpinMs, readyHideMs >= readyCheckMs, mascotPoints > 0 else { throw CaptureRuleError.invalid }
     }
 }
