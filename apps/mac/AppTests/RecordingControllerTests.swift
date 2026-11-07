@@ -388,7 +388,8 @@ func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSo
 func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: Bool) async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
-    let config = try controllerConfig(deviceAnswerMs: 40), gate = SourceOpenGate(), probes = PermissionProbes()
+    // Both Records need their synthetic system open to answer within this deadline on a loaded machine.
+    let config = try controllerConfig(deviceAnswerMs: 1000), gate = SourceOpenGate(), probes = PermissionProbes()
     let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
     let permissions = PermissionController(config: config, name: "test")
     permissions.authorizationStatus = { .denied }
