@@ -91,8 +91,11 @@ final class SetupController {
         if state != .downloading { modelPercent[set] = nil } // a new download starts from its own first report
         // A done set that failed, as one gone missing after it was ready, fails in the runner too (R6, then R4), so its
         // Retry and Skip are ones the runner takes; `apply` fails its start at once, so no work starts without Retry.
+        // A set with a step the user skipped keeps its steps as they are: `rerun` would reset that skip (R6).
         if case .failed = state {
-            for step in modelSteps where step.set == set && !step.load && runner.states.first(where: { $0.0 == step.id })?.1 == .done {
+            let own = runner.states.filter { id, _ in modelSteps.contains { $0.id == id && $0.set == set } }
+            guard !own.contains(where: { $0.1 == .skipped }) else { return }
+            for step in modelSteps where step.set == set && !step.load && own.first(where: { $0.0 == step.id })?.1 == .done {
                 apply(.rerun(step.id))
             }
         }

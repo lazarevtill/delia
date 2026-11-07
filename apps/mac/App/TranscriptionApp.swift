@@ -79,7 +79,9 @@ struct TransferSettings:Decodable {
         // loaded again, once, before it counts as ready.
         Task { [weak self,weak setup] in
             guard let self,let setup else{return}
-            for step in steps where !step.load && setup.states.contains(where:{$0.0==step.id && $0.1 == .done}) {
+            // A set with a step the user skipped is left as it is: neither loaded nor run again, so the skip stays.
+            let skipped=Set(steps.filter{step in setup.states.contains{$0.0==step.id && $0.1 == .skipped}}.map(\.set))
+            for step in steps where !step.load && !skipped.contains(step.set) && setup.states.contains(where:{$0.0==step.id && $0.1 == .done}) {
                 if (try? await catalog.installed(set:step.set)) != true {setup.rerun(step.id)}
                 else {self.coordinator.retryModels(step.set)}
             }

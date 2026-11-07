@@ -49,3 +49,20 @@ import DeliaStore
     setup.modelAvailability("ultra",state:.failed("model-load-failed"));#expect(setup.isComplete)
     setup.skip("os-version");#expect(skipped==["model-parakeet"])
 }
+// spec: setup R5 R7 R21
+@Test @MainActor func aFailedSetKeepsItsSkippedStepsSkippedAndSaved() throws {
+    let dir=try DataDir.at(FileManager.default.temporaryDirectory.appending(path:UUID().uuidString))
+    defer{try? FileManager.default.removeItem(at:dir.root)}
+    let steps=try JSONDecoder().decode([ModelStep].self,from:Data(#"[{"id":"model-parakeet","set":"ultra","load":false},{"id":"load-parakeet","set":"ultra","load":true}]"#.utf8))
+    try saveSetupState(dir,["os-version","disk-space","mic-test","system-audio-test","model-parakeet"].map{($0,StepState.done)}+[("load-parakeet",.skipped)])
+    let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")),modelSteps:steps)
+    var started:[String]=[]
+    setup.modelStart={started.append($0);return true}
+    setup.start();#expect(setup.isComplete)
+    // The load the user skipped fails again, as at a launch's check: the skip stays, on screen and on disk.
+    setup.modelAvailability("ultra",state:.failed("model-load-failed"))
+    #expect(setup.states.first{$0.0=="load-parakeet"}?.1 == .skipped);#expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .done)
+    #expect(setup.isComplete);#expect(started.isEmpty)
+    let saved=try loadSetupState(dir)
+    #expect(saved["load-parakeet"] == .skipped);#expect(saved["model-parakeet"] == .done)
+}
