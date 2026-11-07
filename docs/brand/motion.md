@@ -28,7 +28,7 @@ The idle and ready SVGs disable their CSS animations under `prefers-reduced-moti
 | State | What it draws |
 |---|---|
 | Idle | The base art, still. |
-| Listening | The recording art's body and eyes, scaled and moved by its group transform, and the red light where its file places it. The wave replaces the bottom segment at the sampled level, 0 to 1 ([Brand identity](identity.md)). It redraws only when the level it is given changes, never on a clock. |
+| Listening | The recording art's body and eyes, scaled and moved by its group transform, and the red light where its file places it. The wave replaces the bottom segment at the sampled level, 0 to 1 ([Brand identity](identity.md)). It redraws only when the level it is given changes, never on a clock, and `presence.json` may not read the level faster than `waveFps` (`levelIntervalMs` ≥ 1000 / `waveFps`). |
 | Paused | The listening drawing without the wave, with the light in the `muted` token. |
 | Ready | One linear turn of `readySpinMs` about the body's own centre, at most `waveFps` frames a second. The check appears at `readyCheckMs` and stays; the timeline then stops. When the view is not visible, the check lands at once and nothing turns. |
 

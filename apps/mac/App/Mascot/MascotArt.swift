@@ -140,6 +140,20 @@ struct MascotArt: Equatable, Sendable {
     }
 }
 
+/// The three brand files the mascot needs, read once at launch.
+struct MascotArtSet: Sendable, Equatable {
+    let base: MascotArt
+    let recording: MascotArt
+    let ready: MascotArt
+    static func load(_ bundle: Bundle) throws -> MascotArtSet {
+        func read(_ name: String) throws -> MascotArt {
+            guard let url = bundle.url(forResource: name, withExtension: "svg") else { throw CocoaError(.fileNoSuchFile) }
+            return try MascotArt.parse(String(contentsOf: url, encoding: .utf8))
+        }
+        return MascotArtSet(base: try read("delia-base"), recording: try read("delia-recording"), ready: try read("delia-ready"))
+    }
+}
+
 /// A closed body whose straight bottom segment is the wave at `level` 0…1 (identity.md, Listening): the wave's control
 /// points move away from the baseline by `level` times their drawn offset. The silhouette stays one closed shape.
 func bodyWithWave(_ body: [PathCommand], wave: [PathCommand], level: CGFloat) -> [PathCommand] {

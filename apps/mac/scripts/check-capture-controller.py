@@ -12,14 +12,15 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
     tests = package / 'Tests'; tests.mkdir()
     for relative in ['apps/mac/App/RecordingController.swift', 'apps/mac/App/PermissionController.swift',
                      'apps/mac/App/SetupController.swift', 'apps/mac/App/CaptureRunCheck.swift', 'apps/mac/App/Mascot/MascotArt.swift',
+                     'apps/mac/App/Presence.swift', 'apps/mac/App/StartupChecks.swift',
                      'apps/mac/App/AppSettings.swift', 'apps/mac/App/HotKey.swift', 'apps/mac/App/LaunchAtLogin.swift',
                      'apps/mac/App/Generated/Strings.swift', 'apps/mac/AppTests/RecordingControllerTests.swift',
-                     'apps/mac/AppTests/CaptureRunCheckTests.swift', 'apps/mac/AppTests/MascotArtTests.swift',
+                     'apps/mac/AppTests/CaptureRunCheckTests.swift', 'apps/mac/AppTests/MascotArtTests.swift', 'apps/mac/AppTests/MascotResourcesTests.swift',
                      'apps/mac/AppTests/AppSettingsTests.swift', 'apps/mac/AppTests/LaunchAtLoginTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
     # The tests read these from the package root, as they read them from the checkout.
-    for relative in ['shared/config/recording.json', 'shared/brand/mascot/delia-base.svg',
-                     'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
+    for relative in ['shared/config/recording.json', 'shared/config/presence.json', 'shared/brand/tokens/delia-colours.json',
+                     'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
         (package / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / relative, package / relative)
     core = json.dumps(str(repo / 'apps/mac/Packages/DeliaCore'))

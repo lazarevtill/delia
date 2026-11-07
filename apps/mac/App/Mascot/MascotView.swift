@@ -10,20 +10,6 @@ enum MascotState: Equatable {
     case ready(since: Date)
 }
 
-/// The three brand files the mascot needs, read once at launch.
-struct MascotArtSet: Sendable {
-    let base: MascotArt
-    let recording: MascotArt
-    let ready: MascotArt
-    static func load(_ bundle: Bundle) throws -> MascotArtSet {
-        func read(_ name: String) throws -> MascotArt {
-            guard let url = bundle.url(forResource: name, withExtension: "svg") else { throw CocoaError(.fileNoSuchFile) }
-            return try MascotArt.parse(String(contentsOf: url, encoding: .utf8))
-        }
-        return MascotArtSet(base: try read("delia-base"), recording: try read("delia-recording"), ready: try read("delia-ready"))
-    }
-}
-
 struct MascotView: View {
     let art: MascotArtSet
     let colours: BrandColours

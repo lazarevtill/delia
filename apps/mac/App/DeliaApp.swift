@@ -16,8 +16,11 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let setup: SetupController
     let permissions: PermissionController
     let recording: RecordingController
-    private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController) {
-        self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording
+    /// The mascot's art, colours and timings, read once here (docs/brand/identity.md).
+    let mascot: MascotResources
+    private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
+                 mascot: MascotResources) {
+        self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
     }
     private static func make() -> AppRuntime {
         do {
@@ -27,6 +30,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let config: CaptureConfig
             do { config = try bundled("recording"); try config.validate() }
             catch { throw StartupFailure.checkConfiguration }
+            let mascot = try MascotResources.load(.main)
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
             // Application data is opened or created only after path validation and the instance lease.
             let dir: DataDir
@@ -45,7 +49,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 recording.permissionsChanged(permissions.allowed)
             }
             setup.permissionCheck = { Task { await permissions.firstLaunch() } }
-            return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording)
+            return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
