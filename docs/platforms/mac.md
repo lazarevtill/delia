@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, setup steps, note-store, audio capture and transcription modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, capture acceptance with store-scale and quiet-CPU evidence, the selected sherpa-onnx diarizer and its acceptance state, and the measured rejection of FluidAudio's diarizer. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/speech-energy.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, setup steps, note-store, audio capture and transcription modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, capture acceptance with store-scale and quiet-CPU evidence, the selected sherpa-onnx diarizer and its acceptance state, the measured rejection of FluidAudio's diarizer, and the live transcript's latency, WER, CPU and energy estimates on meeting files. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/speech-energy.sh`.
 
 ## Identity
 
@@ -497,3 +497,50 @@ These are drafting measurements from 2026-11-05 on an Apple M3, 16 GiB, macOS 27
 | `boundary/boundary-truth.json` | `2e72eb3a1dfd7938ce318bcb31e2b9f83805e2628ece49356ba0d47bc35e6177` |
 | `boundary/ts3003b-full.wav` | `0c94f3a09ab747caa7714efe8852f5ff37d36cf272b75709344991df1aa266ca` |
 | `model-snapshot.sha256` | `b8f96ae1dcf2fa1f5cfd690eee9f95d2f4c760df2ec2b90add7214d1383218af` |
+
+## Live transcript measurements
+
+The live path on meeting files, measured by `liveFileReplayLatency` and its pair `afterStopFileDecodeOfTheLiveReplay` ([Hardware tests](../development/hardware-tests.md)) at `e44d8f15d719f09499ac049c680b9310350fb525` from a release test build (`-c release -Xswiftc -enable-testing`). The machine was an Apple M3 with 16 GB on macOS 27.0.1, with the installed `parakeet-ultra-coreml` set and the checked-in live settings. A live view is held visible throughout, so these are steady-state figures, not catch-up after a view opens. The computer's sound is the same file 0.5 s later, and every publication is saved with `NoteStore.replaceLive`. A word's latency runs from the moment its last audio was fed to its first publication. Percentiles are nearest-rank over every published word. Live WER counts every insertion, deletion and substitution against the file's reference, after Delia's normalization. The inputs are the meeting set's EN2005a, EN2004a and the Spanish and Russian items, each language's items joined in one file ([Hardware tests](../development/hardware-tests.md#mac-live-replay-inputs)). Load and warm-up together, timed apart, took 0.21 to 0.51 s with the compiled model already cached.
+
+| Input | Recording s | Word p50, mic / system s | Word p95 | Maximum | Words | Live WER, mic / system | Decodes (blank recoveries) | Unrecovered blank s | Replay CPU s (per recording hour) |
+|---|---:|---|---|---|---|---|---|---|---|
+| EN2005a, run 1 | 791.9 | 2.622 / 2.630 | 5.352 / 5.367 | 6.207 / 6.175 | 1764 / 1762 | 18.27 / 18.32 % (368 / 369 of 2014) | 306 (2) | 4.02 / 4.13 | 42.65 (193.9) |
+| EN2005a, run 2 | 791.9 | 2.624 / 2.632 | 5.333 / 5.334 | 6.090 / 6.184 | 1764 / 1762 | 18.27 / 18.32 % (368 / 369 of 2014) | 306 (2) | 4.02 / 4.13 | 36.47 (165.8) |
+| EN2005a, run 4 | 791.9 | 2.649 / 2.646 | 5.382 / 5.397 | 6.135 / 6.159 | 1764 / 1762 | 18.27 / 18.32 % (368 / 369 of 2014) | 306 (2) | 4.02 / 4.13 | 39.68 (180.4) |
+| EN2004a | 723.8 | 2.627 / 2.604 | 5.463 / 5.403 | 6.387 / 6.283 | 1900 / 1900 | 19.41 / 19.15 % (452 / 446 of 2329) | 277 (0) | 0.00 / 0.00 | 28.57 (142.1) |
+| Spanish set | 1265.9 | 2.918 / 2.926 | 5.697 / 5.700 | 6.369 / 6.355 | 3454 / 3457 | 8.67 / 8.67 % (297 / 297 of 3426) | 448 (0) | 0.00 / 0.00 | 77.25 (219.7) |
+| Russian set | 2103.6 | 2.959 / 2.951 | 5.702 / 5.691 | 6.285 / 6.325 | 4046 / 4049 | 19.60 / 19.63 % (761 / 762 of 3882) | 722 (0) | 0.00 / 0.00 | 131.11 (224.4) |
+
+Every source's p95 is at or under the 6 s gate (`live.maximumLatencySeconds`). Every run held at most the 30 s buffer and reported no gap, and no successful window overlapped another. API input, including padding and recovery silence, is 0.962 to 1.003 of the two timelines; silence skipped without a decode explains values below 1. EN2005a's reference-matched diagnostics, against 1,921 AMI word times: run 1: coverage 81.73 / 81.68 %, 351 / 352 unmatched, matched p95 5.353 / 5.352 s; run 2: coverage 81.73 / 81.68 %, 351 / 352 unmatched, matched p95 5.323 / 5.328 s; run 4: coverage 81.73 / 81.68 %, 351 / 352 unmatched, matched p95 5.360 / 5.381 s. Live WER is not offline WER: the meeting set's offline Ultra WERs are 18.28 % (both English meetings), 5.58 % and 15.92 % ([Meeting accuracy](#meeting-accuracy-and-engine-decision)).
+
+EN2005a run 3 is excluded. The Mac slept with its lid closed during it, so it took 984.9 s of wall time for 791.9 s of audio. Its buffer overran by 556.2 / 586.0 s, reported as gaps, and its latencies say nothing about the live path. Its after-Stop pair ran during the wake and is excluded too. Run 4 replaced it, with `caffeinate -i` holding off idle sleep.
+
+The after-Stop pair decodes both timelines of the same file with the speech settings' chunk plan at `.utility`, after one load and warm-up:
+
+| Input | Chunks with sound | Decode wall s | Decode CPU s (per recording hour) |
+|---|---|---|---|
+| EN2005a, run 1 | 146 | 17.92 | 13.27 (60.3) |
+| EN2005a, run 2 | 146 | 9.10 | 9.87 (44.9) |
+| EN2005a, run 4 | 146 | 28.41 | 15.93 (72.4) |
+| EN2004a | 128 | 10.69 | 11.42 (56.8) |
+| Spanish set | 236 | 16.34 | 19.65 (55.9) |
+| Russian set | 374 | 47.08 | 41.22 (70.5) |
+
+Live decoding costs 2.5 to 3.9 times the after-Stop decode's CPU per recording hour of the same input. Each short window is a full fixed-shape encoder pass, and every publication saves the note.
+
+Energy was sampled outside the process with the unprivileged IOReport/AppleCLPC CPU, GPU and Neural Engine aggregate. Each run's 60 s baseline, taken just before it, was subtracted, and the result was divided by the recording time: Wh per recording hour, numerically the average added watts. The whole process is included, launch, load and warm-up too. The Mac was in use by its owner while these ran and moved between AC and battery, so the baselines ranged widely. Negative values mean the baseline was busier than the run. These estimates are not process-attributed, not a power pass and not the owner's powermetrics or battery qualification.
+
+| Run | Power at start | Baseline CPU W | Net Wh per recording hour | CPU + ANE | Raw |
+|---|---|---|---|---|---|
+| EN2005a, run 1, live | AC | 3.16 | 0.588 | 0.587 | 3.814 |
+| EN2005a, run 2, live | Battery | 3.81 | 0.972 | 0.980 | 4.853 |
+| EN2005a, run 4, live | AC | 8.69 | -2.982 | -3.029 | 5.863 |
+| EN2004a, live | AC | 10.29 | -0.576 | -0.650 | 9.801 |
+| Spanish set, live | AC | 11.86 | -9.851 | -9.727 | 2.247 |
+| Russian set, live | AC | 1.45 | 1.838 | 1.782 | 3.330 |
+| EN2005a, run 1, after Stop | Battery | 10.77 | 0.166 | 0.166 | 0.495 |
+| EN2005a, run 2, after Stop | AC | 5.66 | 0.007 | 0.015 | 0.138 |
+| EN2005a, run 4, after Stop | AC | 9.23 | 0.329 | 0.325 | 0.736 |
+| EN2004a, after Stop | AC | 5.05 | 0.136 | 0.136 | 0.253 |
+| Spanish set, after Stop | AC | 0.90 | 0.112 | 0.112 | 0.129 |
+| Russian set, after Stop | AC | 8.88 | 0.129 | 0.129 | 0.360 |

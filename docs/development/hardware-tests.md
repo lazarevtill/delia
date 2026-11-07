@@ -119,6 +119,28 @@ sysctl vm.swapusage
 
 `/usr/bin/env` passes the test frameworks' folders on, which `/usr/bin/time`, a protected system binary, would drop, and then becomes the test process. `peak memory footprint` is the test process's lifetime peak `phys_footprint`, which holds the diarizer and nothing else of Delia's: no ASR model loads in it. `vm.swapusage` before and after gives the swap growth during the run, which other processes on the Mac also move.
 
+## Mac live replay inputs
+
+`liveFileReplayLatency` and `afterStopFileDecodeOfTheLiveReplay` read one WAV with its reference next to it, as `<name>.txt`. The inputs come from `_prive/meetings/` ([Meeting corpus](#meeting-corpus-and-reference-comparison)) and land in `_prive/live-inputs/`, which git ignores. The two English meetings are copied as they are. The Spanish items and the Russian items are each joined into one file, in sorted order, each item followed by 1 s of silence, and their references are joined with a space:
+
+```python
+import glob, shutil, wave
+src, dst = "_prive/meetings", "_prive/live-inputs"
+for name in ["en-ami-en2005a", "en-ami-en2004a"]:
+    for ext in ["wav", "txt"]:
+        shutil.copyfile(f"{src}/{name}.{ext}", f"{dst}/{name}.{ext}")
+for lang in ["es", "ru"]:
+    out = wave.open(f"{dst}/{lang}-set.wav", "wb"); out.setnchannels(1); out.setsampwidth(2); out.setframerate(16000)
+    texts = []
+    for f in sorted(glob.glob(f"{src}/{lang}-*.wav")):
+        w = wave.open(f, "rb"); out.writeframes(w.readframes(w.getnframes())); out.writeframes(b"\0\0" * 16000); w.close()
+        texts.append(open(f[:-4] + ".txt", encoding="utf-8").read().strip())
+    out.close()
+    open(f"{dst}/{lang}-set.txt", "w", encoding="utf-8").write(" ".join(texts) + "\n")
+```
+
+`DELIA_LIVE_TIMES` names a `{"words": [{"text", "start", "end"}]}` file of reference word times on the WAV's timeline. EN2005a's has 1,921 words from the AMI word annotations; no other input has one, so the others report no reference-matched diagnostics. Each run's JSON and the energy rows sampled around it go in `_prive/transcription/<tested SHA>/live/`, with `index.json` holding each file's SHA-256. The energy is not part of the test: [Mac](../platforms/mac.md#live-transcript-measurements) says how it was estimated.
+
 ## Mac speech bench
 
 From a committed, pushed implementation with a clean tree, set up the executable and artifact folder:
