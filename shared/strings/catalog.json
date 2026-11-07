@@ -577,6 +577,20 @@
       "platforms": [
         "mac"
       ]
+    },
+    "settings.shortcut": {
+      "en": "Record and stop shortcut",
+      "ru": "Сочетание клавиш записи",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.shortcut.hint": {
+      "en": "Click, then press the keys",
+      "ru": "Нажмите и введите сочетание",
+      "platforms": [
+        "mac"
+      ]
     }
   }
 }

@@ -847,4 +847,16 @@ enum S {
         let ru = "{0}: {1}"
         return fill(pick(en, ru), [a0, a1])
     }
+
+    static func settingsShortcut() -> String {
+        let en = "Record and stop shortcut"
+        let ru = "Сочетание клавиш записи"
+        return pick(en, ru)
+    }
+
+    static func settingsShortcutHint() -> String {
+        let en = "Click, then press the keys"
+        let ru = "Нажмите и введите сочетание"
+        return pick(en, ru)
+    }
 }
