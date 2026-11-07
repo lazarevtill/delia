@@ -32,7 +32,7 @@ On the Mac, `apps/mac/Packages/DeliaKit/Sources/DeliaStore/AtomicWrite.swift` wr
 
 The Windows app writes a model file to `<file>.part` and flushes it to disk, then renames it into place only when its size and sha256 match. The `models` tool closes its `.part` before renaming it after the same size and sha256 checks; it does not explicitly flush it to disk.
 
-The Windows retry helper retries only OS errors 5, 32 and 33. Model-file renames do not use it: a failed rename fails the download and attempts to delete the `.part`. Cached valid models return before stale `.part` cleanup. Temp cleanup removes regular files matching `<name>.<digits>.<digits>.tmp`; it is best effort.
+The Windows retry helper retries only OS errors 5, 32 and 33. Model-file renames do not use it: a failed rename fails the download and leaves the checked `.part`, which the next attempt puts in place. A `.part` cut off mid-download stays too, and the next attempt resumes it ([Model downloads](../specs/models.md) R5). Cached valid models return before a stale `.part` is looked at. Temp cleanup removes regular files matching `<name>.<digits>.<digits>.tmp`; it is best effort.
 
 ## Windows save boundaries
 
