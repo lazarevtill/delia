@@ -217,7 +217,10 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     for (name, error) in rejected {
         let data = try Data(contentsOf: folder.appending(path: name))
         #expect(throws: error, "\(name)") { try NoteCodec.decode(data) }
-        if name != "duplicate.json" { #expect(throws: error, "\(name)") { try NoteCodec.header(data[..<data.firstIndex(of: 10)!]) } }
+        let header = data[..<data.firstIndex(of: 10)!]
+        // duplicate.json repeats a body key, so only the full reader can see it.
+        if name == "duplicate.json" { _ = try NoteCodec.header(header) }
+        else { #expect(throws: error, "\(name)") { try NoteCodec.header(header) } }
     }
 }
 
