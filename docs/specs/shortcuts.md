@@ -2,7 +2,7 @@
 
 The global Record/Stop shortcut and the window's shortcuts: the combination rules in `apps/windows/crates/delia-core/src/shortcut.rs`, the saved combination in `apps/windows/crates/delia-store/src/settings.rs`, the default in `shared/config/shortcuts.json`, the registration in `apps/windows/shell/src/shortcuts.rs`, the key handling in `apps/windows/ui/src/lib/shortcuts.ts` and the fixtures in `shared/fixtures/shortcuts/`.
 
-The Mac has no shortcuts yet and has not chosen its global combination; its design registers one with `RegisterEventHotKey` and has ⌘R, ⌘E and ⌘, in its window. Only Windows implements R1 to R8 yet.
+The Mac has no shortcuts yet. Only Windows implements R1 to R8 yet.
 
 ## What the user sees
 
