@@ -40,9 +40,10 @@ import os
         }
     }
     func launch() async throws {
-        pending = try await store.recover(length: { try recordedSampleCount($0) }, reconcile: { try reconcileRecordedWav($0, samples: $1) })
+        let recovery = try await store.recover(length: { try recordedSampleCount($0) }, reconcile: { try reconcileRecordedWav($0, samples: $1) })
+        pending = recovery.pending
         let retention = try await store.sweep(budget: config.audioRetentionBytes)
-        let codes = Set(retention.failures.map(\.code)).sorted()
+        let codes = Set((recovery.failures + retention.failures).map(\.code)).sorted()
         for code in codes { log.error("\(code, privacy: .public)") }
         if !codes.isEmpty { message = S.errorUnexpected(codes.joined(separator: ", ")) }
     }

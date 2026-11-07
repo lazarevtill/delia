@@ -16,14 +16,18 @@ public struct ResumeCandidate: Sendable {
     public let endMs: Int64
     public init(id: String, endMs: Int64) { self.id = id; self.endMs = endMs }
 }
-public struct RetentionFailure: Sendable {
+public struct NoteStoreFailure: Sendable {
     public let id: String
     public let code: String
     public let source: CaptureSource?
 }
 public struct RetentionResult: Sendable {
     public var changed: [String] = []
-    public var failures: [RetentionFailure] = []
+    public var failures: [NoteStoreFailure] = []
+}
+public struct RecoveryResult: Sendable {
+    public var pending: [ResumeCandidate] = []
+    public var failures: [NoteStoreFailure] = []
 }
 /// One serial owner of every note mutation. Recording and note consumers call these methods, never write note.json directly.
 public actor NoteStore {
@@ -151,10 +155,13 @@ public actor NoteStore {
     }
     /// Persist processing before returning the queue. No model, task or timer starts here.
     public func recover(length: @Sendable (URL) throws -> Int,
-                        reconcile: @Sendable (URL, Int) throws -> Void) throws -> [ResumeCandidate] {
-        var pending: [ResumeCandidate] = []
+                        reconcile: @Sendable (URL, Int) throws -> Void) throws -> RecoveryResult {
+        var result = RecoveryResult()
         for entry in try mutationListing().notes where entry.header.status == .recording || entry.header.status == .processing {
-            var note = try load(entry.id)
+            var note: StoredNote
+            // A note which fails to load (quarantined if malformed) is reported and skipped, never blocking the others.
+            do { note = try load(entry.id) }
+            catch { result.failures.append(NoteStoreFailure(id: entry.id, code: Self.loadFailureCode(error), source: nil)); continue }
             let dir = try folder(entry.id)
             // Participation is durable enrollment, never the set of files which happened to survive.
             guard try audioKept(note.header) else {
@@ -181,9 +188,16 @@ public actor NoteStore {
             }
             note.header.status = .processing; note.body.error = nil
             try save(note)
-            pending.append(ResumeCandidate(id: entry.id, endMs: note.header.endMs!))
+            result.pending.append(ResumeCandidate(id: entry.id, endMs: note.header.endMs!))
         }
-        return pending
+        return result
+    }
+    private nonisolated static func loadFailureCode(_ error: any Error) -> String {
+        switch error {
+        case NoteFileError.newer: "note-newer"
+        case NoteFileError.invalid: "note-invalid"
+        default: "note-unreadable"
+        }
     }
     private func recoveryEnd(startMs: Int64, samples: Int) throws -> Int64 {
         guard samples >= 0, let count = Int64(exactly: samples) else { throw NoteFileError.invalid }
@@ -240,13 +254,7 @@ public actor NoteStore {
                 // Header listing is not proof that the note's transcript and other body fields are valid.
                 guard try load(id).header.status == .ready else { throw NoteFileError.invalid }
             } catch {
-                let code: String
-                switch error {
-                case NoteFileError.newer: code = "note-newer"
-                case NoteFileError.invalid: code = "note-invalid"
-                default: code = "note-unreadable"
-                }
-                result.failures.append(RetentionFailure(id: id, code: code, source: nil))
+                result.failures.append(NoteStoreFailure(id: id, code: Self.loadFailureCode(error), source: nil))
                 rows[index].stuck = true
                 continue
             }
@@ -259,7 +267,7 @@ public actor NoteStore {
                 catch CocoaError.fileNoSuchFile {}
                 catch {
                     failed = true
-                    result.failures.append(RetentionFailure(id: id, code: "delete-failed", source: source))
+                    result.failures.append(NoteStoreFailure(id: id, code: "delete-failed", source: source))
                     left += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
                 }
             }
