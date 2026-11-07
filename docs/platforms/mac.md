@@ -432,7 +432,7 @@ No Mac diarizer is accepted, and the app does not tell voices apart. The selecte
 
 Its acceptance gates are the opt-in hardware tests `sherpaDiarizerKeepsThePeopleOfMeetingsApart` and `sherpaDiarizerJoinsTheSameVoiceAcrossParts` ([Hardware tests](../development/hardware-tests.md)): `two-voices.wav` exactly 2 persons and 90 % right; `ami-es2004a.wav`, the held-out AMI EN2005a excerpt and the real boundary meeting AMI TS3003b, 4 or 5 persons and 80 % right; the 60 s cross-part composite 85 % of the English speech right, each English reader one person and not a moment of Russian speech in an English person; and the test process's peak footprint and swap growth with only the diarizer loaded.
 
-The results below come from sherpa-onnx 1.13.8; the 2.0.0 build, whose C API calls are the same, has not been measured. Measured on 2026-11-07 at the tested commit `ab14c7acbe32d240bfddaa13c439bc14de888a41`, on an Apple M3 (4 performance and 4 efficiency cores), 16 GiB, macOS 27.0.1, on AC power, the selected diarizer is **not accepted**: it fails the real boundary meeting's person count, so `diarizerAccepted` in `shared/config/transcription-mac.json` stays false and blocks the system's acceptance. Link similarity 0.5 and the fingerprint were fixed in that commit before any run; the boundary meeting ran last. Each recording is scored on the 10 ms grid, raw (no fragment merge) and merged (as the runner diarizes); the gates hold for the merged, and the overlap columns are the merged ones:
+Measured with sherpa-onnx 2.0.0 on 2026-11-07 at the tested commit `fb8476e2d8fef78858a3ff6a81d8b1f4992dc884`, on an Apple M3 (4 performance and 4 efficiency cores), 16 GiB, macOS 27.0.1, on AC power, the selected diarizer is **not accepted**: it fails the real boundary meeting's person count, so `diarizerAccepted` in `shared/config/transcription-mac.json` stays false and blocks the system's acceptance. Link similarity 0.5 and the fingerprint `64f52456…28ae` were fixed in that commit before any run; the boundary meeting ran last, in the `boundary` qualification mode, and EN2005a in the `held-out` mode. sherpa-onnx 1.13.8, measured the same way at `ab14c7acbe32d240bfddaa13c439bc14de888a41`, gave the same turns and scores on every recording and link similarity. Each recording is scored on the 10 ms grid, raw (no fragment merge) and merged (as the runner diarizes); the gates hold for the merged, and the overlap columns are the merged ones:
 
 | Recording | Raw persons / right | Merged persons / right | Mixed persons | Missed / false speech | Overlap found / true; false overlap | Gate |
 |---|---:|---:|---:|---:|---:|---|
@@ -445,22 +445,22 @@ On the cross-part composite (197.24 s in 60 s parts), every link similarity from
 
 | Run | Peak footprint | Maximum resident set | Wall / user CPU |
 |---|---:|---:|---:|
-| Smoke (`two-voices.wav`, `ami-es2004a.wav`) | 249,365,536 bytes | 389,939,200 bytes | 12.33 / 42.37 s |
-| Composite, six link similarities | 353,207,328 bytes | 413,761,536 bytes | 87.52 / 309.46 s |
-| Meeting gates with EN2005a | 497,304,752 bytes | 463,536,128 bytes | 128.62 / 497.32 s |
-| Meeting gates with TS3003b (an 1,800 s part) | 856,032,744 bytes | 940,277,760 bytes | 293.74 / 1,153.52 s |
+| Smoke (`two-voices.wav`, `ami-es2004a.wav`) | 300,385,360 bytes | 360,841,216 bytes | 15.50 / 48.52 s |
+| Composite, six link similarities | 367,690,832 bytes | 420,495,360 bytes | 87.08 / 307.73 s |
+| Meeting gates with EN2005a | 498,386,048 bytes | 512,376,832 bytes | 132.35 / 511.01 s |
+| Meeting gates with TS3003b (an 1,800 s part) | 893,617,616 bytes | 774,914,048 bytes | 414.34 / 1,478.19 s |
 
-Each run is its own test process under `/usr/bin/time -l` ([Hardware tests](../development/hardware-tests.md#mac-diarizer-gate-recordings)); only the diarizer loads in it, as `ModelAdmission` admits the diarizer only alone. The footprints include the test's own copy of the whole recording, 141,459,456 bytes for TS3003b, which a runner reading parts does not hold. Swap in use stayed at 2,634.12 MiB before and after every run. No 8 GB Mac has been measured, so an 8 GB Mac is not qualified.
+Each run is its own test process under `/usr/bin/time -l` ([Hardware tests](../development/hardware-tests.md#mac-diarizer-gate-recordings)); only the diarizer loads in it, as `ModelAdmission` admits the diarizer only alone. The footprints include the test's own copy of the whole recording, 141,459,456 bytes for TS3003b, which a runner reading parts does not hold. Swap in use stayed at 2,594.06 MiB before and after every run. No 8 GB Mac has been measured, so an 8 GB Mac is not qualified.
 
-The ignored folder `_prive/transcription/ab14c7acbe32d240bfddaa13c439bc14de888a41/` holds each run's output and scores, the turns, the runner script and `index.json` (SHA-256 `14960392ec2cca29da8315ba8c66ad4e737da1071482219c0e9148828484ee40`), which lists the hash of every file, the models, the inputs and the config blobs:
+The ignored folder `_prive/transcription/fb8476e2d8fef78858a3ff6a81d8b1f4992dc884/` holds each run's output and scores, the turns, the runner script and `index.json` (SHA-256 `c9de1e673eb31e62328d375cc537f2b0df1b5d168cb71da1b3734009fdad362e`), which lists the hash of every file, the models, the inputs and the config blobs; `_prive/transcription/ab14c7acbe32d240bfddaa13c439bc14de888a41/` holds the 1.13.8 runs the same way:
 
 | Artifact | SHA-256 |
 |---|---|
-| `held-out.json` (two-voices, ES2004a, EN2005a) | `847fcf55b7c9e696d55e61655dcb73c0f4e22f1026b59d8ecef5a7011b1ea706` |
-| `boundary.json` (two-voices, ES2004a, TS3003b) | `3ada72296b4c9516a88666d53718262ad446df33c548f128e73c1b1f5082b6ba` |
-| `composite.json` | `274010e19f79e7d34966e11fecb536f925e025927d4a7f56038f31f1fe2527df` |
+| `held-out.json` (two-voices, ES2004a, EN2005a) | `e74f95a8efe710b9d941b5935ccfdbfefb1ba1fb104ac59ecb877811d75a3754` |
+| `boundary.json` (two-voices, ES2004a, TS3003b) | `ee3c588f919ebd50a05642c9625c24c93a445b06d75707ca2fdffa567b4bb42f` |
+| `composite.json` | `7d8bc460e650ca1c8480fcba02e248ce9d4eb68a73571c25365ce471b07c2edc` |
 | `smoke.json` | `d6f354814a62c5611cf1027e7dfd37459dfda2fd65ab6299add22f2b1fe1bf66` |
-| `boundary-run.txt` | `7b4d74214db0adc4ee4e81c7f8a2250c996525f43123dc8860e55bf093bdc9f4` |
+| `boundary-run.txt` | `461751b1346e18ee43af61271406fac8c0d988c89777c278849cd2fe49878e0c` |
 
 ### The rejected FluidAudio diarizer
 
