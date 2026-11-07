@@ -278,6 +278,21 @@ export const S = {
     const ru = "Не подключено";
     return pick(en, ru);
   },
+  recordSourceDenied(): string {
+    const en = "Access is off in Windows Settings";
+    const ru = "Доступ выключен в параметрах Windows";
+    return pick(en, ru);
+  },
+  permissionsMicDenied(): string {
+    const en = "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone.";
+    const ru = "Доступ к микрофону выключен, поэтому Delia записывает только звук компьютера. «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
+    return pick(en, ru);
+  },
+  permissionsOpenMicSettings(): string {
+    const en = "Open microphone settings";
+    const ru = "Открыть параметры микрофона";
+    return pick(en, ru);
+  },
   recordNeedsModel(): string {
     const en = "The speech model has not downloaded yet.";
     const ru = "Модель распознавания ещё не загрузилась.";

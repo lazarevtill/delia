@@ -4,9 +4,11 @@
 mod export;
 mod login;
 mod notes;
+mod permissions;
 mod setup;
 mod shortcuts;
 pub mod strings;
+mod system;
 mod tray;
 
 use delia_core::setup::SetupEvent;
@@ -65,6 +67,8 @@ pub fn run() {
             login::login_get,
             login::login_set,
             login::login_open_startup_apps,
+            permissions::permissions_check,
+            permissions::permissions_open_settings,
             shortcuts::shortcut_get,
             shortcuts::shortcut_set,
             shortcuts::shortcut_capture,

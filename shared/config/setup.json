@@ -1,1 +1,1 @@
-{"maxParallel": 3, "minFreeDiskBytes": 5000000000, "minVersions": {"windows": "10.0.22000", "macos": "26.0"}, "progressIntervalMs": 250, "startupAppsUri": "ms-settings:startupapps"}
+{"maxParallel": 3, "minFreeDiskBytes": 5000000000, "minVersions": {"windows": "10.0.22000", "macos": "26.0"}, "progressIntervalMs": 250, "startupAppsUri": "ms-settings:startupapps", "microphoneSettingsUri": "ms-settings:privacy-microphone"}

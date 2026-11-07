@@ -19,7 +19,7 @@ export interface SetupChanged {
   steps: StepView[];
 }
 
-export type Action = "retry" | "skip" | "runAgain";
+export type Action = "retry" | "skip" | "runAgain" | "openMicSettings";
 
 /**
  * The step list to show. Events can arrive out of order, so the higher `seq` wins. The answer of `setup_view()`
@@ -56,10 +56,12 @@ export function summary(
   return completeAtLaunch ? null : { kind: "ready" };
 }
 
-export function actions(step: StepView): Action[] {
+/** R14; R20: a microphone test failed while access is off offers the settings instead of Retry, as it runs again by
+ * itself once access is back on. */
+export function actions(step: StepView, micDenied = false): Action[] {
   switch (step.state) {
     case "failed":
-      return ["retry", "skip"];
+      return step.id === "mic-test" && micDenied ? ["openMicSettings", "skip"] : ["retry", "skip"];
     case "waitingForUser":
       return ["skip"];
     case "done":
@@ -118,5 +120,7 @@ export function actionLabel(action: Action): string {
       return S.setupActionSkip();
     case "runAgain":
       return S.setupActionRunAgain();
+    case "openMicSettings":
+      return S.permissionsOpenMicSettings();
   }
 }

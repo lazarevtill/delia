@@ -22,9 +22,11 @@
 
   let {
     steps,
+    micDenied,
     onAction,
   }: {
     steps: StepView[];
+    micDenied: boolean;
     onAction: (action: Action, id: string) => void;
   } = $props();
 
@@ -242,7 +244,7 @@
 </section>
 <section>
   <h2>{S.pageSetup()}</h2>
-  <StepList {steps} {onAction} />
+  <StepList {steps} {micDenied} {onAction} />
 </section>
 
 <style>

@@ -5,13 +5,17 @@
   import type { Action, StepView } from "../lib/setup.ts";
   import { S } from "../lib/strings.ts";
 
-  let { steps, onAction }: { steps: StepView[]; onAction: (action: Action, id: string) => void } = $props();
+  let {
+    steps,
+    micDenied,
+    onAction,
+  }: { steps: StepView[]; micDenied: boolean; onAction: (action: Action, id: string) => void } = $props();
   const p = $derived(progress(steps));
 </script>
 
 <h1>{S.setupTitle()}</h1>
 <p class="progress">{S.setupProgress(String(p.done), String(p.total))}</p>
-<StepList {steps} {onAction} />
+<StepList {steps} {micDenied} {onAction} />
 
 <style>
   .progress {

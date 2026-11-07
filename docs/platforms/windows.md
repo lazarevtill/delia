@@ -1,6 +1,6 @@
 # Windows
 
-The Windows app's identity, data folder, main window, tray icon and menu, single instance, launch at login, shortcuts and audio devices, how to build and run it, and the measurements behind its speech chunk length. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`.
+The Windows app's identity, data folder, main window, tray icon and menu, single instance, launch at login, the microphone permission, shortcuts and audio devices, how to build and run it, and the measurements behind its speech chunk length. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`.
 
 ## Identity
 
@@ -63,6 +63,21 @@ Only one Delia runs at a time. A second launch exits with code 0 before it touch
 
 - The code is `apps/windows/shell/src/login.rs`. Its tests use a key of their own under `HKCU\Software\<identifier>-tests\`, deleted afterwards, and never read or write the real `Run` or `StartupApproved\Run`.
 
+## Microphone permission
+
+- Windows asks nothing of a desktop app: the user turns microphone access off in Settings > Privacy & security > Microphone, and Delia reads the four `Value` strings of the consent store that setup R20 names, `Deny` meaning off. It never writes them. The computer's sound, a loopback, has no permission.
+- The window reads them when it starts and each time it gets the focus, as after a change in Windows Settings: the page's `focus` event and the window's `tauri://focus`, Windows activating it, as either may come alone; `mic-test` reads them before it opens the device, and nothing reads them on a timer.
+- While access is off, the Record control on Home and Notes shows the card "Microphone access is off, so Delia records only the computer's sound. …" with Open microphone settings, which opens `microphoneSettingsUri` from `shared/config/setup.json`, until a recording runs; then the microphone's line says "Access is off in Windows Settings". On Setup and in Settings, a `mic-test` failed while access is off shows the card's text with Open microphone settings and Skip.
+- A check that finds access on after the one before found it off retries a failed `mic-test`, so it runs again by itself.
+
+| Command | What it does |
+|---|---|
+| `permissions_check()` | Reads the consent store and returns whether microphone access is off; retries a failed `mic-test` when access is back on. |
+| `permissions_open_settings()` | Opens Settings > Privacy & security > Microphone. |
+
+- The code is `apps/windows/shell/src/permissions.rs`, with the registry read and the Settings page opener in `apps/windows/shell/src/system.rs`, and `apps/windows/ui/src/lib/permissions.ts`. The tests read a key of their own under `HKCU\Software\<identifier>-tests-consent-…`, deleted afterwards, and never the real consent store.
+- A debug build with `DELIA_TEST_CONSENT_KEY` set reads `HKCU\<that key>` and its `NonPackaged` subkey instead of the consent store, so a run check can show a denial from a throwaway key without changing privacy settings; a release build never reads the variable.
+
 ## Shortcuts
 
 What the shortcuts do is [Shortcuts](../specs/shortcuts.md).
@@ -83,7 +98,7 @@ What the shortcuts do is [Shortcuts](../specs/shortcuts.md).
 - A step that panics fails with the reason `setup.fail.crashed`, "The check stopped unexpectedly.", and its slot is freed (R4).
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
 - `model-diarizer`, `model-parakeet` and `model-gigaam` each download their set through `delia-net` into `models\<set>\`, one set at a time in the order of setup R17, and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event. A note that records or waits with an engine not installed asks for that engine's set first.
-- `mic-test` and `system-audio-test` open their device, as below, for `probeSeconds` and keep only whether audio arrived and how loud it was.
+- `mic-test` and `system-audio-test` open their device, as below, for `probeSeconds` and keep only whether audio arrived and how loud it was. `mic-test` first reads whether microphone access is off, and then fails with the card's text without opening the device ([Microphone permission](#microphone-permission)).
 - `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
 - The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
 

@@ -1,10 +1,15 @@
 <script lang="ts">
   // Every setup step with its state, its reason and its actions (setup R14); the Setup page and Settings both show it.
+  // While microphone access is off, a failed microphone test is the permission's card (R20).
   import { actionLabel, actions, stateLabel, stepName } from "./setup.ts";
   import type { Action, StepView } from "./setup.ts";
   import { S } from "./strings.ts";
 
-  let { steps, onAction }: { steps: StepView[]; onAction: (action: Action, id: string) => void } = $props();
+  let {
+    steps,
+    micDenied,
+    onAction,
+  }: { steps: StepView[]; micDenied: boolean; onAction: (action: Action, id: string) => void } = $props();
 </script>
 
 <ul>
@@ -16,7 +21,7 @@
         {#if step.state === "running" && step.progress !== null}
           <span class="state">{S.unitPercent(String(Math.round(step.progress * 100)))}</span>
         {/if}
-        {#each actions(step) as action (action)}
+        {#each actions(step, micDenied) as action (action)}
           <button onclick={() => onAction(action, step.id)}>{actionLabel(action)}</button>
         {/each}
       </div>
