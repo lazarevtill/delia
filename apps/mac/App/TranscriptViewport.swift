@@ -18,7 +18,7 @@ import Observation
     /// The anchor still to restore once the rows it needs have reported their frames.
     private(set) var pending: FollowAction?
     /// What the view should scroll to, set here and consumed by the view: a y (an estimate for a row that has no
-    /// frame yet, then the exact one once it measured), or the bottom edge. `requestedY` stays until `applied()`.
+    /// frame yet, then the exact one once it measured), or the bottom edge. `requestedY` stays until `applied(at:)`.
     var requestedY: CGFloat?
     var requestedBottom = false
     private var awaitingLayout: String?
@@ -27,6 +27,7 @@ import Observation
     private(set) var restoreGeneration = 0
     private var measured: [String: Int] = [:]
     private var order: [String] = []
+    private var positions: [String: Int] = [:]
     var anchor: ViewportAnchor? { noteID.flatMap { anchors[$0] } }
 
     func open(_ id: String, lines: [NoteLine]) {
@@ -43,6 +44,7 @@ import Observation
     func lines(_ lines: [NoteLine]) {
         times = Dictionary(lines.map { ($0.id, $0.startMs) }, uniquingKeysWith: { a, _ in a })
         order = lines.map(\.id)
+        positions = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         frames = frames.filter { times[$0.key] != nil }; measured = measured.filter { times[$0.key] != nil }
     }
     func rowFrame(_ id: String, _ frame: CGRect) {
@@ -55,26 +57,40 @@ import Observation
             let y = frame.minY + CGFloat(offset)
             // Already there (the row re-measured in place, or the last known y was right): complete without a scroll.
             if abs(visible.minY - y) <= 1 { pending = nil; requestedY = nil } else { requestedY = y }
-        }
+        } else { reviseEstimate() }
     }
-    /// The view's scroll geometry reached `requestedY`: the restore is complete, unless that y was only the estimate
-    /// and the row's own measurement is still to come.
-    func applied() { guard awaitingLayout == nil else { return }; pending = nil; requestedY = nil }
+    /// While a restore waits for a row that has no frame, every new measurement and content height revises its
+    /// estimate, so the view keeps moving towards the row until the lazy stack creates it and it reports its exact y.
+    private func reviseEstimate() {
+        guard let id = awaitingLayout, frames[id] == nil, pending != nil else { return }
+        let y = estimatedY(id)
+        if requestedY.map({ abs($0 - y) > 1 }) ?? true { requestedY = y }
+    }
+    /// The view's scroll geometry arrived at `y`: the restore is complete when that is the requested y and the row's own
+    /// measurement has come. Arriving at an estimate changes nothing, also when the row measured in that same layout
+    /// and asked for its exact y meanwhile.
+    func applied(at y: CGFloat) {
+        guard awaitingLayout == nil, let requested = requestedY, abs(requested - y) <= 1 else { return }
+        pending = nil; requestedY = nil
+    }
     /// Where a row with no frame probably is: the nearest measured row's top moved by the index distance times the
-    /// mean measured row height; with nothing measured, its share of the content height. The scroll there creates the
-    /// rows around it, and the row's own measurement then gives the exact y.
+    /// measured pitch (top to top, spacing included, between the measured rows farthest apart; one row's height when
+    /// only one measured); with nothing measured, its share of the content height. The scroll there creates the rows
+    /// around it, which revise the estimate, and the row's own measurement then gives the exact y.
     func estimatedY(_ id: String) -> CGFloat {
-        guard let index = order.firstIndex(of: id) else { return 0 }
-        let known = order.enumerated().compactMap { item in frames[item.element].map { (offset: item.offset, frame: $0) } }
-        guard let nearest = known.min(by: { abs($0.offset - index) < abs($1.offset - index) }) else {
+        guard let index = positions[id] else { return 0 }
+        let known = frames.compactMap { item in positions[item.key].map { (offset: $0, frame: item.value) } }
+        guard let nearest = known.min(by: { abs($0.offset - index) < abs($1.offset - index) }),
+              let first = known.min(by: { $0.offset < $1.offset }), let last = known.max(by: { $0.offset < $1.offset }) else {
             return order.isEmpty ? 0 : CGFloat(index) / CGFloat(order.count) * contentHeight
         }
-        let mean = known.map(\.frame.height).reduce(0, +) / CGFloat(known.count)
-        return max(0, nearest.frame.minY + CGFloat(index - nearest.offset) * mean)
+        let pitch = last.offset > first.offset ? (last.frame.minY - first.frame.minY) / CGFloat(last.offset - first.offset) : nearest.frame.height
+        return max(0, nearest.frame.minY + CGFloat(index - nearest.offset) * pitch)
     }
     func viewport(_ rect: CGRect, contentHeight: CGFloat) {
         visible = rect; self.contentHeight = max(contentHeight, frames.values.map(\.maxY).max() ?? 0)
         atBottom = contentHeight <= rect.maxY + 4
+        reviseEstimate()
         let first = frames.filter { $0.value.maxY > rect.minY && $0.value.minY < rect.maxY }.min { $0.value.minY < $1.value.minY }
         firstVisibleID = first?.key
         // A pending restore completes from a geometry pass only with the row's frame of this generation, never a stale

@@ -95,7 +95,7 @@ import Testing
     #expect(v.anchor == ViewportAnchor(timeMs: 1000, offset: 15) && v.pending != nil) // the saved anchor stays until the restore completes
     for (i, line) in final.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 50), width: 300, height: 50)) }
     #expect(v.requestedY == 65 && v.pending != nil) // the exact y once the row measured; pending until applied
-    v.applied(); #expect(v.pending == nil && v.requestedY == nil)
+    v.applied(at: 65); #expect(v.pending == nil && v.requestedY == nil)
     #expect(v.estimatedY("l5") == 250 && v.estimatedY("l1") == 50) // from the nearest measured row and the mean height
     v.viewport(CGRect(x: 0, y: 100, width: 300, height: 100), contentHeight: 200)
     #expect(v.atBottom && v.anchor == ViewportAnchor(timeMs: 2000, offset: 0))
@@ -106,7 +106,7 @@ import Testing
     // A live line appended below the reader leaves the anchored row's frame unchanged: the restore still completes,
     // from the re-measure the generation forces, and from the geometry pass when the position already matches.
     for (i, line) in final.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 50), width: 300, height: 50)) }
-    v.applied()
+    v.applied(at: 100)
     v.viewport(CGRect(x: 0, y: 100, width: 300, height: 100), contentHeight: 350)
     let appended = final + [NoteLine(id: "l6", speaker: "me", startMs: 6000, endMs: 6900, text: "live")]
     v.restore(followAction(wasAtBottom: false, anchor: v.anchor, lines: appended), lines: appended)
@@ -127,6 +127,42 @@ import Testing
     for (i, line) in final.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 50), width: 300, height: 50)) }
     v.viewport(CGRect(x: 0, y: 50, width: 300, height: 100), contentHeight: 300)
     #expect(v.anchor == ViewportAnchor(timeMs: 1000, offset: 0))
+}
+
+// spec: recording R34: returning to a long transcript reaches the kept place through a lazy stack that measures only
+// the rows near where the view is; no frame is supplied by hand
+@MainActor @Test func returningToALongTranscriptReachesTheKeptPlaceThroughTheLazyRows() {
+    let v = TranscriptViewport(), count = 1000, spacing: CGFloat = 8, height: CGFloat = 300
+    let lines = (0..<count).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    let heights = (0..<count).map { CGFloat(30 + ($0 % 3) * 20) }
+    var tops: [CGFloat] = [], top: CGFloat = 0
+    for h in heights { tops.append(top); top += h + spacing }
+    let total = top - spacing
+    /// What the view does at `y`: the lazy stack creates and measures the rows near the visible rect, then the scroll
+    /// geometry reaches TranscriptView, which acknowledges a requested y it arrived at.
+    var target: CGFloat?
+    func show(_ y: CGFloat) {
+        let rect = CGRect(x: 0, y: y, width: 300, height: height)
+        for i in 0..<count where tops[i] < rect.maxY + 100 && tops[i] + heights[i] > rect.minY - 100 {
+            v.rowFrame(lines[i].id, CGRect(x: 0, y: tops[i], width: 300, height: heights[i]))
+        }
+        if let t = target, abs(y - t) <= 1 { v.applied(at: y); target = nil }
+        v.viewport(rect, contentHeight: total)
+    }
+    v.open("n", lines: lines)
+    show(tops[700] + 12)
+    let kept = ViewportAnchor(timeMs: 700_000, offset: 12)
+    #expect(v.anchor == kept)
+    v.open("other", lines: []); v.open("n", lines: lines)
+    #expect(v.pending == .anchor(lineID: "l700", offset: 12))
+    // TranscriptView scrolls to every new requested y; the restore must arrive within a few layouts.
+    var y: CGFloat = 0, asked: CGFloat?, passes = 0
+    while v.pending != nil, passes < 30 {
+        passes += 1
+        if v.requestedY != asked { asked = v.requestedY; if let r = asked { target = r; y = min(max(0, r), total - height) } }
+        show(y)
+    }
+    #expect(v.pending == nil && v.anchor == kept && abs(y - (tops[700] + 12)) <= 1 && passes < 10, "\(passes) passes, at \(y)")
 }
 
 // spec: note R4 R11: export waits for the My notes save; typing then exporting at once exports the new text

@@ -47,7 +47,7 @@ struct TranscriptView: View {
         }
         .scrollPosition($position)
         .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, rect in
-            if let targetY, abs(rect.minY - targetY) <= 1 { viewport.applied(); self.targetY = nil }
+            if let targetY, abs(rect.minY - targetY) <= 1 { viewport.applied(at: rect.minY); self.targetY = nil }
             viewport.viewport(rect, contentHeight: viewport.contentHeight); publishAnchor()
         }
         .onChange(of: model.followRevision) { viewport.restore(model.follow, lines: model.lines) }
