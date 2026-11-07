@@ -1,4 +1,5 @@
 import DeliaCore
+@testable import DeliaAudio
 import DeliaStore
 import Foundation
 import Synchronization
@@ -290,6 +291,13 @@ final class WriteFailures: Sendable {
     }
 }
 
+/// A recorded WAV written by capture's writer: `samples` samples of 0.25, ended there unless the recording was cut short.
+func writeWav(_ url: URL, samples: Int, ended: Bool = true) throws {
+    let wav = try WavWriter(url)
+    try wav.append(Array(repeating: 0.25, count: samples))
+    if ended { try wav.end(at: samples) }
+}
+
 /// A note saved with every source's WAV of `samples` samples, as a Stop leaves it.
 func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs: Int64 = 1) async throws -> StoredNote {
     var note = try await store.create(startMs: startMs, title: "test", startLocal: "test")
@@ -300,7 +308,7 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     note.body.lines = [NoteLine(id: "old", speaker: "me", startMs: 0, endMs: 1, text: "old transcript")]
     try await store.save(note)
     for source in CaptureSource.allCases {
-        try Data(repeating: 0, count: 44 + samples * 2).write(to: store.folder(note.header.id).appending(path: source.file))
+        try writeWav(store.folder(note.header.id).appending(path: source.file), samples: samples)
     }
     return note
 }
@@ -355,19 +363,18 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     let store = try NoteStore(dir: dir, headerLimit: 262144)
     let note = try await savedNote(store, status: .ready)
     let folder = try store.folder(note.header.id), file = folder.appending(path: "note.json")
-    let system = folder.appending(path: CaptureSource.system.file), wav = try Data(contentsOf: system)
+    let system = folder.appending(path: CaptureSource.system.file)
     let before = try Data(contentsOf: file)
-    try FileManager.default.removeItem(at: system)
-    do { _ = try await store.beginRun(note.header.id, generation: "g", purpose: .retranscribe(.ru), length: { _ in 1 }); Issue.record("partial set accepted") }
-    catch RunStoreError.unavailable {}
-    #expect(try Data(contentsOf: file) == before, "a rejected re-transcription changes nothing")
-    try wav.write(to: system)
-    // Only the second recorded source differs from the Stop length.
-    let systemLonger: @Sendable (URL) throws -> Int = { $0.lastPathComponent == CaptureSource.system.file ? 2 : 1 }
-    do { _ = try await store.beginRun(note.header.id, generation: "g", purpose: .retranscribe(.ru), length: systemLonger); Issue.record("wrong length accepted") }
-    catch RunStoreError.unavailable {}
-    #expect(try Data(contentsOf: file) == before)
-    let (token, accepted) = try await store.beginRun(note.header.id, generation: "g", purpose: .retranscribe(.ru), length: { _ in 1 })
+    // Missing, a real WAV of the wrong length (only the second recorded source), then bytes that are not a WAV.
+    for replace in [nil, { try writeWav(system, samples: 2) }, { try Data(repeating: 0, count: 46).write(to: system) }] as [(() throws -> Void)?] {
+        try? FileManager.default.removeItem(at: system)
+        try replace?()
+        do { _ = try await store.beginRun(note.header.id, generation: "g", purpose: .retranscribe(.ru), length: recordedSampleCount); Issue.record("bad set accepted") }
+        catch RunStoreError.unavailable {}
+        #expect(try Data(contentsOf: file) == before, "a rejected re-transcription changes nothing")
+    }
+    try FileManager.default.removeItem(at: system); try writeWav(system, samples: 1)
+    let (token, accepted) = try await store.beginRun(note.header.id, generation: "g", purpose: .retranscribe(.ru), length: recordedSampleCount)
     #expect(token == RunToken(id: note.header.id, generation: "g", languageRevision: 1))
     #expect(accepted.header.status == .processing && accepted.header.language == .ru && accepted.header.runSequence == 0)
     #expect(accepted.body == note.body, "the old transcript stays until the run saves its own")
@@ -381,8 +388,8 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     let store = try NoteStore(dir: dir, headerLimit: 262144)
     let note = try await savedNote(store, status: .processing), id = note.header.id
     let built = BuiltTranscript(speakers: note.body.speakers, lines: [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1, text: "new")])
-    let (first, _) = try await store.beginRun(id, generation: "first", purpose: .stopped, length: { _ in 1 })
-    let (second, _) = try await store.beginRun(id, generation: "second", purpose: .stopped, length: { _ in 1 })
+    let (first, _) = try await store.beginRun(id, generation: "first", purpose: .stopped, length: recordedSampleCount)
+    let (second, _) = try await store.beginRun(id, generation: "second", purpose: .stopped, length: recordedSampleCount)
     #expect(try await !store.runIsCurrent(first))
     #expect(try await store.runIsCurrent(second))
     #expect(try await !store.runIsCurrent(RunToken(id: id, generation: "second", languageRevision: 1)))
@@ -397,16 +404,16 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     do { _ = try await store.finishRun(second, transcript: built, detected: .und); Issue.record("failed run saved") }
     catch RunStoreError.stale {}
     for purpose in [RunPurpose.stopped, .retranscribe(.ru)] {
-        do { _ = try await store.beginRun(id, generation: "x", purpose: purpose, length: { _ in 1 }); Issue.record("wrong status accepted") }
+        do { _ = try await store.beginRun(id, generation: "x", purpose: purpose, length: recordedSampleCount); Issue.record("wrong status accepted") }
         catch RunStoreError.invalidState {}
     }
     #expect(try await store.load(id) == failed)
-    let (retry, running) = try await store.beginRun(id, generation: "retry", purpose: .retry, length: { _ in 1 })
+    let (retry, running) = try await store.beginRun(id, generation: "retry", purpose: .retry, length: recordedSampleCount)
     #expect(running.header.status == .processing && running.body.error == nil && running.header.runSequence == 0)
     #expect(running.header.language == note.header.language && retry.languageRevision == 0)
-    do { _ = try await store.beginRun(id, generation: "x", purpose: .retry, length: { _ in 1 }); Issue.record("retry of a processing note") }
+    do { _ = try await store.beginRun(id, generation: "x", purpose: .retry, length: recordedSampleCount); Issue.record("retry of a processing note") }
     catch RunStoreError.invalidState {}
-    do { _ = try await store.beginRun(id, generation: "bad_generation", purpose: .stopped, length: { _ in 1 }); Issue.record("bad generation saved") }
+    do { _ = try await store.beginRun(id, generation: "bad_generation", purpose: .stopped, length: recordedSampleCount); Issue.record("bad generation saved") }
     catch NoteFileError.invalid {}
     #expect(try await store.finishRun(retry, transcript: built, detected: .und).body.lines == built.lines)
 }
@@ -451,7 +458,7 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     defer { try? FileManager.default.removeItem(at: dir.root) }
     let store = try NoteStore(dir: dir, headerLimit: 262144)
     let note = try await savedNote(store, status: .processing), id = note.header.id
-    let (token, _) = try await store.beginRun(id, generation: "run", purpose: .stopped, length: { _ in 1 })
+    let (token, _) = try await store.beginRun(id, generation: "run", purpose: .stopped, length: recordedSampleCount)
     _ = try await store.update(id) { $0.body.myNotes = "typed during the run"; $0.header.title = "renamed" }
     let built = BuiltTranscript(speakers: [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true), NoteSpeaker(id: "p2", name: "Person 2", color: 1, isMe: false)],
                                 lines: [NoteLine(id: "l1", speaker: "p2", startMs: 0, endMs: 1, text: "final")])
@@ -503,19 +510,14 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     note.header.recorded = [.microphone, .system] // the system source opened and stayed silent: received false
     try await store.save(note)
     let folder = try store.folder(note.header.id)
-    for (source, samples) in [(CaptureSource.microphone, 100), (.system, 40)] {
-        try Data(repeating: 0, count: 44 + samples * 2).write(to: folder.appending(path: source.file))
-    }
-    let reconciled = Mutex<[String: Int]>([:])
-    let result = try await store.recover(length: { (try Data(contentsOf: $0).count - 44) / 2 }, reconcile: { url, samples in
-        reconciled.withLock { $0[url.lastPathComponent] = samples }
-        let file = try FileHandle(forUpdating: url); defer { try? file.close() }
-        try file.truncate(atOffset: UInt64(44 + samples * 2)) // pads the shorter one with silence
-    })
+    // A crash before Stop: both WAVs were never ended, so their headers still say no data.
+    let mic = folder.appending(path: CaptureSource.microphone.file), system = folder.appending(path: CaptureSource.system.file)
+    try writeWav(mic, samples: 100, ended: false); try writeWav(system, samples: 40, ended: false)
+    let result = try await store.recover(length: recordedSampleCount, reconcile: reconcileRecordedWav)
     #expect(result.pending.map(\.id) == [note.header.id] && result.failures.isEmpty)
-    #expect(reconciled.withLock { $0 } == ["mic.wav": 100, "system.wav": 100], "the longest timeline, for every recorded source")
     let saved = try await store.load(note.header.id)
     #expect(saved.header.status == .processing && saved.header.stopSamples == 100 && saved.header.endMs == 8)
-    for source in CaptureSource.allCases { #expect(try Data(contentsOf: folder.appending(path: source.file)).count == 244) }
+    #expect(try readWav(mic) == Array(repeating: 0.25, count: 100), "the longest timeline")
+    #expect(try readWav(system) == Array(repeating: 0.25, count: 40) + Array(repeating: 0, count: 60), "the shorter source padded with silence")
     #expect(try await store.audioKept(saved.header))
 }

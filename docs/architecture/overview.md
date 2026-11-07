@@ -53,7 +53,7 @@ These are the current direct Delia dependencies, including test-only edges where
 | Windows notes | audio, core, net, speech, store |
 | Windows shell | All six crates; only the shell uses Tauri. |
 | Mac DeliaCore | None |
-| Mac DeliaStore | DeliaCore |
+| Mac DeliaStore | DeliaCore; tests also use DeliaAudio, to write real WAVs and read them with the WAV functions the app passes to the store. |
 | Mac DeliaAudioRT | None |
 | Mac DeliaAudioControl | DeliaAudioRT |
 | Mac DeliaAudio | DeliaCore, DeliaAudioRT, DeliaAudioControl; tests also use DeliaCore. |

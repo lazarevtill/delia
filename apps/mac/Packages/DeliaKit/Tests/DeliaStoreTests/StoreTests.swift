@@ -1,6 +1,7 @@
 // The data folder, atomic writes, the clock, the saved setup state and the free space (docs/architecture/storage.md).
 
 import DeliaCore
+@testable import DeliaAudio
 import Foundation
 import Synchronization
 import Testing
@@ -207,7 +208,7 @@ func validJSONOfTheWrongShapeIsMovedAside(text: String) throws {
     #expect(throws: (any Error).self) { try freeBytes(tmp.appending(path: "no-such")) }
 }
 
-/// A ready note's WAVs of the given sizes, recorded from both sources.
+/// A note recorded from both sources, with capture's WAVs of the given sizes (44 + 2 × samples bytes) for the listed ones.
 private func readyAudio(_ store: NoteStore, startMs: Int64, status: NoteStatus = .ready,
                         bytes: [CaptureSource: Int]) async throws -> String {
     var note = try await store.create(startMs: startMs, title: "test", startLocal: "test")
@@ -215,7 +216,11 @@ private func readyAudio(_ store: NoteStore, startMs: Int64, status: NoteStatus =
     note.header.stopSamples = 1; note.header.endMs = startMs + 1
     if status == .failed { note.body.error = NoteFailure(code: "decode-failed") }
     try await store.save(note)
-    for (source, count) in bytes { try Data(repeating: 0, count: count).write(to: store.folder(note.header.id).appending(path: source.file)) }
+    for (source, count) in bytes {
+        let url = try store.folder(note.header.id).appending(path: source.file)
+        try writeWav(url, samples: (count - 44) / 2)
+        #expect(try Data(contentsOf: url).count == count)
+    }
     return note.header.id
 }
 
@@ -226,8 +231,8 @@ private func readyAudio(_ store: NoteStore, startMs: Int64, status: NoteStatus =
     let failures = WriteFailures()
     let store = try NoteStore(dir: DataDir.at(tmp), headerLimit: 262144, atomicWrite: failures.write)
     let older = try await readyAudio(store, startMs: 1, bytes: [.microphone: 100, .system: 100])
-    let id = try await readyAudio(store, startMs: 2, status: .processing, bytes: [.microphone: 46, .system: 46])
-    let (token, running) = try await store.beginRun(id, generation: "run", purpose: .stopped, length: { _ in 1 })
+    let id = try await readyAudio(store, startMs: 2, status: .processing, bytes: [.microphone: 46, .system: 46]) // one sample each
+    let (token, running) = try await store.beginRun(id, generation: "run", purpose: .stopped, length: recordedSampleCount)
     let built = BuiltTranscript(speakers: [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)], lines: [])
     failures.remaining.withLock { $0 = 1 }
     await #expect(throws: POSIXError.self) { try await store.finishRun(token, transcript: built, detected: .und) }

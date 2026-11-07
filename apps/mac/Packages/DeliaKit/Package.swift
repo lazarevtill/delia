@@ -37,7 +37,9 @@ let package = Package(
         // back on it.
         .target(name: "DeliaNotes", dependencies: ["DeliaCore", "DeliaStore", "DeliaSpeech"]),
         .executableTarget(name: "DeliaSpeechBench", dependencies: ["DeliaSpeech", "DeliaAudio", "DeliaCore"]),
-        .testTarget(name: "DeliaStoreTests", dependencies: ["DeliaStore", "DeliaCore"]),
+        // The store tests write real WAVs with capture's writer and admit, recover and reconcile them with its WAV
+        // functions, which the app passes to the store; the store itself never links audio.
+        .testTarget(name: "DeliaStoreTests", dependencies: ["DeliaStore", "DeliaCore", "DeliaAudio"]),
         .testTarget(name: "DeliaAudioTests", dependencies: ["DeliaAudio", "DeliaCore"]),
         .testTarget(name: "DeliaCaptureHardwareTests", dependencies: ["DeliaAudio", "DeliaStore", "DeliaSpeech", "DeliaCore"]),
         // The speech tests read the references as a recording's WAV is read and find the models folder, as the
