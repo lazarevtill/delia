@@ -87,6 +87,11 @@ class DocChecks(DocsTree):
         self.assertEqual(len(errors), 3, errors)
         for span in ["apps/gen/out/x", "apps/notes/y", "apps/gen/FrameworksX"]:
             self.assertTrue(any(span in e for e in errors), (span, errors))
+        # A .. leaves the generated folder: the path must exist like any other.
+        self.write("docs/specs/x.md", "# X\n\nScope: `apps/gen/Frameworks/../Sources/DefinitelyMissing.swift`.\n")
+        errors = self.errors()
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("apps/gen/Frameworks/../Sources/DefinitelyMissing.swift", errors[0])
 
     def test_good_links_and_paths_pass(self):
         self.write("tools/delia.py", "")

@@ -150,7 +150,8 @@ def _doc_errors(root, doc, generated=()):
         errors.append(f"{rel}:{unclosed}: this code fence is never closed, so the rest of the doc is not checked")
     for n, line in lines:
         for span in CODE.findall(line):
-            if PATH.match(span) and not _exists(root, span) and not (span + "/").startswith(generated):
+            in_generated = ".." not in span.split("/") and (span + "/").startswith(generated)  # a .. can leave the folder
+            if PATH.match(span) and not _exists(root, span) and not in_generated:
                 errors.append(f"{rel}:{n}: `{span}` does not exist")
         for target in LINK.findall(CODE.sub("", line)) + DEFINITION.findall(line):
             path = unquote(re.split(r"[#?]", target, maxsplit=1)[0])
