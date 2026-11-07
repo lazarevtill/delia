@@ -692,7 +692,7 @@ private final class CaptureBox: @unchecked Sendable {
     func keep(_ session: CaptureSession) { lock.withLock { kept = session } }
     func keep(_ handle: HALDevice) { lock.withLock { microphone = handle } }
 }
-private func feed(_ handle: HALDevice, _ value: Float) {
+private func pushSamples(_ handle: HALDevice, _ value: Float) {
     var samples = [Float](repeating: value, count: 16), time = AudioTimeStamp()
     samples.withUnsafeMutableBytes { bytes in
         var list = AudioBufferList(mNumberBuffers: 1,
@@ -701,52 +701,100 @@ private func feed(_ handle: HALDevice, _ value: Float) {
     }
 }
 
+/// A recording paused once and resumed: the microphone has reopened, and the computer's sound open is held at the
+/// barrier, so the Resume, and every command asked for after it, waits.
+@MainActor private struct StalledResume {
+    let controller: RecordingController, store: NoteStore, box: CaptureBox, stalled: ControllerOpenBarrier, id: String
+    init(_ dir: DataDir) async throws {
+        let config = try controllerConfig(), gate = SourceOpenGate(), stalled = ControllerOpenBarrier()
+        let systemOpens = ControllerCounter(), box = CaptureBox()
+        store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+        let controller = RecordingController(store: store, config: config, name: "test")
+        controller.allowed = { Set(CaptureSource.allCases) }
+        controller.configure = { session in
+            box.keep(session)
+            await session.useOpening(gate: gate) { source, _, _, _ in
+                let handle = try controllerHandle(source)
+                if source == .microphone { box.keep(handle) } else if systemOpens.increment() == 2 { stalled.hold() }
+                return handle
+            }
+        }
+        controller.record(); try await waitFor { controller.state == .recording }
+        id = try #require(controller.lastID)
+        await controller.pauseForCheck()
+        controller.resume() // the microphone reopens; the computer's sound stalls, holding the Resume
+        self.controller = controller; self.box = box; self.stalled = stalled
+        try await waitFor { stalled.entered }
+        try await waitFor { try await controller.readLevels().first { $0.info.kind == .microphone }?.connected == true }
+    }
+    /// Feeds 16 samples of `value` to the reopened microphone and waits until the writer has taken them.
+    func feed(_ value: Float) async throws {
+        let before = try await packets()
+        pushSamples(try #require(box.handle), value)
+        try await waitFor { try await packets() > before }
+    }
+    func packets() async throws -> Int { try await controller.readLevels().first { $0.info.kind == .microphone }?.packets ?? 0 }
+    func wav() throws -> [Float] { try readWav(store.folder(id).appending(path: CaptureSource.microphone.file)) }
+    func live() async throws -> [Float] { try await #require(box.session).live(.microphone).samples }
+}
+
 // spec: recording R13 R34 R36
 @MainActor @Test(.timeLimit(.minutes(1)), arguments: [false, true])
 func audioAfterThePauseClickNeverReachesTheWavOrTheLiveTail(stopFirst: Bool) async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
-    let config = try controllerConfig(), gate = SourceOpenGate(), stalled = ControllerOpenBarrier()
-    let systemOpens = ControllerCounter(), box = CaptureBox()
-    defer { stalled.release() }
-    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
-    let controller = RecordingController(store: store, config: config, name: "test")
-    controller.allowed = { Set(CaptureSource.allCases) }
-    controller.configure = { session in
-        box.keep(session)
-        await session.useOpening(gate: gate) { source, _, _, _ in
-            let handle = try controllerHandle(source)
-            if source == .microphone { box.keep(handle) } else if systemOpens.increment() == 2 { stalled.hold() }
-            return handle
-        }
-    }
-    func microphone() async throws -> SourceSnapshot? { try await controller.readLevels().first { $0.info.kind == .microphone } }
-    controller.record(); try await waitFor { controller.state == .recording }
-    let id = try #require(controller.lastID)
-    await controller.pauseForCheck()
-    controller.resume() // the microphone reopens; the computer's sound stalls, holding the Resume
-    try await waitFor { stalled.entered }
-    try await waitFor { try await microphone()?.connected == true }
-    let mic = try #require(box.handle)
-    feed(mic, 0.5) // heard while recording
-    try await waitFor { try await (microphone()?.packets ?? 0) >= 1 }
+    let run = try await StalledResume(dir)
+    defer { run.stalled.release() }
+    try await run.feed(0.5) // heard while recording
     // Longer than alignToleranceMs, so the next packet is placed by its own time, after the click, not joined to this one.
     try await Task.sleep(for: .milliseconds(50))
-    controller.pause() // the click; its device side waits behind the stalled Resume
-    feed(mic, 0.25) // heard after the click, while the window says Paused
-    try await waitFor { try await (microphone()?.packets ?? 0) >= 2 }
+    run.controller.pause() // the click; its device side waits behind the stalled Resume
+    try await run.feed(0.25) // heard after the click, while the window says Paused
     if stopFirst {
-        controller.stop() // Stop overtakes the queued Pause
-        stalled.release()
-        try await waitFor { controller.state == .idle }
+        run.controller.stop() // Stop overtakes the queued Pause
+        run.stalled.release()
+        try await waitFor { run.controller.state == .idle }
     } else {
-        stalled.release()
-        await controller.pauseForCheck() // the queued Pause runs once the Resume has ended
-        try #require(controller.pauseState == .paused)
+        run.stalled.release()
+        await run.controller.pauseForCheck() // the queued Pause runs once the Resume has ended
+        try #require(run.controller.pauseState == .paused)
     }
-    let wav = try readWav(store.folder(id).appending(path: CaptureSource.microphone.file))
-    let live = try await #require(box.session).live(.microphone).samples
+    let wav = try run.wav(), live = try await run.live()
     #expect(wav.filter { $0 != 0 }.count == 16 && !wav.contains(0.25), "only the audio before the click is in the WAV")
     #expect(live.filter { $0 != 0 }.count == 16 && !live.contains(0.25), "and in the live tail")
-    if !stopFirst { controller.stop(); try await waitFor { controller.state == .idle } }
+    if !stopFirst { run.controller.stop(); try await waitFor { run.controller.state == .idle } }
+}
+
+// spec: recording R13 R36
+@MainActor @Test(.timeLimit(.minutes(1))) func stopOvertakingSeveralPausesEndsTheAudioAtTheEarliest() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let run = try await StalledResume(dir)
+    defer { run.stalled.release() }
+    try await run.feed(0.5)
+    try await Task.sleep(for: .milliseconds(50)) // longer than alignToleranceMs
+    run.controller.pause() // Pause A, queued behind the stalled Resume
+    try await run.feed(0.25) // after A
+    run.controller.resume(); run.controller.pause() // Resume B and Pause B, queued too
+    run.controller.stop() // Stop overtakes all three
+    run.stalled.release()
+    try await waitFor { run.controller.state == .idle }
+    let wav = try run.wav(), live = try await run.live()
+    #expect(wav.filter { $0 != 0 }.count == 16 && !wav.contains(0.25), "nothing after Pause A is kept")
+    #expect(live.filter { $0 != 0 }.count == 16 && !live.contains(0.25))
+}
+
+// spec: recording R25 R36
+@MainActor @Test(.timeLimit(.minutes(1))) func stopAfterAnAppliedPauseKeepsWhatAReopenedSourceRecorded() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let run = try await StalledResume(dir) // its first Pause has run; the Resume has reopened the microphone alone so far
+    defer { run.stalled.release() }
+    try await run.feed(0.5) // recorded by the reopened microphone, before any further Pause
+    run.controller.stop()
+    run.stalled.release()
+    try await waitFor { run.controller.state == .idle }
+    let wav = try run.wav(), live = try await run.live()
+    #expect(wav.filter { $0 == 0.5 }.count == 16, "the Pause that already ran does not bind Stop")
+    #expect(live.filter { $0 == 0.5 }.count == 16)
 }

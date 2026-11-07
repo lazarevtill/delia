@@ -12,7 +12,7 @@ import os
     private(set) var state: State = .idle {
         didSet {
             guard state == .idle && oldValue != .idle else { return }
-            pauseState = .running; explicitlyPaused = false; pauseTick = nil
+            pauseState = .running; explicitlyPaused = false; pendingPauses = []
             didBecomeIdle?(); transcription?.captureEnded()
         }
     }
@@ -26,9 +26,10 @@ import os
     /// The last Pause or Resume asked for. Each waits for the one before it, so they reach the session in the order
     /// they were asked for: separate tasks calling an actor have no order.
     private var commands: Task<Void, Never>?
-    /// The instant of the latest Pause click, until a Resume succeeds: the WAVs end there however late the devices
-    /// close, and Stop passes it on when it overtakes the queued Pause (R36).
-    private var pauseTick: UInt64?
+    /// The click instants of the Pauses whose command has not yet run against the session, oldest first. Stop that
+    /// overtakes them ends the audio at the earliest, as they would have; a Pause the session has run binds it no more,
+    /// so what a source reopened since recorded stays (R36, R25).
+    private var pendingPauses: [UInt64] = []
     /// The draft Record attached to, as it was, so a start with no source can make it that draft again (note R16).
     private var attached: NoteHeader?
     /// Every durable change to the recording's note, so no view lists the folder to learn of it; a removed note
@@ -87,7 +88,7 @@ import os
     func record(into draft: String? = nil) {
         guard state == .idle else { return }
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
-        generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pauseTick = nil
+        generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []
         state = .starting; message = ""; stopTick = nil; explicitlyPaused = false
         willStart?()
         transcription?.captureRequested()
@@ -210,7 +211,7 @@ import os
         catch { if current(token, id: id) { message = S.captureSaveFailed() } }
         guard current(token, id: id) else { return }
         do {
-            let result = try await stopCapture(capture, at: tick, pausedAt: pauseTick)
+            let result = try await stopCapture(capture, at: tick, pausedAt: pendingPauses.first)
             guard current(token, id: id) else { return }
             snapshots = result.sources
             let persisted = try await store.load(id)
@@ -272,12 +273,13 @@ import os
     func pause() {
         let tick = mach_continuous_time() // spec: recording R36: the Pause's instant, before any wait
         guard state == .recording, pauseState != .paused, let capture = session else { return }
-        pauseState = .paused; explicitlyPaused = true; transcription?.capturePaused(true); pauseTick = tick
+        pauseState = .paused; explicitlyPaused = true; transcription?.capturePaused(true); pendingPauses.append(tick)
         pauseOperation += 1
         let token = generation, pauseSession = pauseSession
         command { [self] in
             guard current(token), session === capture, state == .recording else { return }
             await pauseSession(capture, tick)
+            pendingPauses.removeAll { $0 == tick }
         }
     }
     func resume() {
@@ -293,7 +295,7 @@ import os
             // An overtaken Resume (a later Pause or Resume) changes nothing, not even the message.
             guard current(token), session === capture, state == .recording, operation == pauseOperation, pauseState == .resuming else { return }
             if failed { message = S.captureSaveFailed() } else if !reopened { message = S.captureNoSource() }
-            if reopened { pauseState = .running; explicitlyPaused = false; pauseTick = nil; transcription?.capturePaused(false) } else { pauseState = .paused }
+            if reopened { pauseState = .running; explicitlyPaused = false; transcription?.capturePaused(false) } else { pauseState = .paused }
         }
     }
     /// Each source's level and state, read only when asked (the island while it shows); nothing is cached here. A
