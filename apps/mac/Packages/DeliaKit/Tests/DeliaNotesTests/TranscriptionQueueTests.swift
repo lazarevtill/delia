@@ -255,6 +255,19 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         await held.release()
     }
     // spec: setup R22 recording R33
+    @Test @MainActor func skippingSeparationDuringARunStillFinishesTheNote() async throws {
+        let store=try store(),id=try await note(store),seen=Seen(),done=Door(),entered=Door(),held=Door(),hold=Mutex(false)
+        seen.ready=done
+        let pool=DecoderPool(plans:["engine":plan],factory:{_ in hold.withLock{$0} ? Words(entered:entered,held:held):Words()})
+        let c=coordinator(store,pool,seen,diarize:true,diarizer:{Turns(missing:{true})})
+        try await ready(c,seen);hold.withLock{$0=true}
+        c.recovered([ResumeCandidate(id:id,endMs:3)]);await entered.wait()
+        // Skip lands while the run, composed with speaker separation, is decoding; its diarizer then turns out missing.
+        await c.separationEnabled(false).value
+        await held.release();await done.wait()
+        #expect(seen.started==2);#expect(try await store.load(id).header.status == .ready)
+    }
+    // spec: setup R22 recording R33
     @Test @MainActor func aDiarizerStillOnItsWayIsWaitedForNotCancelled() async throws {
         let store=try store(),id=try await note(store),seen=Seen(),done=Door(),held=Door(),cancels=Mutex(0),missing=Mutex(true)
         seen.ready=done

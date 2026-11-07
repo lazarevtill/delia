@@ -79,9 +79,11 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         }
     }
     /// Without speaker separation, runs skip the diarizer, and a note waiting for a missing one runs at once.
-    public func separationEnabled(_ value:Bool){
+    /// The returned task ends once the queue has taken the change.
+    @discardableResult public func separationEnabled(_ value:Bool)->Task<Void,Never> {
         parameters.needsDiarization=value
-        if !value {let isDiarizer=loader.isDiarizer;Task {await queue.stopWaiting(for:isDiarizer)}}
+        let isDiarizer=loader.isDiarizer
+        return Task {if !value {await queue.stopWaiting(for:isDiarizer)}}
     }
     public func recovered(_ values:[ResumeCandidate]) {for value in values {captureFinished(value)}}
     public func captureRequested() {
