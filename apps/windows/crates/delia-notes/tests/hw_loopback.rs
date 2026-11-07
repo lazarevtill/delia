@@ -5,7 +5,7 @@
 
 use delia_audio::{SAMPLE_RATE, Source, default_device, read_wav};
 use delia_core::text::{normalized_words, word_distance};
-use delia_notes::{Labels, Notes, NotesEvent, SpeechEngines};
+use delia_notes::{Labels, Notes, NotesEvent, SpeechEngines, SystemRequired};
 use delia_speech::{EngineKind, Recognizer, transcribe};
 use delia_store::notes::NoteStore;
 use std::path::{Path, PathBuf};
@@ -135,6 +135,7 @@ fn a_played_recording_comes_back_as_a_transcript() {
             models_dir: models.clone(),
             downloading: Box::new(|_| false),
         }),
+        std::sync::Arc::new(SystemRequired::new("Delia test")),
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
@@ -288,6 +289,7 @@ fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
             models_dir: models,
             downloading: Box::new(|_| false),
         }),
+        std::sync::Arc::new(SystemRequired::new("Delia test")),
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
@@ -353,6 +355,7 @@ fn record_with_no_model_installed_keeps_the_audio_and_waits_for_the_engine() {
             models_dir: temp.join("models"), // empty: no engine is installed
             downloading: Box::new(|_| true),
         }),
+        std::sync::Arc::new(SystemRequired::new("Delia test")),
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
@@ -414,6 +417,7 @@ fn pause_resume_and_stop_while_paused_keep_one_timeline() {
             models_dir: temp.join("models"), // empty: nothing loads and nothing is decoded
             downloading: Box::new(|_| false),
         }),
+        std::sync::Arc::new(SystemRequired::new("Delia test")),
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
@@ -538,6 +542,94 @@ fn pause_resume_and_stop_while_paused_keep_one_timeline() {
     assert_eq!(notes.waiting(&id), Some(EngineKind::Parakeet));
     // The WAVs hold room audio: gone before the test ends.
     std::fs::remove_dir_all(&temp).unwrap();
+}
+
+/// The system's execution state, as `CallNtPowerInformation` reads it without administrator rights: its
+/// `ES_SYSTEM_REQUIRED` bit is set while any program holds a system-required power request.
+fn execution_state() -> u32 {
+    use windows_sys::Win32::System::Power::{CallNtPowerInformation, SystemExecutionState};
+    let mut state = 0u32;
+    // SAFETY: this level takes no input and writes one u32 into the buffer it is given.
+    let status = unsafe {
+        CallNtPowerInformation(
+            SystemExecutionState,
+            std::ptr::null(),
+            0,
+            (&raw mut state).cast(),
+            size_of::<u32>() as u32,
+        )
+    };
+    assert_eq!(status, 0, "CallNtPowerInformation: NTSTATUS {status:#x}");
+    state
+}
+
+// spec: recording R38
+#[test]
+#[ignore = "hardware: records the microphone and the computer's sound for about 2 s with a pause, with no speech model; plays nothing; DELIA_HW_TESTS=1"]
+fn a_recording_keeps_the_pc_awake_until_stop() {
+    use windows_sys::Win32::System::Power::{ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
+    assert!(
+        std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
+        "a_recording_keeps_the_pc_awake_until_stop opens the audio devices: set DELIA_HW_TESTS=1 to run it"
+    );
+    let before = execution_state();
+    assert_eq!(
+        before & ES_SYSTEM_REQUIRED,
+        0,
+        "another program keeps the PC awake now (`powercfg /requests`, as an administrator, names it), so Delia's \
+         request can't be told apart: run this again once it ends"
+    );
+    let temp = std::env::temp_dir().join(format!("delia-hw-awake-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    let notes = Notes::open(
+        NoteStore::at(temp.join("notes")).unwrap(),
+        std::sync::Arc::new(SpeechEngines {
+            models_dir: temp.join("models"), // empty: nothing loads and nothing is decoded
+            downloading: Box::new(|_| false),
+        }),
+        std::sync::Arc::new(SystemRequired::new("Delia hardware test")),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        delia_audio::audio_retention_bytes(),
+        std::sync::Arc::new(|_| ()),
+    );
+    notes
+        .start(
+            "hw awake".into(),
+            "2026-11-07 00:00".into(),
+            delia_core::note::Language::Auto,
+            None,
+        )
+        .unwrap_or_else(|e| panic!("recording did not start: {e:?}"));
+    let recording = execution_state();
+    std::thread::sleep(Duration::from_secs(1));
+    notes.pause().unwrap();
+    // Both devices are closed: no audio stream keeps the PC awake now, only a power request.
+    let paused = execution_state();
+    std::thread::sleep(Duration::from_secs(1));
+    notes.stop().unwrap();
+    let stopped = execution_state();
+    assert!(notes.wait_idle(Duration::from_secs(30)));
+    // The WAVs hold room audio: gone before anything is checked.
+    std::fs::remove_dir_all(&temp).unwrap();
+    println!(
+        "execution state before {before:#x}, recording {recording:#x}, paused {paused:#x}, stopped {stopped:#x}"
+    );
+    assert_ne!(
+        recording & ES_SYSTEM_REQUIRED,
+        0,
+        "not awake while recording"
+    );
+    assert_ne!(paused & ES_SYSTEM_REQUIRED, 0, "not awake while paused");
+    assert_eq!(
+        paused & ES_DISPLAY_REQUIRED,
+        before & ES_DISPLAY_REQUIRED,
+        "Delia keeps the display on"
+    );
+    assert_eq!(stopped & ES_SYSTEM_REQUIRED, 0, "still awake after Stop");
 }
 
 /// `delia_net::set_installed`, through the only crate allowed on the network's manifest.

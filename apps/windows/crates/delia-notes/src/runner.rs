@@ -518,8 +518,9 @@ fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
     }
 }
 
-/// The runner thread: one job at a time, in the order they were queued.
+/// The runner thread: one job at a time, in the order they were queued, at low priority (R38).
 pub(crate) fn serve(inner: Arc<Inner>, jobs: Receiver<Job>) {
+    crate::power::run_at_low_priority();
     while let Ok(job) = jobs.recv() {
         let id = match &job {
             Job::Stop(id) | Job::Retry(id) | Job::Retranscribe(id, _) => id.clone(),

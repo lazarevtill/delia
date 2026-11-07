@@ -762,6 +762,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn record_awake() -> String {
+        let en = "Recording a call";
+        let ru = "Идёт запись звонка";
+        pick(en, ru).to_string()
+    }
+
     pub fn settings_error_save(a0: &str) -> String {
         let en = "The setting could not be saved: {0}";
         let ru = "Не удалось сохранить настройку: {0}";

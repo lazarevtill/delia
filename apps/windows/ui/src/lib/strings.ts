@@ -613,6 +613,11 @@ export const S = {
     const ru = "Запись не идёт.";
     return pick(en, ru);
   },
+  recordAwake(): string {
+    const en = "Recording a call";
+    const ru = "Идёт запись звонка";
+    return pick(en, ru);
+  },
   settingsErrorSave(a0: string): string {
     const en = "The setting could not be saved: {0}";
     const ru = "Не удалось сохранить настройку: {0}";

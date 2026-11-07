@@ -3,7 +3,7 @@
 //! The recorder: both sources started on one click (R25, R26) onto one timeline, and what opening each one gave.
 //! `Track::start`, `refresh` and `stop` can block on a driver, so nothing here runs on the UI thread.
 
-use delia_audio::{Source, Track, TrackStatus};
+use delia_audio::{Device, Source, Track, TrackStatus, default_device};
 use delia_core::note::SourceKind;
 use delia_store::notes::NoteStore;
 use std::time::Instant;
@@ -17,20 +17,31 @@ pub(crate) struct Recorder {
 }
 
 impl Recorder {
-    /// Opens both sources into the note's folder. Only a WAV that can't be created is an `Io` error: the tracks
-    /// that opened are stopped and the folder is left for the caller to delete.
+    /// Opens both sources on their default devices into the note's folder. Only a WAV that can't be created is an
+    /// `Io` error: the tracks that opened are stopped and the folder is left for the caller to delete.
     pub(crate) fn start(store: &NoteStore, id: &str) -> std::io::Result<Recorder> {
+        Recorder::start_with(store, id, default_device)
+    }
+
+    /// `start` on the devices `pick` gives each source; a test gives none.
+    pub(crate) fn start_with(
+        store: &NoteStore,
+        id: &str,
+        pick: impl Fn(Source) -> Option<Device>,
+    ) -> std::io::Result<Recorder> {
         let origin = Instant::now();
-        let mic = Track::start(
+        let mic = Track::start_on(
             Source::Microphone,
             origin,
             &store.audio_path(id, SourceKind::Microphone),
+            pick(Source::Microphone),
         )?;
         // On an error here the microphone track drops, closing its WAV.
-        let system = Track::start(
+        let system = Track::start_on(
             Source::System,
             origin,
             &store.audio_path(id, SourceKind::System),
+            pick(Source::System),
         )?;
         Ok(Recorder {
             id: id.to_string(),

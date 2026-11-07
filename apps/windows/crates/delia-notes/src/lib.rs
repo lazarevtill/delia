@@ -5,6 +5,7 @@
 //! on a driver, so the monitor and the stop run on their own threads, never the UI thread.
 
 mod engines;
+mod power;
 mod recorder;
 mod runner;
 
@@ -23,6 +24,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub use engines::{Decoder, Engines, SpeechEngines};
+pub use power::{Power, SystemRequired};
 pub use runner::Progress;
 pub use runner::ProgressStage;
 
@@ -80,14 +82,19 @@ pub enum ActionError {
     SaveFailed(String),
 }
 
-/// One open recording, its watch thread and its live transcript thread (R34).
+/// One open recording, its watch thread and its live transcript thread (R34), and the power request that keeps the
+/// PC awake until it ends (R38).
 struct Live {
     recorder: Recorder,
     wake: SyncSender<()>,
     monitor: Option<JoinHandle<()>>,
     live_wake: SyncSender<()>,
     live: Option<JoinHandle<()>>,
+    _awake: Box<dyn Send>,
 }
+
+/// How a recording opens its sources into its note's folder: `Recorder::start`, or a test's stand-in with no device.
+type Open = fn(&NoteStore, &str) -> std::io::Result<Recorder>;
 
 /// The note a start saved before its devices open (R25): a new note, or the draft it records into as the draft was
 /// (note R14).
@@ -108,6 +115,8 @@ impl Begun {
 struct Inner {
     store: NoteStore,
     engines: Arc<dyn Engines>,
+    power: Arc<dyn Power>,
+    open: Open,
     labels: Labels,
     /// R31: the most kept audio of finished notes, in bytes.
     retention_bytes: u64,
@@ -485,19 +494,43 @@ pub struct Notes {
 
 impl Notes {
     /// Loads the list, sweeps the audio of ready notes over the budget (R31), and runs every note that was still
-    /// recording or processing again from stop (R22).
+    /// recording or processing again from stop (R22). `power` keeps the PC awake while a recording runs (R38).
     pub fn open(
         store: NoteStore,
         engines: Arc<dyn Engines>,
+        power: Arc<dyn Power>,
         labels: Labels,
         retention_bytes: u64,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
+    ) -> Notes {
+        Notes::open_with(
+            store,
+            engines,
+            power,
+            labels,
+            retention_bytes,
+            emit,
+            Recorder::start,
+        )
+    }
+
+    /// `Notes::open`, whose recordings open their sources with `open`.
+    fn open_with(
+        store: NoteStore,
+        engines: Arc<dyn Engines>,
+        power: Arc<dyn Power>,
+        labels: Labels,
+        retention_bytes: u64,
+        emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
+        open: Open,
     ) -> Notes {
         let listing = store.list();
         let (jobs, inbox) = mpsc::channel::<runner::Job>();
         let inner = Arc::new(Inner {
             store,
             engines,
+            power,
+            open,
             labels,
             retention_bytes,
             emit,
@@ -658,9 +691,11 @@ impl Notes {
             speakers: Vec::new(),
             lines: Vec::new(),
         };
+        // R38: from the click, so the PC does not sleep while the devices open; every failed start below drops it.
+        let awake = self.inner.power.keep_awake();
         let begun = self.inner.begin(recording, into)?;
         let id = begun.id().to_string();
-        let mut recorder = match Recorder::start(&self.inner.store, &id) {
+        let mut recorder = match (self.inner.open)(&self.inner.store, &id) {
             Ok(recorder) => recorder,
             Err(e) => {
                 self.inner.undo(&begun);
@@ -689,6 +724,7 @@ impl Notes {
             monitor: None,
             live_wake,
             live: None,
+            _awake: awake,
         });
         let monitor = self.spawn_monitor(id.clone(), wake_rx);
         let live_thread = self.spawn_live(id.clone(), language, live_wake_rx);
@@ -1044,8 +1080,8 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::{
-        Begun, Decoder, Engines, Labels, Notes, SpeechEngines, StartError, add_live_line,
-        opened_sources, pin_stop, runner,
+        ActionError, Begun, Decoder, Engines, Labels, Live, Notes, Open, Power, Recorder,
+        SpeechEngines, StartError, add_live_line, opened_sources, pin_stop, runner,
     };
     use delia_audio::{TrackStatus, WavWriter};
     use delia_core::note::{CaptureWarning, Language, Line, Note, NoteStatus, SourceKind};
@@ -1053,9 +1089,41 @@ mod tests {
     use delia_speech::EngineKind;
     use delia_store::note_file::parse_note;
     use delia_store::notes::NoteStore;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
     use std::time::Duration;
+
+    /// R38: counts the power requests taken and ended, and holds none.
+    #[derive(Default)]
+    struct Counted {
+        taken: AtomicUsize,
+        ended: Arc<AtomicUsize>,
+    }
+
+    struct Ends(Arc<AtomicUsize>);
+
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    impl Power for Counted {
+        fn keep_awake(&self) -> Box<dyn Send> {
+            self.taken.fetch_add(1, Ordering::SeqCst);
+            Box::new(Ends(Arc::clone(&self.ended)))
+        }
+    }
+
+    impl Counted {
+        /// (taken, ended).
+        fn counts(&self) -> (usize, usize) {
+            (
+                self.taken.load(Ordering::SeqCst),
+                self.ended.load(Ordering::SeqCst),
+            )
+        }
+    }
 
     fn track(kind: SourceKind, connected: bool) -> TrackStatus {
         TrackStatus {
@@ -1189,6 +1257,7 @@ mod tests {
                 models_dir: root.join("models"),
                 downloading: Box::new(|_| false),
             }),
+            Arc::new(Counted::default()),
             labels.clone(),
             u64::MAX,
             Arc::new(|_| ()),
@@ -1271,11 +1340,23 @@ mod tests {
     }
 
     fn notes_at(name: &str, engines: Arc<Parakeet>) -> (std::path::PathBuf, Notes) {
+        let (root, notes, _) = counted_notes(name, engines, Recorder::start);
+        (root, notes)
+    }
+
+    /// The notes with a power request that counts (R38), whose recordings open their sources with `open`.
+    fn counted_notes(
+        name: &str,
+        engines: Arc<Parakeet>,
+        open: Open,
+    ) -> (std::path::PathBuf, Notes, Arc<Counted>) {
         let root = std::env::temp_dir().join(format!("delia-notes-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let notes = Notes::open(
+        let power = Arc::new(Counted::default());
+        let notes = Notes::open_with(
             NoteStore::at(root.clone()).unwrap(),
             engines,
+            Arc::clone(&power) as Arc<dyn Power>,
             Labels {
                 me: "Me".into(),
                 person: "Person {0}".into(),
@@ -1283,8 +1364,117 @@ mod tests {
             },
             u64::MAX,
             Arc::new(|_| ()),
+            open,
         );
-        (root, notes)
+        (root, notes, power)
+    }
+
+    /// What `start` leaves in the recorder's slot once a device opened, with no device opened and no watch or live
+    /// thread (R25, R38).
+    fn recording_in_slot(notes: &Notes) -> String {
+        let inner = &notes.inner;
+        let begun = inner.begin(recording(1_000), None).unwrap();
+        let recorder = Recorder::start_with(&inner.store, begun.id(), |_| None).unwrap();
+        inner.opened(&begun, Vec::new()).unwrap();
+        let (wake, _) = mpsc::sync_channel(1);
+        let (live_wake, _) = mpsc::sync_channel(1);
+        *inner.recorder.lock().unwrap() = Some(Live {
+            recorder,
+            wake,
+            monitor: None,
+            live_wake,
+            live: None,
+            _awake: inner.power.keep_awake(),
+        });
+        begun.id().to_string()
+    }
+
+    /// Record, as the window calls it.
+    fn record(notes: &Notes) -> Result<String, StartError> {
+        notes.start(
+            "Call".into(),
+            "2026-11-07 10:00".into(),
+            Language::Auto,
+            None,
+        )
+    }
+
+    // spec: recording R25 R38
+    #[test]
+    fn a_start_that_fails_ends_its_power_request() {
+        // The note's WAV can't be created.
+        let (root, notes, power) = counted_notes(
+            "power-io",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |_, _| Err(std::io::Error::other("no WAV")),
+        );
+        assert!(matches!(record(&notes), Err(StartError::Io(_))));
+        assert_eq!(power.counts(), (1, 1), "a failed start");
+        assert_eq!(notes.list().0.len(), 0);
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R25 R38
+    #[test]
+    fn a_start_with_neither_device_ends_its_power_request() {
+        let (root, notes, power) = counted_notes(
+            "power-no-audio",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        assert_eq!(record(&notes), Err(StartError::NoAudio));
+        assert_eq!(power.counts(), (1, 1), "both devices failing");
+        assert_eq!(notes.list().0.len(), 0);
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R38. Quit is the shell's `notes.stop()` on ExitRequested (apps/windows/shell/src/lib.rs).
+    #[test]
+    fn stop_and_quit_while_recording_end_the_power_request_once() {
+        let (root, notes, power) = counted_notes(
+            "power-stop",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        let id = recording_in_slot(&notes);
+        assert_eq!(power.counts(), (1, 0), "held while recording");
+        assert_eq!(record(&notes), Err(StartError::AlreadyRecording));
+        assert_eq!(power.counts(), (1, 0), "Record while recording takes none");
+
+        notes.stop().unwrap();
+        assert_eq!(power.counts(), (1, 1), "Stop, as Quit while recording");
+        assert_eq!(notes.stop(), Err(ActionError::NotRecording));
+        assert_eq!(power.counts(), (1, 1), "a second Stop ends nothing more");
+        assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R36 R38. Quit is the shell's `notes.stop()` on ExitRequested (apps/windows/shell/src/lib.rs).
+    #[test]
+    fn quit_while_paused_ends_the_power_request_once() {
+        let (root, notes, power) = counted_notes(
+            "power-paused",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        recording_in_slot(&notes);
+        notes.pause().unwrap();
+        assert!(notes.status().paused);
+        assert_eq!(
+            power.counts(),
+            (1, 0),
+            "a paused recording keeps the PC awake"
+        );
+
+        notes.stop().unwrap();
+        assert_eq!(power.counts(), (1, 1), "Quit while paused");
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// The note Record starts with, as `start` makes it before `begin`.

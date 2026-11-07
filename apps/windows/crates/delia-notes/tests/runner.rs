@@ -7,7 +7,7 @@ use delia_core::note::{
     CaptureWarning, ErrorCode, Language, Line, Note, NoteStatus, SourceInfo, SourceKind, Speaker,
 };
 use delia_core::transcript::{TimedWord, Turn};
-use delia_notes::{ActionError, Decoder, Engines, Labels, Notes, NotesEvent};
+use delia_notes::{ActionError, Decoder, Engines, Labels, Notes, NotesEvent, SystemRequired};
 use delia_speech::EngineKind;
 use delia_store::notes::NoteStore;
 use std::path::{Path, PathBuf};
@@ -223,6 +223,7 @@ fn open_with_budget(store: NoteStore, engines: Arc<FakeEngines>, retention_bytes
     Notes::open(
         store,
         engines,
+        Arc::new(SystemRequired::new("Delia test")),
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
@@ -243,6 +244,7 @@ fn open_hearing_needs(
     let notes = Notes::open(
         store,
         engines,
+        Arc::new(SystemRequired::new("Delia test")),
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
@@ -372,6 +374,71 @@ fn no_words_give_a_ready_note_with_no_lines() {
     assert_eq!(done.speakers.len(), 1);
     assert!(done.speakers[0].is_me);
     assert!(done.lines.is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// The calling thread's priority, and whether it runs with EcoQoS.
+fn thread_power() -> (i32, bool) {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, GetThreadInformation, GetThreadPriority,
+        THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        THREAD_POWER_THROTTLING_STATE, ThreadPowerThrottling,
+    };
+    let mut state = THREAD_POWER_THROTTLING_STATE {
+        Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
+        ..Default::default()
+    };
+    // SAFETY: the pseudo-handle names the calling thread, and the state is the size the call is told.
+    unsafe {
+        assert_ne!(
+            GetThreadInformation(
+                GetCurrentThread(),
+                ThreadPowerThrottling,
+                (&raw mut state).cast(),
+                size_of::<THREAD_POWER_THROTTLING_STATE>() as u32,
+            ),
+            0,
+            "{}",
+            std::io::Error::last_os_error()
+        );
+        (
+            GetThreadPriority(GetCurrentThread()),
+            state.StateMask & THREAD_POWER_THROTTLING_EXECUTION_SPEED != 0,
+        )
+    }
+}
+
+// spec: recording R38
+#[test]
+fn the_run_after_stop_goes_at_low_priority() {
+    use windows_sys::Win32::System::Threading::{
+        THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
+    };
+    let (root, store) = temp_store("low-priority");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let engines = FakeEngines::new();
+    // The decoder loads on the thread that runs the note.
+    let seen = Arc::new(Mutex::new(None));
+    let heard = Arc::clone(&seen);
+    *engines.before.lock().unwrap() = Some(Box::new(move || {
+        *heard.lock().unwrap() = Some(thread_power());
+    }));
+
+    let notes = open(store, engines);
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        Some((THREAD_PRIORITY_BELOW_NORMAL, true)),
+        "below normal, with EcoQoS"
+    );
+    assert_eq!(
+        thread_power(),
+        (THREAD_PRIORITY_NORMAL, false),
+        "only the runner's own thread"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1589,6 +1656,7 @@ fn a_sweep_after_a_run_tells_the_app_which_note_lost_its_audio() {
     let notes = Notes::open(
         store,
         FakeEngines::new(),
+        Arc::new(SystemRequired::new("Delia test")),
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),

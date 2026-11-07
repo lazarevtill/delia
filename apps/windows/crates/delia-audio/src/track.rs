@@ -204,7 +204,8 @@ impl Track {
         Track::start_on(source, origin, wav, default_device(source))
     }
 
-    fn start_on(
+    /// `start` on `device`: `None` is a source with no device, which a test uses to record without hardware.
+    pub fn start_on(
         source: Source,
         origin: Instant,
         wav: &Path,
