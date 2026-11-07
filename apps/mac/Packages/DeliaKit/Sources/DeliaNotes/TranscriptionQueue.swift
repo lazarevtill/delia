@@ -1,0 +1,72 @@
+// The final runs after Stop, launch recovery, Retry and re-transcription (docs/specs/setup.md R22, docs/specs/recording.md
+// R22, R30): one at a time, each once its engine is ready, woken by model events rather than a timer, and stopped
+// while a recording runs.
+import Foundation
+import DeliaSpeech
+
+public struct ModelReady:Sendable,Equatable {public let set:String,generation:Int
+    public init(set:String,generation:Int){self.set=set;self.generation=generation}}
+/// One note's run as it was asked for: its id, the language revision it saw and the engine it needs.
+public struct PendingTranscription:Sendable,Equatable {
+    public let id:String,revision:Int,engineSet:String
+    public init(id:String,revision:Int,engineSet:String){self.id=id;self.revision=revision;self.engineSet=engineSet}
+}
+public actor TranscriptionQueue {
+    private var waitingFor:[String:Set<String>]=[:]
+    private var pending:[PendingTranscription]=[],ready:[String:Int]=[:],blocked:[String:Int]=[:],completed=Set<String>(),liveActive=false
+    private var active:(PendingTranscription,UUID,Task<Void,Never>)?
+    private let run:@Sendable(PendingTranscription)async throws->Void
+    private let failed:@Sendable(PendingTranscription,String)async->Void
+    private let unavailable:@Sendable(PendingTranscription,ModelAvailabilityError)async->Int
+    /// `unavailable` returns the generation a set must pass before it counts as ready again.
+    public init(run:@escaping @Sendable(PendingTranscription)async throws->Void,
+        failed:@escaping @Sendable(PendingTranscription,String)async->Void,
+        unavailable:@escaping @Sendable(PendingTranscription,ModelAvailabilityError)async->Int) {
+        self.run=run;self.failed=failed;self.unavailable=unavailable
+    }
+    private func key(_ item:PendingTranscription)->String {item.id+":"+String(item.revision)}
+    /// Queues a request once: a request already queued, running or done for the same revision changes nothing, and a
+    /// newer request of a note replaces its older one.
+    public func enqueue(_ request:PendingTranscription) {
+        guard !completed.contains(key(request)),active?.0 != request,!pending.contains(request) else {return}
+        pending.removeAll{$0.id==request.id};pending.append(request);startNext()
+    }
+    /// Queues an accepted Retry or re-transcription, which may repeat a revision already done.
+    public func retry(_ request:PendingTranscription) {completed.remove(key(request));enqueue(request)}
+    public func modelReady(_ event:ModelReady) {
+        guard event.generation>(blocked[event.set] ?? -1),event.generation>(ready[event.set] ?? -1) else {return}
+        ready[event.set]=event.generation;startNext()
+    }
+    public func modelUnavailable(_ set:String,generation:Int) {ready[set]=nil;blocked[set]=max(blocked[set] ?? -1,generation)}
+    /// Recording stops the final run in progress, which goes back to the front of the queue, and holds the queue
+    /// until it ends.
+    public func recordingChanged(active:Bool) {liveActive=active;if active {self.active?.2.cancel()} else {startNext()}}
+    /// Waits for the final run in progress, its decode and lease included, to end.
+    public func waitForFinalRelease() async {let task=active?.2;await task?.value}
+    private func startNext() {
+        guard active==nil,!liveActive,let index=pending.firstIndex(where:{Set([$0.engineSet]).union(waitingFor[key($0)] ?? []).allSatisfy{ready[$0] != nil}}) else {return}
+        let item=pending.remove(at:index),ticket=UUID()
+        let task=Task.detached(priority:.utility) {
+            var requeue=false,done=false
+            do {try await self.run(item);done=true}
+            catch let error as ModelAvailabilityError {
+                // Remove this cache *before* awaiting the second cache's invalidation.
+                await self.park(item,set:error.set)
+                let generation=await self.unavailable(item,error)
+                await self.modelUnavailable(error.set,generation:generation);requeue=true
+            } catch {
+                if Task.isCancelled || error is CancellationError {requeue=true}
+                else {await self.failed(item,"transcription-failed")}
+            }
+            await self.finished(item,ticket:ticket,requeue:requeue,done:done)
+        }
+        active=(item,ticket,task)
+    }
+    private func park(_ item:PendingTranscription,set:String) {ready[set]=nil;waitingFor[key(item),default:[]].insert(set)}
+    private func finished(_ item:PendingTranscription,ticket:UUID,requeue:Bool,done:Bool) {
+        guard active?.1==ticket else {return};active=nil
+        if done {completed.insert(key(item))}
+        if requeue,!pending.contains(where:{$0.id==item.id}) {pending.insert(item,at:0)}
+        startNext()
+    }
+}

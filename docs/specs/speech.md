@@ -2,7 +2,7 @@
 
 How a recording becomes words with their times on the computer: the engines, the chunks, the word times and the English, Spanish and Russian references in `shared/fixtures/speech/`, with the settings in `shared/config/speech.json` and the code in `apps/windows/crates/delia-speech`, `apps/mac/Packages/DeliaCore` and `apps/mac/Packages/DeliaKit`.
 
-Windows integrates speech into recording and notes. Mac implements Parakeet inference in a separate package used by opt-in hardware tests, the bench and the DeliaNotes runner and live worker; the Mac app does not link it.
+Windows integrates speech into recording and notes. Mac implements Parakeet inference in a separate package used by opt-in hardware tests, the bench and the DeliaNotes runner and live worker, which the Mac app composes ([Recording and transcription](recording.md) R30).
 
 ## What the user sees
 

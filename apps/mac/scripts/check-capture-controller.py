@@ -11,7 +11,8 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
     package = Path(temporary)
     tests = package / 'Tests'; tests.mkdir()
     for relative in ['apps/mac/App/RecordingController.swift', 'apps/mac/App/PermissionController.swift',
-                     'apps/mac/App/SetupController.swift', 'apps/mac/App/CaptureRunCheck.swift',
+                     'apps/mac/App/SetupController.swift', 'apps/mac/App/CaptureRunCheck.swift', 'apps/mac/App/SetupModelBridge.swift',
+                     'apps/mac/AppTests/TranscriptionIntegrationTests.swift', 'apps/mac/AppTests/IntegrationTests.swift',
                      'apps/mac/App/Generated/Strings.swift', 'apps/mac/AppTests/RecordingControllerTests.swift',
                      'apps/mac/AppTests/CaptureRunCheckTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
@@ -26,6 +27,8 @@ let package = Package(name: "CaptureControllerChecks", platforms: [.macOS(.v26)]
     targets: [.testTarget(name: "CaptureControllerTests", dependencies: [
         .product(name: "DeliaCore", package: "DeliaCore"),
         .product(name: "DeliaAudio", package: "DeliaKit"),
-        .product(name: "DeliaStore", package: "DeliaKit")], path: "Tests")])
+        .product(name: "DeliaStore", package: "DeliaKit"),
+        .product(name: "DeliaNotes", package: "DeliaKit"),
+        .product(name: "DeliaSpeech", package: "DeliaKit")], path: "Tests")])
 '''.replace('CORE', core).replace('KIT', kit))
     subprocess.run(['swift', 'test', '--package-path', str(package)], check=True)

@@ -4,7 +4,7 @@ App-owned requests in `apps/windows/crates/delia-net/src/download.rs` and the Ma
 
 ## Destinations
 
-The Windows app's explicit HTTP client downloads models. It sends no call content, account id, telemetry or analytics. The Mac app makes no network request. The DeliaNet library in its packages downloads models from the same hosts by the same rules, sending nothing about the user or their calls, but the app does not link it. The Mac speech module loads local models through FluidAudio with its model hub offline and its logger set once to `.fault` with the console mirror off, before loading. It never calls FluidAudio's download or automatic model-loading recovery methods. Neither app implements calendar access, summaries, update checks or an MCP server.
+The Windows app's explicit HTTP client downloads models. It sends no call content, account id, telemetry or analytics. The Mac app's only network requests are its model steps' downloads ([Guided setup](../specs/setup.md) R21), through the DeliaNet library: GETs of the pinned files of `models-mac.json`, from the same hosts by the same rules, sending nothing about the user or their calls. The Mac speech module loads local models through FluidAudio with its model hub offline and its logger set once to `.fault` with the console mirror off, before loading. It never calls FluidAudio's download or automatic model-loading recovery methods. Neither app implements calendar access, summaries, update checks or an MCP server.
 
 | Host | When | What it receives |
 |---|---|---|

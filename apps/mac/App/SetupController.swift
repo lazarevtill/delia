@@ -3,6 +3,7 @@
 
 import DeliaAudio
 import DeliaCore
+import DeliaNotes
 import DeliaStore
 import Foundation
 import Observation
@@ -24,8 +25,8 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category
 @MainActor
 @Observable
 final class SetupController {
-    /// Every Mac step in definition order; a new step goes here and into `run`.
-    private static let steps = [
+    /// Every Mac step but the model steps, in definition order; a new step goes here and into `run`.
+    private static let baseSteps = [
         StepDef(id: "os-version", needsUser: false, dependsOn: []),
         StepDef(id: "disk-space", needsUser: false, dependsOn: []),
         StepDef(id: "mic-test", needsUser: true, dependsOn: []),
@@ -35,6 +36,10 @@ final class SetupController {
     /// Whether setup was complete at launch, before any step ran: if not, the window opens on Setup (R13).
     let completeAtLaunch: Bool
     private var runner: SetupRunner
+    /// The model steps of `model-steps-mac.json`, after the base steps; their work reports each set's state.
+    private let modelSteps: [ModelStep]
+    private var modelHealth: [String: ModelState] = [:]
+    private var modelPercent: [String: Int] = [:]
     private let dir: DataDir
     private let config: SetupConfig
     /// False when the saved state could not be read at launch: saving would lose its done and skipped steps, so this
@@ -42,7 +47,7 @@ final class SetupController {
     private let writable: Bool
 
     /// The runner over the saved state (R7); it fails only on an invalid step list (R10).
-    init(dir: DataDir, config: SetupConfig) throws {
+    init(dir: DataDir, config: SetupConfig, modelSteps: [ModelStep] = []) throws {
         var saved: [String: StepState] = [:]
         var writable = true
         do {
@@ -52,18 +57,56 @@ final class SetupController {
             log.error("could not read the setup state, so this launch does not save it: \(code, privacy: .public)")
             writable = false
         }
-        let runner = try SetupRunner(steps: Self.steps, maxParallel: config.maxParallel, saved: saved)
+        // A download step needs disk space; a load step needs its set's download.
+        let steps = Self.baseSteps + modelSteps.map { step in
+            StepDef(id: step.id, needsUser: false,
+                dependsOn: step.load ? modelSteps.filter { $0.set == step.set && !$0.load }.map(\.id) : ["disk-space"])
+        }
+        let runner = try SetupRunner(steps: steps, maxParallel: config.maxParallel, saved: saved)
         completeAtLaunch = runner.isComplete
+        self.modelSteps = modelSteps
         self.runner = runner
         self.dir = dir
         self.config = config
         self.writable = writable
     }
 
-    var states: [(String, StepState)] { runner.states }
-    var isComplete: Bool { runner.isComplete }
+    /// The runner's states, with each model step showing its set's current work (R21): a done step whose set is being
+    /// verified or loaded again runs, and one whose set went missing or failed to load fails, with Retry.
+    var states: [(String, StepState)] {
+        runner.states.map { id, state in
+            guard let set = modelSteps.first(where: { $0.id == id })?.set, let health = modelHealth[set] else { return (id, state) }
+            switch health {
+            case .failed(let code): return (id, .failed(S.setupFailDownload(code)))
+            case .downloading, .loading, .queued: return (id, state == .done ? .running : state)
+            case .ready: return (id, state)
+            }
+        }
+    }
+    var isComplete: Bool { states.allSatisfy { $0.1 == .done || $0.1 == .skipped } }
     /// The steps that are done or skipped (R8).
-    var done: Int { runner.states.count(where: { $0.1 == .done || $0.1 == .skipped }) }
+    var done: Int { states.count(where: { $0.1 == .done || $0.1 == .skipped }) }
+
+    func modelAvailability(_ set: String, state: ModelState) {
+        modelHealth[set] = state
+        if state != .downloading { modelPercent[set] = nil } // a new download starts from its own first report
+    }
+    /// Bytes verified or downloaded of the set's total, kept as a whole percent so a redraw follows only its change.
+    func modelProgress(_ set: String, done: Int, total: Int) {
+        guard total > 0 else { return }
+        let value = Int(Double(min(max(done, 0), total)) * 100 / Double(total))
+        if modelPercent[set] != value { modelPercent[set] = value }
+    }
+    /// The percent a download step shows while its set downloads.
+    func percent(_ id: String) -> Int? {
+        guard let step = modelSteps.first(where: { $0.id == id }), !step.load, modelHealth[step.set] == .downloading else { return nil }
+        return modelPercent[step.set]
+    }
+    /// Starts a model step's work instead of `run`; true when `id` is a model step.
+    var modelStart: ((String) -> Bool)?
+    func modelEvent(_ event: SetupEvent) { apply(event) }
+    var modelRetry: ((String) -> Void)?
+    var modelSkipped: ((String) -> Void)?
 
     var permissionCheck: (() -> Void)?
     func permissionChanged(_ source: CaptureSource, state: PermissionController.State) {
@@ -76,8 +119,16 @@ final class SetupController {
         }
     }
     func start() { apply(.start) }
-    func retry(_ id: String) { apply(.retry(id)) }
-    func skip(_ id: String) { apply(.userSkipped(id)) }
+    /// Retry of a model step whose set failed asks for the set's work again, also for a done step that a launch's check
+    /// or a run found missing; its saved state stays.
+    func retry(_ id: String) {
+        if let set = modelSteps.first(where: { $0.id == id })?.set, case .failed = modelHealth[set] {
+            modelHealth[set] = .queued
+            apply(.retry(id)); modelRetry?(set); return
+        }
+        apply(.retry(id))
+    }
+    func skip(_ id: String) { apply(.userSkipped(id)); modelSkipped?(id) }
     func rerun(_ id: String) {
         apply(.rerun(id))
         if id == "mic-test" || id == "system-audio-test" { permissionCheck?() }
@@ -95,6 +146,7 @@ final class SetupController {
             }
         }
         for case .startStep(let id) in effects {
+            if modelStart?(id) == true { continue }
             Task { apply(await Self.run(id, dir: dir, config: config)) }
         }
     }

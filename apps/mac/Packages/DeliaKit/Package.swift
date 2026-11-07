@@ -36,9 +36,9 @@ let package = Package(
         .target(name: "DeliaFluidDiarizer", dependencies: ["DeliaSpeech", "DeliaCore", .product(name: "FluidAudio", package: "FluidAudio")]),
         // Model downloads use only system frameworks; no other Delia module is needed.
         .target(name: "DeliaNet"),
-        // A note's transcription: the decoder pool's runs, the pipeline's effects and the live worker. No module depends
-        // back on it.
-        .target(name: "DeliaNotes", dependencies: ["DeliaCore", "DeliaStore", "DeliaSpeech"]),
+        // A note's transcription: the decoder pool's runs, the pipeline's effects, the live worker and the queues that
+        // read a recording's WAVs. No module depends back on it.
+        .target(name: "DeliaNotes", dependencies: ["DeliaCore", "DeliaStore", "DeliaSpeech", "DeliaAudio"]),
         .executableTarget(name: "DeliaSpeechBench", dependencies: ["DeliaSpeech", "DeliaAudio", "DeliaCore"]),
         // The store tests write real WAVs with capture's writer and admit, recover and reconcile them with its WAV
         // functions, which the app passes to the store; the store itself never links audio.
@@ -49,7 +49,8 @@ let package = Package(
         // Windows crate's dev-dependencies do; the app never links speech to audio or store this way.
         .testTarget(name: "DeliaSpeechTests", dependencies: ["DeliaSpeech", "DeliaFluidDiarizer", "DeliaAudio", "DeliaStore", "DeliaCore"]),
         .testTarget(name: "DeliaSpeechBenchTests", dependencies: ["DeliaSpeechBench"]),
-        .testTarget(name: "DeliaNotesTests", dependencies: ["DeliaNotes", "DeliaSpeech", "DeliaStore", "DeliaCore"]),
+        // The queue tests write real WAVs with capture's writer, as a recording leaves them.
+        .testTarget(name: "DeliaNotesTests", dependencies: ["DeliaNotes", "DeliaSpeech", "DeliaStore", "DeliaCore", "DeliaAudio"]),
         // loopback.py is the tests' local HTTP server, started with python3; it is not compiled.
         .testTarget(name: "DeliaNetTests", dependencies: ["DeliaNet"], exclude: ["loopback.py"]),
     ]

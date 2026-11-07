@@ -1,0 +1,189 @@
+// The app's transcription composition (docs/specs/setup.md R21, R22, docs/specs/recording.md R22, R29, R30, R32, R34):
+// capture's transitions, model setup work, the final queue and live work. Its capture callbacks schedule work and
+// return, so Record and Stop never wait for a model.
+import Foundation
+import DeliaCore
+import DeliaAudio
+import DeliaSpeech
+import DeliaStore
+/// App-owned composition; callbacks do no model work on the Record/Stop stack.
+@MainActor public final class TranscriptionCoordinator {
+    public let store:NoteStore,pool:DecoderPool
+    private var parameters:RunParameters
+    private let liveConfig:LiveParameters,budget:Int64
+    private let download:ModelWorkQueue.Action,cancelDownload:@Sendable(String)async->Void,loader:ModelLoader
+    private let diarizer:@Sendable()throws->any DiarizationEngine
+    private let speakerNames:[NoteSpeaker]
+    private let saved:@MainActor (StoredNote)->Void,progress:@MainActor (RunProgress)->Void
+    private let retained:@MainActor (RetentionUpdate)->Void,modelState:@MainActor (String,Int,ModelState)->Void
+    private let liveClock:LiveClock
+    private var liveDrain:Task<Void,Never>?
+    private var transition:Task<Void,Never>?
+    private var liveTask:Task<Void,Never>?,epoch=UUID(),recordingID:String?,captureGeneration="",revision=0
+    private var reader:(@Sendable(CaptureSource)async throws->TranscriptionSlice)?
+    public var runStarted:@MainActor (RunToken)->Void = {_ in}
+    public var liveGap:@MainActor (CaptureSource,Int)->Void = {_,_ in}
+    private var liveViewVisible=false,acceptsLive=false
+    private var checkpoint=LiveProgress(),liveSequence=0,paused=false,ready=Set<String>()
+    /// The latest generation each set's setup work reported.
+    private var generations:[String:Int]=[:]
+    public lazy var queue=TranscriptionQueue(run:{[weak self] request in
+        guard let self else {throw CancellationError()};try await self.process(request)
+    },failed:{[weak self] request,_ in
+        guard let self else{return};await self.noteFailed(request)
+    },unavailable:{[weak self] request,error in
+        guard let self else{return 0};return await self.invalidate(request,error:error)
+    })
+    public lazy var models=ModelWorkQueue(download:download,load:{[loader] in try await loader.load($0)},cancelDownload:cancelDownload,
+        changed:{[weak self] set,generation,state in await self?.modelChanged(set,generation:generation,state:state)})
+    public init(store:NoteStore,pool:DecoderPool,parameters:RunParameters,live:LiveParameters,budget:Int64,
+        download:@escaping ModelWorkQueue.Action,cancelDownload:@escaping @Sendable(String)async->Void,loader:ModelLoader,
+        diarizer:@escaping @Sendable()throws->any DiarizationEngine,speakerNames:[NoteSpeaker],
+        saved:@escaping @MainActor (StoredNote)->Void,progress:@escaping @MainActor (RunProgress)->Void,
+        retained:@escaping @MainActor (RetentionUpdate)->Void,modelState:@escaping @MainActor (String,Int,ModelState)->Void,liveClock:LiveClock = .continuous()) {
+        self.liveClock=liveClock
+        self.store=store;self.pool=pool;self.parameters=parameters;liveConfig=live;self.budget=budget
+        self.download=download;self.cancelDownload=cancelDownload;self.loader=loader;self.diarizer=diarizer
+        self.speakerNames=speakerNames;self.saved=saved;self.progress=progress;self.retained=retained;self.modelState=modelState
+    }
+    public var waiting:@MainActor (String,Bool)->Void = {_,_ in}
+    /// Plan 4 sends the OR of recording-note inspector visibility and island hover-card visibility.
+    /// Default false; opening a window or selecting a note alone is not live demand.
+    public func setLiveViewVisible(_ visible:Bool) {
+        guard liveViewVisible != visible else {return}
+        liveViewVisible=visible;cancelLive()
+        if visible {requestLive()}
+    }
+    private func requestLive() {
+        guard let id=recordingID else {return};let expected=epoch
+        Task {
+            await transition?.value
+            guard current(expected,id:id) else {return};await restartLive()
+        }
+    }
+    /// shortcut: a note already waiting for a missing diarizer keeps waiting for it after Skip, until the next launch
+    /// runs it again without speaker separation (R22); release it here if that wait matters.
+    public func separationEnabled(_ value:Bool){parameters.needsDiarization=value}
+    public func recovered(_ values:[ResumeCandidate]) {for value in values {captureFinished(value)}}
+    public func captureRequested() {
+        stopAccepting();changeRecording(true)
+    }
+    private func changeRecording(_ active:Bool) {
+        let previous=transition
+        transition=Task {await previous?.value;await pool.admission.recordingChanged(active);await queue.recordingChanged(active:active)}
+    }
+    public func captureStarted(id:String,generation:String,read:@escaping @Sendable(CaptureSource)async throws->TranscriptionSlice) {
+        stopAccepting();recordingID=id;captureGeneration=generation;reader=read;checkpoint=LiveProgress();liveSequence=0;paused=false
+        acceptsLive=true;requestLive()
+        // The recording note's engine downloads first; Record has not waited for it.
+        let key=parameters.engineKey;Task {await models.prioritize(key)}
+    }
+
+    /// Called synchronously after the capture controller reads its Stop tick.
+    public func stopAccepting(){acceptsLive=false;cancelLive()}
+    private func cancelLive(){
+        epoch=UUID();let previous=liveDrain,task=liveTask;task?.cancel();liveTask=nil
+        if task != nil {liveDrain=Task{await previous?.value;await task?.value}}
+    }
+    public func drainLive() async {await liveDrain?.value}
+    public func captureEnded() {
+        stopAccepting();recordingID=nil;reader=nil
+        changeRecording(false)
+    }
+    /// Queues a note saved processing, after Stop or launch recovery, and puts its engine first.
+    public func captureFinished(_ value:ResumeCandidate) {
+        waiting(value.id,!ready.contains(parameters.engineKey))
+        Task {
+            guard let note=try? await store.load(value.id),note.header.status == .processing else{return}
+            await queue.enqueue(PendingTranscription(id:value.id,revision:note.header.languageRevision ?? 0,engineSet:parameters.engineKey))
+            await models.prioritize(parameters.engineKey)
+        }
+    }
+    public func capturePaused(_ value:Bool){paused=value;cancelLive();if !value {requestLive()}}
+    /// A setup step's start or its Retry click: asks for the set's download and first load.
+    public func retryModels(_ set:String){Task{await models.request(set)}}
+    /// Saves the note's language and its next revision first; a recording's live lines restart under it. The store
+    /// refuses a change once Stop has saved its end (`invalidState`), and a failed save changes nothing.
+    public func setLanguage(id:String,to language:MeetingLanguage) async throws {
+        let note=try await store.load(id)
+        let updated=try await store.setLanguage(id,expectedRevision:note.header.languageRevision ?? 0,to:language)
+        saved(updated)
+        if recordingID==id {revision=updated.header.languageRevision ?? 0;cancelLive();requestLive()}
+    }
+    /// Retry of a failed note or re-transcription of a ready one: refused while the engine is not ready, then admitted
+    /// by the store, which saves processing, before it is queued.
+    public func accept(id:String,purpose:RunPurpose) async throws {
+        guard ready.contains(parameters.engineKey) else {throw ModelAvailabilityError.unavailable(parameters.engineKey)}
+        let (_,note)=try await store.beginRun(id,generation:UUID().uuidString,purpose:purpose,length:{try recordedSampleCount($0)})
+        saved(note)
+        await queue.retry(PendingTranscription(id:id,revision:note.header.languageRevision ?? 0,engineSet:parameters.engineKey))
+    }
+    private func modelChanged(_ set:String,generation:Int,state:ModelState) async {
+        modelState(set,generation,state);generations[set]=generation
+        if state == .ready {ready.insert(set);await queue.modelReady(ModelReady(set:set,generation:generation));await restartLive()}
+        else {ready.remove(set)}
+    }
+    /// A set that was ready and went missing or failed to load is forgotten until a Retry readies it again. A set
+    /// still on its way, or failed and waiting for its Retry, keeps its work: its next ready wakes the note.
+    private func invalidate(_ request:PendingTranscription,error:ModelAvailabilityError) async->Int {
+        waiting(request.id,true)
+        guard ready.remove(error.set) != nil else {return (generations[error.set] ?? 1)-1}
+        let generation=await models.invalidate(error.set)
+        modelState(error.set,generation,.failed(error == .unavailable(error.set) ? "model-unavailable":"model-load-failed"))
+        return generation
+    }
+    private func noteFailed(_ request:PendingTranscription) async {
+        guard let note=try? await store.load(request.id),(note.header.languageRevision ?? 0)==request.revision else{return}
+        // NoteRunner persists actual pipeline failures. A stale/deleted request never damages another revision.
+        saved(note)
+    }
+    private func process(_ request:PendingTranscription) async throws {
+        let note=try await store.load(request.id)
+        waiting(request.id,false)
+        // A stale request is dropped, and a note already saved ready, as by a run cancelled after that save, never
+        // runs again from the start.
+        guard (note.header.languageRevision ?? 0)==request.revision,note.header.status == .processing else{return}
+        let io=RunIO(length:{try recordedSampleCount($0)},read:{try readWav($0,offset:$1,count:$2)},diarize:{[diarizer] url,total,progress in
+            let engine=try diarizer()
+            return try await engine.diarize(total:total,read:{try readWav(url,offset:$0,count:$1)},progress:progress)
+        },sweep:{[store,budget] in try await store.sweepAvailability(budget:budget)},publish:{[weak self] note in
+            await self?.publishCurrent(note)
+        },started:{[weak self] token in await self?.runStarted(token)},progress:{[weak self] value in await self?.publishProgress(value)},retention:{[weak self] values in await self?.retained(values)})
+        try await NoteRunner(store:store,pool:pool).run(id:request.id,purpose:.stopped,parameters:parameters,io:io,expected:RunExpectation(note.header))
+    }
+    private func publishCurrent(_ note:StoredNote) async {
+        guard let latest=try? await store.load(note.header.id),latest.header.runGeneration==note.header.runGeneration,
+              latest.header.languageRevision==note.header.languageRevision else{return};saved(latest)
+    }
+    private func publishProgress(_ event:RunProgress) async {
+        guard (try? await store.runIsCurrent(event.token))==true else{return};progress(event)
+    }
+    private func current(_ expected:UUID,id:String)->Bool {epoch==expected && recordingID==id && !paused && acceptsLive && liveViewVisible}
+    private func restartLive() async {
+        if let id=recordingID {waiting(id,!ready.contains(parameters.engineKey))}
+        guard liveTask==nil,liveViewVisible,acceptsLive,!paused,ready.contains(parameters.engineKey),let id=recordingID,let reader else{return}
+        let expected=epoch,capture=captureGeneration
+        guard let note=try? await store.load(id),current(expected,id:id),liveTask==nil else{return}
+        revision=note.header.languageRevision ?? 0;let language=revision,checkpoint=checkpoint
+        let inputs=LiveInputs(read:reader,current:{[weak self] in await self?.current(expected,id:id) ?? false},publish:{[weak self] source,lines in
+            guard let self else {throw CancellationError()}
+            try await self.publishLive(lines,source:source,expected:expected,id:id,capture:capture,language:language)
+        },gap:{[weak self] source,count in await self?.liveGap(source,count)})
+        liveTask=Task(priority:.userInitiated) {
+            await queue.waitForFinalRelease()
+            guard current(expected,id:id) else{return}
+            do {try await runLive(pool:pool,key:parameters.engineKey,sources:CaptureSource.allCases,config:liveConfig,
+                transcript:parameters.transcript,progress:checkpoint,inputs:inputs,clock:liveClock,catchUp:true)}
+            catch let error as ModelAvailabilityError {_ = await invalidate(PendingTranscription(id:id,revision:language,engineSet:parameters.engineKey),error:error)}
+            catch {} // Live lines are a preview: the final run after Stop transcribes the whole recording.
+            if epoch==expected {liveTask=nil}
+        }
+    }
+    private func publishLive(_ lines:[NoteLine],source:CaptureSource,expected:UUID,id:String,capture:String,language:Int) async throws {
+        guard current(expected,id:id),revision==language else {throw CancellationError()}
+        liveSequence+=1;let sequence=liveSequence
+        let note=try await store.replaceLive(id,captureGeneration:capture,languageRevision:language,sequence:sequence,
+            source:source,lines:lines,speakers:speakerNames)
+        guard current(expected,id:id),revision==language,let note else{return};saved(note)
+    }
+}

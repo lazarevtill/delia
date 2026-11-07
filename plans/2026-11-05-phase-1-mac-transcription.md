@@ -8,7 +8,7 @@
 
 **Tech Stack:** Observed Swift 6.4.2 / Xcode 27.2 (the prerequisite does not enforce an exact compiler pin), Swift 6 strict concurrency, Swift Testing, macOS 26+ / arm64; Foundation, URLSession, CryptoKit, Core ML, Observation and Darwin. FluidAudio **exactly 0.18.2**, revision `e396cf780c4abf8e395087467c0585d3b0d17f68`, enabling only its `Diarizer` trait in addition to ASR. No TTS, NemoTextProcessing, HTTP library, Python runtime dependency or cloud service. Python standard-library loopback/scoring tools are test tools only. Product sherpa-onnx 1.13.8 is required for diarization in Task 4B; ASR remains Parakeet Ultra only (Task 9).
 
-**Spec:** `plans/delia-mac-design.md` §§1–4, 6–12 wins for Mac. Recording R1–R12, R18–R35 and capture's R36; speech R1–R11; voice-prints R1–R6; models R1–R6; setup R1–R16 plus the explicit Mac additions R17/R18; the Mac note schema. Read `docs/README.md`, the design, the committed capture plan for context, `docs/platforms/mac.md` and the indexed engine-gate evidence, then the prerequisite code. No speech-gate implementation-plan file exists in f3cd812; do not require one. Owner decisions in this request override older shared wording.
+**Spec:** `plans/delia-mac-design.md` §§1–4, 6–12 wins for Mac. Recording R1–R12, R18–R35 and capture's R36; speech R1–R11; voice-prints R1–R6; models R1–R6; setup R1–R20 plus the explicit Mac additions R21/R22; the Mac note schema. Read `docs/README.md`, the design, the committed capture plan for context, `docs/platforms/mac.md` and the indexed engine-gate evidence, then the prerequisite code. No speech-gate implementation-plan file exists in f3cd812; do not require one. Owner decisions in this request override older shared wording.
 
 **Status:** drafting probes are recorded below. The latest drafting recheck found `decision.variant: ultra`, `decision.russian: parakeet`, `status: selected`; the current Mac docs record its accepted owner battery baseline. This revision does not reproduce that engine-only baseline. Verify the complete gate acceptance again at implementation, not only this decision field. The tuned offline diarizer **fails the real boundary speaker-count gate**; Task 4B is selected. These are explicit acceptance gates, not passes inferred from a successful build. Implementation starts after the engine gate and capture prerequisites land; the system gate must pass before app implementation starts.
 
@@ -62,7 +62,7 @@ The implementation base is **f3cd8120bdd0eaf450ecd3ec0265302526e5e78c**, branch 
 
 Swift package path abbreviations in this table resolve to `apps/mac/Packages/<package>/Sources/<module>/`. App paths resolve to `apps/mac/App/`; scripts to `apps/mac/scripts/`. Files explicitly marked “create”/“complete new file” below are additions, not APIs asserted to exist at f3cd812.
 
-Doc anchors checked at that commit: `docs/specs/recording.md` Rules R1–R36 (Mac paragraphs at R13–R17, R22, R25, R30, R31 and R36); `note.md#mac-envelope` and R1–R9; `setup.md` R1–R16 (R17/R18 are new here); `speech.md` R1–R11; `voice-prints.md` R1–R6; `models.md` R1–R6. Shared rules often describe Windows; append explicit Mac behavior, never silently replace Windows prose. `docs/platforms/mac.md`, architecture/{configuration,dependencies,overview,privacy,repository,storage}, operations/{build,ci}, development/{hardware-tests,strings,tools,writing-docs} and generated `docs/README.md` exist. `plans/delia-mac-design.md` and `plans/2026-11-04-phase-1-mac-capture.md` are tracked at f3cd812. Design §§4 (Speech), 6 (Look and presence), 7 (Power), 11 (What changes elsewhere, and when) and 12 (First run with no setup) exist. Their older alternatives and capture-plan listings do not override the landed code or the owner rulings retained here.
+Doc anchors checked at that commit: `docs/specs/recording.md` Rules R1–R36 (Mac paragraphs at R13–R17, R22, R25, R30, R31 and R36); `note.md#mac-envelope` and R1–R9; `setup.md` R1–R20 (Mac R21/R22 are new here); `speech.md` R1–R11; `voice-prints.md` R1–R6; `models.md` R1–R6. Shared rules often describe Windows; append explicit Mac behavior, never silently replace Windows prose. `docs/platforms/mac.md`, architecture/{configuration,dependencies,overview,privacy,repository,storage}, operations/{build,ci}, development/{hardware-tests,strings,tools,writing-docs} and generated `docs/README.md` exist. `plans/delia-mac-design.md` and `plans/2026-11-04-phase-1-mac-capture.md` are tracked at f3cd812. Design §§4 (Speech), 6 (Look and presence), 7 (Power), 11 (What changes elsewhere, and when) and 12 (First run with no setup) exist. Their older alternatives and capture-plan listings do not override the landed code or the owner rulings retained here.
 
 ### Compile and commit order
 
@@ -2762,7 +2762,7 @@ The settings are a measured candidate: `diarizerAccepted:false` deliberately pre
 
 **Interfaces — Consumes:** existing `SetupRunner(steps:maxParallel:saved:)`, `SetupEvent`, `SetupEffect.startStep`, `SetupState`, ModelCatalog, decoder pool, recording callbacks and ResumeCandidate. **Produces:** byte progress + ModelState, prioritized model work, Retry download action, processing/pending flag and one event-driven final queue. Existing setup maxParallel and pure shared fixture semantics remain unchanged.
 
-**Rules restated:** setup R1/R2 starts eligible automatic steps in definition order up to maxParallel and advances only after dependencies are done; R3 user-waiting steps use no slot; R4 failure frees a slot and Retry resets only that failed step; R5 skip propagates to dependents; R6 rerun resets dependencies/dependents but refuses a reset touching running work; R7 restores only done/skipped and preserves an unreadable saved-state file; R8 all done/skipped is complete; R9 invalid/unknown events do nothing; R10 rejects duplicate ids, missing dependencies, cycles and maxParallel below one; R11 compares validated dotted numeric OS versions; R12 disk preflight; R14 exposes Retry/Skip/Run again actions; R15 revalidates missing installed sets before start; R16 remains the capture permission/probe rule. Add Mac R17 for verified model installation plus first load, and Mac R18 for pending-note wakeup/model-independent Record; do not renumber the shared rules. Design §12 step 3 downloads the active note's engine first; step 6 Record never waits. Processing notes waiting for models keep all audio and automatically run after the needed engine becomes loadable. Retry download is a click, not an idle reconnect loop. R22 startup recovery requeues valid pending notes once. Every event/async callback is checked against its captured note/revision/generation. Live takes priority over final work without blocking capture or Stop.
+**Rules restated:** setup R1/R2 starts eligible automatic steps in definition order up to maxParallel and advances only after dependencies are done; R3 user-waiting steps use no slot; R4 failure frees a slot and Retry resets only that failed step; R5 skip propagates to dependents; R6 rerun resets dependencies/dependents but refuses a reset touching running work; R7 restores only done/skipped and preserves an unreadable saved-state file; R8 all done/skipped is complete; R9 invalid/unknown events do nothing; R10 rejects duplicate ids, missing dependencies, cycles and maxParallel below one; R11 compares validated dotted numeric OS versions; R12 disk preflight; R14 exposes Retry/Skip/Run again actions; R15 revalidates missing installed sets before start; R16 remains the capture permission/probe rule. Add Mac R21 for verified model installation plus first load, and Mac R22 for pending-note wakeup/model-independent Record; do not renumber the shared rules. Design §12 step 3 downloads the active note's engine first; step 6 Record never waits. Processing notes waiting for models keep all audio and automatically run after the needed engine becomes loadable. Retry download is a click, not an idle reconnect loop. R22 startup recovery requeues valid pending notes once. Every event/async callback is checked against its captured note/revision/generation. Live takes priority over final work without blocking capture or Stop.
 
 - [ ] **1. Write failing scheduler/controller tests.** Add `recordDoesNotAwaitModels` with a suspended model promise, `currentEngineDownloadsBeforeOptionalSets`, `installedButLoadFailedIsNotReady`, `retryDownloadResumesAndThenLoads`, `installEventRunsPendingNotesOnce`, `launchRebuildsPendingQueue`, `staleLanguageInstallDoesNotSelectEngine`, `recordPreemptsFinalAndReleasesBeforeLive`, and `noTimerWhileWaitingForModel`. Fake model completion/order and await explicit continuations, not wall-clock sleeps. Start Record and Stop while the download remains suspended; assert capture start/Stop cutoff/saved processing happen and no ASR activity begins. Repeat the same installed event twice; count one admitted run.
 
@@ -2934,7 +2934,7 @@ private actor Counter {
     var value=0
     func increment(){value+=1}
 }
-// spec: recording R33 R34 setup R17
+// spec: recording R33 R34 setup R21
 @Test func optionalDownloadCannotLoadDiarizerDuringRecording() async throws {
     let admission=ModelAdmission(),downloaded=Signal(),loaded=Counter()
     await admission.recordingChanged(true)
@@ -2954,7 +2954,7 @@ private final class TestDecoder:SpeechEngine,Sendable {
     let chunkPlan=ChunkPlan(maxSamples:16000,quietWindow:160,search:1600)
     func decode(_ samples:[Float],at offset:Double) async->[TimedWord]? {[]}
 }
-// spec: setup R15 R17 R18 recording R22
+// spec: setup R15 R21 R22 recording R22
 @Test func parakeetDisappearingAfterReadyParksAndFreshReadyResumesExactlyOnce() async throws {
     let root=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -3719,7 +3719,7 @@ import Testing
 import DeliaNotes
 import DeliaStore
 // Compiled in the existing CaptureControllerTests host harness; no DeliaAppIntegration module.
-// spec: setup R17 R18 recording R34 R35
+// spec: setup R21 R22 recording R34 R35
 @Test @MainActor func setupRetryDoesNotReplayAnOldFailureAndLoadCanFinishBeforeItsStepStarts() throws {
     let steps=try JSONDecoder().decode([ModelStep].self,from:Data(#"[{"id":"download","set":"engine","load":false},{"id":"load","set":"engine","load":true}]"#.utf8))
     var events:[String]=[],requests=0
@@ -3785,7 +3785,7 @@ private struct IntegrationDecoder:SpeechEngine {
     let chunkPlan=ChunkPlan(maxSamples:16000,quietWindow:160,search:1600)
     func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {[]}
 }
-// spec: setup R14 R15 R17 R18 recording R22
+// spec: setup R14 R15 R21 R22 recording R22
 @Test @MainActor func completedSetupMissingModelVisibleRetryResumesExactlyOnce() async throws {
     let dir=try DataDir.at(FileManager.default.temporaryDirectory.appending(path:UUID().uuidString))
     defer{try? FileManager.default.removeItem(at:dir.root)}
