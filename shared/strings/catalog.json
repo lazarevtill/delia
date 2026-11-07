@@ -36,6 +36,14 @@
       "en": "{0} of {1} done",
       "ru": "Готово {0} из {1}"
     },
+    "setup.summary": {
+      "en": "Setting up Delia: {0} of {1} done",
+      "ru": "Настройка Delia: готово {0} из {1}"
+    },
+    "setup.ready": {
+      "en": "Ready",
+      "ru": "Всё готово"
+    },
     "setup.step.os-version": {
       "en": "Checking the system version",
       "ru": "Проверка версии системы"
@@ -219,6 +227,10 @@
     "notes.speaker.others": {
       "en": "Others",
       "ru": "Собеседники"
+    },
+    "notes.status.draft": {
+      "en": "Not recorded yet",
+      "ru": "Ещё не записано"
     },
     "notes.status.recording": {
       "en": "Recording",
@@ -443,6 +455,10 @@
     "notes.meta.status": {
       "en": "{0} · {1} min · {2}",
       "ru": "{0} · {1} мин · {2}"
+    },
+    "notes.meta.draft": {
+      "en": "{0} · {1}",
+      "ru": "{0} · {1}"
     },
     "nav.label": {
       "en": "Pages",

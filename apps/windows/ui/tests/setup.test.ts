@@ -1,7 +1,7 @@
 // spec: setup R8
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actions, newest, progress } from "../src/lib/setup.ts";
+import { actions, newest, progress, summary } from "../src/lib/setup.ts";
 import type { StepState, StepView } from "../src/lib/setup.ts";
 
 const ALL: StepState[] = ["pending", "running", "waitingForUser", "done", "failed", "skipped"];
@@ -9,6 +9,21 @@ const ALL: StepState[] = ["pending", "running", "waitingForUser", "done", "faile
 function step(id: string, state: StepState): StepView {
   return { id, state, reason: null, needsUser: false, progress: null };
 }
+
+// spec: setup R13
+test("the progress summary shows until setup is complete, then Ready until the next launch", () => {
+  const running = [step("a", "done"), step("b", "running")];
+  const finished = [step("a", "done"), step("b", "skipped")];
+  // A launch before setup was complete: the summary, then Ready once it completes.
+  assert.deepEqual(summary(running, false), { kind: "progress", done: 1, total: 2 });
+  assert.deepEqual(summary(finished, false), { kind: "ready" });
+  // The next launch, setup complete: nothing, ever again.
+  assert.equal(summary(finished, true), null);
+  // A step run again later shows its progress, and its end shows no Ready.
+  assert.deepEqual(summary(running, true), { kind: "progress", done: 1, total: 2 });
+  // Before the window has the steps, it shows nothing rather than a false Ready.
+  assert.equal(summary([], false), null);
+});
 
 test("progress counts done and skipped steps", () => {
   const steps = ALL.map((state, i) => step(`s${i}`, state));

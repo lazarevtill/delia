@@ -5,6 +5,11 @@ export type Page = "home" | "notes" | "settings" | "setup";
 
 const PAGES: Page[] = ["home", "notes", "settings", "setup"];
 
+/** The sidebar's pages: Setup only when setup was not complete at launch (setup R13); Settings keeps the steps (R14). */
+export function sidebar(setupCompleteAtLaunch: boolean): Page[] {
+  return setupCompleteAtLaunch ? PAGES.filter((page) => page !== "setup") : PAGES;
+}
+
 /** The page the hash names; Home when it names none. */
 export function pageOf(url: URL): Page {
   return PAGES.find((page) => `#${page}` === url.hash) ?? "home";

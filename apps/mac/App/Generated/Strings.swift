@@ -80,6 +80,18 @@ enum S {
         return fill(pick(en, ru), [a0, a1])
     }
 
+    static func setupSummary(_ a0: String, _ a1: String) -> String {
+        let en = "Setting up Delia: {0} of {1} done"
+        let ru = "Настройка Delia: готово {0} из {1}"
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func setupReady() -> String {
+        let en = "Ready"
+        let ru = "Всё готово"
+        return pick(en, ru)
+    }
+
     static func setupStepOsVersion() -> String {
         let en = "Checking the system version"
         let ru = "Проверка версии системы"
@@ -353,6 +365,12 @@ enum S {
     static func notesSpeakerOthers() -> String {
         let en = "Others"
         let ru = "Собеседники"
+        return pick(en, ru)
+    }
+
+    static func notesStatusDraft() -> String {
+        let en = "Not recorded yet"
+        let ru = "Ещё не записано"
         return pick(en, ru)
     }
 
@@ -690,6 +708,12 @@ enum S {
         let en = "{0} · {1} min · {2}"
         let ru = "{0} · {1} мин · {2}"
         return fill(pick(en, ru), [a0, a1, a2])
+    }
+
+    static func notesMetaDraft(_ a0: String, _ a1: String) -> String {
+        let en = "{0} · {1}"
+        let ru = "{0} · {1}"
+        return fill(pick(en, ru), [a0, a1])
     }
 
     static func navLabel() -> String {

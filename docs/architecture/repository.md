@@ -48,7 +48,7 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 | `shared/fixtures/recording` | Pipeline traces, Auto language decisions and retention ordering. [Recording](../specs/recording.md). |
 | `shared/fixtures/mac-capture` | Pure timeline alignment cases replayed by Mac tests, with Windows pending. [Recording](../specs/recording.md). |
 | `shared/fixtures/mac-note` | Mac header/body note envelope fixtures replayed by Mac tests, with Windows pending. [Note file](../specs/note.md#mac-envelope). |
-| `shared/fixtures/note` | Valid and invalid JSON notes, version 1 notes and what they are written as, and exact Markdown exports. [Note file](../specs/note.md). |
+| `shared/fixtures/note` | Valid and invalid JSON notes, version 1 and 2 notes and what they are written as, and exact Markdown exports. [Note file](../specs/note.md). |
 | `shared/fixtures/models` | Redirect URL and host cases. [Model downloads](../specs/models.md). |
 | `shared/fixtures/speech` | Five WAV references, English/Spanish/Russian transcripts, English word times, speaker truth and provenance; sanitized energy captures and source hashes for parser tests. [Speech](../specs/speech.md), [Hardware tests](../development/hardware-tests.md). |
 | `shared/fixtures/voice-prints` | Print normalization, centroids, fragment merge, quantization and links between parts. [Voice prints](../specs/voice-prints.md). |
