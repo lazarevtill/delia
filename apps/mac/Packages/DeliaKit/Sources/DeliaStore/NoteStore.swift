@@ -255,10 +255,15 @@ public actor NoteStore {
         }
     }
     /// The counterpart of `removeUnstarted` for a draft Record attached to: it is the draft it was, with the My notes
-    /// typed meanwhile (note R16).
+    /// typed meanwhile (note R16). The unstarted capture's WAVs, which hold no audio as no source enrolled, go first,
+    /// so the next Record can create them again; a failed removal throws and leaves the note as it was.
     public func revertUnstarted(_ id: String, to draft: NoteHeader) throws -> StoredNote {
-        try update(id) { note in
+        let dir = try folder(id), remove = removeRetainedFile
+        return try update(id) { note in
             guard draft.id == id, note.header.recorded.isEmpty, note.header.status == .recording else { throw NoteFileError.invalid }
+            for source in CaptureSource.allCases where FileManager.default.fileExists(atPath: dir.appending(path: source.file).path) {
+                try remove(dir.appending(path: source.file))
+            }
             note.header.title = draft.title; note.header.startMs = draft.startMs; note.header.startLocal = draft.startLocal
             note.header.sources = draft.sources; note.header.status = .ready
             note.header.captureGeneration = nil; note.header.captureSequence = nil

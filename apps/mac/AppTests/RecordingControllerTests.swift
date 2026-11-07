@@ -517,12 +517,14 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     #expect(try await store.list().notes.map(\.id) == [draft.header.id])
     controller.allowed = { [.microphone] }
     controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
-    let second = try await store.create(startMs: 2, title: "private-title", startLocal: "2026-11-06 09:01", status: .ready)
+    // The retry goes into the same draft: the failed start left none of its WAVs behind.
+    let second = try await store.update(draft.header.id) { $0.header.title = "private-title" }
     published = []
     controller.record(into: second.header.id)
     try await waitFor { controller.state == .recording }
     let recording = try await store.load(second.header.id)
-    #expect(recording.header.status == .recording && recording.header.title == "private-title" && recording.header.startMs > 2)
+    #expect(recording.header.status == .recording && recording.header.title == "private-title" && recording.header.startMs > 1)
+    #expect(recording.body.myNotes == "typed before Record")
     #expect(published.first == .recording && controller.lastID == second.header.id)
     #expect(!(await controller.readLevels()).isEmpty)
     controller.pause(); #expect(controller.pauseState == .paused && controller.paused)
@@ -560,4 +562,35 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     #expect(controller.pauseState == .paused && controller.message == S.captureNoSource() && opens.value == 2)
     controller.stop(); try await waitFor { controller.state == .idle }
     #expect(controller.pauseState == .running)
+}
+
+// spec: note R16 recording R25
+@MainActor @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func aSessionThatCannotBeMadeLeavesTheDraftADraftOrSaysTheRollbackFailed(rollbackFails: Bool) async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig()
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, removeRetainedFile: { url in
+        if rollbackFails { throw POSIXError(.EPERM) }
+        try FileManager.default.removeItem(at: url)
+    })
+    let draft = try await store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-06 09:00", status: .ready)
+    // A file where the session creates its system WAV makes the session fail after the attach, before any source enrolls.
+    let stale = try store.folder(draft.header.id).appending(path: CaptureSource.system.file)
+    try Data().write(to: stale)
+    let controller = RecordingController(store: store, config: config, name: "test")
+    var published: [NoteStatus] = []
+    controller.noteChanged = { published.append($0.header.status) }
+    controller.allowed = { [.microphone] }
+    controller.record(into: draft.header.id)
+    try await waitFor { controller.state == .idle }
+    let note = try await store.load(draft.header.id)
+    if rollbackFails {
+        #expect(note.header.status == .recording && published == [.recording])
+        #expect(controller.message == S.errorUnexpected("rollback-failed"))
+    } else {
+        #expect(note.header.status == .ready && note.header.title == S.noteNew() && note.header.startMs == 1)
+        #expect(published == [.recording, .ready] && controller.lastID == nil && controller.message == S.captureSaveFailed())
+        #expect(!FileManager.default.fileExists(atPath: stale.path))
+    }
 }

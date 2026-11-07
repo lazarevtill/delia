@@ -135,10 +135,11 @@ import os
                 guard current(token, id: id), state != .stopping else { return }
                 let failed = try await store.load(id)
                 guard current(token, id: id), state != .stopping else { return }
-                if failed.header.recorded.isEmpty { try await unstarted(id) }
+                var undone = true
+                if failed.header.recorded.isEmpty { undone = await rollBack(id) }
                 else { noteChanged(try await store.update(id) { $0.header.status = .failed; $0.body.error = NoteFailure(code: "audio-unreadable") }) }
                 guard current(token, id: id), state != .stopping else { return }
-                session = nil; note = nil; lastID = nil; state = .idle; message = S.captureNoSource(); return
+                session = nil; note = nil; lastID = nil; state = .idle; message = undone ? S.captureNoSource() : S.errorUnexpected("rollback-failed"); return
             }
             if let tick = stopTick { await finish(at: tick) } else {
                 state = .recording
@@ -151,7 +152,13 @@ import os
             guard current(token) else { return }
             if let session { _ = try? await stopCapture(session, at: stopTick ?? mach_continuous_time()) }
             guard current(token) else { return }
-            session = nil; state = .idle; message = S.captureSaveFailed()
+            var text = S.captureSaveFailed()
+            // A start that failed before any source enrolled is undone, as when no source opens (R25).
+            if let id = note?.header.id, (try? await store.load(id))?.header.recorded.isEmpty == true, current(token) {
+                if await rollBack(id) { note = nil; lastID = nil } else { text = S.errorUnexpected("rollback-failed") }
+                guard current(token) else { return }
+            }
+            session = nil; state = .idle; message = text
         }
     }
     func statusChanged(_ value: CaptureSnapshot) async {
@@ -201,9 +208,10 @@ import os
             guard current(token, id: id) else { return }
             let recorded = persisted.header.recorded
             if recorded.isEmpty {
-                try await unstarted(id)
+                let undone = await rollBack(id)
                 guard current(token, id: id) else { return }
-                note = nil; lastID = nil; session = nil; state = .idle; message = S.captureNoSource(); return
+                note = nil; lastID = nil; session = nil; state = .idle
+                message = undone ? S.captureNoSource() : S.errorUnexpected("rollback-failed"); return
             }
             let folder = try store.folder(id)
             let complete = result.isComplete && recorded.allSatisfy { (try? recordedSampleCount(folder.appending(path: $0.file))) == result.samples }
@@ -237,10 +245,14 @@ import os
             catch { if current(token), self.session === session { message = S.captureSaveFailed() } }
         }
     }
-    /// A draft Record attached to becomes that draft again (published); a note Record made is removed (recording R25).
-    private func unstarted(_ id: String) async throws {
-        if let draft = attached, draft.id == id { noteChanged(try await store.revertUnstarted(id, to: draft)) }
-        else { try await store.removeUnstarted(id); noteRemoved(id) }
+    /// Undoes a start in which no source enrolled (recording R25): a draft Record attached to becomes that draft again,
+    /// a note Record made is removed, and either is published. A failed rollback is logged by its code and returns false.
+    private func rollBack(_ id: String) async -> Bool {
+        do {
+            if let draft = attached, draft.id == id { noteChanged(try await store.revertUnstarted(id, to: draft)) }
+            else { try await store.removeUnstarted(id); noteRemoved(id) }
+            return true
+        } catch { log.error("rollback-failed"); return false }
     }
     /// Pause wins over a Resume in progress: the state changes at once, the live worker is told, and the session's
     /// pause invalidates the pending reopen. Each device operation runs once.

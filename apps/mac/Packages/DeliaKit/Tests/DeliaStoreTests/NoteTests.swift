@@ -536,10 +536,15 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(try await store.audioKept(draft.header) == false)
     let attached = try await store.attachCapture(draft.header.id, startMs: 20, startLocal: "2026-11-06 09:01", title: "Meeting", generation: "g1")
     #expect(attached.header.status == .recording && attached.header.startMs == 20 && attached.header.captureGeneration == "g1" && attached.header.title == "Meeting")
+    // The unstarted capture's WAVs go with a revert, so the next Record can create them again; a refused revert keeps them.
+    let wavs = try CaptureSource.allCases.map { try store.folder(draft.header.id).appending(path: $0.file) }
+    for wav in wavs { try Data(repeating: 0, count: 44).write(to: wav) }
     try await store.participate(draft.header.id, generation: "g1", source: .microphone)
     await #expect(throws: NoteFileError.self) { try await store.revertUnstarted(draft.header.id, to: draft.header) }
+    #expect(wavs.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
     var again = try await store.load(draft.header.id); again.header.recorded = []; try await store.save(again)
     let reverted = try await store.revertUnstarted(draft.header.id, to: draft.header)
+    #expect(!wavs.contains { FileManager.default.fileExists(atPath: $0.path) })
     #expect(reverted.header.status == .ready && reverted.header.captureGeneration == nil && reverted.header.endMs == nil)
     #expect(reverted.header.title == "draft" && reverted.header.startMs == 10 && reverted.header.startLocal == "2026-11-06 09:00")
     _ = try await store.attachCapture(draft.header.id, startMs: 30, startLocal: "2026-11-06 09:02", title: "Again", generation: "g2")
