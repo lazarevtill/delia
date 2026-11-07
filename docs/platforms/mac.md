@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, setup steps, note-store and audio capture modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, and capture acceptance with store-scale and quiet-CPU evidence. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, setup steps, note-store and audio capture modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, capture acceptance with store-scale and quiet-CPU evidence, and the measured rejection of FluidAudio's diarizer. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
 
 ## Identity
 
@@ -425,3 +425,35 @@ The source/configuration and environment artifacts below share that folder and t
 | `shared/config/gigaam-reference-requirements.txt` | `e3816160add0a358db67d72516ff1c06c0970048cfbecacbe93cccb5d35fac5e` |
 
 The informational rnnt pin comes from [the sherpa-onnx conversion](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-giga-am-v3-russian-2025-12-16/tree/0424d62637b37d8b7b1eb0f75a04d78dec55fdcc), revision `0424d62637b37d8b7b1eb0f75a04d78dec55fdcc`. Its URLs, sizes and hashes are preserved in the private manifest and the reproducible hardware recipe; the Windows manifest is unchanged.
+
+## Diarizer qualification
+
+No Mac diarizer is accepted, and the app does not tell voices apart. FluidAudio 0.18.2's offline diarizer (pyannote segmentation, a 256-dimensional WeSpeaker embedding, PLDA and VBx clustering on Core ML) was measured once, with a bounded settings search, and is **rejected**. `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/FluidDiarization.swift` keeps its adapter for diagnosis only: no manifest row installs its models, nothing in the app or a pipeline calls it, and it loads the files with `MLModel` directly, never through FluidAudio's downloader. Delia distributes none of these model files, so `NOTICE.md` lists none of them. FluidAudio's offline diarizer writes timing lines (`[Profiling] …`, counts and milliseconds only) to standard error, which its logger setting does not silence.
+
+The models are the snapshot of `FluidInference/speaker-diarization-coreml` at revision `7eab74f3463c736418d0eb10296261ae581146c9` (2026-10-12): 21 files, 21,599,417 bytes, the `Segmentation`, `FBank` (CPU only), `Embedding` and `PldaRho` Core ML models and `plda-parameters.json`. The search ran FluidAudio's defaults (threshold .60, Fa .07, Fb .80, segmentation step .20, embedding minimum 1.00 s) and every combination of threshold .30/.15, Fa .04/.12, Fb .30/.80, step .10/.20 and embedding minimum .40/1.00 s: 33 configurations, batch sizes 8, overlapping turns kept and no speaker count given. Each ran on `two-voices.wav`, `ami-es2004a.wav` and the held-out AMI EN2005a excerpt (789.36 s, four speakers, the AMI annotations moved by 68.33 s), scored on the Windows 10 ms grid with the best one-to-one mapping on single-speaker speech, before and after the fragment merge ([Voice prints](../specs/voice-prints.md) R2). The prints are the WeSpeaker `embedSpans` output of each turn's first 10 s.
+
+Configuration 25 (threshold .15, Fa .12, Fb .30, step .10, embedding minimum .40 s) was the best for short meetings:
+
+| Reference | Raw people / correct | Merged people / correct | Mixed people | Overlap kept / true |
+|---|---:|---:|---:|---:|
+| `two-voices.wav` (2 speakers) | 2 / 95.277 % | 2 / 95.277 % | 0 | 0 / 0 s |
+| `ami-es2004a.wav` (4 speakers) | 4 / 81.914 % | 4 / 81.914 % | 2 | 9.17 / 18.40 s |
+| EN2005a, held out (4 speakers) | 6 / 80.320 % | 5 / 80.335 % | 0 | 41.01 / 65.10 s merged; 42.48 s raw |
+
+Across parts ([Voice prints](../specs/voice-prints.md) R6), the Windows cross-part recording cut into 60 s parts (197.24 s, four parts) put 95.409 % of the English speech on the right person, with one person per English reader at every link similarity from .20 to .70; the peak footprint was 471,597,800 bytes. The rejection comes from a real long meeting: AMI TS3003b, 2,210.304 s in two parts of at most 1,800 s, with four speakers, gave six people at link similarity .20 and .30 and seven from .40 to .70, with 82.859 % correct and 33.77 of 150.79 s of overlap kept. No link similarity gives four. Its peak footprint, 740,738,008 bytes on a 16 GiB Mac, does not show that an 8 GB Mac can run it.
+
+These are drafting measurements from 2026-11-05 on an Apple M3, 16 GiB, macOS 27.0.1, made with a probe over the same calls from a scratch copy of the repository that was not a git checkout, so no tested SHA exists and they are not an acceptance. The committed adapter, run with configuration 25, found the same 2 and 4 people on `two-voices.wav` and `ami-es2004a.wav`, with finite 256-dimensional prints. The ignored folder `_prive/transcription/drafting-fluid-diarizer/` holds every configuration's turns and scores, the held-out annotations, the cross-part and TS3003b outputs and truths, the scoring scripts and probe sources, the local model hashes and that adapter run; its `index.json` (SHA-256 `ecf1f28421ab1cf9b84352ac54993cf6233199d9cc5c936a6231f09026642ee0`) lists the hash of each file.
+
+| Artifact | SHA-256 |
+|---|---|
+| `sweep/sweep-grid-scores.json` | `1a79931779844d4cbe79eefcd93fde819bfa398e5e6fbd3ed2848cd3fa3b0d59` |
+| `sweep/sweep-scores.json` (exact-interval diagnostics) | `e2ad1b50fa22437fccd17e620eff84548740f20f2ffab51ace46538c656f5192` |
+| `held-out/en-ami-en2005a.json` | `75b62d1077a64b8be7b92f90eaf538cdfbf57fd4526c18c909d35bd1242b203f` |
+| `held-out/en-ami-en2005a.wav` | `e083b86cfb82a856f602f09b051aedbcbf1d97e15ca5a8b4dc56a2937ea8499e` |
+| `composite/composite-scores.json` | `238e61729af0e2f2be563ef7716a627c01af26729b328e030dafa75a65d6b133` |
+| `composite/composite-memory.json` | `6f5c862c0ec767a3648aef233ba3b81ac02675913754980c0e5b6ce5dc7550e3` |
+| `boundary/boundary-scores.json` | `63740dcaf7a8a6c799b1381d0c209cdffea911efa00a21c5436b99a9a95beaf1` |
+| `boundary/boundary-memory.json` | `e267d360aad22b31adb26b580174b7b59d3e585cd3042429c93e879fc0322210` |
+| `boundary/boundary-truth.json` | `2e72eb3a1dfd7938ce318bcb31e2b9f83805e2628ece49356ba0d47bc35e6177` |
+| `boundary/ts3003b-full.wav` | `0c94f3a09ab747caa7714efe8852f5ff37d36cf272b75709344991df1aa266ca` |
+| `model-snapshot.sha256` | `b8f96ae1dcf2fa1f5cfd690eee9f95d2f4c760df2ec2b90add7214d1383218af` |

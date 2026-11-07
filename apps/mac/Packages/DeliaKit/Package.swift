@@ -16,9 +16,9 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../DeliaCore"),
-        // Pinned exactly (docs/architecture/dependencies.md). No trait: Parakeet only, without FluidAudio's TTS,
-        // diarizer and text normalization.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.2", traits: []),
+        // Pinned exactly (docs/architecture/dependencies.md). Only the Diarizer trait, for the diagnostic diarizer
+        // adapter: no TTS and no text normalization.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.2", traits: ["Diarizer"]),
     ],
     targets: [
         .target(name: "DeliaStore", dependencies: ["DeliaCore"]),
