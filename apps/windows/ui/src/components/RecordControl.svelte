@@ -246,7 +246,9 @@
     button.record {
       border: 1px solid ButtonText;
     }
-    button[aria-disabled="true"] {
+    /* Stop's own colours (`data-recording`) are as specific as `button.record[aria-disabled]`, which comes later. */
+    button[aria-disabled="true"],
+    button.record[aria-disabled="true"] {
       opacity: 1;
       color: GrayText;
       border-color: GrayText;
