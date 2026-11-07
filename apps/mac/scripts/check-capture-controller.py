@@ -34,6 +34,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
     for relative in ['shared/config/recording.json', 'shared/config/presence.json', 'shared/brand/tokens/delia-colours.json',
                      'shared/config/setup.json', 'shared/config/model-steps-mac.json', 'shared/config/transcription-mac.json',
                      'shared/config/speech.json', 'shared/config/models-mac.json', 'shared/config/net.json', 'shared/config/storage.json',
+                     'shared/config/shortcuts.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
         (package / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / relative, package / relative)

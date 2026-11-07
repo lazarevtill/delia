@@ -24,11 +24,17 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let library: NotesLibrary
     let feed: RecordingFeed
     let ui = UIState()
+    /// `settings.json` and the Record/Stop shortcut's default and registration.
+    let appSettings: AppSettings
+    let shortcuts: ShortcutsConfig
+    private(set) lazy var hotKeys = HotKey.Registry { [unowned self] in toggleRecording(self, library) }
     private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
-                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed) {
+                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
+                 appSettings: AppSettings, shortcuts: ShortcutsConfig) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.feed = feed
+        self.appSettings = appSettings; self.shortcuts = shortcuts
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -40,6 +46,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let config: CaptureConfig
             do { config = try bundled("recording"); try config.validate() }
             catch { throw StartupFailure.checkConfiguration }
+            let shortcuts: ShortcutsConfig
+            do { shortcuts = try bundled("shortcuts") } catch { throw StartupFailure.checkConfiguration }
             let mascot = try MascotResources.load(.main)
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
             // Application data is opened or created only after path validation and the instance lease.
@@ -47,6 +55,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             if let candidate { dir = try DataDir.at(candidate) }
             else { dir = try DataDir.system(identifier: app.identifier) }
             let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+            let appSettings = AppSettings(dir: dir)
             let permissions = PermissionController(config: config, name: app.displayName)
             let modelSteps: ModelStepConfig = try bundled("model-steps-mac")
             let setup = try SetupController(dir: dir, config: bundled("setup"), modelSteps: modelSteps.steps)
@@ -70,7 +79,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
-                              transcription: transcription, library: library, feed: feed)
+                              transcription: transcription, library: library, feed: feed, appSettings: appSettings, shortcuts: shortcuts)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -93,8 +102,27 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             CaptureControls(runtime: AppRuntime.shared, library: AppRuntime.shared.library, visible: true)
             Divider()
             Button(S.trayOpen()) { delegate.showWindow() }
+            TrayItems(delegate: delegate, library: AppRuntime.shared.library)
             Button(S.trayQuit()) { NSApp.terminate(nil) }
-        } label: { Image(nsImage: trayIcon) }
+        } label: { TrayLabel(recording: AppRuntime.shared.recording) }
+    }
+}
+/// Open last note and Settings (recording R37).
+private struct TrayItems: View {
+    let delegate: AppDelegate
+    let library: NotesLibrary
+    var body: some View {
+        let last = library.lastCallID
+        Button(S.trayLastNote()) { if let last { delegate.show(.note(last)) } }.disabled(last == nil)
+        Button(S.pageSettings()) { delegate.show(.page(.settings)) }
+    }
+}
+/// The solid art at rest and the recording art from Record to Stop, paused or not, as templates (recording R37).
+private struct TrayLabel: View {
+    let recording: RecordingController
+    var body: some View {
+        let idle = recording.state == .idle
+        Image(nsImage: idle ? trayIcon : trayRecordingIcon).accessibilityLabel(idle ? S.appName() : S.trayLabelRecording())
     }
 }
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -105,6 +133,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         let runtime = AppRuntime.shared
         runtime.gate.install { [weak self] in self?.showWindow() }
         runtime.setup.start()
+        runtime.installHotKey()
         if !runtime.setup.completeAtLaunch { showWindow() }
         runtime.install(Observed { runtime.feed.pauseStateChanged(runtime.recording.pauseState) })
         #if DEBUG
@@ -166,6 +195,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
+    /// The window on a page or a note, as a click in its sidebar selects it.
+    func show(_ selection: Selection) { showWindow(); AppRuntime.shared.library.selection = selection }
     func windowWillClose(_ notification: Notification) {
         AppRuntime.shared.ui.windowOnScreen = false
         window?.contentView = nil; window = nil; NSApp.hide(nil); NSApp.setActivationPolicy(.accessory)
@@ -188,7 +219,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         return .terminateLater
     }
 }
-@MainActor private let trayIcon: NSImage = {
-    guard let image = NSImage(named: "delia-tray-solid-18") else { preconditionFailure("tray resource missing") }
+@MainActor private let trayIcon = trayImage("delia-tray-solid-18")
+@MainActor private let trayRecordingIcon = trayImage("delia-tray-recording-18")
+private func trayImage(_ name: String) -> NSImage {
+    guard let image = NSImage(named: name) else { preconditionFailure("tray resource missing") }
     image.size = NSSize(width: 18, height: 18); image.isTemplate = true; return image
-}()
+}

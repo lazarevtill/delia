@@ -15,6 +15,9 @@ import Foundation
     let library: NotesLibrary
     let feed = RecordingFeed()
     let ui = UIState()
+    let appSettings: AppSettings
+    let shortcuts: ShortcutsConfig
+    private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     init(dir: DataDir) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
         func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
@@ -30,6 +33,8 @@ import Foundation
         mascot = try MascotResources.load(resources)
         let config: CaptureConfig = try json("config/recording.json")
         let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+        appSettings = AppSettings(dir: dir)
+        shortcuts = try json("config/shortcuts.json")
         let steps: ModelStepConfig = try json("config/model-steps-mac.json")
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)
         permissions = PermissionController(config: config, name: "test")

@@ -925,4 +925,10 @@ enum S {
         let ru = "Не удалось показать список заметок. Их файлы не тронуты."
         return pick(en, ru)
     }
+
+    static func trayLabelRecording() -> String {
+        let en = "Delia is recording"
+        let ru = "Delia ведёт запись"
+        return pick(en, ru)
+    }
 }

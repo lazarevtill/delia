@@ -702,6 +702,13 @@
       "platforms": [
         "mac"
       ]
+    },
+    "tray.label.recording": {
+      "en": "Delia is recording",
+      "ru": "Delia ведёт запись",
+      "platforms": [
+        "mac"
+      ]
     }
   }
 }

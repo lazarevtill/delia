@@ -98,3 +98,34 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
         #expect(!HotKey.suspended && window.firstResponder !== field, "\(name.rawValue)")
     }
 }
+
+// The Record/Stop hot key the app registers at launch: the saved shortcut, else the shared default. A taken one
+// registers nothing and keeps the setting; a press of the registered one is Record, the next is Stop. No source is
+// permitted in the host, so no device opens, and the press is handed to the dispatch: no keyboard event is sent. Its
+// combinations (Y, T) are its own, as the tests run side by side.
+// spec: recording R28
+@MainActor @Test(.timeLimit(.minutes(1))) func theRecordHotKeyIsTheSavedShortcutElseTheDefaultAndTogglesRecording() async throws {
+    _ = NSApplication.shared
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir)
+    #expect(runtime.shortcuts.recordStop.mac == Shortcut(keyCode: 15, modifiers: ["command", "shift"], key: "R"))
+    #expect(runtime.recordShortcut == runtime.shortcuts.recordStop.mac)
+    var holder: HotKey? = try HotKey(Shortcut(keyCode: 16, modifiers: ["command", "shift", "option", "control"], key: "Y")) { }
+    let taken = try #require(holder?.shortcut)
+    try runtime.appSettings.update { $0.recordShortcut = taken }
+    runtime.installHotKey()
+    #expect(runtime.hotKeys.current == nil && runtime.appSettings.value.recordShortcut == taken)
+    if case .taken? = runtime.hotKeys.failure {} else { Issue.record("expected .taken, got \(String(describing: runtime.hotKeys.failure))") }
+    holder = nil
+    let saved = Shortcut(keyCode: 17, modifiers: ["command", "shift", "option", "control"], key: "T")
+    try runtime.appSettings.update { $0.recordShortcut = saved }
+    #expect(runtime.recordShortcut == saved)
+    runtime.installHotKey()
+    let key = try #require(runtime.hotKeys.current)
+    #expect(key.shortcut == saved)
+    let press = EventHotKeyID(signature: HotKey.signature, id: key.id)
+    #expect(HotKey.dispatch(press) == noErr && runtime.recording.state == .starting)
+    #expect(HotKey.dispatch(press) == noErr)
+    while runtime.recording.state != .idle { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(try await runtime.recording.store.list().notes.isEmpty) // the note of a start with no source is removed
+}

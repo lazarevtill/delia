@@ -40,6 +40,12 @@ struct Shortcut: Codable, Equatable, Sendable {
     }
 }
 
+/// `shared/config/shortcuts.json`: the Mac reads only `recordStop.mac`.
+struct ShortcutsConfig: Decodable, Sendable {
+    struct RecordStop: Decodable, Sendable { let mac: Shortcut }
+    let recordStop: RecordStop
+}
+
 enum HotKeyError: Error, Equatable { case handler(OSStatus), taken(OSStatus), persist }
 
 /// One registered global hot key, exclusive (`kEventHotKeyExclusive`): a combination another program holds fails
@@ -110,6 +116,19 @@ enum HotKeyError: Error, Equatable { case handler(OSStatus), taken(OSStatus), pe
             do { next = try HotKey(shortcut, handler: handler) } catch { failure = error; return error }
             do { try persist() } catch { failure = .persist; return failure }
             current = next; failure = nil; return nil
+        }
+    }
+}
+
+/// The app's Record/Stop hot key; `DeliaApp.swift`'s runtime and the controller host's both have these fields.
+extension AppRuntime {
+    /// The saved shortcut, else the shared default.
+    var recordShortcut: Shortcut { appSettings.value.recordShortcut ?? shortcuts.recordStop.mac }
+    /// Registers it, at launch and when Settings shows it unregistered. A taken one registers nothing and keeps the
+    /// setting; Settings says so.
+    func installHotKey() {
+        if let error = hotKeys.use(recordShortcut) {
+            if case .taken = error { appLog.error("hot-key-taken") } else { appLog.error("hot-key-failed") }
         }
     }
 }
