@@ -110,6 +110,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func setupStepLoadParakeet() -> String {
+        let en = "Loading the speech model"
+        let ru = "Загрузка модели речи в память"
+        return pick(en, ru)
+    }
+
     static func setupStepMicTest() -> String {
         let en = "Testing the microphone"
         let ru = "Проверка микрофона"
@@ -293,6 +299,12 @@ enum S {
     static func errorDataFolder(_ a0: String, _ a1: String) -> String {
         let en = "Delia can't create its data folder {0}: {1}"
         let ru = "Delia не может создать папку данных {0}: {1}"
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func errorNotesFolder(_ a0: String, _ a1: String) -> String {
+        let en = "Delia can't create its notes folder {0}: {1}"
+        let ru = "Delia не может создать папку заметок {0}: {1}"
         return fill(pick(en, ru), [a0, a1])
     }
 
@@ -614,6 +626,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func setupStepLoadDiarizer() -> String {
+        let en = "Loading speaker separation"
+        let ru = "Загрузка разделения голосов в память"
+        return pick(en, ru)
+    }
+
     static func settingsMeetingLanguage() -> String {
         let en = "Meeting language"
         let ru = "Язык встреч"
@@ -654,6 +672,42 @@ enum S {
         let en = "Open Startup apps"
         let ru = "Открыть автозагрузку"
         return pick(en, ru)
+    }
+
+    static func settingsShortcut() -> String {
+        let en = "Shortcut for Record and Stop"
+        let ru = "Сочетание клавиш для записи и остановки"
+        return pick(en, ru)
+    }
+
+    static func settingsShortcutDetail() -> String {
+        let en = "Works in any program, also with Delia's window closed."
+        let ru = "Работает в любой программе, даже когда окно Delia закрыто."
+        return pick(en, ru)
+    }
+
+    static func settingsShortcutChange() -> String {
+        let en = "Change"
+        let ru = "Изменить"
+        return pick(en, ru)
+    }
+
+    static func settingsShortcutPress() -> String {
+        let en = "Press the new shortcut. Esc cancels."
+        let ru = "Нажмите новое сочетание клавиш. Esc — отмена."
+        return pick(en, ru)
+    }
+
+    static func settingsShortcutInvalid() -> String {
+        let en = "Hold at least two of Ctrl, Alt and Shift, and press a letter, a digit or F1 to F11."
+        let ru = "Удерживайте хотя бы две клавиши из Ctrl, Alt и Shift и нажмите букву, цифру или F1–F11."
+        return pick(en, ru)
+    }
+
+    static func settingsShortcutTaken(_ a0: String) -> String {
+        let en = "Another program uses {0}, so it does nothing in Delia. Choose another shortcut."
+        let ru = "Сочетание {0} занято другой программой, поэтому в Delia оно не работает. Выберите другое."
+        return fill(pick(en, ru), [a0])
     }
 
     static func notesLanguage() -> String {
@@ -846,12 +900,6 @@ enum S {
         let en = "{0}: {1}"
         let ru = "{0}: {1}"
         return fill(pick(en, ru), [a0, a1])
-    }
-
-    static func settingsShortcut() -> String {
-        let en = "Record and stop shortcut"
-        let ru = "Сочетание клавиш записи"
-        return pick(en, ru)
     }
 
     static func settingsShortcutHint() -> String {

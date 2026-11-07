@@ -5,3 +5,8 @@ resolver = "3"
 # The app's one version: every crate takes it, so the User-Agent of a download names the app's release.
 [workspace.package]
 version = "0.1.0"
+
+# Privacy: delia.log takes only the safe fields of delia_core::log, so nothing else writes to the error output. Tests
+# may print their measurements (clippy.toml).
+[workspace.lints.clippy]
+print_stderr = "deny"

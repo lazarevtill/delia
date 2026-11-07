@@ -9,6 +9,7 @@ import DeliaStore
 import Foundation
 import Testing
 @testable import DeliaSpeech
+@testable import DeliaFluidDiarizer
 
 private let environment = ProcessInfo.processInfo.environment
 private let hardware = environment["DELIA_HW_TESTS"] == "1"

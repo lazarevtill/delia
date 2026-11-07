@@ -10,6 +10,7 @@ use crate::engines::Decoder;
 use crate::{EngineState, Inner};
 use delia_audio::{SAMPLE_RATE, read_wav_range, wav_len};
 use delia_core::language::{heard_enough, sounds_russian};
+use delia_core::log::log;
 use delia_core::note::{ErrorCode, Language, NoteStatus, SourceKind, VoicePrint};
 use delia_core::pipeline::{Pipeline, PipelineEffect as Fx, PipelineEvent as Ev};
 use delia_core::transcript::{TimedWord, Turn, build, build_room};
@@ -173,7 +174,10 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
                     Ok(()) => Some(Ev::AudioDeleted),
                     Err(e) => {
                         // R8: the note is saved; a failed delete keeps the audio and changes nothing.
-                        eprintln!("could not sweep kept audio after saving note {id}: {e}");
+                        log(
+                            "could not sweep kept audio after saving a note",
+                            &[("error", &e)],
+                        );
                         Some(Ev::StepFailed {
                             code: ErrorCode::DeleteFailed,
                             detail: e.to_string(),
@@ -230,7 +234,7 @@ fn prepare(
             Err(e) => {
                 return Some(Ev::StepFailed {
                     code: ErrorCode::AudioUnreadable,
-                    detail: crate::os_detail(&format!("could not plan {}", path.display()), &e),
+                    detail: crate::os_detail("could not plan a WAV", &e),
                 });
             }
         };
@@ -243,7 +247,14 @@ fn prepare(
             plan.gigaam_chunks.push(gigaam);
         }
     }
-    if detect && first_speech_is_russian(inner, id, plan, state) {
+    let russian = match detect {
+        true => match first_speech_is_russian(inner, id, plan, state) {
+            Ok(russian) => russian,
+            Err(failed) => return Some(failed),
+        },
+        false => false,
+    };
+    if russian {
         match inner.engine_or_wait(id, EngineKind::GigaAm, true) {
             EngineState::Installed => {
                 *kind = EngineKind::GigaAm;
@@ -273,18 +284,34 @@ fn prepare(
 
 /// R29: Parakeet reads the microphone's chunks in order until the words it hears span `detectSeconds`, and the
 /// letters of the words within that span decide. Its decoder and the words of each chunk it read stay in the run,
-/// for the run itself when it stays on Parakeet, and each chunk reports progress (R2). Anything that goes wrong here
-/// keeps Parakeet; the run itself then meets the same problem and fails.
-fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> bool {
+/// for the run itself when it stays on Parakeet, and each chunk reports progress (R2). A decoder that does not load,
+/// or a chunk that can't be read or decoded, fails the run as it would in the run itself (R6, R7), so the words read
+/// before it never decide the engine.
+fn first_speech_is_russian(
+    inner: &Inner,
+    id: &str,
+    plan: &Plan,
+    state: &mut RunState,
+) -> Result<bool, Ev> {
     let Some(mic) = plan.kinds.iter().position(|k| *k == SourceKind::Microphone) else {
-        return false;
+        return Ok(false);
+    };
+    // A detail is only what the OS said: the window words the error from its code, in the user's language.
+    let decode_failed = || Ev::StepFailed {
+        code: ErrorCode::DecodeFailed,
+        detail: String::new(),
     };
     if state.decoder.is_none() {
-        state.decoder = inner.shared_decoder(EngineKind::Parakeet).ok();
+        match inner.shared_decoder(EngineKind::Parakeet) {
+            Ok(found) => state.decoder = Some(found),
+            // The reason can name the model's files: the log holds none of it.
+            Err(_) => {
+                log("could not create the decoder", &[]);
+                return Err(decode_failed());
+            }
+        }
     }
-    let Some(decoder) = state.decoder.as_ref() else {
-        return false;
-    };
+    let decoder = state.decoder.as_ref().expect("just built");
     let (detect_seconds, cyrillic_share) = delia_speech::auto_routing();
     let path = inner.store.audio_path(id, SourceKind::Microphone);
     let mut words: Vec<TimedWord> = Vec::new();
@@ -292,12 +319,28 @@ fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut Run
         if chunk.silent {
             continue;
         }
-        let Ok(audio) = read_wav_range(&path, chunk.offset, chunk.len) else {
-            break;
+        let audio = match read_wav_range(&path, chunk.offset, chunk.len) {
+            Ok(audio) if audio.len() == chunk.len => audio,
+            Ok(_) => {
+                log(
+                    "a chunk of the microphone is past the end of its WAV",
+                    &[("chunk", &index)],
+                );
+                return Err(Ev::StepFailed {
+                    code: ErrorCode::AudioUnreadable,
+                    detail: String::new(),
+                });
+            }
+            Err(e) => {
+                return Err(Ev::StepFailed {
+                    code: ErrorCode::AudioUnreadable,
+                    detail: crate::os_detail("could not read a chunk of the microphone", &e),
+                });
+            }
         };
         let Some(found) = decoder.decode(&audio, chunk.offset as f64 / f64::from(SAMPLE_RATE))
         else {
-            break;
+            return Err(decode_failed());
         };
         words.extend(found.iter().cloned());
         state.detected.insert(index, found);
@@ -307,7 +350,7 @@ fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut Run
             break;
         }
     }
-    sounds_russian(&words, detect_seconds, cyrillic_share)
+    Ok(sounds_russian(&words, detect_seconds, cyrillic_share))
 }
 
 /// R3, R4, R7: one chunk read and decoded, and its words kept.
@@ -322,7 +365,10 @@ fn decode(
 ) -> Option<Ev> {
     // A detail is only what the OS said: the window words the error from its code, in the user's language.
     let missing = || {
-        eprintln!("chunk {chunk} of source {source} is not in the plan");
+        log(
+            "a chunk is not in the plan",
+            &[("chunk", &chunk), ("source", &source)],
+        );
         Ev::StepFailed {
             code: ErrorCode::DecodeFailed,
             detail: String::new(),
@@ -349,7 +395,10 @@ fn decode(
     ) {
         Ok(audio) if audio.len() == part.len => audio,
         Ok(_) => {
-            eprintln!("chunk {chunk} of source {source} is past the end of its WAV");
+            log(
+                "a chunk is past the end of its WAV",
+                &[("chunk", &chunk), ("source", &source)],
+            );
             return Some(Ev::StepFailed {
                 code: ErrorCode::AudioUnreadable,
                 detail: String::new(),
@@ -358,18 +407,16 @@ fn decode(
         Err(e) => {
             return Some(Ev::StepFailed {
                 code: ErrorCode::AudioUnreadable,
-                detail: crate::os_detail(
-                    &format!("could not read chunk {chunk} of source {source}"),
-                    &e,
-                ),
+                detail: crate::os_detail("could not read a chunk", &e),
             });
         }
     };
     if state.decoder.is_none() {
         match inner.shared_decoder(kind) {
             Ok(found) => state.decoder = Some(found),
-            Err(reason) => {
-                eprintln!("could not create the decoder: {reason}");
+            // The reason can name the model's files: the log holds none of it.
+            Err(_) => {
+                log("could not create the decoder", &[]);
                 return Some(Ev::StepFailed {
                     code: ErrorCode::DecodeFailed,
                     detail: String::new(),
@@ -398,7 +445,7 @@ fn decode(
 /// R31: the finished notes' audio stays while the total is under the budget; the oldest is swept until it is, and
 /// the app hears of each, which loses Re-transcribe (R32). A failed sweep keeps the audio and changes nothing (R8).
 fn keep_or_sweep(inner: &Inner) -> std::io::Result<()> {
-    let notes = inner.notes.lock().unwrap().clone();
+    let notes = inner.headers();
     crate::sweep_audio(&inner.store, &notes, inner.retention_bytes, |id| {
         (inner.emit)(crate::NotesEvent::Changed(id.to_string()))
     })
@@ -426,7 +473,7 @@ fn diarize(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> Option
     let path = inner.store.audio_path(id, source);
     let unreadable = |e: &std::io::Error| Ev::StepFailed {
         code: ErrorCode::AudioUnreadable,
-        detail: crate::os_detail(&format!("could not read the {} audio", source.as_str()), e),
+        detail: crate::os_detail("could not read a source's audio for the speakers", e),
     };
     let total = match wav_len(&path) {
         Ok(total) => total,
@@ -446,8 +493,9 @@ fn diarize(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> Option
     let turns = match found {
         Ok(turns) => turns,
         Err(delia_speech::PartsError::Read(e)) => return Some(unreadable(&e)),
-        Err(delia_speech::PartsError::Diarize(reason)) => {
-            eprintln!("could not tell the voices of note {id} apart: {reason}");
+        // The reason can name the model's files: the log holds none of it.
+        Err(delia_speech::PartsError::Diarize(_)) => {
+            log("could not tell the voices of a note apart", &[]);
             return Some(Ev::StepFailed {
                 code: ErrorCode::DiarizeFailed,
                 detail: String::new(),
@@ -508,6 +556,7 @@ fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
         note.error = None;
         note.speakers = transcript.speakers;
         note.lines = transcript.lines;
+        true
     });
     match saved {
         Ok(()) => Some(Ev::Saved),
@@ -518,8 +567,9 @@ fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
     }
 }
 
-/// The runner thread: one job at a time, in the order they were queued.
+/// The runner thread: one job at a time, in the order they were queued, at low priority (R38).
 pub(crate) fn serve(inner: Arc<Inner>, jobs: Receiver<Job>) {
+    crate::power::run_at_low_priority();
     while let Ok(job) = jobs.recv() {
         let id = match &job {
             Job::Stop(id) | Job::Retry(id) | Job::Retranscribe(id, _) => id.clone(),

@@ -306,6 +306,20 @@ static func recoveryFlushFallsBackOnlyWhenUnsupported(code: POSIXErrorCode) thro
     #expect(result.samples == clock.position(click))
     for source in CaptureSource.allCases { #expect(try recordedSampleCount(dir.appending(path: source.file)) == result.samples) }
 }
+// spec: recording R16 R25
+@Test static func permissionsSetBeforeStartScheduleNoRetry() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let data = try Data(contentsOf: checkout.appending(path: "shared/config/recording.json"))
+    var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    json["reopenAfterMs"] = 10
+    let config = try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
+    let attempts = CounterForTest()
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: config, name: "test", permitted: []) { _ in }
+    await session.useOpening { _, _, _, _ in attempts.increment(); throw CaptureRuleError.invalid }
+    await session.setPermissions([.microphone])
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(attempts.value == 0, "only start opens a source; a retry follows an attempt that ended")
+}
 final class CounterForTest: @unchecked Sendable {
     private let lock = NSLock()
     private var stored = 0

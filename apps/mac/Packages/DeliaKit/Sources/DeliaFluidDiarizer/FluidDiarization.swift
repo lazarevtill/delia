@@ -1,20 +1,10 @@
+// The rejected FluidAudio diarizer's diagnostic adapter (docs/platforms/mac.md, The rejected FluidAudio diarizer): its
+// own target, which only the hardware tests link, so the app never compiles FluidAudio's diarizer.
 import Foundation
 import CoreML
-import CryptoKit
 import FluidAudio
 import DeliaCore
-public struct DiarizationParameters: Decodable, Sendable {
-    public let partSeconds: Double, minSeconds: Double, minPrintSeconds: Double, printMaxSeconds: Double
-    public let fragmentLongestSeconds: Double, fragmentTotalSeconds: Double, fragmentShare: Double, linkSimilarity: Double
-    public let segmentationBatch: Int, embeddingBatch: Int
-    public let clusteringThreshold: Double, warmStartFa: Double, warmStartFb: Double
-    public let embeddingMinimum: Double, segmentationStepRatio:Double, reembedZeroVotes: Bool
-    public let quietWindowSeconds: Double, cutSearchSeconds: Double
-}
-public func embeddingFingerprint(rows: [(path:String,sha256:String)], pipelineVersion: String) -> String {
-    let canonical=pipelineVersion+"\n"+rows.sorted{$0.path<$1.path}.map{$0.path+":"+$0.sha256}.joined(separator:"\n")+"\n"
-    return SHA256.hash(data:Data(canonical.utf8)).map{String(format:"%02x",$0)}.joined()
-}
+import DeliaSpeech
 /// One Core ML prediction: the seam through which tests make the warm-up fail.
 typealias Prediction=(MLFeatureProvider) throws->MLFeatureProvider
 /// One FBank and one embedding prediction on a fixed input, each output nonempty and finite. FluidAudio's own warm-up
@@ -100,9 +90,6 @@ func loadOfflineModels(_ root: URL, predict:(MLModel,MLFeatureProvider) throws->
     return linkingParts(parts,similarity:p.linkSimilarity)
 }
 
-public protocol DiarizationEngine:Sendable {
-    func diarize(total:Int,read:@Sendable(Int,Int)throws->[Float],progress:@Sendable(Int,Int)async->Void) async throws->[VoiceTurn]
-}
 public struct FluidDiarizationEngine:DiarizationEngine {
     public let modelsDir:URL,manifest:ModelManifest,set:String,parameters:DiarizationParameters
     public init(modelsDir:URL,manifest:ModelManifest,set:String,parameters:DiarizationParameters) {
@@ -122,8 +109,4 @@ public struct FluidDiarizationEngine:DiarizationEngine {
 }
 public func optionalSpeechPart<T:Sendable>(_ operation:()async throws->T) async throws->T? {
     do {return try await operation()} catch OfflineDiarizationError.noSpeechDetected {return nil}
-}
-public func checkedEmbedding(_ vector:[Float],dimensions:Int) throws->[Float]? {
-    guard vector.count==dimensions else {throw SpeechError.loadFailed("diarize-failed")}
-    return printOf(vector)
 }

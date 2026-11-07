@@ -1,10 +1,16 @@
 <script lang="ts">
   // Every setup step with its state, its reason and its actions (setup R14); the Setup page and Settings both show it.
+  // While microphone access is off, a failed microphone test is the permission's card (R20).
+  import { progressbar } from "./notes.ts";
   import { actionLabel, actions, stateLabel, stepName } from "./setup.ts";
   import type { Action, StepView } from "./setup.ts";
   import { S } from "./strings.ts";
 
-  let { steps, onAction }: { steps: StepView[]; onAction: (action: Action, id: string) => void } = $props();
+  let {
+    steps,
+    micDenied,
+    onAction,
+  }: { steps: StepView[]; micDenied: boolean; onAction: (action: Action, id: string) => void } = $props();
 </script>
 
 <ul>
@@ -14,9 +20,11 @@
         <span class="name">{stepName(step.id)}</span>
         <span class="state" class:done={step.state === "done"}>{stateLabel(step.state)}</span>
         {#if step.state === "running" && step.progress !== null}
-          <span class="state">{S.unitPercent(String(Math.round(step.progress * 100)))}</span>
+          {@const percent = Math.round(step.progress * 100)}
+          {@const text = S.unitPercent(String(percent))}
+          <span class="state" {...progressbar(stepName(step.id), percent, 100, text)}>{text}</span>
         {/if}
-        {#each actions(step) as action (action)}
+        {#each actions(step, micDenied) as action (action)}
           <button onclick={() => onAction(action, step.id)}>{actionLabel(action)}</button>
         {/each}
       </div>
@@ -72,5 +80,14 @@
   }
   button:hover {
     background: var(--delia-bg);
+  }
+  /* In a Windows contrast theme the transparent bars would show on every step: only a failed step's shows. */
+  @media (forced-colors: active) {
+    li {
+      border-left-color: Canvas;
+    }
+    li.failed {
+      border-left-color: CanvasText;
+    }
   }
 </style>

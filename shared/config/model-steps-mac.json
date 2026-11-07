@@ -1,0 +1,24 @@
+{
+  "steps": [
+    {
+      "id": "model-parakeet",
+      "set": "parakeet-ultra-coreml",
+      "load": false
+    },
+    {
+      "id": "load-parakeet",
+      "set": "parakeet-ultra-coreml",
+      "load": true
+    },
+    {
+      "id": "model-diarizer",
+      "set": "diarizer-pyannote3-campplus",
+      "load": false
+    },
+    {
+      "id": "load-diarizer",
+      "set": "diarizer-pyannote3-campplus",
+      "load": true
+    }
+  ]
+}

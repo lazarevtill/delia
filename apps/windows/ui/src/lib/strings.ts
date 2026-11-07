@@ -238,6 +238,11 @@ export const S = {
     const ru = "Delia не может создать папку данных {0}: {1}";
     return fill(pick(en, ru), [a0, a1]);
   },
+  errorNotesFolder(a0: string, a1: string): string {
+    const en = "Delia can't create its notes folder {0}: {1}";
+    const ru = "Delia не может создать папку заметок {0}: {1}";
+    return fill(pick(en, ru), [a0, a1]);
+  },
   recordStart(): string {
     const en = "Record";
     const ru = "Записать";
@@ -276,6 +281,21 @@ export const S = {
   recordSourceOff(): string {
     const en = "Not connected";
     const ru = "Не подключено";
+    return pick(en, ru);
+  },
+  recordSourceDenied(): string {
+    const en = "Access is off in Windows Settings";
+    const ru = "Доступ выключен в параметрах Windows";
+    return pick(en, ru);
+  },
+  permissionsMicDenied(): string {
+    const en = "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone.";
+    const ru = "Доступ к микрофону выключен, поэтому Delia записывает только звук компьютера. «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
+    return pick(en, ru);
+  },
+  permissionsOpenMicSettings(): string {
+    const en = "Open microphone settings";
+    const ru = "Открыть параметры микрофона";
     return pick(en, ru);
   },
   recordNeedsModel(): string {
@@ -401,6 +421,11 @@ export const S = {
   notesNoSpeech(): string {
     const en = "No speech was heard.";
     const ru = "Речь не распознана.";
+    return pick(en, ru);
+  },
+  notesJumpToLive(): string {
+    const en = "Jump to live";
+    const ru = "К последним строкам";
     return pick(en, ru);
   },
   notesUnreadable(a0: string): string {
@@ -538,6 +563,36 @@ export const S = {
     const ru = "Открыть автозагрузку";
     return pick(en, ru);
   },
+  settingsShortcut(): string {
+    const en = "Shortcut for Record and Stop";
+    const ru = "Сочетание клавиш для записи и остановки";
+    return pick(en, ru);
+  },
+  settingsShortcutDetail(): string {
+    const en = "Works in any program, also with Delia's window closed.";
+    const ru = "Работает в любой программе, даже когда окно Delia закрыто.";
+    return pick(en, ru);
+  },
+  settingsShortcutChange(): string {
+    const en = "Change";
+    const ru = "Изменить";
+    return pick(en, ru);
+  },
+  settingsShortcutPress(): string {
+    const en = "Press the new shortcut. Esc cancels.";
+    const ru = "Нажмите новое сочетание клавиш. Esc — отмена.";
+    return pick(en, ru);
+  },
+  settingsShortcutInvalid(): string {
+    const en = "Hold at least two of Ctrl, Alt and Shift, and press a letter, a digit or F1 to F11.";
+    const ru = "Удерживайте хотя бы две клавиши из Ctrl, Alt и Shift и нажмите букву, цифру или F1–F11.";
+    return pick(en, ru);
+  },
+  settingsShortcutTaken(a0: string): string {
+    const en = "Another program uses {0}, so it does nothing in Delia. Choose another shortcut.";
+    const ru = "Сочетание {0} занято другой программой, поэтому в Delia оно не работает. Выберите другое.";
+    return fill(pick(en, ru), [a0]);
+  },
   notesLanguage(): string {
     const en = "Language";
     const ru = "Язык";
@@ -581,6 +636,11 @@ export const S = {
   recordErrorNotRecording(): string {
     const en = "No recording is running.";
     const ru = "Запись не идёт.";
+    return pick(en, ru);
+  },
+  recordAwake(): string {
+    const en = "Recording a call";
+    const ru = "Идёт запись звонка";
     return pick(en, ru);
   },
   settingsErrorSave(a0: string): string {

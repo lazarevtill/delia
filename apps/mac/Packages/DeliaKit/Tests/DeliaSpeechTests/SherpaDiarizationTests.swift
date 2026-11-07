@@ -41,6 +41,38 @@ private func engine(_ dir: URL) throws -> SherpaDiarizationEngine {
     await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet)) { try await engine(tmp).prepare() }
 }
 
+/// An absent or invalid installation is `unavailable`: no folder, a missing file, a folder where a file belongs, a
+/// file of another size. A file or folder that cannot be read is a failure with a code, never a missing model.
+// spec: recording R33 models R6
+@Test func anUnreadableDiarizerFileIsAFailureNotAMissingModel() async throws {
+    let tmp = try tempDir("sherpa-unreadable")
+    defer {
+        chmod(tmp.appending(path: diarizerSet).path(percentEncoded: false), 0o755)
+        try? FileManager.default.removeItem(at: tmp)
+    }
+    let manifest = try modelManifest()
+    try writeSet(diarizerSet, in: tmp, manifest: manifest)
+    let set = tmp.appending(path: diarizerSet), embedding = set.appending(path: "embedding.onnx")
+    let segmentation = set.appending(path: "segmentation.int8.onnx")
+    let unreadable = SpeechError.loadFailed("model-unreadable")
+    // A file the user cannot read: the first one checked, since the written bytes are not the manifest's.
+    #expect(chmod(segmentation.path(percentEncoded: false), 0o000) == 0)
+    await #expect(throws: unreadable) { try await engine(tmp).prepare() }
+    #expect(chmod(segmentation.path(percentEncoded: false), 0o644) == 0)
+    // A set folder that cannot be searched.
+    #expect(chmod(set.path(percentEncoded: false), 0o000) == 0)
+    await #expect(throws: unreadable) { try await engine(tmp).prepare() }
+    #expect(chmod(set.path(percentEncoded: false), 0o755) == 0)
+    // Invalid installations.
+    try FileManager.default.removeItem(at: embedding)
+    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet), "a missing file") { try await engine(tmp).prepare() }
+    try FileManager.default.createDirectory(at: embedding, withIntermediateDirectories: false)
+    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet), "a folder for a file") { try await engine(tmp).prepare() }
+    try FileManager.default.removeItem(at: embedding)
+    try Data([1, 2, 3]).write(to: embedding)
+    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet), "another size") { try await engine(tmp).prepare() }
+}
+
 // spec: recording R33
 @Test func silenceNeverLoadsTheDiarizer() async throws {
     let tmp = try tempDir("sherpa-silent")
@@ -111,4 +143,32 @@ private actor Parts {
     for (start, end) in [(Float.nan, 1), (0, .infinity), (-0.5, 1), (2, 1), (1, 1)] as [(Float, Float)] {
         #expect(throws: SpeechError.loadFailed("diarize-failed")) { try segmentTurn(speaker: 0, start: start, end: end, partSeconds: 59.95) }
     }
+}
+
+/// The linked sherpa-onnx is the release `shared/config/sherpa-diarizer-mac.json` pins, so a pin change cannot pass
+/// with an old framework.
+// spec: voice-prints R4
+@Test func theLinkedSherpaOnnxIsThePinnedRelease() throws {
+    struct Pin: Decodable { let version: String }
+    let pin = try JSONDecoder().decode(Pin.self, from: Data(contentsOf: checkout.appending(path: "shared/config/sherpa-diarizer-mac.json")))
+    #expect(sherpaOnnxVersion() == pin.version)
+}
+
+/// The configured print fingerprint is the one derived from its inputs: the set's file hashes, the linked sherpa-onnx
+/// version and how a print is made. A change to any of them changes it, so the config cannot drift.
+// spec: voice-prints R4
+@Test func theConfiguredFingerprintIsDerivedFromItsInputs() throws {
+    struct Config: Decodable {
+        struct Diarization: Decodable { let printMaxSeconds: Double }
+        let diarizerSet: String, fingerprint: String, diarization: Diarization
+    }
+    let config = try JSONDecoder().decode(Config.self, from: Data(contentsOf: checkout.appending(path: "shared/config/transcription-mac.json")))
+    let manifest = try modelManifest()
+    let derived = sherpaPrintFingerprint(manifest: manifest, set: config.diarizerSet, printMaxSeconds: config.diarization.printMaxSeconds)
+    #expect(derived == config.fingerprint)
+    #expect(derived.count == 64 && derived.allSatisfy(\.isHexDigit))
+    #expect(sherpaPrintFingerprint(manifest: manifest, set: config.diarizerSet, printMaxSeconds: 5) != derived, "the print window")
+    #expect(sherpaPrintFingerprint(manifest: manifest, set: config.diarizerSet, printMaxSeconds: config.diarization.printMaxSeconds, version: "1.13.8") != derived, "the sherpa-onnx version")
+    let other = try ModelManifest(json: Data(#"[{"name": "diarizer-pyannote3-campplus/embedding.onnx", "size": 1, "sha256": "\#(String(repeating: "0", count: 64))"}]"#.utf8))
+    #expect(sherpaPrintFingerprint(manifest: other, set: config.diarizerSet, printMaxSeconds: config.diarization.printMaxSeconds) != derived, "the model hashes")
 }

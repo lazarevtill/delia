@@ -8,6 +8,7 @@ mod device;
 mod live;
 mod probe;
 mod resample;
+mod ring;
 mod track;
 mod wav;
 
@@ -16,6 +17,7 @@ use serde::Deserialize;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 pub use capture::OpenError;
+pub use cpal::Device;
 pub use device::default_device;
 pub use probe::{Probe, probe};
 pub use resample::Resampler;
@@ -49,6 +51,8 @@ pub struct Config {
     pub reopen_after_ms: u64,
     pub device_answer_ms: u64,
     pub writer_queue: usize,
+    pub writer_slot_samples: usize,
+    pub writer_poll_ms: u64,
     pub align_tolerance_ms: u64,
     pub max_capture_latency_ms: u64,
     pub loopback_idle_ms: u64,
@@ -96,6 +100,57 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The test binary's allocator: the system's, counting the allocations of each thread, so a test can tell what one
+/// piece of code allocates while other tests run on their own threads.
+#[cfg(test)]
+pub(crate) mod counting {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    struct Counting;
+
+    thread_local! {
+        // Const-initialized and without a destructor, so counting never allocates itself.
+        static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn count() {
+        let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
+    }
+
+    // SAFETY: every call goes to the system allocator unchanged; only the count is added.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            count();
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            count();
+            unsafe { System.alloc_zeroed(layout) }
+        }
+
+        unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(block, layout) };
+        }
+
+        unsafe fn realloc(&self, block: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+            count();
+            unsafe { System.realloc(block, layout, size) }
+        }
+    }
+
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    /// How many allocations `run` made on this thread.
+    pub(crate) fn allocations_during(run: impl FnOnce()) -> usize {
+        let before = ALLOCATIONS.with(Cell::get);
+        run();
+        ALLOCATIONS.with(Cell::get) - before
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Source, config};
@@ -103,7 +158,8 @@ mod tests {
 
     #[test]
     fn the_recording_config_parses_and_sources_name_their_kind() {
-        assert!(config().writer_queue > 0 && config().max_warnings_per_source > 0);
+        assert!(config().writer_queue > 0 && config().writer_slot_samples > 0);
+        assert!(config().writer_poll_ms > 0 && config().max_warnings_per_source > 0);
         assert_eq!(Source::Microphone.kind(), SourceKind::Microphone);
         assert_eq!(Source::System.kind(), SourceKind::System);
     }

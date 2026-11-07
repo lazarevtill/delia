@@ -1,6 +1,7 @@
 import AppKit
 import DeliaAudio
 import DeliaCore
+import DeliaNotes
 import DeliaStore
 import SwiftUI
 
@@ -18,9 +19,11 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let recording: RecordingController
     /// The mascot's art, colours and timings, read once here (docs/brand/identity.md).
     let mascot: MascotResources
+    let transcription: TranscriptionApp
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
-                 mascot: MascotResources) {
+                 mascot: MascotResources, transcription: TranscriptionApp) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
+        self.transcription = transcription
     }
     private static func make() -> AppRuntime {
         do {
@@ -38,7 +41,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             else { dir = try DataDir.system(identifier: app.identifier) }
             let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
             let permissions = PermissionController(config: config, name: app.displayName)
-            let setup = try SetupController(dir: dir, config: bundled("setup"))
+            let modelSteps: ModelStepConfig = try bundled("model-steps-mac")
+            let setup = try SetupController(dir: dir, config: bundled("setup"), modelSteps: modelSteps.steps)
             let recording = RecordingController(store: store, config: config, name: app.displayName)
             recording.allowed = { permissions.allowed }
             recording.willStart = { permissions.recordingWillStart() }
@@ -49,7 +53,15 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 recording.permissionsChanged(permissions.allowed)
             }
             setup.permissionCheck = { Task { await permissions.firstLaunch() } }
-            return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot)
+            // Transcription comes after capture's composition and reads only bundled settings; Record never waits for it.
+            let settings: TranscriptionSettings = try bundled("transcription-mac")
+            guard let speech = Bundle.main.url(forResource: "speech", withExtension: "json"),
+                  let manifest = Bundle.main.url(forResource: "models-mac", withExtension: "json") else { throw StartupFailure.checkConfiguration }
+            let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
+                settings: settings, speech: Data(contentsOf: speech), manifestData: Data(contentsOf: manifest), transfer: bundled("net"),
+                storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup)
+            return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
+                              transcription: transcription)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)

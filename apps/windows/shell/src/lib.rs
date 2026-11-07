@@ -2,20 +2,26 @@
 //! Tauri commands only parse input, call a module and return.
 
 mod export;
+mod island;
 mod login;
 mod notes;
+mod permissions;
 mod setup;
+mod shortcuts;
 pub mod strings;
+mod system;
 mod tray;
 
+use delia_core::log::log;
 use delia_core::setup::SetupEvent;
 use delia_store::DataDir;
+use delia_store::notes::NoteStore;
 use serde::Deserialize;
 use setup::Setup;
 use std::os::windows::io::IntoRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use strings::s;
 use tauri::{
@@ -64,6 +70,11 @@ pub fn run() {
             login::login_get,
             login::login_set,
             login::login_open_startup_apps,
+            permissions::permissions_check,
+            permissions::permissions_open_settings,
+            shortcuts::shortcut_get,
+            shortcuts::shortcut_set,
+            shortcuts::shortcut_capture,
         ])
         .on_window_event(|window, event| match event {
             // Closing destroys the window and its WebView2, which hold about 170 MB even hidden; Delia stays in the
@@ -73,49 +84,33 @@ pub fn run() {
                 keep_closed(window);
                 destroy_after(window, close_save_wait());
             }
-            WindowEvent::Destroyed
+            WindowEvent::Destroyed => {
+                // A window closed while Settings recorded a new combination gives the old one back (shortcuts R5).
+                let number = window
+                    .try_state::<MainWindow>()
+                    .map_or(0, |state| state.number.load(Ordering::SeqCst));
+                shortcuts::window_gone(window.app_handle(), number);
                 if window
                     .try_state::<MainWindow>()
-                    .is_some_and(|state| state.quitting.load(Ordering::SeqCst)) =>
-            {
-                window.app_handle().exit(0);
+                    .is_some_and(|state| state.quitting.load(Ordering::SeqCst))
+                {
+                    window.app_handle().exit(0);
+                }
             }
             _ => {}
         })
         .setup(|app| {
-            // Only the first copy gets here: a second launch hands over in the single-instance plugin and exits
-            // before it touches the data folder, so the running copy's log and temp files stay as they are.
-            let dir = DataDir::system()
-                .unwrap_or_else(|e| data_folder_failed(&app.config().identifier, &e));
-            log_to_data_folder(&dir);
-            let store = delia_store::notes::NoteStore::open(&dir)?;
-            let models = dir.root().join("models");
-            let notes_dir = delia_store::DataDir::at(dir.root().to_path_buf())?;
-            let data = dir.root().to_path_buf();
-            let setup = Setup::new(dir)?;
-            let complete = setup.is_complete();
-            app.manage(setup);
-            app.manage(MainWindow {
-                data,
-                closed: Mutex::default(),
-                building: AtomicBool::new(false),
-                quitting: AtomicBool::new(false),
-                setup_complete_at_launch: complete,
-            });
-            // The notes open after the setup state: their runner then finds the models setup reports installed.
-            app.manage(notes::open(app.handle(), models, store, notes_dir));
-            // The tray after the notes: its menu reads the last note (recording R37).
-            tray::create(app)?;
-            // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login
-            // makes neither the window nor a draft (R18); the first Open does.
-            if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {
-                show_main(app.handle());
+            // Design 7.11: nothing at startup dies silently. A failure that stops the launch says why in a dialog;
+            // a window that fails to build is only logged (`show_window`), as the tray opens it again.
+            if let Err((key, text)) = start(app) {
+                startup_failed(key, &text);
             }
-            app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("the Tauri app builds")
+        .unwrap_or_else(|e| {
+            startup_failed("error.unexpected", &s::error_unexpected(&e.to_string()))
+        })
         .run(|app, event| {
             if let RunEvent::ExitRequested { code, api, .. } = &event {
                 if code.is_none() {
@@ -130,8 +125,74 @@ pub fn run() {
         });
 }
 
+/// What a launch opens: the data folder and its note store, the setup state, the notes, the tray and the global
+/// shortcut, then the window when it opens at launch; then setup starts. An error is the catalog key of its message,
+/// for the log, and the text of the dialog that says why the launch stops. Only the first copy gets here: a second
+/// launch hands over in the single-instance plugin and exits before it touches the data folder, so the running copy's
+/// log and temp files stay as they are.
+fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
+    let dir = DataDir::system().map_err(|e| {
+        (
+            "error.data-folder",
+            data_folder_text(&app.config().identifier, &e),
+        )
+    })?;
+    log_to_data_folder(&dir);
+    let store = open_store(&dir).map_err(|text| ("error.notes-folder", text))?;
+    let models = dir.root().join("models");
+    let notes_dir = DataDir::at(dir.root().to_path_buf()).map_err(|e| {
+        let text = s::error_data_folder(&dir.root().display().to_string(), &e.to_string());
+        ("error.data-folder", text)
+    })?;
+    let data = dir.root().to_path_buf();
+    let setup = Setup::new(dir).map_err(|e| ("error.unexpected", s::error_unexpected(&e)))?;
+    let complete = setup.is_complete();
+    app.manage(setup);
+    app.manage(MainWindow {
+        data,
+        closed: Mutex::default(),
+        building: AtomicBool::new(false),
+        quitting: AtomicBool::new(false),
+        number: AtomicU64::new(0),
+        setup_complete_at_launch: complete,
+    });
+    // The notes open after the setup state: their runner then finds the models setup reports installed.
+    app.manage(notes::open(app.handle(), models, store, notes_dir));
+    // The tray after the notes: its menu reads the last note (recording R37).
+    tray::create(app).map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;
+    // The global shortcut on the tray's window, whatever setup's state and whether a window opens (shortcuts R3).
+    shortcuts::open(app.handle())
+        .map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;
+    // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login makes
+    // neither the window nor a draft (R18); the first Open does.
+    if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {
+        show_main(app.handle());
+    }
+    app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
+    Ok(())
+}
+
+/// The note store in the data folder; a notes folder that can't be made is named, as the notes folder, with the OS
+/// error (design 7.11).
+fn open_store(dir: &DataDir) -> Result<NoteStore, String> {
+    NoteStore::open(dir).map_err(|e| {
+        s::error_notes_folder(
+            &NoteStore::folder_in(dir).display().to_string(),
+            &e.to_string(),
+        )
+    })
+}
+
+/// A launch that can't go on: the reason in a native dialog, its catalog key in the log, then Delia quits (design
+/// 7.11). The dialog may name the folder and what Windows said; the log holds neither (docs/architecture/privacy.md).
+fn startup_failed(key: &'static str, text: &str) -> ! {
+    log("Delia could not start", &[("reason", &key)]);
+    error_dialog(text);
+    std::process::exit(1);
+}
+
 /// Points the process's error output at `delia.log` in the data folder. A tray app has no console, so without it
-/// every error line was lost. The lines hold note ids, device names and OS errors, never call content.
+/// every error line was lost. The lines hold only what `delia_core::log` takes: codes, kinds, counts and durations.
 fn log_to_data_folder(dir: &DataDir) {
     let Ok(file) = new_log(dir.root()) else {
         return; // no log is better than no app
@@ -159,6 +220,8 @@ struct MainWindow {
     building: AtomicBool,
     /// Whether Quit is closing the window, after which Delia exits.
     quitting: AtomicBool,
+    /// The number of the window made last, which its page sends with its shortcut commands (shortcuts R5).
+    number: AtomicU64,
     /// Whether setup was complete at launch: the page then leaves Setup out of its sidebar and never says Ready
     /// (setup R13).
     setup_complete_at_launch: bool,
@@ -187,7 +250,10 @@ fn destroy_after(window: &Window, wait: Duration) {
             let _ = later.destroy();
         });
     if let Err(e) = waiting {
-        eprintln!("could not wait for the page to save before the close: {e}");
+        log(
+            "could not wait for the page to save before the close",
+            &[("error", &e)],
+        );
         let _ = window.destroy();
     }
 }
@@ -266,6 +332,7 @@ fn make_window(
     state: &MainWindow,
     at: Option<String>,
 ) -> tauri::Result<WebviewWindow> {
+    let number = state.number.fetch_add(1, Ordering::SeqCst) + 1;
     let closed = state.closed.lock().unwrap().clone();
     let path = at.unwrap_or_else(|| {
         window_path(
@@ -281,9 +348,12 @@ fn make_window(
         .initialization_script(page_globals(
             &s::app_language(),
             state.setup_complete_at_launch,
+            number,
         ))
         .data_directory(state.data.clone())
         .build()?;
+    // Settings in this window may record a new combination (shortcuts R5).
+    shortcuts::window_made(app, number);
     if let (Some(mut placement), Ok(hwnd)) = (closed.placement, window.hwnd()) {
         // Still hidden: shown later where it stood. Windows moves a place on a monitor unplugged since the close back
         // onto the screen.
@@ -306,10 +376,11 @@ fn opens_at_launch(setup_complete: bool, args: &[String]) -> bool {
 }
 
 /// What the page reads before it starts: the shell's language, in which it words itself
-/// (docs/development/strings.md), not the WebView's own, and whether setup was complete at launch (setup R13).
-fn page_globals(language: &str, setup_complete_at_launch: bool) -> String {
+/// (docs/development/strings.md), not the WebView's own, whether setup was complete at launch (setup R13), and its
+/// window's number, which it sends with its shortcut commands (shortcuts R5).
+fn page_globals(language: &str, setup_complete_at_launch: bool, window: u64) -> String {
     format!(
-        "globalThis.deliaLanguage = {}; globalThis.deliaSetupCompleteAtLaunch = {setup_complete_at_launch};",
+        "globalThis.deliaLanguage = {}; globalThis.deliaSetupCompleteAtLaunch = {setup_complete_at_launch}; globalThis.deliaWindow = {window};",
         serde_json::Value::from(language)
     )
 }
@@ -365,8 +436,9 @@ fn show_window(app: &AppHandle, at: Option<String>) {
             Ok(Some(window)) => window,
             // Another Open is making the window, and shows it when it is made.
             Ok(None) => return,
-            Err(e) => {
-                eprintln!("could not open the window: {e}");
+            // Its text can name the data folder: the log holds none of it.
+            Err(_) => {
+                log("could not open the window", &[]);
                 return;
             }
         },
@@ -376,17 +448,13 @@ fn show_window(app: &AppHandle, at: Option<String>) {
     let _ = window.set_focus();
 }
 
-/// Nothing works without the data folder: name it and the OS error in a native dialog, then quit (design 7.11).
-fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
+/// Nothing works without the data folder: the dialog names it and the OS error (design 7.11).
+fn data_folder_text(identifier: &str, error: &std::io::Error) -> String {
     let base = std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "%LOCALAPPDATA%".into());
     let folder = PathBuf::from(base).join(identifier);
-    error_dialog(&s::error_data_folder(
-        &folder.display().to_string(),
-        &error.to_string(),
-    ));
-    std::process::exit(1);
+    s::error_data_folder(&folder.display().to_string(), &error.to_string())
 }
 
 /// A native error dialog with no owner window, for what has no window to say it in.
@@ -407,9 +475,11 @@ fn error_dialog(text: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, opens_at_launch, page_globals,
-        shown_maximized, window_path,
+        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, open_store, opens_at_launch,
+        page_globals, shown_maximized, window_path,
     };
+    use crate::strings::s;
+    use delia_store::DataDir;
     use std::io::Write;
     use tauri::Url;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -469,15 +539,16 @@ mod tests {
         assert_eq!(window_path(None, false, || None), "index.html#setup");
     }
 
-    // spec: setup R13. The page reads both globals by these names (ui/src/lib/strings.ts, ui/src/lib/setup.ts).
+    // spec: setup R13, shortcuts R5. The page reads these globals by these names (ui/src/lib/strings.ts,
+    // ui/src/lib/setup.ts, ui/src/pages/Settings.svelte).
     #[test]
-    fn the_page_learns_the_language_and_whether_setup_was_complete_at_launch() {
+    fn the_page_learns_the_language_whether_setup_was_complete_at_launch_and_its_window() {
         assert_eq!(
-            page_globals("ru", false),
-            "globalThis.deliaLanguage = \"ru\"; globalThis.deliaSetupCompleteAtLaunch = false;"
+            page_globals("ru", false, 3),
+            "globalThis.deliaLanguage = \"ru\"; globalThis.deliaSetupCompleteAtLaunch = false; globalThis.deliaWindow = 3;"
         );
         assert!(
-            page_globals("en", true).ends_with("globalThis.deliaSetupCompleteAtLaunch = true;")
+            page_globals("en", true, 1).contains("globalThis.deliaSetupCompleteAtLaunch = true;")
         );
     }
 
@@ -500,6 +571,30 @@ mod tests {
         let ms = config["closeSaveWaitMs"].as_u64().expect("closeSaveWaitMs");
         assert!(ms > 0);
         assert_eq!(close_save_wait(), std::time::Duration::from_millis(ms));
+    }
+
+    // Design 7.11: a notes folder that can't be made stops the launch with a dialog that names it, as the notes
+    // folder, and the OS error.
+    #[test]
+    fn a_notes_folder_that_cannot_be_made_is_named_with_the_os_error() {
+        let dir = std::env::temp_dir().join(format!("delia-startup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = DataDir::at(dir.clone()).unwrap();
+        std::fs::write(dir.join("notes"), b"a file where the folder goes").unwrap();
+
+        let notes = dir.join("notes").display().to_string();
+        let os_error = std::fs::create_dir(dir.join("notes"))
+            .unwrap_err()
+            .to_string();
+        let Err(text) = open_store(&data) else {
+            panic!("a notes folder that is a file opened");
+        };
+        assert_eq!(text, s::error_notes_folder(&notes, &os_error));
+
+        std::fs::remove_file(dir.join("notes")).unwrap();
+        assert!(open_store(&data).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

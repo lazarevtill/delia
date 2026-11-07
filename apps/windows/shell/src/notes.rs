@@ -6,10 +6,12 @@
 
 use crate::export;
 use crate::strings::s;
+use delia_core::log::log;
 use delia_core::markdown::MarkdownLabels;
-use delia_core::note::{Language, Note};
+use delia_core::note::{Language, NoteHeader};
 use delia_notes::{
     ActionError, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError,
+    SystemRequired,
 };
 use delia_speech::EngineKind;
 use delia_store::DataDir;
@@ -30,8 +32,9 @@ pub struct NotesState {
     pub(crate) data_dir: DataDir,
 }
 
-/// Opens the notes of the running app: the store under the data folder, Delia's engines on its models, and the
-/// speaker names from the strings. Every event the runner and the recorder report reaches the window.
+/// Opens the notes of the running app: the store under the data folder, Delia's engines on its models, the power
+/// request that keeps the PC awake while recording (recording R38) and the speaker names from the strings. Every event
+/// the runner and the recorder report reaches the window.
 pub fn open(
     app: &AppHandle,
     models_dir: PathBuf,
@@ -48,6 +51,7 @@ pub fn open(
         }
         NotesEvent::Recorder(status) => {
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
+            crate::island::recorder(&handle, &status);
             crate::tray::recorder(&handle, status);
         }
         NotesEvent::NeedsEngine(kind) => handle.state::<crate::setup::Setup>().prefer(kind),
@@ -62,6 +66,7 @@ pub fn open(
                 move |kind| app.state::<crate::setup::Setup>().downloading(kind)
             }),
         }),
+        Arc::new(SystemRequired::new(&s::record_awake())),
         Labels {
             me: s::notes_speaker_me(),
             person: s::notes_speaker_person("{0}"),
@@ -187,7 +192,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     }
 }
 
-fn list_item(note: &Note, audio_kept: bool, waiting: Option<EngineKind>) -> NoteListItem {
+fn list_item(note: &NoteHeader, audio_kept: bool, waiting: Option<EngineKind>) -> NoteListItem {
     NoteListItem {
         id: note.id.clone(),
         title: note.title.clone(),
@@ -350,6 +355,7 @@ pub async fn notes_set_my_notes(
     .map_err(join_error)?
 }
 
+/// The list, from the notes' headers (note R15), with each note's audio and the engine it waits for.
 #[tauri::command(async)]
 pub fn notes_list(state: State<NotesState>) -> ListAnswer {
     let (notes, unreadable) = state.notes.list();
@@ -420,7 +426,8 @@ pub fn first_run_draft(app: &AppHandle) -> Option<String> {
     state
         .notes
         .draft(title, stamp, language)
-        .inspect_err(|e| eprintln!("the first run opens on Setup: no draft ({e})"))
+        // The draft's own failure is logged where it happened, with its code.
+        .inspect_err(|_| log("the first run opens on Setup: no draft", &[]))
         .ok()
 }
 
@@ -584,7 +591,8 @@ mod tests {
         let note = parse_note(include_bytes!(
             "../../../../shared/fixtures/note/valid/recording.json"
         ))
-        .unwrap();
+        .unwrap()
+        .header();
         let item = |waiting| serde_json::to_value(list_item(&note, true, waiting)).unwrap();
         assert_eq!(item(Some(EngineKind::GigaAm))["waitingFor"], "model-gigaam");
         assert_eq!(

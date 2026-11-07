@@ -49,6 +49,12 @@ targets:
         product: DeliaStore
       - package: DeliaKit
         product: DeliaAudio
+      - package: DeliaKit
+        product: DeliaNet
+      - package: DeliaKit
+        product: DeliaSpeech
+      - package: DeliaKit
+        product: DeliaNotes
     info:
       path: Info.plist
       properties:

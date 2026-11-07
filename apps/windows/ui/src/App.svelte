@@ -2,13 +2,16 @@
   // The main window (design 7.9): a sidebar with every page, Setup only until the launch after setup completes, all
   // usable during setup (setup R13), the recorder status and the note list shared by the Home and Notes pages.
   import { invoke } from "@tauri-apps/api/core";
-  import { listen } from "@tauri-apps/api/event";
+  import { listen, TauriEvent } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
   import { COMPLETE_AT_LAUNCH, newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
   import { latest, newerStatus } from "./lib/notes.ts";
+  import { followPermissions } from "./lib/permissions.ts";
   import { S } from "./lib/strings.ts";
+  import { WINDOW, windowCommand, windowKey } from "./lib/shortcuts.ts";
   import { followingShown, noteOf, pageOf, sidebar, withNote } from "./lib/view.ts";
   import type { Page } from "./lib/view.ts";
   import Home from "./pages/Home.svelte";
@@ -16,7 +19,12 @@
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
 
-  const COMMAND: Record<Action, string> = { retry: "setup_retry", skip: "setup_skip", runAgain: "setup_rerun" };
+  const COMMAND: Record<Action, string> = {
+    retry: "setup_retry",
+    skip: "setup_skip",
+    runAgain: "setup_rerun",
+    openMicSettings: "permissions_open_settings",
+  };
   const TITLE: Record<Page, () => string> = {
     home: S.pageHome,
     notes: S.pageNotes,
@@ -40,6 +48,8 @@
   let list = $state<{ notes: NoteListItem[]; unreadable: number }>({ notes: [], unreadable: 0 });
   let detail = $state<NoteFile | null>(null);
   let progress = $state<ProgressView | null>(null);
+  // Setup R20: microphone access is off in Windows' privacy settings, as the last check found it.
+  let micDenied = $state(false);
 
   // Commands answer in any order: two changes in a row ask twice, and only the newer answer is shown.
   const askList = latest<{ notes: NoteListItem[]; unreadable: number }>();
@@ -89,6 +99,20 @@
     };
     window.addEventListener("hashchange", onHistory);
     window.addEventListener("popstate", onHistory);
+    // Setup R20: checked when the window starts and each time it gets the focus, as after Windows Settings: the page's
+    // focus event and Windows' activation of the window, which a shown window can get without the page's. No timer.
+    const stopPermissions = followPermissions(
+      () => invoke<boolean>("permissions_check"),
+      (heard) => {
+        window.addEventListener("focus", heard);
+        const activated = getCurrentWindow().listen(TauriEvent.WINDOW_FOCUS, heard);
+        return () => {
+          window.removeEventListener("focus", heard);
+          void activated.then((stop) => stop());
+        };
+      },
+      (denied) => (micDenied = denied),
+    );
     // Every listener is up before its first ask, so no change is missed; the asks only fill in until the
     // first event arrives.
     const unlistens = [
@@ -125,11 +149,24 @@
     return () => {
       window.removeEventListener("hashchange", onHistory);
       window.removeEventListener("popstate", onHistory);
+      stopPermissions();
       for (const stop of unlistens) {
         void stop.then((unlisten) => unlisten());
       }
     };
   });
+
+  // Shortcuts R7: Ctrl+, opens Settings from any page. A window shortcut never does what WebView2 would with its keys:
+  // Ctrl+R reloads the page there. Ctrl+R and Ctrl+E act in the Record control and Notes.
+  function onKey(event: KeyboardEvent) {
+    // Repeats too: a held Ctrl+R runs once and never reaches WebView2's reload.
+    if (windowKey(event) !== null) {
+      event.preventDefault();
+    }
+    if (windowCommand(event) === "settings") {
+      location.hash = "#settings";
+    }
+  }
 
   // The new list arrives as a setup-changed event; the command's own answer is not shown.
   function onAction(action: Action, id: string) {
@@ -137,22 +174,32 @@
   }
 </script>
 
+<svelte:window onkeydown={onKey} />
+
 <nav aria-label={S.navLabel()}>
   <p class="app">{S.appName()}</p>
   {#each sidebar(COMPLETE_AT_LAUNCH) as item (item)}
-    <a href="#{item}" data-page={item} aria-current={page === item ? "page" : undefined}>{TITLE[item]()}</a>
+    <a
+      href="#{item}"
+      data-page={item}
+      aria-current={page === item ? "page" : undefined}
+      title={item === "settings" ? WINDOW.settings.text : undefined}
+      aria-keyshortcuts={item === "settings" ? WINDOW.settings.aria : undefined}
+    >
+      {TITLE[item]()}
+    </a>
   {/each}
 </nav>
 
 <main>
   {#if page === "home"}
-    <Home {steps} {status} />
+    <Home {steps} {status} {micDenied} />
   {:else if page === "notes"}
-    <Notes {status} {list} bind:detail {progress} {steps} {onAction} onSelect={selectNote} />
+    <Notes {status} {list} bind:detail {progress} {steps} {micDenied} {onAction} onSelect={selectNote} />
   {:else if page === "settings"}
-    <Settings {steps} {onAction} />
+    <Settings {steps} {micDenied} {onAction} />
   {:else}
-    <Setup {steps} {onAction} />
+    <Setup {steps} {micDenied} {onAction} />
   {/if}
 </main>
 
@@ -204,5 +251,17 @@
     flex: 1;
     overflow: auto;
     padding: 24px 32px;
+  }
+  /* In a Windows contrast theme the transparent bars would show on every link: only the current page's shows, in its
+     selection colour instead of the gradient. */
+  @media (forced-colors: active) {
+    nav a {
+      border-left-color: Canvas;
+    }
+    nav a[aria-current="page"] {
+      /* The longhand: the build's minifier, lightningcss 1.33.0, writes the shorthand's `none` as nothing. */
+      border-image-source: none;
+      border-left-color: Highlight;
+    }
   }
 </style>

@@ -1,4 +1,4 @@
-// The Mac diarizer (docs/specs/recording.md R33, docs/specs/voice-prints.md R1, R2, R6): sherpa-onnx 1.13.8's
+// The Mac diarizer (docs/specs/recording.md R33, docs/specs/voice-prints.md R1, R2, R6): sherpa-onnx 2.0.0's
 // pyannote segmentation 3.0 and CAM++ embedding, the Windows diarizer's two files, on the CPU through the C API.
 import Foundation
 import CryptoKit
@@ -10,16 +10,23 @@ public struct SherpaDiarizationEngine:DiarizationEngine {
         self.modelsDir=modelsDir;self.manifest=manifest;self.set=set;self.parameters=parameters;self.threads=threads;self.clusterDistance=clusterDistance
     }
     /// The set's folder when every file is a regular file of its manifest size and SHA-256 (models R6): only the
-    /// manifest's bytes ever reach sherpa-onnx, which logs a missing file's path and may not survive a damaged one.
+    /// manifest's bytes ever reach sherpa-onnx, which logs a missing file's path and ends the process on a damaged one.
+    /// An absent or invalid installation is `unavailable`; a file or folder that cannot be read is `model-unreadable`.
     private func directory() throws->URL {
-        do {
-            let dir=try setDir(modelsDir,set:set,manifest:manifest)
-            for file in manifest.files(of:set) {
-                let data=try Data(contentsOf:dir.appending(path:file.path),options:.alwaysMapped)
-                guard SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined()==file.sha256 else {throw SpeechError.modelMissing(set)}
+        let dir=modelsDir.appending(path:set,directoryHint:.isDirectory),files=manifest.files(of:set)
+        guard !files.isEmpty else {throw ModelAvailabilityError.unavailable(set)}
+        for file in files {
+            let url=dir.appending(path:file.path);var info=stat()
+            guard lstat(url.path(percentEncoded:false),&info)==0 else {
+                if errno==ENOENT||errno==ENOTDIR {throw ModelAvailabilityError.unavailable(set)}
+                throw SpeechError.loadFailed("model-unreadable")
             }
-            return dir
-        } catch {throw ModelAvailabilityError.unavailable(set)}
+            guard info.st_mode & S_IFMT==S_IFREG,info.st_size==off_t(file.size) else {throw ModelAvailabilityError.unavailable(set)}
+            let data:Data
+            do {data=try Data(contentsOf:url,options:.alwaysMapped)} catch {throw SpeechError.loadFailed("model-unreadable")}
+            guard SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined()==file.sha256 else {throw ModelAvailabilityError.unavailable(set)}
+        }
+        return dir
     }
     private func handles(_ body:(OpaquePointer,OpaquePointer)throws->Void) throws {
         let root=try directory()
@@ -79,6 +86,16 @@ public struct SherpaDiarizationEngine:DiarizationEngine {
     public func diarize(total:Int,read:@Sendable(Int,Int)throws->[Float],progress:@Sendable(Int,Int)async->Void) async throws->[VoiceTurn] {
         try await diarizeParts(total:total,read:read,parameters:parameters,progress:progress) {try await part($0)}
     }
+}
+/// The version of the linked sherpa-onnx, as the library reports it.
+public func sherpaOnnxVersion()->String {String(cString:SherpaOnnxGetVersionStr())}
+/// The fingerprint stored with this diarizer's prints (voice-prints R4): `embeddingFingerprint` over every file of the
+/// set with its manifest SHA-256, and a pipeline version naming how a print is made: Delia's Mac print pipeline 1, the
+/// sherpa-onnx `version` (the linked one by default), 16 kHz mono samples, the first `printMaxSeconds` of a turn, and
+/// the 192 CAM++ values scaled to unit length. A change to any of these changes it.
+public func sherpaPrintFingerprint(manifest:ModelManifest,set:String,printMaxSeconds:Double,version:String=sherpaOnnxVersion())->String {
+    embeddingFingerprint(rows:manifest.files(of:set).map{(set+"/"+$0.path,$0.sha256)},
+        pipelineVersion:"delia-mac-prints 1; sherpa-onnx \(version); \(sampleRate) Hz mono; first \(printMaxSeconds) s of a turn; CAM++ 192; unit length")
 }
 /// A segment of a part as its turn. sherpa-onnx times whole segmentation frames, so the last turn can end a little past
 /// the part: it ends with the part, and a turn wholly past it, in the padding of the last window, is none. A time that

@@ -17,7 +17,7 @@ public struct Chunk: Equatable, Sendable {
 
 /// How chunks are cut: at most `maxSamples` each, at the middle of the quietest `quietWindow`-sample window in the
 /// last `search` samples before the limit (R2).
-public struct ChunkPlan: Sendable {
+public struct ChunkPlan: Equatable, Sendable {
     public let maxSamples: Int
     public let quietWindow: Int
     public let search: Int

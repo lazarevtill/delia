@@ -10,7 +10,11 @@ delia-core = { path = "../delia-core" }
 delia-net = { path = "../delia-net" }
 delia-speech = { path = "../delia-speech" }
 delia-store = { path = "../delia-store" }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Power", "Win32_System_Threading"] }
 
 # The tests only: the loopback proof plays the English reference through the default playback device.
 [dev-dependencies]
 cpal = "=0.18.2"
+
+[lints]
+workspace = true

@@ -1,5 +1,6 @@
 import DeliaAudio
 import DeliaCore
+import DeliaNotes
 import DeliaStore
 import Foundation
 import Observation
@@ -9,7 +10,7 @@ import os
 @MainActor @Observable final class RecordingController {
     enum State { case idle, starting, recording, stopping }
     private(set) var state: State = .idle {
-        didSet { if state == .idle && oldValue != .idle { didBecomeIdle?() } }
+        didSet { if state == .idle && oldValue != .idle { didBecomeIdle?(); transcription?.captureEnded() } }
     }
     var didBecomeIdle: (() -> Void)?
     var willStart: (() -> Void)?
@@ -21,6 +22,8 @@ import os
     private var note: StoredNote?
     private var session: CaptureSession?
     private var incompleteSessions: [CaptureSession] = []
+    /// A pause the user asked for, which a wake never resumes.
+    private var explicitlyPaused = false
     private var stopTick: UInt64?
     private(set) var generation = ""
     private var sequence = 0
@@ -28,6 +31,10 @@ import os
     let store: NoteStore
     let config: CaptureConfig
     let name: String
+    /// Told of each capture transition; it only schedules work, so Record and Stop never wait for a model.
+    var transcription: TranscriptionCoordinator?
+    /// Which notes keep their audio after the launch sweep.
+    var retentionChanged: ([AudioAvailability]) -> Void = { _ in }
     var allowed: () -> Set<CaptureSource> = { [] }
     // Injectable boundaries let tests hold a successful close or a store reply, without desktop input.
     var configure: @Sendable (CaptureSession) async -> Void = { _ in }
@@ -42,17 +49,20 @@ import os
     func launch() async throws {
         let recovery = try await store.recover(length: { try recordedSampleCount($0) }, reconcile: { try reconcileRecordedWav($0, samples: $1) })
         pending = recovery.pending
-        let retention = try await store.sweep(budget: config.audioRetentionBytes)
+        let retention = await store.availability(after: try await store.sweep(budget: config.audioRetentionBytes))
         let codes = Set((recovery.failures + retention.failures).map(\.code)).sorted()
         for code in codes { log.error("\(code, privacy: .public)") }
         if !codes.isEmpty { message = S.errorUnexpected(codes.joined(separator: ", ")) }
+        retentionChanged(retention.availability)
+        transcription?.recovered(pending)
     }
     func record() {
         guard state == .idle else { return }
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
         generation = token; sequence = 0; note = nil; snapshots = []
-        state = .starting; message = ""; stopTick = nil
+        state = .starting; message = ""; stopTick = nil; explicitlyPaused = false
         willStart?()
+        transcription?.captureRequested()
         Task { await begin(clock: clock, startMs: startMs, token: token) }
     }
     private func current(_ token: String, id: String? = nil) -> Bool {
@@ -87,6 +97,9 @@ import os
             guard current(token, id: id) else { _ = try? await stopCapture(capture, at: mach_continuous_time()); return }
             session = capture
             if let tick = stopTick { await finish(at: tick); return }
+            // A permission update while session was nil reached no session; later ones reach this one.
+            let latest = allowed()
+            if latest != permitted { await capture.setPermissions(latest) }
             let opened = await capture.start()
             guard current(token, id: id), session === capture, state != .stopping else { return }
             guard opened else {
@@ -99,7 +112,13 @@ import os
                 guard current(token, id: id), state != .stopping else { return }
                 session = nil; note = nil; lastID = nil; state = .idle; message = S.captureNoSource(); return
             }
-            if let tick = stopTick { await finish(at: tick) } else { state = .recording }
+            if let tick = stopTick { await finish(at: tick) } else {
+                state = .recording
+                transcription?.captureStarted(id: id, generation: token, read: { source in
+                    let value = try await capture.live(source)
+                    return TranscriptionSlice(start: value.start, samples: value.samples)
+                })
+            }
         } catch {
             guard current(token) else { return }
             if let session { _ = try? await stopCapture(session, at: stopTick ?? mach_continuous_time()) }
@@ -126,6 +145,7 @@ import os
     func stop() {
         let tick = mach_continuous_time() // spec: recording R13: before any wait
         guard state == .starting || state == .recording else { return }
+        transcription?.stopAccepting()
         stopTick = tick
         if session != nil { state = .stopping; Task { await finish(at: tick) } }
     }
@@ -167,22 +187,32 @@ import os
             }
             guard current(token, id: id) else { return }
             note = saved; lastID = saved.header.id
-            if saved.header.status == .processing { pending.append(ResumeCandidate(id: id, endMs: end)) }
+            if saved.header.status == .processing {
+                let candidate = ResumeCandidate(id: id, endMs: end)
+                pending.append(candidate); transcription?.captureFinished(candidate)
+            }
             message = complete ? S.capturePending() : S.captureSaveFailed()
         } catch { if current(token, id: id) { message = S.captureSaveFailed() } }
         guard current(token, id: id) else { return }
         session = nil; state = .idle
     }
     func permissionsChanged(_ sources: Set<CaptureSource>) { if let session { Task { await session.setPermissions(sources) } } }
-    func willSleep() { if let session { Task { await session.willSleep() } } }
+    func willSleep() { transcription?.capturePaused(true); if let session { Task { await session.willSleep() } } }
     func didWake() {
         guard let session else { return }
         let token = generation
         Task {
-            do { try await session.didWake() }
+            do {
+                try await session.didWake()
+                if current(token), self.session === session, !explicitlyPaused { transcription?.capturePaused(false) }
+            }
             catch { if current(token), self.session === session { message = S.captureSaveFailed() } }
         }
     }
-    func pauseForCheck() async { await session?.pause() }
-    func resumeForCheck() async throws { try await session?.resume() }
+    func pauseForCheck() async { explicitlyPaused = true; transcription?.capturePaused(true); await session?.pause() }
+    func resumeForCheck() async throws {
+        guard let capture = session else { return }
+        let token = generation
+        if try await capture.resume(), current(token), session === capture { explicitlyPaused = false; transcription?.capturePaused(false) }
+    }
 }

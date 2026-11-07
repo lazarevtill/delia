@@ -11,9 +11,11 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
     package = Path(temporary)
     tests = package / 'Tests'; tests.mkdir()
     for relative in ['apps/mac/App/RecordingController.swift', 'apps/mac/App/PermissionController.swift',
-                     'apps/mac/App/SetupController.swift', 'apps/mac/App/CaptureRunCheck.swift', 'apps/mac/App/Mascot/MascotArt.swift',
-                     'apps/mac/App/Mascot/MascotMotion.swift', 'apps/mac/App/Presence.swift', 'apps/mac/App/StartupChecks.swift',
-                     'apps/mac/App/AppSettings.swift', 'apps/mac/App/HotKey.swift', 'apps/mac/App/LaunchAtLogin.swift',
+                     'apps/mac/App/SetupController.swift', 'apps/mac/App/CaptureRunCheck.swift', 'apps/mac/App/SetupModelBridge.swift',
+                     'apps/mac/App/Mascot/MascotArt.swift', 'apps/mac/App/Mascot/MascotMotion.swift', 'apps/mac/App/Presence.swift',
+                     'apps/mac/App/StartupChecks.swift', 'apps/mac/App/AppSettings.swift', 'apps/mac/App/HotKey.swift',
+                     'apps/mac/App/LaunchAtLogin.swift', 'apps/mac/AppTests/TranscriptionIntegrationTests.swift',
+                     'apps/mac/AppTests/IntegrationTests.swift',
                      'apps/mac/App/Generated/Strings.swift', 'apps/mac/AppTests/RecordingControllerTests.swift',
                      'apps/mac/AppTests/CaptureRunCheckTests.swift', 'apps/mac/AppTests/MascotArtTests.swift',
                      'apps/mac/AppTests/MascotResourcesTests.swift', 'apps/mac/AppTests/MascotMotionTests.swift',
@@ -33,7 +35,9 @@ let package = Package(name: "CaptureControllerChecks", platforms: [.macOS(.v26)]
     targets: [.testTarget(name: "CaptureControllerTests", dependencies: [
         .product(name: "DeliaCore", package: "DeliaCore"),
         .product(name: "DeliaAudio", package: "DeliaKit"),
-        .product(name: "DeliaStore", package: "DeliaKit")], path: "Tests")])
+        .product(name: "DeliaStore", package: "DeliaKit"),
+        .product(name: "DeliaNotes", package: "DeliaKit"),
+        .product(name: "DeliaSpeech", package: "DeliaKit")], path: "Tests")])
 '''.replace('CORE', core).replace('KIT', kit))
     # One test at a time: the probe tests have a 0.2 s window, and a hot-key or settings test holding the main actor
     # in parallel made them miss it.

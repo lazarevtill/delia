@@ -56,6 +56,13 @@
       "en": "Downloading the speech model",
       "ru": "Загрузка модели распознавания речи"
     },
+    "setup.step.load-parakeet": {
+      "en": "Loading the speech model",
+      "ru": "Загрузка модели речи в память",
+      "platforms": [
+        "mac"
+      ]
+    },
     "setup.step.mic-test": {
       "en": "Testing the microphone",
       "ru": "Проверка микрофона"
@@ -180,6 +187,10 @@
       "en": "Delia can't create its data folder {0}: {1}",
       "ru": "Delia не может создать папку данных {0}: {1}"
     },
+    "error.notes-folder": {
+      "en": "Delia can't create its notes folder {0}: {1}",
+      "ru": "Delia не может создать папку заметок {0}: {1}"
+    },
     "record.start": {
       "en": "Record",
       "ru": "Записать"
@@ -211,6 +222,27 @@
     "record.source.off": {
       "en": "Not connected",
       "ru": "Не подключено"
+    },
+    "record.source.denied": {
+      "en": "Access is off in Windows Settings",
+      "ru": "Доступ выключен в параметрах Windows",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "permissions.mic-denied": {
+      "en": "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone.",
+      "ru": "Доступ к микрофону выключен, поэтому Delia записывает только звук компьютера. «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "permissions.open-mic-settings": {
+      "en": "Open microphone settings",
+      "ru": "Открыть параметры микрофона",
+      "platforms": [
+        "windows"
+      ]
     },
     "record.needs-model": {
       "en": "The speech model has not downloaded yet.",
@@ -312,6 +344,13 @@
       "en": "No speech was heard.",
       "ru": "Речь не распознана."
     },
+    "notes.jump-to-live": {
+      "en": "Jump to live",
+      "ru": "К последним строкам",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.unreadable": {
       "en": "{0} notes could not be opened. Their files were left untouched.",
       "ru": "Не удалось открыть заметок: {0}. Их файлы не тронуты."
@@ -392,6 +431,13 @@
       "en": "Downloading the voice separation model",
       "ru": "Загрузка модели разделения голосов"
     },
+    "setup.step.load-diarizer": {
+      "en": "Loading speaker separation",
+      "ru": "Загрузка разделения голосов в память",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.meeting-language": {
       "en": "Meeting language",
       "ru": "Язык встреч"
@@ -419,6 +465,30 @@
     "settings.launch-at-login.open": {
       "en": "Open Startup apps",
       "ru": "Открыть автозагрузку"
+    },
+    "settings.shortcut": {
+      "en": "Shortcut for Record and Stop",
+      "ru": "Сочетание клавиш для записи и остановки"
+    },
+    "settings.shortcut.detail": {
+      "en": "Works in any program, also with Delia's window closed.",
+      "ru": "Работает в любой программе, даже когда окно Delia закрыто."
+    },
+    "settings.shortcut.change": {
+      "en": "Change",
+      "ru": "Изменить"
+    },
+    "settings.shortcut.press": {
+      "en": "Press the new shortcut. Esc cancels.",
+      "ru": "Нажмите новое сочетание клавиш. Esc — отмена."
+    },
+    "settings.shortcut.invalid": {
+      "en": "Hold at least two of Ctrl, Alt and Shift, and press a letter, a digit or F1 to F11.",
+      "ru": "Удерживайте хотя бы две клавиши из Ctrl, Alt и Shift и нажмите букву, цифру или F1–F11."
+    },
+    "settings.shortcut.taken": {
+      "en": "Another program uses {0}, so it does nothing in Delia. Choose another shortcut.",
+      "ru": "Сочетание {0} занято другой программой, поэтому в Delia оно не работает. Выберите другое."
     },
     "notes.language": {
       "en": "Language",
@@ -455,6 +525,13 @@
     "record.error.not-recording": {
       "en": "No recording is running.",
       "ru": "Запись не идёт."
+    },
+    "record.awake": {
+      "en": "Recording a call",
+      "ru": "Идёт запись звонка",
+      "platforms": [
+        "windows"
+      ]
     },
     "settings.error.save": {
       "en": "The setting could not be saved: {0}",
@@ -574,13 +651,6 @@
     "capture.source-state": {
       "en": "{0}: {1}",
       "ru": "{0}: {1}",
-      "platforms": [
-        "mac"
-      ]
-    },
-    "settings.shortcut": {
-      "en": "Record and stop shortcut",
-      "ru": "Сочетание клавиш записи",
       "platforms": [
         "mac"
       ]

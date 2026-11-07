@@ -1,0 +1,222 @@
+// Spec: docs/specs/recording.md
+//! The queue from a source's audio thread to its WAV writer (R13, R17): `writerQueue` slots of up to
+//! `writerSlotSamples` 16 kHz samples, allocated once. A push takes no lock and allocates nothing, and the samples
+//! and stamps are atomics, so the ring needs no `unsafe`. A packet longer than a slot takes several, each stamped
+//! where it starts on the timeline; one that finds too few free slots is dropped whole and counted (`overrun`).
+
+use crate::SAMPLE_RATE;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
+
+/// What the writer takes out of a slot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Packet {
+    /// Samples captured at this time on the timeline.
+    Audio(Duration),
+    /// R13, R36: the WAV ends here, at a Pause or at Stop.
+    End(Duration),
+    /// Nothing follows: the writer finishes the WAV.
+    Finish,
+}
+
+/// The length a marker slot holds in place of a sample count.
+const END: u32 = u32::MAX;
+const FINISH: u32 = u32::MAX - 1;
+
+pub(crate) struct Ring {
+    /// The samples a slot holds at most.
+    slot: usize,
+    /// Per slot: how many samples it holds, or `END` or `FINISH`.
+    len: Box<[AtomicU32]>,
+    /// Per slot: where its first sample is on the timeline, in nanoseconds.
+    at: Box<[AtomicU64]>,
+    /// `slot` samples per slot, as f32 bits.
+    samples: Box<[AtomicU32]>,
+    /// How many slots were ever written, and read. Only a producer moves `head`, only the writer `tail`.
+    head: AtomicUsize,
+    tail: AtomicUsize,
+    /// A producer is writing. A capture left behind by a timed-out open can still deliver, and the recorder queues
+    /// markers, so more than one may try at once; only one writes.
+    busy: AtomicBool,
+    /// Packets the audio thread dropped since the writer last asked.
+    dropped: AtomicU64,
+}
+
+impl Ring {
+    pub(crate) fn new(slots: usize, slot: usize) -> Ring {
+        let zeros = |n: usize| (0..n).map(|_| AtomicU32::new(0)).collect();
+        Ring {
+            slot,
+            len: zeros(slots),
+            at: (0..slots).map(|_| AtomicU64::new(0)).collect(),
+            samples: zeros(slots * slot),
+            head: AtomicUsize::new(0),
+            tail: AtomicUsize::new(0),
+            busy: AtomicBool::new(false),
+            dropped: AtomicU64::new(0),
+        }
+    }
+
+    /// The audio thread's push: it never waits and never allocates. A packet that finds too few free slots, or
+    /// another producer writing, is dropped and counted.
+    pub(crate) fn push(&self, samples: &[f32], at: Duration) {
+        if !samples.is_empty() && !self.write(samples, at) {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Queues `samples` captured at `at`, when they fit now; answers whether they did.
+    pub(crate) fn write(&self, samples: &[f32], at: Duration) -> bool {
+        self.try_write(samples, at, None)
+    }
+
+    /// Queues the end of the WAV at `at`, after everything queued so far, when a slot is free now.
+    pub(crate) fn end(&self, at: Duration) -> bool {
+        self.try_write(&[], at, Some(END))
+    }
+
+    /// Queues the finish, after everything queued so far, when a slot is free now.
+    pub(crate) fn finish(&self) -> bool {
+        self.try_write(&[], Duration::ZERO, Some(FINISH))
+    }
+
+    /// The packets dropped since the last call.
+    pub(crate) fn take_dropped(&self) -> u64 {
+        self.dropped.swap(0, Ordering::Relaxed)
+    }
+
+    fn try_write(&self, samples: &[f32], at: Duration, marker: Option<u32>) -> bool {
+        if self.busy.swap(true, Ordering::Acquire) {
+            return false;
+        }
+        let slots = self.len.len();
+        let head = self.head.load(Ordering::Relaxed);
+        let free = slots - (head - self.tail.load(Ordering::Acquire));
+        let pieces = samples.len().div_ceil(self.slot).max(1);
+        let fits = pieces <= free;
+        if fits {
+            let start = at.as_nanos() as u64;
+            for piece in 0..pieces {
+                let index = (head + piece) % slots;
+                let from = piece * self.slot;
+                let part = &samples[from..(from + self.slot).min(samples.len())];
+                for (cell, sample) in self.samples[index * self.slot..].iter().zip(part) {
+                    cell.store(sample.to_bits(), Ordering::Relaxed);
+                }
+                // A piece starts `from` samples after the packet, exactly: a sample is 62,500 ns at 16 kHz.
+                let offset = from as u64 * 1_000_000_000 / u64::from(SAMPLE_RATE);
+                self.at[index].store(start + offset, Ordering::Relaxed);
+                self.len[index].store(marker.unwrap_or(part.len() as u32), Ordering::Relaxed);
+            }
+            self.head.store(head + pieces, Ordering::Release);
+        }
+        self.busy.store(false, Ordering::Release);
+        fits
+    }
+
+    /// The writer's take: the oldest slot, its samples in `out` for audio, or `None` when the ring is empty.
+    pub(crate) fn pop(&self, out: &mut Vec<f32>) -> Option<Packet> {
+        let tail = self.tail.load(Ordering::Relaxed);
+        if tail == self.head.load(Ordering::Acquire) {
+            return None;
+        }
+        let index = tail % self.len.len();
+        let at = Duration::from_nanos(self.at[index].load(Ordering::Relaxed));
+        out.clear();
+        let packet = match self.len[index].load(Ordering::Relaxed) {
+            END => Packet::End(at),
+            FINISH => Packet::Finish,
+            len => {
+                let from = index * self.slot;
+                out.extend(
+                    self.samples[from..from + len as usize]
+                        .iter()
+                        .map(|cell| f32::from_bits(cell.load(Ordering::Relaxed))),
+                );
+                Packet::Audio(at)
+            }
+        };
+        // Released only once the slot is read, so a producer never writes over what the writer still reads.
+        self.tail.store(tail + 1, Ordering::Release);
+        Some(packet)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Packet, Ring};
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    // spec: recording R13
+    #[test]
+    fn a_long_packet_takes_several_slots_each_stamped_where_it_starts() {
+        let ring = Ring::new(4, 160);
+        let packet: Vec<f32> = (0..400).map(|i| i as f32).collect();
+        ring.push(&packet, Duration::from_millis(1000));
+        let mut out = Vec::new();
+        let mut taken = Vec::new();
+        while let Some(Packet::Audio(at)) = ring.pop(&mut out) {
+            taken.push((at, out.clone()));
+        }
+        // 160 samples are exactly 10 ms at 16 kHz.
+        let at: Vec<Duration> = taken.iter().map(|(at, _)| *at).collect();
+        assert_eq!(at, [1000, 1010, 1020].map(Duration::from_millis));
+        let samples: Vec<f32> = taken.into_iter().flat_map(|(_, s)| s).collect();
+        assert_eq!(samples, packet, "every sample, in order");
+        assert_eq!(ring.take_dropped(), 0);
+    }
+
+    // spec: recording R13 R17 R36
+    #[test]
+    fn markers_follow_the_audio_and_a_full_ring_drops_whole_packets() {
+        let ring = Ring::new(3, 160);
+        ring.push(&[0.5; 160], Duration::ZERO);
+        assert!(ring.end(Duration::from_millis(10)));
+        // Two slots for one packet, one free: the packet is dropped whole, never cut.
+        ring.push(&[0.5; 161], Duration::from_millis(20));
+        assert_eq!(ring.take_dropped(), 1);
+        assert_eq!(ring.take_dropped(), 0, "counted once");
+        assert!(ring.finish());
+        assert!(
+            !ring.end(Duration::from_secs(1)),
+            "full: the recorder waits for the writer"
+        );
+        ring.push(&[0.5; 160], Duration::from_millis(30));
+        assert_eq!(ring.take_dropped(), 1);
+        let mut out = Vec::new();
+        assert_eq!(ring.pop(&mut out), Some(Packet::Audio(Duration::ZERO)));
+        assert_eq!(out.len(), 160);
+        assert_eq!(
+            ring.pop(&mut out),
+            Some(Packet::End(Duration::from_millis(10)))
+        );
+        assert_eq!(ring.pop(&mut out), Some(Packet::Finish));
+        assert_eq!(ring.pop(&mut out), None);
+        // Room again, around the end of the slots.
+        ring.push(&[0.25; 320], Duration::from_secs(2));
+        assert_eq!(
+            ring.pop(&mut out),
+            Some(Packet::Audio(Duration::from_secs(2)))
+        );
+        assert_eq!(out, [0.25; 160]);
+    }
+
+    // spec: recording R17
+    #[test]
+    fn a_second_producer_never_waits_and_its_packet_is_counted() {
+        let ring = Ring::new(4, 160);
+        // Another producer is in the middle of writing.
+        ring.busy.store(true, Ordering::Relaxed);
+        ring.push(&[0.5; 160], Duration::ZERO);
+        assert!(!ring.write(&[0.5; 160], Duration::ZERO));
+        assert_eq!(ring.take_dropped(), 1);
+        ring.busy.store(false, Ordering::Relaxed);
+        ring.push(&[0.5; 160], Duration::ZERO);
+        assert_eq!(ring.take_dropped(), 0);
+        assert_eq!(
+            ring.pop(&mut Vec::new()),
+            Some(Packet::Audio(Duration::ZERO))
+        );
+    }
+}

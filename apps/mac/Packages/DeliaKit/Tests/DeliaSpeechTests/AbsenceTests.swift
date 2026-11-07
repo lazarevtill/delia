@@ -2,6 +2,7 @@ import CoreML
 import Testing
 import FluidAudio
 @testable import DeliaSpeech
+@testable import DeliaFluidDiarizer
 import DeliaCore
 // spec: recording R4 R6 voice-prints R1 R2
 @Test func noSpeechIsAnEmptyPartButInferenceFailureIsFatal() async throws {

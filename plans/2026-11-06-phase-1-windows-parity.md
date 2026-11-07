@@ -124,6 +124,15 @@
 18. **Energy and idle measurement on Windows,** with baselines in `docs/platforms/windows.md` and the Mac's 20 % rule.
 19. **The WinUI main window,** when windows-reactor's next release passes the design's gate. The design is revised first with every review finding.
 
+### Wave 6: the Mac ideas the waves above left out
+
+20. **The models tool's default manifest:** `python tools/delia.py models <set>` takes `shared/config/models.json` on Windows and `shared/config/models-mac.json` elsewhere.
+21. **The warm-up decode** (speech R3): after an engine loads, one decode of `minDecodeSeconds` of near-silence, failing as a load failure. Record never waits for it (recording R30), and it runs with the live engine's background load (R34).
+22. **Reduced motion and high contrast** in the main window: the page follows Windows' animation effects and contrast themes. The island draws no animation.
+23. **Device changes by notification while recording:** `IMMNotificationClient` for the default device, handed to the monitor thread, instead of asking every second. The levels keep their status tick.
+
+The in-app run check (gap 26) belongs to Task 19: the WinUI design replaces `ui-check.mjs` with a UI Automation run check.
+
 ## Order
 
 Waves in order. Within a wave, tasks may run in parallel on separate branches. Task 5 comes before 8, 6 before 10 and 17, and 7 before 8.

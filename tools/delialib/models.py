@@ -1,4 +1,4 @@
-"""The models command: fetch a model set of the Mac's manifest, shared/config/models-mac.json by default, into a models folder,
+"""The models command: fetch a model set of a manifest, by default the one of the app this platform runs, into a models folder,
 checking each file's size and sha256 (docs/specs/models.md R3, R4), so the hardware tests and the bench have models
 before the app's own downloads exist."""
 import errno
@@ -15,6 +15,11 @@ from . import notice
 
 APP = "shared/config/app.json"
 CHUNK = 1 << 20
+
+
+def default_manifest():
+    """shared/config/models.json on Windows, shared/config/models-mac.json elsewhere."""
+    return notice.MODELS if sys.platform == "win32" else notice.MODELS_MAC
 
 
 def default_dir(root):
@@ -82,9 +87,11 @@ def _error_reason(error):
     return type(error).__name__
 
 
-def fetch(root, models_dir, set_name, opener=urllib.request.urlopen, out=None, manifest=notice.MODELS_MAC):
-    """Fetch every file of the set into models_dir/<set>/...; return the error lines."""
+def fetch(root, models_dir, set_name, opener=urllib.request.urlopen, out=None, manifest=None):
+    """Fetch every file of the set into models_dir/<set>/... from `manifest`, else default_manifest(); return the
+    error lines."""
     out = out or sys.stdout
+    manifest = manifest or default_manifest()
     rows, errors = notice._load(Path(root), manifest, notice.MODEL_FIELDS)
     if errors:
         return errors

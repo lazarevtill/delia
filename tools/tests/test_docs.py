@@ -77,6 +77,22 @@ class DocChecks(DocsTree):
         self.assertIn("nope.md", errors[0])
         self.assertIn("apps/none/x", errors[1])
 
+    def test_a_path_in_a_generated_folder_need_not_exist(self):
+        # A folder .gitignore names by its path from the root is built, so a fresh checkout lacks it.
+        self.write(".gitignore", "_prive/\nout/\n# apps/notes/\napps/gen/Frameworks/\n")
+        self.write("docs/specs/x.md", "# X\n\nScope: `apps/gen/Frameworks/`, `apps/gen/Frameworks/A.xcframework` and `apps/gen/Frameworks`.\n")
+        self.assertEqual(self.errors(), [])
+        self.write("docs/specs/x.md", "# X\n\nScope: `apps/gen/out/x`, `apps/notes/y` and `apps/gen/FrameworksX`.\n")
+        errors = self.errors()
+        self.assertEqual(len(errors), 3, errors)
+        for span in ["apps/gen/out/x", "apps/notes/y", "apps/gen/FrameworksX"]:
+            self.assertTrue(any(span in e for e in errors), (span, errors))
+        # A .. leaves the generated folder: the path must exist like any other.
+        self.write("docs/specs/x.md", "# X\n\nScope: `apps/gen/Frameworks/../Sources/DefinitelyMissing.swift`.\n")
+        errors = self.errors()
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("apps/gen/Frameworks/../Sources/DefinitelyMissing.swift", errors[0])
+
     def test_good_links_and_paths_pass(self):
         self.write("tools/delia.py", "")
         self.write("docs/specs/y.md", "# Y\n\nScope.\n")

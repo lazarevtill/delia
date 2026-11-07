@@ -312,6 +312,12 @@ pub mod s {
         fill(pick(en, ru), &[a0, a1])
     }
 
+    pub fn error_notes_folder(a0: &str, a1: &str) -> String {
+        let en = "Delia can't create its notes folder {0}: {1}";
+        let ru = "Delia не может создать папку заметок {0}: {1}";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
     pub fn record_start() -> String {
         let en = "Record";
         let ru = "Записать";
@@ -357,6 +363,24 @@ pub mod s {
     pub fn record_source_off() -> String {
         let en = "Not connected";
         let ru = "Не подключено";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_source_denied() -> String {
+        let en = "Access is off in Windows Settings";
+        let ru = "Доступ выключен в параметрах Windows";
+        pick(en, ru).to_string()
+    }
+
+    pub fn permissions_mic_denied() -> String {
+        let en = "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone.";
+        let ru = "Доступ к микрофону выключен, поэтому Delia записывает только звук компьютера. «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
+        pick(en, ru).to_string()
+    }
+
+    pub fn permissions_open_mic_settings() -> String {
+        let en = "Open microphone settings";
+        let ru = "Открыть параметры микрофона";
         pick(en, ru).to_string()
     }
 
@@ -507,6 +531,12 @@ pub mod s {
     pub fn notes_no_speech() -> String {
         let en = "No speech was heard.";
         let ru = "Речь не распознана.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_jump_to_live() -> String {
+        let en = "Jump to live";
+        let ru = "К последним строкам";
         pick(en, ru).to_string()
     }
 
@@ -672,6 +702,42 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn settings_shortcut() -> String {
+        let en = "Shortcut for Record and Stop";
+        let ru = "Сочетание клавиш для записи и остановки";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_shortcut_detail() -> String {
+        let en = "Works in any program, also with Delia's window closed.";
+        let ru = "Работает в любой программе, даже когда окно Delia закрыто.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_shortcut_change() -> String {
+        let en = "Change";
+        let ru = "Изменить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_shortcut_press() -> String {
+        let en = "Press the new shortcut. Esc cancels.";
+        let ru = "Нажмите новое сочетание клавиш. Esc — отмена.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_shortcut_invalid() -> String {
+        let en = "Hold at least two of Ctrl, Alt and Shift, and press a letter, a digit or F1 to F11.";
+        let ru = "Удерживайте хотя бы две клавиши из Ctrl, Alt и Shift и нажмите букву, цифру или F1–F11.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_shortcut_taken(a0: &str) -> String {
+        let en = "Another program uses {0}, so it does nothing in Delia. Choose another shortcut.";
+        let ru = "Сочетание {0} занято другой программой, поэтому в Delia оно не работает. Выберите другое.";
+        fill(pick(en, ru), &[a0])
+    }
+
     pub fn notes_language() -> String {
         let en = "Language";
         let ru = "Язык";
@@ -723,6 +789,12 @@ pub mod s {
     pub fn record_error_not_recording() -> String {
         let en = "No recording is running.";
         let ru = "Запись не идёт.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_awake() -> String {
+        let en = "Recording a call";
+        let ru = "Идёт запись звонка";
         pick(en, ru).to_string()
     }
 

@@ -33,7 +33,7 @@ private func read(_ file: URL, rules last: Int) throws -> J {
     return J(raw)
 }
 // The rules of docs/specs/recording.md and docs/specs/voice-prints.md.
-private let recordingRules=37, voicePrintRules=6
+private let recordingRules=40, voicePrintRules=6
 private func status(_ j:J) throws -> NoteStatus {guard let s=NoteStatus(rawValue:try j.string()) else {throw BadFixture.shape};return s}
 private func stage(_ j:J) throws -> PipelineStage {
     guard let d=j.value as? [String:Any],let t=d["type"] as? String else {throw BadFixture.shape}
@@ -102,15 +102,15 @@ private func replayRecording(_ folder: URL) throws {
                 let notes=try c["notes"]!.array().map {n in let n=try n.object(["id","startMs","status","bytes"],optional:["stuck"]);return try RetainedAudio(id:n["id"]!.string(),startMs:Int64(n["startMs"]!.integer()),status:status(n["status"]!),bytes:Int64(n["bytes"]!.integer()),stuck:n["stuck"]?.bool() ?? false)}
                 #expect(try retentionOrder(notes,budget:Int64(c["budget"]!.integer()))==c["swept"]!.array().map{try $0.string()})
             }
-        } else if ["pause.json","tray-menu.json"].contains(file.lastPathComponent) {
-            // Windows only: its WAV through a pause (the Mac's is in mac-capture) and its tray menu.
+        } else if ["island.json","pause.json","sleep.json","tray-menu.json"].contains(file.lastPathComponent) {
+            // Windows only: its island, its WAV through a pause and a sleep (the Mac's is in mac-capture) and its tray menu.
         } else {
             let o=try root.object(["rules","status","start","trace"]);var p=try Pipeline(status:status(o["status"]!))
             #expect(try p.stage==stage(o["start"]!));let trace=try o["trace"]!.array();try check(!trace.isEmpty)
             for entry in trace {let e=try entry.object(["event","effects","stage"]);#expect(try p.handle(event(e["event"]!))==e["effects"]!.array().map(effect));#expect(try p.stage==stage(e["stage"]!))}
         }
     }
-    try check(Set(["all-silent-diarize.json","all-silent.json","auto-language.json","delete-fails.json","diarize.json","failed-chunk.json","failed-diarize.json","failed-prepare.json","failed-save.json","happy-path.json","muted-start.json","no-audio.json","one-source.json","pause.json","retention.json","retry.json","silence.json","start-stages.json","stray-events.json","tray-menu.json"])==seen)
+    try check(Set(["all-silent-diarize.json","all-silent.json","auto-language.json","delete-fails.json","diarize.json","failed-chunk.json","failed-diarize.json","failed-prepare.json","failed-save.json","happy-path.json","island.json","muted-start.json","no-audio.json","one-source.json","pause.json","retention.json","retry.json","silence.json","sleep.json","start-stages.json","stray-events.json","tray-menu.json"])==seen)
 }
 // spec: recording R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 R29 R31
 @Test func everyRecordingFixture() throws {
@@ -283,7 +283,7 @@ private func expectRejected(_ folder: String, _ replay: (URL) throws -> Void, _ 
         ("auto-language.json",["cases",0,"words",0,"end"],nil),
         ("auto-language.json",["cases",0,"name"],123),
         ("retention.json",["cases",0,"name"],123),
-        ("happy-path.json",["rules"],["R38"]),
+        ("happy-path.json",["rules"],["R41"]),
         ("start-stages.json",[],nil),
     ])
     try expectRejected("shared/fixtures/voice-prints",replayVoicePrints,[
@@ -322,7 +322,7 @@ private func expectRejected(_ folder: String, _ replay: (URL) throws -> Void, _ 
         ("build.json",["cases",6,"speakers",0,"voicePrint","q15",0],1.5),
         ("build.json",["cases",0,"lines",0,"startMs"],1.5),
         ("build.json",[],nil),
-        ("build.json",["rules"],["R38"]),
+        ("build.json",["rules"],["R41"]),
         ("build.json",["cases",0,"name"],123),
     ])
 }

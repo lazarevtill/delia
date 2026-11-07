@@ -16,6 +16,7 @@ Start at [docs/README.md](docs/README.md): every doc, one line each.
 - Shared repository checks: `python tools/delia.py check`
 - Tool tests: `python -m unittest discover -s tools/tests`
 - Regenerate the string accessors after editing `shared/strings/catalog.json`: `python tools/delia.py strings`
+- Windows energy and idle of a running `delia.exe`, and the 20 % rule against a baseline: `python tools/windows-energy.py measure …` and `python tools/windows-energy.py compare …` ([Windows](docs/platforms/windows.md#energy-and-idle))
 - Windows, from `apps/windows/` ([Windows](docs/platforms/windows.md)):
   - every check, before every pull request (CI runs only the Linux checks on its own): `node scripts/check-all.mjs`
   - front-end tests: `npm test`

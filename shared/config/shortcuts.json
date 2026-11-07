@@ -1,5 +1,6 @@
 {
-  "mac": {
-    "recordStop": {"keyCode": 15, "modifiers": ["command", "shift"], "key": "R"}
+  "recordStop": {
+    "windows": "Ctrl+Alt+Shift+R",
+    "mac": {"keyCode": 15, "modifiers": ["command", "shift"], "key": "R"}
   }
 }
