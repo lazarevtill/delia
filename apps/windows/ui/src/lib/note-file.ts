@@ -37,7 +37,7 @@ export interface Line {
   text: string;
 }
 
-export type NoteStatus = "recording" | "processing" | "ready" | "failed";
+export type NoteStatus = "draft" | "recording" | "processing" | "ready" | "failed";
 
 export interface NoteFile {
   schemaVersion: number;

@@ -1799,3 +1799,66 @@ fn my_notes_that_cannot_be_saved_leave_the_note_as_it_was() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+fn draft_in(notes: &Notes) -> String {
+    notes
+        .draft(
+            "Call · 11-06 09:00".into(),
+            "2026-11-06 09:00".into(),
+            Language::Auto,
+        )
+        .unwrap()
+}
+
+// spec: note R13 R14
+#[test]
+fn the_first_run_draft_is_saved_at_once_and_made_only_once() {
+    let (root, store) = temp_store("draft-once");
+    let notes = open(store, FakeEngines::new());
+
+    let id = draft_in(&notes);
+    let saved = on_disk(&root, &id);
+    assert_eq!(saved.status, NoteStatus::Draft);
+    assert_eq!(saved.my_notes, "");
+    assert!(saved.sources.is_empty() && saved.lines.is_empty() && saved.end_ms.is_none());
+    assert_eq!(notes.list().0, [saved], "listed, newest first");
+
+    notes.set_my_notes(&id, "Agenda 😀".into()).unwrap();
+    assert_eq!(draft_in(&notes), id, "the draft there is, not another");
+    assert_eq!(on_disk(&root, &id).my_notes, "Agenda 😀");
+    assert_eq!(notes.list().0.len(), 1);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: note R14
+#[test]
+fn a_launch_drops_drafts_nobody_typed_in_and_keeps_typed_ones() {
+    let (root, store) = temp_store("draft-launch");
+    let mut untyped = note("1000", NoteStatus::Draft);
+    untyped.sources.clear();
+    let mut typed = note("2000", NoteStatus::Draft);
+    typed.sources.clear();
+    typed.my_notes = "Before the call".into();
+    let mut older = note("500", NoteStatus::Ready);
+    older.end_ms = Some(600);
+    for note in [&untyped, &typed, &older] {
+        std::fs::create_dir(root.join(&note.id)).unwrap();
+        store.save(note).unwrap();
+    }
+
+    let notes = open(store, FakeEngines::new());
+    let ids: Vec<String> = notes.list().0.into_iter().map(|n| n.id).collect();
+    assert_eq!(ids, ["2000", "500"]);
+    assert!(
+        !root.join("1000").exists(),
+        "the untyped draft's folder is gone"
+    );
+    assert_eq!(notes.list().1, 0, "and it is not counted as unreadable");
+    assert_eq!(
+        draft_in(&notes),
+        "2000",
+        "a relaunch opens the typed draft again"
+    );
+    assert_eq!(on_disk(&root, "2000"), typed, "untouched");
+    let _ = std::fs::remove_dir_all(root);
+}

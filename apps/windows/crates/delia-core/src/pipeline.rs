@@ -60,7 +60,8 @@ impl Pipeline {
     pub fn new(status: NoteStatus) -> Pipeline {
         let stage = match status {
             NoteStatus::Recording | NoteStatus::Processing => Stage::Recording,
-            NoteStatus::Ready => Stage::Done,
+            // A draft has no recording: nothing runs until Record attaches one (note R13).
+            NoteStatus::Ready | NoteStatus::Draft => Stage::Done,
             NoteStatus::Failed => Stage::Failed,
         };
         Pipeline {

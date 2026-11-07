@@ -376,17 +376,43 @@ pub fn notes_get(state: State<NotesState>, id: String) -> Option<Value> {
         .map(|note| serde_json::from_slice(&write_note(&note)).expect("the canonical note parses"))
 }
 
+/// The default title of a note made now, and its local start time.
+fn titled_now() -> (String, String) {
+    let stamp = local_stamp();
+    (
+        s::notes_title_default(stamp.get(5..).unwrap_or(&stamp)),
+        stamp,
+    )
+}
+
+/// R25, note R14: Record, into the draft `into` names when it is one, else into a new note.
 #[tauri::command]
-pub async fn notes_start(state: State<'_, NotesState>) -> Result<String, String> {
+pub async fn notes_start(
+    state: State<'_, NotesState>,
+    into: Option<String>,
+) -> Result<String, String> {
     let notes = Arc::clone(&state.notes);
     let language = state.settings.lock().unwrap().meeting_language;
     tauri::async_runtime::spawn_blocking(move || {
-        let stamp = local_stamp();
-        let title = s::notes_title_default(stamp.get(5..).unwrap_or(&stamp));
-        notes.start(title, stamp, language).map_err(start_error)
+        let (title, stamp) = titled_now();
+        notes
+            .start(title, stamp, language, into.as_deref())
+            .map_err(start_error)
     })
     .await
     .map_err(join_error)?
+}
+
+/// Note R14, setup R13: the draft the first window of a first run opens on; `None`, logged, when it can't be made.
+pub fn first_run_draft(app: &AppHandle) -> Option<String> {
+    let state = app.state::<NotesState>();
+    let language = state.settings.lock().unwrap().meeting_language;
+    let (title, stamp) = titled_now();
+    state
+        .notes
+        .draft(title, stamp, language)
+        .inspect_err(|e| eprintln!("the first run opens on Setup: no draft ({e})"))
+        .ok()
 }
 
 #[tauri::command]

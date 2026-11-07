@@ -89,6 +89,21 @@ struct Live {
     live: Option<JoinHandle<()>>,
 }
 
+/// The note a start saved before its devices open (R25): a new note, or the draft it records into as the draft was
+/// (note R14).
+enum Begun {
+    New(Note),
+    Draft(Note),
+}
+
+impl Begun {
+    fn id(&self) -> &str {
+        match self {
+            Begun::New(note) | Begun::Draft(note) => &note.id,
+        }
+    }
+}
+
 /// Everything the threads share. Lock order: `notes` before `recorder`, never the other way.
 struct Inner {
     store: NoteStore,
@@ -264,6 +279,65 @@ impl Inner {
         Ok(decoder)
     }
 
+    /// R25: saves the recording's note before its devices open, which can take seconds, so a crash meanwhile leaves a
+    /// note that the next launch resumes (R22), never a folder without its note file. Note R14: into the draft `into`
+    /// names, which keeps its id and My notes; otherwise into a new note, which joins the list once its devices open.
+    fn begin(&self, mut recording: Note, into: Option<&str>) -> Result<Begun, StartError> {
+        if let Some(draft) = into
+            .and_then(|id| self.note(id))
+            .filter(|note| note.status == NoteStatus::Draft)
+        {
+            self.update_saved(&draft.id, |note| attach(note, &recording))
+                .map_err(StartError::Io)?;
+            return Ok(Begun::Draft(draft));
+        }
+        recording.id = self
+            .store
+            .create(recording.start_ms)
+            .map_err(|e| StartError::Io(e.to_string()))?;
+        if let Err(e) = self.store.save(&recording) {
+            let _ = self.store.delete(&recording.id);
+            return Err(StartError::Io(e.to_string()));
+        }
+        Ok(Begun::New(recording))
+    }
+
+    /// R25: at least one device opened. The note takes its sources and leads the list (R7).
+    fn opened(&self, begun: &Begun, sources: Vec<SourceInfo>) -> Result<(), StartError> {
+        match begun {
+            Begun::New(recording) => {
+                let mut note = recording.clone();
+                note.sources = sources;
+                self.store
+                    .save(&note)
+                    .map_err(|e| StartError::Io(e.to_string()))?;
+                self.notes.lock().unwrap().insert(0, note); // newest first
+                (self.emit)(NotesEvent::Changed(recording.id.clone()));
+            }
+            Begun::Draft(draft) => {
+                self.update_saved(&draft.id, |note| note.sources = sources)
+                    .map_err(StartError::Io)?;
+                let mut notes = self.notes.lock().unwrap();
+                if let Some(at) = notes.iter().position(|n| n.id == draft.id) {
+                    let note = notes.remove(at);
+                    notes.insert(0, note);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// R25: a start that failed leaves nothing behind: a new note's folder is removed, on a best-effort basis, and a
+    /// draft is a draft again, with the My notes typed meanwhile (note R14).
+    fn undo(&self, begun: &Begun) {
+        match begun {
+            Begun::New(recording) => {
+                let _ = self.store.delete(&recording.id);
+            }
+            Begun::Draft(draft) => self.update(&draft.id, |note| restore(note, draft)),
+        }
+    }
+
     fn queue(&self, job: runner::Job) {
         *self.busy.lock().unwrap() += 1;
         let _ = self.jobs.send(job);
@@ -351,6 +425,27 @@ fn pin_stop(note: &mut Note, end_ms: i64, sources: Vec<SourceInfo>) -> bool {
     note.end_ms = Some(end_ms);
     note.sources = sources;
     note.status = NoteStatus::Processing;
+    true
+}
+
+/// Note R14: Record on a draft records into it: the draft takes the recording's title, start and language, and keeps
+/// its id and My notes.
+fn attach(note: &mut Note, recording: &Note) {
+    note.title = recording.title.clone();
+    note.start_ms = recording.start_ms;
+    note.start_local = recording.start_local.clone();
+    note.status = NoteStatus::Recording;
+    note.language = recording.language;
+}
+
+/// R25, note R14: a start into a draft that failed makes it the draft it was, with the My notes typed meanwhile.
+fn restore(note: &mut Note, draft: &Note) -> bool {
+    note.title = draft.title.clone();
+    note.start_ms = draft.start_ms;
+    note.start_local = draft.start_local.clone();
+    note.status = NoteStatus::Draft;
+    note.language = draft.language;
+    note.sources = draft.sources.clone();
     true
 }
 
@@ -446,6 +541,14 @@ impl Notes {
                     kept.push(note);
                 }
                 NoteStatus::Failed => kept.push(note), // keeps its audio for Retry
+                // Note R14: a draft nobody typed in is dropped; one that can't be is kept, and goes at a later launch.
+                NoteStatus::Draft if note.my_notes.is_empty() => {
+                    if let Err(e) = inner.store.delete(&note.id) {
+                        eprintln!("could not remove the empty draft {}: {e}", note.id);
+                        kept.push(note);
+                    }
+                }
+                NoteStatus::Draft => kept.push(note), // no recording, nothing to run
             }
         }
         // R22, R31: audio left over the budget, by a failed sweep or a smaller budget, goes at launch.
@@ -472,20 +575,64 @@ impl Notes {
         self.inner.note(id)
     }
 
-    /// R25, R26: starts a recording from one click, whatever the engines are doing (R30). Both sources open onto one
-    /// timeline; a source that does not open records alone with `unavailable`, and when neither opens nothing is saved.
+    /// Note R14: the draft the first run opens: the newest draft there is, else a new one, saved at once, so its
+    /// folder holds its note file before the first keystroke.
+    pub fn draft(
+        &self,
+        title: String,
+        start_local: String,
+        language: delia_core::note::Language,
+    ) -> Result<String, String> {
+        let mut notes = self.inner.notes.lock().unwrap();
+        if let Some(draft) = notes.iter().find(|n| n.status == NoteStatus::Draft) {
+            return Ok(draft.id.clone()); // newest first
+        }
+        let start_ms = delia_store::now_ms();
+        let id = self
+            .inner
+            .store
+            .create(start_ms)
+            .map_err(|e| os_detail("could not make a draft", &e))?;
+        let draft = Note {
+            id: id.clone(),
+            title,
+            start_ms,
+            end_ms: None,
+            start_local,
+            status: NoteStatus::Draft,
+            language,
+            error: None,
+            my_notes: String::new(),
+            sources: Vec::new(),
+            speakers: Vec::new(),
+            lines: Vec::new(),
+        };
+        if let Err(e) = self.inner.store.save(&draft) {
+            let _ = self.inner.store.delete(&id);
+            return Err(os_detail(&format!("could not save draft {id}"), &e));
+        }
+        notes.insert(0, draft);
+        drop(notes);
+        (self.inner.emit)(NotesEvent::Changed(id.clone()));
+        Ok(id)
+    }
+
+    /// R25, R26: starts a recording from one click, whatever the engines are doing (R30): into the draft `into`
+    /// names (note R14), else into a new note. Both sources open onto one timeline; a source that does not open
+    /// records alone with `unavailable`, and when neither opens the start leaves nothing behind.
     pub fn start(
         &self,
         title: String,
         start_local: String,
         language: delia_core::note::Language,
+        into: Option<&str>,
     ) -> Result<String, StartError> {
         if self.inner.recorder.lock().unwrap().is_some()
             || self.inner.starting.swap(true, Ordering::SeqCst)
         {
             return Err(StartError::AlreadyRecording);
         }
-        let outcome = self.start_inner(title, start_local, language);
+        let outcome = self.start_inner(title, start_local, language, into);
         self.inner.starting.store(false, Ordering::SeqCst);
         outcome
     }
@@ -495,19 +642,12 @@ impl Notes {
         title: String,
         start_local: String,
         language: delia_core::note::Language,
+        into: Option<&str>,
     ) -> Result<String, StartError> {
-        let start_ms = delia_store::now_ms();
-        let id = self
-            .inner
-            .store
-            .create(start_ms)
-            .map_err(|e| StartError::Io(e.to_string()))?;
-        // The note is saved before the devices open, which can take seconds: a crash meanwhile leaves a recording
-        // note that the next launch resumes (R22), never a folder without its note file.
-        let mut note = Note {
-            id: id.clone(),
+        let recording = Note {
+            id: String::new(),
             title,
-            start_ms,
+            start_ms: delia_store::now_ms(),
             end_ms: None,
             start_local,
             status: NoteStatus::Recording,
@@ -518,34 +658,22 @@ impl Notes {
             speakers: Vec::new(),
             lines: Vec::new(),
         };
-        if let Err(e) = self.inner.store.save(&note) {
-            let _ = self.inner.store.delete(&id);
-            return Err(StartError::Io(e.to_string()));
-        }
+        let begun = self.inner.begin(recording, into)?;
+        let id = begun.id().to_string();
         let mut recorder = match Recorder::start(&self.inner.store, &id) {
             Ok(recorder) => recorder,
             Err(e) => {
-                let _ = self.inner.store.delete(&id);
+                self.inner.undo(&begun);
                 return Err(StartError::Io(e.to_string()));
             }
         };
-        note.sources = match opened_sources(&recorder.statuses()) {
-            Ok(sources) => sources,
-            Err(e) => {
-                recorder.stop_tracks();
-                let _ = self.inner.store.delete(&id);
-                return Err(e);
-            }
-        };
-        if let Err(e) = self.inner.store.save(&note) {
+        let opened = opened_sources(&recorder.statuses())
+            .and_then(|sources| self.inner.opened(&begun, sources));
+        if let Err(e) = opened {
             recorder.stop_tracks();
-            let _ = self.inner.store.delete(&id);
-            return Err(StartError::Io(e.to_string()));
+            self.inner.undo(&begun);
+            return Err(e);
         }
-        let mut notes = self.inner.notes.lock().unwrap();
-        notes.insert(0, note); // newest first
-        drop(notes);
-        (self.inner.emit)(NotesEvent::Changed(id.clone()));
         // R30, setup R17: the engine of the note being recorded downloads first.
         let kind = delia_speech::EngineKind::for_language(language);
         if !self.inner.engines.installed(kind) {
@@ -916,13 +1044,18 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::{
-        Labels, Notes, SpeechEngines, StartError, add_live_line, opened_sources, pin_stop,
+        Begun, Decoder, Engines, Labels, Notes, SpeechEngines, StartError, add_live_line,
+        opened_sources, pin_stop, runner,
     };
-    use delia_audio::TrackStatus;
+    use delia_audio::{TrackStatus, WavWriter};
     use delia_core::note::{CaptureWarning, Language, Line, Note, NoteStatus, SourceKind};
+    use delia_core::transcript::{TimedWord, Turn};
+    use delia_speech::EngineKind;
     use delia_store::note_file::parse_note;
     use delia_store::notes::NoteStore;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
 
     fn track(kind: SourceKind, connected: bool) -> TrackStatus {
         TrackStatus {
@@ -1103,5 +1236,228 @@ mod tests {
         assert_eq!(parse_note(&file).unwrap(), note, "disk holds all three");
         drop(notes);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Parakeet, installed or not as the switch says, and no diarizer; its decoder hears no words.
+    struct Parakeet(AtomicBool);
+
+    impl Engines for Parakeet {
+        fn installed(&self, kind: EngineKind) -> bool {
+            kind == EngineKind::Parakeet && self.0.load(Ordering::SeqCst)
+        }
+        fn downloading(&self, _: EngineKind) -> bool {
+            false
+        }
+        fn decoder(&self, _: EngineKind) -> Result<Arc<dyn Decoder>, String> {
+            Ok(Arc::new(NoWords))
+        }
+        fn diarizer_installed(&self) -> bool {
+            false
+        }
+        fn diarize(&self, _: &[f32]) -> Result<Vec<Turn>, String> {
+            Err("no diarizer".into())
+        }
+        fn embedding_model(&self) -> String {
+            String::new()
+        }
+    }
+
+    struct NoWords;
+
+    impl Decoder for NoWords {
+        fn decode(&self, _: &[f32], _: f64) -> Option<Vec<TimedWord>> {
+            Some(Vec::new())
+        }
+    }
+
+    fn notes_at(name: &str, engines: Arc<Parakeet>) -> (std::path::PathBuf, Notes) {
+        let root = std::env::temp_dir().join(format!("delia-notes-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let notes = Notes::open(
+            NoteStore::at(root.clone()).unwrap(),
+            engines,
+            Labels {
+                me: "Me".into(),
+                person: "Person {0}".into(),
+                others: "Others".into(),
+            },
+            u64::MAX,
+            Arc::new(|_| ()),
+        );
+        (root, notes)
+    }
+
+    /// The note Record starts with, as `start` makes it before `begin`.
+    fn recording(start_ms: i64) -> Note {
+        Note {
+            id: String::new(),
+            title: "Call · 11-06 10:30".into(),
+            start_ms,
+            end_ms: None,
+            start_local: "2026-11-06 10:30".into(),
+            status: NoteStatus::Recording,
+            language: Language::Russian,
+            error: None,
+            my_notes: String::new(),
+            sources: Vec::new(),
+            speakers: Vec::new(),
+            lines: Vec::new(),
+        }
+    }
+
+    fn on_disk(root: &std::path::Path, id: &str) -> Note {
+        parse_note(&std::fs::read(root.join(id).join("note.json")).unwrap()).unwrap()
+    }
+
+    // spec: note R14, recording R25
+    #[test]
+    fn record_on_a_draft_records_into_it_and_keeps_its_my_notes() {
+        let (root, notes) = notes_at("attach", Arc::new(Parakeet(AtomicBool::new(false))));
+        let older = notes.inner.begin(recording(500), None).unwrap();
+        notes.inner.opened(&older, Vec::new()).unwrap();
+        let draft = notes
+            .draft(
+                "Call · 11-06 09:00".into(),
+                "2026-11-06 09:00".into(),
+                Language::Auto,
+            )
+            .unwrap();
+        notes.set_my_notes(&draft, "Agenda 😀".into()).unwrap();
+        // The draft is not first: a newer call came in meanwhile.
+        let newer = notes.inner.begin(recording(i64::MAX / 2), None).unwrap();
+        notes.inner.opened(&newer, Vec::new()).unwrap();
+        notes
+            .inner
+            .update(newer.id(), |note| pin_stop(note, 1, Vec::new()));
+
+        let begun = notes.inner.begin(recording(9_000), Some(&draft)).unwrap();
+        assert_eq!(begun.id(), draft, "the draft's own id");
+        let saved = on_disk(&root, &draft);
+        assert_eq!(
+            saved.status,
+            NoteStatus::Recording,
+            "saved before the devices open"
+        );
+        assert_eq!(saved.my_notes, "Agenda 😀");
+        assert_eq!(
+            (
+                saved.start_ms,
+                saved.title.as_str(),
+                saved.start_local.as_str(),
+                saved.language
+            ),
+            (
+                9_000,
+                "Call · 11-06 10:30",
+                "2026-11-06 10:30",
+                Language::Russian
+            ),
+            "the recording's start, title and language"
+        );
+        notes.inner.opened(&begun, Vec::new()).unwrap();
+        let ids: Vec<String> = notes.list().0.into_iter().map(|n| n.id).collect();
+        assert_eq!(ids[0], draft, "a new recording leads the list");
+        assert_eq!(ids.len(), 3, "no new note");
+
+        // Record on a note that is not a draft, or on none, makes a new note.
+        let ready = newer.id().to_string();
+        let again = notes.inner.begin(recording(9_500), Some(&ready)).unwrap();
+        assert!(
+            matches!(again, Begun::New(_)),
+            "a note with a recording is never recorded into"
+        );
+        assert_ne!(again.id(), ready);
+        notes.inner.undo(&again);
+        assert!(
+            !root.join(again.id()).exists(),
+            "a failed new note leaves no folder"
+        );
+        assert_eq!(
+            on_disk(&root, &ready).status,
+            NoteStatus::Processing,
+            "untouched"
+        );
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: note R14, recording R25
+    #[test]
+    fn a_start_into_a_draft_that_fails_leaves_the_draft_with_its_text() {
+        let (root, notes) = notes_at("attach-fails", Arc::new(Parakeet(AtomicBool::new(false))));
+        let draft = notes
+            .draft(
+                "Call · 11-06 09:00".into(),
+                "2026-11-06 09:00".into(),
+                Language::Auto,
+            )
+            .unwrap();
+        notes.set_my_notes(&draft, "Agenda".into()).unwrap();
+        let before = notes.get(&draft).unwrap();
+
+        let begun = notes.inner.begin(recording(9_000), Some(&draft)).unwrap();
+        // Typed while the devices were opening, which then failed.
+        notes
+            .set_my_notes(&draft, "Agenda, then more".into())
+            .unwrap();
+        notes.inner.undo(&begun);
+
+        let after = notes.get(&draft).unwrap();
+        assert_eq!(after.status, NoteStatus::Draft);
+        assert_eq!(after.my_notes, "Agenda, then more", "nothing typed is lost");
+        assert_eq!(
+            (after.start_ms, &after.title),
+            (before.start_ms, &before.title)
+        );
+        assert_eq!(on_disk(&root, &draft), after);
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: note R14, recording R30
+    #[test]
+    fn a_draft_recorded_during_setup_waits_for_its_engine_and_one_recorded_after_runs() {
+        for during_setup in [true, false] {
+            let engines = Arc::new(Parakeet(AtomicBool::new(!during_setup)));
+            let (root, notes) =
+                notes_at(&format!("attach-run-{during_setup}"), Arc::clone(&engines));
+            let draft = notes
+                .draft("Call".into(), "2026-11-06 09:00".into(), Language::Auto)
+                .unwrap();
+            notes.set_my_notes(&draft, "Agenda".into()).unwrap();
+            let mut auto = recording(9_000);
+            auto.language = Language::Auto;
+            // What `start` and `stop` do around the devices: one second of the microphone, then Stop.
+            let begun = notes.inner.begin(auto, Some(&draft)).unwrap();
+            let mut wav = WavWriter::create(&root.join(&draft).join("mic.wav")).unwrap();
+            wav.write(&[0.0; 16_000]).unwrap();
+            wav.finish().unwrap();
+            notes.inner.opened(&begun, Vec::new()).unwrap();
+            notes
+                .inner
+                .update(&draft, |note| pin_stop(note, 10_000, Vec::new()));
+            notes.inner.queue(runner::Job::Stop(draft.clone()));
+            assert!(notes.wait_idle(Duration::from_secs(30)));
+
+            if during_setup {
+                assert_eq!(notes.waiting(&draft), Some(EngineKind::Parakeet), "R30");
+                assert_eq!(notes.get(&draft).unwrap().status, NoteStatus::Processing);
+                engines.0.store(true, Ordering::SeqCst); // setup installs it
+                notes.engines_changed();
+                assert!(notes.wait_idle(Duration::from_secs(30)));
+            }
+            let done = notes.get(&draft).unwrap();
+            assert_eq!(
+                done.status,
+                NoteStatus::Ready,
+                "{during_setup}: {:?}",
+                done.error
+            );
+            assert_eq!(done.my_notes, "Agenda", "{during_setup}");
+            assert_eq!(on_disk(&root, &draft), done);
+            assert_eq!(notes.list().0.len(), 1, "one note: the draft, recorded");
+            drop(notes);
+            let _ = std::fs::remove_dir_all(root);
+        }
     }
 }

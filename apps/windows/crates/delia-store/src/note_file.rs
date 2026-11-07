@@ -94,7 +94,7 @@ pub fn parse_note(bytes: &[u8]) -> Result<Note, NoteFormatError> {
     let value: Value = serde_json::from_slice(bytes).map_err(|e| NoteFormatError(e.to_string()))?;
     // The version comes first: a newer file may have any shape.
     match value.get("schemaVersion").and_then(Value::as_u64) {
-        Some(v) if v == 1 || v == u64::from(SCHEMA_VERSION) => {}
+        Some(v) if (1..=u64::from(SCHEMA_VERSION)).contains(&v) => {}
         Some(v) if v > u64::from(SCHEMA_VERSION) => {
             return Err(NoteFormatError(format!(
                 "schemaVersion {v}: made by a newer Delia"
@@ -102,7 +102,7 @@ pub fn parse_note(bytes: &[u8]) -> Result<Note, NoteFormatError> {
         }
         _ => {
             return Err(NoteFormatError(format!(
-                "schemaVersion must be 1 or {SCHEMA_VERSION}"
+                "schemaVersion must be 1 to {SCHEMA_VERSION}"
             )));
         }
     }
@@ -139,7 +139,7 @@ fn from_json(file: NoteJson) -> Result<Note, NoteFormatError> {
             file.id
         )));
     }
-    // R10: version 1 predates My notes, which it reads as empty; version 2 always has them.
+    // R10: version 1 predates My notes, which it reads as empty; later versions always have them.
     let my_notes = match (file.schema_version, file.my_notes) {
         (1, None) => String::new(),
         (1, Some(_)) => {
@@ -150,7 +150,8 @@ fn from_json(file: NoteJson) -> Result<Note, NoteFormatError> {
         (_, Some(text)) => text,
         (_, None) => {
             return Err(NoteFormatError(format!(
-                "a version {SCHEMA_VERSION} note needs myNotes, a string"
+                "a version {} note needs myNotes, a string",
+                file.schema_version
             )));
         }
     };
@@ -241,7 +242,16 @@ fn from_json(file: NoteJson) -> Result<Note, NoteFormatError> {
         start_ms: file.start_ms,
         end_ms: file.end_ms,
         start_local: file.start_local,
-        status: spelled(&file.status, NoteStatus::parse, "status")?,
+        status: match spelled(&file.status, NoteStatus::parse, "status")? {
+            // R10: drafts came with version 3.
+            NoteStatus::Draft if file.schema_version < 3 => {
+                return Err(NoteFormatError(format!(
+                    "a version {} note has no status \"draft\"",
+                    file.schema_version
+                )));
+            }
+            status => status,
+        },
         language: spelled(&file.language, Language::parse, "language")?,
         error,
         my_notes,
@@ -346,21 +356,23 @@ mod tests {
 
     // spec: note R3 R10
     #[test]
-    fn schema_version_must_be_the_integer_one_or_two() {
+    fn schema_version_must_be_the_integer_one_two_or_three() {
         let text = String::from_utf8(write_note(&with_print(vec![]))).unwrap();
-        assert!(text.contains("\"schemaVersion\": 2,"), "{text}");
-        for version in ["\"2\"", "2.0", "0", "-1", "null"] {
+        assert!(text.contains("\"schemaVersion\": 3,"), "{text}");
+        let v2 = text.replace("\"schemaVersion\": 3,", "\"schemaVersion\": 2,");
+        assert_eq!(parse_note(v2.as_bytes()).unwrap(), with_print(vec![]));
+        for version in ["\"3\"", "3.0", "0", "-1", "null"] {
             let changed = text.replace(
-                "\"schemaVersion\": 2,",
+                "\"schemaVersion\": 3,",
                 &format!("\"schemaVersion\": {version},"),
             );
             let e = parse_note(changed.as_bytes()).unwrap_err().to_string();
             assert!(!e.contains("newer"), "{version}: {e}");
         }
-        let newer = text.replace("\"schemaVersion\": 2,", "\"schemaVersion\": 3,");
+        let newer = text.replace("\"schemaVersion\": 3,", "\"schemaVersion\": 4,");
         let e = parse_note(newer.as_bytes()).unwrap_err().to_string();
         assert!(e.contains("made by a newer Delia"), "{e}");
-        let missing = text.replace("\"schemaVersion\": 2,", "");
+        let missing = text.replace("\"schemaVersion\": 3,", "");
         assert!(parse_note(missing.as_bytes()).is_err());
         assert!(parse_note(b"[]").is_err());
     }
@@ -370,10 +382,23 @@ mod tests {
     fn a_version_1_note_is_read_with_empty_my_notes() {
         let text = String::from_utf8(write_note(&with_print(vec![1]))).unwrap();
         let v1 = text
-            .replace("\"schemaVersion\": 2,", "\"schemaVersion\": 1,")
+            .replace("\"schemaVersion\": 3,", "\"schemaVersion\": 1,")
             .replace("  \"myNotes\": \"\",\n", "");
         assert!(!v1.contains("myNotes"), "{v1}");
         assert_eq!(parse_note(v1.as_bytes()).unwrap(), with_print(vec![1]));
+    }
+
+    // spec: note R10 R13
+    #[test]
+    fn a_draft_is_read_only_from_version_3() {
+        let mut draft = with_print(vec![]);
+        draft.status = NoteStatus::Draft;
+        let text = String::from_utf8(write_note(&draft)).unwrap();
+        assert!(text.contains("\"status\": \"draft\","), "{text}");
+        assert_eq!(parse_note(text.as_bytes()).unwrap(), draft);
+        let v2 = text.replace("\"schemaVersion\": 3,", "\"schemaVersion\": 2,");
+        let e = parse_note(v2.as_bytes()).unwrap_err().to_string();
+        assert!(e.contains("draft"), "{e}");
     }
 
     // spec: note R1 R2

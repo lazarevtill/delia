@@ -92,21 +92,23 @@ pub fn run() {
             let store = delia_store::notes::NoteStore::open(&dir)?;
             let models = dir.root().join("models");
             let notes_dir = delia_store::DataDir::at(dir.root().to_path_buf())?;
-            app.manage(MainWindow {
-                data: dir.root().to_path_buf(),
-                closed: Mutex::default(),
-                building: AtomicBool::new(false),
-                quitting: AtomicBool::new(false),
-            });
+            let data = dir.root().to_path_buf();
             let setup = Setup::new(dir)?;
             let complete = setup.is_complete();
             app.manage(setup);
+            app.manage(MainWindow {
+                data,
+                closed: Mutex::default(),
+                building: AtomicBool::new(false),
+                quitting: AtomicBool::new(false),
+                setup_complete_at_launch: complete,
+            });
             // The notes open after the setup state: their runner then finds the models setup reports installed.
             app.manage(notes::open(app.handle(), models, store, notes_dir));
-            if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>())
-                && let Some(window) = main_window(app.handle())?
-            {
-                window.show()?;
+            // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login
+            // makes neither the window nor a draft (R18); the first Open does.
+            if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {
+                show_main(app.handle());
             }
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())
@@ -156,6 +158,9 @@ struct MainWindow {
     building: AtomicBool,
     /// Whether Quit is closing the window, after which Delia exits.
     quitting: AtomicBool,
+    /// Whether setup was complete at launch: the page then leaves Setup out of its sidebar and never says Ready
+    /// (setup R13).
+    setup_complete_at_launch: bool,
 }
 
 /// How long a close waits for the page to save My notes before the window is destroyed anyway (note R12).
@@ -256,15 +261,18 @@ fn main_window(app: &AppHandle) -> tauri::Result<Option<WebviewWindow>> {
 /// the screen. Its WebView2 profile, `EBWebView`, goes in the data folder.
 fn make_window(app: &AppHandle, state: &MainWindow) -> tauri::Result<WebviewWindow> {
     let closed = state.closed.lock().unwrap().clone();
-    let path = window_path(closed.url.as_ref(), app.state::<Setup>().is_complete());
+    let path = window_path(
+        closed.url.as_ref(),
+        app.state::<Setup>().is_complete(),
+        || notes::first_run_draft(app),
+    );
     let mut config = app.config().app.windows[0].clone();
     config.url = WebviewUrl::App(path.into());
-    // The page words itself in the shell's language (docs/development/strings.md), not the WebView's own.
     let window = WebviewWindowBuilder::from_config(app, &config)?
         .title(s::app_name())
-        .initialization_script(format!(
-            "globalThis.deliaLanguage = {};",
-            serde_json::Value::from(s::app_language())
+        .initialization_script(page_globals(
+            &s::app_language(),
+            state.setup_complete_at_launch,
         ))
         .data_directory(state.data.clone())
         .build()?;
@@ -289,9 +297,23 @@ fn opens_at_launch(setup_complete: bool, args: &[String]) -> bool {
     !setup_complete && !login::is_login_launch(args)
 }
 
+/// What the page reads before it starts: the shell's language, in which it words itself
+/// (docs/development/strings.md), not the WebView's own, and whether setup was complete at launch (setup R13).
+fn page_globals(language: &str, setup_complete_at_launch: bool) -> String {
+    format!(
+        "globalThis.deliaLanguage = {}; globalThis.deliaSetupCompleteAtLaunch = {setup_complete_at_launch};",
+        serde_json::Value::from(language)
+    )
+}
+
 /// Where a new window opens: at the closed window's query and hash, so on its page with its note selected; with no
-/// window closed yet, on Setup while setup is not complete (setup R13), else on Home.
-fn window_path(closed: Option<&Url>, setup_complete: bool) -> String {
+/// window closed yet, on Home once setup is complete, else on the first run's draft in Notes (setup R13, note R14),
+/// or on Setup when `draft` could not make one.
+fn window_path(
+    closed: Option<&Url>,
+    setup_complete: bool,
+    draft: impl FnOnce() -> Option<String>,
+) -> String {
     match closed {
         Some(url) => {
             let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
@@ -299,7 +321,10 @@ fn window_path(closed: Option<&Url>, setup_complete: bool) -> String {
             format!("index.html{query}{hash}")
         }
         None if setup_complete => "index.html".into(),
-        None => "index.html#setup".into(),
+        None => match draft() {
+            Some(id) => format!("index.html?note={id}#notes"),
+            None => "index.html#setup".into(),
+        },
     }
 }
 
@@ -347,8 +372,8 @@ fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
 #[cfg(test)]
 mod tests {
     use super::{
-        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, opens_at_launch, shown_maximized,
-        window_path,
+        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, opens_at_launch, page_globals,
+        shown_maximized, window_path,
     };
     use std::io::Write;
     use tauri::Url;
@@ -381,20 +406,44 @@ mod tests {
     fn a_window_made_again_opens_where_the_closed_one_was() {
         let closed =
             Url::parse("http://tauri.localhost/index.html?note=1762070400000#notes").unwrap();
+        let no_draft =
+            || -> Option<String> { panic!("only a first window of a first run makes a draft") };
         assert_eq!(
-            window_path(Some(&closed), true),
+            window_path(Some(&closed), true, no_draft),
             "index.html?note=1762070400000#notes"
         );
         assert_eq!(
-            window_path(Some(&closed), false),
+            window_path(Some(&closed), false, no_draft),
             "index.html?note=1762070400000#notes",
-            "the closed window's page, not Setup"
+            "the closed window's page and note: during the first run, its draft and the text typed in it"
         );
         let home = Url::parse("http://tauri.localhost/").unwrap();
-        assert_eq!(window_path(Some(&home), false), "index.html");
-        // No window was closed yet: Setup while setup is not complete (setup R13), else Home.
-        assert_eq!(window_path(None, false), "index.html#setup");
-        assert_eq!(window_path(None, true), "index.html");
+        assert_eq!(window_path(Some(&home), false, no_draft), "index.html");
+        // No window was closed yet, and setup is complete: Home.
+        assert_eq!(window_path(None, true, no_draft), "index.html");
+    }
+
+    // spec: setup R13, note R14
+    #[test]
+    fn the_first_window_of_a_first_run_opens_on_its_draft() {
+        assert_eq!(
+            window_path(None, false, || Some("1762419600000".into())),
+            "index.html?note=1762419600000#notes"
+        );
+        // A draft that could not be made: Setup, which needs no note.
+        assert_eq!(window_path(None, false, || None), "index.html#setup");
+    }
+
+    // spec: setup R13. The page reads both globals by these names (ui/src/lib/strings.ts, ui/src/lib/setup.ts).
+    #[test]
+    fn the_page_learns_the_language_and_whether_setup_was_complete_at_launch() {
+        assert_eq!(
+            page_globals("ru", false),
+            "globalThis.deliaLanguage = \"ru\"; globalThis.deliaSetupCompleteAtLaunch = false;"
+        );
+        assert!(
+            page_globals("en", true).ends_with("globalThis.deliaSetupCompleteAtLaunch = true;")
+        );
     }
 
     // spec: setup R18

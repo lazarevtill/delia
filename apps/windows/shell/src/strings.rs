@@ -96,6 +96,18 @@ pub mod s {
         fill(pick(en, ru), &[a0, a1])
     }
 
+    pub fn setup_summary(a0: &str, a1: &str) -> String {
+        let en = "Setting up Delia: {0} of {1} done";
+        let ru = "Настройка Delia: готово {0} из {1}";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn setup_ready() -> String {
+        let en = "Ready";
+        let ru = "Всё готово";
+        pick(en, ru).to_string()
+    }
+
     pub fn setup_step_os_version() -> String {
         let en = "Checking the system version";
         let ru = "Проверка версии системы";
@@ -369,6 +381,12 @@ pub mod s {
     pub fn notes_speaker_others() -> String {
         let en = "Others";
         let ru = "Собеседники";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_status_draft() -> String {
+        let en = "Not recorded yet";
+        let ru = "Ещё не записано";
         pick(en, ru).to_string()
     }
 
@@ -706,6 +724,12 @@ pub mod s {
         let en = "{0} · {1} min · {2}";
         let ru = "{0} · {1} мин · {2}";
         fill(pick(en, ru), &[a0, a1, a2])
+    }
+
+    pub fn notes_meta_draft(a0: &str, a1: &str) -> String {
+        let en = "{0} · {1}";
+        let ru = "{0} · {1}";
+        fill(pick(en, ru), &[a0, a1])
     }
 
     pub fn nav_label() -> String {

@@ -50,9 +50,21 @@ export function speakerName(note: NoteFile, id: string): string {
   return note.speakers.find((speaker) => speaker.id === id)?.name ?? id;
 }
 
+/** Note R14: the draft Record records into, when the note open is one; otherwise Record makes a new note. */
+export function recordInto(note: NoteFile | null): string | null {
+  return note?.status === "draft" ? note.id : null;
+}
+
+/** Setup R13: a draft opens with the cursor in My notes, so the user can type at once. */
+export function startsInMyNotes(note: NoteFile): boolean {
+  return note.status === "draft";
+}
+
 /** The status label of a note. */
 export function statusLabel(status: string): string {
   switch (status) {
+    case "draft":
+      return S.notesStatusDraft();
     case "recording":
       return S.notesStatusRecording();
     case "processing":
