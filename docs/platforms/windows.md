@@ -32,8 +32,8 @@ The Windows app's identity, data folder, main window, tray icon and menu, island
   - the sidebar: only the current page's bar shows, in `Highlight`; the other links' bars are `Canvas`;
   - the step list: only a failed step's bar shows, in `CanvasText`.
 
-  Everything else, text, buttons with a border, fields and focus rings, takes the theme's colours as WebView2 forces them. This was checked with forced colours emulated through the DevTools protocol (`Emulation.setEmulatedMedia`), with a dark and a light colour scheme; a real contrast theme has not been tried.
-- No motion: the page has no CSS transitions or animations and no smooth scrolling, and the live transcript's jump to its bottom is instant. The island draws nothing between the recorder's reports. Windows' Animation effects setting therefore has nothing to stop in the window or the island.
+  Everything else, text, buttons with a border, fields and focus rings, takes the theme's colours as WebView2 forces them; the selected note, which is not forced, keeps Chromium's own two-tone focus ring. This was checked with forced colours emulated through the DevTools protocol (`Emulation.setEmulatedMedia`), with a dark and a light colour scheme, focus rings included; a real contrast theme has not been tried.
+- No motion of Delia's own: the page has no CSS transitions or animations and no smooth scrolling, and the live transcript's jump to its bottom is instant; the island draws only at the recorder's reports and animates nothing. Windows' Animation effects setting has nothing of Delia's to stop; the island's buttons are Windows' own controls.
 - Texts are in the system UI language ([Strings](../development/strings.md)), and `lang` on `<html>` names it.
 - Screen readers get each control's state and value, not only its name:
   - Record/Stop and Pause/Resume say their state in their label, which changes with it; they carry no `aria-pressed`, which would name the opposite action as pressed.
