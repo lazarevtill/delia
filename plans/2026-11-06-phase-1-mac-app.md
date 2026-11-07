@@ -99,7 +99,7 @@ Expected: every grep prints at least one line; both checks exit 0. A missing nam
 
 **Files:** create `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Markdown.swift`, `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/ExportTests.swift`, `shared/config/presence.json`, `shared/config/shortcuts.json`, `apps/mac/App/Presence.swift`; update `docs/specs/note.md`, `docs/architecture/configuration.md`, `docs/README.md` (generated).
 
-**Interfaces — Consumes:** `NoteSpeaker`, `NoteLine` (DeliaCore). **Produces:** `markdownExport(title:startLocal:startMs:endMs:speakers:lines:labels:)`, `ExportLabels`, `clockText(_:)`, `exportFileName(_:fallback:)`, `DayGroup`, `groupByDay(_:)`, `PresenceConfig`, `BrandColours`, `hexColor(_:)`.
+**Interfaces — Consumes:** `NoteSpeaker`, `NoteLine` (DeliaCore). **Produces:** `markdownExport(title:startLocal:startMs:endMs:myNotes:speakers:lines:labels:)`, `ExportLabels` (`transcript`, `minutes`, `myNotes`), `clockText(_:)`, `exportFileName(_:fallback:)`, `DayGroup`, `groupByDay(_:)`, `PresenceConfig`, `BrandColours`, `hexColor(_:)`.
 
 - [ ] **1. Write the failing export test.** The export fixtures name Windows note files; the test decodes only the fields the export needs with a test-local decoder, so the Mac codec never reads the Windows format and `pending.json` stays as it is (`note: ["mac"]`, because the Mac does not replay the full family).
 
@@ -114,11 +114,11 @@ import Testing
 private struct WindowsNote: Decodable {
     struct Speaker: Decodable { let id: String; let name: String }
     struct Line: Decodable { let id: String; let speaker: String; let startMs: Int64; let endMs: Int64; let text: String }
-    let title: String; let startMs: Int64; let endMs: Int64?; let startLocal: String
+    let title: String; let startMs: Int64; let endMs: Int64?; let startLocal: String; let myNotes: String
     let speakers: [Speaker]; let lines: [Line]
 }
 private struct ExportCase: Decodable {
-    struct Labels: Decodable { let transcript: String; let minutes: String }
+    struct Labels: Decodable { let transcript: String; let minutes: String; let myNotes: String }
     let rules: [String]; let note: String; let labels: Labels; let markdown: String
 }
 private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -136,10 +136,10 @@ private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().dele
         #expect(c.rules == ["R4"])
         let note = try decoder.decode(WindowsNote.self, from: Data(contentsOf: fixtures.appending(path: c.note)))
         let expected = try String(contentsOf: fixtures.appending(path: c.markdown), encoding: .utf8)
-        let out = markdownExport(title: note.title, startLocal: note.startLocal, startMs: note.startMs, endMs: note.endMs,
+        let out = markdownExport(title: note.title, startLocal: note.startLocal, startMs: note.startMs, endMs: note.endMs, myNotes: note.myNotes,
             speakers: note.speakers.map { NoteSpeaker(id: $0.id, name: $0.name, color: 0, isMe: $0.id == "me") },
             lines: note.lines.map { NoteLine(id: $0.id, speaker: $0.speaker, startMs: $0.startMs, endMs: $0.endMs, text: $0.text) },
-            labels: ExportLabels(transcript: c.labels.transcript, minutes: c.labels.minutes))
+            labels: ExportLabels(transcript: c.labels.transcript, minutes: c.labels.minutes, myNotes: c.labels.myNotes))
         #expect(out == expected, "\(name)")
     }
 }
@@ -176,7 +176,8 @@ import Foundation
 public struct ExportLabels: Sendable, Equatable {
     public var transcript: String
     public var minutes: String
-    public init(transcript: String, minutes: String) { self.transcript = transcript; self.minutes = minutes }
+    public var myNotes: String
+    public init(transcript: String, minutes: String, myNotes: String) { self.transcript = transcript; self.minutes = minutes; self.myNotes = myNotes }
 }
 
 /// `m:ss` under an hour, `h:mm:ss` from one hour (75000 → "1:15", 3725000 → "1:02:05").
@@ -186,13 +187,18 @@ public func clockText(_ ms: Int64) -> String {
 }
 
 // spec: note R4
-public func markdownExport(title: String, startLocal: String, startMs: Int64, endMs: Int64?,
+public func markdownExport(title: String, startLocal: String, startMs: Int64, endMs: Int64?, myNotes: String,
                            speakers: [NoteSpeaker], lines: [NoteLine], labels: ExportLabels) -> String {
     var out = "# " + title + "\n\n"
     let minutes = max(1, (((endMs ?? startMs) - startMs) + 30000) / 60000)
     out += "_" + startLocal + " · " + String(minutes) + " " + labels.minutes + "_"
     if !speakers.isEmpty { out += "\n\n_" + speakers.map(\.name).joined(separator: ", ") + "_" }
     out += "\n"
+    // My notes from the start of their first line with a non-whitespace character, right-trimmed; blank lines inside
+    // and the first line's indent are kept.
+    let rows = myNotes.split(separator: "\n", omittingEmptySubsequences: false)
+    let notes = String(rows.drop(while: { $0.allSatisfy(\.isWhitespace) }).joined(separator: "\n").reversed().drop(while: \.isWhitespace).reversed())
+    if !notes.isEmpty { out += "\n## " + labels.myNotes + "\n\n" + notes + "\n" }
     if !lines.isEmpty {
         let names = Dictionary(speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         out += "\n## " + labels.transcript + "\n\n"
@@ -238,7 +244,7 @@ public func groupByDay(_ notes: [(id: String, startLocal: String)]) -> [DayGroup
 swift test --package-path apps/mac/Packages/DeliaCore --filter 'markdownExport|exportFileName|dayGroups'
 ```
 
-Expected (as run in scratch against `f3cd812`): `✔ Test run with 3 tests in 0 suites passed`, with `markdownExportReplaysEveryFixtureByteForByte` covering `ready-call`, `no-speech-ru` and `trailing-whitespace`.
+Expected (as run in scratch against `f3cd812`): `✔ Test run with 3 tests in 0 suites passed`, with `markdownExportReplaysEveryFixtureByteForByte` covering `ready-call` (with its My notes section), `no-speech-ru` and `trailing-whitespace`; rerun against `origin/main`'s fixtures and labels (`myNotes` in each), all three byte for byte.
 
 - [ ] **3. Add the presence and shortcut settings and their readers.**
 
@@ -1689,12 +1695,13 @@ import Testing
     note.header.endMs = 75000 + 63 * 60000 - 20000
     note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
     note.body.lines = [NoteLine(id: "l1", speaker: "me", startMs: 75000, endMs: 76000, text: "Thanks ")]
+    note.body.myNotes = "\n  Ship Friday \n\nAsk about beta  \n"
     try await store.save(note)
     let before = try Data(contentsOf: store.folder(note.header.id).appending(path: "note.json"))
     let target = dir.root.appending(path: exportFileName(note.header.title, fallback: S.exportDefaultName()))
     try await exportMarkdown(ExportSnapshot(note), to: target)
     #expect(target.lastPathComponent == "Release planning.md")
-    #expect(try String(contentsOf: target, encoding: .utf8) == "# Release planning\n\n_2025-11-02 11:00 · 63 min_\n\n_Me_\n\n## Transcript\n\n**Me** (1:15): Thanks\n")
+    #expect(try String(contentsOf: target, encoding: .utf8) == "# Release planning\n\n_2025-11-02 11:00 · 63 min_\n\n_Me_\n\n## My notes\n\n  Ship Friday\n\nAsk about beta\n\n## Transcript\n\n**Me** (1:15): Thanks\n")
     #expect(try Data(contentsOf: store.folder(note.header.id).appending(path: "note.json")) == before)
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir.root.path).filter { $0.hasSuffix(".tmp") }.isEmpty)
     let locked = dir.root.appending(path: "locked", directoryHint: .isDirectory)
@@ -2021,12 +2028,12 @@ import UniformTypeIdentifiers
 
 /// An immutable copy of what the export reads, so the worker never touches the note or the model.
 struct ExportSnapshot: Sendable {
-    let title: String, startLocal: String, startMs: Int64, endMs: Int64?
+    let title: String, startLocal: String, startMs: Int64, endMs: Int64?, myNotes: String
     let speakers: [NoteSpeaker], lines: [NoteLine], labels: ExportLabels
     @MainActor init(_ note: StoredNote) {
         title = note.header.title; startLocal = note.header.startLocal; startMs = note.header.startMs; endMs = note.header.endMs
-        speakers = note.body.speakers; lines = note.body.lines
-        labels = ExportLabels(transcript: S.exportTranscript(), minutes: S.exportMinutes())
+        myNotes = note.body.myNotes; speakers = note.body.speakers; lines = note.body.lines
+        labels = ExportLabels(transcript: S.exportTranscript(), minutes: S.exportMinutes(), myNotes: S.exportMyNotes())
     }
 }
 
@@ -2034,7 +2041,7 @@ struct ExportSnapshot: Sendable {
 func exportMarkdown(_ snapshot: ExportSnapshot, to url: URL) async throws {
     try await Task.detached(priority: .userInitiated) {
         let text = markdownExport(title: snapshot.title, startLocal: snapshot.startLocal, startMs: snapshot.startMs, endMs: snapshot.endMs,
-            speakers: snapshot.speakers, lines: snapshot.lines, labels: snapshot.labels)
+            myNotes: snapshot.myNotes, speakers: snapshot.speakers, lines: snapshot.lines, labels: snapshot.labels)
         try writeAtomic(Data(text.utf8), to: url)
     }.value
 }
