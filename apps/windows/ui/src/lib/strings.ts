@@ -213,6 +213,26 @@ export const S = {
     const ru = "Выйти из Delia";
     return pick(en, ru);
   },
+  trayLastNote(): string {
+    const en = "Open last note";
+    const ru = "Открыть последнюю заметку";
+    return pick(en, ru);
+  },
+  trayRecording(a0: string): string {
+    const en = "Recording {0}";
+    const ru = "Идёт запись {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  trayPaused(a0: string): string {
+    const en = "Paused {0}";
+    const ru = "На паузе {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  traySource(a0: string, a1: string): string {
+    const en = "{0}: {1}";
+    const ru = "{0}: {1}";
+    return fill(pick(en, ru), [a0, a1]);
+  },
   errorDataFolder(a0: string, a1: string): string {
     const en = "Delia can't create its data folder {0}: {1}";
     const ru = "Delia не может создать папку данных {0}: {1}";

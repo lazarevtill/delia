@@ -23,7 +23,7 @@ Every doc in this repository, one line each: its title and what it covers.
 ## platforms
 
 - [Mac](platforms/mac.md) — The Mac app's identity, data folder, menu-bar icon, main window, setup steps and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations and the battery energy baseline with its validation limits. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
-- [Windows](platforms/windows.md) — The Windows app's identity, data folder, main window, tray icon, single instance, launch at login and audio devices, how to build and run it, and the measurements behind its speech chunk length. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`.
+- [Windows](platforms/windows.md) — The Windows app's identity, data folder, main window, tray icon and menu, single instance, launch at login and audio devices, how to build and run it, and the measurements behind its speech chunk length. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`.
 
 ## operations
 
