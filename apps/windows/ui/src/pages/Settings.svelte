@@ -3,9 +3,10 @@
   import { captureCommands } from "../lib/shortcuts.ts";
 
   // Shortcuts R5, R6: one queue for every Settings page, so a page's late return never lands under the next page's
-  // recording.
+  // recording; each command names this window, so one that comes after the window closed changes nothing.
+  const windowNumber = (globalThis as { deliaWindow?: number }).deliaWindow ?? 0;
   const capture = captureCommands((on) =>
-    invokeShell<{ combination: string; registered: boolean }>("shortcut_capture", { on }),
+    invokeShell<{ combination: string; registered: boolean }>("shortcut_capture", { on, window: windowNumber }),
   );
 </script>
 

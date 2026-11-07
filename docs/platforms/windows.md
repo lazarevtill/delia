@@ -74,7 +74,7 @@ What the shortcuts do is [Shortcuts](../specs/shortcuts.md).
 | Command | What it does |
 |---|---|
 | `shortcut_get()` | Returns `{"combination", "registered"}`, after registering again a combination Windows refused (R3). |
-| `shortcut_capture(on)` | `true` releases the combination while Settings records a new one, `false` registers it again; returns the same shape (R5). |
+| `shortcut_capture(on, window)` | `true` releases the combination while Settings records a new one, `false` registers it again; returns the same shape (R5). `window` is the number of the window the page is in, which the shell gives each window it makes as `globalThis.deliaWindow`: a release from a window that is no longer open changes nothing, and a window's return or close gives back only its own release. |
 | `shortcut_set(combination)` | Registers, saves and takes a new combination, and returns the same shape; refused with `settings.shortcut.taken` or `settings.error.save`, the old one kept (R6). |
 
 ## Setup on Windows
