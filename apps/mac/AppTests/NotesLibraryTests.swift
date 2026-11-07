@@ -130,18 +130,22 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let store = try NoteStore(dir: dir, headerLimit: 262144)
     for ms in [1, 2] { _ = try await store.create(startMs: Int64(ms), title: "t\(ms)", startLocal: "2026-11-06 09:00", status: .ready) }
-    var loads = 0
+    var loads = 0, captured = false
     let gate = AsyncGate()
     // The read takes the note's content before the removal and returns it after.
-    let library = NotesLibrary(store: store, load: { id in loads += 1; let note = try await store.load(id); if id == "1" { await gate.wait() }; return note })
+    let library = NotesLibrary(store: store, load: { id in
+        loads += 1; let note = try await store.load(id)
+        if id == "1" { captured = true; await gate.wait() }
+        return note
+    })
     await library.reload()
-    // During the read.
-    library.selection = .note("1")
-    while loads == 0 { await Task.yield() }
+    // During the read: the one read of the selection has the content when the note is removed.
+    let first = Task { await library.select("1") }
+    while !captured { await Task.yield() }
     try FileManager.default.removeItem(at: store.folder("1")); library.noteRemoved("1")
     await gate.open()
-    await library.select("1") // waits for the outstanding read
-    #expect(library.selected == nil && library.loadFailed == "1" && library.selection == .note("1"))
+    await first.value
+    #expect(loads == 1 && library.selected == nil && library.loadFailed == "1" && library.selection == .note("1"))
     #expect(library.rows.map(\.id) == ["2"] && library.lastNoteID == nil && library.recordTarget == nil)
     // After the read.
     await library.select("2")
