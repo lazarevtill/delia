@@ -18,6 +18,9 @@ public actor ParakeetEngine: SpeechEngine {
         "Preprocessor.mlmodelc", "Encoder.mlmodelc", "Decoder.mlmodelc", "JointDecisionv3.mlmodelc", "parakeet_vocab.json",
     ]
 
+    /// The most samples FluidAudio's Parakeet window takes at once (15 s); a longer chunk would go to its own chunker.
+    public static let maxSamples = ASRConstants.maxModelSamples
+
     public nonisolated let chunkPlan: ChunkPlan
     private let minDecodeSamples: Int
     private let lastWord: Double

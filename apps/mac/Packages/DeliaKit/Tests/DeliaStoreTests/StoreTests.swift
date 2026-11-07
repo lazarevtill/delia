@@ -1,7 +1,9 @@
 // The data folder, atomic writes, the clock, the saved setup state and the free space (docs/architecture/storage.md).
 
 import DeliaCore
+@testable import DeliaAudio
 import Foundation
+import Synchronization
 import Testing
 @testable import DeliaStore
 
@@ -204,4 +206,101 @@ func validJSONOfTheWrongShapeIsMovedAside(text: String) throws {
     let tmp = try tempDir("disk-missing")
     defer { try? FileManager.default.removeItem(at: tmp) }
     #expect(throws: (any Error).self) { try freeBytes(tmp.appending(path: "no-such")) }
+}
+
+/// A note recorded from both sources, with capture's WAVs of the given sizes (44 + 2 × samples bytes) for the listed ones.
+private func readyAudio(_ store: NoteStore, startMs: Int64, status: NoteStatus = .ready,
+                        bytes: [CaptureSource: Int]) async throws -> String {
+    var note = try await store.create(startMs: startMs, title: "test", startLocal: "test")
+    note.header.status = status; note.header.recorded = [.microphone, .system]
+    note.header.stopSamples = 1; note.header.endMs = startMs + 1
+    if status == .failed { note.body.error = NoteFailure(code: "decode-failed") }
+    try await store.save(note)
+    for (source, count) in bytes {
+        let url = try store.folder(note.header.id).appending(path: source.file)
+        try writeWav(url, samples: (count - 44) / 2)
+        #expect(try Data(contentsOf: url).count == count)
+    }
+    return note.header.id
+}
+
+// spec: recording R5 R31
+@Test func saveFailureDoesNotSweep() async throws {
+    let tmp = try tempDir("save-failure-sweep")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let failures = WriteFailures()
+    let store = try NoteStore(dir: DataDir.at(tmp), headerLimit: 262144, atomicWrite: failures.write)
+    let older = try await readyAudio(store, startMs: 1, bytes: [.microphone: 100, .system: 100])
+    let id = try await readyAudio(store, startMs: 2, status: .processing, bytes: [.microphone: 46, .system: 46]) // one sample each
+    let (token, running) = try await store.beginRun(id, generation: "run", purpose: .stopped, length: recordedSampleCount)
+    let built = BuiltTranscript(speakers: [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)], lines: [])
+    failures.remaining.withLock { $0 = 1 }
+    await #expect(throws: POSIXError.self) { try await store.finishRun(token, transcript: built, detected: .und) }
+    #expect(try await store.load(id) == running, "a failed final save leaves the run processing")
+    var ready = running; ready.header.status = .ready
+    failures.remaining.withLock { $0 = 1 }
+    await #expect(throws: POSIXError.self) { try await store.saveReadyThenSweep(ready, budget: 0) }
+    for note in [older, id] { #expect(try names(store.folder(note)).contains("mic.wav"), "nothing is swept after a failed save") }
+    let saved = try await store.finishRun(token, transcript: built, detected: .und)
+    #expect(saved.header.status == .ready)
+    #expect(try names(store.folder(older)) == ["mic.wav", "note.json", "system.wav"], "the save alone sweeps nothing")
+    let swept = try await store.sweepAvailability(budget: 0)
+    #expect(swept.availability == [AudioAvailability(id: older, audioKept: false), AudioAvailability(id: id, audioKept: false)])
+    #expect(swept.failures.isEmpty)
+}
+
+// spec: recording R31
+@Test func partialLeftoversStillCountTowardBudget() async throws {
+    let tmp = try tempDir("partial-leftovers")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    final class Blocked: Sendable { let url = Mutex<URL?>(nil) }
+    let blocked = Blocked()
+    let store = try NoteStore(dir: DataDir.at(tmp), headerLimit: 262144, removeRetainedFile: { url in
+        if url == blocked.url.withLock({ $0 }) { throw POSIXError(.EPERM) }
+        try FileManager.default.removeItem(at: url)
+    })
+    // Counted alone, the oldest complete note is within budget; the newer partial leftover takes the total over it.
+    let complete = try await readyAudio(store, startMs: 1, bytes: [.microphone: 100, .system: 100])
+    let partial = try await readyAudio(store, startMs: 2, bytes: [.microphone: 1000])
+    let failed = try await readyAudio(store, startMs: 0, status: .failed, bytes: [.microphone: 100_000, .system: 100_000])
+    let processing = try await readyAudio(store, startMs: 3, status: .processing, bytes: [.microphone: 100_000, .system: 100_000])
+    #expect(try await !store.audioKept(store.load(partial).header))
+    let untouched = try await store.sweepAvailability(budget: 1200)
+    #expect(untouched.availability.isEmpty && untouched.failures.isEmpty, "only ready audio counts: 1200 bytes")
+    blocked.url.withLock { $0 = try? store.folder(complete).appending(path: CaptureSource.system.file) }
+    let swept = try await store.sweepAvailability(budget: 500)
+    #expect(swept.availability == [AudioAvailability(id: complete, audioKept: false), AudioAvailability(id: partial, audioKept: false)])
+    #expect(swept.failures.map(\.id) == [complete] && swept.failures.map(\.code) == ["delete-failed"])
+    #expect(swept.failures.map(\.source) == [.system])
+    #expect(try names(store.folder(complete)) == ["note.json", "system.wav"])
+    #expect(try names(store.folder(partial)) == ["note.json"])
+    for id in [failed, processing] { #expect(try names(store.folder(id)) == ["mic.wav", "note.json", "system.wav"]) }
+}
+
+// spec: recording R31
+@Test func aReloadFailureKeepsTheRestOfTheSweep() async throws {
+    let tmp = try tempDir("sweep-reload")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    final class Hooks: Sendable { let blocked = Mutex<URL?>(nil), poisoned = Mutex<URL?>(nil) }
+    let hooks = Hooks()
+    let store = try NoteStore(dir: DataDir.at(tmp), headerLimit: 262144, removeRetainedFile: { url in
+        if url == hooks.blocked.withLock({ $0 }) { throw POSIXError(.EPERM) }
+        try FileManager.default.removeItem(at: url)
+        // Deleting this WAV also makes its note.json unreadable, so the reload after the sweep throws.
+        if url == hooks.poisoned.withLock({ $0 }) {
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.deletingLastPathComponent().appending(path: "note.json").path)
+        }
+    })
+    var ids: [String] = []
+    for startMs in Int64(1)...3 { ids.append(try await readyAudio(store, startMs: startMs, bytes: [.microphone: 100, .system: 100])) }
+    let unreadable = try store.folder(ids[1]).appending(path: "note.json")
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: unreadable.path) }
+    hooks.poisoned.withLock { $0 = try? store.folder(ids[1]).appending(path: CaptureSource.microphone.file) }
+    hooks.blocked.withLock { $0 = try? store.folder(ids[2]).appending(path: CaptureSource.system.file) }
+    let swept = try await store.sweepAvailability(budget: 0)
+    #expect(swept.availability == [AudioAvailability(id: ids[0], audioKept: false), AudioAvailability(id: ids[2], audioKept: false)])
+    #expect(swept.failures.map(\.id) == [ids[2], ids[1]])
+    #expect(swept.failures.map(\.code) == ["delete-failed", "note-unreadable"])
+    #expect(swept.failures.map(\.source) == [.system, nil])
+    #expect(try names(store.folder(ids[1])) == ["note.json"], "the sweep itself finished")
 }

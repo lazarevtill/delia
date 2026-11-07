@@ -43,14 +43,18 @@ public enum NoteCodec {
     }
     private static func checkVersion(_ data: Data) throws {
         if let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let header = root["header"] as? [String: Any], let version = header["schemaVersion"] as? Int, version > 1 {
+           let header = root["header"] as? [String: Any], let version = header["schemaVersion"] as? Int, version > 2 {
             throw NoteFileError.newer
         }
     }
     public static func validate(_ n: StoredNote) throws {
         let h = n.header
-        if h.schemaVersion > 1 { throw NoteFileError.newer }
-        guard h.schemaVersion == 1, validID(h.id), h.startMs >= 0,
+        if h.schemaVersion > 2 { throw NoteFileError.newer }
+        let runFieldsAbsent = h.languageRevision == nil && h.runGeneration == nil && h.runSequence == nil
+            && h.liveSequence == nil && h.detectedLanguage == nil
+        guard (1...2).contains(h.schemaVersion), h.schemaVersion == 2 || runFieldsAbsent,
+              [h.languageRevision, h.runSequence, h.liveSequence].allSatisfy({ $0.map { $0 >= 0 } ?? true }),
+              h.runGeneration.map(validGeneration) ?? true, validID(h.id), h.startMs >= 0,
               h.endMs.map({ $0 >= h.startMs }) ?? true,
               h.stopSamples.map({ $0 >= 0 }) ?? true,
               h.captureSequence.map({ $0 >= 0 }) ?? true,
@@ -63,6 +67,10 @@ public enum NoteCodec {
                   line.startMs >= 0 && line.endMs >= line.startMs && n.body.speakers.contains { $0.id == line.speaker }
               }), n.body.error.map({ ["audio-missing", "audio-unreadable", "model-missing", "decode-failed", "diarize-failed", "save-failed"].contains($0.code) }) ?? true
         else { throw NoteFileError.invalid }
+    }
+    static func validGeneration(_ generation: String) -> Bool {
+        (1...64).contains(generation.utf8.count)
+            && generation.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 }
     }
     public static func validID(_ id: String) -> Bool {
         (1...64).contains(id.utf8.count) && id.utf8.allSatisfy { (48...57).contains($0) || (97...122).contains($0) || $0 == 45 }

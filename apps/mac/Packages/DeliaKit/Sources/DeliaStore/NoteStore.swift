@@ -33,7 +33,13 @@ public struct RecoveryResult: Sendable {
 public actor NoteStore {
     public let root: URL
     private let limit: Int
-    public init(dir: DataDir, headerLimit: Int) throws {
+    private let atomicWrite: @Sendable (Data, URL) throws -> Void
+    private let removeRetainedFile: @Sendable (URL) throws -> Void
+    /// The two closures let tests fail a write or a deletion; the defaults are the production operations.
+    public init(dir: DataDir, headerLimit: Int,
+                atomicWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
+                removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) throws {
+        self.atomicWrite = atomicWrite; self.removeRetainedFile = removeRetainedFile
         root = dir.root.appending(path: "notes", directoryHint: .isDirectory); limit = headerLimit
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         for folder in try folders() { removeStaleTemps(in: folder) }
@@ -65,13 +71,15 @@ public actor NoteStore {
             number += 1
         }
     }
+    /// Every write is schema 2; a schema 1 note is upgraded by its next successful save, never by a read.
     public func save(_ note: StoredNote) throws {
+        var note = note; note.header.schemaVersion = 2
         let bytes = try NoteCodec.encode(note, limit: limit)
         _ = try NoteCodec.decode(bytes)
-        try writeAtomic(bytes, to: folder(note.header.id).appending(path: "note.json"))
+        try atomicWrite(bytes, folder(note.header.id).appending(path: "note.json"))
     }
     public func update(_ id: String, _ change: @Sendable (inout StoredNote) throws -> Void) throws -> StoredNote {
-        var note = try load(id); try change(&note); try save(note); return note
+        var note = try load(id); try change(&note); note.header.schemaVersion = 2; try save(note); return note
     }
     public func load(_ id: String) throws -> StoredNote {
         let url = try folder(id).appending(path: "note.json")
@@ -263,7 +271,7 @@ public actor NoteStore {
             var removed = false, failed = false
             for source in CaptureSource.allCases {
                 let url = dir.appending(path: source.file)
-                do { try FileManager.default.removeItem(at: url); removed = true }
+                do { try removeRetainedFile(url); removed = true }
                 catch CocoaError.fileNoSuchFile {}
                 catch {
                     failed = true
@@ -275,5 +283,145 @@ public actor NoteStore {
             if removed { result.changed.append(id) }
         }
         return result
+    }
+}
+
+/// One accepted transcription run: its note, its generation and the language revision it was accepted with.
+public struct RunToken: Sendable, Equatable {
+    public let id: String, generation: String
+    public let languageRevision: Int
+    public init(id: String, generation: String, languageRevision: Int) {
+        self.id = id; self.generation = generation; self.languageRevision = languageRevision
+    }
+}
+/// Why a run starts: Stop or launch recovery, Retry of a failed note, or re-transcription of a ready one.
+public enum RunPurpose: Sendable { case stopped, retry, retranscribe(MeetingLanguage) }
+public enum RunStoreError: Error { case stale, unavailable, invalidState, revisionOverflow }
+/// The language revision and run generation a queued request saw; a request that no longer matches is stale.
+public struct RunExpectation: Sendable {
+    public let revision: Int, generation: String?
+    public init(_ header: NoteHeader) { revision = header.languageRevision ?? 0; generation = header.runGeneration }
+}
+public struct RetentionUpdate: Sendable {
+    public let availability: [AudioAvailability], failures: [NoteStoreFailure]
+    public init(availability: [AudioAvailability] = [], failures: [NoteStoreFailure] = []) {
+        self.availability = availability; self.failures = failures
+    }
+}
+public struct AudioAvailability: Sendable, Equatable {
+    public let id: String, audioKept: Bool
+    public init(id: String, audioKept: Bool) { self.id = id; self.audioKept = audioKept }
+}
+// Kept in this file so the run operations can use the actor's private header reader.
+// Each operation validates and saves in one actor turn, with no suspension between its check and its save.
+extension NoteStore {
+    public func recordProgress(_ token: RunToken, sequence: Int) throws -> Bool {
+        guard try runIsCurrent(token), sequence > (try readHeader(folder(token.id)).runSequence ?? 0) else { return false }
+        _ = try update(token.id) { $0.header.runSequence = sequence }
+        return true
+    }
+    /// Each changed note's audioKept, after the sweep's own failures. A note that cannot be reloaded is added to the
+    /// failures with its load code; it never discards the rest of the result.
+    public func availability(after result: RetentionResult) -> RetentionUpdate {
+        var availability: [AudioAvailability] = [], failures = result.failures
+        for id in result.changed {
+            do { availability.append(AudioAvailability(id: id, audioKept: try audioKept(load(id).header))) }
+            catch { failures.append(NoteStoreFailure(id: id, code: Self.loadFailureCode(error), source: nil)) }
+        }
+        return RetentionUpdate(availability: availability, failures: failures)
+    }
+    /// The sweep on its own, after a separate ready save: a failed sweep never turns that save into a failure.
+    public func sweepAvailability(budget: Int64) throws -> RetentionUpdate { availability(after: try sweep(budget: budget)) }
+    /// Saves the language and its next revision before anyone uses it; a failed save changes nothing.
+    /// After Stop has saved its cutoff, the language changes only with a re-transcription.
+    public func setLanguage(_ id: String, expectedRevision: Int, to language: MeetingLanguage) throws -> StoredNote {
+        try update(id) { note in
+            guard (note.header.languageRevision ?? 0) == expectedRevision else { throw RunStoreError.stale }
+            guard (note.header.status == .recording && note.header.endMs == nil) || note.header.status == .failed else {
+                throw RunStoreError.invalidState
+            }
+            guard expectedRevision >= 0, expectedRevision < Int.max else { throw RunStoreError.revisionOverflow }
+            note.header.language = language; note.header.languageRevision = expectedRevision + 1
+            note.header.detectedLanguage = nil
+        }
+    }
+    /// Admits a run only over every recorded source at its exact Stop length, then saves processing with the new generation.
+    public func beginRun(_ id: String, generation: String, purpose: RunPurpose,
+                         length: @Sendable (URL) throws -> Int, expected: RunExpectation? = nil) throws -> (RunToken, StoredNote) {
+        var note = try load(id)
+        if let expected {
+            guard (note.header.languageRevision ?? 0) == expected.revision,
+                  note.header.runGeneration == expected.generation else { throw RunStoreError.stale }
+        }
+        switch purpose {
+        case .stopped: guard note.header.status == .processing, note.header.endMs != nil else { throw RunStoreError.invalidState }
+        case .retry: guard note.header.status == .failed else { throw RunStoreError.invalidState }
+        case .retranscribe: guard note.header.status == .ready else { throw RunStoreError.invalidState }
+        }
+        var audioFailure: String?
+        if !(try audioKept(note.header)) { audioFailure = "audio-missing" }
+        else if let samples = note.header.stopSamples {
+            let directory = try folder(id)
+            do {
+                for source in note.header.recorded where try length(directory.appending(path: source.file)) != samples {
+                    audioFailure = "audio-unreadable"; break
+                }
+            } catch { audioFailure = "audio-unreadable" }
+        } else { audioFailure = "audio-unreadable" }
+        if let audioFailure {
+            // Only a dequeued run records the loss; a refused Retry or re-transcription leaves the note as it was.
+            if case .stopped = purpose {
+                note.header.status = .failed; note.body.error = NoteFailure(code: audioFailure)
+                try save(note) // outside the WAV checks: a save failure propagates unchanged
+            }
+            throw RunStoreError.unavailable
+        }
+        if case .retranscribe(let language) = purpose {
+            let revision = note.header.languageRevision ?? 0
+            guard revision >= 0, revision < Int.max else { throw RunStoreError.revisionOverflow }
+            note.header.language = language; note.header.languageRevision = revision + 1
+        }
+        note.header.schemaVersion = 2
+        note.header.status = .processing; note.header.runGeneration = generation; note.header.runSequence = 0
+        note.body.error = nil
+        try save(note)
+        return (RunToken(id: id, generation: generation, languageRevision: note.header.languageRevision ?? 0), note)
+    }
+    public func runIsCurrent(_ token: RunToken) throws -> Bool {
+        let h = try readHeader(folder(token.id))
+        return h.status == .processing && h.runGeneration == token.generation && (h.languageRevision ?? 0) == token.languageRevision
+    }
+    /// Replaces lines and speakers as a unit on the latest saved note, keeping My notes, title and warnings.
+    /// A cancelled caller saves nothing: the check runs in the same actor turn as the save.
+    public func finishRun(_ token: RunToken, transcript: BuiltTranscript, detected: DetectedLanguage) throws -> StoredNote {
+        try Task.checkCancellation()
+        guard try runIsCurrent(token) else { throw RunStoreError.stale }
+        return try update(token.id) { note in
+            note.header.status = .ready; note.header.detectedLanguage = detected
+            note.body.lines = transcript.lines; note.body.speakers = transcript.speakers; note.body.error = nil
+        }
+    }
+    /// Marks a current run failed, keeping its transcript and audio; a stale run changes nothing and gets nil.
+    public func failRun(_ token: RunToken, code: String) throws -> StoredNote? {
+        guard try runIsCurrent(token) else { return nil }
+        return try update(token.id) { $0.header.status = .failed; $0.body.error = NoteFailure(code: code) }
+    }
+    /// Replaces one source's live lines while the note records; after Stop, or for a stale generation, revision or
+    /// sequence, it changes nothing and returns nil.
+    public func replaceLive(_ id: String, captureGeneration: String, languageRevision: Int, sequence: Int,
+                            source: CaptureSource, lines: [NoteLine], speakers: [NoteSpeaker]) throws -> StoredNote? {
+        var note = try load(id)
+        guard note.header.status == .recording, note.header.endMs == nil,
+              note.header.captureGeneration == captureGeneration, (note.header.languageRevision ?? 0) == languageRevision,
+              sequence > (note.header.liveSequence ?? 0) else { return nil }
+        let prefix = "live-" + source.rawValue + "-"
+        guard Set(lines.map(\.id)).count == lines.count, lines.allSatisfy({ $0.id.hasPrefix(prefix) }) else {
+            throw RunStoreError.invalidState
+        }
+        note.header.schemaVersion = 2; note.header.liveSequence = sequence; note.body.speakers = speakers
+        note.body.lines.removeAll { $0.id.hasPrefix(prefix) }
+        note.body.lines = (note.body.lines + lines).sorted { ($0.startMs, $0.id) < ($1.startMs, $1.id) }
+        try save(note)
+        return note
     }
 }
