@@ -367,14 +367,17 @@ public actor CaptureSession {
         try await writer.end(at: max(0, clock.position(tick)))
     }
     /// The microphone the user chose (recording R41), nil for Automatic. While recording it takes over at once, through
-    /// the device-change reopen; while paused, at Resume. The timeline and the WAVs go on, the gap being silence.
-    public func setPreferredMicrophone(uid: String?, revision: Int? = nil) async {
+    /// the device-change reopen; while paused, at Resume. The timeline and the WAVs go on, the gap being silence. When
+    /// the device list cannot be watched, the choice still applies and the failure is thrown, so the user hears that a
+    /// return of the microphone will not be noticed.
+    public func setPreferredMicrophone(uid: String?, revision: Int? = nil) async throws {
         await enter()
         if let revision { guard revision > microphoneRevision else { leave(); return }; microphoneRevision = revision }
         guard uid != preferredMicrophone else { leave(); return }
         preferredMicrophone = uid
         guard active, started, !suspended else { leave(); return }
-        try? installDefaults() // the device list, now that a microphone is chosen
+        var watching: Error?
+        do { try installDefaults() } catch { watching = error } // the device list, now that a microphone is chosen
         switch phases[.microphone] {
         case .attached?:
             await closeAttached(.microphone)
@@ -385,6 +388,7 @@ public actor CaptureSession {
             expired.insert(.microphone); leave()
         default: leave()
         }
+        if let watching { throw watching }
     }
     /// The chosen microphone and the default standing in for it, while one does.
     private func standInForChoice() -> (preferred: String, handle: HALDevice)? {

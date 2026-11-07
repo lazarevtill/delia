@@ -807,6 +807,20 @@
       "platforms": [
         "mac"
       ]
+    },
+    "capture.microphone-watch-failed": {
+      "en": "If your chosen microphone reconnects, Delia won't switch to it by itself; choose it again then.",
+      "ru": "Если выбранный микрофон снова подключится, Delia сама на него не переключится; тогда выберите его ещё раз.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.choice-not-saved": {
+      "en": "Delia couldn't save your choice, so nothing changed; try again.",
+      "ru": "Delia не удалось сохранить ваш выбор, поэтому ничего не изменилось; попробуйте ещё раз.",
+      "platforms": [
+        "mac"
+      ]
     }
   }
 }

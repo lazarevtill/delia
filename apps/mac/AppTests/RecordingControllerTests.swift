@@ -847,3 +847,31 @@ func audioAfterThePauseClickNeverReachesTheWavOrTheLiveTail(stopFirst: Bool) asy
     #expect(!system && systemOpens.value == 1)
     controller.stop(); try await waitFor { controller.state == .idle }
 }
+
+// A chosen microphone whose return Delia cannot watch for still switches, and the controls say so in one plain sentence.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func aChosenMicrophoneThatCannotBeWatchedForSaysSo() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), opened = ControllerCounter()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    var microphone: String?
+    controller.allowed = { [.microphone] }
+    controller.preferredMicrophone = { microphone }
+    var calls = HALCalls()
+    calls.addListener = { _, address, _, _ in address.pointee.mSelector == kAudioHardwarePropertyDevices ? -778 : noErr }
+    calls.removeListener = { _, _, _, _ in noErr }
+    let failing = calls
+    controller.configure = { session in
+        await session.useMicrophoneOpening(present: { _ in true }) { source, _, _, _, preferred in
+            if preferred == "usb" { _ = opened.increment() }
+            return try controllerHandle(source, binding: preferred == nil ? .followsDefault : .preferred)
+        }
+        await session.useDefaultListeners(failing)
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    microphone = "usb"; controller.choicesChanged()
+    try await waitFor { controller.notice == .microphoneWatchFailed }
+    #expect(opened.value == 1)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}

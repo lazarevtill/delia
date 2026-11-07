@@ -1015,4 +1015,16 @@ enum S {
         let ru = "Delia не удалось открыть или прибрать некоторые прошлые записи; их файлы сохранены."
         return pick(en, ru)
     }
+
+    static func captureMicrophoneWatchFailed() -> String {
+        let en = "If your chosen microphone reconnects, Delia won't switch to it by itself; choose it again then."
+        let ru = "Если выбранный микрофон снова подключится, Delia сама на него не переключится; тогда выберите его ещё раз."
+        return pick(en, ru)
+    }
+
+    static func captureChoiceNotSaved() -> String {
+        let en = "Delia couldn't save your choice, so nothing changed; try again."
+        let ru = "Delia не удалось сохранить ваш выбор, поэтому ничего не изменилось; попробуйте ещё раз."
+        return pick(en, ru)
+    }
 }

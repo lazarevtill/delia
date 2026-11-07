@@ -41,7 +41,7 @@ import os
     var didFinishStarting: (() -> Void)?
     /// What the controls say about recording: one plain sentence each, from the catalog; codes go only to the log.
     enum Notice: CaseIterable {
-        case pending, noSource, noSourceAtResume, saveFailed, rollbackFailed, recoveryFailed
+        case pending, noSource, noSourceAtResume, saveFailed, rollbackFailed, recoveryFailed, microphoneWatchFailed, choiceNotSaved
         var text: String {
             switch self {
             case .pending: S.capturePending()
@@ -50,6 +50,8 @@ import os
             case .saveFailed: S.captureSaveFailed()
             case .rollbackFailed: S.captureRollbackFailed()
             case .recoveryFailed: S.captureRecoveryFailed()
+            case .microphoneWatchFailed: S.captureMicrophoneWatchFailed()
+            case .choiceNotSaved: S.captureChoiceNotSaved()
             }
         }
     }
@@ -162,7 +164,8 @@ import os
             // A permission update while session was nil reached no session; later ones reach this one.
             let latest = recorded(allowed())
             if latest != permitted { await capture.setPermissions(latest, revision: nextRevision()) }
-            await capture.setPreferredMicrophone(uid: preferredMicrophone(), revision: nextRevision())
+            // Not started yet: the device list is watched from the start, whose failure fails it as any listener's does.
+            try await capture.setPreferredMicrophone(uid: preferredMicrophone(), revision: nextRevision())
             let opened = await capture.start()
             guard current(token, id: id), session === capture, state != .stopping else { return }
             guard opened else {
@@ -275,9 +278,15 @@ import os
     /// A new choice of microphone or of the call's sound reaches the running recording at once (recording R41).
     func choicesChanged() {
         guard let session else { return }
-        let uid = preferredMicrophone(), sources = recorded(allowed()), revision = nextRevision()
-        Task { await session.setPreferredMicrophone(uid: uid, revision: revision); await session.setPermissions(sources, revision: revision) }
+        let uid = preferredMicrophone(), sources = recorded(allowed()), revision = nextRevision(), token = generation
+        Task {
+            do { try await session.setPreferredMicrophone(uid: uid, revision: revision) }
+            catch { if current(token), self.session === session { log.error("microphone-watch-failed"); notice = .microphoneWatchFailed } }
+            await session.setPermissions(sources, revision: revision)
+        }
     }
+    /// A microphone or call-sound choice that could not be saved (recording R41).
+    func choiceNotSaved() { notice = .choiceNotSaved }
     func willSleep() { transcription?.capturePaused(true); if let session { Task { await session.willSleep() } } }
     func didWake() {
         guard let session else { return }

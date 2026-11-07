@@ -72,9 +72,9 @@ extension MicrophoneList {
 
 extension AppRuntime {
     /// Saves a choice before it is taken, then hands it to the running recording; one that cannot be saved changes
-    /// nothing, and the pickers show the setting as it stays.
+    /// nothing, the pickers show the setting as it stays, and the controls and Settings say so.
     func choose(_ change: (inout MacSettings) -> Void) {
         do { try appSettings.update(change); recording.choicesChanged() }
-        catch { appLog.error("settings-save-failed") }
+        catch { appLog.error("settings-save-failed"); recording.choiceNotSaved() }
     }
 }

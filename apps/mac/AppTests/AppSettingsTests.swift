@@ -194,3 +194,16 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     #expect(field.performKeyEquivalent(with: quit))
     #expect(recorded == [Shortcut(keyCode: 12, modifiers: ["command"], key: "Q")] && window.firstResponder !== field)
 }
+
+// A choice that cannot be saved changes nothing, and the controls and Settings say so in one plain sentence.
+// spec: recording R28 R41
+@MainActor @Test func aChoiceThatCannotBeSavedChangesNothingAndSaysSo() throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    try AppSettings(dir: dir).update { $0.launchAtLoginRegistered = true }
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+    let runtime = try AppRuntime(dir: dir)
+    runtime.choose { $0.recordCallSound = false }
+    #expect(runtime.appSettings.value.recordCallSound && runtime.recording.notice == .choiceNotSaved)
+}
