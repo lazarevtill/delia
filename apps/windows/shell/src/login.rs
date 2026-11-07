@@ -404,9 +404,10 @@ mod tests {
 
     /// The tests' own keys under `HKCU\Software\<identifier>-tests\<random>`, deleted when dropped, also after a
     /// failed assert. The tests never read or write the real Run keys.
+    /// A test's own key under `HKCU\Software`, holding its Run and Explorer keys. Each test has its own top key, so
+    /// one test's cleanup never deletes a key another test is writing under.
     struct TestKeys {
         keys: Keys,
-        parent: String,
         root: String,
     }
 
@@ -417,9 +418,9 @@ mod tests {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos();
-            let parent = format!(r"Software\{}-tests", value_name());
             let root = format!(
-                r"{parent}\{}-{nanos}-{}",
+                r"Software\{}-tests-{}-{nanos}-{}",
+                value_name(),
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::SeqCst)
             );
@@ -428,7 +429,6 @@ mod tests {
                     run: format!(r"{root}\Run"),
                     approved: format!(r"{root}\StartupApproved\Run"),
                 },
-                parent,
                 root,
             }
         }
@@ -462,12 +462,11 @@ mod tests {
 
     impl Drop for TestKeys {
         fn drop(&mut self) {
-            let (root, parent) = (wide(&self.root), wide(&self.parent));
-            // SAFETY: NUL-terminated names of the tests' own keys. The parent goes only once no test key is left.
+            let root = wide(&self.root);
+            // SAFETY: the NUL-terminated name of this test's own key.
             unsafe {
                 RegDeleteTreeW(HKEY_CURRENT_USER, root.as_ptr());
                 RegDeleteKeyW(HKEY_CURRENT_USER, root.as_ptr());
-                RegDeleteKeyW(HKEY_CURRENT_USER, parent.as_ptr());
             }
         }
     }
@@ -874,6 +873,24 @@ mod tests {
         let uri = setup["startupAppsUri"].as_str().unwrap();
         assert!(uri.starts_with("ms-settings:"));
         assert_eq!(startup_apps_uri(), uri);
+    }
+
+    // The tests run in parallel: one test's cleanup never takes away a key another test is writing under.
+    #[test]
+    fn tests_making_and_removing_their_keys_at_once_never_meet() {
+        let threads: Vec<_> = (0..16)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    for _ in 0..25 {
+                        let test = TestKeys::new();
+                        write(&test.keys, &value_name(), &units("\"x\"")).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().expect("no test's write failed");
+        }
     }
 
     #[test]
