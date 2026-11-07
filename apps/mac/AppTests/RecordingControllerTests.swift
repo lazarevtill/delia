@@ -279,8 +279,11 @@ struct ProbeBreak: Sendable {
 func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSource, failure: ProbeBreak) async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
-    // The sampling window must outlast a loaded main actor's poll, which injects the afterSamples break inside it.
-    let config = try controllerConfig(probeSeconds: 1), probes = PermissionProbes(), gate = SourceOpenGate()
+    // The sampling window must outlast a loaded main actor's poll, which injects the afterSamples break inside it: the
+    // host runs window tests on the main actor beside this one. The break ends that probe at once, so a long window
+    // costs nothing; the other moments do not depend on the poll and keep a short one.
+    let probeSeconds: Double = failure.moment == .afterSamples ? 30 : 1
+    let config = try controllerConfig(probeSeconds: probeSeconds), probes = PermissionProbes(), gate = SourceOpenGate()
     let setup = try SetupController(dir: dir, config: SetupConfig(maxParallel: 2, minFreeDiskBytes: 0,
         minVersions: .init(macos: "26.0.0")))
     setup.start()
