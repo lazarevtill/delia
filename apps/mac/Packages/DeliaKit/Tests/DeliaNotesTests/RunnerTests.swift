@@ -41,6 +41,8 @@ private func until(_ condition:@Sendable()async->Bool) async throws {
         try await Task.sleep(for:.milliseconds(1))
     }
 }
+/// The fake engine's chunk plan, as the pool knows it before loading.
+private let fakePlans=["fixture":ChunkPlan(maxSamples:16000,quietWindow:160,search:1600)]
 private let transcriptParameters=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWithinSeconds:2,
     echoMarginSeconds:1.5,echoMarginOneWordSeconds:0.8,echoShare:0.6)
 private func parameters(diarize:Bool,plan:ChunkPlan = .init(maxSamples:16000,quietWindow:160,search:1600))->RunParameters {
@@ -83,7 +85,7 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
 // spec: recording R2 R29 R33 R35
 @Test func autoDecodesEachChunkOnceAndAcquiresOneDecoderPerRun() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
-    let count=Counts(),pool=DecoderPool(factory:{_ in FakeDecoder(count)})
+    let count=Counts(),pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(count)})
     let reader:@Sendable(URL,Int,Int)throws->[Float]={_,_,n in [Float](repeating:0.2,count:n)}
     let chunks=try planChunks(total:40000,plan:parameters(diarize:true).chunkPlan,read:{_,n in [Float](repeating:0.2,count:n)})
     let io=RunIO(length:{_ in 40000},read:reader,diarize:{_,_,_ in
@@ -103,7 +105,7 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
 // spec: recording R5 R8 R31
 @Test func saveBeforeSweepAndDeleteFailureStaysReady() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
-    let pool=DecoderPool(factory:{_ in FakeDecoder(Counts())})
+    let pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(Counts())})
     let io=RunIO(length:{_ in 40000},read:{_,_,n in [Float](repeating:0,count:n)},diarize:{_,_,_ in []},sweep:{
         let saved=try await store.load(id);#expect(saved.header.status == .ready)
         throw RunnerFailure("delete-failed")
@@ -155,7 +157,7 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
     // Exact digital silence decodes nothing and loads no engine; speech loads one, shared by both sources.
     for silent in [true,false] {
         let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
-        let count=Counts(),pool=DecoderPool(factory:{_ in FakeDecoder(count)})
+        let count=Counts(),pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(count)})
         let read:@Sendable(URL,Int,Int)throws->[Float]={_,_,n in [Float](repeating:silent ? 0:0.2,count:n)}
         let result=try await NoteRunner(store:store,pool:pool).run(id:id,purpose:.stopped,parameters:parameters(diarize:false),
             io:fakeIO(count,read:read),activity:hooks(count))
@@ -186,7 +188,7 @@ enum RunFault:CaseIterable {case prepare,length,decode,progress,diarize,save,swe
         if fault == .progress,header?.status == .processing,header?.runSequence==2 {throw POSIXError(.EIO)}
         try writeAtomic(data,to:url)
     });defer{try? FileManager.default.removeItem(at:root)}
-    let count=Counts(),pool=DecoderPool(factory:{_ in FakeDecoder(count,failing:fault == .decode)})
+    let count=Counts(),pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(count,failing:fault == .decode)})
     let lengths=Mutex(0)
     let faulty=fakeIO(count,read:{url,offset,n in
         // Not a code a failed note stores: the step's own code is recorded instead.
@@ -229,7 +231,7 @@ enum RunFault:CaseIterable {case prepare,length,decode,progress,diarize,save,swe
         if failNext.withLock({defer{$0=false};return $0}) {throw POSIXError(.EIO)}
         try writeAtomic(data,to:url)
     });defer{try? FileManager.default.removeItem(at:root)}
-    let count=Counts(),pool=DecoderPool(factory:{_ in FakeDecoder(count)})
+    let count=Counts(),pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(count)})
     let io=RunIO(length:{_ in 40000},read:speech,diarize:{_,_,progress in
         failNext.withLock{$0=true} // the first part's progress cannot be saved
         for part in 1...3 {
@@ -252,7 +254,7 @@ enum RunBoundary:CaseIterable {case load,decode,save}
 @Test(arguments:RunBoundary.allCases) func cancellationLeavesTheNoteProcessing(_ boundary:RunBoundary) async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
     let count=Counts(),gate=Gate(),loading=Mutex(false),loaded=DispatchSemaphore(value:0)
-    let pool=DecoderPool(factory:{_ in
+    let pool=DecoderPool(plans:fakePlans,factory:{_ in
         if boundary == .load {loading.withLock{$0=true};loaded.wait()}
         return FakeDecoder(count,gate:boundary == .decode ? gate:nil)
     })
@@ -276,7 +278,7 @@ enum RunBoundary:CaseIterable {case load,decode,save}
 // spec: recording R22 R35
 @Test func aCancelDuringTheSavingProgressSavesNothing() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
-    let count=Counts(),gate=Gate(),pool=DecoderPool(factory:{_ in FakeDecoder(count)})
+    let count=Counts(),gate=Gate(),pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(count)})
     let quiet=fakeIO(count)
     let io=RunIO(length:quiet.length,read:quiet.read,diarize:quiet.diarize,sweep:quiet.sweep,publish:quiet.publish,progress:{event in
         if event.stage == .saving {await gate.wait()}
@@ -306,7 +308,7 @@ enum RunBoundary:CaseIterable {case load,decode,save}
 // spec: recording R9 R35
 @Test func staleRunCannotOverwriteANewerRun() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
-    let count=Counts(),gate=Gate(),pool=DecoderPool(factory:{_ in FakeDecoder(count,gate:gate)})
+    let count=Counts(),gate=Gate(),pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(count,gate:gate)})
     let run=Task {try await NoteRunner(store:store,pool:pool).run(id:id,purpose:.stopped,parameters:parameters(diarize:true),io:fakeIO(count),activity:hooks(count))}
     try await until{await gate.arrived==1}
     let (newer,_)=try await store.beginRun(id,generation:"newer",purpose:.stopped,length:{_ in 40000})
@@ -319,18 +321,23 @@ enum RunBoundary:CaseIterable {case load,decode,save}
     #expect(saved.header.runGeneration==newer.generation);#expect(saved.header.status == .processing)
     #expect(saved.body.lines.map(\.text)==["old"]);#expect(saved.body.error==nil)
 }
-// spec: speech R2
-@Test func aChunkPlanOtherThanTheEnginesIsAConfigurationError() async throws {
+// spec: speech R2; spec: recording R9 R32
+@Test(arguments:[true,false]) func aChunkPlanOtherThanTheEnginesIsRefusedBeforeAdmission(silent:Bool) async throws {
+    // A silent re-transcription would decode nothing; a run with sound would load the engine. Neither may start.
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
-    let count=Counts(),pool=DecoderPool(factory:{_ in FakeDecoder(count)})
+    if silent {_=try await store.update(id){$0.header.status = .ready}}
+    let count=Counts(),pool=DecoderPool(plans:fakePlans,factory:{_ in FakeDecoder(count)})
     let wrong=parameters(diarize:false,plan:.init(maxSamples:8000,quietWindow:160,search:1600))
+    let read:@Sendable(URL,Int,Int)throws->[Float]={_,_,n in [Float](repeating:silent ? 0:0.2,count:n)}
+    let before=try await store.load(id)
     await #expect(throws:LiveRuleError.config) {
-        try await NoteRunner(store:store,pool:pool).run(id:id,purpose:.stopped,parameters:wrong,io:fakeIO(count),activity:hooks(count))
+        try await NoteRunner(store:store,pool:pool).run(id:id,purpose:silent ? .retranscribe(.ru):.stopped,parameters:wrong,
+            io:fakeIO(count,read:read),activity:hooks(count))
     }
     let v=count.state.withLock{$0}
-    #expect(v.decoded==0);#expect(v.begun==1 && v.ended==1);#expect(v.published==0)
+    #expect(v.acquired==0 && v.decoded==0);#expect(v.begun==0 && v.ended==0);#expect(v.published==0 && v.swept==0)
     await released(pool,count)
-    #expect(try await store.load(id).header.status == .processing)
+    #expect(try await store.load(id)==before,"a refused run leaves the note as it was")
 }
 
 private let root=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

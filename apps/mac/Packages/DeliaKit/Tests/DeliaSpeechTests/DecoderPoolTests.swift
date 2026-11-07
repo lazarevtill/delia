@@ -15,6 +15,7 @@ private actor Door {
     func wait() async {if open {return};await withCheckedContinuation{waiters.append($0)}}
     func release() {open=true;let all=waiters;waiters=[];for w in all {w.resume()}}
 }
+private let probePlans=["ultra":ChunkPlan(maxSamples:16000,quietWindow:160,search:1600)]
 private final class ProbeEngine:SpeechEngine,Sendable {
     let probe:Probe,door:Door,result:[TimedWord]?
     let chunkPlan=ChunkPlan(maxSamples:16000,quietWindow:160,search:1600)
@@ -39,7 +40,7 @@ private func until(_ condition:@Sendable()async->Bool) async throws {
 
 // spec: recording R33
 @Test func poolSharesOneEngineAndSerializesItsDecodes() async throws {
-    let probe=Probe(),door=Door(),pool=DecoderPool(factory:{_ in ProbeEngine(probe,door:door)})
+    let probe=Probe(),door=Door(),pool=DecoderPool(plans:probePlans,factory:{_ in ProbeEngine(probe,door:door)})
     let live=try await pool.acquire("ultra",priority:.userInitiated,live:true)
     let final=try await pool.acquire("ultra",priority:.utility)
     #expect(await pool.leaseCount==2);#expect(probe.state.withLock{$0.loads}==1)
@@ -60,13 +61,13 @@ private func until(_ condition:@Sendable()async->Bool) async throws {
 }
 // spec: recording R33; spec: speech R6
 @Test func failedOrCancelledAcquisitionLeavesNothing() async throws {
-    let missing=DecoderPool(factory:{_ in throw SpeechError.modelMissing("ultra")})
+    let missing=DecoderPool(plans:probePlans,factory:{_ in throw SpeechError.modelMissing("ultra")})
     await #expect(throws:ModelAvailabilityError.unavailable("ultra")) {try await missing.acquire("ultra",priority:.utility)}
-    let broken=DecoderPool(factory:{_ in throw SpeechError.loadFailed("reason")})
+    let broken=DecoderPool(plans:probePlans,factory:{_ in throw SpeechError.loadFailed("reason")})
     await #expect(throws:ModelAvailabilityError.loadFailed("ultra")) {try await broken.acquire("ultra",priority:.utility)}
     for pool in [missing,broken] {#expect(await pool.leaseCount==0);#expect(await pool.admission.occupancy().isEmpty)}
     // Waiting behind the diarizer, then cancelled: no engine is ever loaded.
-    let probe=Probe(),door=Door(),pool=DecoderPool(factory:{_ in ProbeEngine(probe,door:door)})
+    let probe=Probe(),door=Door(),pool=DecoderPool(plans:probePlans,factory:{_ in ProbeEngine(probe,door:door)})
     let diarizer=try await pool.admission.acquire(.diarizer("set"))
     let waiting=Task {try await pool.acquire("ultra",priority:.utility)}
     try await until{await pool.admission.waitingCount==1}
@@ -75,9 +76,19 @@ private func until(_ condition:@Sendable()async->Bool) async throws {
     await pool.admission.release(diarizer)
     #expect(probe.state.withLock{$0.loads}==0);#expect(await pool.leaseCount==0);#expect(await pool.admission.occupancy().isEmpty)
 }
+// spec: speech R2
+@Test func anEngineWhosePlanDiffersFromThePoolsNeverLoads() async throws {
+    let probe=Probe(),door=Door()
+    let pool=DecoderPool(plans:["ultra":ChunkPlan(maxSamples:8000,quietWindow:160,search:1600)],factory:{_ in ProbeEngine(probe,door:door)})
+    #expect(pool.plan("ultra")?.maxSamples==8000);#expect(pool.plan("other")==nil)
+    await #expect(throws:LiveRuleError.config) {try await pool.acquire("ultra",priority:.utility)}
+    await #expect(throws:LiveRuleError.config) {try await pool.acquire("other",priority:.utility)}
+    #expect(await pool.leaseCount==0);#expect(await pool.admission.occupancy().isEmpty)
+    #expect(probe.state.withLock{$0.alive}==0)
+}
 // spec: speech R3
 @Test func warmUpWithNoResultIsALoadFailure() async throws {
-    let probe=Probe(),door=Door(),pool=DecoderPool(factory:{_ in ProbeEngine(probe,door:door,result:nil)})
+    let probe=Probe(),door=Door(),pool=DecoderPool(plans:probePlans,factory:{_ in ProbeEngine(probe,door:door,result:nil)})
     await door.release()
     await #expect(throws:ModelAvailabilityError.loadFailed("ultra")) {try await pool.warm("ultra",minimum:4800)}
     #expect(probe.state.withLock{$0.entered}==1);#expect(await pool.leaseCount==0);#expect(probe.state.withLock{$0.alive}==0)

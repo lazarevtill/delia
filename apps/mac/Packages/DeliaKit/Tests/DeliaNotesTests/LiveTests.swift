@@ -59,7 +59,7 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
         let calls=Mutex([Int]())
         func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {calls.withLock{$0.append(audio.count)};return [TimedWord(text:"meeting",start:offset,end:offset+0.2)]}
     }
-    let decoder=ClockDecoder(),pool=DecoderPool(factory:{_ in decoder})
+    let decoder=ClockDecoder(),pool=DecoderPool(plans:["ultra":decoder.chunkPlan],factory:{_ in decoder})
     let clock=LiveClock(now:{time.withLock{$0}},sleepUntil:{deadline in time.withLock{$0=deadline}})
     let inputs=LiveInputs(read:{_ in let count=samples(time.withLock{$0});return TranscriptionSlice(start:0,samples:[Float](repeating:0.2,count:count))},
         current:{time.withLock{$0}<6.1},publish:{_,_ in published.withLock{$0+=1}},gap:{_,_ in Issue.record("unexpected gap")})
@@ -78,7 +78,7 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
             return n==2 ? [TimedWord(text:"recovered",start:offset,end:offset+0.2)]:[]
         }
     }
-    let decoder=BlankDecoder(),pool=DecoderPool(factory:{_ in decoder})
+    let decoder=BlankDecoder(),pool=DecoderPool(plans:["ultra":decoder.chunkPlan],factory:{_ in decoder})
     let clock=LiveClock(now:{time.withLock{$0}},sleepUntil:{deadline in time.withLock{$0=deadline}})
     let inputs=LiveInputs(read:{_ in TranscriptionSlice(start:0,samples:[Float](repeating:0.2,count:samples(time.withLock{$0})))},
         current:{time.withLock{$0}<12.1},publish:{_,_ in published.withLock{$0+=1}},gap:{_,_ in Issue.record("blank is not a buffer overrun")},blank:{_,n in gaps.withLock{$0+=n}})
@@ -96,7 +96,7 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
         let chunkPlan=ChunkPlan(maxSamples:240000,quietWindow:1600,search:4000)
         func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {Issue.record("hidden decode");return []}
     }
-    let pool=DecoderPool(factory:{_ in loads.withLock{$0+=1};return Hidden()})
+    let pool=DecoderPool(plans:["test":Hidden().chunkPlan],factory:{_ in loads.withLock{$0+=1};return Hidden()})
     let inputs=LiveInputs(read:{_ in Issue.record("hidden read");return .init(start:0,samples:[])},current:{false},
         publish:{_,_ in Issue.record("hidden publish")},gap:{_,_ in})
     try await runLive(pool:pool,key:"test",sources:[.microphone],config:lp,transcript:p,progress:LiveProgress(),inputs:inputs,catchUp:true)

@@ -29,19 +29,31 @@ public actor DecoderPool {
     private struct Entry {let load:Task<DecoderLane,Error>;var users:[UUID:Admission]}
     private var entries:[String:Entry]=[:]
     public let admission:ModelAdmission
+    private let plans:[String:ChunkPlan]
     private let factory:@Sendable(String)throws->any SpeechEngine
-    public init(admission:ModelAdmission=ModelAdmission(),factory:@escaping @Sendable(String)throws->any SpeechEngine) {
-        self.admission=admission;self.factory=factory
+    /// `plans` is each set's chunk plan, known before its engine loads: a run checks it before admission, and an
+    /// engine that cuts chunks otherwise never loads.
+    public init(admission:ModelAdmission=ModelAdmission(),plans:[String:ChunkPlan],factory:@escaping @Sendable(String)throws->any SpeechEngine) {
+        self.admission=admission;self.plans=plans;self.factory=factory
     }
+    /// The chunk plan of `key`'s engine, without loading it; nil for a set the pool has no engine for.
+    public nonisolated func plan(_ key:String)->ChunkPlan? {plans[key]}
     /// A lease on `key`'s engine, loading it if no lease holds it: `unavailable` when its set is missing, `loadFailed`
-    /// when it cannot be created. A cancelled acquisition holds nothing once it throws.
+    /// when it cannot be created, `LiveRuleError.config` for a set with no plan or an engine whose plan differs from it.
+    /// A cancelled acquisition holds nothing once it throws.
     public func acquire(_ key:String,priority:TaskPriority,live:Bool=false) async throws->DecoderLease {
+        guard let plan=plans[key] else {throw LiveRuleError.config}
         let permit=try await admission.acquire(.asr(key,live:live)),id=UUID()
         if entries[key]==nil {
             let factory=factory
             entries[key]=Entry(load:Task.detached(priority:priority){
-                do {return DecoderLane(try factory(key))}
+                do {
+                    let engine=try factory(key)
+                    guard engine.chunkPlan==plan else {throw LiveRuleError.config}
+                    return DecoderLane(engine)
+                }
                 catch SpeechError.modelMissing {throw ModelAvailabilityError.unavailable(key)}
+                catch LiveRuleError.config {throw LiveRuleError.config}
                 catch {throw ModelAvailabilityError.loadFailed(key)}
             },users:[:])
         }
@@ -56,8 +68,6 @@ public actor DecoderPool {
         let lane=try await lane(lease)
         return try await lane.decode(audio,at:offset,priority:priority)
     }
-    /// The chunk plan of the leased engine.
-    public func chunkPlan(_ lease:DecoderLease) async throws->ChunkPlan {try await lane(lease).chunkPlan}
     private func lane(_ lease:DecoderLease) async throws->DecoderLane {
         guard let entry=entries[lease.key],entry.users[lease.id] != nil else {throw CancellationError()}
         return try await entry.load.value

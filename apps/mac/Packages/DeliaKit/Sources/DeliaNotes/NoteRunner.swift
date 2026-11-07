@@ -92,12 +92,8 @@ private actor RunContext {
     }
     func decode(_ source:Int,_ index:Int) async throws {
         try await current()
-        if lease==nil {
-            // The first chunk to decode loads the engine; an all-silent run never does.
-            let acquired=try await pool.acquire(p.engineKey,priority:.utility)
-            lease=acquired
-            guard try await pool.chunkPlan(acquired)==p.chunkPlan else {throw LiveRuleError.config}
-        }
+        // The first chunk to decode loads the engine; an all-silent run never does.
+        if lease==nil {lease=try await pool.acquire(p.engineKey,priority:.utility)}
         try await current()
         let chunk=plans[source][index],url=directory.appending(path:sources[source].file)
         let audio=try io.read(url,chunk.offset,chunk.count)
@@ -167,11 +163,13 @@ private actor RunContext {
 public struct NoteRunner: Sendable {
     let store:NoteStore,pool:DecoderPool
     public init(store:NoteStore,pool:DecoderPool) {self.store=store;self.pool=pool}
-    /// Admits the run through `beginRun`, then carries out its effects inside a processing activity that ends on every
+    /// Checks the run's chunk plan against the engine's, admits the run through `beginRun`, then carries out its effects inside a processing activity that ends on every
     /// exit. Call only once the engine is available and this is the one final run admitted: no model wait belongs
     /// inside the activity. Returns `delete-failed` when the sweep after the ready save failed, else nil.
     @discardableResult @concurrent public func run(id:String,purpose:RunPurpose,parameters:RunParameters,io:RunIO,
         activity:ActivityHooks?=nil,expected:RunExpectation?=nil) async throws->String? {
+        // Chunks are planned as the engine cuts them, checked before admission so a refused run changes nothing.
+        guard pool.plan(parameters.engineKey)==parameters.chunkPlan else {throw LiveRuleError.config}
         let (token,note)=try await store.beginRun(id,generation:UUID().uuidString,purpose:purpose,length:io.length,expected:expected)
         await io.started(token)
         let context=try RunContext(store:store,pool:pool,token:token,note:note,p:parameters,io:io)
