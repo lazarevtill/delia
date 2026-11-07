@@ -477,6 +477,10 @@ fn spawn_writer(
                         Packet::Audio(at) => channel.push_at(&chunk, at),
                         Packet::End(at) => channel.end_at(at),
                         Packet::Finish => {
+                            // Drops counted since the last look still reach this recording's warnings.
+                            if ring.take_dropped() > 0 {
+                                warn(&mut lock(&warnings), CaptureWarning::Overrun, max);
+                            }
                             if let Err(e) = channel.close() {
                                 failed(e);
                             }
@@ -1119,6 +1123,29 @@ mod tests {
         let samples = read_wav(&path).unwrap();
         assert_eq!(samples.len(), 320, "what the ring took, in its place");
         assert!(samples.iter().all(|v| (*v - 0.1).abs() < 0.001));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R17. Stop right after the ring dropped a packet: the finish comes before the writer looked at
+    // the drops again, and the recording still says audio was lost.
+    #[test]
+    fn a_drop_just_before_stop_is_still_overrun() {
+        let path = temp_path("overrun-stop.wav");
+        let ring = Arc::new(Ring::new(2, 160));
+        ring.push(&[0.1; 160], Duration::ZERO);
+        ring.push(&[0.1; 161], Duration::from_millis(10)); // two slots, one free: dropped
+        assert!(ring.finish(), "Stop's finish takes the last slot");
+        let warnings = Warnings::default();
+        let writer = spawn_writer(
+            Channel::new(&path).unwrap(),
+            Arc::clone(&ring),
+            Arc::default(),
+            Arc::default(),
+            Arc::clone(&warnings),
+        )
+        .unwrap();
+        writer.join().unwrap();
+        assert_eq!(*crate::lock(&warnings), [CaptureWarning::Overrun]);
         std::fs::remove_file(path).unwrap();
     }
 
