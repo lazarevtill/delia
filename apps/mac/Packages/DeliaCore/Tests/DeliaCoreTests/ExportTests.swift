@@ -28,12 +28,13 @@ private let english = ExportLabels(transcript: "Transcript", minutes: "min", myN
         let c = try decoder.decode(ExportCase.self, from: Data(contentsOf: folder.appending(path: name)))
         #expect(c.rules == ["R4"])
         let note = try decoder.decode(WindowsNote.self, from: Data(contentsOf: fixtures.appending(path: c.note)))
-        let expected = try String(contentsOf: fixtures.appending(path: c.markdown), encoding: .utf8)
+        // Bytes, not Strings: Swift's String equality holds for canonically equivalent text with other bytes.
+        let expected = try Data(contentsOf: fixtures.appending(path: c.markdown))
         let out = markdownExport(title: note.title, startLocal: note.startLocal, startMs: note.startMs, endMs: note.endMs, myNotes: note.myNotes,
             speakers: note.speakers.map { NoteSpeaker(id: $0.id, name: $0.name, color: 0, isMe: $0.id == "me") },
             lines: note.lines.map { NoteLine(id: $0.id, speaker: $0.speaker, startMs: $0.startMs, endMs: $0.endMs, text: $0.text) },
             labels: ExportLabels(transcript: c.labels.transcript, minutes: c.labels.minutes, myNotes: c.labels.myNotes))
-        #expect(out == expected, "\(name)")
+        #expect(Data(out.utf8) == expected, "\(name)")
     }
 }
 

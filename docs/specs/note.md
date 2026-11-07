@@ -139,7 +139,7 @@ Windows tests read every fixture in `shared/fixtures/note/`. Mac replays only `e
   - `no-speech-ru.json`: `valid/no-speech.json` with labels `{"transcript": "Расшифровка", "minutes": "мин", "myNotes": "Мои заметки"}` and `export/no-speech-ru.md`; the output has neither a My notes section, as its notes are only whitespace, nor a transcript section.
   - `trailing-whitespace.json`: `valid/trailing-whitespace.json` with the English labels and `export/trailing-whitespace.md`; the title, both lines of My notes and the transcript line are right-trimmed and keep their emoji.
 
-Mac tests replay every file in `shared/fixtures/mac-note/`: `valid.json` round-trips byte for byte and `duplicate.json` is rejected. Windows is pending for this Mac-only format; the Windows note family remains pending on Mac until its applicable semantics and exports have a consumer.
+Mac tests replay every file in `shared/fixtures/mac-note/`: `valid.json` round-trips byte for byte and `duplicate.json` is rejected. Windows is pending for this Mac-only format. `shared/fixtures/pending.json` has no `note` entry: the Mac replays only the shared Markdown export fixtures in `note/export/`, byte for byte, and its own note envelope has its own fixtures in `mac-note/`.
 
 ## Code
 
