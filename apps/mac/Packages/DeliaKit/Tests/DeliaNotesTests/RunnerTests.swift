@@ -353,32 +353,35 @@ private func edited(_ data:Data,_ change:(inout [String:Any])->Void) throws->Dat
 private func nested(_ object:inout [String:Any],_ key:String,_ change:(inout [String:Any])->Void) {
     var inner=object[key] as! [String:Any];change(&inner);object[key]=inner
 }
-private func accepted() throws->Data {try edited(shared("transcription-mac.json")){$0["diarizerAccepted"]=true}}
 private func compose(settings:Data,speech:Data,manifest:Data) throws->RunParameters {
     try JSONDecoder().decode(TranscriptionSettings.self,from:settings)
         .parameters(speechData:speech,manifestData:manifest,me:"Me",person:{"Person \($0)"})
 }
 // spec: recording R33
-@Test(.timeLimit(.minutes(1))) func productSettingsRefuseTheUnacceptedDiarizer() throws {
-    let settings=try JSONDecoder().decode(TranscriptionSettings.self,from:shared("transcription-mac.json"))
-    #expect(!settings.diarizerAccepted)
+@Test(.timeLimit(.minutes(1))) func settingsRefuseAnUnacceptedDiarizer() throws {
+    let unaccepted=try edited(shared("transcription-mac.json")){$0["diarizerAccepted"]=false}
     #expect(throws:LiveRuleError.config) {
-        try settings.parameters(speechData:shared("speech.json"),manifestData:shared("models-mac.json"),me:"Me",person:{"Person \($0)"})
+        try compose(settings:unaccepted,speech:shared("speech.json"),manifest:shared("models-mac.json"))
     }
 }
-// spec: recording R29 R33; spec: speech R2
-@Test(.timeLimit(.minutes(1))) func fixtureAcceptanceComposesTheCheckedInSettings() throws {
-    let p=try compose(settings:accepted(),speech:shared("speech.json"),manifest:shared("models-mac.json"))
+// spec: recording R29 R33; spec: speech R2; spec: voice-prints R4
+@Test(.timeLimit(.minutes(1))) func theCheckedInSettingsCompose() throws {
+    let data=try shared("transcription-mac.json"),manifest=try shared("models-mac.json")
+    let settings=try JSONDecoder().decode(TranscriptionSettings.self,from:data)
+    #expect(settings.diarizerAccepted)
+    let p=try compose(settings:data,speech:shared("speech.json"),manifest:manifest)
     let config=try SpeechConfig(json:shared("speech.json"))
     #expect(p.engineKey=="parakeet-ultra-coreml");#expect(p.chunkPlan==config.chunkPlan(.parakeet))
     #expect(p.callWords==5 && p.roomWords==20);#expect(p.autoSeconds==20 && p.cyrillicShare==0.6)
     #expect(p.transcript.pauseSeconds==1.4);#expect(p.activityReason=="Transcribing a recording")
     #expect(p.needsDiarization);#expect(p.personName(2)=="Person 2");#expect(p.meName=="Me")
-    #expect(p.fingerprint.count==64)
+    // The print fingerprint the runner stores is the configured one, derived from its inputs.
+    #expect(p.fingerprint==settings.fingerprint)
+    #expect(p.fingerprint==sherpaPrintFingerprint(manifest:try ModelManifest(json:manifest),set:settings.diarizerSet,printMaxSeconds:settings.diarization.printMaxSeconds))
 }
 // spec: speech R2; spec: recording R33
 @Test(.timeLimit(.minutes(1))) func invalidSettingsAreConfigurationErrors() throws {
-    let settings=try accepted(),speech=try shared("speech.json"),manifest=try shared("models-mac.json")
+    let settings=try shared("transcription-mac.json"),speech=try shared("speech.json"),manifest=try shared("models-mac.json")
     let rows=try #require(try JSONSerialization.jsonObject(with:manifest) as? [[String:Any]])
     let withoutDiarizer=try JSONSerialization.data(withJSONObject:rows.filter{!(($0["name"] as? String) ?? "").hasPrefix("diarizer-pyannote3-campplus/")})
     let cases:[(Data,Data,Data)]=[
@@ -403,7 +406,7 @@ private func compose(settings:Data,speech:Data,manifest:Data) throws->RunParamet
 // spec: speech R2; spec: recording R33
 @Test(.timeLimit(.minutes(1))) func durationsTooLargeForSamplesAreConfigurationErrors() throws {
     // Finite, positive and far too large: converting any of them to a sample count would trap.
-    let settings=try accepted(),speech=try shared("speech.json"),manifest=try shared("models-mac.json")
+    let settings=try shared("transcription-mac.json"),speech=try shared("speech.json"),manifest=try shared("models-mac.json")
     let cases:[(Data,Data)]=[
         (settings,try edited(speech){nested(&$0,"engines"){nested(&$0,"mac"){nested(&$0,"parakeet"){$0["maxChunkSeconds"]=1e20}}}}),
         (settings,try edited(speech){nested(&$0,"cut"){$0["quietWindowSeconds"]=1e20}}),
