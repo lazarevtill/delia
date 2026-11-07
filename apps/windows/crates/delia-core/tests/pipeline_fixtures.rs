@@ -195,6 +195,8 @@ fn recording_fixtures() {
             "auto-language.json" => auto_language(&text),
             // R36: the WAV timeline of a pause, replayed by delia-audio's track tests, where the timeline is.
             "pause.json" => {}
+            // R39: a sleep on the WAV timeline, replayed there too.
+            "sleep.json" => {}
             // R37: the tray menu, replayed by the shell's tray tests, where the menu is.
             "tray-menu.json" => {}
             _ => {

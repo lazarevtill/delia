@@ -480,6 +480,13 @@
       "en": "No recording is running.",
       "ru": "Запись не идёт."
     },
+    "record.awake": {
+      "en": "Recording a call",
+      "ru": "Идёт запись звонка",
+      "platforms": [
+        "windows"
+      ]
+    },
     "settings.error.save": {
       "en": "The setting could not be saved: {0}",
       "ru": "Не удалось сохранить настройку: {0}"

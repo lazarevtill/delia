@@ -10,6 +10,7 @@ use delia_core::markdown::MarkdownLabels;
 use delia_core::note::{Language, Note};
 use delia_notes::{
     ActionError, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError,
+    SystemRequired,
 };
 use delia_speech::EngineKind;
 use delia_store::DataDir;
@@ -30,8 +31,9 @@ pub struct NotesState {
     pub(crate) data_dir: DataDir,
 }
 
-/// Opens the notes of the running app: the store under the data folder, Delia's engines on its models, and the
-/// speaker names from the strings. Every event the runner and the recorder report reaches the window.
+/// Opens the notes of the running app: the store under the data folder, Delia's engines on its models, the power
+/// request that keeps the PC awake while recording (recording R38) and the speaker names from the strings. Every event
+/// the runner and the recorder report reaches the window.
 pub fn open(
     app: &AppHandle,
     models_dir: PathBuf,
@@ -62,6 +64,7 @@ pub fn open(
                 move |kind| app.state::<crate::setup::Setup>().downloading(kind)
             }),
         }),
+        Arc::new(SystemRequired::new(&s::record_awake())),
         Labels {
             me: s::notes_speaker_me(),
             person: s::notes_speaker_person("{0}"),

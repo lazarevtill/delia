@@ -16,6 +16,7 @@ use serde::Deserialize;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 pub use capture::OpenError;
+pub use cpal::Device;
 pub use device::default_device;
 pub use probe::{Probe, probe};
 pub use resample::Resampler;
