@@ -28,6 +28,8 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     /// A code when live work stops on a failure that is not the view, Pause, Stop or the language: `live-read-failed`,
     /// `live-decode-failed`, `live-save-failed` or `live-failed`.
     public var liveWarning:@MainActor (String)->Void = {_ in}
+    /// Samples of a closed window that gave no words even after its recovery decode: speech the live view did not show.
+    public var liveBlank:@MainActor (CaptureSource,Int)->Void = {_,_ in}
     private var liveViewVisible=false,acceptsLive=false
     private var checkpoint=LiveProgress(),liveSequence=0,paused=false,ready=Set<String>()
     /// The latest generation each set's setup work reported.
@@ -192,7 +194,7 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         },current:{[weak self] in await self?.current(expected,id:id) ?? false},publish:{[weak self] source,lines in
             guard let self else {throw CancellationError()}
             try await self.publishLive(lines,source:source,expected:expected,id:id,capture:capture,language:language)
-        },gap:{[weak self] source,count in await self?.liveGap(source,count)})
+        },gap:{[weak self] source,count in await self?.liveGap(source,count)},blank:{[weak self] source,count in await self?.blanked(source,count)})
         liveTask=Task(priority:.userInitiated) {
             await queue.waitForFinalRelease()
             guard current(expected,id:id) else{return}
@@ -209,6 +211,8 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
             if epoch==expected {liveTask=nil}
         }
     }
+    /// Its own diagnostic, apart from warnings and gaps: the window was consumed and the WAV keeps it for the final run.
+    private func blanked(_ source:CaptureSource,_ count:Int) {log.info("live-blank");liveBlank(source,count)}
     private func publishLive(_ lines:[NoteLine],source:CaptureSource,expected:UUID,id:String,capture:String,language:Int) async throws {
         guard current(expected,id:id),revision==language else {throw CancellationError()}
         // The sequence is taken before the save, so one that failed is never used again.

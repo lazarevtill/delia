@@ -106,7 +106,7 @@ private actor Gate {
 /// fail note writes or hold the next engine load until the test signals it.
 private final class Flags:Sendable {
     let reads=Mutex(0),loads=Mutex(0),decodes=Mutex(0),failWrites=Mutex(false),holdLoad=Mutex(false),loading=Mutex(false)
-    let failReads=Mutex(false),failDecodes=Mutex(false),holdWrites=Mutex(false),heldWrites=Mutex(0)
+    let failReads=Mutex(false),failDecodes=Mutex(false),holdWrites=Mutex(false),heldWrites=Mutex(0),blankDecodes=Mutex(false),sliceStart=Mutex(0)
     let loadGate=DispatchSemaphore(value:0),writeGate=DispatchSemaphore(value:0)
 }
 private final class Words:SpeechEngine,Sendable {
@@ -114,11 +114,12 @@ private final class Words:SpeechEngine,Sendable {
     init(_ flags:Flags){self.flags=flags}
     func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {
         flags.decodes.withLock{$0+=1}
+        if flags.blankDecodes.withLock({$0}) {return []}
         return flags.failDecodes.withLock{$0} ? nil : [TimedWord(text:"words",start:offset+0.1,end:offset+0.4)]
     }
 }
 @MainActor private final class Seen {
-    var saved:[StoredNote]=[],warnings:[String]=[],ready=false
+    var saved:[StoredNote]=[],warnings:[String]=[],blanks:[String]=[],ready=false
     /// The notes saved with live lines, in order.
     var live:[StoredNote] {saved.filter{$0.body.lines.contains{$0.id.hasPrefix("live-")}}}
 }
@@ -145,6 +146,7 @@ private final class Words:SpeechEngine,Sendable {
         modelState:{_,_,state in if state == .ready {seen.ready=true}},
         liveClock:LiveClock(now:{0},sleepUntil:{_ in try await Task.sleep(for:.seconds(3600))}))
     coordinator.liveWarning={seen.warnings.append($0)}
+    coordinator.liveBlank={seen.blanks.append("\($0.rawValue) \($1)")}
     return (coordinator,store,pool,flags,seen,note.header.id,root)
 }
 @MainActor private func start(_ c:TranscriptionCoordinator,_ id:String,_ flags:Flags) {
@@ -152,7 +154,7 @@ private final class Words:SpeechEngine,Sendable {
     c.captureStarted(id:id,generation:"capture",read:{_ in
         flags.reads.withLock{$0+=1}
         if flags.failReads.withLock({$0}) {throw CocoaError(.fileReadUnknown)}
-        return TranscriptionSlice(start:0,samples:[Float](repeating:0.2,count:samples(10)))
+        return TranscriptionSlice(start:flags.sliceStart.withLock{$0},samples:[Float](repeating:0.2,count:samples(10)))
     })
 }
 @MainActor private func ready(_ c:TranscriptionCoordinator,_ seen:Seen) async throws {
@@ -206,6 +208,21 @@ private func idle(_ pool:DecoderPool) async throws {
         #expect(model.lines.map(\.id)==["l1"]);#expect(!model.speakers.contains{$0.id=="others"})
         #expect(model.follow == .anchor(lineID:"l1",offset:12));#expect(try await store.load(id).header.status == .ready)
         try await idle(pool)
+    }
+    // spec: recording R34
+    @Test func speechThatStaysBlankAfterItsRecoveryIsReportedApartEachTime() async throws {
+        let (c,_,pool,flags,seen,id,root)=try await rig();defer{try? FileManager.default.removeItem(at:root)}
+        try await ready(c,seen);start(c,id,flags)
+        flags.blankDecodes.withLock{$0=true};let decodes=flags.decodes.withLock{$0}
+        c.setLiveViewVisible(true);try await until{seen.blanks.count==2}
+        c.setLiveViewVisible(false);try await idle(pool)
+        // New audio that stays blank too: reported again, after one recovery each, and live work goes on.
+        flags.sliceStart.withLock{$0=samples(10)}
+        c.setLiveViewVisible(true);try await until{seen.blanks.count==4}
+        c.setLiveViewVisible(false);try await idle(pool)
+        #expect(seen.blanks==["microphone 96000","system 96000","microphone 96000","system 96000"])
+        #expect(flags.decodes.withLock{$0}-decodes==8,"each window and its one recovery");#expect(seen.warnings.isEmpty);#expect(seen.live.isEmpty)
+        c.captureEnded()
     }
     // spec: recording R34
     @Test func repeatedVisibilityAndASecondSurfaceStartOneWorker() async throws {
