@@ -172,6 +172,7 @@ func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.r
     library.didSelect = { transcription.select($0) }
     recording.noteChanged = publish
     recording.noteRemoved = { library.noteRemoved($0) }
+    recording.myNotesPending = { saver.isPending($0) }
     transcription.noteSaved = publish
     saver.saved = publish
     transcription.availabilityChanged = { library.audioKeptChanged($0, $1) }

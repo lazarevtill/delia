@@ -750,3 +750,40 @@ func audioAfterThePauseClickNeverReachesTheWavOrTheLiveTail(stopFirst: Bool) asy
     #expect(live.filter { $0 != 0 }.count == 16 && !live.contains(0.25), "and in the live tail")
     if !stopFirst { controller.stop(); try await waitFor { controller.state == .idle } }
 }
+
+// spec: note R16 recording R25: a new note whose start fails keeps the My notes typed while its sources opened, saved
+// or still pending, as a draft; only a note with no My notes goes
+@MainActor @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), controller = runtime.recording, barrier = ControllerOpenBarrier()
+    controller.allowed = { [.microphone, .system] }
+    // Both sources' opening is held, then fails.
+    controller.configure = { session in await session.useOpening { _, _, _, _ in barrier.hold(); throw CaptureRuleError.invalid } }
+    var removed: [String] = []
+    let removedBefore = controller.noteRemoved
+    controller.noteRemoved = { removed.append($0); removedBefore($0) }
+    controller.record()
+    try await waitFor { barrier.entered }
+    let id = try #require(controller.lastID)
+    runtime.saver.typed(id: id, text: "Agenda")
+    if autosaved {
+        await runtime.saver.flush() // the autosave lands while the sources open
+        #expect(try await runtime.recording.store.load(id).body.myNotes == "Agenda" && !runtime.saver.hasPending)
+    } else {
+        #expect(runtime.saver.hasPending) // still being typed when the start fails
+    }
+    barrier.release()
+    try await waitFor { controller.state == .idle }
+    let kept = try await runtime.recording.store.load(id)
+    #expect(isDraft(kept.header) && kept.header.title == S.noteNew() && removed.isEmpty && controller.message == S.captureNoSource())
+    #expect(runtime.library.rows.first { $0.id == id }.map { isDraft($0.header) } == true)
+    await runtime.saver.flush() // a pending text is kept and saves into the draft
+    #expect(try await runtime.recording.store.load(id).body.myNotes == "Agenda" && !runtime.saver.hasPending)
+    // A new note with no My notes still goes when no source opens.
+    controller.configure = { session in await session.useOpening { _, _, _, _ in throw CaptureRuleError.invalid } }
+    controller.record(); try await waitFor { controller.state == .idle }
+    let left = try await runtime.recording.store.list().notes.map(\.id)
+    #expect(removed.count == 1 && removed[0] != id && left == [id])
+}

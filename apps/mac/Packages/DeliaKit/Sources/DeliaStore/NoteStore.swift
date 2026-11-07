@@ -270,6 +270,17 @@ public actor NoteStore {
             note.header.endMs = nil; note.header.stopSamples = nil
         }
     }
+    /// Undoes a note Record made when no source enrolled (note R16, recording R25): it goes, unless it holds My notes,
+    /// or `keep` says text for it is still being typed; then it becomes a draft with them, titled `draftTitle`, as a
+    /// draft Record attached to is reverted. Decided and done in one step on the store, so a My notes save cannot land
+    /// between the check and the removal. Returns the draft, or nil when the note went.
+    public func undoUnstarted(_ id: String, keep: Bool, draftTitle: String) throws -> StoredNote? {
+        let note = try load(id)
+        guard keep || !note.body.myNotes.isEmpty else { try removeUnstarted(id); return nil }
+        var draft = note.header
+        draft.title = draftTitle; draft.sources = CaptureSource.allCases.map(SourceInfo.init)
+        return try revertUnstarted(id, to: draft)
+    }
     public func saveReadyThenSweep(_ note: StoredNote, budget: Int64) throws -> RetentionResult {
         guard note.header.status == .ready else { throw NoteFileError.invalid }
         try save(note)
