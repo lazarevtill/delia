@@ -9,7 +9,7 @@
   import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
   import { latest, newerStatus } from "./lib/notes.ts";
   import { S } from "./lib/strings.ts";
-  import { WINDOW, windowCommand } from "./lib/shortcuts.ts";
+  import { WINDOW, windowCommand, windowKey } from "./lib/shortcuts.ts";
   import { followingShown, noteOf, pageOf, sidebar, withNote } from "./lib/view.ts";
   import type { Page } from "./lib/view.ts";
   import Home from "./pages/Home.svelte";
@@ -135,11 +135,11 @@
   // Shortcuts R7: Ctrl+, opens Settings from any page. A window shortcut never does what WebView2 would with its keys:
   // Ctrl+R reloads the page there. Ctrl+R and Ctrl+E act in the Record control and Notes.
   function onKey(event: KeyboardEvent) {
-    const command = windowCommand(event);
-    if (command !== null) {
+    // Repeats too: a held Ctrl+R runs once and never reaches WebView2's reload.
+    if (windowKey(event) !== null) {
       event.preventDefault();
     }
-    if (command === "settings") {
+    if (windowCommand(event) === "settings") {
       location.hash = "#settings";
     }
   }

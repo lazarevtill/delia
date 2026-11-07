@@ -5,7 +5,7 @@
   import StepList from "../lib/StepList.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import type { Action, StepView } from "../lib/setup.ts";
-  import { recorded } from "../lib/shortcuts.ts";
+  import { endsOnWindowBlur, recorded } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
 
   let {
@@ -28,6 +28,8 @@
   let shortcutError = $state<string | null>(null);
   // The release of the old combination, which the end of a recording waits for, as commands answer in any order.
   let releasing: Promise<unknown> = Promise.resolve();
+  // Stops listening for the window losing the focus, which ends a recording (R5).
+  let stopBlur = () => {};
 
   async function load() {
     try {
@@ -56,6 +58,7 @@
     }
     shortcutError = null;
     capturing = true;
+    stopBlur = endsOnWindowBlur(window, () => void endCapture());
     releasing = invoke("shortcut_capture", { on: true });
   }
 
@@ -64,6 +67,7 @@
       return;
     }
     capturing = false;
+    stopBlur();
     await releasing;
     shortcut = await invoke("shortcut_capture", { on: false });
   }
@@ -86,6 +90,7 @@
       shortcutError = S.settingsShortcutInvalid();
     } else if (made.kind === "combination") {
       capturing = false;
+      stopBlur();
       shortcutError = null;
       await releasing;
       try {
@@ -127,6 +132,7 @@
       gone = true;
       window.removeEventListener("focus", refresh);
       followed?.stop();
+      stopBlur();
       if (capturing) {
         void invoke("shortcut_capture", { on: false });
       }

@@ -27,6 +27,36 @@ export function windowCommand(keys: Keys): WindowCommand | null {
   return COMMANDS.find((command) => WINDOW[command].keyCode === keys.keyCode) ?? null;
 }
 
+/**
+ * R7: the window shortcut a key press belongs to, its repeats included: WebView2 never gets these keys, so a held
+ * Ctrl+R never reloads the page, while `windowCommand` runs the command once. Not with Alt (AltGr), nor while an
+ * input method composes.
+ */
+export function windowKey(keys: Keys): WindowCommand | null {
+  return windowCommand({ ...pick(keys), repeat: false });
+}
+
+function pick(keys: Keys): Keys {
+  const { keyCode, ctrlKey, altKey, shiftKey, metaKey, repeat, isComposing } = keys;
+  return { keyCode, ctrlKey, altKey, shiftKey, metaKey, repeat, isComposing };
+}
+
+/**
+ * R5: ends a recording of a new combination when the window loses the focus, as when the user turns to another
+ * program while the Change button keeps the page's focus. Calls `end` once; the result stops listening.
+ */
+export function endsOnWindowBlur(
+  target: { addEventListener(type: "blur", listener: () => void): void; removeEventListener(type: "blur", listener: () => void): void },
+  end: () => void,
+): () => void {
+  const listener = () => {
+    target.removeEventListener("blur", listener);
+    end();
+  };
+  target.addEventListener("blur", listener);
+  return () => target.removeEventListener("blur", listener);
+}
+
 /** Shift, Ctrl, Alt and the two Windows keys: held alone, the recorder waits for the key. */
 const MODIFIERS = [16, 17, 18, 91, 92];
 

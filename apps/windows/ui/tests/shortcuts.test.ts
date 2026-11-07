@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { type Keys, WINDOW, recorded, windowCommand } from "../src/lib/shortcuts.ts";
+import { type Keys, WINDOW, endsOnWindowBlur, recorded, windowCommand, windowKey } from "../src/lib/shortcuts.ts";
 import { canExport } from "../src/lib/notes.ts";
 import type { NoteFile } from "../src/lib/note-file.ts";
 
@@ -69,4 +69,38 @@ test("only a ready note can be exported, by its button or Ctrl+E", () => {
     assert.equal(canExport(note(status)), false, status);
   }
   assert.equal(canExport(null), false);
+});
+
+// spec: shortcuts R7. A held key's repeats run nothing, yet WebView2 never gets them: Ctrl+R held never reloads.
+test("a repeated window shortcut runs nothing and still keeps WebView2's own action away", () => {
+  const held = keys({ keyCode: 82, ctrlKey: true, repeat: true });
+  assert.equal(windowCommand(held), null);
+  assert.equal(windowKey(held), "record");
+  assert.equal(windowKey(keys({ keyCode: 82, ctrlKey: true })), "record");
+  assert.equal(windowKey(keys({ keyCode: 69, ctrlKey: true, altKey: true, repeat: true })), null, "AltGr types");
+  assert.equal(windowKey(keys({ keyCode: 82, ctrlKey: true, isComposing: true })), null, "an input method composes");
+});
+
+// spec: shortcuts R5. Leaving the window, as for another program, ends the recording and gives the old combination
+// back, even when the Change button keeps the page's focus.
+test("Change ends when the window loses the focus, once", () => {
+  const listeners = new Map<string, () => void>();
+  const target = {
+    addEventListener: (type: string, listener: () => void) => void listeners.set(type, listener),
+    removeEventListener: (type: string, listener: () => void) => {
+      if (listeners.get(type) === listener) {
+        listeners.delete(type);
+      }
+    },
+  };
+  let ended = 0;
+  const stop = endsOnWindowBlur(target, () => ended++);
+  listeners.get("blur")!();
+  assert.equal(ended, 1);
+  assert.ok(!listeners.has("blur"), "ended once, then no longer listened to");
+  const again = endsOnWindowBlur(target, () => ended++);
+  again();
+  assert.ok(!listeners.has("blur"), "a recording ended otherwise stops listening");
+  stop();
+  assert.equal(ended, 1);
 });
