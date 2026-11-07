@@ -1,0 +1,49 @@
+{
+  "variant": "ultra",
+  "diarizerSet": "diarizer-pyannote3-campplus",
+  "fingerprint": "dd9fe6d2329d8c40bbef328c8df1273bc844af207fa61e4eabb556331c9051f3",
+  "activityReason": "Transcribing a recording",
+  "threads": 4,
+  "clusterDistance": 0.9,
+  "live": {
+    "intervalMs": 250,
+    "pauseSeconds": 0.4,
+    "minimumProgressSeconds": 0.25,
+    "cutSearchSeconds": 0.25,
+    "cutWindowSeconds": 0.1,
+    "quietPeak": 0.01,
+    "minimumInputSeconds": 0.3,
+    "keepSeconds": 30,
+    "maximumSeconds": 6,
+    "blankRecoverySeconds": 0.3,
+    "maximumLatencySeconds": 6,
+    "minimumWindowSeconds": 4
+  },
+  "diarization": {
+    "partSeconds": 1800,
+    "minSeconds": 2,
+    "minPrintSeconds": 1.5,
+    "printMaxSeconds": 10,
+    "fragmentLongestSeconds": 3,
+    "fragmentTotalSeconds": 20,
+    "fragmentShare": 0.1,
+    "linkSimilarity": 0.5,
+    "segmentationBatch": 8,
+    "embeddingBatch": 8,
+    "clusteringThreshold": 0.15,
+    "warmStartFa": 0.12,
+    "warmStartFb": 0.3,
+    "embeddingMinimum": 0.4,
+    "segmentationStepRatio": 0.1,
+    "reembedZeroVotes": false,
+    "quietWindowSeconds": 0.1,
+    "cutSearchSeconds": 8
+  },
+  "retentionBytes": 2147483648,
+  "diarizerAccepted": false,
+  "measurement": {
+    "captureSeconds": 3600,
+    "scaleSeconds": 7200,
+    "copyBytes": 65536
+  }
+}

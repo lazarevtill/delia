@@ -97,10 +97,11 @@ public struct SpeechConfig: Decodable, Sendable {
     }
 }
 
-/// One row of `shared/config/models-mac.json`: the path under the set and the size the file must have.
+/// One row of `shared/config/models-mac.json`: the path under the set, and the size and SHA-256 the file must have.
 public struct ModelFile: Equatable, Sendable {
     public let path: String
     public let size: Int
+    public let sha256: String
 }
 
 /// The model manifest, `shared/config/models-mac.json`, as far as the engines need it (models R6).
@@ -108,6 +109,7 @@ public struct ModelManifest: Sendable {
     private struct Row: Decodable {
         let name: String
         let size: Int
+        let sha256: String
     }
 
     private let rows: [Row]
@@ -121,7 +123,7 @@ public struct ModelManifest: Sendable {
         rows.compactMap { row in
             let parts = row.name.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
             guard parts.count == 2, parts[0] == set else { return nil }
-            return ModelFile(path: String(parts[1]), size: row.size)
+            return ModelFile(path: String(parts[1]), size: row.size, sha256: row.sha256)
         }
     }
 }

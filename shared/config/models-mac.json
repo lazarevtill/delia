@@ -214,5 +214,29 @@
       "huggingface.co",
       "*.hf.co"
     ]
+  },
+  {
+    "name": "diarizer-pyannote3-campplus/segmentation.int8.onnx",
+    "url": "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.int8.onnx",
+    "sha256": "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d",
+    "size": 1540506,
+    "license": "MIT",
+    "origin": "segmentation-3.0 by pyannote, Copyright (c) 2022 CNRS, https://huggingface.co/pyannote/segmentation-3.0, converted to ONNX and quantized to int8 for sherpa-onnx",
+    "allowedRedirectHosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ]
+  },
+  {
+    "name": "diarizer-pyannote3-campplus/embedding.onnx",
+    "url": "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/0743f301363dec56491a490f6d6cbc9d67f9a3bf/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+    "sha256": "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2",
+    "size": 28281164,
+    "license": "Apache-2.0",
+    "origin": "CAM++ speech_campplus_sv_zh_en_16k-common_advanced by the 3D-Speaker project of Alibaba, https://www.modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced, converted to ONNX for sherpa-onnx",
+    "allowedRedirectHosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ]
   }
 ]

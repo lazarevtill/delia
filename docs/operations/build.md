@@ -1,6 +1,6 @@
 # Build
 
-How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `tools/delia.py`.
+How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `apps/mac/scripts/build-sherpa-diarizer.py`, `tools/delia.py`.
 
 CI runs the Linux checks on every pull request and the Windows checks by hand; the Mac checks run only on the owner's Mac: [CI](ci.md).
 
@@ -77,6 +77,7 @@ apps/mac/scripts/check-all.sh
 It runs the tool tests, then the shared check, then:
 
 ```
+python3 apps/mac/scripts/build-sherpa-diarizer.py "$PWD" "$PWD/_prive/sherpa-diarizer-build"
 swift test --package-path apps/mac/Packages/DeliaCore
 swift test --package-path apps/mac/Packages/DeliaKit
 python3 apps/mac/scripts/check-audio-rt.py --self-test
@@ -85,6 +86,8 @@ python3 apps/mac/scripts/privacy-strings.py
 xcodegen --spec apps/mac/project.yml
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
 ```
+
+The first command builds `apps/mac/Packages/DeliaKit/Frameworks/SherpaDiarizationC.xcframework`, the diarizer's sherpa-onnx static libraries, which SwiftPM needs before it can resolve DeliaKit, so a fresh checkout runs it, or `check-all.sh`, before any other DeliaKit or Xcode build. It downloads the release archive and the C header named in `shared/config/sherpa-diarizer-mac.json` into the ignored `_prive/sherpa-diarizer-build/`, checks each one's size and SHA-256, checks the archive holds exactly its twelve libraries, joins them with `libtool` into one static library and wraps it with the header and a module map using `xcodebuild -create-xcframework`. It writes `sherpa-diarizer-build.json` beside the framework: the version and the SHA-256 of each of its files. A later run never rebuilds: it succeeds when the framework's files match that receipt and fails otherwise, until `apps/mac/Packages/DeliaKit/Frameworks` is removed; after a pin change, remove it and run the script again. A cached download that does not match fails until it is removed from `_prive/sherpa-diarizer-build/`. Git ignores the folder; nothing in it is committed. It needs no privileges.
 
 The package tests remain mandatory. The controller checker copies actual app controllers/accessors and app tests into a temporary SwiftPM package; injected devices exercise real note persistence without launching AppKit or touching application data. The privacy generator writes NSMicrophoneUsageDescription and NSAudioCaptureUsageDescription into project.yml and localized InfoPlist.strings from the catalog, immediately before XcodeGen. `check-audio-rt.py` builds every dedicated real-time C object in Debug and Release and runs `nm -u -j` before linking or dead stripping. Only `_memcpy`, `___memcpy_chk`, `_mach_absolute_time` and `_mach_continuous_time` are allowed; control-thread allocation is a separate target. The mandatory self-test builds malloc, external `musttail` helper and real Swift `@_cdecl` export call variants in both configurations: all six must fail the same checker for their expected symbol. A compile/tool failure does not count as rejection. Objects, symbol listings, checker logs, tail assembly/relocations and Swift export evidence are saved under `_prive/capture/rt/`.
 

@@ -1,7 +1,7 @@
 #!/bin/bash
-# Every Mac check, before every pull request (docs/operations/build.md): the shared checks, the tests of both Swift
-# packages, the real-time object allowlist/self-tests, controller checks, privacy resources, then the Xcode
-# project, Debug/Release startup tests and both app builds. It stops at the first failure.
+# Every Mac check, before every pull request (docs/operations/build.md): the shared checks, the diarizer's framework,
+# the tests of both Swift packages, the real-time object allowlist/self-tests, controller checks, privacy resources,
+# then the Xcode project, Debug/Release startup tests and both app builds. It stops at the first failure.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
@@ -14,6 +14,8 @@ swift_test() {
 
 python3 -m unittest discover -s tools/tests
 python3 tools/delia.py check
+# The diarizer's sherpa-onnx framework, before SwiftPM resolves it: built once from the pinned release, then verified.
+python3 apps/mac/scripts/build-sherpa-diarizer.py "$PWD" "$PWD/_prive/sherpa-diarizer-build"
 swift_test apps/mac/Packages/DeliaCore
 swift_test apps/mac/Packages/DeliaKit
 python3 apps/mac/scripts/check-audio-rt.py --self-test

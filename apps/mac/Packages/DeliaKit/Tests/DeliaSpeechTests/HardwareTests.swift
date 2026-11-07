@@ -12,9 +12,8 @@ import Testing
 
 private let environment = ProcessInfo.processInfo.environment
 private let hardware = environment["DELIA_HW_TESTS"] == "1"
-/// The speech fixtures. The path is joined, not written whole, because the family stays pending for the Mac until
-/// plan 3 replays its diarization fixtures too; the fixtures check reads the whole name from a test only then.
-private let fixtures = checkout.appending(path: "shared/fixtures").appending(path: "speech")
+/// The speech fixtures.
+private let fixtures = checkout.appending(path: "shared/fixtures/speech")
 
 /// `DELIA_MODELS_DIR`, else `models/` in the data folder, whose identifier is the one in `shared/config/app.json`.
 private func modelsDir() throws -> URL {
