@@ -66,7 +66,7 @@ Only one Delia runs at a time. A second launch exits with code 0 before it touch
 ## Microphone permission
 
 - Windows asks nothing of a desktop app: the user turns microphone access off in Settings > Privacy & security > Microphone, and Delia reads the four `Value` strings of the consent store that setup R20 names, `Deny` meaning off. It never writes them. The computer's sound, a loopback, has no permission.
-- The window reads them when it starts and each time it gets the focus (`window` `focus`), as after a change in Windows Settings; nothing reads them on a timer or while the window is closed.
+- The window reads them when it starts and each time it gets the focus, as after a change in Windows Settings: the page's `focus` event and the window's `tauri://focus`, Windows activating it, as either may come alone; nothing reads them on a timer or while the window is closed.
 - While access is off, the Record control on Home and Notes shows the card "Microphone access is off, so Delia records only the computer's sound. …" with Open microphone settings, which opens `microphoneSettingsUri` from `shared/config/setup.json`, until a recording runs; then the microphone's line says "Access is off in Windows Settings". On Setup and in Settings, a `mic-test` failed while access is off shows the card's text with Open microphone settings and Skip.
 - A check that finds access on after the one before found it off retries a failed `mic-test`, so it runs again by itself.
 

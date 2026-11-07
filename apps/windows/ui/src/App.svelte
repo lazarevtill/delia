@@ -2,7 +2,8 @@
   // The main window (design 7.9): a sidebar with every page, Setup only until the launch after setup completes, all
   // usable during setup (setup R13), the recorder status and the note list shared by the Home and Notes pages.
   import { invoke } from "@tauri-apps/api/core";
-  import { listen } from "@tauri-apps/api/event";
+  import { listen, TauriEvent } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
   import { COMPLETE_AT_LAUNCH, newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
@@ -98,12 +99,17 @@
     };
     window.addEventListener("hashchange", onHistory);
     window.addEventListener("popstate", onHistory);
-    // Setup R20: checked when the window starts and each time it gets the focus, as after Windows Settings; no timer.
+    // Setup R20: checked when the window starts and each time it gets the focus, as after Windows Settings: the page's
+    // focus event and Windows' activation of the window, which a shown window can get without the page's. No timer.
     const stopPermissions = followPermissions(
       () => invoke<boolean>("permissions_check"),
       (heard) => {
         window.addEventListener("focus", heard);
-        return () => window.removeEventListener("focus", heard);
+        const activated = getCurrentWindow().listen(TauriEvent.WINDOW_FOCUS, heard);
+        return () => {
+          window.removeEventListener("focus", heard);
+          void activated.then((stop) => stop());
+        };
       },
       (denied) => (micDenied = denied),
     );
