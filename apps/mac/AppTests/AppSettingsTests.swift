@@ -110,7 +110,9 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     _ = NSApplication.shared
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let runtime = try AppRuntime(dir: dir)
-    #expect(runtime.shortcuts.recordStop.mac == Shortcut(keyCode: 15, modifiers: ["command", "shift"], key: "R"))
+    // ⌃⌥⌘R by default: ⇧⌘R is Safari's Reader, which must never start a recording.
+    #expect(runtime.shortcuts.recordStop.mac == Shortcut(keyCode: 15, modifiers: ["control", "option", "command"], key: "R"))
+    #expect(runtime.shortcuts.recordStop.mac.display == "⌃⌥⌘R")
     #expect(runtime.recordShortcut == runtime.shortcuts.recordStop.mac)
     var holder: HotKey? = try HotKey(Shortcut(keyCode: 16, modifiers: ["command", "shift", "option", "control"], key: "Y")) { }
     let taken = try #require(holder?.shortcut)

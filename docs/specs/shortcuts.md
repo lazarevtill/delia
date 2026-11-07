@@ -2,7 +2,7 @@
 
 The global Record/Stop shortcut and the window's shortcuts: the combination rules in `apps/windows/crates/delia-core/src/shortcut.rs`, the saved combination in `apps/windows/crates/delia-store/src/settings.rs`, the default in `shared/config/shortcuts.json`, the registration in `apps/windows/shell/src/shortcuts.rs`, the key handling in `apps/windows/ui/src/lib/shortcuts.ts` and the fixtures in `shared/fixtures/shortcuts/`; the Mac's global shortcut in `apps/mac/App/HotKey.swift` and `apps/mac/App/Pages/SettingsPage.swift`.
 
-The sections below describe Windows, except the Mac's lines under Settings and defaults and Code. The Mac has one global Record/Stop shortcut, ⇧⌘R by default (`recordStop.mac`), which Settings changes; [Mac](../platforms/mac.md#keyboard) describes it. The Mac has no window shortcuts yet.
+The sections below describe Windows, except the Mac's lines under Settings and defaults and Code. The Mac has one global Record/Stop shortcut, ⌃⌥⌘R by default (`recordStop.mac`), which Settings changes; [Mac](../platforms/mac.md#keyboard) describes it. The Mac has no window shortcuts yet.
 
 ## What the user sees
 
@@ -29,7 +29,7 @@ The sections below describe Windows, except the Mac's lines under Settings and d
 | Key | Default | Meaning |
 |---|---|---|
 | `recordStop.windows` | `Ctrl+Alt+Shift+R` | The global combination of a `settings.json` without one (R2). R stands for Record, as in Ctrl+R. It takes three modifiers because the shorter ones are in use: Win+Alt+R records with the Xbox Game Bar and Win+Shift+R with the Snipping Tool, and Windows keeps Win combinations for itself (R1); Ctrl+Alt+R types ® in Word and is AltGr+R on layouts where AltGr types characters; Ctrl+Shift+R reloads a page in browsers; Alt+R records in Zoom. The Mac does not read it. |
-| `recordStop.mac` | ⇧⌘R (`keyCode` 15, `command`, `shift`) | The Mac's global shortcut of a `settings.json` without one. Windows does not read it. |
+| `recordStop.mac` | ⌃⌥⌘R (`keyCode` 15, `control`, `option`, `command`) | The Mac's global shortcut of a `settings.json` without one. It takes three modifiers because the shorter ones are in use: ⇧⌘R is Safari's Reader and reloads pages in browsers, and ⌘R records or refreshes in many apps. Windows does not read it. |
 
 The combination the user chose is `recordShortcut` in `settings.json` ([Storage](../architecture/storage.md)).
 

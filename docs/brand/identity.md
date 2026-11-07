@@ -38,7 +38,7 @@ Delia is a quiet rounded delta: an equilateral triangle softened at its three co
 
 ![Tray icons on a light and a dark background](previews/tray-preview.png)
 
-Windows shows the recording variant while recording and the solid one otherwise ([Recording and transcription](../specs/recording.md) R37). The Mac loads only the solid variant. Neither app selects the outline or the mascot-state assets.
+Both apps show the recording variant from Record to Stop and the solid one otherwise ([Recording and transcription](../specs/recording.md) R37). Neither app selects the outline or the mascot-state assets.
 
 ## Wordmarks
 
