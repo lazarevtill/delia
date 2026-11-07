@@ -67,7 +67,7 @@ use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
 
 /// The island's size in DIPs, `island` in `shared/config/presence.json`.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Size {
     width_dip: u32,
     height_dip: u32,
@@ -120,6 +120,11 @@ fn toggle_text(model: &Model) -> String {
     } else {
         s::record_pause()
     }
+}
+
+/// The dot's brand colour token: `recording` while recording, `muted` while paused.
+fn dot(model: &Model) -> &'static str {
+    if model.paused { "muted" } else { "recording" }
 }
 
 /// The text beside the dot: the elapsed time, after "Paused" while paused.
@@ -664,11 +669,7 @@ fn draw(hwnd: HWND, dc: HDC, state: &mut State) -> windows::core::Result<()> {
     let size = size();
     let height = size.height_dip as f32;
     let (centre, radius) = (height / 2.0, size.dot_dip as f32 / 2.0);
-    let dot = if state.model.paused {
-        "muted"
-    } else {
-        "recording"
-    };
+    let dot = dot(&state.model);
     // At 96 DPI pixels are DIPs; the clock ends a margin before the first button.
     let first = buttons(96, size)[0];
     let text: Vec<u16> = label(&state.model).encode_utf16().collect();
@@ -892,28 +893,111 @@ unsafe extern "system" fn button_proc(
 #[cfg(test)]
 mod tests {
     use super::{
-        Island, Model, Size, Surface, buttons, colorref, colour, label, light, model, name, place,
-        size, toggle, toggle_text,
+        Island, Model, Size, Surface, buttons, clock, colorref, colour, dot, label, light, model,
+        name, place, size, toggle, toggle_text,
     };
     use crate::strings::s;
-    use crate::tray::Command;
     use delia_audio::TrackStatus;
     use delia_core::note::SourceKind;
     use delia_notes::RecorderStatus;
+    use serde::Deserialize;
     use std::cell::RefCell;
     use std::rc::Rc;
     use windows::Win32::Foundation::{COLORREF, RECT};
 
-    const SIZE: Size = Size {
-        width_dip: 340,
-        height_dip: 40,
-        top_dip: 8,
-        button_width_dip: 88,
-        button_height_dip: 28,
-        dot_dip: 10,
-    };
+    /// `shared/fixtures/recording/island.json`, read strictly: an unknown key or a missing one fails.
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Fixture {
+        rules: Vec<String>,
+        island: Size,
+        placements: Vec<Placement>,
+        buttons: Vec<Buttons>,
+        models: Vec<ModelCase>,
+        app_modes: Vec<AppMode>,
+    }
 
-    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+    /// Rects are `[left, top, right, bottom]` in pixels.
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Placement {
+        name: String,
+        work_area: [i32; 4],
+        dpi: u32,
+        window: [i32; 4],
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Buttons {
+        name: String,
+        dpi: u32,
+        toggle: [i32; 4],
+        stop: [i32; 4],
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ModelCase {
+        name: String,
+        status: Status,
+        island: Option<Shown>,
+    }
+
+    /// A recorder report, in the shape of `tray-menu.json`.
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Status {
+        recording: Option<String>,
+        elapsed_ms: u64,
+        paused: bool,
+        sources: Vec<Source>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Source {
+        kind: String,
+        connected: bool,
+        device: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Shown {
+        paused: bool,
+        elapsed_ms: u64,
+        clock: String,
+        dot: String,
+        toggle: String,
+    }
+
+    /// `value` is the `AppsUseLightTheme` DWORD's bytes, `null` when there is none, or `"unreadable"`.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct AppMode {
+        name: String,
+        value: serde_json::Value,
+        light: bool,
+    }
+
+    fn fixture() -> Fixture {
+        let fixture: Fixture = serde_json::from_str(include_str!(
+            "../../../../shared/fixtures/recording/island.json"
+        ))
+        .unwrap();
+        assert_eq!(fixture.rules, ["R40"]);
+        assert!(
+            !fixture.placements.is_empty()
+                && !fixture.buttons.is_empty()
+                && !fixture.models.is_empty()
+                && !fixture.app_modes.is_empty(),
+            "every kind of case has at least one"
+        );
+        fixture
+    }
+
+    fn rect([left, top, right, bottom]: [i32; 4]) -> RECT {
         RECT {
             left,
             top,
@@ -922,134 +1006,144 @@ mod tests {
         }
     }
 
-    fn status(recording: bool, paused: bool, elapsed_ms: u64) -> RecorderStatus {
+    fn recorder_status(status: &Status) -> RecorderStatus {
         RecorderStatus {
-            recording: recording.then(|| "1762070400000".into()),
-            elapsed_ms,
-            paused,
-            sources: vec![TrackStatus {
-                kind: SourceKind::Microphone,
-                connected: !paused,
-                device: "Mic".into(),
-                devices: Vec::new(),
-                level: 0.0,
-                received: true,
-                peak_seen: 0.0,
-                warnings: Vec::new(),
-            }],
+            recording: status.recording.clone(),
+            elapsed_ms: status.elapsed_ms,
+            paused: status.paused,
+            sources: status
+                .sources
+                .iter()
+                .map(|source| TrackStatus {
+                    kind: SourceKind::parse(&source.kind).unwrap(),
+                    connected: source.connected,
+                    device: source.device.clone(),
+                    devices: Vec::new(),
+                    level: 0.0,
+                    received: true,
+                    peak_seen: 0.0,
+                    warnings: Vec::new(),
+                })
+                .collect(),
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_island_hangs_from_the_top_centre_of_the_work_area_at_its_scale() {
+        let fixture = fixture();
+        for case in &fixture.placements {
+            assert_eq!(
+                place(rect(case.work_area), case.dpi, &fixture.island),
+                rect(case.window),
+                "{}",
+                case.name
+            );
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_buttons_sit_at_the_right_end_with_equal_margins() {
+        let fixture = fixture();
+        for case in &fixture.buttons {
+            assert_eq!(
+                buttons(case.dpi, &fixture.island),
+                [rect(case.toggle), rect(case.stop)],
+                "{}",
+                case.name
+            );
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_island_shows_only_while_a_recording_runs_paused_or_not() {
+        for case in &fixture().models {
+            let found = model(&recorder_status(&case.status));
+            let (Some(shown), Some(found)) = (&case.island, &found) else {
+                assert!(
+                    case.island.is_none() && found.is_none(),
+                    "{}: {found:?}",
+                    case.name
+                );
+                continue;
+            };
+            assert_eq!(
+                *found,
+                Model {
+                    paused: shown.paused,
+                    elapsed_ms: shown.elapsed_ms
+                },
+                "{}",
+                case.name
+            );
+            assert_eq!(clock(found.elapsed_ms), shown.clock, "{}", case.name);
+            assert_eq!(dot(found), shown.dot, "{}", case.name);
+            assert_eq!(
+                serde_json::to_value(toggle(found)).unwrap(),
+                shown.toggle.as_str(),
+                "{}",
+                case.name
+            );
+            // The texts are the app's: the clock, with the catalog's words around it.
+            let (text, window, button) = if found.paused {
+                let paused = s::tray_paused(&shown.clock);
+                (paused.clone(), paused, s::record_resume())
+            } else {
+                (
+                    shown.clock.clone(),
+                    s::tray_recording(&shown.clock),
+                    s::record_pause(),
+                )
+            };
+            assert_eq!(label(found), text, "{}", case.name);
+            assert_eq!(name(found), window, "{}", case.name);
+            assert_eq!(toggle_text(found), button, "{}", case.name);
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_app_mode_is_light_unless_windows_says_dark() {
+        for case in &fixture().app_modes {
+            let read = match &case.value {
+                serde_json::Value::Null => Ok(None),
+                serde_json::Value::Array(bytes) => Ok(Some((
+                    4, // REG_DWORD
+                    bytes.iter().map(|b| b.as_u64().unwrap() as u8).collect(),
+                ))),
+                other if other == "unreadable" => Err(std::io::Error::other("unreadable")),
+                other => panic!("{}: an unknown value {other}", case.name),
+            };
+            assert_eq!(light(read), case.light, "{}", case.name);
         }
     }
 
     // spec: recording R40
     #[test]
     fn the_island_size_comes_from_shared_config() {
-        let config: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../shared/config/presence.json")).unwrap();
-        let island = &config["island"];
+        // Reading it fails the test when shared/config/presence.json does not hold island, with every key.
         let size = size();
-        assert_eq!(
-            u64::from(size.width_dip),
-            island["widthDip"].as_u64().unwrap()
-        );
-        assert_eq!(
-            u64::from(size.height_dip),
-            island["heightDip"].as_u64().unwrap()
-        );
-        assert_eq!(u64::from(size.top_dip), island["topDip"].as_u64().unwrap());
-        assert_eq!(
-            u64::from(size.button_width_dip),
-            island["buttonWidthDip"].as_u64().unwrap()
-        );
-        assert_eq!(
-            u64::from(size.button_height_dip),
-            island["buttonHeightDip"].as_u64().unwrap()
-        );
-        assert_eq!(u64::from(size.dot_dip), island["dotDip"].as_u64().unwrap());
         // The buttons and the dot fit in the island, with room for the clock between them.
         assert!(size.button_height_dip < size.height_dip && size.dot_dip < size.height_dip);
         assert!(2 * size.button_width_dip + size.height_dip < size.width_dip);
     }
 
-    // spec: recording R40
+    // spec: recording R40. docs/brand/colours.md: the island's background, clock and dots are brand tokens.
     #[test]
-    fn the_island_hangs_from_the_top_centre_of_the_work_area_at_its_scale() {
-        // 100 %: 340 x 40 px, 8 px below the top, centred on 1920 px.
-        assert_eq!(
-            place(rect(0, 0, 1920, 1040), 96, &SIZE),
-            rect(790, 8, 1130, 48)
-        );
-        // 150 %: every DIP is 1.5 px.
-        assert_eq!(
-            place(rect(0, 0, 2880, 1680), 144, &SIZE),
-            rect(1185, 12, 1695, 72)
-        );
-        // 125 %: 425 x 50 px and a 10 px gap; an odd leftover rounds toward the left.
-        assert_eq!(
-            place(rect(0, 0, 1920, 1032), 120, &SIZE),
-            rect(747, 10, 1172, 60)
-        );
-        // A monitor left of and above the primary one, in virtual-screen coordinates.
-        assert_eq!(
-            place(rect(-2560, -300, 0, 1140), 96, &SIZE),
-            rect(-1450, -292, -1110, -252)
-        );
-        // A taskbar at the top: the work area starts below it, and so does the island.
-        assert_eq!(
-            place(rect(0, 48, 1920, 1080), 96, &SIZE),
-            rect(790, 56, 1130, 96)
-        );
-        // A taskbar on the left: centred on what is left of the screen.
-        assert_eq!(
-            place(rect(48, 0, 1920, 1080), 96, &SIZE),
-            rect(814, 8, 1154, 48)
-        );
+    fn the_island_draws_in_the_brand_colours_of_the_app_mode() {
+        for token in ["bg", "text", "muted", "recording"] {
+            assert_ne!(colour(true, token), colour(false, token), "{token}");
+        }
+        assert_eq!(colour(false, "bg"), 0x14141A);
+        assert_eq!(colour(true, "recording"), 0xBF263B);
+        assert_eq!(colorref(0x14141A), COLORREF(0x1A1414));
+        assert_eq!(colorref(0xBF263B), COLORREF(0x3B26BF));
     }
 
-    // spec: recording R40
-    #[test]
-    fn the_buttons_sit_at_the_right_end_with_equal_margins() {
-        // 100 %: a 6 px margin around and between the 88 x 28 px buttons.
-        assert_eq!(
-            buttons(96, &SIZE),
-            [rect(152, 6, 240, 34), rect(246, 6, 334, 34)]
-        );
-        // 200 %: everything doubles.
-        assert_eq!(
-            buttons(192, &SIZE),
-            [rect(304, 12, 480, 68), rect(492, 12, 668, 68)]
-        );
-    }
-
-    // spec: recording R40, recording R36
-    #[test]
-    fn the_island_shows_only_while_a_recording_runs_paused_or_not() {
-        assert_eq!(model(&RecorderStatus::default()), None, "at rest");
-        assert_eq!(model(&status(false, false, 0)), None);
-        let recording = model(&status(true, false, 61_000)).unwrap();
-        assert_eq!(
-            recording,
-            Model {
-                paused: false,
-                elapsed_ms: 61_000
-            }
-        );
-        assert_eq!(toggle(&recording), Command::Pause);
-        assert_eq!(toggle_text(&recording), s::record_pause());
-        assert_eq!(label(&recording), "1:01");
-        assert_eq!(name(&recording), s::tray_recording("1:01"));
-        // The elapsed time counts the pause (R36).
-        let paused = model(&status(true, true, 75_000)).unwrap();
-        assert_eq!(
-            paused,
-            Model {
-                paused: true,
-                elapsed_ms: 75_000
-            }
-        );
-        assert_eq!(toggle(&paused), Command::Resume);
-        assert_eq!(toggle_text(&paused), s::record_resume());
-        assert_eq!(label(&paused), s::tray_paused("1:15"));
-        assert_eq!(name(&paused), s::tray_paused("1:15"));
+    fn at(paused: bool, elapsed_ms: u64) -> Model {
+        Model { paused, elapsed_ms }
     }
 
     /// A surface that counts what the island does with it; dropping it counts as releasing the window.
@@ -1085,10 +1179,10 @@ mod tests {
         };
         island.follow(None, open);
         assert!(log.borrow().is_empty(), "at rest nothing is made");
-        island.follow(model(&status(true, false, 0)).as_ref(), open);
-        island.follow(model(&status(true, false, 1000)).as_ref(), open);
-        island.follow(model(&status(true, true, 2000)).as_ref(), open);
-        island.follow(model(&status(true, false, 3000)).as_ref(), open);
+        island.follow(Some(&at(false, 0)), open);
+        island.follow(Some(&at(false, 1000)), open);
+        island.follow(Some(&at(true, 2000)), open);
+        island.follow(Some(&at(false, 3000)), open);
         island.follow(None, open);
         island.follow(None, open);
         assert_eq!(
@@ -1103,7 +1197,7 @@ mod tests {
         );
         assert!(island.surface.is_none(), "nothing is held at rest");
         // The next recording makes a new window.
-        island.follow(model(&status(true, false, 0)).as_ref(), open);
+        island.follow(Some(&at(false, 0)), open);
         assert_eq!(log.borrow().last().unwrap(), "open false 0");
     }
 
@@ -1116,30 +1210,9 @@ mod tests {
             *opened.borrow_mut() += 1;
             None
         };
-        island.follow(model(&status(true, false, 0)).as_ref(), failing);
-        island.follow(model(&status(true, false, 1000)).as_ref(), failing);
+        island.follow(Some(&at(false, 0)), failing);
+        island.follow(Some(&at(false, 1000)), failing);
         assert_eq!(*opened.borrow(), 2);
         assert!(island.surface.is_none());
-    }
-
-    // spec: recording R40. docs/brand/colours.md: the island's background, clock and dots are brand tokens.
-    #[test]
-    fn the_island_draws_in_the_brand_colours_of_the_app_mode() {
-        for token in ["bg", "text", "muted", "recording"] {
-            assert_ne!(colour(true, token), colour(false, token), "{token}");
-        }
-        assert_eq!(colour(false, "bg"), 0x14141A);
-        assert_eq!(colour(true, "recording"), 0xBF263B);
-        assert_eq!(colorref(0x14141A), COLORREF(0x1A1414));
-        assert_eq!(colorref(0xBF263B), COLORREF(0x3B26BF));
-    }
-
-    // spec: recording R40
-    #[test]
-    fn the_app_mode_is_light_unless_windows_says_dark() {
-        assert!(light(Ok(Some((4, vec![1, 0, 0, 0])))));
-        assert!(!light(Ok(Some((4, vec![0, 0, 0, 0])))));
-        assert!(light(Ok(None)), "never set: Windows' default, light");
-        assert!(light(Err(std::io::Error::other("unreadable"))));
     }
 }
