@@ -51,6 +51,7 @@ pub fn open(
         }
         NotesEvent::Recorder(status) => {
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
+            crate::island::recorder(&handle, &status);
             crate::tray::recorder(&handle, status);
         }
         NotesEvent::NeedsEngine(kind) => handle.state::<crate::setup::Setup>().prefer(kind),

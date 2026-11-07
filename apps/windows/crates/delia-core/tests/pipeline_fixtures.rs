@@ -199,6 +199,8 @@ fn recording_fixtures() {
             "sleep.json" => {}
             // R37: the tray menu, replayed by the shell's tray tests, where the menu is.
             "tray-menu.json" => {}
+            // R40: the island's placement, buttons and model, replayed by the shell's island tests, where it is.
+            "island.json" => {}
             _ => {
                 replay(&file, &text);
                 traces += 1;
