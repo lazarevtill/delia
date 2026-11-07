@@ -13,6 +13,7 @@ mod tray;
 
 use delia_core::setup::SetupEvent;
 use delia_store::DataDir;
+use delia_store::notes::NoteStore;
 use serde::Deserialize;
 use setup::Setup;
 use std::os::windows::io::IntoRawHandle;
@@ -97,42 +98,15 @@ pub fn run() {
             _ => {}
         })
         .setup(|app| {
-            // Only the first copy gets here: a second launch hands over in the single-instance plugin and exits
-            // before it touches the data folder, so the running copy's log and temp files stay as they are.
-            let dir = DataDir::system()
-                .unwrap_or_else(|e| data_folder_failed(&app.config().identifier, &e));
-            log_to_data_folder(&dir);
-            let store = delia_store::notes::NoteStore::open(&dir)?;
-            let models = dir.root().join("models");
-            let notes_dir = delia_store::DataDir::at(dir.root().to_path_buf())?;
-            let data = dir.root().to_path_buf();
-            let setup = Setup::new(dir)?;
-            let complete = setup.is_complete();
-            app.manage(setup);
-            app.manage(MainWindow {
-                data,
-                closed: Mutex::default(),
-                building: AtomicBool::new(false),
-                quitting: AtomicBool::new(false),
-                number: AtomicU64::new(0),
-                setup_complete_at_launch: complete,
-            });
-            // The notes open after the setup state: their runner then finds the models setup reports installed.
-            app.manage(notes::open(app.handle(), models, store, notes_dir));
-            // The tray after the notes: its menu reads the last note (recording R37).
-            tray::create(app)?;
-            // The global shortcut on the tray's window, whatever setup's state and whether a window opens (shortcuts R3).
-            shortcuts::open(app.handle())?;
-            // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login
-            // makes neither the window nor a draft (R18); the first Open does.
-            if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {
-                show_main(app.handle());
+            // Design 7.11: nothing at startup dies silently. A failure that stops the launch says why in a dialog;
+            // a window that fails to build is only logged (`show_window`), as the tray opens it again.
+            if let Err(text) = start(app) {
+                startup_failed(&text);
             }
-            app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("the Tauri app builds")
+        .unwrap_or_else(|e| startup_failed(&s::error_unexpected(&e.to_string())))
         .run(|app, event| {
             if let RunEvent::ExitRequested { code, api, .. } = &event {
                 if code.is_none() {
@@ -145,6 +119,62 @@ pub fn run() {
                 }
             }
         });
+}
+
+/// What a launch opens: the data folder and its note store, the setup state, the notes, the tray and the global
+/// shortcut, then the window when it opens at launch; then setup starts. An error is the text of the dialog that says
+/// why the launch stops. Only the first copy gets here: a second launch hands over in the single-instance plugin and
+/// exits before it touches the data folder, so the running copy's log and temp files stay as they are.
+fn start(app: &mut tauri::App) -> Result<(), String> {
+    let dir = DataDir::system().map_err(|e| data_folder_text(&app.config().identifier, &e))?;
+    log_to_data_folder(&dir);
+    let store = open_store(&dir)?;
+    let models = dir.root().join("models");
+    let notes_dir = DataDir::at(dir.root().to_path_buf())
+        .map_err(|e| s::error_data_folder(&dir.root().display().to_string(), &e.to_string()))?;
+    let data = dir.root().to_path_buf();
+    let setup = Setup::new(dir).map_err(|e| s::error_unexpected(&e))?;
+    let complete = setup.is_complete();
+    app.manage(setup);
+    app.manage(MainWindow {
+        data,
+        closed: Mutex::default(),
+        building: AtomicBool::new(false),
+        quitting: AtomicBool::new(false),
+        number: AtomicU64::new(0),
+        setup_complete_at_launch: complete,
+    });
+    // The notes open after the setup state: their runner then finds the models setup reports installed.
+    app.manage(notes::open(app.handle(), models, store, notes_dir));
+    // The tray after the notes: its menu reads the last note (recording R37).
+    tray::create(app).map_err(|e| s::error_unexpected(&e.to_string()))?;
+    // The global shortcut on the tray's window, whatever setup's state and whether a window opens (shortcuts R3).
+    shortcuts::open(app.handle()).map_err(|e| s::error_unexpected(&e.to_string()))?;
+    // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login makes
+    // neither the window nor a draft (R18); the first Open does.
+    if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {
+        show_main(app.handle());
+    }
+    app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
+    Ok(())
+}
+
+/// The note store in the data folder; a notes folder that can't be made is named, as the notes folder, with the OS
+/// error (design 7.11).
+fn open_store(dir: &DataDir) -> Result<NoteStore, String> {
+    NoteStore::open(dir).map_err(|e| {
+        s::error_notes_folder(
+            &NoteStore::folder_in(dir).display().to_string(),
+            &e.to_string(),
+        )
+    })
+}
+
+/// A launch that can't go on: the reason in a native dialog and the log, then Delia quits (design 7.11).
+fn startup_failed(text: &str) -> ! {
+    eprintln!("Delia could not start: {text}");
+    error_dialog(text);
+    std::process::exit(1);
 }
 
 /// Points the process's error output at `delia.log` in the data folder. A tray app has no console, so without it
@@ -400,17 +430,13 @@ fn show_window(app: &AppHandle, at: Option<String>) {
     let _ = window.set_focus();
 }
 
-/// Nothing works without the data folder: name it and the OS error in a native dialog, then quit (design 7.11).
-fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
+/// Nothing works without the data folder: the dialog names it and the OS error (design 7.11).
+fn data_folder_text(identifier: &str, error: &std::io::Error) -> String {
     let base = std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "%LOCALAPPDATA%".into());
     let folder = PathBuf::from(base).join(identifier);
-    error_dialog(&s::error_data_folder(
-        &folder.display().to_string(),
-        &error.to_string(),
-    ));
-    std::process::exit(1);
+    s::error_data_folder(&folder.display().to_string(), &error.to_string())
 }
 
 /// A native error dialog with no owner window, for what has no window to say it in.
@@ -431,9 +457,11 @@ fn error_dialog(text: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, opens_at_launch, page_globals,
-        shown_maximized, window_path,
+        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, open_store, opens_at_launch,
+        page_globals, shown_maximized, window_path,
     };
+    use crate::strings::s;
+    use delia_store::DataDir;
     use std::io::Write;
     use tauri::Url;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -525,6 +553,30 @@ mod tests {
         let ms = config["closeSaveWaitMs"].as_u64().expect("closeSaveWaitMs");
         assert!(ms > 0);
         assert_eq!(close_save_wait(), std::time::Duration::from_millis(ms));
+    }
+
+    // Design 7.11: a notes folder that can't be made stops the launch with a dialog that names it, as the notes
+    // folder, and the OS error.
+    #[test]
+    fn a_notes_folder_that_cannot_be_made_is_named_with_the_os_error() {
+        let dir = std::env::temp_dir().join(format!("delia-startup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = DataDir::at(dir.clone()).unwrap();
+        std::fs::write(dir.join("notes"), b"a file where the folder goes").unwrap();
+
+        let notes = dir.join("notes").display().to_string();
+        let os_error = std::fs::create_dir(dir.join("notes"))
+            .unwrap_err()
+            .to_string();
+        let Err(text) = open_store(&data) else {
+            panic!("a notes folder that is a file opened");
+        };
+        assert_eq!(text, s::error_notes_folder(&notes, &os_error));
+
+        std::fs::remove_file(dir.join("notes")).unwrap();
+        assert!(open_store(&data).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -868,6 +868,41 @@ fn language_can_change_only_while_recording_or_failed() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R29
+#[test]
+fn a_language_change_that_cannot_be_saved_is_refused_and_changes_nothing() {
+    let (root, store) = temp_store("set-language-save-failed");
+    let id = store.create(1000).unwrap();
+    let mut failed = note(&id, NoteStatus::Failed);
+    failed.error = Some(delia_core::note::NoteError {
+        code: ErrorCode::DecodeFailed,
+        detail: String::new(),
+    });
+    store.save(&failed).unwrap();
+    let engines = FakeEngines::new();
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    let notes = open(store, engines);
+    assert!(notes.wait_idle(IDLE));
+
+    // The note file is read-only: the save cannot replace it.
+    let file = root.join(&id).join("note.json");
+    let writable = std::fs::metadata(&file).unwrap().permissions();
+    let mut read_only = writable.clone();
+    read_only.set_readonly(true);
+    std::fs::set_permissions(&file, read_only).unwrap();
+    assert!(matches!(
+        notes.set_language(&id, Language::Russian),
+        Err(ActionError::SaveFailed(_))
+    ));
+    assert_eq!(notes.get(&id).unwrap().language, Language::Auto);
+    std::fs::set_permissions(&file, writable).unwrap();
+    assert_eq!(on_disk(&root, &id).language, Language::Auto);
+
+    notes.set_language(&id, Language::Russian).unwrap();
+    assert_eq!(on_disk(&root, &id).language, Language::Russian);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 fn turn(speaker: &str, start: f64, end: f64, print: &[f32]) -> Turn {
     Turn {
         speaker: speaker.into(),
@@ -1275,6 +1310,35 @@ fn auto_stays_on_parakeet_once_the_gigaam_download_fails() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R6 R29
+#[test]
+fn a_decode_failure_in_auto_detection_fails_the_run_and_chooses_no_engine() {
+    let (root, store) = temp_store("auto-decode-fails");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 5.0, 0.1);
+    let engines = FakeEngines::new();
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    // The detection's first decode fails: no word decides the engine.
+    *engines.fail_next.lock().unwrap() = Some(1);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    let failed = notes.get(&id).unwrap();
+    assert_eq!(failed.status, NoteStatus::Failed, "{failed:?}");
+    assert_eq!(
+        failed.error.as_ref().map(|e| e.code),
+        Some(ErrorCode::DecodeFailed)
+    );
+    assert!(failed.lines.is_empty());
+    assert_eq!(
+        *engines.seen.lock().unwrap(),
+        ["parakeet"],
+        "GigaAM never ran"
+    );
+    assert!(root.join(&id).join("mic.wav").exists(), "kept for Retry");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R31
 #[test]
 fn a_ready_note_keeps_its_audio_under_the_budget() {
@@ -1393,6 +1457,44 @@ fn retranscribe_replaces_the_lines_with_the_other_engine() {
         notes.retranscribe(&id, Language::Auto).is_ok(),
         "the audio is still there"
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R31 R32
+#[test]
+fn audio_is_kept_only_while_every_source_of_the_recording_has_its_wav() {
+    let (root, store) = temp_store("audio-kept-every-source");
+    let id = store.create(1000).unwrap();
+    let mut ready = note(&id, NoteStatus::Ready);
+    ready.end_ms = Some(2000);
+    ready.speakers = vec![me_speaker()];
+    ready.sources.push(SourceInfo {
+        kind: SourceKind::System,
+        devices: vec!["Speakers".into()],
+        received: true,
+        peak_permille: 10,
+        warnings: Vec::new(),
+    });
+    store.save(&ready).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    write_wav(&store.audio_path(&id, SourceKind::System), 1.0, 0.1);
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    assert!(notes.audio_kept(&id), "both WAVs are there");
+
+    // A sweep deleted the computer's sound and could not delete the microphone's (R31).
+    std::fs::remove_file(root.join(&id).join("system.wav")).unwrap();
+    assert!(
+        !notes.audio_kept(&id),
+        "the computer's sound recorded, and its WAV is gone"
+    );
+    assert_eq!(
+        notes.retranscribe(&id, Language::Auto),
+        Err(ActionError::Changed),
+        "one surviving WAV never replaces a transcript made from two"
+    );
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.get(&id).unwrap().lines, ready.lines);
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1685,6 +1787,54 @@ fn a_sweep_after_a_run_tells_the_app_which_note_lost_its_audio() {
         Some(&old),
         "the list hears of it: {changed:?}"
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R5 R31
+#[test]
+fn the_ready_note_is_on_disk_before_its_audio_is_swept() {
+    let (root, store) = temp_store("save-then-sweep");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    // At each change the app hears of: what the note file says, and whether the audio is there.
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (folder, heard) = (root.join(&id), Arc::clone(&seen));
+    let notes = Notes::open(
+        store,
+        FakeEngines::new(),
+        Arc::new(SystemRequired::new("Delia test")),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        1, // one byte: the note's audio goes as soon as the note is ready
+        Arc::new(move |event| {
+            if let NotesEvent::Changed(_) = event {
+                let status = std::fs::read(folder.join("note.json"))
+                    .ok()
+                    .and_then(|bytes| delia_store::note_file::parse_note(&bytes).ok())
+                    .map(|note| note.status);
+                heard
+                    .lock()
+                    .unwrap()
+                    .push((status, folder.join("mic.wav").exists()));
+            }
+        }),
+    );
+    assert!(notes.wait_idle(IDLE));
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.contains(&(Some(NoteStatus::Ready), true)),
+        "the ready note was saved while its audio was there: {seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .all(|(status, wav)| *wav || *status == Some(NoteStatus::Ready)),
+        "no audio went before the ready note was on disk: {seen:?}"
+    );
+    assert_eq!(seen.last(), Some(&(Some(NoteStatus::Ready), false)));
     let _ = std::fs::remove_dir_all(root);
 }
 

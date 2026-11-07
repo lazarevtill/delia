@@ -266,8 +266,9 @@ impl Inner {
     }
 
     /// R6: like `update`, but the changed note is saved before memory takes it: a failed save keeps the note as it
-    /// was and answers why, as a note's error detail, and so does a note whose file can't be read.
-    fn update_saved(&self, id: &str, change: impl FnOnce(&mut Note)) -> Result<(), String> {
+    /// was and answers why, as a note's error detail, and so does a note whose file can't be read. `change` answers
+    /// whether it changed anything; nothing is saved when it did not.
+    fn update_saved(&self, id: &str, change: impl FnOnce(&mut Note) -> bool) -> Result<(), String> {
         let mut notes = self.notes.lock().unwrap();
         let Some(held) = notes.iter_mut().find(|n| n.header.id == id) else {
             eprintln!("could not save note {id}: it is gone");
@@ -276,7 +277,9 @@ impl Inner {
         let mut changed = self
             .whole(held)
             .map_err(|e| os_detail(&format!("could not read note {id}"), &e))?;
-        change(&mut changed);
+        if !change(&mut changed) {
+            return Ok(());
+        }
         self.store
             .save(&changed)
             .map_err(|e| os_detail(&format!("could not save note {id}"), &e))?;
@@ -286,11 +289,20 @@ impl Inner {
         Ok(())
     }
 
-    /// R32: whether the note's audio is still in its folder.
+    /// R32: whether the note's audio is still in its folder: a WAV, and the WAV of every source its recording lists.
+    /// Only a note with one of its two WAVs is read, so the list stays headers only (note R15).
     fn audio_kept(&self, id: &str) -> bool {
-        [SourceKind::Microphone, SourceKind::System]
-            .iter()
-            .any(|kind| self.store.audio_path(id, *kind).exists())
+        let missing: Vec<SourceKind> = [SourceKind::Microphone, SourceKind::System]
+            .into_iter()
+            .filter(|kind| !self.store.audio_path(id, *kind).exists())
+            .collect();
+        match missing.as_slice() {
+            [] => true,
+            [gone] => self
+                .note(id)
+                .is_some_and(|note| note.sources.iter().all(|source| source.kind != *gone)),
+            _ => false,
+        }
     }
 
     fn set_status(&self, id: &str, status: NoteStatus, error: Option<NoteError>) {
@@ -385,8 +397,11 @@ impl Inner {
                 (self.emit)(NotesEvent::Changed(recording.id.clone()));
             }
             Begun::Draft(draft) => {
-                self.update_saved(&draft.id, |note| note.sources = sources)
-                    .map_err(StartError::Io)?;
+                self.update_saved(&draft.id, |note| {
+                    note.sources = sources;
+                    true
+                })
+                .map_err(StartError::Io)?;
                 let mut notes = self.notes.lock().unwrap();
                 if let Some(at) = notes.iter().position(|n| n.header.id == draft.id) {
                     let note = notes.remove(at);
@@ -500,12 +515,13 @@ fn pin_stop(note: &mut Note, end_ms: i64, sources: Vec<SourceInfo>) -> bool {
 
 /// Note R14: Record on a draft records into it: the draft takes the recording's title, start and language, and keeps
 /// its id and My notes.
-fn attach(note: &mut Note, recording: &Note) {
+fn attach(note: &mut Note, recording: &Note) -> bool {
     note.title = recording.title.clone();
     note.start_ms = recording.start_ms;
     note.start_local = recording.start_local.clone();
     note.status = NoteStatus::Recording;
     note.language = recording.language;
+    true
 }
 
 /// R25, note R14: a start into a draft that failed makes it the draft it was, with the My notes typed meanwhile.
@@ -780,7 +796,7 @@ impl Notes {
         let opened = opened_sources(&recorder.statuses())
             .and_then(|sources| self.inner.opened(&begun, sources));
         if let Err(e) = opened {
-            recorder.stop_tracks();
+            recorder.stop_tracks(Instant::now());
             self.inner.undo(&begun);
             return Err(e);
         }
@@ -952,10 +968,12 @@ impl Notes {
             .expect("the live transcript thread")
     }
 
-    /// Stops the recording, pins its end time and final sources, and hands the note to the runner. The tracks stop and
-    /// the end is taken at once; the watch and live threads, which can no longer reach the tracks, are joined after,
-    /// so a live engine still loading delays only the hand-over.
+    /// Stops the recording, pins its end time and final sources, and hands the note to the runner. R13: the end is
+    /// when Stop is asked, read before it waits for the recorder, which a device reopening (R16) holds for up to
+    /// `deviceAnswerMs`; the tracks are cut back or padded to it. The watch and live threads, which can no longer
+    /// reach the tracks, are joined after, so a live engine still loading delays only the hand-over.
     pub fn stop(&self) -> Result<(), ActionError> {
+        let (asked, end_ms) = (Instant::now(), delia_store::now_ms());
         let live = {
             let mut slot = self.inner.recorder.lock().unwrap();
             slot.take()
@@ -965,8 +983,7 @@ impl Notes {
         };
         let _ = live.wake.send(());
         let _ = live.live_wake.send(());
-        let end_ms = delia_store::now_ms();
-        let statuses = live.recorder.stop_tracks();
+        let statuses = live.recorder.stop_tracks(asked);
         if let Some(monitor) = live.monitor.take() {
             let _ = monitor.join();
         }
@@ -1013,7 +1030,8 @@ impl Notes {
     }
 
     /// R29: changes a note's language while it is recording or failed; the next run uses the new engine, which must
-    /// be installed (R30).
+    /// be installed (R30). The note is saved before memory takes the change, so one that can't be saved is refused
+    /// and the note keeps its language.
     pub fn set_language(
         &self,
         id: &str,
@@ -1021,7 +1039,7 @@ impl Notes {
     ) -> Result<(), ActionError> {
         let kind = delia_speech::EngineKind::for_language(language);
         let mut outcome = Err(ActionError::NoNote);
-        self.inner.update(id, |note| {
+        let saved = self.inner.update_saved(id, |note| {
             if !matches!(note.status, NoteStatus::Recording | NoteStatus::Failed) {
                 outcome = Err(ActionError::Changed);
                 return false;
@@ -1035,7 +1053,11 @@ impl Notes {
             note.language = language;
             changed
         });
-        outcome
+        match saved {
+            Err(_) if outcome.is_err() => outcome,
+            Err(detail) => Err(ActionError::SaveFailed(detail)),
+            Ok(()) => outcome,
+        }
     }
 
     /// Note R11: the user's My notes, in any state of the note. The note is saved before memory takes them, so a failed
@@ -1045,11 +1067,14 @@ impl Notes {
             return Err(ActionError::NoNote);
         }
         self.inner
-            .update_saved(id, |note| note.my_notes = text)
+            .update_saved(id, |note| {
+                note.my_notes = text;
+                true
+            })
             .map_err(ActionError::SaveFailed)
     }
 
-    /// R32: whether the note's audio is still in its folder, ready for another engine.
+    /// R32: whether the note's audio is still in its folder, every source of it, ready for another engine.
     pub fn audio_kept(&self, id: &str) -> bool {
         self.inner.audio_kept(id)
     }
@@ -1166,7 +1191,7 @@ mod tests {
     use delia_store::notes::NoteStore;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, mpsc};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// R38: counts the power requests taken and ended, and holds none.
     #[derive(Default)]
@@ -1527,6 +1552,43 @@ mod tests {
         assert_eq!(notes.stop(), Err(ActionError::NotRecording));
         assert_eq!(power.counts(), (1, 1), "a second Stop ends nothing more");
         assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R13
+    #[test]
+    fn stop_takes_its_time_when_it_is_asked_not_when_the_recorder_is_free() {
+        let (root, notes, _) = counted_notes(
+            "stop-time",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        let before_origin = Instant::now();
+        let id = recording_in_slot(&notes);
+        // A device reopening (R16) holds the recorder when Stop is asked.
+        let reopening = notes.inner.recorder.lock().unwrap();
+        let (asked, asked_ms) = (Instant::now(), delia_store::now_ms());
+        std::thread::scope(|scope| {
+            let stopping = scope.spawn(|| notes.stop());
+            std::thread::sleep(Duration::from_millis(400));
+            drop(reopening);
+            stopping.join().unwrap().unwrap();
+        });
+        let late_ms = notes.get(&id).unwrap().end_ms.unwrap() - asked_ms;
+        assert!(
+            late_ms < 200,
+            "the note ends {late_ms} ms after Stop was asked"
+        );
+        let wav = notes.inner.store.audio_path(&id, SourceKind::Microphone);
+        let wav_ms = delia_audio::wav_len(&wav).unwrap() as u128 * 1000
+            / u128::from(delia_audio::SAMPLE_RATE);
+        let asked_on_timeline = (asked - before_origin).as_millis();
+        assert!(
+            wav_ms < asked_on_timeline + 200,
+            "the WAV runs {wav_ms} ms; Stop was asked at most {asked_on_timeline} ms in"
+        );
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);

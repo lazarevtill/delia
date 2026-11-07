@@ -8,7 +8,7 @@ The app downloader and model setup steps are Windows-only. Mac speech tests and 
 
 - Nobody fetches a model by hand. Guided setup downloads each model set in the background as one of its steps ([Guided setup](setup.md)), and the running step shows how far it is in percent.
 - The sets download one at a time, the speech model a note needs first ([Guided setup](setup.md) R17).
-- A failed download shows why, with Retry. A download that was cut off starts again from the beginning on Retry or at the next launch.
+- A failed download shows why, with Retry. A download that was cut off goes on where it stopped on Retry or at the next launch, when the server allows it.
 
 ## Manifest
 
@@ -29,13 +29,13 @@ Each platform has its own manifest with one row per file, `{"name", "url", "sha2
 
 ## Rules
 
-R1 to R5 describe the Windows downloader. The Python tool shares the size/hash checks, bounded staging writes and replacement behavior of R3 and R4, but uses standard `urllib` redirects and proxies without enforcing R2's host allowlist or reading `net.json`; it closes its staging file without an explicit disk flush. R6 also describes Mac speech's presence check.
+R1 to R5 describe the Windows downloader. The Python tool shares the size/hash checks, bounded staging writes and replacement behavior of R3 and R4, but deletes its `.part` after any failure and always downloads from the start, without R5's resume, and uses standard `urllib` redirects and proxies without enforcing R2's host allowlist or reading `net.json`; it closes its staging file without an explicit disk flush. R6 also describes Mac speech's presence check.
 
 - **R1** A model file is fetched only from its pinned `https` URL in `shared/config/models.json`.
 - **R2** Delia follows a redirect only to an `https` URL whose host is listed in the file's `allowedRedirectHosts`. An entry `*.example.com` matches `example.com` and any host ending in `.example.com`. A `Location` that is a path starting with one `/` keeps the current host; any other relative `Location` is refused. At most `maxRedirects` redirects are followed.
-- **R3** The body is written to `<file>.part`, with writes bounded by the manifest size. The reader allows one extra byte to detect an oversized body. The file is accepted only when its size and sha256 both match. A failure attempts to delete the `.part` and fails the step.
-- **R4** An accepted file is put in place by one rename of its `.part`. There is no retry when another program holds the target; a failed rename fails the step and attempts to delete the `.part`. A file already present with its manifest size and sha256 is not downloaded again; one with other bytes is downloaded again and replaced, so running a model step again, as Run again does, repairs a damaged set.
-- **R5** A new download truncates an earlier `.part` after accepting the HTTP response, then downloads from the start. A cached valid target returns before this cleanup, so a stale `.part` beside it remains.
+- **R3** The body is written to the file's `.part`, `<file>.<the first 16 hex digits of its sha256>.part`, with writes bounded by the manifest size. The reader allows one extra byte to detect an oversized body. The file is accepted only when its size and sha256 both match. A failure fails the step. A size or sha256 mismatch, an oversized body or a `416` answer attempts to delete the `.part`; any other failure, such as a cut-off body or a network error, leaves it for R5.
+- **R4** An accepted file is put in place by one rename of its `.part`. There is no retry when another program holds the target; a failed rename fails the step and leaves the checked `.part`, which the next attempt puts in place without downloading it again (R5). A file already present with its manifest size and sha256 is not downloaded again; one with other bytes is downloaded again and replaced, so running a model step again, as Run again does, repairs a damaged set.
+- **R5** A download goes on from an earlier `.part` of the same file and sha256. Its name carries the sha256, so a `.part` of another version of the file, as a model update in the manifest leaves it, is never resumed: when the download starts, any other `.part` of the file, named after another sha256 or `<file>.part` without one, is deleted. A `.part` with the manifest size and sha256 is put in place with no request. A shorter one is hashed, and every request, on every redirect hop, asks for the rest with `Range: bytes=<its length>-`. A `206` answer whose `Content-Range` starts at that length is appended; one that starts elsewhere fails as a sha256 mismatch (R3). A `200` answer, from a server that ignores the range, truncates the `.part` and is written from the start, and so is the answer when the `.part` is longer than the manifest size or has its size with other bytes. A resumed file whose sha256 then differs, as bytes damaged on disk would make it, is deleted (R3), so the next attempt starts from the beginning. A body that ends before the manifest size is a cut-off download: its bytes stay for the next attempt. A cached valid target returns before any of this, so a stale `.part` beside it remains.
 - **R6** A model set is installed when the set is nonempty and every one of its files is a regular file with its manifest size. This check reads sizes only, so it stays quick; the sha256 is checked when a file is downloaded or a step runs (R3, R4).
 
 ## Settings and defaults
@@ -52,10 +52,10 @@ R1 to R5 describe the Windows downloader. The Python tool shares the size/hash c
 ## Failure and privacy
 
 - A body whose `Content-Length` is over the manifest size is refused before any of it is read (R3). Without that header, reading stops one byte past the manifest size, and a body that reaches it is refused the same way.
-- A failed file fails its setup step with a reason: `setup.fail.checksum` for a size or sha256 mismatch (R3), `setup.fail.redirect` for a refused redirect (R2), and `setup.fail.download` with the error for anything else: an HTTP status other than 200, too many redirects, a body over the manifest size, a network or a disk error.
+- A failed file fails its setup step with a reason: `setup.fail.checksum` for a size or sha256 mismatch (R3), `setup.fail.redirect` for a refused redirect (R2), and `setup.fail.download` with the error for anything else: an HTTP status other than 200, or 206 for a resumed download (R5), too many redirects, a body over the manifest size, a network or a disk error.
 - TLS is checked against the Windows certificate store, so a network that inspects TLS with its own root certificate, installed in Windows, still downloads. Windows also checks that the host's certificate is not revoked ([Privacy](../architecture/privacy.md)).
 - A proxy set in `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY` carries the downloads, else the proxy set by hand in the Windows proxy settings. An automatic proxy setup script is not read.
-- Delia sends a plain GET with its User-Agent, and nothing about the user or their calls. [Privacy](../architecture/privacy.md) lists every host a download reaches.
+- Delia sends a plain GET with its User-Agent, and a `Range` header when it resumes a download (R5), and nothing about the user or their calls. [Privacy](../architecture/privacy.md) lists every host a download reaches.
 
 ## Fixtures
 

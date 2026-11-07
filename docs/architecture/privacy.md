@@ -8,8 +8,8 @@ The Windows app's explicit HTTP client downloads models. It sends no call conten
 
 | Host | When | What it receives |
 |---|---|---|
-| `huggingface.co` | Setup downloads a model file ([Model downloads](../specs/models.md)). | A GET of a pinned model URL, with User-Agent `Delia/<version>`. |
-| `*.hf.co` | A model host redirects to an allowed download host. | A GET of the redirect URL, which may contain a signed query, with the same User-Agent. The rule also allows the base host `hf.co`. |
+| `huggingface.co` | Setup downloads a model file ([Model downloads](../specs/models.md)). | A GET of a pinned model URL, with User-Agent `Delia/<version>`, and the byte range still missing when it resumes a cut-off download. |
+| `*.hf.co` | A model host redirects to an allowed download host. | A GET of the redirect URL, which may contain a signed query, with the same User-Agent and range. The rule also allows the base host `hf.co`. |
 
 The manifest allows these redirect hosts; it does not predict which one a server will choose. The client accepts at most two redirects and requires HTTPS. Its test-only client accepts loopback HTTP without a proxy.
 

@@ -24,17 +24,21 @@ pub struct Listing {
 }
 
 impl NoteStore {
-    /// `<data>/notes`, created.
     /// The notes folder of the data folder, created, with the temp files of a write cut short by a kill removed
     /// from each note's folder.
     pub fn open(dir: &DataDir) -> io::Result<NoteStore> {
-        let store = NoteStore::at(dir.root().join(FOLDER))?;
+        let store = NoteStore::at(NoteStore::folder_in(dir))?;
         if let Ok(entries) = fs::read_dir(&store.root) {
             for entry in entries.flatten() {
                 crate::remove_stale_temps(&entry.path());
             }
         }
         Ok(store)
+    }
+
+    /// `<data>/notes`, the folder `open` keeps the notes in.
+    pub fn folder_in(dir: &DataDir) -> PathBuf {
+        dir.root().join(FOLDER)
     }
 
     /// A note store at `root`, created. For tests.

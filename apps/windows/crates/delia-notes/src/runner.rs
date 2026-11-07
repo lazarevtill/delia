@@ -243,7 +243,14 @@ fn prepare(
             plan.gigaam_chunks.push(gigaam);
         }
     }
-    if detect && first_speech_is_russian(inner, id, plan, state) {
+    let russian = match detect {
+        true => match first_speech_is_russian(inner, id, plan, state) {
+            Ok(russian) => russian,
+            Err(failed) => return Some(failed),
+        },
+        false => false,
+    };
+    if russian {
         match inner.engine_or_wait(id, EngineKind::GigaAm, true) {
             EngineState::Installed => {
                 *kind = EngineKind::GigaAm;
@@ -273,18 +280,33 @@ fn prepare(
 
 /// R29: Parakeet reads the microphone's chunks in order until the words it hears span `detectSeconds`, and the
 /// letters of the words within that span decide. Its decoder and the words of each chunk it read stay in the run,
-/// for the run itself when it stays on Parakeet, and each chunk reports progress (R2). Anything that goes wrong here
-/// keeps Parakeet; the run itself then meets the same problem and fails.
-fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut RunState) -> bool {
+/// for the run itself when it stays on Parakeet, and each chunk reports progress (R2). A decoder that does not load,
+/// or a chunk that can't be read or decoded, fails the run as it would in the run itself (R6, R7), so the words read
+/// before it never decide the engine.
+fn first_speech_is_russian(
+    inner: &Inner,
+    id: &str,
+    plan: &Plan,
+    state: &mut RunState,
+) -> Result<bool, Ev> {
     let Some(mic) = plan.kinds.iter().position(|k| *k == SourceKind::Microphone) else {
-        return false;
+        return Ok(false);
+    };
+    // A detail is only what the OS said: the window words the error from its code, in the user's language.
+    let decode_failed = || Ev::StepFailed {
+        code: ErrorCode::DecodeFailed,
+        detail: String::new(),
     };
     if state.decoder.is_none() {
-        state.decoder = inner.shared_decoder(EngineKind::Parakeet).ok();
+        match inner.shared_decoder(EngineKind::Parakeet) {
+            Ok(found) => state.decoder = Some(found),
+            Err(reason) => {
+                eprintln!("could not create the decoder: {reason}");
+                return Err(decode_failed());
+            }
+        }
     }
-    let Some(decoder) = state.decoder.as_ref() else {
-        return false;
-    };
+    let decoder = state.decoder.as_ref().expect("just built");
     let (detect_seconds, cyrillic_share) = delia_speech::auto_routing();
     let path = inner.store.audio_path(id, SourceKind::Microphone);
     let mut words: Vec<TimedWord> = Vec::new();
@@ -292,12 +314,28 @@ fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut Run
         if chunk.silent {
             continue;
         }
-        let Ok(audio) = read_wav_range(&path, chunk.offset, chunk.len) else {
-            break;
+        let audio = match read_wav_range(&path, chunk.offset, chunk.len) {
+            Ok(audio) if audio.len() == chunk.len => audio,
+            Ok(_) => {
+                eprintln!("chunk {index} of the microphone is past the end of its WAV");
+                return Err(Ev::StepFailed {
+                    code: ErrorCode::AudioUnreadable,
+                    detail: String::new(),
+                });
+            }
+            Err(e) => {
+                return Err(Ev::StepFailed {
+                    code: ErrorCode::AudioUnreadable,
+                    detail: crate::os_detail(
+                        &format!("could not read chunk {index} of the microphone"),
+                        &e,
+                    ),
+                });
+            }
         };
         let Some(found) = decoder.decode(&audio, chunk.offset as f64 / f64::from(SAMPLE_RATE))
         else {
-            break;
+            return Err(decode_failed());
         };
         words.extend(found.iter().cloned());
         state.detected.insert(index, found);
@@ -307,7 +345,7 @@ fn first_speech_is_russian(inner: &Inner, id: &str, plan: &Plan, state: &mut Run
             break;
         }
     }
-    sounds_russian(&words, detect_seconds, cyrillic_share)
+    Ok(sounds_russian(&words, detect_seconds, cyrillic_share))
 }
 
 /// R3, R4, R7: one chunk read and decoded, and its words kept.
@@ -508,6 +546,7 @@ fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
         note.error = None;
         note.speakers = transcript.speakers;
         note.lines = transcript.lines;
+        true
     });
     match saved {
         Ok(()) => Some(Ev::Saved),

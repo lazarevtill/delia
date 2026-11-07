@@ -6,7 +6,7 @@
 //! One recording source: its device, reopened when it fails or changes (R16), and its WAV on the recording's
 //! timeline (R13), written by a thread of its own. The audio callback only queues samples for that thread.
 
-use crate::capture::{Capture, Warnings, levels, warn};
+use crate::capture::{Capture, OpenError, Warnings, levels, warn};
 use crate::device::{default_device, device_id};
 use crate::live::{LiveBuffer, LiveParams};
 use crate::{SAMPLE_RATE, Source, WavWriter, config, lock};
@@ -258,20 +258,21 @@ impl Track {
     }
 
     fn open(&mut self, device: Option<cpal::Device>) {
-        self.last_attempt = Instant::now();
-        self.connected = false;
-        let Some(device) = device else {
-            return;
-        };
+        let (source, origin, warnings) = (self.source, self.origin, Arc::clone(&self.warnings));
         let sink = queue_sink(self.queue.clone(), Arc::clone(&self.warnings));
-        match Capture::start(
-            self.source,
-            device,
-            self.origin,
-            Arc::clone(&self.warnings),
-            sink,
-        ) {
-            Ok(capture) => {
+        self.attempt(move || {
+            device.map(|device| Capture::start(source, device, origin, warnings, sink))
+        });
+    }
+
+    /// One open attempt: `start` opens the device, `None` when the source has none. R16: the wait for the next one
+    /// runs from the end of this one, so an open the driver answers only after `deviceAnswerMs`, longer than
+    /// `reopenAfterMs`, is not tried again at once.
+    fn attempt(&mut self, start: impl FnOnce() -> Option<Result<Capture, OpenError>>) {
+        self.connected = false;
+        match start() {
+            None => {}
+            Some(Ok(capture)) => {
                 self.opened = capture.id.clone();
                 self.connected = true;
                 self.device = capture.name.clone();
@@ -280,7 +281,7 @@ impl Track {
                 }
                 self.capture = Some(capture);
             }
-            Err(e) => {
+            Some(Err(e)) => {
                 self.opened = None;
                 eprintln!(
                     "could not open the {} device: {e}",
@@ -288,10 +289,11 @@ impl Track {
                 );
             }
         }
+        self.last_attempt = Instant::now();
     }
 
     /// R16: reopens the source on its current device when its stream failed, its device disappeared or the default
-    /// moved, at most once per `reopenAfterMs`. A changed device is `disconnected` (R17).
+    /// moved, `reopenAfterMs` or more after the previous attempt ended. A changed device is `disconnected` (R17).
     pub fn refresh(&mut self) {
         if self.paused {
             return;
@@ -478,6 +480,7 @@ fn recovery_needed(
 #[cfg(test)]
 mod tests {
     use super::{Channel, Track, TrackStatus, queue_sink, recovery_needed};
+    use crate::capture::OpenError;
     use crate::wav::temp_path;
     use crate::{SAMPLE_RATE, Source, config, read_wav};
     use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
@@ -978,6 +981,27 @@ mod tests {
         );
         drop(track);
         let _ = std::fs::remove_file(path);
+    }
+
+    // spec: recording R16
+    #[test]
+    fn the_reopen_wait_runs_from_the_end_of_the_attempt() {
+        let path = temp_path("reopen-wait.wav");
+        let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
+        // An open that the driver answers late, as one that times out after `deviceAnswerMs` does.
+        let slow = Duration::from_millis(300);
+        let asked = Instant::now();
+        track.attempt(|| {
+            std::thread::sleep(slow);
+            Some(Err(OpenError::NoAnswer(300)))
+        });
+        assert!(
+            track.last_attempt >= asked + slow,
+            "the next attempt waits reopenAfterMs from the end of this one, not from its start"
+        );
+        assert!(!track.status().connected);
+        drop(track);
+        std::fs::remove_file(path).unwrap();
     }
 
     // spec: recording R16
