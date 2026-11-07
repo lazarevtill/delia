@@ -1,61 +1,31 @@
-// The main window (Mac design 6): a sidebar with Home, Notes, Settings, and Setup until setup is complete. While the
-// window is open Delia is a regular app with a Dock icon; once it closes, Delia is only its menu-bar icon again.
+// The main window (Mac design 6): a sidebar with Home, the notes grouped by day, Settings, and Setup while setup was
+// not complete at launch; the note as the document. While the window is open Delia is a regular app with a Dock icon;
+// once it closes, Delia is only its menu-bar icon again.
 
 import AppKit
 import DeliaStore
 import SwiftUI
 
-enum Page: String, CaseIterable, Identifiable {
-    case home, notes, settings, setup
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .home: S.pageHome()
-        case .notes: S.pageNotes()
-        case .settings: S.pageSettings()
-        case .setup: S.pageSetup()
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .home: "house"
-        case .notes: "doc.text"
-        case .settings: "gearshape"
-        case .setup: "checklist"
-        }
-    }
-}
-
 struct MainWindow: View {
-    let setup: SetupController
-    @State private var page: Page?
-
-    init(setup: SetupController) {
-        self.setup = setup
-        // If setup was not complete at launch, the window opens on Setup (setup R13). The launch state, not the live
-        // one: the steps finish within milliseconds, and the page must not depend on which event SwiftUI handles first.
-        _page = State(initialValue: setup.completeAtLaunch ? .home : .setup)
-    }
+    let runtime: AppRuntime
+    @Bindable var library: NotesLibrary
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         NavigationSplitView {
-            List(Page.allCases.filter { $0 != .setup || !setup.completeAtLaunch }, selection: $page) { page in
-                Label(page.title, systemImage: page.symbol)
-            }
-            .accessibilityLabel(S.navLabel())
+            Sidebar(runtime: runtime, library: library)
         } detail: {
-            switch page ?? .home {
-            case .home: HomePage(setup: setup, page: $page)
-            case .notes: NotesPage()
-            case .settings: SettingsPage(setup: setup)
-            case .setup: SetupPage(setup: setup)
+            Group {
+                switch library.selection ?? .page(.home) {
+                case .page(.home): HomePage(runtime: runtime, library: library)
+                case .page(.settings): SettingsPage(runtime: runtime)
+                case .page(.setup): SetupPage(setup: runtime.setup)
+                case .note: NotePage(runtime: runtime, library: library)
+                }
             }
-        }
-        .safeAreaInset(edge: .bottom) {
-            CaptureControls(recording: AppRuntime.shared.recording, permissions: AppRuntime.shared.permissions).padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scrollContentBackground(.hidden) // the pages' forms sit on the brand background too
+            .background(hexColor(scheme == .dark ? runtime.mascot.colours.tokens.dark.bg : runtime.mascot.colours.tokens.light.bg))
         }
         .onAppear {
             NSApp.setActivationPolicy(.regular)
@@ -67,12 +37,18 @@ struct MainWindow: View {
             NSApp.setActivationPolicy(.accessory)
             report(nil)
         }
-        .onChange(of: page, initial: true) { report(page ?? .home) }
+        .onChange(of: library.selection, initial: true) { report(library.selection ?? .page(.home)) }
     }
 
-    /// With the launch argument `-DeliaRunCheck <file>`, the page the window shows, or `closed`, goes to `<file>`
-    /// (docs/platforms/mac.md, The run check).
-    private func report(_ page: Page?) {
-        RunCheckReport.shared.write(page?.rawValue ?? "closed")
+    /// With the launch argument `-DeliaRunCheck <file>`, the page the window shows (`home`, `settings`, `setup` or
+    /// `note`), or `closed`, goes to `<file>` (docs/platforms/mac.md, The run check).
+    private func report(_ selection: Selection?) {
+        let name: String
+        switch selection {
+        case .page(let page)?: name = page.rawValue
+        case .note?: name = "note"
+        case nil: name = "closed"
+        }
+        RunCheckReport.shared.write(name)
     }
 }

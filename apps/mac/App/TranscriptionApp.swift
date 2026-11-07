@@ -31,6 +31,13 @@ struct TransferSettings:Decodable {
     private(set) var gaps:[CaptureSource:Int]=[:]
     private var bridge:SetupModelBridge?
     private var lastSequence=0
+    /// Each note the transcription saves, and each change to whether a note keeps its audio, for the notes list.
+    var noteSaved:(StoredNote)->Void = {_ in}
+    var availabilityChanged:(String,Bool)->Void = {_,_ in}
+    // Per note, so a selection restores what is current: the waiting flag, the current run's token and its last progress.
+    private var pendingByNote:Set<String>=[]
+    private var tokenByNote:[String:RunToken]=[:]
+    private var progressByNote:[String:RunProgress]=[:]
     var atBottom=true
     var anchor:ViewportAnchor?
     init(store:NoteStore,models:URL,settings:TranscriptionSettings,speech:Data,manifestData:Data,
@@ -63,7 +70,9 @@ struct TransferSettings:Decodable {
         recording.transcription=coordinator
         recording.retentionChanged={[weak self] in self?.retention($0)}
         coordinator.waiting={[weak self] id,value in
-            guard let self,self.transcript.noteID==id else{return};self.lastSequence+=1
+            guard let self else{return}
+            if value {self.pendingByNote.insert(id)} else {self.pendingByNote.remove(id)}
+            guard self.transcript.noteID==id else{return};self.lastSequence+=1
             self.transcript.pending(value,stamp:.init(noteID:id,epoch:self.transcript.epoch,sequence:self.lastSequence))
         }
         setup.modelSkipped={[weak self] id in
@@ -81,21 +90,39 @@ struct TransferSettings:Decodable {
                 else {self.coordinator.retryModels(step.set)}
             }
         }
-        coordinator.runStarted={[weak self] token in guard let self,self.transcript.noteID==token.id else{return};self.progress.expect(token)}
+        coordinator.runStarted={[weak self] token in
+            guard let self else{return}
+            self.tokenByNote[token.id]=token;self.progressByNote[token.id]=nil // a new run: the note's earlier progress is gone
+            if self.transcript.noteID==token.id {self.progress.expect(token)}
+        }
         coordinator.liveGap={[weak self] source,count in self?.gaps[source,default:0]+=count}
     }
     // Plan 4 aggregates the two visible surfaces and calls this on visibility transitions.
     func setLiveViewVisible(_ visible:Bool){coordinator.setLiveViewVisible(visible)}
-    func select(_ note:StoredNote){transcript.select(note);lastSequence=0;refreshAvailability(note)}
-    private func refreshAvailability(_ note:StoredNote) {
-        Task {let kept=(try? await coordinator.store.audioKept(note.header)) ?? false;availability[note.header.id]=kept}
+    func select(_ note:StoredNote){
+        transcript.select(note);lastSequence=0;refreshAvailability(note)
+        let id=note.header.id
+        if pendingByNote.contains(id) {lastSequence+=1;transcript.pending(true,stamp:.init(noteID:id,epoch:transcript.epoch,sequence:lastSequence))}
+        if let token=tokenByNote[id] {
+            progress.expect(token)
+            if let cached=progressByNote[id] {progress.receive(cached)}
+        } else {progress.clear()}
     }
-    private func retention(_ values:[AudioAvailability]){for value in values{availability[value.id]=value.audioKept}}
+    private func refreshAvailability(_ note:StoredNote) {
+        Task {
+            let kept=(try? await coordinator.store.audioKept(note.header)) ?? false
+            availability[note.header.id]=kept;availabilityChanged(note.header.id,kept)
+        }
+    }
+    private func retention(_ values:[AudioAvailability]){for value in values{availability[value.id]=value.audioKept;availabilityChanged(value.id,value.audioKept)}}
     private func receive(_ event:RunProgress) {
+        guard tokenByNote[event.token.id]==event.token else{return} // only the current run's events are kept
+        if event.sequence>(progressByNote[event.token.id]?.sequence ?? 0) {progressByNote[event.token.id]=event}
         guard transcript.noteID==event.token.id else{return}
         progress.receive(event)
     }
     private func receive(_ note:StoredNote) {
+        noteSaved(note)
         refreshAvailability(note)
         guard transcript.noteID==note.header.id else{return}
         lastSequence+=1

@@ -19,10 +19,21 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/Generated/Strings.swift', 'apps/mac/AppTests/RecordingControllerTests.swift',
                      'apps/mac/AppTests/CaptureRunCheckTests.swift', 'apps/mac/AppTests/MascotArtTests.swift',
                      'apps/mac/AppTests/MascotResourcesTests.swift', 'apps/mac/AppTests/MascotMotionTests.swift',
-                     'apps/mac/AppTests/AppSettingsTests.swift', 'apps/mac/AppTests/LaunchAtLoginTests.swift']:
+                     'apps/mac/AppTests/AppSettingsTests.swift', 'apps/mac/AppTests/LaunchAtLoginTests.swift',
+                     # The notes list, the feed and the views, so they compile where the controllers do, with the
+                     # transcription they read and a test-only AppRuntime.
+                     'apps/mac/App/Selection.swift', 'apps/mac/App/AppLog.swift', 'apps/mac/App/NotesLibrary.swift',
+                     'apps/mac/App/RecordingFeed.swift', 'apps/mac/App/Elapsed.swift', 'apps/mac/App/UIState.swift',
+                     'apps/mac/App/Observe.swift', 'apps/mac/App/TranscriptionApp.swift', 'apps/mac/App/MainWindow.swift',
+                     'apps/mac/App/CaptureControls.swift', 'apps/mac/App/Pages/Sidebar.swift', 'apps/mac/App/Pages/HomePage.swift',
+                     'apps/mac/App/Pages/NotePage.swift', 'apps/mac/App/Pages/SettingsPage.swift', 'apps/mac/App/Pages/SetupPage.swift',
+                     'apps/mac/App/Pages/StepList.swift', 'apps/mac/AppTests/HostRuntime.swift',
+                     'apps/mac/AppTests/NotesLibraryTests.swift', 'apps/mac/AppTests/ObservedTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
     # The tests read these from the package root, as they read them from the checkout.
     for relative in ['shared/config/recording.json', 'shared/config/presence.json', 'shared/brand/tokens/delia-colours.json',
+                     'shared/config/setup.json', 'shared/config/model-steps-mac.json', 'shared/config/transcription-mac.json',
+                     'shared/config/speech.json', 'shared/config/models-mac.json', 'shared/config/net.json', 'shared/config/storage.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
         (package / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / relative, package / relative)
@@ -36,6 +47,7 @@ let package = Package(name: "CaptureControllerChecks", platforms: [.macOS(.v26)]
         .product(name: "DeliaCore", package: "DeliaCore"),
         .product(name: "DeliaAudio", package: "DeliaKit"),
         .product(name: "DeliaStore", package: "DeliaKit"),
+        .product(name: "DeliaNet", package: "DeliaKit"),
         .product(name: "DeliaNotes", package: "DeliaKit"),
         .product(name: "DeliaSpeech", package: "DeliaKit")], path: "Tests")])
 '''.replace('CORE', core).replace('KIT', kit))

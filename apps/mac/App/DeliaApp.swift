@@ -20,11 +20,18 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     /// The mascot's art, colours and timings, read once here (docs/brand/identity.md).
     let mascot: MascotResources
     let transcription: TranscriptionApp
+    /// The notes list (headers only) and what the menu knows of the recording.
+    let library: NotesLibrary
+    let feed: RecordingFeed
+    let ui = UIState()
+    private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
-                 mascot: MascotResources, transcription: TranscriptionApp) {
+                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
-        self.transcription = transcription
+        self.transcription = transcription; self.library = library; self.feed = feed
     }
+    /// Keeps an observation bridge for the life of the app.
+    func install(_ observed: Observed) { observations.append(observed) }
     private static func make() -> AppRuntime {
         do {
             let candidate = try checkDataURL(UserDefaults.standard.string(forKey: "DeliaCheckData"),
@@ -60,8 +67,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
                 settings: settings, speech: Data(contentsOf: speech), manifestData: Data(contentsOf: manifest), transfer: bundled("net"),
                 storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup)
+            let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
+            connectNotes(recording: recording, transcription: transcription, library: library, feed: feed)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
-                              transcription: transcription)
+                              transcription: transcription, library: library, feed: feed)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -80,7 +89,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     init() { _ = AppRuntime.shared }
     var body: some Scene {
         MenuBarExtra {
-            CaptureControls(recording: AppRuntime.shared.recording, permissions: AppRuntime.shared.permissions)
+            // The menu's content exists only while the menu is open.
+            CaptureControls(runtime: AppRuntime.shared, library: AppRuntime.shared.library, visible: true)
             Divider()
             Button(S.trayOpen()) { delegate.showWindow() }
             Button(S.trayQuit()) { NSApp.terminate(nil) }
@@ -96,6 +106,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         runtime.gate.install { [weak self] in self?.showWindow() }
         runtime.setup.start()
         if !runtime.setup.completeAtLaunch { showWindow() }
+        runtime.install(Observed { runtime.feed.pauseStateChanged(runtime.recording.pauseState) })
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {
             instanceCheckTask = Task {
@@ -122,6 +133,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 let alert = NSAlert(); alert.messageText = S.appName(); alert.informativeText = S.errorUnexpected(error.localizedDescription)
                 alert.runModal(); NSApp.terminate(nil); return
             }
+            // One listing, after recovery saved its notes; while setup was not complete at launch and there is no
+            // note, a blank note opens (Mac design 12).
+            await runtime.library.reload()
+            if !runtime.setup.completeAtLaunch { await runtime.library.openFirstLaunchNote() }
             await runtime.permissions.firstLaunch()
             #if DEBUG
             if let file = UserDefaults.standard.string(forKey: "DeliaCaptureCheck") {
@@ -145,14 +160,22 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             w.title = S.appName(); w.isReleasedWhenClosed = false; w.delegate = self
-            w.contentView = NSHostingView(rootView: MainWindow(setup: AppRuntime.shared.setup))
+            w.contentView = NSHostingView(rootView: MainWindow(runtime: AppRuntime.shared, library: AppRuntime.shared.library))
             w.center(); window = w
         }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
     func windowWillClose(_ notification: Notification) {
+        AppRuntime.shared.ui.windowOnScreen = false
         window?.contentView = nil; window = nil; NSApp.hide(nil); NSApp.setActivationPolicy(.accessory)
+    }
+    // The window is on screen while it is visible and not miniaturized; the elapsed time ticks only then.
+    func windowDidChangeOcclusionState(_ notification: Notification) { windowVisibilityChanged() }
+    func windowDidMiniaturize(_ notification: Notification) { windowVisibilityChanged() }
+    func windowDidDeminiaturize(_ notification: Notification) { windowVisibilityChanged() }
+    private func windowVisibilityChanged() {
+        AppRuntime.shared.ui.windowOnScreen = window.map { $0.occlusionState.contains(.visible) && !$0.isMiniaturized } ?? false
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let recording = AppRuntime.shared.recording

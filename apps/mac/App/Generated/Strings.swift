@@ -50,12 +50,6 @@ enum S {
         return pick(en, ru)
     }
 
-    static func pageNotes() -> String {
-        let en = "Notes"
-        let ru = "Заметки"
-        return pick(en, ru)
-    }
-
     static func pageSettings() -> String {
         let en = "Settings"
         let ru = "Настройки"
@@ -254,12 +248,6 @@ enum S {
         return fill(pick(en, ru), [a0, a1])
     }
 
-    static func notesEmpty() -> String {
-        let en = "No notes yet"
-        let ru = "Заметок пока нет"
-        return pick(en, ru)
-    }
-
     static func trayOpen() -> String {
         let en = "Open Delia"
         let ru = "Открыть Delia"
@@ -336,6 +324,18 @@ enum S {
         let en = "Paused"
         let ru = "На паузе"
         return pick(en, ru)
+    }
+
+    static func recordElapsed(_ a0: String) -> String {
+        let en = "Recording · {0}"
+        let ru = "Запись · {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func recordPausedElapsed(_ a0: String) -> String {
+        let en = "Paused · {0}"
+        let ru = "На паузе · {0}"
+        return fill(pick(en, ru), [a0])
     }
 
     static func recordSourceMicrophone() -> String {

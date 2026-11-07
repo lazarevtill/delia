@@ -37,7 +37,7 @@ def wait_for(text):
 try:
     wait_for('closed')
     second = subprocess.run([str(app), '-DeliaCheckData', str(trap)], timeout=config['timeoutSeconds'], check=True)
-    wait_for('setup')
+    wait_for('note')
     assert not trap.exists(), 'second process touched its data folder'
     print('PASS secondary exit 0, data untouched, primary window reopened')
 
@@ -72,7 +72,7 @@ try:
     assert not outside.exists(), 'symlink escape created outside data'
     print('PASS Debug rejects a symlink escaping the checkout without creating its target')
     (folder / 'result.json').write_text(json.dumps({
-        'secondExit': second.returncode, 'dataUntouched': True, 'window': 'setup',
+        'secondExit': second.returncode, 'dataUntouched': True, 'window': 'note',
         'timeoutExit': timeout_exit, 'releaseExit': release_exit, 'symlinkRejected': True,
     }) + '\n')
 finally:

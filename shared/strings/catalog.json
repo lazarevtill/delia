@@ -18,7 +18,10 @@
     },
     "page.notes": {
       "en": "Notes",
-      "ru": "Заметки"
+      "ru": "Заметки",
+      "platforms": [
+        "windows"
+      ]
     },
     "page.settings": {
       "en": "Settings",
@@ -157,7 +160,10 @@
     },
     "notes.empty": {
       "en": "No notes yet",
-      "ru": "Заметок пока нет"
+      "ru": "Заметок пока нет",
+      "platforms": [
+        "windows"
+      ]
     },
     "tray.open": {
       "en": "Open Delia",
@@ -210,6 +216,20 @@
     "record.paused": {
       "en": "Paused",
       "ru": "На паузе"
+    },
+    "record.elapsed": {
+      "en": "Recording · {0}",
+      "ru": "Запись · {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "record.paused-elapsed": {
+      "en": "Paused · {0}",
+      "ru": "На паузе · {0}",
+      "platforms": [
+        "mac"
+      ]
     },
     "record.source.microphone": {
       "en": "Microphone",

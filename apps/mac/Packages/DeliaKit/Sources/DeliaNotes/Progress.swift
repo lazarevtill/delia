@@ -17,6 +17,7 @@ public struct RunProgress:Sendable,Equatable {
     private var expected:RunToken?
     public init() {}
     public func expect(_ token:RunToken){expected=token;value=nil}
+    public func clear(){expected=nil;value=nil}
     public func receive(_ event:RunProgress) {
         guard expected==event.token,event.sequence>(value?.sequence ?? 0),event.completed>=0,event.total>=event.completed else {return}
         value=event
