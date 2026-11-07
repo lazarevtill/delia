@@ -2,7 +2,7 @@
 
 The static states and three animated SVG references in `shared/brand/mascot/`, and their reduced-motion branches.
 
-Neither app loads these animations. Both use a still solid tray icon; Windows shows recording state in its controls. There is no animated meeting-detection, blink or ready-state code in either app.
+Neither app loads these animations. Both tray icons are still: the Mac's is the solid art, and Windows' is the solid art at rest and the recording art while recording. There is no animated meeting-detection, blink or ready-state code in either app.
 
 ## Reference assets
 

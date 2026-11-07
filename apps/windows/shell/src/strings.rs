@@ -282,6 +282,30 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn tray_last_note() -> String {
+        let en = "Open last note";
+        let ru = "Открыть последнюю заметку";
+        pick(en, ru).to_string()
+    }
+
+    pub fn tray_recording(a0: &str) -> String {
+        let en = "Recording {0}";
+        let ru = "Идёт запись {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn tray_paused(a0: &str) -> String {
+        let en = "Paused {0}";
+        let ru = "На паузе {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn tray_source(a0: &str, a1: &str) -> String {
+        let en = "{0}: {1}";
+        let ru = "{0}: {1}";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
     pub fn error_data_folder(a0: &str, a1: &str) -> String {
         let en = "Delia can't create its data folder {0}: {1}";
         let ru = "Delia не может создать папку данных {0}: {1}";

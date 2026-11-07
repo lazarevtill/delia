@@ -160,6 +160,22 @@
       "en": "Quit Delia",
       "ru": "Выйти из Delia"
     },
+    "tray.last-note": {
+      "en": "Open last note",
+      "ru": "Открыть последнюю заметку"
+    },
+    "tray.recording": {
+      "en": "Recording {0}",
+      "ru": "Идёт запись {0}"
+    },
+    "tray.paused": {
+      "en": "Paused {0}",
+      "ru": "На паузе {0}"
+    },
+    "tray.source": {
+      "en": "{0}: {1}",
+      "ru": "{0}: {1}"
+    },
     "error.data-folder": {
       "en": "Delia can't create its data folder {0}: {1}",
       "ru": "Delia не может создать папку данных {0}: {1}"

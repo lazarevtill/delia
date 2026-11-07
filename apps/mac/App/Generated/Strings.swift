@@ -266,6 +266,30 @@ enum S {
         return pick(en, ru)
     }
 
+    static func trayLastNote() -> String {
+        let en = "Open last note"
+        let ru = "Открыть последнюю заметку"
+        return pick(en, ru)
+    }
+
+    static func trayRecording(_ a0: String) -> String {
+        let en = "Recording {0}"
+        let ru = "Идёт запись {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func trayPaused(_ a0: String) -> String {
+        let en = "Paused {0}"
+        let ru = "На паузе {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func traySource(_ a0: String, _ a1: String) -> String {
+        let en = "{0}: {1}"
+        let ru = "{0}: {1}"
+        return fill(pick(en, ru), [a0, a1])
+    }
+
     static func errorDataFolder(_ a0: String, _ a1: String) -> String {
         let en = "Delia can't create its data folder {0}: {1}"
         let ru = "Delia не может создать папку данных {0}: {1}"

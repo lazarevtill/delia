@@ -1,0 +1,83 @@
+{
+  "rules": ["R37"],
+  "cases": [
+    {
+      "name": "at rest before the first call: Open last note is disabled",
+      "status": {"recording": null, "elapsedMs": 0, "paused": false, "sources": []},
+      "lastNote": false,
+      "menu": [
+        {"item": "command", "command": "record", "enabled": true},
+        {"item": "separator"},
+        {"item": "command", "command": "open", "enabled": true},
+        {"item": "command", "command": "lastNote", "enabled": false},
+        {"item": "separator"},
+        {"item": "command", "command": "quit", "enabled": true}
+      ]
+    },
+    {
+      "name": "at rest after a call",
+      "status": {"recording": null, "elapsedMs": 0, "paused": false, "sources": []},
+      "lastNote": true,
+      "menu": [
+        {"item": "command", "command": "record", "enabled": true},
+        {"item": "separator"},
+        {"item": "command", "command": "open", "enabled": true},
+        {"item": "command", "command": "lastNote", "enabled": true},
+        {"item": "separator"},
+        {"item": "command", "command": "quit", "enabled": true}
+      ]
+    },
+    {
+      "name": "the first call recording, the computer's sound not connected: the note being recorded is the last note",
+      "status": {
+        "recording": "1762070400000",
+        "elapsedMs": 61000,
+        "paused": false,
+        "sources": [
+          {"kind": "microphone", "connected": true, "device": "Microphone Array"},
+          {"kind": "system", "connected": false, "device": "Speakers"}
+        ]
+      },
+      "lastNote": false,
+      "menu": [
+        {"item": "elapsed", "ms": 61000, "paused": false},
+        {"item": "source", "kind": "microphone", "device": "Microphone Array", "paused": false},
+        {"item": "source", "kind": "system", "device": null, "paused": false},
+        {"item": "separator"},
+        {"item": "command", "command": "stop", "enabled": true},
+        {"item": "command", "command": "pause", "enabled": true},
+        {"item": "separator"},
+        {"item": "command", "command": "open", "enabled": true},
+        {"item": "command", "command": "lastNote", "enabled": true},
+        {"item": "separator"},
+        {"item": "command", "command": "quit", "enabled": true}
+      ]
+    },
+    {
+      "name": "paused: Resume takes Pause's place, both sources are paused and the time keeps counting",
+      "status": {
+        "recording": "1762070400000",
+        "elapsedMs": 3725000,
+        "paused": true,
+        "sources": [
+          {"kind": "microphone", "connected": false, "device": "Microphone Array"},
+          {"kind": "system", "connected": false, "device": "Speakers"}
+        ]
+      },
+      "lastNote": true,
+      "menu": [
+        {"item": "elapsed", "ms": 3725000, "paused": true},
+        {"item": "source", "kind": "microphone", "device": null, "paused": true},
+        {"item": "source", "kind": "system", "device": null, "paused": true},
+        {"item": "separator"},
+        {"item": "command", "command": "stop", "enabled": true},
+        {"item": "command", "command": "resume", "enabled": true},
+        {"item": "separator"},
+        {"item": "command", "command": "open", "enabled": true},
+        {"item": "command", "command": "lastNote", "enabled": true},
+        {"item": "separator"},
+        {"item": "command", "command": "quit", "enabled": true}
+      ]
+    }
+  ]
+}

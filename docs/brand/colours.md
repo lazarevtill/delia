@@ -40,6 +40,6 @@ The WCAG 2.2 AA threshold for normal text is 4.5:1. Every foreground listed in t
 | light / accent | 5.26:1 | 5.72:1 |
 
 - Coral and peach on the light background have ratios of 2.18:1 and 1.42:1. They do not meet the normal-text threshold. Windows currently uses coral for error text in `apps/windows/ui/src/components/RecordControl.svelte`, `apps/windows/ui/src/pages/Notes.svelte` and `apps/windows/ui/src/pages/Settings.svelte`. The table is not a claim that every rendered UI foreground passes.
-- The recording-dot asset is detached from the coral body. Neither app selects that tray asset while recording ([Brand identity](identity.md)).
+- The recording-dot asset is detached from the coral body. Windows shows that tray asset while recording; the Mac does not ([Brand identity](identity.md)).
 
 Reference: [WCAG 2.2, contrast (minimum)](https://www.w3.org/TR/WCAG22/#contrast-minimum).

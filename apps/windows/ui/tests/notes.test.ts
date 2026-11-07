@@ -45,11 +45,13 @@ test("minutes count a short call as one and round up", () => {
 // The shell's Rust test serializes each event into this same fixture, so a shape the window does not read fails
 // one side or the other: here at type-check time, there at `cargo test`.
 const changed: NotesChanged = events["notes-changed"];
+const openNote: NotesChanged = events["open-note"];
 const progressEvent = events["notes-progress"] as ProgressView;
 const recorderStatus = events["recorder-status"] as StatusView;
 
 test("the events carry what the window reads", () => {
   assert.equal(changed.id, "1762070400000");
+  assert.equal(openNote.id, "1762070400000");
   assert.equal(progressLabel(progressEvent.stage, progressEvent.doneMs, progressEvent.totalMs), S.notesStageMicrophone("0:28", "1:00"));
   assert.equal(recorderStatus.sources[0].level, 120);
 });
