@@ -63,10 +63,10 @@ impl Recorder {
         }
     }
 
-    /// R13: stops both tracks at one stop time, read before either device closes (closing one can take half a second),
-    /// padding each WAV to it, and returns their final states.
-    pub(crate) fn stop_tracks(&mut self) -> Vec<TrackStatus> {
-        let at = self.origin.elapsed();
+    /// R13: stops both tracks at one stop time, `asked`, read before either device closes (closing one can take half a
+    /// second), cutting back or padding each WAV to it, and returns their final states.
+    pub(crate) fn stop_tracks(&mut self, asked: Instant) -> Vec<TrackStatus> {
+        let at = asked.saturating_duration_since(self.origin);
         self.tracks
             .iter_mut()
             .map(|track| track.stop_at(at))

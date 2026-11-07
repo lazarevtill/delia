@@ -796,7 +796,7 @@ impl Notes {
         let opened = opened_sources(&recorder.statuses())
             .and_then(|sources| self.inner.opened(&begun, sources));
         if let Err(e) = opened {
-            recorder.stop_tracks();
+            recorder.stop_tracks(Instant::now());
             self.inner.undo(&begun);
             return Err(e);
         }
@@ -968,10 +968,12 @@ impl Notes {
             .expect("the live transcript thread")
     }
 
-    /// Stops the recording, pins its end time and final sources, and hands the note to the runner. The tracks stop and
-    /// the end is taken at once; the watch and live threads, which can no longer reach the tracks, are joined after,
-    /// so a live engine still loading delays only the hand-over.
+    /// Stops the recording, pins its end time and final sources, and hands the note to the runner. R13: the end is
+    /// when Stop is asked, read before it waits for the recorder, which a device reopening (R16) holds for up to
+    /// `deviceAnswerMs`; the tracks are cut back or padded to it. The watch and live threads, which can no longer
+    /// reach the tracks, are joined after, so a live engine still loading delays only the hand-over.
     pub fn stop(&self) -> Result<(), ActionError> {
+        let (asked, end_ms) = (Instant::now(), delia_store::now_ms());
         let live = {
             let mut slot = self.inner.recorder.lock().unwrap();
             slot.take()
@@ -981,8 +983,7 @@ impl Notes {
         };
         let _ = live.wake.send(());
         let _ = live.live_wake.send(());
-        let end_ms = delia_store::now_ms();
-        let statuses = live.recorder.stop_tracks();
+        let statuses = live.recorder.stop_tracks(asked);
         if let Some(monitor) = live.monitor.take() {
             let _ = monitor.join();
         }
@@ -1190,7 +1191,7 @@ mod tests {
     use delia_store::notes::NoteStore;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, mpsc};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// R38: counts the power requests taken and ended, and holds none.
     #[derive(Default)]
@@ -1551,6 +1552,43 @@ mod tests {
         assert_eq!(notes.stop(), Err(ActionError::NotRecording));
         assert_eq!(power.counts(), (1, 1), "a second Stop ends nothing more");
         assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R13
+    #[test]
+    fn stop_takes_its_time_when_it_is_asked_not_when_the_recorder_is_free() {
+        let (root, notes, _) = counted_notes(
+            "stop-time",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        let before_origin = Instant::now();
+        let id = recording_in_slot(&notes);
+        // A device reopening (R16) holds the recorder when Stop is asked.
+        let reopening = notes.inner.recorder.lock().unwrap();
+        let (asked, asked_ms) = (Instant::now(), delia_store::now_ms());
+        std::thread::scope(|scope| {
+            let stopping = scope.spawn(|| notes.stop());
+            std::thread::sleep(Duration::from_millis(400));
+            drop(reopening);
+            stopping.join().unwrap().unwrap();
+        });
+        let late_ms = notes.get(&id).unwrap().end_ms.unwrap() - asked_ms;
+        assert!(
+            late_ms < 200,
+            "the note ends {late_ms} ms after Stop was asked"
+        );
+        let wav = notes.inner.store.audio_path(&id, SourceKind::Microphone);
+        let wav_ms = delia_audio::wav_len(&wav).unwrap() as u128 * 1000
+            / u128::from(delia_audio::SAMPLE_RATE);
+        let asked_on_timeline = (asked - before_origin).as_millis();
+        assert!(
+            wav_ms < asked_on_timeline + 200,
+            "the WAV runs {wav_ms} ms; Stop was asked at most {asked_on_timeline} ms in"
+        );
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);
