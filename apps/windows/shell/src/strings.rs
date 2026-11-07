@@ -534,6 +534,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn notes_jump_to_live() -> String {
+        let en = "Jump to live";
+        let ru = "К последним строкам";
+        pick(en, ru).to_string()
+    }
+
     pub fn notes_unreadable(a0: &str) -> String {
         let en = "{0} notes could not be opened. Their files were left untouched.";
         let ru = "Не удалось открыть заметок: {0}. Их файлы не тронуты.";

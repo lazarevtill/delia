@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  atBottom,
   clock,
   errorLabel,
+  jumpToLive,
   latest,
   minutes,
   newerStatus,
@@ -137,4 +139,23 @@ test("a draft opens with the cursor in My notes, a note with a recording does no
   for (const status of ["recording", "processing", "ready", "failed"] as const) {
     assert.equal(startsInMyNotes({ ...note, status }), false, status);
   }
+});
+
+// spec: recording R34
+test("the live transcript follows only from the bottom, and Jump to live shows while it does not", () => {
+  // A 1000 px page in a 400 px window: at the bottom only when scrolled 600 px, or within the pixel a scaled display
+  // leaves; a page that fits is always at its bottom.
+  assert.equal(atBottom(600, 400, 1000), true);
+  assert.equal(atBottom(599.5, 400, 1000), true, "a fractional scroll position");
+  assert.equal(atBottom(598, 400, 1000), false, "reading older lines");
+  assert.equal(atBottom(0, 400, 300), true);
+  const note = fixture();
+  const recording = { ...note, status: "recording" as const };
+  assert.equal(jumpToLive(recording, false), true);
+  assert.equal(jumpToLive(recording, true), false, "already following");
+  assert.equal(jumpToLive({ ...recording, lines: [] }, false), false, "no live line to jump to");
+  for (const status of ["draft", "processing", "ready", "failed"] as const) {
+    assert.equal(jumpToLive({ ...note, status }, false), false, status);
+  }
+  assert.equal(jumpToLive(null, false), false);
 });

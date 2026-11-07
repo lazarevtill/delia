@@ -423,6 +423,11 @@ export const S = {
     const ru = "Речь не распознана.";
     return pick(en, ru);
   },
+  notesJumpToLive(): string {
+    const en = "Jump to live";
+    const ru = "К последним строкам";
+    return pick(en, ru);
+  },
   notesUnreadable(a0: string): string {
     const en = "{0} notes could not be opened. Their files were left untouched.";
     const ru = "Не удалось открыть заметок: {0}. Их файлы не тронуты.";

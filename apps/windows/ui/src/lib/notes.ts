@@ -65,6 +65,19 @@ export function startsInMyNotes(note: NoteFile): boolean {
   return note.status === "draft";
 }
 
+/**
+ * Recording R34: whether a scroller shows its bottom. The pixel of slack is the fractional scroll position a scaled
+ * display leaves; a page that fits shows its bottom.
+ */
+export function atBottom(scrollTop: number, clientHeight: number, scrollHeight: number): boolean {
+  return scrollHeight - clientHeight - scrollTop <= 1;
+}
+
+/** Recording R34: Jump to live shows on the note being recorded, with live lines, while the page is not at its bottom. */
+export function jumpToLive(note: NoteFile | null, following: boolean): boolean {
+  return note?.status === "recording" && note.lines.length > 0 && !following;
+}
+
 /** The status label of a note. */
 export function statusLabel(status: string): string {
   switch (status) {

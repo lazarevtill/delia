@@ -2,11 +2,14 @@
   // The Notes page (recording R22 to R25, R30, note R9): Record pinned at the top, the list newest first, and the
   // detail of the selected note.
   import { invoke } from "@tauri-apps/api/core";
+  import { onMount, tick } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import {
+    atBottom,
     canExport,
     clock,
     errorLabel,
+    jumpToLive,
     minutes,
     noteWarnings,
     pauseAction,
@@ -131,6 +134,31 @@
       ? progress
       : null,
   );
+
+  // R34: the page scrolls in the window's `main`. The live transcript follows its bottom only when it was there before
+  // the update, so reading older lines keeps its place; Jump to live brings it back.
+  let scroller: HTMLElement | null = null;
+  let following = $state(true);
+  const shownBottom = () =>
+    scroller === null || atBottom(scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight);
+
+  function toLive() {
+    scroller?.scrollTo({ top: scroller.scrollHeight });
+  }
+
+  onMount(() => {
+    scroller = document.querySelector("main");
+    const onScroll = () => (following = shownBottom());
+    scroller?.addEventListener("scroll", onScroll);
+    return () => scroller?.removeEventListener("scroll", onScroll);
+  });
+
+  $effect.pre(() => {
+    // Read before the new lines reach the page.
+    if (detail?.status === "recording" && detail.lines && shownBottom()) {
+      void tick().then(toLive);
+    }
+  });
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -240,6 +268,9 @@
             </li>
           {/each}
         </ul>
+        {#if jumpToLive(detail, following)}
+          <button type="button" class="jump" onclick={toLive}>{S.notesJumpToLive()}</button>
+        {/if}
       {/if}
       {#if canExport(detail)}
         <button
@@ -359,6 +390,17 @@
   .lines .time {
     color: var(--delia-muted);
     font-variant-numeric: tabular-nums;
+  }
+  button.jump {
+    position: sticky;
+    bottom: 16px;
+    padding: 6px 14px;
+    border: 1px solid var(--delia-accent);
+    border-radius: 999px;
+    background: var(--delia-surface);
+    color: var(--delia-text);
+    font: inherit;
+    cursor: pointer;
   }
   button.export {
     align-self: flex-start;
