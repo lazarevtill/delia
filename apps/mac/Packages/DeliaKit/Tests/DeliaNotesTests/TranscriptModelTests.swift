@@ -1,0 +1,88 @@
+// The selected note's observable transcript (docs/specs/recording.md R34, R35): the view follows only from the bottom,
+// the final transcript replaces every live line and keeps the reader's place by time, and an update for another
+// selection or with an older sequence, such as a live publication that arrives after the final transcript, changes
+// nothing.
+import Foundation
+import Testing
+import DeliaCore
+@testable import DeliaNotes
+
+private func line(_ id:String,_ speaker:String,_ startMs:Int64,_ text:String)->NoteLine {
+    NoteLine(id:id,speaker:speaker,startMs:startMs,endMs:startMs+400,text:text)
+}
+private func note(_ id:String,status:NoteStatus = .recording)->StoredNote {
+    var note=StoredNote(header:NoteHeader(id:id,title:"",startMs:0,startLocal:""));note.header.status=status;return note
+}
+private let live=liveSpeakers(me:"Me",others:"Others")
+
+@Suite(.timeLimit(.minutes(1))) @MainActor struct TranscriptModelTests {
+    // spec: recording R34
+    @Test func followOnlyIfPreviouslyAtBottom() {
+        let model=TranscriptModel(),epoch=model.select(note("1"))
+        model.apply(.live(.microphone,[line("live-microphone-0","me",1000,"a")],live),stamp:.init(noteID:"1",epoch:epoch,sequence:1),wasAtBottom:true,anchor:nil)
+        #expect(model.follow == .bottom);#expect(model.followRevision==1)
+        // The same action again is a new revision, so the view scrolls to the bottom again.
+        model.apply(.live(.microphone,[line("live-microphone-0","me",1000,"a"),line("live-microphone-1","me",2000,"b")],live),stamp:.init(noteID:"1",epoch:epoch,sequence:2),wasAtBottom:true,anchor:nil)
+        #expect(model.follow == .bottom);#expect(model.followRevision==2)
+        // A reader of earlier text is not moved: the line that holds the anchor's time keeps the place.
+        model.apply(.live(.system,[line("live-system-0","others",3000,"c")],live),stamp:.init(noteID:"1",epoch:epoch,sequence:3),
+            wasAtBottom:false,anchor:ViewportAnchor(timeMs:1200,offset:9))
+        #expect(model.follow == .anchor(lineID:"live-microphone-0",offset:9));#expect(model.followRevision==3)
+        model.apply(.live(.system,[line("live-system-0","others",3000,"c"),line("live-system-1","others",4000,"d")],live),
+            stamp:.init(noteID:"1",epoch:epoch,sequence:4),wasAtBottom:false,anchor:nil)
+        #expect(model.follow == FollowAction.none)
+        #expect(model.lines.map(\.id)==["live-microphone-0","live-microphone-1","live-system-0","live-system-1"])
+    }
+    // spec: recording R34 R35
+    @Test func finalReplacementRemovesLiveIDsAndOthersAndAnchorsByTime() {
+        let model=TranscriptModel(),epoch=model.select(note("1"))
+        model.apply(.live(.microphone,[line("live-microphone-0","me",1000,"hello")],live),stamp:.init(noteID:"1",epoch:epoch,sequence:1),wasAtBottom:true,anchor:nil)
+        model.apply(.live(.system,[line("live-system-0","others",5000,"there"),line("live-system-1","others",9000,"again")],live),
+            stamp:.init(noteID:"1",epoch:epoch,sequence:2),wasAtBottom:true,anchor:nil)
+        #expect(model.speakers.map(\.id)==["me","others"])
+        let final=BuiltTranscript(speakers:[NoteSpeaker(id:"me",name:"Me",color:0,isMe:true),NoteSpeaker(id:"p2",name:"Person 2",color:1,isMe:false)],
+            lines:[line("l1","me",1000,"hello"),line("l2","p2",4800,"there"),line("l3","p2",9100,"again")])
+        // The reader was 40 points into the line at 5.2 s; the final line holding that time is l2.
+        model.apply(.replace(final),stamp:.init(noteID:"1",epoch:epoch,sequence:3),wasAtBottom:false,anchor:ViewportAnchor(timeMs:5200,offset:40))
+        #expect(model.lines.map(\.id)==["l1","l2","l3"]);#expect(!model.lines.contains{$0.id.hasPrefix("live-")})
+        #expect(model.speakers.map(\.id)==["me","p2"]);#expect(!model.speakers.contains{$0.id=="others"})
+        #expect(model.follow == .anchor(lineID:"l2",offset:40))
+    }
+    // spec: recording R34 R35
+    @Test func liveLateAppendAfterFinalIsIgnored() {
+        let model=TranscriptModel(),epoch=model.select(note("1"))
+        model.apply(.live(.microphone,[line("live-microphone-0","me",1000,"hello")],live),stamp:.init(noteID:"1",epoch:epoch,sequence:1),wasAtBottom:true,anchor:nil)
+        // A live publication taken before the final transcript's reaches the model after it: its sequence is the one
+        // it took before its work, older than the final one's, so it changes nothing.
+        model.apply(.replace(BuiltTranscript(speakers:[live[0]],lines:[line("l1","me",1000,"hello")])),stamp:.init(noteID:"1",epoch:epoch,sequence:3),wasAtBottom:true,anchor:nil)
+        let revision=model.followRevision
+        model.apply(.live(.microphone,[line("live-microphone-0","me",1000,"hello"),line("live-microphone-1","me",2000,"late")],live),
+            stamp:.init(noteID:"1",epoch:epoch,sequence:2),wasAtBottom:true,anchor:nil)
+        #expect(model.lines.map(\.id)==["l1"]);#expect(model.speakers.map(\.id)==["me"]);#expect(model.followRevision==revision)
+    }
+    // spec: recording R34
+    @Test func aNewerLiveUpdateStillAppliesAfterTheFinalTranscript() {
+        // A note selected ready, with its final transcript, then a newer live update, as the window's own check sends.
+        var ready=note("1",status:.ready);ready.body.lines=[line("l1","me",1000,"final")];ready.body.speakers=[live[0]]
+        let model=TranscriptModel(),epoch=model.select(ready)
+        model.apply(.replace(BuiltTranscript(speakers:[live[0]],lines:[line("f1","me",1000,"final")])),stamp:.init(noteID:"1",epoch:epoch,sequence:1),
+            wasAtBottom:false,anchor:ViewportAnchor(timeMs:1000,offset:5))
+        model.apply(.live(.microphone,[line("live-microphone-0","me",2000,"live")],[live[0]]),stamp:.init(noteID:"1",epoch:epoch,sequence:2),wasAtBottom:true,anchor:nil)
+        #expect(model.lines.map(\.id)==["f1","live-microphone-0"]);#expect(model.follow == .bottom)
+    }
+    // spec: recording R34 R35
+    @Test func selectingAnotherNoteRejectsOldDeltas() {
+        let model=TranscriptModel(),first=model.select(note("a")),second=model.select(note("b"))
+        #expect(first != second)
+        model.apply(.live(.microphone,[line("live-microphone-0","me",1000,"for a")],live),stamp:.init(noteID:"a",epoch:first,sequence:1),wasAtBottom:true,anchor:nil)
+        model.apply(.live(.microphone,[line("live-microphone-0","me",1000,"old epoch")],live),stamp:.init(noteID:"b",epoch:first,sequence:1),wasAtBottom:true,anchor:nil)
+        model.pending(true,stamp:.init(noteID:"a",epoch:first,sequence:2));model.failure("decode-failed",stamp:.init(noteID:"a",epoch:first,sequence:3))
+        #expect(model.noteID=="b");#expect(model.lines.isEmpty);#expect(!model.transcriptionPending);#expect(model.failureCode==nil);#expect(model.followRevision==0)
+        model.apply(.live(.microphone,[line("live-microphone-0","me",1000,"for b")],live),stamp:.init(noteID:"b",epoch:second,sequence:1),wasAtBottom:true,anchor:nil)
+        #expect(model.lines.map(\.text)==["for b"])
+        // Selecting the first note again starts a third epoch: the first one's late update still changes nothing.
+        let third=model.select(note("a"))
+        model.apply(.live(.microphone,[line("live-microphone-0","me",1000,"late")],live),stamp:.init(noteID:"a",epoch:first,sequence:9),wasAtBottom:true,anchor:nil)
+        #expect(third != first);#expect(model.lines.isEmpty)
+    }
+}

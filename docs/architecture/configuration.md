@@ -50,7 +50,7 @@ The Windows Rust readers use `include_str!` and the Windows front end imports it
 | `diarization.segmentationBatch`, `embeddingBatch`, `clusteringThreshold`, `warmStartFa`, `warmStartFb`, `embeddingMinimum`, `segmentationStepRatio`, `reembedZeroVotes` | 8, 8, 0.15, 0.12, 0.3, 0.4, 0.1, false | FluidAudio's diarizer settings, decoded with the rest; only the rejected diagnostic FluidAudio adapter uses them. |
 | `retentionBytes` | 2147483648 | The ready-audio budget of the sweep after each ready save of a run; checked to be nonnegative. The launch sweep uses `audioRetentionBytes` of `recording.json`, the same value. |
 | `diarizerAccepted` | true | Whether the diarizer is accepted: every attribution gate passes, and its one person-count miss, on the boundary meeting, is an accepted limitation ([Mac](../platforms/mac.md#diarizer-qualification)). `TranscriptionSettings` composes a run only while it is true. |
-| `measurement` | `captureSeconds` 3600, `scaleSeconds` 7200, `copyBytes` 65536 | System measurements: checked to be at least 3600, 7200 and 1, and otherwise unused. |
+| `measurement` | `captureSeconds` 3600, `scaleSeconds` 7200, `copyBytes` 65536, `liveShiftSeconds` 0.5, `liveTailSeconds` 2, `liveFeedMs` 20 | System measurements: the first three are checked to be at least 3600, 7200 and 1, and otherwise unused. The live file replay ([Hardware tests](../development/hardware-tests.md)) delays the computer's sound by `liveShiftSeconds`, ends both sources with `liveTailSeconds` of silence and feeds `liveFeedMs` blocks; the first two must be above 0 and at most `live.keepSeconds`, the last 1 to 1000. |
 
 ### Mac capture check defaults
 

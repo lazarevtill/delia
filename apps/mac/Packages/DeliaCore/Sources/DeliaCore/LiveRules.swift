@@ -75,13 +75,14 @@ public struct LiveTranscript:Sendable {
     private var nextID=0
     private var acceptedEnd=0
     public init() {}
-    /// Adds the words of `window` that start inside it, their ends clipped to it, once; an earlier or repeated window
-    /// changes nothing. The first of them starts a line.
+    /// Adds the words of `window` that start inside it and after every word accepted before, their ends clipped to it,
+    /// once; an earlier or repeated window changes nothing. The first of them starts a line.
     public mutating func accept(_ incoming:[TimedWord],window:LiveDecision)->[LiveWord] {
-        guard window.start>=acceptedEnd,window.end>acceptedEnd else {return words}
-        acceptedEnd=window.end
+        guard window.end>acceptedEnd else {return words}
+        // A window decoded again after its publication failed overlaps the accepted end: only its later words are new.
+        let from=max(window.start,acceptedEnd);acceptedEnd=window.end
         var first=true
-        for word in incoming where word.start>=seconds(window.start) && word.start<seconds(window.end) {
+        for word in incoming where word.start>=seconds(from) && word.start<seconds(window.end) {
             let clipped=TimedWord(text:word.text,start:word.start,end:min(word.end,seconds(window.end)))
             words.append(LiveWord(id:nextID,word:clipped,lineStart:first));nextID+=1;first=false
         }

@@ -6,7 +6,7 @@ import Synchronization
 @testable import DeliaNotes
 import DeliaCore
 import DeliaStore
-import DeliaSpeech
+@testable import DeliaSpeech
 
 private let lp=LiveParameters(intervalMs:250,maximumSeconds:6,minimumWindowSeconds:4,maximumLatencySeconds:6,pauseSeconds:0.4,minimumProgressSeconds:0.25,
     cutSearchSeconds:0.25,cutWindowSeconds:0.1,quietPeak:0.01,minimumInputSeconds:0.3,keepSeconds:30,blankRecoverySeconds:0.3)
@@ -117,4 +117,114 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
     #expect(model.lines.count==2,"an old sequence changes nothing")
     model.apply(.replace(.init(speakers:[],lines:[])),stamp:.init(noteID:"1",epoch:epoch,sequence:3),wasAtBottom:true,anchor:nil)
     #expect(model.lines.isEmpty);#expect(model.speakers.isEmpty);#expect(model.follow == .bottom)
+}
+/// A decoder that answers each window with one word half a second into it, its offset added once, as the engine adds
+/// a chunk's offset, and records each call's offset, length and the injected time.
+private final class Offsets:SpeechEngine,Sendable {
+    let chunkPlan=ChunkPlan(maxSamples:240000,quietWindow:1600,search:4000)
+    let calls=Mutex([(offset:Double,count:Int,at:Double)]()),now:@Sendable()->Double
+    init(now:@escaping @Sendable()->Double={0}){self.now=now}
+    func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {
+        let at=now();calls.withLock{$0.append((offset,audio.count,at))}
+        return [TimedWord(text:"w",start:offset+0.5,end:offset+0.8)]
+    }
+}
+private struct PublishFailed:Error {}
+// spec: recording R34
+@Test(.timeLimit(.minutes(1))) @MainActor func liveUsesAbsoluteOffsetsAndStableIDs() async throws {
+    let time=Mutex(0.0),decoder=Offsets(),pool=DecoderPool(plans:["ultra":decoder.chunkPlan],factory:{_ in decoder}),progress=LiveProgress()
+    let published=Mutex([CaptureSource:[NoteLine]]()),clock=LiveClock(now:{time.withLock{$0}},sleepUntil:{deadline in time.withLock{$0=deadline}})
+    // Both sources speak from the start; the system's first publication fails, which stops the worker.
+    let first=LiveInputs(read:{_ in TranscriptionSlice(start:0,samples:[Float](repeating:0.2,count:samples(time.withLock{$0})))},current:{true},
+        publish:{source,lines in
+            if source == .system {throw PublishFailed()}
+            published.withLock{$0[source]=lines}
+        },gap:{_,_ in Issue.record("no audio expired")})
+    await #expect(throws:PublishFailed.self) {
+        try await runLive(pool:pool,key:"ultra",sources:[.microphone,.system],config:lp,transcript:p,progress:progress,inputs:first,clock:clock)
+    }
+    #expect(await progress.cursor(.microphone)==92800);#expect(await progress.cursor(.system)==0,"a failed publication consumes nothing")
+    // After a pause the buffer starts at 20 s; the same progress catches up its newest 6 s, ids continuing.
+    let second=LiveInputs(read:{_ in TranscriptionSlice(start:samples(20),samples:[Float](repeating:0.2,count:samples(6)))},
+        current:{published.withLock{$0.count}<2 || published.withLock{$0[.system]==nil}},
+        publish:{source,lines in published.withLock{$0[source]=lines}},gap:{_,_ in Issue.record("hidden audio is not a gap")})
+    try await runLive(pool:pool,key:"ultra",sources:[.microphone,.system],config:lp,transcript:p,progress:progress,inputs:second,clock:clock,catchUp:true)
+    let calls=decoder.calls.withLock{$0}
+    #expect(calls.map(\.offset)==[0,0,20,20]);#expect(calls.map(\.count)==[92800,92800,96000,96000])
+    let lines=published.withLock{$0}
+    #expect(lines[.microphone]?.map(\.id)==["live-microphone-0","live-microphone-1"]);#expect(lines[.microphone]?.map(\.startMs)==[500,20500])
+    // The system's word from the failed publication keeps its id 0 and is published now; nothing reuses it.
+    #expect(lines[.system]?.map(\.id)==["live-system-0","live-system-1"]);#expect(lines[.system]?.map(\.startMs)==[500,20500])
+    #expect(await progress.cursor(.microphone)==samples(26));#expect(await progress.cursor(.system)==samples(26))
+    // Lines of both sources with the same start are in one order: by start, then id.
+    let model=TranscriptModel(),epoch=model.select(StoredNote(header:NoteHeader(id:"1",title:"",startMs:0,startLocal:"")))
+    model.apply(.live(.system,lines[.system] ?? [],[]),stamp:.init(noteID:"1",epoch:epoch,sequence:1),wasAtBottom:true,anchor:nil)
+    model.apply(.live(.microphone,lines[.microphone] ?? [],[]),stamp:.init(noteID:"1",epoch:epoch,sequence:2),wasAtBottom:true,anchor:nil)
+    #expect(model.lines.map(\.id)==["live-microphone-0","live-system-0","live-microphone-1","live-system-1"])
+    #expect(await pool.admission.occupancy().isEmpty)
+}
+// spec: recording R34
+@Test(.timeLimit(.minutes(1))) func liveDecodesOnlyClosedDisjointWindows() async throws {
+    let time=Mutex(0.0),decoder=Offsets(now:{time.withLock{$0}}),pool=DecoderPool(plans:["ultra":decoder.chunkPlan],factory:{_ in decoder})
+    // Speech 2 s, a .5 s pause too early to close, speech to 5.5 s, a pause to 6.5 s, then speech.
+    @Sendable func level(_ i:Int)->Float {let s=seconds(i);return (2..<2.5).contains(s) || (5.5..<6.5).contains(s) ? 0:0.2}
+    let clock=LiveClock(now:{time.withLock{$0}},sleepUntil:{deadline in time.withLock{$0=deadline}})
+    let inputs=LiveInputs(read:{_ in TranscriptionSlice(start:0,samples:(0..<samples(time.withLock{$0})).map(level))},current:{time.withLock{$0}<12.1},
+        publish:{_,_ in},gap:{_,_ in Issue.record("no audio expired")})
+    try await runLive(pool:pool,key:"ultra",sources:[.microphone],config:lp,transcript:p,progress:LiveProgress(),inputs:inputs,clock:clock)
+    let calls=decoder.calls.withLock{$0}
+    // The first window closes when the pause after 4 s completes at 5.9 s; the second at the maximum, 6 s later.
+    #expect(calls.map(\.offset)==[0,seconds(94400)]);#expect(calls.map(\.count)==[94400,92800])
+    #expect(calls[0].at>=5.9);#expect(calls[1].at>=11.9,"no inference before a window closes")
+}
+// spec: recording R34
+@Test(.timeLimit(.minutes(1))) func liveOverrunSkipsOnlyExpiredLiveAudio() async throws {
+    let decoder=Offsets(),pool=DecoderPool(plans:["ultra":decoder.chunkPlan],factory:{_ in decoder}),progress=LiveProgress(),done=Mutex(false),gaps=Mutex([Int]())
+    await progress.consumed(.microphone,samples(10))
+    // The worker fell 35 s behind: the 30 s buffer now starts at 45 s and holds 4 s of silence and then speech.
+    let inputs=LiveInputs(read:{_ in TranscriptionSlice(start:samples(45),samples:[Float](repeating:0,count:samples(4))+[Float](repeating:0.2,count:samples(26)))},
+        current:{!done.withLock{$0}},publish:{_,_ in},gap:{source,count in #expect(source == .microphone);gaps.withLock{$0.append(count)}})
+    let clock=LiveClock(now:{0},sleepUntil:{_ in done.withLock{$0=true}})
+    try await runLive(pool:pool,key:"ultra",sources:[.microphone],config:lp,transcript:p,progress:progress,inputs:inputs,clock:clock)
+    // Only the expired 35 s is a gap; the live cursor moves to the buffer's start and the window after it is closed
+    // from there. The worker never touches the WAV, which keeps every sample.
+    #expect(gaps.withLock{$0}==[samples(35)]);#expect(decoder.calls.withLock{$0}.isEmpty)
+    #expect(await progress.cursor(.microphone)==samples(49))
+}
+// spec: recording R34
+@Test(.timeLimit(.minutes(1))) func liveStoppedDuringLoadDoesNotPublish() async throws {
+    let stopped=Mutex(false),decoder=Offsets()
+    let pool=DecoderPool(plans:["ultra":decoder.chunkPlan],factory:{_ in stopped.withLock{$0=true};return decoder})
+    let inputs=LiveInputs(read:{_ in Issue.record("read after Stop");return .init(start:0,samples:[])},current:{!stopped.withLock{$0}},
+        publish:{_,_ in Issue.record("published after Stop")},gap:{_,_ in})
+    try await runLive(pool:pool,key:"ultra",sources:[.microphone,.system],config:lp,transcript:p,progress:LiveProgress(),inputs:inputs,catchUp:true)
+    #expect(decoder.calls.withLock{$0}.isEmpty);#expect(await pool.admission.occupancy().isEmpty);#expect(await pool.leaseCount==0)
+}
+// spec: recording R34
+@Test(.timeLimit(.minutes(1))) func liveCatchUpPublishesTheFirstSourceBeforeDecodingTheSecond() async throws {
+    let events=Mutex([String]())
+    final class Logged:SpeechEngine,Sendable {
+        let chunkPlan=ChunkPlan(maxSamples:240000,quietWindow:1600,search:4000),log:@Sendable(String)->Void
+        init(_ log:@escaping @Sendable(String)->Void){self.log=log}
+        func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {
+            log("decode \(offset) \(audio.count)");return [TimedWord(text:"w",start:offset,end:offset+0.2)]
+        }
+    }
+    let decoder=Logged({event in events.withLock{$0.append(event)}}),pool=DecoderPool(plans:["ultra":decoder.chunkPlan],factory:{_ in decoder})
+    let inputs=LiveInputs(read:{source in TranscriptionSlice(start:0,samples:[Float](repeating:0.2,count:samples(source == .microphone ? 10:3)))},
+        current:{events.withLock{$0.count}<4},publish:{source,_ in events.withLock{$0.append("publish \(source.rawValue)")}},gap:{_,_ in})
+    try await runLive(pool:pool,key:"ultra",sources:[.microphone,.system],config:lp,transcript:p,progress:LiveProgress(),inputs:inputs,
+        clock:LiveClock(now:{0},sleepUntil:{_ in}),catchUp:true)
+    // Each source's newest tail, at most 6 s, at once: no wait for a pause or the 4 s minimum.
+    #expect(events.withLock{$0}==["decode 4.0 96000","publish microphone","decode 0.0 48000","publish system"])
+}
+// spec: recording R34
+@Test(.timeLimit(.minutes(1))) func liveCatchUpWaitsForAudioWhenTheTailIsEmpty() async throws {
+    let time=Mutex(0.0),decoder=Offsets(),pool=DecoderPool(plans:["ultra":decoder.chunkPlan],factory:{_ in decoder}),published=Mutex(0)
+    // Nothing is buffered when the view opens; 2 s arrive by the next tick and are caught up then, without the minimum.
+    let inputs=LiveInputs(read:{_ in TranscriptionSlice(start:0,samples:[Float](repeating:0.2,count:time.withLock{$0}>0 ? samples(2):0))},
+        current:{published.withLock{$0}==0},publish:{_,_ in published.withLock{$0+=1}},gap:{_,_ in})
+    let clock=LiveClock(now:{time.withLock{$0}},sleepUntil:{deadline in time.withLock{$0=deadline}})
+    try await runLive(pool:pool,key:"ultra",sources:[.microphone],config:lp,transcript:p,progress:LiveProgress(),inputs:inputs,clock:clock,catchUp:true)
+    #expect(decoder.calls.withLock{$0}.map(\.count)==[32000]);#expect(decoder.calls.withLock{$0}.map(\.offset)==[0])
 }

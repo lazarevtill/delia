@@ -44,6 +44,9 @@
   "measurement": {
     "captureSeconds": 3600,
     "scaleSeconds": 7200,
-    "copyBytes": 65536
+    "copyBytes": 65536,
+    "liveShiftSeconds": 0.5,
+    "liveTailSeconds": 2,
+    "liveFeedMs": 20
   }
 }

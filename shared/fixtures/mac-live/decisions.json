@@ -1,0 +1,102 @@
+{
+  "rules": ["R34"],
+  "params": {"intervalMs": 250, "maximumSeconds": 6, "minimumWindowSeconds": 4, "maximumLatencySeconds": 6, "pauseSeconds": 0.4, "minimumProgressSeconds": 0.25, "cutSearchSeconds": 0.25, "cutWindowSeconds": 0.1, "quietPeak": 0.01, "minimumInputSeconds": 0.3, "keepSeconds": 30, "blankRecoverySeconds": 0.3},
+  "cases": [
+    {
+      "name": "a pause before the minimum window age keeps the window open",
+      "start": 0, "cursor": 0, "flush": false,
+      "audio": [{"value": 0.2, "samples": 16000}, {"value": 0, "samples": 6400}],
+      "expected": null
+    },
+    {
+      "name": "a pause after the minimum window age closes the window at the minimum age",
+      "start": 0, "cursor": 0, "flush": false,
+      "audio": [{"value": 0.2, "samples": 16000}, {"value": 0, "samples": 48000}],
+      "expected": {"start": 0, "end": 64000, "silent": false}
+    },
+    {
+      "name": "a pause that completes exactly at the minimum window age closes it there",
+      "start": 0, "cursor": 0, "flush": false,
+      "audio": [{"value": 0.2, "samples": 57600}, {"value": 0, "samples": 6400}],
+      "expected": {"start": 0, "end": 64000, "silent": false}
+    },
+    {
+      "name": "a pause one sample short at the minimum window age keeps the window open",
+      "start": 0, "cursor": 0, "flush": false,
+      "audio": [{"value": 0.2, "samples": 57601}, {"value": 0, "samples": 6399}],
+      "expected": null
+    },
+    {
+      "name": "an earlier pause stays inside the window, which closes at the first pause after the minimum age",
+      "start": 0, "cursor": 0, "flush": false,
+      "audio": [{"value": 0.2, "samples": 16000}, {"value": 0, "samples": 8000}, {"value": 0.2, "samples": 40000}, {"value": 0, "samples": 8000}],
+      "expected": {"start": 0, "end": 70400, "silent": false}
+    },
+    {
+      "name": "continuous speech one sample short of the maximum waits",
+      "start": 0, "cursor": 0, "flush": false,
+      "audio": [{"value": 0.2, "samples": 95999}],
+      "expected": null
+    },
+    {
+      "name": "continuous speech at the maximum is cut in the middle of the quietest window of its last search",
+      "start": 0, "cursor": 0, "flush": false,
+      "audio": [{"value": 0.2, "samples": 93600}, {"value": 0, "samples": 1600}, {"value": 0.2, "samples": 800}],
+      "expected": {"start": 0, "end": 94400, "silent": false}
+    },
+    {
+      "name": "audio past the maximum is cut within the maximum, the first of equally quiet windows winning",
+      "start": 0, "cursor": 0, "flush": false,
+      "audio": [{"value": 0.2, "samples": 112000}],
+      "expected": {"start": 0, "end": 92800, "silent": false}
+    },
+    {
+      "name": "a buffer that starts later and a cursor inside it keep absolute sample offsets",
+      "start": 16000, "cursor": 32000, "flush": false,
+      "audio": [{"value": 0.2, "samples": 112000}],
+      "expected": {"start": 32000, "end": 124800, "silent": false}
+    },
+    {
+      "name": "a cursor before the buffer's start begins at the buffer's start",
+      "start": 32000, "cursor": 0, "flush": false,
+      "audio": [{"value": 0.2, "samples": 16000}, {"value": 0, "samples": 48000}],
+      "expected": {"start": 32000, "end": 96000, "silent": false}
+    },
+    {
+      "name": "less than the minimum progress past the cursor waits",
+      "start": 0, "cursor": 60000, "flush": false,
+      "audio": [{"value": 0.2, "samples": 63999}],
+      "expected": null
+    },
+    {
+      "name": "a window under the quiet peak throughout is silent",
+      "start": 0, "cursor": 0, "flush": false,
+      "audio": [{"value": 0.005, "samples": 64000}],
+      "expected": {"start": 0, "end": 64000, "silent": true}
+    },
+    {
+      "name": "a sample at the quiet peak is not quiet",
+      "start": 0, "cursor": 0, "flush": false,
+      "audio": [{"value": 0.01, "samples": 64000}],
+      "expected": null
+    },
+    {
+      "name": "flush closes a short residual",
+      "start": 0, "cursor": 0, "flush": true,
+      "audio": [{"value": 0.2, "samples": 50}],
+      "expected": {"start": 0, "end": 50, "silent": false}
+    },
+    {
+      "name": "flush of a quiet residual is silent",
+      "start": 0, "cursor": 0, "flush": true,
+      "audio": [{"value": 0, "samples": 800}],
+      "expected": {"start": 0, "end": 800, "silent": true}
+    },
+    {
+      "name": "flush with nothing past the cursor closes nothing",
+      "start": 0, "cursor": 800, "flush": true,
+      "audio": [{"value": 0.2, "samples": 800}],
+      "expected": null
+    }
+  ]
+}

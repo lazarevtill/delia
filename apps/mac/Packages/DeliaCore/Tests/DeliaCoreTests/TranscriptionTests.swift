@@ -1,4 +1,4 @@
-// Replays the shared recording and voice-print fixtures and the Mac transcript fixtures strictly: an unknown or
+// Replays the shared recording and voice-print fixtures and the Mac live and transcript fixtures strictly: an unknown or
 // missing key, a wrong type, an omitted nullable field, an empty case list or trace, an unknown rule and a missing or
 // extra file all throw BadFixture (docs/specs/recording.md and docs/specs/voice-prints.md, section Fixtures).
 import CoreFoundation
@@ -224,14 +224,57 @@ private func replayMacTranscript(_ folder: URL) throws {
     #expect(linkingParts([[VoiceTurn(speaker:"a",start:0,end:2,print:[1,0])],[VoiceTurn(speaker:"b",start:0,end:2,print:[1,0,0])]],similarity:0.5).map(\.speaker)==["0:a","1:b"])
 }
 // spec: recording R34
-@Test func liveLinesKeepCountingTheirIDs() {
+@Test func liveLinesKeepTheirSourceInTheirIDs() {
     let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWithinSeconds:2,echoMarginSeconds:1.5,echoMarginOneWordSeconds:0.8,echoShare:0.6)
-    var next=0
-    let first=liveLines([TimedWord(text:"a",start:0,end:0.5),TimedWord(text:"b",start:5,end:5.5)],source:.microphone,nextID:&next,parameters:p)
-    let second=liveLines([TimedWord(text:"c",start:6,end:6.5)],source:.system,nextID:&next,parameters:p)
-    #expect((first+second).map(\.id)==["live-1","live-2","live-3"] && next==3)
-    #expect((first+second).map(\.speaker)==["me","me","others"])
-    #expect(liveSpeakers(meName:"Me",othersName:"Others").map(\.id)==["me","others"])
+    var transcript=LiveTranscript()
+    _=transcript.accept([TimedWord(text:"a",start:0,end:0.5),TimedWord(text:"b",start:0.6,end:1)],window:LiveDecision(start:0,end:16000,silent:false))
+    let words=transcript.accept([TimedWord(text:"c",start:1.2,end:1.5)],window:LiveDecision(start:16000,end:32000,silent:false))
+    // Each closed window starts a line, whose id is its source and its first word's id.
+    #expect(liveLines(words,source:.microphone,parameters:p).map(\.id)==["live-microphone-0","live-microphone-2"])
+    #expect(liveLines(words,source:.system,parameters:p).map(\.id)==["live-system-0","live-system-2"])
+    #expect(liveLines(words,source:.microphone,parameters:p).map(\.speaker)==["me","me"])
+    #expect(liveLines(words,source:.system,parameters:p).map(\.speaker)==["others","others"])
+    #expect(liveSpeakers(me:"Me",others:"Others").map(\.id)==["me","others"])
+}
+// spec: recording R34
+@Test func liveWindowOverlappingAcceptedWordsAddsOnlyTheLaterOnes() {
+    var transcript=LiveTranscript()
+    _=transcript.accept([TimedWord(text:"a",start:0.5,end:0.8)],window:LiveDecision(start:0,end:16000,silent:false))
+    // A window that starts inside the accepted one, as one decoded again after its publication failed before the
+    // window was consumed: the accepted word is not added twice and the later word is not lost.
+    let words=transcript.accept([TimedWord(text:"a",start:0.5,end:0.8),TimedWord(text:"b",start:1.5,end:1.8)],window:LiveDecision(start:8000,end:32000,silent:false))
+    #expect(words.map(\.word.text)==["a","b"]);#expect(words.map(\.id)==[0,1]);#expect(words.map(\.lineStart)==[true,true])
+    #expect(transcript.accept([TimedWord(text:"b",start:1.5,end:1.8)],window:LiveDecision(start:16000,end:32000,silent:false))==words)
+}
+private func replayMacLive(_ folder: URL) throws {
+    let files=try jsonFiles(folder);try check(files.map(\.lastPathComponent)==["decisions.json"])
+    let o=try read(files[0],rules:recordingRules).object(["rules","params","cases"])
+    let p=try o["params"]!.object(["intervalMs","maximumSeconds","minimumWindowSeconds","maximumLatencySeconds","pauseSeconds","minimumProgressSeconds",
+        "cutSearchSeconds","cutWindowSeconds","quietPeak","minimumInputSeconds","keepSeconds","blankRecoverySeconds"])
+    let config=try LiveParameters(intervalMs:p["intervalMs"]!.integer(),maximumSeconds:p["maximumSeconds"]!.number(),
+        minimumWindowSeconds:p["minimumWindowSeconds"]!.number(),maximumLatencySeconds:p["maximumLatencySeconds"]!.number(),
+        pauseSeconds:p["pauseSeconds"]!.number(),minimumProgressSeconds:p["minimumProgressSeconds"]!.number(),
+        cutSearchSeconds:p["cutSearchSeconds"]!.number(),cutWindowSeconds:p["cutWindowSeconds"]!.number(),quietPeak:Float(p["quietPeak"]!.number()),
+        minimumInputSeconds:p["minimumInputSeconds"]!.number(),keepSeconds:p["keepSeconds"]!.number(),blankRecoverySeconds:p["blankRecoverySeconds"]!.number())
+    try check((try? config.validate()) != nil)
+    let cases=try o["cases"]!.array();try check(!cases.isEmpty)
+    for c in cases {
+        let c=try c.object(["name","start","cursor","flush","audio","expected"]),name=try c["name"]!.string()
+        let audio=try c["audio"]!.array().flatMap{run in
+            let r=try run.object(["value","samples"]),count=try r["samples"]!.integer();try check(count>0)
+            return [Float](repeating:Float(try r["value"]!.number()),count:count)
+        }
+        var expected:LiveDecision?
+        if !c["expected"]!.null {
+            let e=try c["expected"]!.object(["start","end","silent"])
+            expected=try LiveDecision(start:e["start"]!.integer(),end:e["end"]!.integer(),silent:e["silent"]!.bool())
+        }
+        #expect(try liveDecision(start:c["start"]!.integer(),audio:audio,cursor:c["cursor"]!.integer(),config:config,flush:c["flush"]!.bool())==expected,"\(name)")
+    }
+}
+// spec: recording R34
+@Test func liveDecisionsReplayTheMacLiveFixtures() throws {
+    try replayMacLive(fixtureRoot.appending(path:"shared/fixtures/mac-live"))
 }
 /// `root` with the value at `path` replaced by `value`; a nil value removes that key or element.
 private func setting(_ root: Any, _ path: [Any], _ value: Any?) -> Any? {
@@ -308,6 +351,24 @@ private func expectRejected(_ folder: String, _ replay: (URL) throws -> Void, _ 
         ("q15.json",[],nil),
         ("q15.json",["rules"],["R36"]),
         ("prints.json",["rules"],["R7"]),
+    ])
+    try expectRejected("shared/fixtures/mac-live",replayMacLive,[
+        ("decisions.json",["params","extra"],1),
+        ("decisions.json",["params","quietPeak"],nil),
+        ("decisions.json",["params","maximumSeconds"],60),
+        ("decisions.json",["cases"],[] as [Any]),
+        ("decisions.json",["cases",0,"extra"],1),
+        ("decisions.json",["cases",0,"expected"],nil),
+        ("decisions.json",["cases",0,"flush"],0),
+        ("decisions.json",["cases",0,"start"],0.5),
+        ("decisions.json",["cases",0,"audio",0,"samples"],1.5),
+        ("decisions.json",["cases",0,"audio",0,"samples"],-1),
+        ("decisions.json",["cases",0,"audio",0,"value"],"0.2"),
+        ("decisions.json",["cases",1,"expected","silent"],"no"),
+        ("decisions.json",["cases",1,"expected","extra"],1),
+        ("decisions.json",["cases",0,"name"],123),
+        ("decisions.json",["rules"],["R41"]),
+        ("decisions.json",[],nil),
     ])
     try expectRejected("shared/fixtures/mac-transcript",replayMacTranscript,[
         ("build.json",["fingerprint"],nil),
