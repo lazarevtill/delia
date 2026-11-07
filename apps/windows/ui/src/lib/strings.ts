@@ -58,6 +58,16 @@ export const S = {
     const ru = "Готово {0} из {1}";
     return fill(pick(en, ru), [a0, a1]);
   },
+  setupSummary(a0: string, a1: string): string {
+    const en = "Setting up Delia: {0} of {1} done";
+    const ru = "Настройка Delia: готово {0} из {1}";
+    return fill(pick(en, ru), [a0, a1]);
+  },
+  setupReady(): string {
+    const en = "Ready";
+    const ru = "Всё готово";
+    return pick(en, ru);
+  },
   setupStepOsVersion(): string {
     const en = "Checking the system version";
     const ru = "Проверка версии системы";
@@ -203,6 +213,26 @@ export const S = {
     const ru = "Выйти из Delia";
     return pick(en, ru);
   },
+  trayLastNote(): string {
+    const en = "Open last note";
+    const ru = "Открыть последнюю заметку";
+    return pick(en, ru);
+  },
+  trayRecording(a0: string): string {
+    const en = "Recording {0}";
+    const ru = "Идёт запись {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  trayPaused(a0: string): string {
+    const en = "Paused {0}";
+    const ru = "На паузе {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  traySource(a0: string, a1: string): string {
+    const en = "{0}: {1}";
+    const ru = "{0}: {1}";
+    return fill(pick(en, ru), [a0, a1]);
+  },
   errorDataFolder(a0: string, a1: string): string {
     const en = "Delia can't create its data folder {0}: {1}";
     const ru = "Delia не может создать папку данных {0}: {1}";
@@ -216,6 +246,21 @@ export const S = {
   recordStop(): string {
     const en = "Stop";
     const ru = "Остановить";
+    return pick(en, ru);
+  },
+  recordPause(): string {
+    const en = "Pause";
+    const ru = "Пауза";
+    return pick(en, ru);
+  },
+  recordResume(): string {
+    const en = "Resume";
+    const ru = "Продолжить";
+    return pick(en, ru);
+  },
+  recordPaused(): string {
+    const en = "Paused";
+    const ru = "На паузе";
     return pick(en, ru);
   },
   recordSourceMicrophone(): string {
@@ -234,8 +279,8 @@ export const S = {
     return pick(en, ru);
   },
   recordNeedsModel(): string {
-    const en = "Recording turns on when the speech model has downloaded.";
-    const ru = "Запись станет доступна, когда загрузится модель распознавания.";
+    const en = "The speech model has not downloaded yet.";
+    const ru = "Модель распознавания ещё не загрузилась.";
     return pick(en, ru);
   },
   recordErrorNoAudio(): string {
@@ -271,6 +316,11 @@ export const S = {
   notesSpeakerOthers(): string {
     const en = "Others";
     const ru = "Собеседники";
+    return pick(en, ru);
+  },
+  notesStatusDraft(): string {
+    const en = "Not recorded yet";
+    const ru = "Ещё не записано";
     return pick(en, ru);
   },
   notesStatusRecording(): string {
@@ -316,6 +366,21 @@ export const S = {
   notesActionRetry(): string {
     const en = "Retry";
     const ru = "Повторить";
+    return pick(en, ru);
+  },
+  notesActionRetryDownload(): string {
+    const en = "Retry download";
+    const ru = "Повторить загрузку";
+    return pick(en, ru);
+  },
+  notesWaitingModel(): string {
+    const en = "Transcribing · waiting for the speech model";
+    const ru = "Расшифровка · ждёт модель распознавания";
+    return pick(en, ru);
+  },
+  notesWaitingPending(): string {
+    const en = "Transcription pending";
+    const ru = "Расшифровка отложена";
     return pick(en, ru);
   },
   notesActionExport(): string {
@@ -408,6 +473,26 @@ export const S = {
     const ru = "мин";
     return pick(en, ru);
   },
+  exportMyNotes(): string {
+    const en = "My notes";
+    const ru = "Мои заметки";
+    return pick(en, ru);
+  },
+  notesMyNotes(): string {
+    const en = "My notes";
+    const ru = "Мои заметки";
+    return pick(en, ru);
+  },
+  notesMyNotesKept(): string {
+    const en = "Your text stays here and is saved again with your next change.";
+    const ru = "Текст остаётся здесь и сохранится снова при следующем изменении.";
+    return pick(en, ru);
+  },
+  notesMyNotesUnsaved(): string {
+    const en = "My notes could not be saved first";
+    const ru = "«Мои заметки» не сохранились";
+    return pick(en, ru);
+  },
   setupStepModelGigaam(): string {
     const en = "Downloading the Russian speech model";
     const ru = "Загрузка модели для русской речи";
@@ -438,14 +523,29 @@ export const S = {
     const ru = "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт.";
     return pick(en, ru);
   },
+  settingsLaunchAtLogin(): string {
+    const en = "Start Delia when you sign in";
+    const ru = "Запускать Delia при входе в систему";
+    return pick(en, ru);
+  },
+  settingsLaunchAtLoginWindowsOff(): string {
+    const en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.";
+    const ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка».";
+    return pick(en, ru);
+  },
+  settingsLaunchAtLoginOpen(): string {
+    const en = "Open Startup apps";
+    const ru = "Открыть автозагрузку";
+    return pick(en, ru);
+  },
   notesLanguage(): string {
     const en = "Language";
     const ru = "Язык";
     return pick(en, ru);
   },
   recordNeedsGigaam(): string {
-    const en = "Russian recording turns on when the Russian model has downloaded.";
-    const ru = "Запись на русском станет доступна, когда загрузится модель для русского.";
+    const en = "The Russian model has not downloaded yet.";
+    const ru = "Модель для русского ещё не загрузилась.";
     return pick(en, ru);
   },
   notesActionRetranscribe(): string {
@@ -502,6 +602,11 @@ export const S = {
     const en = "{0} · {1} min · {2}";
     const ru = "{0} · {1} мин · {2}";
     return fill(pick(en, ru), [a0, a1, a2]);
+  },
+  notesMetaDraft(a0: string, a1: string): string {
+    const en = "{0} · {1}";
+    const ru = "{0} · {1}";
+    return fill(pick(en, ru), [a0, a1]);
   },
   navLabel(): string {
     const en = "Pages";

@@ -1,0 +1,188 @@
+{
+  "rules": [
+    "R13",
+    "R36"
+  ],
+  "cases": [
+    {
+      "name": "pause then resume",
+      "events": [
+        {
+          "type": "packet",
+          "atMs": 0,
+          "ms": 2000
+        },
+        {
+          "type": "pause",
+          "atMs": 2000
+        },
+        {
+          "type": "resume"
+        },
+        {
+          "type": "packet",
+          "atMs": 5000,
+          "ms": 1000
+        },
+        {
+          "type": "stop",
+          "atMs": 6000
+        }
+      ],
+      "sound": [
+        [
+          0,
+          2000
+        ],
+        [
+          5000,
+          6000
+        ]
+      ],
+      "lengthMs": 6000
+    },
+    {
+      "name": "audio a closing device delivers after the pause instant is cut",
+      "events": [
+        {
+          "type": "packet",
+          "atMs": 0,
+          "ms": 2500
+        },
+        {
+          "type": "pause",
+          "atMs": 2000
+        },
+        {
+          "type": "resume"
+        },
+        {
+          "type": "packet",
+          "atMs": 4000,
+          "ms": 1000
+        },
+        {
+          "type": "stop",
+          "atMs": 5000
+        }
+      ],
+      "sound": [
+        [
+          0,
+          2000
+        ],
+        [
+          4000,
+          5000
+        ]
+      ],
+      "lengthMs": 5000
+    },
+    {
+      "name": "stop while paused pads the silence to the stop",
+      "events": [
+        {
+          "type": "packet",
+          "atMs": 0,
+          "ms": 2000
+        },
+        {
+          "type": "pause",
+          "atMs": 2000
+        },
+        {
+          "type": "stop",
+          "atMs": 6000
+        }
+      ],
+      "sound": [
+        [
+          0,
+          2000
+        ]
+      ],
+      "lengthMs": 6000
+    },
+    {
+      "name": "two pauses in one call",
+      "events": [
+        {
+          "type": "packet",
+          "atMs": 0,
+          "ms": 1000
+        },
+        {
+          "type": "pause",
+          "atMs": 1000
+        },
+        {
+          "type": "resume"
+        },
+        {
+          "type": "packet",
+          "atMs": 2000,
+          "ms": 1000
+        },
+        {
+          "type": "pause",
+          "atMs": 3000
+        },
+        {
+          "type": "resume"
+        },
+        {
+          "type": "packet",
+          "atMs": 5000,
+          "ms": 500
+        },
+        {
+          "type": "stop",
+          "atMs": 5500
+        }
+      ],
+      "sound": [
+        [
+          0,
+          1000
+        ],
+        [
+          2000,
+          3000
+        ],
+        [
+          5000,
+          5500
+        ]
+      ],
+      "lengthMs": 5500
+    },
+    {
+      "name": "a pause before the first packet",
+      "events": [
+        {
+          "type": "pause",
+          "atMs": 500
+        },
+        {
+          "type": "resume"
+        },
+        {
+          "type": "packet",
+          "atMs": 1000,
+          "ms": 1000
+        },
+        {
+          "type": "stop",
+          "atMs": 2000
+        }
+      ],
+      "sound": [
+        [
+          1000,
+          2000
+        ]
+      ],
+      "lengthMs": 2000
+    }
+  ]
+}

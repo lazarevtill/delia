@@ -58,12 +58,16 @@ fn invalid_notes_are_rejected() {
         ("line-ends-before-start.json", "ends before it starts"),
         ("low-q15.json", "-32768"),
         ("missing-key.json", "language"),
+        ("missing-my-notes.json", "myNotes"),
         ("missing-nullable-key.json", "endMs"),
         ("missing-voice-print.json", "voicePrint"),
+        ("my-notes-not-text.json", "myNotes"),
         ("newer-version.json", "made by a newer Delia"),
         ("not-json.json", "EOF"),
         ("unknown-key.json", "titleEdited"),
         ("unknown-speaker.json", "p9"),
+        ("v1-with-my-notes.json", "myNotes"),
+        ("v2-draft.json", "draft"),
     ];
     let files = json_files(&fixtures().join("invalid"));
     assert_eq!(
@@ -77,6 +81,27 @@ fn invalid_notes_are_rejected() {
         match parse_note(bytes) {
             Ok(_) => panic!("{name} was accepted"),
             Err(e) => assert!(e.to_string().contains(fault), "{name}: {e}"),
+        }
+    }
+}
+
+// spec: note R10
+#[test]
+fn older_notes_are_written_as_the_current_version() {
+    let root = fixtures();
+    for version in [1, 2] {
+        for (name, bytes) in json_files(&root.join("migrate").join(format!("v{version}"))) {
+            assert!(
+                String::from_utf8_lossy(&bytes).contains(&format!("\"schemaVersion\": {version},")),
+                "v{version}/{name} is a version {version} note"
+            );
+            let note = parse_note(&bytes).unwrap_or_else(|e| panic!("v{version}/{name}: {e}"));
+            let expected = std::fs::read(root.join("valid").join(&name)).unwrap();
+            assert!(
+                write_note(&note) == expected,
+                "v{version}/{name}: written as:\n{}",
+                String::from_utf8_lossy(&write_note(&note))
+            );
         }
     }
 }
@@ -98,6 +123,7 @@ fn export_fixtures_match() {
         let labels = MarkdownLabels {
             transcript: case["labels"]["transcript"].as_str().unwrap(),
             minutes: case["labels"]["minutes"].as_str().unwrap(),
+            my_notes: case["labels"]["myNotes"].as_str().unwrap(),
         };
         let expected = std::fs::read_to_string(path("markdown")).unwrap();
         assert_eq!(markdown(&note, &labels), expected, "{name}");

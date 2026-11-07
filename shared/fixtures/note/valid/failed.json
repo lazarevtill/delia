@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "id": "1762246800000",
   "title": "Design review",
   "startMs": 1762246800000,
@@ -11,6 +11,7 @@
     "code": "decode-failed",
     "detail": "sherpa-onnx returned no result"
   },
+  "myNotes": "",
   "sources": [
     {
       "kind": "microphone",

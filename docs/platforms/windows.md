@@ -1,6 +1,6 @@
 # Windows
 
-The Windows app's identity, data folder, main window, tray icon, single instance and audio devices, and how to build and run it. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`.
+The Windows app's identity, data folder, main window, tray icon and menu, single instance, launch at login and audio devices, how to build and run it, and the measurements behind its speech chunk length. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`.
 
 ## Identity
 
@@ -18,33 +18,56 @@ The Windows app's identity, data folder, main window, tray icon, single instance
 ## The main window
 
 - There is at most one window, `main`, and it exists only while it is open. Its size comes from `tauri.conf.json`.
-- At launch, if setup is not complete, the window opens on the Setup page. Otherwise only the tray icon shows, and the window is made at the first Open.
-- Closing the window destroys it and its WebView2; Delia keeps running in the tray. Process exit timing and memory use depend on the runtime and workload.
-- Open, from the tray or a second launch, makes the window again. It opens at the URL of the window last closed, so it comes back on the same page with the same note selected, and at its place as Windows keeps it (`GetWindowPlacement`): maximized if it was shown maximized or minimized from maximized, and Restore going back to the position and size it last had restored, wherever it was moved last, also when it was closed maximized or minimized. When that place is on no monitor any more, Windows moves the new window onto the screen. The shell keeps all this in memory, never on disk.
+- At launch, if setup is not complete, the window opens, focused, on the first run's draft in Notes with the cursor in My notes ([Guided setup](../specs/setup.md) R13, [Note file](../specs/note.md) R14). Otherwise, and at a launch at login whatever setup's state, only the tray icon shows, and the window is made at the first Open; a launch at login makes no draft, and while setup is not complete the first Open opens on the draft.
+- Closing the window destroys it and its WebView2; Delia keeps running in the tray. Process exit timing and memory use depend on the runtime and workload. The close waits for the page to save My notes, which then destroys the window; when the page has not done so within `closeSaveWaitMs` (`shared/config/notes.json`), the shell destroys it ([Note file](../specs/note.md) R12).
+- Open, from the tray or a second launch, makes the window again. It opens at the URL of the window last closed, or for Open last note on that note in Notes ([Recording and transcription](../specs/recording.md) R37), so it comes back on the same page with the same note selected, and at its place as Windows keeps it (`GetWindowPlacement`): maximized if it was shown maximized or minimized from maximized, and Restore going back to the position and size it last had restored, wherever it was moved last, also when it was closed maximized or minimized. When that place is on no monitor any more, Windows moves the new window onto the screen. The shell keeps all this in memory, never on disk.
 - Recording, transcription, live lines and setup steps go on with no window, and the events they send then go nowhere. A new window listens first, then asks for the steps, the note list, the recorder's status and the selected note, so it shows the current state at once.
-- Quit is in the tray menu. Quit during a call stops the recording as Stop does, and its transcript runs at the next launch ([Recording and transcription](../specs/recording.md) R22).
-- A sidebar leads to Home, Notes, Settings and Setup, and every page works during setup. The page is the URL hash and the selected note the query, `?note=<id>` (`apps/windows/ui/src/lib/view.ts`), so a reload keeps both. Back and Forward change the page, not the note shown, and the URL keeps naming the note shown. With no window closed yet, the window opens on `#setup` while setup is not complete, else on Home.
+- Quit is in the tray menu. With the window open, Quit closes it as its close button does, so My notes are saved, and exits once it is gone. Quit during a call stops the recording as Stop does, and its transcript runs at the next launch ([Recording and transcription](../specs/recording.md) R22).
+- A sidebar leads to Home, Notes and Settings, and to Setup when setup was not complete at launch; every page works during setup. The shell tells the page whether setup was complete at launch as `globalThis.deliaSetupCompleteAtLaunch`, set when it makes the window. The page is the URL hash and the selected note the query, `?note=<id>` (`apps/windows/ui/src/lib/view.ts`), so a reload keeps both. Back and Forward change the page, not the note shown, and the URL keeps naming the note shown. With no window closed yet, the window opens on Home once setup is complete, else on `?note=<draft>#notes`, or on `#setup` when no draft can be made.
 - Colours come from the brand tokens, `shared/brand/tokens/delia-colours.css`, built into the front end. The `data-theme` attribute on `<html>` follows the system's light or dark mode, also when it changes while Delia runs.
 - Texts are in the system UI language ([Strings](../development/strings.md)), and `lang` on `<html>` names it.
 
-## The tray icon
+## The tray icon and menu
 
-- The icon is the brand's solid tray art, `delia-tray-solid-<size>.png` from `shared/brand/tray/`, built into `delia.exe` at 16, 20, 24, 32, 40, 48 and 64 px.
-- The size follows the primary monitor's scale: 100 % is 16 px, 125 % 20, 150 % 24, 200 % 32, 250 % 40, 300 % 48 and 400 % 64. Between two scales the larger size is used; below 100 % it is 16 px and above 400 % 64 px.
+The code is `apps/windows/shell/src/tray.rs`; what the menu holds is [Recording and transcription](../specs/recording.md) R37.
+
+- The icon is the brand's tray art from `shared/brand/tray/`, built into `delia.exe` at 16, 20, 24, 32, 40, 48 and 64 px: `delia-tray-recording-<size>.png` from Record to Stop, paused or not, and `delia-tray-solid-<size>.png` otherwise.
+- The size follows the primary monitor's scale, where the taskbar shows the tray: 100 % is 16 px, 125 % 20, 150 % 24, 200 % 32, 250 % 40, 300 % 48 and 400 % 64. Between two scales the larger size is used; below 100 % it is 16 px and above 400 % 64 px.
 - The art is black. When `SystemUsesLightTheme` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` is 0 or missing, the taskbar is dark and the icon's colours are inverted to white.
-- The scale and the theme are read at startup; a change shows after Delia restarts.
-- A left click opens the window. The menu has Open Delia and Quit Delia.
+- The scale and the theme are read at startup and again at each message that can change them, and the icon changes when either did: `WM_SETTINGCHANGE`, which Windows broadcasts when the taskbar's theme changes, `WM_DISPLAYCHANGE`, and `WM_DPICHANGED`. They arrive at the tray's own window, tray-icon's hidden top-level window, which the shell subclasses as muda does for the menu; Tauri reports them only for its own windows, and with the main window closed there is none. Nothing runs between these messages. After Explorer restarts (`TaskbarCreated`), tray-icon adds the icon again and the shell sets the art again. A real change of scale or theme has not been tried with this code; the decisions are unit-tested.
+- A left click opens the window and a right click the menu. tray-icon registers the icon without `NIM_SETVERSION`, and for such an icon Windows documents that Enter, Space and Shift+F10 on it, reached with Win+B, send a right click, so they open the menu too; this is not tried here, since it takes keyboard input.
+- The menu is a native Win32 popup menu. Tauri's tray makes it through muda with `CreatePopupMenu` and shows it through tray-icon with `TrackPopupMenu`, so the arrow keys, Enter, Esc and access keys work in it, and screen readers read it, as any Windows menu. The elapsed time and the sources are disabled items.
+- Each command has an access key, underlined when the menu is opened from the keyboard: the first letter starting a word of its text that no command before it has, else its first letter that none has. Open Delia, Open last note and Quit Delia get theirs first, so they keep them while recording. The catalog's texts carry no `&`, since the Mac shows its texts as they are; the shell marks the key, and doubles an `&` already in a text, as in a device name, so it shows as itself.
+- The menu stays one menu for the whole run. A report that keeps its items changes only the texts and the enabled states that differ; one that changes them, at Record, Stop, Pause and Resume, replaces the items in it. A menu open during a report is changed, never destroyed. The menu changes on the main thread, and only at a recorder report, every `monitorIntervalMs` while recording, a theme or scale message, or the launch.
+- A Record or Resume from the tray that fails shows its reason in an error dialog with no owner window.
 
 ## Single instance
 
-Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window, making it again if it was closed. The second launch waits for that, up to 10 s, before it exits.
+Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window, making it again if it was closed; a second launch at login shows nothing. The second launch waits for that, up to 10 s, before it exits.
+
+## Launch at login
+
+- Once setup is complete, at launch or when its last step ends, Delia adds itself to the programs Windows starts at login, once ([Guided setup](../specs/setup.md) R18): the string value `cloud.lazarev.delia`, the identifier from `shared/config/app.json`, under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, holding `"<path of delia.exe>" --login`. `launchAtLoginRegistered` in `settings.json` records that it did, and Delia never adds the value again.
+- A launch with `--login` makes no window, whatever setup's state.
+- A user turns it off in Task Manager's Startup apps or in Settings > Apps > Startup. Windows keeps that choice in a binary value of the same name under `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`: a first byte of 02 or 06 is on, 03 or 07 off, any other odd byte is read as off, and no value is on. Delia reads it and never writes it. A value turned off is left as it is, and when no Delia value was registered yet, a choice Windows kept from before stops the first registration too.
+- While the value is there and not turned off, each time setup is complete Delia points it at the running `delia.exe`, so a new version in another folder still starts at login.
+- Any `delia.exe` that runs with setup complete does this, a debug build too: a new data folder registers that exe, and a value already on is pointed at it.
+- Settings has the switch "Start Delia when you sign in" (setup R19). It is read from the registry each time the Settings page is shown, when the window gets the focus back, as after a change in Windows' own switch, and on `login-changed`, which Delia sends when completing setup writes its value and when a change of the switch ends, also one that failed, so a Settings page opened during the change reads it again. Turning it on or off saves `launchAtLoginRegistered` first, so a choice that cannot be saved is refused with `settings.error.save` and changes nothing; then on writes the value with the running `delia.exe` and off deletes it. When Windows has Delia turned off, the switch shows off and is disabled, and Settings says so, with Open Startup apps, which opens `startupAppsUri` from `shared/config/setup.json`. Turning the switch on while Explorer still has Delia turned off from before adds the value, so Windows' own switch lists Delia, and Settings then says so.
+
+| Command | What it does |
+|---|---|
+| `login_get()` | Returns `on`, `off` or `windowsOff`, read from the registry. |
+| `login_set(on)` | Turns launch at login on or off, and returns the state it reads back. |
+| `login_open_startup_apps()` | Opens Settings > Apps > Startup. |
+
+- The code is `apps/windows/shell/src/login.rs`. Its tests use a key of their own under `HKCU\Software\<identifier>-tests\`, deleted afterwards, and never read or write the real `Run` or `StartupApproved\Run`.
 
 ## Setup on Windows
 
 - Each automatic step runs on its own background thread. After every event it attempts to save `setup-state.json`, unless reading the saved state failed at launch. A save error is logged; it does not roll back the runner.
 - A step that panics fails with the reason `setup.fail.crashed`, "The check stopped unexpectedly.", and its slot is freed (R4).
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
-- `model-parakeet`, `model-gigaam` and `model-diarizer` each download their set through `delia-net` into `models\<set>\` and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event.
+- `model-diarizer`, `model-parakeet` and `model-gigaam` each download their set through `delia-net` into `models\<set>\`, one set at a time in the order of setup R17, and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event. A note that records or waits with an engine not installed asks for that engine's set first.
 - `mic-test` and `system-audio-test` open their device, as below, for `probeSeconds` and keep only whether audio arrived and how loud it was.
 - `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
 - The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
@@ -67,11 +90,13 @@ The window talks to the recorder, the notes and the settings through these comma
 
 | Command | What it does |
 |---|---|
-| `notes_list()` | Returns `{"notes", "unreadable"}`: every cached note in list order (note R7), as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept"}`, and how many note files could not be opened at launch. |
+| `notes_list()` | Returns `{"notes", "unreadable"}`: every cached note in list order (note R7), as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept", "waitingFor"}`, where `waitingFor` is the setup step of the engine a note waits for ([Recording and transcription](../specs/recording.md) R30) or `null`, and how many note files could not be opened at launch. |
 | `notes_get(id)` | Returns the in-memory note in the file schema ([Note file](../specs/note.md)), or `null`. |
 | `notes_status()` | Returns the recorder's status, the same shape as `recorder-status`. |
-| `notes_start()` | Starts a recording in the meeting language and returns the new note's id ([Recording and transcription](../specs/recording.md) R25, R30). |
+| `notes_start(into)` | Starts a recording in the meeting language, whether or not its engine is installed, and returns its note's id ([Recording and transcription](../specs/recording.md) R25, R30): the draft `into` names, when it is one, else a new note ([Note file](../specs/note.md) R14). The Notes page passes the open note when it is a draft, Home passes `null`. |
 | `notes_stop()` | Stops the recording and hands the note to the runner. |
+| `notes_pause()` | Pauses the recording: both devices close and the pause becomes silence on its timeline; a second Pause changes nothing ([Recording and transcription](../specs/recording.md) R36). |
+| `notes_resume()` | Resumes the paused recording on the same note and timeline; refused with `record.error.no-audio` when neither source reopens, which leaves it paused, and changes nothing while recording (R36). |
 | `notes_retry(id)` | Runs a failed note again. |
 | `notes_retranscribe(id, language)` | Transcribes a ready note again with the engine of `auto` or `ru` (R32). |
 | `notes_set_language(id, language)` | Changes a recording or failed note's language (R29); refused with the words of R30 when that language's engine is not installed. |
@@ -83,9 +108,10 @@ The window talks to the recorder, the notes and the settings through these comma
 |---|---|
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). Auto's detection reports the microphone's progress too; when it switches to GigaAM (R29), the progress starts over. |
-| `recorder-status` | `{"seq", "recording", "elapsedMs", "canRecord", "needs", "sources", "progress"}`: the recording's id or `null`, whether Record is available and, if not, why (R30), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
+| `recorder-status` | `{"seq", "recording", "elapsedMs", "paused", "sources", "progress"}`: the recording's id or `null`, the elapsed time on its timeline, which counts a pause, whether it is paused (R36), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
+| `open-note` | `{"id"}`: Open last note in the tray (R37): the window selects that note and shows Notes, as a click in the list and the sidebar does. Sent only while the window is open; a closed window is made again on `?note=<id>#notes`. A window being made by another Open at that moment shows where that Open makes it. |
 
-`ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`. The shell allocates this number while serializing a status, after the recorder snapshot was read, so it orders serialization rather than capture. The window asks `notes_status()` again after a setup change, a note change and a language change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.
+`ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`. The shell allocates this number while serializing a status, after the recorder snapshot was read, so it orders serialization rather than capture. The window asks `notes_status()` again after a note change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.
 
 ## Audio devices
 
@@ -96,6 +122,46 @@ The window talks to the recorder, the notes and the settings through these comma
 - WASAPI flags the first packet of every stream as a discontinuity. It is not an `interrupted` warning, because nothing came before it. A loopback that starts delivering again after `loopbackIdleMs` or more with no packet was idle — nothing was playing — so its discontinuity is not a warning either; a discontinuity while packets were flowing stays `interrupted`.
 - While recording, each source's device is checked every `monitorIntervalMs`. A stream error, a device that is gone or a default that moved reopens the source on the current default (R16).
 - The microphone needs Windows Settings → Privacy & security → Microphone: "Microphone access" and "Let desktop apps access your microphone" on. With either off, the microphone is expected not to open — that path is not verified on real hardware — and `mic-test` then fails with `setup.fail.mic`, which names that page; Retry works once access is on. The computer's sound needs no permission.
+
+## Speech chunk length
+
+Parakeet decodes chunks of at most 14.96 s, `engines.parakeet.maxChunkSeconds` in `shared/config/speech.json` (239,360 samples, the Mac's length), and GigaAM chunks of at most 20 s ([Speech to text](../specs/speech.md) R2, R8). The Parakeet length was chosen among 14.96, 20 and 28 s with the [Windows speech bench](../development/hardware-tests.md#windows-speech-bench) and its `--max-chunk-seconds`, built from commit `db643b55d7fe48165005a74159f25a2b67f4c7dc` with a clean tree, on 2026-11-06, on an Intel Core Ultra 7 255H (16 logical processors, 4 sherpa-onnx threads) on AC power. The inputs are the meeting set, rebuilt and checked by `--verify-only` against the Windows pins, and the speech fixtures. Decoding is deterministic, so each engine, length and input ran once. Parakeet v3 (`parakeet-tdt-0.6b-v3-int8`, the installed set) decides. Parakeet Ultra, a community sherpa-onnx int8 export (`tpmaerk/parakeet-ultra-sherpa-onnx-int8` at `b86784a`) loaded with `--set-dir`, and GigaAM are measured for information.
+
+Meeting word error rate per language, each language's errors over its normalized reference words (English 4,343, Spanish 3,426, Russian 3,882), with insertions / deletions / substitutions:
+
+| Engine | Chunk | English | Spanish | Russian | Three-language mean |
+|---|---:|---|---|---|---:|
+| v3 | 14.96 s | 24.82 % (23 / 837 / 218) | 6.48 % (67 / 53 / 102) | 19.09 % (275 / 153 / 313) | 16.80 % |
+| v3 | 20 s | 26.69 % (35 / 906 / 218) | 6.54 % (64 / 56 / 104) | 19.78 % (268 / 193 / 307) | 17.67 % |
+| v3 | 28 s | 25.56 % (15 / 870 / 225) | 6.36 % (62 / 55 / 101) | 19.91 % (240 / 230 / 303) | 17.28 % |
+| Ultra | 14.96 s | 20.10 % (14 / 610 / 249) | 5.78 % (54 / 51 / 93) | 17.83 % (281 / 121 / 290) | 14.57 % |
+| Ultra | 20 s | 20.24 % (27 / 638 / 214) | 5.87 % (54 / 54 / 93) | 17.77 % (280 / 131 / 279) | 14.63 % |
+| Ultra | 28 s | 19.39 % (14 / 637 / 191) | 5.58 % (53 / 52 / 86) | 17.80 % (272 / 123 / 296) | 14.25 % |
+| GigaAM | 14.96 s | – | – | 19.71 % (524 / 62 / 179) | – |
+| GigaAM | 20 s | – | – | 19.35 % (524 / 59 / 168) | – |
+| GigaAM | 28 s | – | – | 18.08 % (479 / 64 / 159) | – |
+
+The fixtures, as errors over normalized reference words: R7 allows 6 % on English and R10 at most 5 errors on Spanish; R11 counts the reference words matched in order, each starting within 0.5 s of its reference time.
+
+| Engine | Chunk | English (R7) | Spanish (R10) | Russian (FLEURS) | Word times (R11) |
+|---|---:|---|---|---|---|
+| v3 | 14.96 s | 1/126 | 2/52 | 5/60 | 125/126, worst 0.21 s |
+| v3 | 20 s | 2/126 | 2/52 | 6/60 | 124/126, worst 0.21 s |
+| v3 | 28 s | 1/126 | 4/52 | 16/60 | 125/126, worst 0.21 s |
+| Ultra | 14.96 s | 0/126 | 1/52 | 3/60 | 126/126, worst 0.21 s |
+| Ultra | 20 s | 0/126 | 1/52 | 2/60 | 126/126, worst 0.21 s |
+| Ultra | 28 s | 0/126 | 3/52 | 5/60 | 126/126, worst 0.21 s |
+| GigaAM | 14.96, 20 and 28 s | – | – | 2/60 | – |
+
+The R11 column comes from the bench's word times, aligned as `parakeet_times_the_words` aligns them. For v3 at 14.96 s and at 28 s the hardware tests `parakeet_reads_the_reference`, `parakeet_reads_the_spanish_reference` and `parakeet_times_the_words` give the same numbers and pass.
+
+- v3 at 14.96 s has the lowest meeting mean and is best or level on every fixture. At 28 s, FLEURS Russian loses a whole sentence in its second chunk (8 of its 16 errors are deletions) and Spanish has 4 errors against the limit of 5.
+- The meeting means move by under a point between lengths, and not steadily with the length: 20 s is the worst. They depend on where the cuts fall as much as on the length, so the fixtures and the length shared with the Mac weigh as much as the mean.
+- Most of v3's English meeting errors are deletions at every length, 837 to 906 of 4,343 words, so its gap to the Mac's 18.42 % ([Mac](mac.md)) does not come from the chunk length.
+- Ultra's meeting mean is lowest at 28 s, 0.31 points under 14.96 s, while its fixtures are better at 14.96 s and 20 s.
+- GigaAM's Russian meetings measure 18.08 % at 28 s against 19.35 % at its 20 s, mostly fewer insertions; FLEURS Russian is 2 errors at every length.
+- R2's cut fits a 14.96 s chunk: with `cut.searchSeconds` at 8, each cut falls in the chunk's last 8 s, so every chunk but the last is at least 7 s long.
+- The real-time factors are not compared: other work shared the PC during the runs. v3's meeting runs decoded at 14.7, 23.2 and 12.2 times real time at 14.96, 20 and 28 s.
 
 ## Build and run
 
@@ -122,7 +188,7 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 `scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. With `--selected` it clicks nothing and waits for the Notes page with the note already selected, as a window made again after a close shows it. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized, and the script does not use UI Automation. The separate window checks below use UI Automation patterns. The whole check, from `apps/windows/` after `npm run tauri build -- --debug --no-bundle`, with no other Delia running, since a second launch hands over to it:
 
-1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with all seven steps `skipped`, so nothing downloads and no device opens. A model step marked `done` runs again when its model files are missing.
+1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with all seven steps `skipped`, so nothing downloads and no device opens. A model step marked `done` runs again when its model files are missing. Add a `settings.json` of `{"version": 1, "meetingLanguage": "auto", "launchAtLoginRegistered": true}`, so the launch does not add itself to the user's Run key (launch at login above); if that key holds Delia's value turned on, the launch points it at the test build, so save the value first and put it back afterwards.
 2. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` and start `target\debug\delia.exe`. Setup is complete, so it makes no window and stays in the tray.
 3. Start it a second time: the second copy hands over to the first, which makes and shows its window, and exits.
 4. Find the window through UI Automation by the first copy's process id; its name is `Delia`.
@@ -132,4 +198,4 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 8. Two Opens while the window is made, when the change touches the window: with setup complete and Delia in the tray, start `delia.exe` twice 100 ms apart. The window shows, both launches hand over and exit, a third launch hands over too, and Delia still answers.
 9. Stop the first copy by its process id. `delia.log` is in the data folder, empty when nothing failed.
 
-The shell does not change the tray art while recording. The UI shows the recording state in Record/Stop and its source meters. There is no release packaging or signing command in the repository workflows; the documented build uses `--no-bundle`.
+The UI shows the recording state in Record/Stop, Pause/Resume and its source meters, and the tray in its art and its menu. There is no release packaging or signing command in the repository workflows; the documented build uses `--no-bundle`.

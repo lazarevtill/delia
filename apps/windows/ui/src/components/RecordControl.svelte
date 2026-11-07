@@ -1,31 +1,30 @@
 <script lang="ts">
-  // The one Record/Stop button (recording R25, R26): pinned at the top of the Home and Notes pages, disabled
-  // while an action is pending, keeping a failed action's error visible.
+  // The one Record/Stop button (recording R25, R26, R30) and Pause/Resume (R36): pinned at the top of the Home and
+  // Notes pages, whatever the speech models are doing, disabled while an action is pending, keeping a failed action's
+  // error visible. Record records into the draft `into` names, else into a new note (note R14).
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
-  import { clock, sourceLabel, warningLabel } from "../lib/notes.ts";
+  import { clock, pauseAction, sourceLabel, warningLabel } from "../lib/notes.ts";
   import type { StatusView } from "../lib/note-file.ts";
 
   let {
     status,
+    into = null,
     pending = $bindable(false),
     error = $bindable(null),
-  }: { status: StatusView; pending?: boolean; error?: string | null } = $props();
+  }: { status: StatusView; into?: string | null; pending?: boolean; error?: string | null } = $props();
 
   const recording = $derived(status.recording !== null);
+  const pause = $derived(pauseAction(status));
 
-  async function toggle() {
+  async function run(command: string, args?: Record<string, unknown>) {
     if (pending) {
       return; // aria-disabled, not disabled: the button keeps keyboard focus while the action runs
     }
     pending = true;
     error = null;
     try {
-      if (recording) {
-        await invoke("notes_stop");
-      } else {
-        await invoke("notes_start");
-      }
+      await invoke(command, args);
     } catch (e) {
       error = String(e);
     } finally {
@@ -35,21 +34,27 @@
 </script>
 
 <div class="control">
-  <button
-    type="button"
-    class="record"
-    onclick={toggle}
-    disabled={!recording && !status.canRecord}
-    aria-disabled={pending}
-    data-recording={recording ? "true" : undefined}
-  >
-    {recording ? S.recordStop() : S.recordStart()}
-  </button>
+  <div class="buttons">
+    <button
+      type="button"
+      class="record"
+      onclick={() => (recording ? run("notes_stop") : run("notes_start", { into }))}
+      aria-disabled={pending}
+      data-recording={recording ? "true" : undefined}
+    >
+      {recording ? S.recordStop() : S.recordStart()}
+    </button>
+    {#if pause !== null}
+      <button type="button" class="pause" onclick={() => run(pause.command)} aria-disabled={pending}>
+        {pause.label}
+      </button>
+    {/if}
+  </div>
   {#if recording}
-    <span class="clock">{clock(status.elapsedMs)}</span>
-  {/if}
-  {#if !recording && status.needs !== null}
-    <span class="model">{status.needs}</span>
+    <span class="clock">
+      {clock(status.elapsedMs)}
+      {#if status.paused}<span class="paused">{S.recordPaused()}</span>{/if}
+    </span>
   {/if}
   <div class="sources">
     {#each status.sources as source (source.kind)}
@@ -66,7 +71,10 @@
         >
           <span class="fill" style="width: {Math.min(100, source.level / 10)}%"></span>
         </span>
-        <span class="state">{source.connected ? source.device : S.recordSourceOff()}</span>
+        <!-- R36: a paused source is closed on purpose, not "not connected". -->
+        {#if !status.paused}
+          <span class="state">{source.connected ? source.device : S.recordSourceOff()}</span>
+        {/if}
         {#each source.warnings as code (code)}
           <span class="warning">{warningLabel(source.kind, code)}</span>
         {/each}
@@ -88,6 +96,27 @@
     background: var(--delia-surface);
     border-radius: 8px;
   }
+  .buttons {
+    display: flex;
+    gap: 8px;
+  }
+  button.pause {
+    padding: 8px 20px;
+    border: 1px solid var(--delia-muted);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--delia-text);
+    font: 600 14px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    cursor: pointer;
+  }
+  button.pause[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .paused {
+    margin-left: 8px;
+    color: var(--delia-muted);
+  }
   button.record {
     align-self: flex-start;
     padding: 8px 20px;
@@ -102,7 +131,6 @@
     background: var(--delia-text);
     color: var(--delia-bg);
   }
-  button.record:disabled,
   button.record[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
@@ -110,7 +138,6 @@
   .clock {
     font-variant-numeric: tabular-nums;
   }
-  .model,
   .warning,
   .error {
     color: var(--delia-muted);

@@ -29,4 +29,4 @@ DeliaNet uses the proxy configured in macOS network settings, as URLSession appl
 
 ## Local data
 
-Audio, transcripts and voice prints stay in the data folder. Markdown export writes to the path the user chooses. There is no upload path for them. A voice print is voice-derived data, not a verified identity or an anonymity guarantee ([Voice prints](../specs/voice-prints.md)). Logs are local stderr diagnostics, without a general redaction layer ([Storage](storage.md)).
+Audio, transcripts, the user's My notes and voice prints stay in the data folder. Markdown export writes to the path the user chooses. There is no upload path for them. A voice print is voice-derived data, not a verified identity or an anonymity guarantee ([Voice prints](../specs/voice-prints.md)). Logs are local stderr diagnostics, without a general redaction layer ([Storage](storage.md)).

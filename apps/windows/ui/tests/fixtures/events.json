@@ -2,6 +2,9 @@
   "notes-changed": {
     "id": "1762070400000"
   },
+  "open-note": {
+    "id": "1762070400000"
+  },
   "notes-progress": {
     "id": "1762070400000",
     "stage": "microphone",
@@ -12,8 +15,7 @@
     "seq": 7,
     "recording": "1762070400000",
     "elapsedMs": 61000,
-    "canRecord": true,
-    "needs": null,
+    "paused": true,
     "sources": [
       {
         "kind": "microphone",

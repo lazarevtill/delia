@@ -96,6 +96,18 @@ pub mod s {
         fill(pick(en, ru), &[a0, a1])
     }
 
+    pub fn setup_summary(a0: &str, a1: &str) -> String {
+        let en = "Setting up Delia: {0} of {1} done";
+        let ru = "Настройка Delia: готово {0} из {1}";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn setup_ready() -> String {
+        let en = "Ready";
+        let ru = "Всё готово";
+        pick(en, ru).to_string()
+    }
+
     pub fn setup_step_os_version() -> String {
         let en = "Checking the system version";
         let ru = "Проверка версии системы";
@@ -270,6 +282,30 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn tray_last_note() -> String {
+        let en = "Open last note";
+        let ru = "Открыть последнюю заметку";
+        pick(en, ru).to_string()
+    }
+
+    pub fn tray_recording(a0: &str) -> String {
+        let en = "Recording {0}";
+        let ru = "Идёт запись {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn tray_paused(a0: &str) -> String {
+        let en = "Paused {0}";
+        let ru = "На паузе {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn tray_source(a0: &str, a1: &str) -> String {
+        let en = "{0}: {1}";
+        let ru = "{0}: {1}";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
     pub fn error_data_folder(a0: &str, a1: &str) -> String {
         let en = "Delia can't create its data folder {0}: {1}";
         let ru = "Delia не может создать папку данных {0}: {1}";
@@ -285,6 +321,24 @@ pub mod s {
     pub fn record_stop() -> String {
         let en = "Stop";
         let ru = "Остановить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_pause() -> String {
+        let en = "Pause";
+        let ru = "Пауза";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_resume() -> String {
+        let en = "Resume";
+        let ru = "Продолжить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn record_paused() -> String {
+        let en = "Paused";
+        let ru = "На паузе";
         pick(en, ru).to_string()
     }
 
@@ -307,8 +361,8 @@ pub mod s {
     }
 
     pub fn record_needs_model() -> String {
-        let en = "Recording turns on when the speech model has downloaded.";
-        let ru = "Запись станет доступна, когда загрузится модель распознавания.";
+        let en = "The speech model has not downloaded yet.";
+        let ru = "Модель распознавания ещё не загрузилась.";
         pick(en, ru).to_string()
     }
 
@@ -351,6 +405,12 @@ pub mod s {
     pub fn notes_speaker_others() -> String {
         let en = "Others";
         let ru = "Собеседники";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_status_draft() -> String {
+        let en = "Not recorded yet";
+        let ru = "Ещё не записано";
         pick(en, ru).to_string()
     }
 
@@ -405,6 +465,24 @@ pub mod s {
     pub fn notes_action_retry() -> String {
         let en = "Retry";
         let ru = "Повторить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_action_retry_download() -> String {
+        let en = "Retry download";
+        let ru = "Повторить загрузку";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_waiting_model() -> String {
+        let en = "Transcribing · waiting for the speech model";
+        let ru = "Расшифровка · ждёт модель распознавания";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_waiting_pending() -> String {
+        let en = "Transcription pending";
+        let ru = "Расшифровка отложена";
         pick(en, ru).to_string()
     }
 
@@ -516,6 +594,30 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn export_my_notes() -> String {
+        let en = "My notes";
+        let ru = "Мои заметки";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_my_notes() -> String {
+        let en = "My notes";
+        let ru = "Мои заметки";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_my_notes_kept() -> String {
+        let en = "Your text stays here and is saved again with your next change.";
+        let ru = "Текст остаётся здесь и сохранится снова при следующем изменении.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_my_notes_unsaved() -> String {
+        let en = "My notes could not be saved first";
+        let ru = "«Мои заметки» не сохранились";
+        pick(en, ru).to_string()
+    }
+
     pub fn setup_step_model_gigaam() -> String {
         let en = "Downloading the Russian speech model";
         let ru = "Загрузка модели для русской речи";
@@ -552,6 +654,24 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn settings_launch_at_login() -> String {
+        let en = "Start Delia when you sign in";
+        let ru = "Запускать Delia при входе в систему";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_launch_at_login_windows_off() -> String {
+        let en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.";
+        let ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка».";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_launch_at_login_open() -> String {
+        let en = "Open Startup apps";
+        let ru = "Открыть автозагрузку";
+        pick(en, ru).to_string()
+    }
+
     pub fn notes_language() -> String {
         let en = "Language";
         let ru = "Язык";
@@ -559,8 +679,8 @@ pub mod s {
     }
 
     pub fn record_needs_gigaam() -> String {
-        let en = "Russian recording turns on when the Russian model has downloaded.";
-        let ru = "Запись на русском станет доступна, когда загрузится модель для русского.";
+        let en = "The Russian model has not downloaded yet.";
+        let ru = "Модель для русского ещё не загрузилась.";
         pick(en, ru).to_string()
     }
 
@@ -628,6 +748,12 @@ pub mod s {
         let en = "{0} · {1} min · {2}";
         let ru = "{0} · {1} мин · {2}";
         fill(pick(en, ru), &[a0, a1, a2])
+    }
+
+    pub fn notes_meta_draft(a0: &str, a1: &str) -> String {
+        let en = "{0} · {1}";
+        let ru = "{0} · {1}";
+        fill(pick(en, ru), &[a0, a1])
     }
 
     pub fn nav_label() -> String {

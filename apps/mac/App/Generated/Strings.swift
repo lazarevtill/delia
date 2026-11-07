@@ -80,6 +80,18 @@ enum S {
         return fill(pick(en, ru), [a0, a1])
     }
 
+    static func setupSummary(_ a0: String, _ a1: String) -> String {
+        let en = "Setting up Delia: {0} of {1} done"
+        let ru = "Настройка Delia: готово {0} из {1}"
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func setupReady() -> String {
+        let en = "Ready"
+        let ru = "Всё готово"
+        return pick(en, ru)
+    }
+
     static func setupStepOsVersion() -> String {
         let en = "Checking the system version"
         let ru = "Проверка версии системы"
@@ -254,6 +266,30 @@ enum S {
         return pick(en, ru)
     }
 
+    static func trayLastNote() -> String {
+        let en = "Open last note"
+        let ru = "Открыть последнюю заметку"
+        return pick(en, ru)
+    }
+
+    static func trayRecording(_ a0: String) -> String {
+        let en = "Recording {0}"
+        let ru = "Идёт запись {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func trayPaused(_ a0: String) -> String {
+        let en = "Paused {0}"
+        let ru = "На паузе {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func traySource(_ a0: String, _ a1: String) -> String {
+        let en = "{0}: {1}"
+        let ru = "{0}: {1}"
+        return fill(pick(en, ru), [a0, a1])
+    }
+
     static func errorDataFolder(_ a0: String, _ a1: String) -> String {
         let en = "Delia can't create its data folder {0}: {1}"
         let ru = "Delia не может создать папку данных {0}: {1}"
@@ -269,6 +305,24 @@ enum S {
     static func recordStop() -> String {
         let en = "Stop"
         let ru = "Остановить"
+        return pick(en, ru)
+    }
+
+    static func recordPause() -> String {
+        let en = "Pause"
+        let ru = "Пауза"
+        return pick(en, ru)
+    }
+
+    static func recordResume() -> String {
+        let en = "Resume"
+        let ru = "Продолжить"
+        return pick(en, ru)
+    }
+
+    static func recordPaused() -> String {
+        let en = "Paused"
+        let ru = "На паузе"
         return pick(en, ru)
     }
 
@@ -291,8 +345,8 @@ enum S {
     }
 
     static func recordNeedsModel() -> String {
-        let en = "Recording turns on when the speech model has downloaded."
-        let ru = "Запись станет доступна, когда загрузится модель распознавания."
+        let en = "The speech model has not downloaded yet."
+        let ru = "Модель распознавания ещё не загрузилась."
         return pick(en, ru)
     }
 
@@ -335,6 +389,12 @@ enum S {
     static func notesSpeakerOthers() -> String {
         let en = "Others"
         let ru = "Собеседники"
+        return pick(en, ru)
+    }
+
+    static func notesStatusDraft() -> String {
+        let en = "Not recorded yet"
+        let ru = "Ещё не записано"
         return pick(en, ru)
     }
 
@@ -389,6 +449,24 @@ enum S {
     static func notesActionRetry() -> String {
         let en = "Retry"
         let ru = "Повторить"
+        return pick(en, ru)
+    }
+
+    static func notesActionRetryDownload() -> String {
+        let en = "Retry download"
+        let ru = "Повторить загрузку"
+        return pick(en, ru)
+    }
+
+    static func notesWaitingModel() -> String {
+        let en = "Transcribing · waiting for the speech model"
+        let ru = "Расшифровка · ждёт модель распознавания"
+        return pick(en, ru)
+    }
+
+    static func notesWaitingPending() -> String {
+        let en = "Transcription pending"
+        let ru = "Расшифровка отложена"
         return pick(en, ru)
     }
 
@@ -500,6 +578,30 @@ enum S {
         return pick(en, ru)
     }
 
+    static func exportMyNotes() -> String {
+        let en = "My notes"
+        let ru = "Мои заметки"
+        return pick(en, ru)
+    }
+
+    static func notesMyNotes() -> String {
+        let en = "My notes"
+        let ru = "Мои заметки"
+        return pick(en, ru)
+    }
+
+    static func notesMyNotesKept() -> String {
+        let en = "Your text stays here and is saved again with your next change."
+        let ru = "Текст остаётся здесь и сохранится снова при следующем изменении."
+        return pick(en, ru)
+    }
+
+    static func notesMyNotesUnsaved() -> String {
+        let en = "My notes could not be saved first"
+        let ru = "«Мои заметки» не сохранились"
+        return pick(en, ru)
+    }
+
     static func setupStepModelGigaam() -> String {
         let en = "Downloading the Russian speech model"
         let ru = "Загрузка модели для русской речи"
@@ -536,6 +638,24 @@ enum S {
         return pick(en, ru)
     }
 
+    static func settingsLaunchAtLogin() -> String {
+        let en = "Start Delia when you sign in"
+        let ru = "Запускать Delia при входе в систему"
+        return pick(en, ru)
+    }
+
+    static func settingsLaunchAtLoginWindowsOff() -> String {
+        let en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup."
+        let ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка»."
+        return pick(en, ru)
+    }
+
+    static func settingsLaunchAtLoginOpen() -> String {
+        let en = "Open Startup apps"
+        let ru = "Открыть автозагрузку"
+        return pick(en, ru)
+    }
+
     static func notesLanguage() -> String {
         let en = "Language"
         let ru = "Язык"
@@ -543,8 +663,8 @@ enum S {
     }
 
     static func recordNeedsGigaam() -> String {
-        let en = "Russian recording turns on when the Russian model has downloaded."
-        let ru = "Запись на русском станет доступна, когда загрузится модель для русского."
+        let en = "The Russian model has not downloaded yet."
+        let ru = "Модель для русского ещё не загрузилась."
         return pick(en, ru)
     }
 
@@ -612,6 +732,12 @@ enum S {
         let en = "{0} · {1} min · {2}"
         let ru = "{0} · {1} мин · {2}"
         return fill(pick(en, ru), [a0, a1, a2])
+    }
+
+    static func notesMetaDraft(_ a0: String, _ a1: String) -> String {
+        let en = "{0} · {1}"
+        let ru = "{0} · {1}"
+        return fill(pick(en, ru), [a0, a1])
     }
 
     static func navLabel() -> String {

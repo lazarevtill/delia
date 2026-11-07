@@ -49,6 +49,31 @@ private func controllerHandle(_ source: CaptureSource) throws -> HALDevice {
     #expect(FileManager.default.fileExists(atPath: blocked.appending(path: "mic.wav").path))
 }
 
+// spec: note R6 recording R22
+@MainActor @Test func launchQuarantinesADamagedRecordingAndRecoversTheOthers() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig()
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    for id in 1...2 {
+        var note = try await store.create(startMs: Int64(id), title: "private-title", startLocal: "test")
+        note.header.recorded = [.microphone]; try await store.save(note)
+        let writer = try WavWriter(store.folder(note.header.id).appending(path: "mic.wav"))
+        try writer.append([0.25]); try writer.end(at: 1)
+    }
+    // Listed first: a valid header over a body without a required field.
+    let damaged = try store.folder("2").appending(path: "note.json")
+    let encoded = try String(contentsOf: damaged, encoding: .utf8)
+    try Data(encoded.replacingOccurrences(of: "\"myNotes\":\"\",", with: "").utf8).write(to: damaged)
+    let controller = RecordingController(store: store, config: config, name: "test")
+    try await controller.launch()
+    #expect(controller.pending.map(\.id) == ["1"])
+    #expect(try await store.load("1").header.status == .processing)
+    #expect(controller.message == S.errorUnexpected("note-invalid"))
+    #expect(FileManager.default.fileExists(atPath: damaged.path + ".bad"))
+    #expect(FileManager.default.fileExists(atPath: try store.folder("2").appending(path: "mic.wav").path))
+}
+
 // spec: setup R16 recording R16 R25
 @MainActor @Test func activationWhileRecordingPreservesOccupiedSourcesAndSetup() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))

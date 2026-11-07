@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 2,
+  "id": "1762153200000",
+  "title": "Weekly sync",
+  "startMs": 1762153200000,
+  "endMs": null,
+  "startLocal": "2025-11-03 10:00",
+  "status": "recording",
+  "language": "auto",
+  "error": null,
+  "myNotes": "",
+  "sources": [
+    {
+      "kind": "microphone",
+      "devices": [],
+      "received": false,
+      "peakPermille": 0,
+      "warnings": []
+    },
+    {
+      "kind": "system",
+      "devices": [],
+      "received": false,
+      "peakPermille": 0,
+      "warnings": []
+    }
+  ],
+  "speakers": [],
+  "lines": []
+}

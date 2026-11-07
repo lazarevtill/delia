@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "id": "1762333200000",
   "title": "Планёрка",
   "startMs": 1762333200000,
@@ -8,6 +8,7 @@
   "status": "ready",
   "language": "ru",
   "error": null,
+  "myNotes": "",
   "sources": [
     {
       "kind": "microphone",

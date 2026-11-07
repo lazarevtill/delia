@@ -26,8 +26,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 /// The note commands hold the Notes of one app, and its settings.
 pub struct NotesState {
     pub(crate) notes: Arc<Notes>,
-    settings: Mutex<Settings>,
-    data_dir: DataDir,
+    pub(crate) settings: Mutex<Settings>,
+    pub(crate) data_dir: DataDir,
 }
 
 /// Opens the notes of the running app: the store under the data folder, Delia's engines on its models, and the
@@ -48,12 +48,20 @@ pub fn open(
         }
         NotesEvent::Recorder(status) => {
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
+            crate::tray::recorder(&handle, status);
         }
+        NotesEvent::NeedsEngine(kind) => handle.state::<crate::setup::Setup>().prefer(kind),
     });
     let settings = load_settings(&data_dir);
     let notes = Arc::new(Notes::open(
         store,
-        Arc::new(SpeechEngines { models_dir }),
+        Arc::new(SpeechEngines {
+            models_dir,
+            downloading: Box::new({
+                let app = app.clone();
+                move |kind| app.state::<crate::setup::Setup>().downloading(kind)
+            }),
+        }),
         Labels {
             me: s::notes_speaker_me(),
             person: s::notes_speaker_person("{0}"),
@@ -72,11 +80,11 @@ pub fn open(
 /// Numbers each status the window is sent, by event or by answer, so it keeps the newest whichever arrives last.
 static NEXT_STATUS: AtomicU64 = AtomicU64::new(1);
 
-/// The payload of `notes-changed`. Its shape, and those of the other two events, are pinned by
+/// The payload of `notes-changed` and `open-note`. Its shape, and those of the other events, are pinned by
 /// `ui/tests/fixtures/events.json`, which the page's tests read too.
 #[derive(Serialize)]
-struct Changed<'a> {
-    id: &'a str,
+pub(crate) struct Changed<'a> {
+    pub(crate) id: &'a str,
 }
 
 /// One note as the list shows it.
@@ -91,6 +99,8 @@ struct NoteListItem {
     status: String,
     /// R32: the note's audio is still in its folder, ready for another engine.
     audio_kept: bool,
+    /// R30: the setup step of the engine the note waits for, while it does.
+    waiting_for: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -127,9 +137,7 @@ pub struct StatusView {
     seq: u64,
     recording: Option<String>,
     elapsed_ms: u64,
-    can_record: bool,
-    /// R30: why Record is off, already localized; `None` when Record is available.
-    needs: Option<String>,
+    paused: bool,
     sources: Vec<SourceView>,
     progress: Option<ProgressView>,
 }
@@ -150,22 +158,11 @@ fn progress_view(progress: &Progress) -> ProgressView {
 
 fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     let state = app.state::<NotesState>();
-    let language = state.settings.lock().unwrap().meeting_language;
-    let installed = |kind: EngineKind| match kind {
-        EngineKind::Parakeet => state.notes.engines_installed(Language::Auto),
-        EngineKind::GigaAm => state.notes.engines_installed(Language::Russian),
-    };
-    let refusal = can_record(language, status.recording.is_some(), installed);
-    let (can_record, needs) = match refusal {
-        Ok(()) => (true, None),
-        Err(kind) => (false, Some(needs_text(kind))),
-    };
     StatusView {
         seq: NEXT_STATUS.fetch_add(1, Ordering::Relaxed),
         recording: status.recording.clone(),
         elapsed_ms: status.elapsed_ms,
-        can_record,
-        needs,
+        paused: status.paused,
         sources: status
             .sources
             .iter()
@@ -190,7 +187,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     }
 }
 
-fn list_item(note: &Note, audio_kept: bool) -> NoteListItem {
+fn list_item(note: &Note, audio_kept: bool, waiting: Option<EngineKind>) -> NoteListItem {
     NoteListItem {
         id: note.id.clone(),
         title: note.title.clone(),
@@ -199,6 +196,7 @@ fn list_item(note: &Note, audio_kept: bool) -> NoteListItem {
         start_local: note.start_local.clone(),
         status: note.status.as_str().into(),
         audio_kept,
+        waiting_for: waiting.map(crate::setup::engine_step),
     }
 }
 
@@ -250,17 +248,19 @@ fn parse_language(text: &str) -> Result<Language, String> {
     Language::parse(text).ok_or_else(|| s::error_unexpected(text))
 }
 
-/// What the window says when a note action is refused.
-fn action_error(error: ActionError) -> String {
+/// What the window and the tray say when a note action is refused.
+pub(crate) fn action_error(error: ActionError) -> String {
     match error {
         ActionError::NoNote => s::notes_error_gone(),
         ActionError::NotRecording => s::record_error_not_recording(),
+        ActionError::NoAudio => s::record_error_no_audio(),
         ActionError::Changed => s::notes_error_changed(),
         ActionError::ModelMissing(kind) => needs_text(kind),
+        ActionError::SaveFailed(detail) => s::notes_error_save_failed(&detail),
     }
 }
 
-/// R30: what Record or Re-transcribe says when the engine of the chosen language is not installed.
+/// R30: what a language change or Re-transcribe says when the engine of the chosen language is not installed.
 fn needs_text(kind: EngineKind) -> String {
     match kind {
         EngineKind::Parakeet => s::record_needs_model(),
@@ -277,23 +277,9 @@ fn join_error(error: impl std::fmt::Display) -> String {
 fn start_error(error: StartError) -> String {
     match error {
         StartError::AlreadyRecording => s::record_error_busy(),
-        StartError::ModelMissing(kind) => needs_text(kind),
         StartError::NoAudio => s::record_error_no_audio(),
         StartError::Io(reason) => s::record_error_other(&reason),
     }
-}
-
-/// R30: Record needs the engine of the chosen language; the error is the engine that is missing.
-fn can_record(
-    language: Language,
-    recording: bool,
-    installed: impl Fn(EngineKind) -> bool,
-) -> Result<(), EngineKind> {
-    let kind = EngineKind::for_language(language);
-    if recording || installed(kind) {
-        return Ok(()); // Stop stays available
-    }
-    Err(kind)
 }
 
 #[tauri::command(async)]
@@ -349,13 +335,34 @@ pub async fn notes_set_language(
     .map_err(join_error)?
 }
 
+/// Note R11: saves a note's My notes, in any state of the note.
+#[tauri::command]
+pub async fn notes_set_my_notes(
+    state: State<'_, NotesState>,
+    id: String,
+    text: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || {
+        notes.set_my_notes(&id, text).map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
+}
+
 #[tauri::command(async)]
 pub fn notes_list(state: State<NotesState>) -> ListAnswer {
     let (notes, unreadable) = state.notes.list();
     ListAnswer {
         notes: notes
             .iter()
-            .map(|note| list_item(note, state.notes.audio_kept(&note.id)))
+            .map(|note| {
+                list_item(
+                    note,
+                    state.notes.audio_kept(&note.id),
+                    state.notes.waiting(&note.id),
+                )
+            })
             .collect(),
         unreadable,
     }
@@ -370,23 +377,75 @@ pub fn notes_get(state: State<NotesState>, id: String) -> Option<Value> {
         .map(|note| serde_json::from_slice(&write_note(&note)).expect("the canonical note parses"))
 }
 
+/// The default title of a note made now, and its local start time.
+fn titled_now() -> (String, String) {
+    let stamp = local_stamp();
+    (
+        s::notes_title_default(stamp.get(5..).unwrap_or(&stamp)),
+        stamp,
+    )
+}
+
+/// R25, note R14: Record, into the draft `into` names when it is one, else into a new note.
 #[tauri::command]
-pub async fn notes_start(state: State<'_, NotesState>) -> Result<String, String> {
+pub async fn notes_start(
+    state: State<'_, NotesState>,
+    into: Option<String>,
+) -> Result<String, String> {
     let notes = Arc::clone(&state.notes);
     let language = state.settings.lock().unwrap().meeting_language;
-    tauri::async_runtime::spawn_blocking(move || {
-        let stamp = local_stamp();
-        let title = s::notes_title_default(stamp.get(5..).unwrap_or(&stamp));
-        notes.start(title, stamp, language).map_err(start_error)
-    })
-    .await
-    .map_err(join_error)?
+    tauri::async_runtime::spawn_blocking(move || record(&notes, language, into.as_deref()))
+        .await
+        .map_err(join_error)?
+}
+
+/// The one Record of the window and the tray (R25, R37): a recording in `language`, into the draft `into` names when
+/// it is one, else into a new note (note R14). It blocks while the devices open.
+pub(crate) fn record(
+    notes: &Notes,
+    language: Language,
+    into: Option<&str>,
+) -> Result<String, String> {
+    let (title, stamp) = titled_now();
+    notes
+        .start(title, stamp, language, into)
+        .map_err(start_error)
+}
+
+/// Note R14, setup R13: the draft the first window of a first run opens on; `None`, logged, when it can't be made.
+pub fn first_run_draft(app: &AppHandle) -> Option<String> {
+    let state = app.state::<NotesState>();
+    let language = state.settings.lock().unwrap().meeting_language;
+    let (title, stamp) = titled_now();
+    state
+        .notes
+        .draft(title, stamp, language)
+        .inspect_err(|e| eprintln!("the first run opens on Setup: no draft ({e})"))
+        .ok()
 }
 
 #[tauri::command]
 pub async fn notes_stop(state: State<'_, NotesState>) -> Result<(), String> {
     let notes = Arc::clone(&state.notes);
     tauri::async_runtime::spawn_blocking(move || notes.stop().map_err(action_error))
+        .await
+        .map_err(join_error)?
+}
+
+/// R36: pauses the recording; the one Pause of `delia_notes::Notes`, which the other controls call too.
+#[tauri::command]
+pub async fn notes_pause(state: State<'_, NotesState>) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || notes.pause().map_err(action_error))
+        .await
+        .map_err(join_error)?
+}
+
+/// R36: resumes the paused recording on the same note and timeline.
+#[tauri::command]
+pub async fn notes_resume(state: State<'_, NotesState>) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || notes.resume().map_err(action_error))
         .await
         .map_err(join_error)?
 }
@@ -436,6 +495,7 @@ pub async fn notes_export(
         let labels = MarkdownLabels {
             transcript: &s::export_transcript(),
             minutes: &s::export_minutes(),
+            my_notes: &s::export_my_notes(),
         };
         let text = delia_core::markdown::markdown(&note, &labels);
         let name = export_file_name(&note.title);
@@ -464,13 +524,14 @@ pub async fn notes_status(
 #[cfg(test)]
 mod tests {
     use super::{
-        Changed, SourceView, StatusView, can_record, export_file_name, progress_view,
+        Changed, SourceView, StatusView, export_file_name, list_item, progress_view,
         set_meeting_language,
     };
     use delia_core::note::Language;
     use delia_notes::{Progress, ProgressStage};
     use delia_speech::EngineKind;
     use delia_store::DataDir;
+    use delia_store::note_file::parse_note;
     use delia_store::settings::{Settings, load_settings};
 
     // The three events the window listens to keep the shapes its code reads (ui/src/lib/note-file.ts).
@@ -482,6 +543,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Changed { id }).unwrap(),
             fixture["notes-changed"]
+        );
+        assert_eq!(
+            serde_json::to_value(Changed { id }).unwrap(),
+            fixture["open-note"]
         );
         let progress = progress_view(&Progress {
             id: id.into(),
@@ -497,8 +562,7 @@ mod tests {
             seq: 7,
             recording: Some(id.into()),
             elapsed_ms: 61000,
-            can_record: true,
-            needs: None,
+            paused: true,
             sources: vec![SourceView {
                 kind: "microphone".into(),
                 connected: true,
@@ -516,23 +580,18 @@ mod tests {
 
     // spec: recording R30
     #[test]
-    fn can_record_needs_the_engine_of_the_chosen_language() {
-        let none = |_: EngineKind| false;
-        let all = |_: EngineKind| true;
+    fn a_waiting_note_names_the_setup_step_of_its_engine() {
+        let note = parse_note(include_bytes!(
+            "../../../../shared/fixtures/note/valid/recording.json"
+        ))
+        .unwrap();
+        let item = |waiting| serde_json::to_value(list_item(&note, true, waiting)).unwrap();
+        assert_eq!(item(Some(EngineKind::GigaAm))["waitingFor"], "model-gigaam");
         assert_eq!(
-            can_record(Language::Auto, false, none),
-            Err(EngineKind::Parakeet)
+            item(Some(EngineKind::Parakeet))["waitingFor"],
+            "model-parakeet"
         );
-        assert_eq!(
-            can_record(Language::Russian, false, none),
-            Err(EngineKind::GigaAm)
-        );
-        assert_eq!(can_record(Language::Russian, false, all), Ok(()));
-        assert_eq!(
-            can_record(Language::Auto, true, none),
-            Ok(()),
-            "Stop stays available"
-        );
+        assert!(item(None)["waitingFor"].is_null());
     }
 
     // spec: recording R28

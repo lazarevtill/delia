@@ -5,7 +5,7 @@
 
 use delia_audio::{SAMPLE_RATE, Source, default_device, read_wav};
 use delia_core::text::{normalized_words, word_distance};
-use delia_notes::{Labels, Notes, SpeechEngines};
+use delia_notes::{Labels, Notes, NotesEvent, SpeechEngines};
 use delia_speech::{EngineKind, Recognizer, transcribe};
 use delia_store::notes::NoteStore;
 use std::path::{Path, PathBuf};
@@ -133,6 +133,7 @@ fn a_played_recording_comes_back_as_a_transcript() {
         store,
         std::sync::Arc::new(SpeechEngines {
             models_dir: models.clone(),
+            downloading: Box::new(|_| false),
         }),
         Labels {
             me: "Me".into(),
@@ -148,6 +149,7 @@ fn a_played_recording_comes_back_as_a_transcript() {
             "hw loopback".into(),
             "2026-11-02 00:00".into(),
             delia_core::note::Language::Auto,
+            None,
         )
         .unwrap_or_else(|e| panic!("recording did not start: {e:?}"));
     std::thread::sleep(Duration::from_secs(1));
@@ -282,7 +284,10 @@ fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
     let _ = std::fs::remove_dir_all(&temp);
     let notes = Notes::open(
         NoteStore::at(temp.clone()).unwrap(),
-        std::sync::Arc::new(SpeechEngines { models_dir: models }),
+        std::sync::Arc::new(SpeechEngines {
+            models_dir: models,
+            downloading: Box::new(|_| false),
+        }),
         Labels {
             me: "Me".into(),
             person: "Person {0}".into(),
@@ -296,6 +301,7 @@ fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
             "hw stop".into(),
             "2026-11-04 00:00".into(),
             delia_core::note::Language::Auto,
+            None,
         )
         .unwrap_or_else(|e| panic!("recording did not start: {e:?}"));
     // Stop while the live thread is still loading the engine.
@@ -327,6 +333,211 @@ fn stop_while_the_live_engine_loads_ends_the_recording_at_the_click() {
     }
     assert!(notes.wait_idle(Duration::from_secs(120)));
     let _ = std::fs::remove_dir_all(temp);
+}
+
+// spec: recording R25 R30 setup R17
+#[test]
+#[ignore = "hardware: records the microphone and the computer's sound for a moment, with no speech model; DELIA_HW_TESTS=1"]
+fn record_with_no_model_installed_keeps_the_audio_and_waits_for_the_engine() {
+    assert!(
+        std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
+        "record_with_no_model_installed_keeps_the_audio_and_waits_for_the_engine opens the audio devices: set DELIA_HW_TESTS=1 to run it"
+    );
+    let temp = std::env::temp_dir().join(format!("delia-hw-no-model-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    let needs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let heard = std::sync::Arc::clone(&needs);
+    let notes = Notes::open(
+        NoteStore::at(temp.join("notes")).unwrap(),
+        std::sync::Arc::new(SpeechEngines {
+            models_dir: temp.join("models"), // empty: no engine is installed
+            downloading: Box::new(|_| true),
+        }),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        delia_audio::audio_retention_bytes(),
+        std::sync::Arc::new(move |event| {
+            if let NotesEvent::NeedsEngine(kind) = event {
+                heard.lock().unwrap().push(kind);
+            }
+        }),
+    );
+    let id = notes
+        .start(
+            "hw no model".into(),
+            "2026-11-06 00:00".into(),
+            delia_core::note::Language::Auto,
+            None,
+        )
+        .unwrap_or_else(|e| panic!("Record waited for a model: {e:?}"));
+    assert_eq!(
+        needs.lock().unwrap().first(),
+        Some(&EngineKind::Parakeet),
+        "Record asks for its engine's download first"
+    );
+    std::thread::sleep(Duration::from_secs(1));
+    notes.stop().unwrap();
+    assert!(notes.wait_idle(Duration::from_secs(30)));
+    let note = notes.get(&id).expect("the note");
+    assert_eq!(
+        note.status,
+        delia_core::note::NoteStatus::Processing,
+        "{note:?}"
+    );
+    assert_eq!(note.error, None);
+    assert_eq!(notes.waiting(&id), Some(EngineKind::Parakeet));
+    let kept: Vec<&str> = ["mic.wav", "system.wav"]
+        .into_iter()
+        .filter(|wav| temp.join("notes").join(&id).join(wav).exists())
+        .collect();
+    println!("kept {kept:?} for note {id}, waiting for Parakeet");
+    assert!(!kept.is_empty(), "the recording kept its audio");
+    let _ = std::fs::remove_dir_all(temp);
+}
+
+// spec: recording R13 R16 R36
+#[test]
+#[ignore = "hardware: records the microphone and the computer's sound for about 7 s with two pauses, with no speech model; plays nothing; DELIA_HW_TESTS=1"]
+fn pause_resume_and_stop_while_paused_keep_one_timeline() {
+    assert!(
+        std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
+        "pause_resume_and_stop_while_paused_keep_one_timeline opens the audio devices: set DELIA_HW_TESTS=1 to run it"
+    );
+    let temp = std::env::temp_dir().join(format!("delia-hw-pause-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    let notes = Notes::open(
+        NoteStore::at(temp.join("notes")).unwrap(),
+        std::sync::Arc::new(SpeechEngines {
+            models_dir: temp.join("models"), // empty: nothing loads and nothing is decoded
+            downloading: Box::new(|_| false),
+        }),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        delia_audio::audio_retention_bytes(),
+        std::sync::Arc::new(|_| ()),
+    );
+    let id = notes
+        .start(
+            "hw pause".into(),
+            "2026-11-06 00:00".into(),
+            delia_core::note::Language::Auto,
+            None,
+        )
+        .unwrap_or_else(|e| panic!("recording did not start: {e:?}"));
+    std::thread::sleep(Duration::from_secs(1));
+
+    notes.pause().unwrap();
+    let paused = notes.status();
+    assert!(paused.paused, "the recording says it is paused");
+    assert!(
+        paused.sources.iter().all(|s| !s.connected),
+        "Pause closes both devices: {:?}",
+        paused.sources
+    );
+    assert_eq!(notes.pause(), Ok(()), "Pause while paused changes nothing");
+    // Longer than reopenAfterMs and a watch tick: recovery (R16) must not reopen a paused source.
+    let config = delia_audio::config();
+    std::thread::sleep(Duration::from_millis(
+        config.reopen_after_ms + config.monitor_interval_ms + 500,
+    ));
+    let still = notes.status();
+    assert!(
+        still.paused && still.sources.iter().all(|s| !s.connected),
+        "a paused source was reopened: {:?}",
+        still.sources
+    );
+    assert!(
+        still.elapsed_ms >= paused.elapsed_ms + config.reopen_after_ms,
+        "the clock counts the pause"
+    );
+
+    notes.resume().unwrap();
+    let resumed = notes.status();
+    assert!(!resumed.paused);
+    assert!(
+        resumed.sources.iter().any(|s| s.connected),
+        "Resume reopened no source: {:?}",
+        resumed.sources
+    );
+    assert_eq!(
+        notes.resume(),
+        Ok(()),
+        "Resume while recording changes nothing"
+    );
+    std::thread::sleep(Duration::from_secs(1));
+
+    notes.pause().unwrap();
+    let second = notes.status();
+    std::thread::sleep(Duration::from_secs(1));
+    let before_stop = notes.status();
+    let clicked_ms = delia_store::now_ms();
+    notes.stop().unwrap();
+    let note = notes.get(&id).expect("the note");
+    let end_ms = note.end_ms.expect("Stop pinned the end");
+    println!(
+        "Stop while paused: the recording ends {} ms after the click",
+        end_ms - clicked_ms
+    );
+    assert!(end_ms - clicked_ms < 500, "the recording ends at the click");
+    assert_eq!(note.status, delia_core::note::NoteStatus::Processing);
+    for (stage, sources) in [
+        ("paused", &paused.sources),
+        ("resumed", &resumed.sources),
+        ("paused again", &second.sources),
+    ] {
+        let warnings: Vec<_> = sources.iter().map(|s| &s.warnings).collect();
+        println!("warnings {stage}: {warnings:?}");
+    }
+    let kept_warnings: Vec<_> = note.sources.iter().map(|s| &s.warnings).collect();
+    println!("warnings the note keeps: {kept_warnings:?}");
+
+    // Exact digital silence from each Pause (read after it returned) to its Resume or Stop (read before the call).
+    let tolerance_ms = config.align_tolerance_ms;
+    let at = |ms: u64| (ms * u64::from(SAMPLE_RATE) / 1000) as usize;
+    let pauses = [
+        (paused.elapsed_ms, still.elapsed_ms),
+        (second.elapsed_ms, before_stop.elapsed_ms),
+    ];
+    let note_ms = (end_ms - note.start_ms) as u64;
+    let mut kept = 0;
+    for wav in ["mic.wav", "system.wav"] {
+        let path = temp.join("notes").join(&id).join(wav);
+        if !path.exists() {
+            continue;
+        }
+        kept += 1;
+        let samples = read_wav(&path).unwrap();
+        let wav_ms = samples.len() as u64 * 1000 / u64::from(SAMPLE_RATE);
+        let sounding = samples[..at(paused.elapsed_ms).min(samples.len())]
+            .iter()
+            .filter(|v| **v != 0.0)
+            .count();
+        println!(
+            "{wav}: {wav_ms} ms of a {note_ms} ms note; {sounding} non-zero samples before the first pause"
+        );
+        assert!(
+            wav_ms + tolerance_ms >= before_stop.elapsed_ms && wav_ms <= note_ms,
+            "{wav} is not padded to the stop"
+        );
+        for (from, to) in pauses {
+            let (from, to) = (at(from), at(to).min(samples.len()));
+            assert!(
+                samples[from..to].iter().all(|v| *v == 0.0),
+                "{wav} holds sound between {from} and {to}, inside a pause"
+            );
+        }
+    }
+    assert!(kept > 0, "the recording kept no audio");
+    assert!(notes.wait_idle(Duration::from_secs(30)));
+    assert_eq!(notes.waiting(&id), Some(EngineKind::Parakeet));
+    // The WAVs hold room audio: gone before the test ends.
+    std::fs::remove_dir_all(&temp).unwrap();
 }
 
 /// `delia_net::set_installed`, through the only crate allowed on the network's manifest.

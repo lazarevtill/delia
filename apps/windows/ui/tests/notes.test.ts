@@ -10,12 +10,17 @@ import {
   minutes,
   newerStatus,
   noteWarnings,
+  pauseAction,
   progressLabel,
   speakerName,
   statusLabel,
+  recordInto,
+  startsInMyNotes,
+  waitingView,
   warningLabel,
 } from "../src/lib/notes.ts";
 import type { NoteFile, NotesChanged, ProgressView, StatusView } from "../src/lib/note-file.ts";
+import type { StepState, StepView } from "../src/lib/setup.ts";
 import { S } from "../src/lib/strings.ts";
 import events from "./fixtures/events.json" with { type: "json" };
 
@@ -40,11 +45,13 @@ test("minutes count a short call as one and round up", () => {
 // The shell's Rust test serializes each event into this same fixture, so a shape the window does not read fails
 // one side or the other: here at type-check time, there at `cargo test`.
 const changed: NotesChanged = events["notes-changed"];
+const openNote: NotesChanged = events["open-note"];
 const progressEvent = events["notes-progress"] as ProgressView;
 const recorderStatus = events["recorder-status"] as StatusView;
 
 test("the events carry what the window reads", () => {
   assert.equal(changed.id, "1762070400000");
+  assert.equal(openNote.id, "1762070400000");
   assert.equal(progressLabel(progressEvent.stage, progressEvent.doneMs, progressEvent.totalMs), S.notesStageMicrophone("0:28", "1:00"));
   assert.equal(recorderStatus.sources[0].level, 120);
 });
@@ -67,8 +74,9 @@ test("latest keeps only the answer to the newest ask, whichever arrives last", a
 });
 
 test("every status, warning and error code of the note file has its own label", () => {
-  const statuses = ["recording", "processing", "ready", "failed"].map(statusLabel);
-  assert.equal(new Set(statuses).size, 4);
+  const statuses = ["draft", "recording", "processing", "ready", "failed"].map(statusLabel);
+  assert.equal(new Set(statuses).size, 5);
+  assert.ok(!statuses.includes("draft"), "a draft has a label of its own");
   const warnings = ["interrupted", "disconnected", "unavailable", "overrun", "write-failed"].map((code) =>
     warningLabel("microphone", code),
   );
@@ -89,4 +97,44 @@ test("speakerName shows an unknown speaker by its id", () => {
   const note = fixture();
   assert.equal(speakerName(note, "me"), "Me");
   assert.equal(speakerName(note, "p9"), "p9");
+});
+
+// spec: recording R30
+test("a note waiting for its engine waits while the download comes, and offers Retry download once it cannot", () => {
+  const step = (state: StepState): StepView => ({ id: "model-parakeet", state, reason: null, needsUser: false, progress: null });
+  const waits = { label: S.notesWaitingModel(), action: null };
+  assert.deepEqual(waitingView(step("pending")), waits);
+  assert.deepEqual(waitingView(step("running")), waits);
+  assert.deepEqual(waitingView(undefined), waits, "before the step list arrives");
+  // A failed download is retried; a skipped one runs again.
+  assert.deepEqual(waitingView(step("failed")), { label: S.notesWaitingPending(), action: "retry" });
+  assert.deepEqual(waitingView(step("skipped")), { label: S.notesWaitingPending(), action: "runAgain" });
+});
+
+// spec: recording R36
+test("a recording offers Pause, a paused one Resume, and no recording neither", () => {
+  assert.equal(recorderStatus.paused, true, "the event carries whether the recording is paused");
+  assert.deepEqual(pauseAction({ ...recorderStatus, paused: false }), { command: "notes_pause", label: S.recordPause() });
+  assert.deepEqual(pauseAction(recorderStatus), { command: "notes_resume", label: S.recordResume() });
+  assert.equal(pauseAction({ ...recorderStatus, recording: null, paused: false }), null);
+  assert.notEqual(S.recordPaused(), S.recordPause(), "the state and the action read differently");
+});
+
+// spec: note R13 R14
+test("Record on a draft records into it, and anywhere else makes a new note", () => {
+  const note = fixture();
+  assert.equal(recordInto({ ...note, status: "draft" }), note.id);
+  for (const status of ["recording", "processing", "ready", "failed"] as const) {
+    assert.equal(recordInto({ ...note, status }), null, status);
+  }
+  assert.equal(recordInto(null), null, "no note open");
+});
+
+// spec: setup R13, note R13
+test("a draft opens with the cursor in My notes, a note with a recording does not", () => {
+  const note = fixture();
+  assert.equal(startsInMyNotes({ ...note, status: "draft" }), true);
+  for (const status of ["recording", "processing", "ready", "failed"] as const) {
+    assert.equal(startsInMyNotes({ ...note, status }), false, status);
+  }
 });

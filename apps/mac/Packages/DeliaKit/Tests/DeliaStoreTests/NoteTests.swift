@@ -24,6 +24,33 @@ import Testing
     #expect(try await setup.load(note.header.id) == note, "failed persistence must not become an audio error")
 }
 
+// spec: note R6
+// spec: recording R22
+@Test func recoveryContinuesPastADamagedNoteButPropagatesALaterSaveFailure() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let setup = try NoteStore(dir: dir, headerLimit: 262144)
+    var note = try await setup.create(startMs: 1, title: "test", startLocal: "test")
+    note.header.recorded = [.microphone]
+    note.header.stopSamples = 1; note.header.endMs = 2
+    try await setup.save(note)
+    try Data(repeating: 0, count: 46).write(to: setup.folder(note.header.id).appending(path: "mic.wav"))
+    // Listed first: a valid header over a body without a required field.
+    let damaged = try await setup.create(startMs: 2, title: "test", startLocal: "test")
+    let file = try setup.folder(damaged.header.id).appending(path: "note.json")
+    let encoded = try String(contentsOf: file, encoding: .utf8)
+    try Data(encoded.replacingOccurrences(of: "\"myNotes\":\"\",", with: "").utf8).write(to: file)
+    // Both recording headers fit; the healthy note's longer processing status must fail its save.
+    let limit = try JSONEncoder().encode(note.header).count + 12
+    let store = try NoteStore(dir: dir, headerLimit: limit)
+    do {
+        _ = try await store.recover(length: { _ in 1 }, reconcile: { _, _ in })
+        Issue.record("recovery must propagate the failed processing save")
+    } catch NoteFileError.tooLarge {} catch { Issue.record("wrong error: \(error)") }
+    #expect(FileManager.default.fileExists(atPath: file.path + ".bad"))
+    #expect(try await setup.load(note.header.id) == note)
+}
+
 // spec: recording R31
 @Test func retentionReportsFailedDeletionAndContinuesThroughThreeNotes() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
@@ -151,7 +178,7 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     #expect(try await !store.audioKept(note.header))
     try Data(repeating: 0, count: 44).write(to: folder.appending(path: "system.wav"))
     #expect(try await store.audioKept(note.header))
-    let pending = try await store.recover(length: { _ in 32000 }, reconcile: { _, _ in })
+    let pending = try await store.recover(length: { _ in 32000 }, reconcile: { _, _ in }).pending
     #expect(pending.count == 1 && pending[0].endMs == 3000)
     note = try await store.load(note.header.id)
     #expect(note.header.status == .processing && note.header.endMs == 3000)
@@ -189,7 +216,7 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     try Data(repeating: 0, count: 48).write(to: folder.appending(path: "mic.wav"))
     let pending = try await store.recover(length: { url in
         let bytes = try Data(contentsOf: url); return (bytes.count - 44) / 2
-    }, reconcile: { _, _ in })
+    }, reconcile: { _, _ in }).pending
     #expect(pending.isEmpty)
     let missing = try await store.load(note.header.id)
     #expect(missing.header.recorded == [.microphone, .system])
@@ -216,7 +243,7 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     let pending = try await store.recover(length: { (try Data(contentsOf: $0).count - 44) / 2 }, reconcile: { url, n in
         let file = try FileHandle(forUpdating: url); defer { try? file.close() }
         try file.truncate(atOffset: UInt64(44 + n * 2))
-    })
+    }).pending
     #expect(pending.count == 1)
     for source in CaptureSource.allCases {
         #expect(try Data(contentsOf: store.folder(note.header.id).appending(path: source.file)).count == 44 + 3211 * 2)

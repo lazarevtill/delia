@@ -34,6 +34,28 @@ export function progress(steps: StepView[]): { done: number; total: number; comp
   return { done, total: steps.length, complete: done === steps.length };
 }
 
+/** Whether setup was complete when Delia started, as the shell sets it when it makes the window (R13). */
+export const COMPLETE_AT_LAUNCH =
+  (globalThis as { deliaSetupCompleteAtLaunch?: boolean }).deliaSetupCompleteAtLaunch === true;
+
+/**
+ * R13: what Home and the Notes page say of setup: how far it is until it is complete, then "Ready" until the next
+ * launch, then nothing. No steps yet is nothing too, so the window never shows a Ready it has not seen.
+ */
+export function summary(
+  steps: StepView[],
+  completeAtLaunch: boolean,
+): { kind: "progress"; done: number; total: number } | { kind: "ready" } | null {
+  if (steps.length === 0) {
+    return null;
+  }
+  const { done, total, complete } = progress(steps);
+  if (!complete) {
+    return { kind: "progress", done, total };
+  }
+  return completeAtLaunch ? null : { kind: "ready" };
+}
+
 export function actions(step: StepView): Action[] {
   switch (step.state) {
     case "failed":

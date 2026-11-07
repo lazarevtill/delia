@@ -111,20 +111,26 @@ impl Channel {
         result
     }
 
-    /// R13, the stop: the WAV ends exactly at `at`, padded with silence to it or cut back to it, so audio captured
-    /// while the devices close, after the click, is not kept.
+    /// R13, the stop, and R36, the pause: the WAV ends exactly at `at`, padded with silence to it or cut back to it, so
+    /// audio captured while the devices close, after the click, is not kept. It is handed to the OS, so a crash while
+    /// paused keeps it, and the live stretch in progress ends there (R34).
     fn end_at(&mut self, at: Duration) -> io::Result<()> {
         self.push_at(&[], at)?;
         let target = position(at);
-        if let Some(writer) = self.writer.as_mut()
-            && self.total > target
-        {
+        let Some(writer) = self.writer.as_mut() else {
+            return Ok(());
+        };
+        if self.total > target {
             let result = writer.truncate(target);
             self.broken = result.is_err();
             result?;
             self.total = target;
             lock(&self.live).rewind(target);
         }
+        let result = writer.flush();
+        self.broken = result.is_err();
+        result?;
+        lock(&self.live).end_stretch();
         Ok(())
     }
 
@@ -187,6 +193,8 @@ pub struct Track {
     last_attempt: Instant,
     /// R34: the newest audio of the WAV, for the live transcript.
     live: Arc<Mutex<LiveBuffer>>,
+    /// R36: closed by Pause until Resume; recovery (R16) waits too.
+    paused: bool,
 }
 
 impl Track {
@@ -236,6 +244,7 @@ impl Track {
             writer: Some(writer),
             last_attempt: Instant::now(),
             live,
+            paused: false,
         })
     }
 
@@ -283,6 +292,9 @@ impl Track {
     /// R16: reopens the source on its current device when its stream failed, its device disappeared or the default
     /// moved, at most once per `reopenAfterMs`. A changed device is `disconnected` (R17).
     pub fn refresh(&mut self) {
+        if self.paused {
+            return;
+        }
         let current = default_device(self.source);
         let current_id = current.as_ref().and_then(device_id);
         let failed = self.capture.as_ref().is_some_and(|c| c.error().is_some());
@@ -327,6 +339,46 @@ impl Track {
             peak_seen: meter.peak_seen,
             warnings: lock(&self.warnings).clone(),
         }
+    }
+
+    /// R36: closes the device. `at`, read before it closes, is where the WAV ends until Resume, cut back or padded as
+    /// at Stop (R13). Answers whether it paused: a paused or stopped track changes nothing.
+    pub fn pause_at(&mut self, at: Duration) -> bool {
+        if self.paused || self.writer.is_none() {
+            return false;
+        }
+        self.paused = true;
+        self.capture = None;
+        self.connected = false;
+        // Queued after everything the closed capture delivered, as Stop's marker is.
+        let _ = self.queue.send(Some((at, Vec::new())));
+        true
+    }
+
+    /// R36: reopens the source on its current device and timeline; the first packet fills the pause with silence
+    /// (R13). A device that does not open is `unavailable`, and R16 tries again. Answers whether it was paused.
+    pub fn resume(&mut self) -> bool {
+        self.resume_on(default_device(self.source))
+    }
+
+    fn resume_on(&mut self, device: Option<cpal::Device>) -> bool {
+        if !self.paused {
+            return false;
+        }
+        self.paused = false;
+        self.open(device);
+        if !self.connected {
+            warn(
+                &mut lock(&self.warnings),
+                CaptureWarning::Unavailable,
+                config().max_warnings_per_source,
+            );
+        }
+        true
+    }
+
+    pub fn paused(&self) -> bool {
+        self.paused
     }
 
     /// `stop_at` now, read before the device closes.
@@ -653,6 +705,240 @@ mod tests {
         track.stop_at(Duration::from_secs(2));
         drop(track);
         assert_eq!(read_wav(&path).unwrap().len(), 2 * SAMPLE_RATE as usize);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// Waits up to 5 s for the writer thread to get `done`.
+    fn eventually(mut done: impl FnMut() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct PauseFixture {
+        #[serde(rename = "rules")]
+        _rules: serde::de::IgnoredAny,
+        cases: Vec<PauseCase>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields, rename_all = "camelCase")]
+    struct PauseCase {
+        name: String,
+        events: Vec<PauseEvent>,
+        sound: Vec<(u64, u64)>,
+        length_ms: u64,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+    enum PauseEvent {
+        #[serde(rename_all = "camelCase")]
+        Packet {
+            at_ms: u64,
+            ms: u64,
+        },
+        #[serde(rename_all = "camelCase")]
+        Pause {
+            at_ms: u64,
+        },
+        Resume,
+        #[serde(rename_all = "camelCase")]
+        Stop {
+            at_ms: u64,
+        },
+    }
+
+    // spec: recording R13 R36
+    #[test]
+    fn the_pause_fixture_keeps_one_timeline_with_exact_silence_for_each_pause() {
+        let fixture: PauseFixture = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../shared/fixtures/recording/pause.json"
+        )))
+        .unwrap();
+        assert!(!fixture.cases.is_empty(), "pause.json: no cases");
+        let samples = |ms: u64| (ms * u64::from(SAMPLE_RATE) / 1000) as usize;
+        for case in fixture.cases {
+            let path = temp_path("pause-fixture.wav");
+            let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
+            for event in case.events {
+                match event {
+                    PauseEvent::Packet { at_ms, ms } => track
+                        .queue
+                        .send(Some((Duration::from_millis(at_ms), vec![0.5; samples(ms)])))
+                        .unwrap(),
+                    PauseEvent::Pause { at_ms } => {
+                        track.pause_at(Duration::from_millis(at_ms));
+                    }
+                    // No device in a test: the packets after it stand for the reopened one.
+                    PauseEvent::Resume => {
+                        track.resume_on(None);
+                    }
+                    PauseEvent::Stop { at_ms } => {
+                        track.stop_at(Duration::from_millis(at_ms));
+                    }
+                }
+            }
+            drop(track);
+            let wav = read_wav(&path).unwrap();
+            assert_eq!(wav.len(), samples(case.length_ms), "{}: length", case.name);
+            for (i, v) in wav.iter().enumerate() {
+                let sound = case
+                    .sound
+                    .iter()
+                    .any(|&(from, to)| (samples(from)..samples(to)).contains(&i));
+                if sound {
+                    assert!((*v - 0.5).abs() < 0.001, "{}: sample {i} is {v}", case.name);
+                } else {
+                    assert_eq!(*v, 0.0, "{}: sample {i} is not silence", case.name);
+                }
+            }
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    // spec: recording R14 R22 R36
+    #[test]
+    fn a_crash_while_paused_keeps_everything_before_the_pause_on_disk() {
+        let path = temp_path("pause-crash.wav");
+        let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
+        // Not a whole buffer of the writer: some of it is still in memory when the pause comes.
+        let before = 2 * SAMPLE_RATE as usize + 123;
+        track
+            .queue
+            .send(Some((Duration::ZERO, vec![0.5; before])))
+            .unwrap();
+        track.pause_at(Duration::from_secs_f64(
+            before as f64 / f64::from(SAMPLE_RATE),
+        ));
+        // The process dies here: what another reader finds in the file is what the next launch runs (R22).
+        assert!(
+            eventually(|| crate::wav_len(&path).ok() == Some(before)),
+            "the file holds {:?} samples while paused, not the {before} before the pause",
+            crate::wav_len(&path)
+        );
+        drop(track);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R34 R36
+    #[test]
+    fn the_live_stretch_in_progress_ends_at_the_pause_and_nothing_follows_it() {
+        let path = temp_path("pause-live.wav");
+        let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
+        // 2 s of speech with no pause at its end: the live transcript waits for more.
+        track
+            .queue
+            .send(Some((Duration::ZERO, vec![0.2; 2 * SAMPLE_RATE as usize])))
+            .unwrap();
+        track.pause_at(Duration::from_secs(2));
+        let mut taken = None;
+        assert!(
+            eventually(|| {
+                taken = track.take_live_chunk();
+                taken.is_some()
+            }),
+            "the speech before the pause never went to the live transcript"
+        );
+        let (start, chunk) = taken.unwrap();
+        assert_eq!((start, chunk.len()), (0.0, 2 * SAMPLE_RATE as usize));
+        // Paused: nothing more to decode, however often the live transcript asks.
+        std::thread::sleep(Duration::from_millis(50));
+        for _ in 0..10 {
+            assert_eq!(track.take_live_chunk(), None);
+        }
+        drop(track);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R34 R36
+    #[test]
+    fn a_long_pause_holds_no_more_live_audio_and_hands_out_no_silence() {
+        let path = temp_path("pause-long.wav");
+        let rate = SAMPLE_RATE as usize;
+        let mut track = Track::new(Source::System, Instant::now(), &path).unwrap();
+        track
+            .queue
+            .send(Some((Duration::ZERO, vec![0.2; 2 * rate])))
+            .unwrap();
+        track.pause_at(Duration::from_secs(2));
+        assert!(eventually(|| track.take_live_chunk().is_some()));
+        // Five minutes later: Resume, then 2 s of speech and a quiet second.
+        track.resume_on(None);
+        for (second, level) in [(301, 0.2), (302, 0.2), (303, 0.0)] {
+            track
+                .queue
+                .send(Some((Duration::from_secs(second), vec![level; rate])))
+                .unwrap();
+        }
+        track.stop_at(Duration::from_secs(304));
+        let keep = (config().live.keep_seconds * rate as f64) as usize;
+        let live = crate::lock(&track.live);
+        assert!(
+            live.len() <= keep && live.capacity() <= 2 * keep,
+            "{} samples held, {} allocated, for at most {keep}",
+            live.len(),
+            live.capacity()
+        );
+        drop(live);
+        let mut stretches = Vec::new();
+        while let Some((start, chunk)) = track.take_live_chunk() {
+            assert!(
+                chunk.iter().any(|v| v.abs() >= config().live.quiet_peak),
+                "a stretch of silence from {start} s went to the live transcript"
+            );
+            stretches.push((start, chunk.len()));
+        }
+        let end = |&(start, len): &(f64, usize)| start + len as f64 / f64::from(SAMPLE_RATE);
+        assert!(
+            stretches.iter().any(|s| end(s) >= 303.0),
+            "the speech after Resume never went to the live transcript: {stretches:?}"
+        );
+        drop(track);
+        assert_eq!(read_wav(&path).unwrap().len(), 304 * rate);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R16 R25 R36
+    #[test]
+    fn a_source_that_does_not_reopen_on_resume_is_unavailable_and_recovery_goes_on() {
+        let path = temp_path("pause-reopen.wav");
+        let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
+        assert!(track.pause_at(Duration::from_secs(1)));
+        assert!(track.status().warnings.is_empty(), "Pause is not a warning");
+        // The device is gone when Resume comes.
+        assert!(track.resume_on(None));
+        let status = track.status();
+        assert!(!status.connected);
+        assert_eq!(status.warnings, vec![CaptureWarning::Unavailable]);
+        assert!(!track.paused, "no longer paused: R16 tries to reopen it");
+        drop(track);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R36
+    #[test]
+    fn pause_while_paused_and_resume_while_recording_change_nothing() {
+        let path = temp_path("pause-twice.wav");
+        let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
+        assert!(!track.resume_on(None), "Resume while recording");
+        assert!(track.status().warnings.is_empty(), "nothing was reopened");
+        assert!(track.pause_at(Duration::from_secs(1)));
+        assert!(
+            !track.pause_at(Duration::from_secs(3)),
+            "Pause while paused"
+        );
+        assert!(track.resume_on(None));
+        assert!(!track.resume_on(None), "Resume twice");
+        drop(track);
         std::fs::remove_file(path).unwrap();
     }
 

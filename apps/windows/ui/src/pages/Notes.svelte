@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The Notes page (recording R22 to R25, note R9): Record pinned at the top, the list newest first, and the
+  // The Notes page (recording R22 to R25, R30, note R9): Record pinned at the top, the list newest first, and the
   // detail of the selected note.
   import { invoke } from "@tauri-apps/api/core";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
@@ -8,25 +8,36 @@
     errorLabel,
     minutes,
     noteWarnings,
+    pauseAction,
     progressLabel,
+    recordInto,
     speakerName,
+    startsInMyNotes,
     statusLabel,
+    waitingView,
     warningLabel,
   } from "../lib/notes.ts";
+  import type { Action, StepView } from "../lib/setup.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
+  import MyNotes, { myNotes } from "../components/MyNotes.svelte";
+  import SetupSummary from "../components/SetupSummary.svelte";
 
   let {
     status,
     list,
     detail = $bindable(),
     progress,
+    steps,
+    onAction,
     onSelect,
   }: {
     status: StatusView;
     list: { notes: NoteListItem[]; unreadable: number };
     detail: NoteFile | null;
     progress: ProgressView | null;
+    steps: StepView[];
+    onAction: (action: Action, id: string) => void;
     onSelect: (id: string) => void;
   } = $props();
 
@@ -79,12 +90,30 @@
 
   function exportNote(id: string) {
     void act(async () => {
+      // The export reads the saved note, so My notes typed a moment ago are saved first (note R4, R12).
+      if (!(await myNotes.saved(id))) {
+        throw S.notesErrorExport(S.notesMyNotesUnsaved());
+      }
       const path = await invoke<string | null>("notes_export", { id });
       if (path !== null) {
         exported = { id, text: S.notesExported(path) };
       }
     });
   }
+
+  /** R30: what a note waiting for its engine shows, from that engine's setup step; null when it does not wait. */
+  function waiting(note: NoteListItem | undefined): { step: string; label: string; action: Action | null } | null {
+    if (note?.status !== "processing" || note.waitingFor === null) {
+      return null;
+    }
+    const step = note.waitingFor;
+    return { step, ...waitingView(steps.find((s) => s.id === step)) };
+  }
+
+  const detailWaiting = $derived(waiting(list.notes.find((n) => n.id === detail?.id)));
+
+  /** R36: the note being recorded can be paused and resumed from its own detail too. */
+  const detailPause = $derived(detail !== null && detail.id === status.recording ? pauseAction(status) : null);
 
   const detailProgress = $derived(
     detail !== null && progress !== null && progress.id === detail.id && detail.status === "processing"
@@ -94,7 +123,8 @@
 </script>
 
 <h1>{S.pageNotes()}</h1>
-<RecordControl {status} bind:pending bind:error />
+<SetupSummary {steps} />
+<RecordControl {status} into={recordInto(detail)} bind:pending bind:error />
 
 <div class="columns">
   <section class="list">
@@ -111,7 +141,13 @@
       >
         <span class="title">{note.title}</span>
         <span class="meta">
-          {S.notesMetaStatus(note.startLocal, String(minutes(note.startMs, note.endMs)), statusLabel(note.status))}
+          {note.status === "draft"
+            ? S.notesMetaDraft(note.startLocal, statusLabel(note.status))
+            : S.notesMetaStatus(
+                note.startLocal,
+                String(minutes(note.startMs, note.endMs)),
+                waiting(note)?.label ?? statusLabel(note.status),
+              )}
         </span>
       </button>
     {/each}
@@ -125,7 +161,18 @@
       <p class="empty">{S.notesSelect()}</p>
     {:else}
       <h2>{detail.title}</h2>
-      <p class="meta">{S.notesMeta(detail.startLocal, String(minutes(detail.startMs, detail.endMs)))}</p>
+      <p class="meta">
+        {detail.status === "draft"
+          ? S.notesMetaDraft(detail.startLocal, statusLabel(detail.status))
+          : S.notesMeta(detail.startLocal, String(minutes(detail.startMs, detail.endMs)))}
+      </p>
+      {#if detailPause !== null}
+        {@const { command, label } = detailPause}
+        <p class="pause-note">
+          {#if status.paused}<span class="paused">{S.recordPaused()}</span>{/if}
+          <button type="button" onclick={() => act(() => invoke(command))} aria-disabled={pending}>{label}</button>
+        </p>
+      {/if}
       {#if detail.status === "recording" || detail.status === "failed"}
         <label class="language">
           {S.notesLanguage()}
@@ -152,11 +199,22 @@
           </button>
         {/if}
       {/if}
-      {#if detailProgress !== null}
+      {#if detailWaiting !== null}
+        <p class="progress">{detailWaiting.label}</p>
+        {#if detailWaiting.action !== null}
+          {@const { action, step } = detailWaiting}
+          <button type="button" onclick={() => onAction(action, step)}>
+            {S.notesActionRetryDownload()}
+          </button>
+        {/if}
+      {:else if detailProgress !== null}
         <p class="progress">
           {progressLabel(detailProgress.stage, detailProgress.doneMs, detailProgress.totalMs)}
         </p>
       {/if}
+      {#key detail.id}
+        <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
+      {/key}
       {#if detail.lines.length === 0 && detail.status === "ready"}
         <p class="empty">{S.notesNoSpeech()}</p>
       {:else}
@@ -242,8 +300,14 @@
   .detail h2 {
     margin: 0 0 4px;
   }
-  .warning {
+  .warning,
+  .paused {
     color: var(--delia-muted);
+  }
+  .pause-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
   .error {
     color: var(--delia-coral);

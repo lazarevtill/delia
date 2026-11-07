@@ -193,6 +193,10 @@ fn recording_fixtures() {
             "start-stages.json" => start_stages(&text),
             "retention.json" => retention(&text),
             "auto-language.json" => auto_language(&text),
+            // R36: the WAV timeline of a pause, replayed by delia-audio's track tests, where the timeline is.
+            "pause.json" => {}
+            // R37: the tray menu, replayed by the shell's tray tests, where the menu is.
+            "tray-menu.json" => {}
             _ => {
                 replay(&file, &text);
                 traces += 1;

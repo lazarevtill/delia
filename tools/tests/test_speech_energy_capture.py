@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,9 +77,9 @@ with root.joinpath("signals.txt").open("a") as stream:
     stream.write(" ".join(args[1:]) + "\n")
 if os.environ["TEST_MODE"] == "shutdown-refused" and args[1] in ("-INT", "-KILL"):
     sys.exit(1)
-if os.environ["TEST_MODE"] == "shutdown-stuck" and args[1] == "-INT":
+if os.environ["TEST_MODE"] in ("shutdown-stuck", "discovery-stuck") and args[1] == "-INT":
     sys.exit(0)
-sig = {"-INFO": signal.SIGUSR1, "-INT": signal.SIGINT, "-KILL": signal.SIGKILL}[args[1]]
+sig = {"-INFO": signal.SIGUSR1, "-INT": signal.SIGINT, "-KILL": signal.SIGKILL, "-STOP": signal.SIGSTOP}[args[1]]
 try:
     os.kill(int(args[2]), sig)
 except ProcessLookupError:
@@ -100,7 +101,7 @@ kill() {
     builtin kill "$@"
 }
 find_sampler() {
-    [ "$TEST_MODE" != discovery-failed ] || return 1
+    case $TEST_MODE in discovery-failed | discovery-stuck) return 1 ;; esac
     [ -f "$TEST_ROOT/sampler.pid" ] && cat "$TEST_ROOT/sampler.pid"
 }
 samplers=cpu_power,gpu_power,ane_power,tasks
@@ -111,6 +112,9 @@ sample bench "$TEST_ROOT/capture.txt" "$TEST_PYTHON" "$TEST_ROOT/child.py" "$TES
 '''
 
 
+# The script is the Mac's (sudo powermetrics); its harness needs POSIX process groups and executable #! fakes, so it runs
+# on the Mac and on the Linux CI, not on Windows.
+@unittest.skipIf(os.name == "nt", "apps/mac/scripts/speech-energy.sh is a Mac script that needs POSIX process groups")
 class SpeechEnergyCapture(unittest.TestCase):
     def run_capture(self, mode, child_delay=0):
         tmp = tempfile.TemporaryDirectory()
@@ -169,6 +173,14 @@ class SpeechEnergyCapture(unittest.TestCase):
         self.assertIn("-KILL " + (root / "sampler.pid").read_text(), (root / "signals.txt").read_text())
         self.assertIn("did not terminate", result.stderr)
 
+    # A sudo that never relays SIGINT, as a starved one does, must not be killed out from under its sampler.
+    def test_sigkill_takes_an_undiscovered_sampler_with_sudo(self):
+        root, result, capture = self.run_capture("discovery-stuck")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DELIA_CAPTURE_FAILED", capture)
+        self.assertIn("did not terminate", result.stderr)
+        self.assertIn("-KILL " + (root / "sampler.pid").read_text(), (root / "signals.txt").read_text())
+
     def test_shutdown_signal_failure_is_reported_and_cannot_wait_forever(self):
         _, result, capture = self.run_capture("shutdown-refused")
         self.assertNotEqual(result.returncode, 0)
@@ -183,6 +195,16 @@ class SpeechEnergyCapture(unittest.TestCase):
                 self.assertIn("DELIA_CAPTURE_FAILED", capture)
                 self.assertFalse((root / "result.json").exists())
                 self.assertNotIn("ack", (root / "events.txt").read_text())
+
+    # spec: speech R1; hardware-tests.md: each bounded wait lasts at least its configured time.
+    def test_a_bounded_wait_lasts_at_least_its_configured_time(self):
+        time.sleep((0.5 - time.time()) % 1)  # Start mid-second: bash's SECONDS counts whole seconds.
+        start = time.monotonic()
+        result = subprocess.run(["bash", "-c", 'source "$1"; timeout_seconds=1 poll_interval=0.02; sleep 5 & '
+            'status=0; await_exit $! || status=$?; kill $!; exit "$status"', "test", str(SCRIPT)],
+            capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertGreaterEqual(time.monotonic() - start, 1)
 
     def test_measurement_settings_and_identity_come_from_config(self):
         with tempfile.TemporaryDirectory() as folder:

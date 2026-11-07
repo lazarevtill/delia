@@ -36,6 +36,14 @@
       "en": "{0} of {1} done",
       "ru": "Готово {0} из {1}"
     },
+    "setup.summary": {
+      "en": "Setting up Delia: {0} of {1} done",
+      "ru": "Настройка Delia: готово {0} из {1}"
+    },
+    "setup.ready": {
+      "en": "Ready",
+      "ru": "Всё готово"
+    },
     "setup.step.os-version": {
       "en": "Checking the system version",
       "ru": "Проверка версии системы"
@@ -152,6 +160,22 @@
       "en": "Quit Delia",
       "ru": "Выйти из Delia"
     },
+    "tray.last-note": {
+      "en": "Open last note",
+      "ru": "Открыть последнюю заметку"
+    },
+    "tray.recording": {
+      "en": "Recording {0}",
+      "ru": "Идёт запись {0}"
+    },
+    "tray.paused": {
+      "en": "Paused {0}",
+      "ru": "На паузе {0}"
+    },
+    "tray.source": {
+      "en": "{0}: {1}",
+      "ru": "{0}: {1}"
+    },
     "error.data-folder": {
       "en": "Delia can't create its data folder {0}: {1}",
       "ru": "Delia не может создать папку данных {0}: {1}"
@@ -163,6 +187,18 @@
     "record.stop": {
       "en": "Stop",
       "ru": "Остановить"
+    },
+    "record.pause": {
+      "en": "Pause",
+      "ru": "Пауза"
+    },
+    "record.resume": {
+      "en": "Resume",
+      "ru": "Продолжить"
+    },
+    "record.paused": {
+      "en": "Paused",
+      "ru": "На паузе"
     },
     "record.source.microphone": {
       "en": "Microphone",
@@ -177,8 +213,8 @@
       "ru": "Не подключено"
     },
     "record.needs-model": {
-      "en": "Recording turns on when the speech model has downloaded.",
-      "ru": "Запись станет доступна, когда загрузится модель распознавания."
+      "en": "The speech model has not downloaded yet.",
+      "ru": "Модель распознавания ещё не загрузилась."
     },
     "record.error.no-audio": {
       "en": "Neither the microphone nor the computer's sound could be opened.",
@@ -207,6 +243,10 @@
     "notes.speaker.others": {
       "en": "Others",
       "ru": "Собеседники"
+    },
+    "notes.status.draft": {
+      "en": "Not recorded yet",
+      "ru": "Ещё не записано"
     },
     "notes.status.recording": {
       "en": "Recording",
@@ -243,6 +283,18 @@
     "notes.action.retry": {
       "en": "Retry",
       "ru": "Повторить"
+    },
+    "notes.action.retry-download": {
+      "en": "Retry download",
+      "ru": "Повторить загрузку"
+    },
+    "notes.waiting.model": {
+      "en": "Transcribing · waiting for the speech model",
+      "ru": "Расшифровка · ждёт модель распознавания"
+    },
+    "notes.waiting.pending": {
+      "en": "Transcription pending",
+      "ru": "Расшифровка отложена"
     },
     "notes.action.export": {
       "en": "Export as Markdown",
@@ -316,6 +368,22 @@
       "en": "min",
       "ru": "мин"
     },
+    "export.my-notes": {
+      "en": "My notes",
+      "ru": "Мои заметки"
+    },
+    "notes.my-notes": {
+      "en": "My notes",
+      "ru": "Мои заметки"
+    },
+    "notes.my-notes.kept": {
+      "en": "Your text stays here and is saved again with your next change.",
+      "ru": "Текст остаётся здесь и сохранится снова при следующем изменении."
+    },
+    "notes.my-notes.unsaved": {
+      "en": "My notes could not be saved first",
+      "ru": "«Мои заметки» не сохранились"
+    },
     "setup.step.model-gigaam": {
       "en": "Downloading the Russian speech model",
       "ru": "Загрузка модели для русской речи"
@@ -340,13 +408,25 @@
       "en": "Russian uses GigaAM: about twice as accurate on Russian, but it cannot transcribe English.",
       "ru": "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт."
     },
+    "settings.launch-at-login": {
+      "en": "Start Delia when you sign in",
+      "ru": "Запускать Delia при входе в систему"
+    },
+    "settings.launch-at-login.windows-off": {
+      "en": "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.",
+      "ru": "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка»."
+    },
+    "settings.launch-at-login.open": {
+      "en": "Open Startup apps",
+      "ru": "Открыть автозагрузку"
+    },
     "notes.language": {
       "en": "Language",
       "ru": "Язык"
     },
     "record.needs-gigaam": {
-      "en": "Russian recording turns on when the Russian model has downloaded.",
-      "ru": "Запись на русском станет доступна, когда загрузится модель для русского."
+      "en": "The Russian model has not downloaded yet.",
+      "ru": "Модель для русского ещё не загрузилась."
     },
     "notes.action.retranscribe": {
       "en": "Re-transcribe",
@@ -391,6 +471,10 @@
     "notes.meta.status": {
       "en": "{0} · {1} min · {2}",
       "ru": "{0} · {1} мин · {2}"
+    },
+    "notes.meta.draft": {
+      "en": "{0} · {1}",
+      "ru": "{0} · {1}"
     },
     "nav.label": {
       "en": "Pages",

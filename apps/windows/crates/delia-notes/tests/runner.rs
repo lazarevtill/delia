@@ -57,6 +57,8 @@ impl Decoder for FakeDecoder {
 struct FakeEngines {
     installed: AtomicBool,
     gigaam_installed: AtomicBool,
+    /// Whether GigaAM's setup step is pending or running; Parakeet's never is.
+    gigaam_downloading: AtomicBool,
     fail_next: Mutex<Option<usize>>,
     before: Mutex<Option<Box<dyn Fn() + Send>>>,
     seen: Mutex<Vec<&'static str>>,
@@ -80,6 +82,7 @@ impl FakeEngines {
         Arc::new(FakeEngines {
             installed: AtomicBool::new(installed),
             gigaam_installed: AtomicBool::new(false),
+            gigaam_downloading: AtomicBool::new(false),
             fail_next: Mutex::new(None),
             before: Mutex::new(None),
             seen: Mutex::new(Vec::new()),
@@ -98,6 +101,10 @@ impl Engines for FakeEngines {
             EngineKind::Parakeet => self.installed.load(Ordering::Relaxed),
             EngineKind::GigaAm => self.gigaam_installed.load(Ordering::Relaxed),
         }
+    }
+
+    fn downloading(&self, kind: EngineKind) -> bool {
+        kind == EngineKind::GigaAm && self.gigaam_downloading.load(Ordering::Relaxed)
     }
 
     fn decoder(&self, kind: EngineKind) -> Result<Arc<dyn Decoder>, String> {
@@ -195,6 +202,7 @@ fn note(id: &str, status: NoteStatus) -> Note {
         status,
         language: Language::Auto,
         error: None,
+        my_notes: String::new(),
         sources: vec![SourceInfo {
             kind: SourceKind::Microphone,
             devices: vec!["Microphone".into()],
@@ -223,6 +231,31 @@ fn open_with_budget(store: NoteStore, engines: Arc<FakeEngines>, retention_bytes
         retention_bytes,
         Arc::new(|_| ()),
     )
+}
+
+/// The notes, and every engine they asked to download first (setup R17).
+fn open_hearing_needs(
+    store: NoteStore,
+    engines: Arc<FakeEngines>,
+) -> (Notes, Arc<Mutex<Vec<EngineKind>>>) {
+    let needs = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&needs);
+    let notes = Notes::open(
+        store,
+        engines,
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        u64::MAX,
+        Arc::new(move |event| {
+            if let NotesEvent::NeedsEngine(kind) = event {
+                heard.lock().unwrap().push(kind);
+            }
+        }),
+    );
+    (notes, needs)
 }
 
 const IDLE: Duration = Duration::from_secs(30);
@@ -424,24 +457,175 @@ fn failed_save_keeps_audio_and_previous_lines() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-// spec: recording R6
+/// Asserts that the note waits for `kind`: still processing, with no error, its audio kept and nothing decoded.
+fn assert_waits(notes: &Notes, root: &Path, id: &str, kind: EngineKind) {
+    let waiting = notes.get(id).unwrap();
+    assert_eq!(waiting.status, NoteStatus::Processing, "{waiting:?}");
+    assert_eq!(waiting.error, None, "a missing engine is not a failure");
+    assert_eq!(notes.waiting(id), Some(kind));
+    assert!(root.join(id).join("mic.wav").exists(), "the audio is kept");
+}
+
+// spec: recording R30
 #[test]
-fn missing_model_fails_with_model_missing_and_keeps_audio() {
-    let (root, store) = temp_store("no-model");
+fn a_note_whose_engine_is_missing_waits_and_runs_when_the_engine_lands() {
+    let (root, store) = temp_store("waits-for-engine");
     let id = store.create(1000).unwrap();
     store.save(&note(&id, NoteStatus::Processing)).unwrap();
     write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
     let engines = FakeEngines::with_installed(false);
 
-    let notes = open(store, engines);
-    assert!(notes.wait_idle(IDLE));
-    let failed = notes.get(&id).unwrap();
-    assert_eq!(failed.status, NoteStatus::Failed);
-    assert_eq!(
-        failed.error.as_ref().map(|e| e.code),
-        Some(ErrorCode::ModelMissing)
+    let notes = open(store, engines.clone());
+    assert!(
+        notes.wait_idle(IDLE),
+        "a waiting note does not hold the runner"
     );
-    assert!(root.join(&id).join("mic.wav").exists());
+    assert_waits(&notes, &root, &id, EngineKind::Parakeet);
+    assert_eq!(engines.decodes.load(Ordering::Relaxed), 0);
+
+    // Setup installs Parakeet and says so.
+    engines.installed.store(true, Ordering::Relaxed);
+    notes.engines_changed();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{done:?}");
+    assert_eq!(notes.waiting(&id), None);
+    assert!(!done.lines.is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R30
+#[test]
+fn a_failed_download_keeps_the_note_waiting_and_retry_download_runs_it() {
+    let (root, store) = temp_store("download-failed");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let engines = FakeEngines::with_installed(false);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+
+    // The download fails: setup reports its step changed, and the engine is still missing.
+    notes.engines_changed();
+    assert!(notes.wait_idle(IDLE));
+    assert_waits(&notes, &root, &id, EngineKind::Parakeet);
+    assert_eq!(engines.decodes.load(Ordering::Relaxed), 0);
+
+    // Retry download lands it.
+    engines.installed.store(true, Ordering::Relaxed);
+    notes.engines_changed();
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R22 R30
+#[test]
+fn a_skipped_download_keeps_the_note_until_a_later_launch_finds_the_engine() {
+    let (root, store) = temp_store("download-skipped");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let notes = open(store, FakeEngines::with_installed(false));
+    assert!(notes.wait_idle(IDLE));
+    // The user skips the download, then quits.
+    notes.engines_changed();
+    assert!(notes.wait_idle(IDLE));
+    assert_waits(&notes, &root, &id, EngineKind::Parakeet);
+    drop(notes);
+
+    // The engine is installed later, and the next launch transcribes the note.
+    let notes = open(NoteStore::at(root.clone()).unwrap(), FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
+    assert_eq!(notes.waiting(&id), None);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R22 R30
+#[test]
+fn a_launch_with_a_waiting_note_waits_again_and_never_fails_it() {
+    let (root, store) = temp_store("launch-waiting");
+    let id = store.create(1000).unwrap();
+    // A call cut off while recording, with no engine installed yet.
+    store.save(&note(&id, NoteStatus::Recording)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let notes = open(store, FakeEngines::with_installed(false));
+    assert!(notes.wait_idle(IDLE));
+    assert_waits(&notes, &root, &id, EngineKind::Parakeet);
+    drop(notes);
+    let saved = std::fs::read_to_string(root.join(&id).join("note.json")).unwrap();
+    assert!(saved.contains("\"status\": \"processing\""), "{saved}");
+
+    // Launched again before the engine came: it waits again.
+    let notes = open(
+        NoteStore::at(root.clone()).unwrap(),
+        FakeEngines::with_installed(false),
+    );
+    assert!(notes.wait_idle(IDLE));
+    assert_waits(&notes, &root, &id, EngineKind::Parakeet);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R22 R29 R30 setup R17
+#[test]
+fn a_note_waiting_at_launch_asks_for_its_engine_first() {
+    let (root, store) = temp_store("needs-engine");
+    let russian = store.create(1000).unwrap();
+    let mut waiting = note(&russian, NoteStatus::Processing);
+    waiting.language = Language::Russian;
+    store.save(&waiting).unwrap();
+    write_wav(
+        &store.audio_path(&russian, SourceKind::Microphone),
+        1.0,
+        0.1,
+    );
+    let auto = store.create(2000).unwrap();
+    store.save(&note(&auto, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&auto, SourceKind::Microphone), 5.0, 0.1); // Russian to Parakeet
+    let engines = FakeEngines::new(); // Parakeet installed
+    engines.gigaam_downloading.store(true, Ordering::Relaxed);
+
+    let (notes, needs) = open_hearing_needs(store, engines);
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.waiting(&russian), Some(EngineKind::GigaAm));
+    assert_eq!(notes.waiting(&auto), Some(EngineKind::GigaAm));
+    assert_eq!(
+        *needs.lock().unwrap(),
+        [EngineKind::GigaAm, EngineKind::GigaAm],
+        "each waiting note asks for GigaAM"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R30
+#[test]
+fn two_notes_waiting_on_one_engine_both_run_when_it_lands() {
+    let (root, store) = temp_store("two-waiting");
+    let older = store.create(1000).unwrap();
+    store.save(&note(&older, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&older, SourceKind::Microphone), 1.0, 0.1);
+    let newer = store.create(2000).unwrap();
+    store.save(&note(&newer, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&newer, SourceKind::Microphone), 1.0, 0.2);
+    let engines = FakeEngines::with_installed(false);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    assert_waits(&notes, &root, &older, EngineKind::Parakeet);
+    assert_waits(&notes, &root, &newer, EngineKind::Parakeet);
+
+    engines.installed.store(true, Ordering::Relaxed);
+    notes.engines_changed();
+    assert!(notes.wait_idle(IDLE));
+    for id in [&older, &newer] {
+        assert_eq!(notes.get(id).unwrap().status, NoteStatus::Ready);
+        assert_eq!(notes.waiting(id), None);
+    }
+    assert_eq!(
+        engines.decodes.load(Ordering::Relaxed),
+        2,
+        "each note's one chunk is decoded once"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -472,9 +656,83 @@ fn retry_of_a_missing_note_or_a_ready_note_is_refused() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-// spec: recording R29
+// spec: recording R36
 #[test]
-fn russian_without_gigaam_fails_with_model_missing_and_keeps_audio() {
+fn pause_and_resume_with_no_recording_are_refused() {
+    let (root, store) = temp_store("pause-idle");
+    let notes = open(store, FakeEngines::new());
+    assert_eq!(notes.pause(), Err(ActionError::NotRecording));
+    assert_eq!(notes.resume(), Err(ActionError::NotRecording));
+    assert!(!notes.status().paused);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R3 R33 R36
+#[test]
+fn a_paused_stretch_is_never_decoded_and_the_voices_keep_their_times() {
+    let (root, store) = temp_store("pause-runner");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // A call paused for a minute: its WAVs hold exact silence there (R36), on the one timeline.
+    let call = [(60.0, 0.2), (60.0, 0.0), (60.0, 0.2)];
+    write_wav_parts(
+        &store.audio_path(&id, SourceKind::Microphone),
+        &[(180.0, 0.0)],
+    );
+    write_wav_parts(&store.audio_path(&id, SourceKind::System), &call);
+    let wanted: usize = {
+        let path = store.audio_path(&id, SourceKind::System);
+        let total = delia_audio::wav_len(&path).unwrap();
+        let chunks = delia_speech::plan_chunks_from(total, EngineKind::Parakeet, |offset, len| {
+            delia_audio::read_wav_range(&path, offset, len)
+        })
+        .unwrap();
+        assert!(
+            chunks.iter().any(|c| c.silent),
+            "the pause fills whole chunks"
+        );
+        chunks.iter().filter(|c| !c.silent).count()
+    };
+    let engines = FakeEngines::new();
+    // One voice before the pause, another after it; the fake decoder's words span their whole chunk.
+    *engines.diarizer.lock().unwrap() = Some(Ok(vec![
+        turn("0", 0.0, 90.0, &[1.0, 0.0]),
+        turn("1", 90.0, 180.0, &[0.0, 1.0]),
+    ]));
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert_eq!(
+        engines.decodes.load(Ordering::Relaxed),
+        wanted,
+        "only the chunks with sound are decoded"
+    );
+    assert_eq!(
+        *engines.diarized.lock().unwrap(),
+        [180 * SAMPLE_RATE as usize],
+        "the computer's sound is diarized whole, the pause included"
+    );
+    let spoken: Vec<(&str, bool)> = done
+        .lines
+        .iter()
+        .map(|l| (l.speaker.as_str(), l.start_ms >= 90_000))
+        .collect();
+    assert!(
+        spoken.contains(&("p2", false))
+            && spoken.contains(&("p3", true))
+            && spoken
+                .iter()
+                .all(|s| *s == ("p2", false) || *s == ("p3", true)),
+        "each voice keeps its side of the pause: {spoken:?}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29 R30
+#[test]
+fn a_russian_note_without_gigaam_waits_for_gigaam() {
     let (root, store) = temp_store("no-gigaam");
     let id = store.create(1000).unwrap();
     let mut note = note(&id, NoteStatus::Processing);
@@ -482,14 +740,16 @@ fn russian_without_gigaam_fails_with_model_missing_and_keeps_audio() {
     store.save(&note).unwrap();
     write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
     let engines = FakeEngines::new(); // installed() says true only for Parakeet
-    let notes = open(store, engines);
+    let notes = open(store, engines.clone());
     assert!(notes.wait_idle(IDLE));
-    let failed = notes.get(&id).unwrap();
-    assert_eq!(
-        failed.error.as_ref().map(|e| e.code),
-        Some(ErrorCode::ModelMissing)
-    );
-    assert!(root.join(&id).join("mic.wav").exists());
+    assert_waits(&notes, &root, &id, EngineKind::GigaAm);
+
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    notes.engines_changed();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert_eq!(*engines.seen.lock().unwrap(), ["gigaam"]);
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -669,9 +929,19 @@ fn too_few_words_on_either_source_are_not_diarized() {
     let (root, store) = temp_store("diarize-few");
     let id = store.create(1000).unwrap();
     store.save(&note(&id, NoteStatus::Processing)).unwrap();
-    // One word on the microphone, under roomWords; three on the computer's sound, under callWords.
+    // One word on the microphone, under roomWords; three on the computer's sound, under callWords. The fake decoder
+    // gives one word per chunk, so the computer's sound is cut twice: longer than the limit after its first chunk,
+    // and at most one chunk after its second.
     write_wav(&store.audio_path(&id, SourceKind::Microphone), 3.0, 0.2);
-    write_wav(&store.audio_path(&id, SourceKind::System), 60.0, 0.2);
+    let rate = f64::from(SAMPLE_RATE);
+    let most = EngineKind::Parakeet.max_chunk_seconds();
+    let flat = vec![0.2; (2.0 * most * rate) as usize];
+    let first = delia_speech::plan_chunks(&flat, EngineKind::Parakeet)[0].len as f64 / rate;
+    write_wav(
+        &store.audio_path(&id, SourceKind::System),
+        most + 1.5 * first,
+        0.2,
+    );
     let engines = FakeEngines::new();
     *engines.diarizer.lock().unwrap() = Some(Err("must not be called".into()));
     let notes = open(store, engines.clone());
@@ -870,6 +1140,63 @@ fn auto_routes_russian_speech_to_gigaam() {
             .lines
             .iter()
             .all(|l| l.text.contains("привет"))
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29
+#[test]
+fn auto_waits_for_gigaam_while_it_downloads_then_runs_on_it() {
+    let (root, store) = temp_store("auto-waits-gigaam");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 5.0, 0.1); // Russian to Parakeet
+    let engines = FakeEngines::new();
+    engines.gigaam_downloading.store(true, Ordering::Relaxed);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    assert_waits(&notes, &root, &id, EngineKind::GigaAm);
+    assert!(notes.get(&id).unwrap().lines.is_empty());
+
+    engines.gigaam_downloading.store(false, Ordering::Relaxed);
+    engines.gigaam_installed.store(true, Ordering::Relaxed);
+    notes.engines_changed();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{done:?}");
+    assert_eq!(engines.seen.lock().unwrap().last(), Some(&"gigaam"));
+    assert!(
+        !done.lines.is_empty() && done.lines.iter().all(|l| l.text.contains("privet")),
+        "{:?}",
+        done.lines
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R29
+#[test]
+fn auto_stays_on_parakeet_once_the_gigaam_download_fails() {
+    let (root, store) = temp_store("auto-gigaam-failed");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 5.0, 0.1);
+    let engines = FakeEngines::new();
+    engines.gigaam_downloading.store(true, Ordering::Relaxed);
+    let notes = open(store, engines.clone());
+    assert!(notes.wait_idle(IDLE));
+    assert_waits(&notes, &root, &id, EngineKind::GigaAm);
+
+    // GigaAM's download fails: Auto does not wait for it any longer.
+    engines.gigaam_downloading.store(false, Ordering::Relaxed);
+    notes.engines_changed();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{done:?}");
+    assert_eq!(notes.waiting(&id), None);
+    assert!(
+        !done.lines.is_empty() && done.lines.iter().all(|l| l.text.contains("привет")),
+        "{:?}",
+        done.lines
     );
     let _ = std::fs::remove_dir_all(root);
 }
@@ -1133,7 +1460,7 @@ fn retranscribe_of_a_note_whose_audio_was_swept_meanwhile_leaves_it_ready() {
 
 // spec: recording R30 R32
 #[test]
-fn retranscribe_and_record_refuse_an_engine_that_is_not_installed() {
+fn retranscribe_refuses_an_engine_that_is_not_installed() {
     let (root, store) = temp_store("retranscribe-no-engine");
     let id = store.create(1000).unwrap();
     let mut ready = note(&id, NoteStatus::Ready);
@@ -1151,11 +1478,6 @@ fn retranscribe_and_record_refuse_an_engine_that_is_not_installed() {
     let kept = notes.get(&id).unwrap();
     assert_eq!(kept.status, NoteStatus::Ready, "{kept:?}");
     assert_eq!(kept.error, None);
-    assert_eq!(
-        notes.start("Call".into(), "2026-11-03 10:00".into(), Language::Russian),
-        Err(delia_notes::StartError::ModelMissing(EngineKind::GigaAm)),
-        "Record names the engine it needs"
-    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1393,5 +1715,150 @@ fn auto_staying_on_parakeet_loads_it_once() {
         "{:?}",
         done.lines
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// The note file of `id` as it is on disk.
+fn on_disk(root: &Path, id: &str) -> Note {
+    let bytes = std::fs::read(root.join(id).join("note.json")).unwrap();
+    delia_store::note_file::parse_note(&bytes).unwrap()
+}
+
+// spec: note R11
+#[test]
+fn my_notes_typed_while_a_note_is_transcribed_survive_the_run() {
+    let (root, store) = temp_store("my-notes-run");
+    let id = store.create(1000).unwrap();
+    // Typed during the recording, which was cut off: the run resumes it at launch.
+    let mut recording = note(&id, NoteStatus::Recording);
+    recording.my_notes = "Agenda".into();
+    store.save(&recording).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 2.0, 0.2);
+    // The run waits where it loads its decoder until the test has typed.
+    let engines = FakeEngines::new();
+    let (parked, at_decoder) = std::sync::mpsc::channel::<()>();
+    let (typed, go_on) = std::sync::mpsc::channel::<()>();
+    *engines.before.lock().unwrap() = Some(Box::new(move || {
+        parked.send(()).unwrap();
+        go_on.recv().unwrap();
+    }));
+
+    let notes = open(store, engines);
+    at_decoder
+        .recv_timeout(IDLE)
+        .expect("the run reached its decoder");
+    let mid_run = notes.get(&id).unwrap();
+    assert_eq!(mid_run.status, NoteStatus::Processing);
+    assert_eq!(mid_run.my_notes, "Agenda");
+    let text = "Agenda\n- Привет, мир 😀\n\n".to_string();
+    notes.set_my_notes(&id, text.clone()).unwrap();
+    assert_eq!(on_disk(&root, &id).my_notes, text, "saved at once");
+    typed.send(()).unwrap();
+    assert!(notes.wait_idle(IDLE));
+
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{:?}", done.error);
+    assert_eq!(done.lines[0].text, "hello", "the run wrote its transcript");
+    assert_eq!(done.my_notes, text, "and kept what was typed meanwhile");
+    assert_eq!(on_disk(&root, &id), done);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: note R11
+#[test]
+fn my_notes_that_cannot_be_saved_leave_the_note_as_it_was() {
+    let (root, store) = temp_store("my-notes-save-failed");
+    let id = store.create(1000).unwrap();
+    let mut ready = note(&id, NoteStatus::Ready);
+    ready.end_ms = Some(2000);
+    ready.my_notes = "saved".into();
+    store.save(&ready).unwrap();
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+
+    // The note file became a folder: the save cannot write.
+    let file = root.join(&id).join("note.json");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert!(matches!(
+        notes.set_my_notes(&id, "lost?".into()),
+        Err(ActionError::SaveFailed(_))
+    ));
+    assert_eq!(
+        notes.get(&id).unwrap().my_notes,
+        "saved",
+        "memory keeps the saved text"
+    );
+
+    std::fs::remove_dir(&file).unwrap();
+    notes.set_my_notes(&id, "lost? no".into()).unwrap();
+    assert_eq!(on_disk(&root, &id).my_notes, "lost? no");
+    assert_eq!(
+        notes.set_my_notes("999999", "x".into()),
+        Err(ActionError::NoNote)
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+fn draft_in(notes: &Notes) -> String {
+    notes
+        .draft(
+            "Call · 11-06 09:00".into(),
+            "2026-11-06 09:00".into(),
+            Language::Auto,
+        )
+        .unwrap()
+}
+
+// spec: note R13 R14
+#[test]
+fn the_first_run_draft_is_saved_at_once_and_made_only_once() {
+    let (root, store) = temp_store("draft-once");
+    let notes = open(store, FakeEngines::new());
+
+    let id = draft_in(&notes);
+    let saved = on_disk(&root, &id);
+    assert_eq!(saved.status, NoteStatus::Draft);
+    assert_eq!(saved.my_notes, "");
+    assert!(saved.sources.is_empty() && saved.lines.is_empty() && saved.end_ms.is_none());
+    assert_eq!(notes.list().0, [saved], "listed, newest first");
+
+    notes.set_my_notes(&id, "Agenda 😀".into()).unwrap();
+    assert_eq!(draft_in(&notes), id, "the draft there is, not another");
+    assert_eq!(on_disk(&root, &id).my_notes, "Agenda 😀");
+    assert_eq!(notes.list().0.len(), 1);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: note R14
+#[test]
+fn a_launch_drops_drafts_nobody_typed_in_and_keeps_typed_ones() {
+    let (root, store) = temp_store("draft-launch");
+    let mut untyped = note("1000", NoteStatus::Draft);
+    untyped.sources.clear();
+    let mut typed = note("2000", NoteStatus::Draft);
+    typed.sources.clear();
+    typed.my_notes = "Before the call".into();
+    let mut older = note("500", NoteStatus::Ready);
+    older.end_ms = Some(600);
+    for note in [&untyped, &typed, &older] {
+        std::fs::create_dir(root.join(&note.id)).unwrap();
+        store.save(note).unwrap();
+    }
+
+    let notes = open(store, FakeEngines::new());
+    let ids: Vec<String> = notes.list().0.into_iter().map(|n| n.id).collect();
+    assert_eq!(ids, ["2000", "500"]);
+    assert!(
+        !root.join("1000").exists(),
+        "the untyped draft's folder is gone"
+    );
+    assert_eq!(notes.list().1, 0, "and it is not counted as unreadable");
+    assert_eq!(
+        draft_in(&notes),
+        "2000",
+        "a relaunch opens the typed draft again"
+    );
+    assert_eq!(on_disk(&root, "2000"), typed, "untouched");
     let _ = std::fs::remove_dir_all(root);
 }

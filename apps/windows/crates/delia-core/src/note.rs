@@ -3,11 +3,14 @@
 //! A note as the note file holds it, with its statuses, error codes and other values spelled as in the file and the
 //! fixtures. Reading and writing the file is `delia-store`'s job.
 
-/// The `schemaVersion` this app reads and writes.
-pub const SCHEMA_VERSION: u32 = 1;
+/// The `schemaVersion` this app writes. It also reads version 1, which has no `myNotes`, and version 2, which has no
+/// `draft` status (R10).
+pub const SCHEMA_VERSION: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteStatus {
+    /// No recording yet: the user's My notes and nothing else (R13).
+    Draft,
     Recording,
     Processing,
     Ready,
@@ -15,10 +18,17 @@ pub enum NoteStatus {
 }
 
 impl NoteStatus {
-    const ALL: [NoteStatus; 4] = [Self::Recording, Self::Processing, Self::Ready, Self::Failed];
+    const ALL: [NoteStatus; 5] = [
+        Self::Draft,
+        Self::Recording,
+        Self::Processing,
+        Self::Ready,
+        Self::Failed,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Draft => "draft",
             Self::Recording => "recording",
             Self::Processing => "processing",
             Self::Ready => "ready",
@@ -199,6 +209,8 @@ pub struct Note {
     pub status: NoteStatus,
     pub language: Language,
     pub error: Option<NoteError>,
+    /// The user's own plain text, as typed (R11).
+    pub my_notes: String,
     pub sources: Vec<SourceInfo>,
     pub speakers: Vec<Speaker>,
     pub lines: Vec<Line>,

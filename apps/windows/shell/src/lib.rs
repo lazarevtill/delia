@@ -2,6 +2,7 @@
 //! Tauri commands only parse input, call a module and return.
 
 mod export;
+mod login;
 mod notes;
 mod setup;
 pub mod strings;
@@ -9,15 +10,17 @@ mod tray;
 
 use delia_core::setup::SetupEvent;
 use delia_store::DataDir;
+use serde::Deserialize;
 use setup::Setup;
 use std::os::windows::io::IntoRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use strings::s;
 use tauri::{
-    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
-    WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    Window, WindowEvent,
 };
 use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -32,8 +35,11 @@ const PREVIOUS_LOG_FILE: &str = "delia.previous.log";
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show_main(app)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            // A launch at login while Delia already runs hands over without a window (setup R18).
+            if !login::is_login_launch(&args) {
+                show_main(app)
+            }
         }))
         .invoke_handler(tauri::generate_handler![
             setup::setup_view,
@@ -45,6 +51,8 @@ pub fn run() {
             notes::notes_get,
             notes::notes_start,
             notes::notes_stop,
+            notes::notes_pause,
+            notes::notes_resume,
             notes::notes_retry,
             notes::notes_export,
             notes::notes_status,
@@ -52,13 +60,27 @@ pub fn run() {
             notes::settings_set_meeting_language,
             notes::notes_set_language,
             notes::notes_retranscribe,
+            notes::notes_set_my_notes,
+            login::login_get,
+            login::login_set,
+            login::login_open_startup_apps,
         ])
-        .on_window_event(|window, event| {
+        .on_window_event(|window, event| match event {
             // Closing destroys the window and its WebView2, which hold about 170 MB even hidden; Delia stays in the
-            // tray, and Open makes the window again where this one was.
-            if let WindowEvent::CloseRequested { .. } = event {
+            // tray, and Open makes the window again where this one was. The page's close listener holds the close
+            // until My notes are saved, then destroys the window itself (note R12).
+            WindowEvent::CloseRequested { .. } => {
                 keep_closed(window);
+                destroy_after(window, close_save_wait());
             }
+            WindowEvent::Destroyed
+                if window
+                    .try_state::<MainWindow>()
+                    .is_some_and(|state| state.quitting.load(Ordering::SeqCst)) =>
+            {
+                window.app_handle().exit(0);
+            }
+            _ => {}
         })
         .setup(|app| {
             // Only the first copy gets here: a second launch hands over in the single-instance plugin and exits
@@ -66,23 +88,28 @@ pub fn run() {
             let dir = DataDir::system()
                 .unwrap_or_else(|e| data_folder_failed(&app.config().identifier, &e));
             log_to_data_folder(&dir);
-            tray::create(app)?;
             let store = delia_store::notes::NoteStore::open(&dir)?;
             let models = dir.root().join("models");
             let notes_dir = delia_store::DataDir::at(dir.root().to_path_buf())?;
-            app.manage(MainWindow {
-                data: dir.root().to_path_buf(),
-                closed: Mutex::default(),
-                building: AtomicBool::new(false),
-            });
+            let data = dir.root().to_path_buf();
             let setup = Setup::new(dir)?;
             let complete = setup.is_complete();
             app.manage(setup);
+            app.manage(MainWindow {
+                data,
+                closed: Mutex::default(),
+                building: AtomicBool::new(false),
+                quitting: AtomicBool::new(false),
+                setup_complete_at_launch: complete,
+            });
             // The notes open after the setup state: their runner then finds the models setup reports installed.
             app.manage(notes::open(app.handle(), models, store, notes_dir));
-            // While setup is not complete the window opens at launch (setup R13); otherwise only the tray icon shows.
-            if !complete && let Some(window) = main_window(app.handle())? {
-                window.show()?;
+            // The tray after the notes: its menu reads the last note (recording R37).
+            tray::create(app)?;
+            // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login
+            // makes neither the window nor a draft (R18); the first Open does.
+            if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {
+                show_main(app.handle());
             }
             app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
             Ok(())
@@ -130,6 +157,51 @@ struct MainWindow {
     /// Whether a window is being made. WebView2 runs Windows messages while it starts, so a second Open can come in
     /// on the same thread in the middle; a second build there would wait forever on the first.
     building: AtomicBool,
+    /// Whether Quit is closing the window, after which Delia exits.
+    quitting: AtomicBool,
+    /// Whether setup was complete at launch: the page then leaves Setup out of its sidebar and never says Ready
+    /// (setup R13).
+    setup_complete_at_launch: bool,
+}
+
+/// How long a close waits for the page to save My notes before the window is destroyed anyway (note R12).
+fn close_save_wait() -> Duration {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Config {
+        close_save_wait_ms: u64,
+    }
+    let config: Config = serde_json::from_str(include_str!("../../../../shared/config/notes.json"))
+        .expect("shared/config/notes.json holds closeSaveWaitMs; a test reads it");
+    Duration::from_millis(config.close_save_wait_ms)
+}
+
+/// Destroys the window after `wait`, so a page that never answers a close still loses it: a close never hangs. The
+/// handle names this window only, so a window made again in the meantime is not touched.
+fn destroy_after(window: &Window, wait: Duration) {
+    let later = window.clone();
+    let waiting = std::thread::Builder::new()
+        .name("delia-close".into())
+        .spawn(move || {
+            std::thread::sleep(wait);
+            let _ = later.destroy();
+        });
+    if let Err(e) = waiting {
+        eprintln!("could not wait for the page to save before the close: {e}");
+        let _ = window.destroy();
+    }
+}
+
+/// Quit from the tray: the window closes first, so the page saves My notes (note R12), and Delia exits once it is
+/// destroyed; with no window, at once.
+fn quit(app: &AppHandle) {
+    app.state::<MainWindow>()
+        .quitting
+        .store(true, Ordering::SeqCst);
+    match app.get_webview_window("main") {
+        Some(window) if window.close().is_ok() => {}
+        _ => app.exit(0),
+    }
 }
 
 /// What the window last closed leaves for the next one.
@@ -175,30 +247,40 @@ fn shown_maximized(placement: &WINDOWPLACEMENT) -> bool {
             && placement.flags & WPF_RESTORETOMAXIMIZED != 0)
 }
 
-/// A new main window, hidden; `None` when one is already being made, which then shows itself as its caller does.
-fn main_window(app: &AppHandle) -> tauri::Result<Option<WebviewWindow>> {
+/// A new main window, hidden, at the path `at` or else where the closed one was; `None` when one is already being
+/// made, which then shows itself as its caller does.
+fn main_window(app: &AppHandle, at: Option<String>) -> tauri::Result<Option<WebviewWindow>> {
     let state = app.state::<MainWindow>();
     if state.building.swap(true, Ordering::SeqCst) {
         return Ok(None);
     }
-    let made = make_window(app, &state);
+    let made = make_window(app, &state, at);
     state.building.store(false, Ordering::SeqCst);
     made.map(Some)
 }
 
-/// The window from tauri.conf.json, hidden, where the closed one was: at its URL (`window_path`), and at its place on
-/// the screen. Its WebView2 profile, `EBWebView`, goes in the data folder.
-fn make_window(app: &AppHandle, state: &MainWindow) -> tauri::Result<WebviewWindow> {
+/// The window from tauri.conf.json, hidden, at the path `at` or else where the closed one was: at its URL
+/// (`window_path`), and at its place on the screen. Its WebView2 profile, `EBWebView`, goes in the data folder.
+fn make_window(
+    app: &AppHandle,
+    state: &MainWindow,
+    at: Option<String>,
+) -> tauri::Result<WebviewWindow> {
     let closed = state.closed.lock().unwrap().clone();
-    let path = window_path(closed.url.as_ref(), app.state::<Setup>().is_complete());
+    let path = at.unwrap_or_else(|| {
+        window_path(
+            closed.url.as_ref(),
+            app.state::<Setup>().is_complete(),
+            || notes::first_run_draft(app),
+        )
+    });
     let mut config = app.config().app.windows[0].clone();
     config.url = WebviewUrl::App(path.into());
-    // The page words itself in the shell's language (docs/development/strings.md), not the WebView's own.
     let window = WebviewWindowBuilder::from_config(app, &config)?
         .title(s::app_name())
-        .initialization_script(format!(
-            "globalThis.deliaLanguage = {};",
-            serde_json::Value::from(s::app_language())
+        .initialization_script(page_globals(
+            &s::app_language(),
+            state.setup_complete_at_launch,
         ))
         .data_directory(state.data.clone())
         .build()?;
@@ -217,9 +299,29 @@ fn make_window(app: &AppHandle, state: &MainWindow) -> tauri::Result<WebviewWind
     Ok(window)
 }
 
+/// Whether the window opens at launch: while setup is not complete (setup R13), but never at login, which starts in
+/// the tray (R18); otherwise only the tray icon shows.
+fn opens_at_launch(setup_complete: bool, args: &[String]) -> bool {
+    !setup_complete && !login::is_login_launch(args)
+}
+
+/// What the page reads before it starts: the shell's language, in which it words itself
+/// (docs/development/strings.md), not the WebView's own, and whether setup was complete at launch (setup R13).
+fn page_globals(language: &str, setup_complete_at_launch: bool) -> String {
+    format!(
+        "globalThis.deliaLanguage = {}; globalThis.deliaSetupCompleteAtLaunch = {setup_complete_at_launch};",
+        serde_json::Value::from(language)
+    )
+}
+
 /// Where a new window opens: at the closed window's query and hash, so on its page with its note selected; with no
-/// window closed yet, on Setup while setup is not complete (setup R13), else on Home.
-fn window_path(closed: Option<&Url>, setup_complete: bool) -> String {
+/// window closed yet, on Home once setup is complete, else on the first run's draft in Notes (setup R13, note R14),
+/// or on Setup when `draft` could not make one.
+fn window_path(
+    closed: Option<&Url>,
+    setup_complete: bool,
+    draft: impl FnOnce() -> Option<String>,
+) -> String {
     match closed {
         Some(url) => {
             let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
@@ -227,16 +329,39 @@ fn window_path(closed: Option<&Url>, setup_complete: bool) -> String {
             format!("index.html{query}{hash}")
         }
         None if setup_complete => "index.html".into(),
-        None => "index.html#setup".into(),
+        None => match draft() {
+            Some(id) => note_path(&id),
+            None => "index.html#setup".into(),
+        },
     }
+}
+
+/// The window's path on a note in Notes (`apps/windows/ui/src/lib/view.ts`).
+fn note_path(id: &str) -> String {
+    format!("index.html?note={id}#notes")
 }
 
 /// Shows, restores and focuses the main window, made again if it was closed: from the tray, and when Delia is
 /// launched a second time.
 fn show_main(app: &AppHandle) {
+    show_window(app, None);
+}
+
+/// Open last note (recording R37): the window on that note in Notes. An open window goes there as a click in its list
+/// does, so the My notes it leaves are saved (note R12); a closed one is made again on it.
+fn show_note(app: &AppHandle, id: &str) {
+    if app.get_webview_window("main").is_some() {
+        let _ = app.emit("open-note", &notes::Changed { id });
+    }
+    show_window(app, Some(note_path(id)));
+}
+
+/// Shows, restores and focuses the main window, made again at the path `at`, or where the closed one was, if it was
+/// closed.
+fn show_window(app: &AppHandle, at: Option<String>) {
     let window = match app.get_webview_window("main") {
         Some(window) => window,
-        None => match main_window(app) {
+        None => match main_window(app, at) {
             Ok(Some(window)) => window,
             // Another Open is making the window, and shows it when it is made.
             Ok(None) => return,
@@ -257,7 +382,15 @@ fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "%LOCALAPPDATA%".into());
     let folder = PathBuf::from(base).join(identifier);
-    let text = s::error_data_folder(&folder.display().to_string(), &error.to_string());
+    error_dialog(&s::error_data_folder(
+        &folder.display().to_string(),
+        &error.to_string(),
+    ));
+    std::process::exit(1);
+}
+
+/// A native error dialog with no owner window, for what has no window to say it in.
+fn error_dialog(text: &str) {
     let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
     let caption: Vec<u16> = s::app_name().encode_utf16().chain([0]).collect();
     // SAFETY: both buffers are NUL-terminated UTF-16 that outlive the call; the dialog has no owner window.
@@ -269,12 +402,14 @@ fn data_folder_failed(identifier: &str, error: &std::io::Error) -> ! {
             MB_OK | MB_ICONERROR,
         )
     };
-    std::process::exit(1);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{LOG_FILE, PREVIOUS_LOG_FILE, new_log, shown_maximized, window_path};
+    use super::{
+        LOG_FILE, PREVIOUS_LOG_FILE, close_save_wait, new_log, opens_at_launch, page_globals,
+        shown_maximized, window_path,
+    };
     use std::io::Write;
     use tauri::Url;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -306,20 +441,65 @@ mod tests {
     fn a_window_made_again_opens_where_the_closed_one_was() {
         let closed =
             Url::parse("http://tauri.localhost/index.html?note=1762070400000#notes").unwrap();
+        let no_draft =
+            || -> Option<String> { panic!("only a first window of a first run makes a draft") };
         assert_eq!(
-            window_path(Some(&closed), true),
+            window_path(Some(&closed), true, no_draft),
             "index.html?note=1762070400000#notes"
         );
         assert_eq!(
-            window_path(Some(&closed), false),
+            window_path(Some(&closed), false, no_draft),
             "index.html?note=1762070400000#notes",
-            "the closed window's page, not Setup"
+            "the closed window's page and note: during the first run, its draft and the text typed in it"
         );
         let home = Url::parse("http://tauri.localhost/").unwrap();
-        assert_eq!(window_path(Some(&home), false), "index.html");
-        // No window was closed yet: Setup while setup is not complete (setup R13), else Home.
-        assert_eq!(window_path(None, false), "index.html#setup");
-        assert_eq!(window_path(None, true), "index.html");
+        assert_eq!(window_path(Some(&home), false, no_draft), "index.html");
+        // No window was closed yet, and setup is complete: Home.
+        assert_eq!(window_path(None, true, no_draft), "index.html");
+    }
+
+    // spec: setup R13, note R14
+    #[test]
+    fn the_first_window_of_a_first_run_opens_on_its_draft() {
+        assert_eq!(
+            window_path(None, false, || Some("1762419600000".into())),
+            "index.html?note=1762419600000#notes"
+        );
+        // A draft that could not be made: Setup, which needs no note.
+        assert_eq!(window_path(None, false, || None), "index.html#setup");
+    }
+
+    // spec: setup R13. The page reads both globals by these names (ui/src/lib/strings.ts, ui/src/lib/setup.ts).
+    #[test]
+    fn the_page_learns_the_language_and_whether_setup_was_complete_at_launch() {
+        assert_eq!(
+            page_globals("ru", false),
+            "globalThis.deliaLanguage = \"ru\"; globalThis.deliaSetupCompleteAtLaunch = false;"
+        );
+        assert!(
+            page_globals("en", true).ends_with("globalThis.deliaSetupCompleteAtLaunch = true;")
+        );
+    }
+
+    // spec: setup R18
+    #[test]
+    fn a_launch_at_login_starts_in_the_tray_whatever_setup_says() {
+        let plain = ["delia.exe".to_string()];
+        let login = ["delia.exe".to_string(), "--login".to_string()];
+        assert!(opens_at_launch(false, &plain), "setup R13");
+        assert!(!opens_at_launch(true, &plain));
+        assert!(!opens_at_launch(false, &login));
+        assert!(!opens_at_launch(true, &login));
+    }
+
+    // spec: note R12
+    #[test]
+    fn a_close_waits_for_my_notes_as_long_as_shared_config_says() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../shared/config/notes.json")).unwrap();
+        let ms = config["closeSaveWaitMs"].as_u64().expect("closeSaveWaitMs");
+        assert!(ms > 0);
+        assert_eq!(close_save_wait(), std::time::Duration::from_millis(ms));
     }
 
     #[test]

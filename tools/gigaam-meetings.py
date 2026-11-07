@@ -25,7 +25,7 @@ def sha256(path):
 
 
 def absolute(value):
-    if not isinstance(value, (str, Path)) or not str(value).startswith("/") or "\0" in str(value):
+    if not isinstance(value, (str, Path)) or not Path(value).is_absolute() or "\0" in str(value):
         raise ValueError("every path must be absolute")
     return Path(value)
 

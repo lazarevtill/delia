@@ -18,6 +18,8 @@ pub trait Decoder: Send + Sync {
 pub trait Engines: Send + Sync {
     /// Whether the engine's model set is installed (R25), as setup reports it.
     fn installed(&self, kind: EngineKind) -> bool;
+    /// Whether the engine's model set is on its way: its setup step is pending or running (R29).
+    fn downloading(&self, kind: EngineKind) -> bool;
     /// A newly loaded decoder of the engine. An error names the reason and fails the run as `decode-failed`. The
     /// notes share one per engine between the runner and the live transcript (R34).
     fn decoder(&self, kind: EngineKind) -> Result<Arc<dyn Decoder>, String>;
@@ -30,14 +32,20 @@ pub trait Engines: Send + Sync {
     fn embedding_model(&self) -> String;
 }
 
-/// Delia's own engines: the recognizer of `delia-speech`, from the models folder that guided setup filled.
+/// Delia's own engines: the recognizer of `delia-speech`, from the models folder that guided setup filled, and
+/// setup's answer to whether an engine is downloading.
 pub struct SpeechEngines {
     pub models_dir: PathBuf,
+    pub downloading: Box<dyn Fn(EngineKind) -> bool + Send + Sync>,
 }
 
 impl Engines for SpeechEngines {
     fn installed(&self, kind: EngineKind) -> bool {
         delia_net::set_installed(&self.models_dir, kind.set())
+    }
+
+    fn downloading(&self, kind: EngineKind) -> bool {
+        (self.downloading)(kind)
     }
 
     fn decoder(&self, kind: EngineKind) -> Result<Arc<dyn Decoder>, String> {
