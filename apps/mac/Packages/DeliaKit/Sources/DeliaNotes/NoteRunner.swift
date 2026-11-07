@@ -69,6 +69,7 @@ private actor RunContext {
         do {saved=try await store.recordProgress(token,sequence:sequence)} catch {throw RunnerFailure("save-failed")}
         guard saved else {throw RunStoreError.stale}
         try await current();await io.progress(event)
+        try Task.checkCancellation() // a cancel delivered while the observer ran stops the next step too
     }
     /// The diarizer's progress: the first error stops the diarization, and the step throws it.
     func diarized(_ done:Int,_ total:Int) async {

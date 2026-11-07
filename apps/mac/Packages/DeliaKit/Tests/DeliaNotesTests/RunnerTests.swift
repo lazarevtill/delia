@@ -273,6 +273,36 @@ enum RunBoundary:CaseIterable {case load,decode,save}
     #expect(saved.header.status == .processing,"launch recovery runs it again");#expect(saved.body.error==nil)
     #expect(saved.body.lines==before.body.lines)
 }
+// spec: recording R22 R35
+@Test func aCancelDuringTheSavingProgressSavesNothing() async throws {
+    let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
+    let count=Counts(),gate=Gate(),pool=DecoderPool(factory:{_ in FakeDecoder(count)})
+    let quiet=fakeIO(count)
+    let io=RunIO(length:quiet.length,read:quiet.read,diarize:quiet.diarize,sweep:quiet.sweep,publish:quiet.publish,progress:{event in
+        if event.stage == .saving {await gate.wait()}
+    })
+    let before=try await store.load(id)
+    let run=Task {try await NoteRunner(store:store,pool:pool).run(id:id,purpose:.stopped,parameters:parameters(diarize:true),io:io,activity:hooks(count))}
+    try await until{await gate.arrived==1}
+    run.cancel();await gate.release()
+    await #expect(throws:CancellationError.self) {try await run.value}
+    let v=count.state.withLock{$0},saved=try await store.load(id)
+    #expect(v.published==0 && v.swept==0);#expect(v.begun==1 && v.ended==1)
+    await released(pool,count)
+    #expect(saved.header.status == .processing);#expect(saved.body.lines==before.body.lines)
+}
+// spec: recording R35
+@Test func aCancelledCallerCannotFinishARun() async throws {
+    let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}
+    let (token,_)=try await store.beginRun(id,generation:"g",purpose:.stopped,length:{_ in 40000})
+    let before=try await store.load(id)
+    let finish=Task {
+        withUnsafeCurrentTask {$0?.cancel()}
+        return try await store.finishRun(token,transcript:BuiltTranscript(speakers:[],lines:[]),detected:.und)
+    }
+    await #expect(throws:CancellationError.self) {try await finish.value}
+    #expect(try await store.load(id)==before)
+}
 // spec: recording R9 R35
 @Test func staleRunCannotOverwriteANewerRun() async throws {
     let(store,root,id)=try await fixtureStore();defer{try? FileManager.default.removeItem(at:root)}

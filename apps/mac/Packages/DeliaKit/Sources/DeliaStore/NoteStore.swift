@@ -392,7 +392,9 @@ extension NoteStore {
         return h.status == .processing && h.runGeneration == token.generation && (h.languageRevision ?? 0) == token.languageRevision
     }
     /// Replaces lines and speakers as a unit on the latest saved note, keeping My notes, title and warnings.
+    /// A cancelled caller saves nothing: the check runs in the same actor turn as the save.
     public func finishRun(_ token: RunToken, transcript: BuiltTranscript, detected: DetectedLanguage) throws -> StoredNote {
+        try Task.checkCancellation()
         guard try runIsCurrent(token) else { throw RunStoreError.stale }
         return try update(token.id) { note in
             note.header.status = .ready; note.header.detectedLanguage = detected
