@@ -1,6 +1,6 @@
 # The delia.py tool
 
-The commands of `tools/delia.py`, their exit codes, the docs, strings, rules, fixtures, notice and config checks, model fetching and energy parsing in `tools/delialib/`, the Mac capture inputs from `apps/mac/scripts/speech-energy.sh`, and the Windows speech bench's runner `tools/speech-bench.py`.
+The commands of `tools/delia.py`, their exit codes, the docs, strings, rules, fixtures, notice and config checks, model fetching and energy parsing in `tools/delialib/`, the Mac capture inputs from `apps/mac/scripts/speech-energy.sh`, the Windows speech bench's runner `tools/speech-bench.py`, and the Windows energy tool `tools/windows-energy.py`.
 
 Run every command from the repository root. The tool uses only the Python standard library and needs Python 3.9 or later. It runs on Windows and on the Mac.
 
@@ -133,6 +133,27 @@ A missing app config is skipped; `app.json` is not read while both app configs a
 | `python tools/speech-bench.py report <json>...` | Prints Markdown tables of results: one row per run, then each meeting run's languages and items. |
 
 It exits 0 on success, 1 when the build or the run fails or the output exists, and 2 on wrong usage. The request rules, the scoring and the result are the test's; the runner's own tests are in `tools/tests/test_speech_bench.py`.
+
+## The Windows energy tool
+
+`tools/windows-energy.py` measures a running `delia.exe` on a Windows PC in a normal user session, from the repository root, with the Python standard library; what it measures and the baselines are in [Windows](../platforms/windows.md#energy-and-idle):
+
+| Command | What it does |
+|---|---|
+| `python tools/windows-energy.py measure --pid <pid> --label <name> --output <json> [--seconds <s>]` | Refuses an existing output, then reads the system's process snapshot (`NtQuerySystemInformation`, `SystemProcessInformation`) every `energy.sampleIntervalSeconds` for `--seconds`, else `energy.quietSeconds` from `shared/config/speech.json`, and writes the result: the process and every process it started, transitively, as WebView2's are, with each thread's context switches, CPU time and processor cycles over the interval, and the machine's package energy from the Energy Meter Interface. It prints each thread that woke. |
+| `python tools/windows-energy.py measure --pid <pid> --label <name> --output <json> --until-ready <note.json> [--seconds <s>]` | The same from the process's launch until `note.json` says `ready`, with the wall time from the launch to that save and the peak commit; a `failed` note or `--seconds` passed first writes no result. |
+| `python tools/windows-energy.py compare --baseline <json>... --runs <json>...` | The 20 % rule: each metric's median over the runs against its median over the baseline's results, with `energy.worseLimit` as the limit. Results of different labels are refused. |
+
+A result holds `label`, `mode` (`interval` or `untilReady`), `seconds`, `samples`, the measured `exe` with its SHA-256, and:
+
+- `metrics`, every one worse when higher, which `compare` holds to the rule: over an interval `cpuMsPerMinute`, `cyclesPerMinute`, `contextSwitchesPerMinute` and `maxPrivateBytes`, the largest commit of the tree at one sample; from the launch `cpuMs`, `cycles`, `contextSwitches`, `maxPrivateBytes`, `wallSeconds` and `peakPrivateBytes`, the process's peak commit (`PeakPagefileUsage`).
+- `processes`: each one's CPU time, cycles, private bytes, peak commit and peak working set.
+- `threads`: each one's id, name (`GetThreadDescription`), `start`, the module of its start address and the offset in it, `contextSwitches`, `wokeInSamples` (the sample intervals in which it switched at least once), `cpuMs`, `cycles` (`QueryThreadCycleTime`), its state and wait reason at its last sample, and whether it started or exited during the measurement. A thread that exited is read once more through the handle the tool kept (`ThreadSystemThreadInformation`), so the switches it made to exit count.
+- `otherWork`: the five processes outside the tree that used the most CPU time meanwhile.
+- `machine`: logical processors, AC power, and `energy`, the joules of each Energy Meter Interface channel over the sampled seconds, or the reason there is none.
+- `context`: the date and the tool's commit and whether its tree was clean.
+
+It exits 0 on success, 1 when a measurement or a comparison fails, a metric is more than the limit worse, or the output exists, and 2 on wrong usage. Its tests, `tools/tests/test_windows_energy.py`, cover the snapshot's layout, the tree, the deltas, the energy meter's records and the comparison, without Windows.
 
 ## Adding a check
 

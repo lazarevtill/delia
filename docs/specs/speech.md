@@ -58,9 +58,11 @@ Windows selects an engine for both recording sources; it does not switch languag
 | `engines.mac.gigaam.set`, `engines.mac.gigaam.maxChunkSeconds` | `gigaam-v3-e2e-rnnt`, 20 | Configured Mac GigaAM set and chunk limit, with the same values as Windows. |
 | `energy.runs` | 3 | Paired Mac energy bench and quiet-baseline captures per variant. |
 | `energy.baselineSeconds` | 60 | Quiet baseline duration before each energy run. |
-| `energy.sampleIntervalSeconds` | 1 | Delay between requests for complete powermetrics samples. Actual printed elapsed times determine energy. |
+| `energy.sampleIntervalSeconds` | 1 | Delay between requests for complete powermetrics samples, whose actual printed elapsed times determine energy; on Windows, between process snapshots of `tools/windows-energy.py`. |
 | `energy.pollIntervalSeconds` | 0.1 | Polling delay while discovering the sampler, awaiting a sample or stopping a child. |
 | `energy.timeoutSeconds` | 10 | Bound for sampler discovery, sample completion, bench acknowledgement exit, and each graceful/forced shutdown wait. |
+| `energy.quietSeconds` | 600 | The quiet interval Windows measures ([Windows](../platforms/windows.md#energy-and-idle)). |
+| `energy.worseLimit` | 0.2 | How much worse than its baseline a measured median may be, 20 %, before the change needs a recorded reason (`tools/windows-energy.py compare`). |
 | `auto.detectSeconds` | 20 | How much microphone speech Auto reads before it decides the engine ([Recording and transcription](recording.md) R29). |
 | `auto.cyrillicShare` | 0.6 | The share of Cyrillic letters that switches Auto to GigaAM ([Recording and transcription](recording.md) R29). |
 | `transcript.pauseSeconds` | 1.4 | Words of one speaker this far apart or further start a new line ([Recording and transcription](recording.md) R18). |

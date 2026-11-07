@@ -1,6 +1,6 @@
 # Windows
 
-The Windows app's identity, data folder, main window, tray icon and menu, island and its measured cost, single instance, launch at login, the microphone permission, shortcuts and audio devices, how to build and run it, and the measurements behind its speech chunk length. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`, `shared/config/presence.json`.
+The Windows app's identity, data folder, main window, tray icon and menu, island and its measured cost, single instance, launch at login, the microphone permission, shortcuts and audio devices, how to build and run it, the measurements behind its speech chunk length, and how its energy and idle are measured. Code: `apps/windows/shell`, `apps/windows/ui`, `apps/windows/crates/delia-audio`, `shared/config/speech.json`, `shared/config/presence.json`, `tools/windows-energy.py`.
 
 ## Identity
 
@@ -229,6 +229,33 @@ The R11 column comes from the bench's word times, aligned as `parakeet_times_the
 - GigaAM's Russian meetings measure 18.08 % at 28 s against 19.35 % at its 20 s, mostly fewer insertions; FLEURS Russian is 2 errors at every length.
 - R2's cut fits a 14.96 s chunk: with `cut.searchSeconds` at 8, each cut falls in the chunk's last 8 s, so every chunk but the last is at least 7 s long.
 - The real-time factors are not compared: other work shared the PC during the runs. v3's meeting runs decoded at 14.7, 23.2 and 12.2 times real time at 14.96, 20 and 28 s.
+
+## Energy and idle
+
+The rule is the Mac's ([Mac](mac.md)), for both apps. **Quiet** is Delia with no recording, no processing, no setup step or download running, and its window closed: in the tray, at rest. Then Delia runs no timer, no polling and no thread that wakes on its own; it only waits on messages and events. A window open is not quiet. Each measurement is the median of three runs, and no later change may make a baseline more than 20 % worse (`energy.worseLimit` in `shared/config/speech.json`) without a reason recorded with the new baseline.
+
+### What is measured
+
+`tools/windows-energy.py` ([The delia.py tool](../development/tools.md#the-windows-energy-tool)) measures `delia.exe` and every process it started, its WebView2 while the window is open, in a normal user session, without administrator rights:
+
+- **Wakeups:** each thread's context switches, from the system's process snapshot (`NtQuerySystemInformation` with `SystemProcessInformation`), which any user may read. A thread that waits on messages or events switches only when one comes, so at rest each switch is a wakeup. With each thread go its name, the module its start address is in, its wait reason, and in how many one-second samples it woke, which tells a timer from a burst.
+- **CPU:** each process's and thread's kernel and user time from the same snapshot, which Windows counts in clock ticks of 15.625 ms, and processor cycles (`CycleTime`, `QueryThreadCycleTime`), which it counts exactly.
+- **Memory:** the private bytes (commit) of the process and its children at each sample and the largest of them, and each process's peak commit (`PeakPagefileUsage`) and peak working set.
+- **Energy:** the Energy Meter Interface, which a normal user can read: on this PC the processor's RAPL counters `RAPL_Package0_PKG` (the package), `PP0` (the cores), `PP1` (the graphics) and `DRAM` (0 here). They cover the whole package, Delia and everything else running, so the result keeps them under `machine` as information, and the 20 % rule does not apply to them. On a PC whose meter does not open, the result says why.
+
+Without administrator rights Windows gives no per-process energy: the Energy Estimation Engine's per-app estimates are in SRUM, which `powercfg /srumutil` reads only as administrator (as a normal user it ends with status 5, access denied), and which Windows writes about once an hour. Which timer or call woke a thread takes an ETW trace with stacks (Windows Performance Recorder, as administrator). Both are the owner's to run, by hand, when a wakeup needs more than its thread's name and module.
+
+### How to measure
+
+From the repository root, after `npm run tauri build -- --no-bundle` in `apps/windows/` from a clean tree, with no other Delia running, since a second launch hands over to it. Results go to `_prive\energy\<commit>\`, which git ignores; a result is never replaced.
+
+1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put the `settings.json` of the UI run check below and a `setup-state.json` with `os-version` and `disk-space` done and the other five steps skipped, so nothing downloads and no device opens at launch.
+2. Start `apps\windows\target\release\delia.exe` on a desktop of its own (`CreateDesktop`, then `CreateProcess` with that desktop in `lpDesktop`), so nothing shows on the screen and no input reaches it. Setup is complete, so Delia makes only its tray icon, for which that desktop has no taskbar: `delia.log` says `could not change the tray icon`.
+3. **Quiet:** wait 60 s, then `python tools/windows-energy.py measure --pid <pid> --label quiet --output <folder>\quiet-<n>.json`, 10 minutes.
+4. **Window open, idle:** start `delia.exe` again on that desktop; it hands over, and the first opens its window on Home. After 10 s, `measure --label window --seconds 60`. Close the window with `WM_CLOSE` and wait until no `msedgewebview2.exe` names the data folder's `EBWebView\`.
+5. **Recording:** post `WM_HOTKEY` with id 1 to Delia's tray window, of the class `tray_icon_app`, the message the global shortcut brings. Delia records the real microphone and the computer's sound with its window closed, its island shown. After 3 s, `measure --label recording --seconds 120`, then post it again to Stop. Play nothing; the recordings go with the temporary folder.
+6. **Transcription:** in a new temporary folder, with `model-parakeet` and `model-gigaam` done and their sets in `models\` as hard links to a copy of the installed sets, and `model-diarizer` skipped, put a `note.json` left `recording`, its microphone received, in `notes\<id>\`, with a meeting WAV of `_prive\meetings\` copied as its `mic.wav`: `en-ami-en2004a.wav` (12 minutes) with the language `auto`, or `ru-kremlin-20230729.wav` (17 minutes) with `ru`. Start `delia.exe` on its own desktop: it transcribes the note at launch, as after a Stop ([Recording and transcription](../specs/recording.md) R22), and right away `measure --label english --until-ready <data folder>\notes\<id>\note.json --seconds 3600` (or `russian`) measures it from the launch to the ready note.
+7. Three runs of each, each with its own launch and folder. `python tools/windows-energy.py compare --baseline <the baseline's results> --runs <the new results>` applies the 20 % rule to one label's metrics.
 
 ## Build and run
 
