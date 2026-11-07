@@ -35,12 +35,16 @@ targets:
       - package: DeliaCore
       - package: DeliaKit
         product: DeliaStore
+      - package: DeliaKit
+        product: DeliaAudio
     info:
       path: Info.plist
       properties:
         CFBundleIconFile: Delia
         CFBundleShortVersionString: "0.1.0"
         LSUIElement: true
+        NSMicrophoneUsageDescription: "Delia records your microphone to transcribe your meetings on this Mac."
+        NSAudioCaptureUsageDescription: "Delia records the computer’s sound to transcribe your meetings on this Mac."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cloud.lazarev.delia
@@ -52,3 +56,23 @@ targets:
         Release:
           SWIFT_COMPILATION_MODE: wholemodule
     scheme: {}
+  StartupTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+      - path: App/StartupChecks.swift
+      - path: App/SingleInstance.swift
+    dependencies:
+      - package: DeliaCore
+      - package: DeliaKit
+        product: DeliaStore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cloud.lazarev.delia
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        CODE_SIGN_IDENTITY: "-"
+    scheme:
+      testTargets:
+        - StartupTests

@@ -45,6 +45,54 @@ private func names(_ folder: URL) throws -> [String] {
     #expect(try names(tmp) == ["note.json"], "no temp file is left behind")
 }
 
+// spec: note R3
+// spec: setup R7
+@Test func atomicWriteRefusesAPrecreatedTempSymlink() throws {
+    let tmp = try tempDir("atomic-symlink")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let file = tmp.appending(path: "note.json"), target = tmp.appending(path: "unrelated")
+    let predicted = tmp.appending(path: "note.json.\(getpid()).0.\(UUID().uuidString).tmp")
+    let original = Data("original note".utf8), untouched = Data("unrelated contents".utf8)
+    try original.write(to: file); try untouched.write(to: target)
+    try FileManager.default.createSymbolicLink(at: predicted, withDestinationURL: target)
+    // Supply the exact candidate to test exclusive creation independently of name randomness.
+    #expect(throws: POSIXError.self) { try writeAtomic(Data("replacement".utf8), to: file, temp: predicted) }
+    #expect(try Data(contentsOf: target) == untouched)
+    #expect(try Data(contentsOf: file) == original)
+    #expect(try FileManager.default.destinationOfSymbolicLink(atPath: predicted.path) == target.path)
+}
+
+// spec: note R3
+@Test func atomicWriteCreatesAPrivateFileAndCleansUpAfterRenameFailure() throws {
+    let tmp = try tempDir("atomic-permissions")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let file = tmp.appending(path: "note.json")
+    try writeAtomic(Data("note".utf8), to: file)
+    #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
+    let directory = tmp.appending(path: "directory")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    #expect(throws: POSIXError.self) { try writeAtomic(Data("replacement".utf8), to: directory) }
+    #expect(try names(tmp) == ["directory", "note.json"])
+}
+
+// spec: note R3
+// spec: setup R7
+@Test func staleRandomTempFilesAreRemovedWithoutFollowingLinks() throws {
+    let tmp = try tempDir("atomic-random-stale")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let regular = "note.json.4242.7.\(UUID().uuidString).tmp"
+    let link = "setup-state.json.4242.8.\(UUID().uuidString).tmp"
+    let unrelated = "note.json.4242.7.not-a-uuid.tmp"
+    let target = tmp.appending(path: "unrelated")
+    try Data("stale".utf8).write(to: tmp.appending(path: regular))
+    try Data("keep".utf8).write(to: tmp.appending(path: unrelated))
+    try Data("untouched".utf8).write(to: target)
+    try FileManager.default.createSymbolicLink(at: tmp.appending(path: link), withDestinationURL: target)
+    removeStaleTemps(in: tmp)
+    #expect(try names(tmp) == [unrelated, link, "unrelated"].sorted())
+    #expect(try Data(contentsOf: target) == Data("untouched".utf8))
+}
+
 @Test func atomicWriteIntoAMissingFolderIsAnErrorAndLeavesNothing() throws {
     let tmp = try tempDir("atomic-missing")
     defer { try? FileManager.default.removeItem(at: tmp) }

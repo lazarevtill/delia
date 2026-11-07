@@ -277,6 +277,10 @@ private actor FakeBenchEngine: SpeechEngine {
     } catch { exit(1) }
 }
 
+// waitUntilExit can wait for the exit to reach the run loop of the thread that called run(), which nothing
+// spins once an await has moved this test to another thread; isRunning needs no run loop.
+private func awaitExit(_ child: Process) { while child.isRunning { usleep(10_000) } }
+
 // spec: speech R8
 @Test func energyProcessStaysAliveUntilAcknowledgedAndRejectsEOF() async throws {
     for acknowledgement: String? in ["sampled\n", "wrong\n", nil] {
@@ -291,7 +295,7 @@ private actor FakeBenchEngine: SpeechEngine {
         child.environment = environment
         child.standardInput = input; child.standardOutput = output; child.standardError = FileHandle.nullDevice
         try child.run()
-        defer { if child.isRunning { child.terminate(); child.waitUntilExit() } }
+        defer { if child.isRunning { child.terminate(); awaitExit(child) } }
         try input.fileHandleForReading.close()
         try output.fileHandleForWriting.close()
         let ready = f.root.appending(path: "ready"), result = f.root.appending(path: "result.json")
@@ -311,7 +315,7 @@ private actor FakeBenchEngine: SpeechEngine {
         }
         #expect(!child.isRunning)
         if child.isRunning { child.terminate() }
-        child.waitUntilExit()
+        awaitExit(child)
         #expect(child.terminationStatus == (acknowledgement == "sampled\n" ? 0 : 1))
         #expect(FileManager.default.fileExists(atPath: result.path) == (acknowledgement == "sampled\n"))
         let flushed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)

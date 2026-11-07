@@ -4,9 +4,6 @@
 import AppKit
 import DeliaStore
 import SwiftUI
-import os
-
-private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "window")
 
 enum Page: String, CaseIterable, Identifiable {
     case home, notes, settings, setup
@@ -57,6 +54,9 @@ struct MainWindow: View {
             case .setup: SetupPage(setup: setup)
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            CaptureControls(recording: AppRuntime.shared.recording, permissions: AppRuntime.shared.permissions).padding()
+        }
         .onAppear {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate()
@@ -73,11 +73,6 @@ struct MainWindow: View {
     /// With the launch argument `-DeliaRunCheck <file>`, the page the window shows, or `closed`, goes to `<file>`
     /// (docs/platforms/mac.md, The run check).
     private func report(_ page: Page?) {
-        guard let file = UserDefaults.standard.string(forKey: "DeliaRunCheck") else { return }
-        do {
-            try writeAtomic(Data("\(page?.rawValue ?? "closed")\n".utf8), to: URL(filePath: file))
-        } catch {
-            log.error("could not write the run-check report: \((error as NSError).code, privacy: .public)")
-        }
+        RunCheckReport.shared.write(page?.rawValue ?? "closed")
     }
 }

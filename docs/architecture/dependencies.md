@@ -41,6 +41,18 @@ The direct Cargo and npm versions below agree with their manifests and lockfiles
 | Xcode / Swift | Not pinned | The packages declare a Swift tools floor of 6.4 and macOS 26. The app uses Swift 6 language mode. The selected Xcode supplies the compiler and SDK; the build script does not enforce an exact Xcode or Swift version. | No exact pin |
 | XcodeGen | 2.46.0 | Generates `Delia.xcodeproj` from `apps/mac/project.yml`. The local installation must supply this version and can be held with `brew pin xcodegen` ([Build](../operations/build.md)). `apps/mac/scripts/check-all.sh` stops when `xcodegen --version` names another. | 2026-11-04 |
 
+## Mac audio system dependencies
+
+The buffer/converter/WAV consumers in `apps/mac/Packages/DeliaKit/Sources/DeliaAudio`, `apps/mac/Packages/DeliaKit/Sources/DeliaAudioRT` and `apps/mac/Packages/DeliaKit/Sources/DeliaAudioControl` use only the installed Apple SDK. The SDK is supplied by the selected Xcode and is not separately pinned. No new third-party package, version pin or notice is required.
+
+| System dependency | Current consumer |
+|---|---|
+| CoreAudio | Audio formats, buffer lists and timestamps. `HALDevice.swift` opens the default input and a private output-bound process tap/aggregate, registers the C IOProc through `AudioDeviceCreateIOProcID` and the C property listeners through `AudioObjectAddPropertyListener`, and owns their checked cleanup. |
+| AVFoundation | Per-generation AVAudioConverter after explicit equal-weight mono mixing in `SourceConverter.swift`. |
+| Accelerate | RMS and peak levels on the writer side. |
+| Foundation and Darwin | FileHandle/Data WAV I/O, exclusive nonsymlink file creation, durable flushing and absolute/continuous Mach clocks. |
+| Apple Clang C11 atomics and command-line tools | Lock-free SPSC publication in DeliaAudioRT; separate allocation/destruction objects in DeliaAudioControl. `apps/mac/scripts/check-audio-rt.py` uses SwiftPM native Debug/Release builds, `xcrun nm -u -j` before linking and `otool` for tail-call evidence. |
+
 ## GigaAM reference environment
 
 The isolated Python environment uses [sherpa-onnx 1.13.8](https://pypi.org/project/sherpa-onnx/1.13.8/) and its only declared dependency, [sherpa-onnx-core 1.13.8](https://pypi.org/project/sherpa-onnx-core/1.13.8/). Their macOS arm64 wheels were uploaded on 2026-09-10 at 15:19:02 UTC (CPython 3.14) and 14:20:49 UTC (core). PyPI release metadata and downloaded hashes were checked on 2026-11-05: these are the newest stable wheels at least 14 days old. The 2.0.0 and 2.0.1 arm64 wheels were uploaded on October 23 and 27 and are not yet eligible. FluidAudio 0.18.2 is the only owner-authorized age exception.
@@ -61,7 +73,7 @@ The complete dependency closure is locked with wheel SHA-256 values in `shared/c
 
 ## Pin boundaries
 
-Cargo dependencies use exact `=x.y.z` versions; npm direct dependencies use exact versions. The local deepmerge override is a file dependency. Transitive resolutions are recorded in both lockfiles, not independently chosen by the direct-version rule. Mac DeliaKit selects FluidAudio with `exact: "0.18.2"` and no traits; `Package.resolved` locks revision `e396cf780c4abf8e395087467c0585d3b0d17f68`. DeliaCore has no dependency. The app links only DeliaCore and DeliaStore, while DeliaSpeech and the bench use FluidAudio.
+Cargo dependencies use exact `=x.y.z` versions; npm direct dependencies use exact versions. The local deepmerge override is a file dependency. Transitive resolutions are recorded in both lockfiles, not independently chosen by the direct-version rule. Mac DeliaKit selects FluidAudio with `exact: "0.18.2"` and no traits; `Package.resolved` locks revision `e396cf780c4abf8e395087467c0585d3b0d17f68`. DeliaCore has no dependency. The app links three local products: DeliaCore, DeliaStore and DeliaAudio. DeliaSpeech and the bench use FluidAudio and remain unlinked by the app.
 
 The Rust toolchain and Node version live in `apps/windows/rust-toolchain.toml` and `apps/windows/.nvmrc`. XcodeGen is checked against 2.46.0 by the Mac script. GitHub Actions use full commit SHAs with version comments; the workflow runner image labels still move. Xcode, the Swift compiler, Windows build tools/SDK, WebView2, rustup, Homebrew and local Python have no exact repository pin. `swift-tools-version: 6.4` is a minimum, not a compiler pin. These are limits of the current setup, not enforcement of the exact-toolchain rule.
 

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Every Mac check, before every pull request (docs/operations/build.md): the shared checks, the tests of both Swift
-# packages, then the Xcode project generated and the app built. It stops at the first that fails.
+# packages, the real-time object allowlist/self-tests, controller checks, privacy resources, then the Xcode
+# project, Debug/Release startup tests and both app builds. It stops at the first failure.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
@@ -15,9 +16,18 @@ python3 -m unittest discover -s tools/tests
 python3 tools/delia.py check
 swift_test apps/mac/Packages/DeliaCore
 swift_test apps/mac/Packages/DeliaKit
+python3 apps/mac/scripts/check-audio-rt.py --self-test
+python3 apps/mac/scripts/check-capture-controller.py
 if [ "$(xcodegen --version)" != "Version: $xcodegen_version" ]; then
     echo "check-all.sh: XcodeGen $xcodegen_version is needed; docs/operations/build.md says how to install it" >&2
     exit 1
 fi
+python3 apps/mac/scripts/privacy-strings.py
 xcodegen --spec apps/mac/project.yml
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
+# Startup isolation and error reporting compile and run in both configurations, without launching the app.
+for configuration in Debug Release; do
+    xcodebuild -project apps/mac/Delia.xcodeproj -scheme StartupTests -configuration "$configuration" -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build-for-testing
+    xcrun xctest "apps/mac/DerivedData/Build/Products/$configuration/StartupTests.xctest" 2>&1 | tee /dev/stderr | grep -E "Test run with [1-9][0-9]* tests? .*passed" > /dev/null
+done
+xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build

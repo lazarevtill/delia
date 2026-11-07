@@ -1,6 +1,6 @@
 # Shared configuration
 
-The files in `shared/config/`, their readers in `apps/windows`, `apps/mac/App`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench`, `apps/mac/scripts/speech-energy.sh`, `tools/delialib` and `tools/gigaam-meetings.py` and `tools/meetings-fetch.sh`, and their defaults.
+The files in `shared/config/`, their readers and decoding contracts in `apps/windows`, `apps/mac/App` (including PermissionController, RecordingController and CaptureRunCheck), `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit/Sources/DeliaAudio`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech`, `apps/mac/Packages/DeliaKit/Sources/DeliaSpeechBench`, `apps/mac/Packages/DeliaKit/Tests/DeliaCaptureHardwareTests`, `apps/mac/Packages/DeliaKit/Tests/DeliaStoreTests/NoteScaleTests.swift`, `apps/mac/scripts/speech-energy.sh`, `apps/mac/scripts/instance-check.py`, `tools/delialib` and `tools/gigaam-meetings.py` and `tools/meetings-fetch.sh`, and their defaults.
 
 ## Files and readers
 
@@ -8,7 +8,8 @@ The files in `shared/config/`, their readers in `apps/windows`, `apps/mac/App`, 
 |---|---|---|
 | `shared/config/app.json` | `identifier`: `cloud.lazarev.delia`; `displayName`: `Delia`; `repo`: `lazarevtill/delia`. | Windows data-folder lookup embeds the identifier. Mac reads it from the bundle. The models tool, Mac speech hardware tests and energy script read the identifier for their default model folder. The Python config check compares Windows identity/name and Mac bundle identity. No app consumes `repo`. |
 | `shared/config/setup.json` | Parallel steps, free-space minimum, OS floors and progress interval. | Windows shell embeds all fields. Mac setup reads `maxParallel`, `minFreeDiskBytes` and `minVersions.macos`; it does not use `progressIntervalMs`. [Guided setup](../specs/setup.md). |
-| `shared/config/recording.json` | Capture, recovery, WAV alignment, retention and live transcript settings. | Windows audio embeds the file; notes reads audio's accessors. [Recording](../specs/recording.md) lists every default. |
+| `shared/config/recording.json` | Capture, recovery, WAV alignment, retention and live transcript settings, plus Mac capture configuration contracts. | Windows audio embeds the file; notes reads audio's accessors. Mac `CaptureConfig` in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/CaptureTypes.swift` decodes its subset from supplied bytes and exposes explicit numeric validation. The Mac app decodes and validates the bundled file before acquiring its instance lease; `SingleInstance.swift` uses `mac.instanceWaitMs` and `mac.instanceRetryMs`. `TimelineFile` in `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/WavWriter.swift` consumes `alignToleranceMs` and `live.keepSeconds` to align WAV writes and bound `LiveTail` from `CaptureBuffers.swift`. `CaptureClock.position` accepts a supplied maximum latency; `PacketRing` accepts explicit capacities and mappings. `HALDevice` consumes `writerQueue` (256 slots), `mac.ringFrames` (4096) and `mac.ringChannels` (8); `CaptureWriter` consumes `mac.writerPollMs` (10 ms), `maxCaptureLatencyMs` and `maxWarningsPerSource`. `CaptureSession` uses `deviceAnswerMs`, `reopenAfterMs`, `monitorIntervalMs` and `mac.activityReason`. Windows polls devices at `monitorIntervalMs`; Mac uses Core Audio listeners and the interval reports status/levels only. Mac retry delay begins after the previous attempt completes. The Mac capture module does not consume `loopbackIdleMs` or live decoding keys; only `live.keepSeconds` bounds its live tail. The app passes this bundled configuration to PermissionController and CaptureSession. PermissionProbe uses deviceAnswerMs, probeSeconds and mac.writerPollMs; PermissionController uses mac.microphoneSettings and mac.systemAudioSettings. AppRuntime uses mac.headerLimitBytes for NoteStore, and RecordingController uses audioRetentionBytes for launch retention. [Recording](../specs/recording.md) lists every default. |
+| `shared/config/mac-capture-checks.json` | Mac capture check defaults, listed below. | `apps/mac/scripts/instance-check.py` reads `timeoutSeconds` and `pollMs` for isolated process and window checks. `apps/mac/App/CaptureRunCheck.swift` reads the bundled stopAfterSeconds, stopLimitMs, timeoutSeconds and pollMs, and decodes pauseSeconds without using it. `CaptureHardwareTests.swift` consumes the capture timing, tone, reference and WER values; `NoteScaleTests.swift` consumes the scale values; the quiet-power commands in the hardware catalog consume quietSamples and quietIntervalMs. |
 | `shared/config/speech.json` | Threads, chunking, Windows and Mac engine sets, token timing, Auto routing, transcript, diarizer and energy settings. | Windows speech embeds the file; setup and notes use its accessors. The Windows speech bench embeds it too, for the warm-up length and the thread count it records. Mac `SpeechConfig` decodes the speech subset from supplied bytes; tests and the bench read the checkout. The energy script reads `energy`; the GigaAM reference runner validates the file hash and uses exported settings. [Speech](../specs/speech.md) and [Voice prints](../specs/voice-prints.md) list every default. |
 | `shared/config/net.json` | HTTP timeouts, redirects and User-Agent. | Windows net embeds the file. The Python models tool does not read it. [Model downloads](../specs/models.md). |
 | `shared/config/storage.json` | `heldAttempts`: 10; `heldRetryMs`: 50. | Windows store embeds the file. Mac does not read it. [Storage](storage.md). |
@@ -21,7 +22,35 @@ The files in `shared/config/`, their readers in `apps/windows`, `apps/mac/App`, 
 
 | `shared/config/meetings.json` | Public meeting sources, byte ranges, cut spans, source/output hashes, attribution, licence checks, download/conversion settings, and each platform's FFmpeg build, arguments and WAV hashes (`platformDecodes`). | `tools/meetings-fetch.sh` rebuilds the ignored meeting corpus and verifies every WAV/reference byte. [Hardware tests](../development/hardware-tests.md). |
 
-The Windows Rust readers use `include_str!` and the Windows front end imports its file into the build, so a config edit needs a rebuild; `apps/windows/vite.config.ts` lets the dev server serve `shared/config`. The Mac project bundles the config directory, but the app decodes only `app.json` and `setup.json`; it links DeliaCore and DeliaStore, not DeliaSpeech. Neither app reads configuration from the checkout at runtime. The separate Mac bench, tests and development tools do read the checkout.
+The Windows Rust readers use `include_str!` and the Windows front end imports its file into the build, so a config edit needs a rebuild; `apps/windows/vite.config.ts` lets the dev server serve `shared/config`. The Mac project bundles the config directory, and the app decodes `app.json`, `setup.json` and `recording.json` for startup, the instance lease, permissions, capture and retention; Debug CaptureRunCheck also reads mac-capture-checks.json. It links DeliaCore, DeliaStore and DeliaAudio, with no DeliaSpeech dependency. Neither app reads configuration from the checkout at runtime. The separate Mac bench, tests and development tools do read the checkout.
+
+### Mac capture check defaults
+
+`shared/config/mac-capture-checks.json` holds these values. The isolated `apps/mac/scripts/instance-check.py` consumes `timeoutSeconds` and `pollMs`; CaptureRunCheck uses stopAfterSeconds, stopLimitMs, timeoutSeconds and pollMs and decodes pauseSeconds. The nonshipping CaptureHardwareTests consumes delayedTeardownSeconds, stopAfterSeconds, stopLimitMs, pauseSeconds, timeoutSeconds, pollMs, every tone key, werMargin and both reference paths. NoteScaleTests consumes scaleNotes, scaleLines, scaleLineMs and scaleSeconds. The quiet-power commands consume quietSamples and quietIntervalMs. None of these tests or measurement commands adds an app timer:
+
+| Key | Default |
+|---|---|
+| `stopAfterSeconds` | 0.2 |
+| `stopLimitMs` | 500 |
+| `timeoutSeconds` | 15 |
+| `pollMs` | 10 |
+| `pauseSeconds` | 0.5 |
+| `toneLeadSeconds` | 0.5 |
+| `toneSeconds` | 2 |
+| `toneTailSeconds` | 0.5 |
+| `toneHz` | 440 |
+| `toneAmplitude` | 0.002 |
+| `toneToleranceSeconds` | 0.1 |
+| `werMargin` | 0.03 |
+| `referenceWav` | `shared/fixtures/speech/librispeech-6930-75918.wav` |
+| `referenceText` | `shared/fixtures/speech/librispeech-6930-75918.txt` |
+| `scaleNotes` | 10000 |
+| `scaleLines` | 14400 |
+| `scaleLineMs` | 500 |
+| `scaleSeconds` | 1 |
+| `quietSamples` | 600 |
+| `quietIntervalMs` | 1000 |
+| `delayedTeardownSeconds` | 0.75 |
 
 ## Mac speech and energy settings
 

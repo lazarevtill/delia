@@ -1,0 +1,4 @@
+module DeliaAudioRT {
+    header "DeliaAudioRT.h"
+    export *
+}

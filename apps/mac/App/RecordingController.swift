@@ -1,0 +1,188 @@
+import DeliaAudio
+import DeliaCore
+import DeliaStore
+import Foundation
+import Observation
+import Darwin
+import os
+
+@MainActor @Observable final class RecordingController {
+    enum State { case idle, starting, recording, stopping }
+    private(set) var state: State = .idle {
+        didSet { if state == .idle && oldValue != .idle { didBecomeIdle?() } }
+    }
+    var didBecomeIdle: (() -> Void)?
+    var willStart: (() -> Void)?
+    var didFinishStarting: (() -> Void)?
+    private(set) var message = ""
+    private(set) var snapshots: [SourceSnapshot] = []
+    private(set) var lastID: String?
+    private(set) var pending: [ResumeCandidate] = []
+    private var note: StoredNote?
+    private var session: CaptureSession?
+    private var incompleteSessions: [CaptureSession] = []
+    private var stopTick: UInt64?
+    private(set) var generation = ""
+    private var sequence = 0
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "recording")
+    let store: NoteStore
+    let config: CaptureConfig
+    let name: String
+    var allowed: () -> Set<CaptureSource> = { [] }
+    // Injectable boundaries let tests hold a successful close or a store reply, without desktop input.
+    var configure: @Sendable (CaptureSession) async -> Void = { _ in }
+    var persistStatus: @Sendable (CaptureSnapshot) async throws -> StoredNote?
+    init(store: NoteStore, config: CaptureConfig, name: String) {
+        self.store = store; self.config = config; self.name = name
+        persistStatus = { value in
+            try await store.captureStatus(value.recordingID, generation: value.generation,
+                sequence: value.sequence, sources: value.sources.map(\.info))
+        }
+    }
+    func launch() async throws {
+        let recovery = try await store.recover(length: { try recordedSampleCount($0) }, reconcile: { try reconcileRecordedWav($0, samples: $1) })
+        pending = recovery.pending
+        let retention = try await store.sweep(budget: config.audioRetentionBytes)
+        let codes = Set((recovery.failures + retention.failures).map(\.code)).sorted()
+        for code in codes { log.error("\(code, privacy: .public)") }
+        if !codes.isEmpty { message = S.errorUnexpected(codes.joined(separator: ", ")) }
+    }
+    func record() {
+        guard state == .idle else { return }
+        let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
+        generation = token; sequence = 0; note = nil; snapshots = []
+        state = .starting; message = ""; stopTick = nil
+        willStart?()
+        Task { await begin(clock: clock, startMs: startMs, token: token) }
+    }
+    private func current(_ token: String, id: String? = nil) -> Bool {
+        generation == token && (id == nil || note?.header.id == id)
+    }
+    private func begin(clock: CaptureClock, startMs: Int64, token: String) async {
+        defer { didFinishStarting?() }
+        do {
+            for capture in incompleteSessions {
+                _ = try? await stopCapture(capture, at: clock.origin)
+            }
+            guard current(token) else { return }
+            let date = Date(timeIntervalSince1970: Double(startMs) / 1000)
+            let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd HH:mm"
+            let local = formatter.string(from: date)
+            let created = try await store.create(startMs: startMs, title: S.captureTitle(local), startLocal: local)
+            guard current(token) else { return }
+            let saved = try await store.beginCapture(created.header.id, generation: token)
+            guard current(token) else { return }
+            note = saved; lastID = saved.header.id
+            let id = saved.header.id, folder = try store.folder(id), config = config, name = name, permitted = allowed(), store = store
+            let capture = try await Task.detached(priority: .userInitiated) {
+                try CaptureSession(folder: folder, clock: clock, config: config, name: name,
+                    recordingID: id, generation: token, permitted: permitted,
+                    participating: { source in try await store.participate(id, generation: token, source: source) }) { value in
+                        await self.statusChanged(value)
+                    }
+            }.value
+            guard current(token, id: id) else { _ = try? await stopCapture(capture, at: mach_continuous_time()); return }
+            await configure(capture)
+            guard current(token, id: id) else { _ = try? await stopCapture(capture, at: mach_continuous_time()); return }
+            session = capture
+            if let tick = stopTick { await finish(at: tick); return }
+            let opened = await capture.start()
+            guard current(token, id: id), session === capture, state != .stopping else { return }
+            guard opened else {
+                _ = try await stopCapture(capture, at: stopTick ?? mach_continuous_time())
+                guard current(token, id: id), state != .stopping else { return }
+                let failed = try await store.load(id)
+                guard current(token, id: id), state != .stopping else { return }
+                if failed.header.recorded.isEmpty { try await store.removeUnstarted(id) }
+                else { _ = try await store.update(id) { $0.header.status = .failed; $0.body.error = NoteFailure(code: "audio-unreadable") } }
+                guard current(token, id: id), state != .stopping else { return }
+                session = nil; note = nil; lastID = nil; state = .idle; message = S.captureNoSource(); return
+            }
+            if let tick = stopTick { await finish(at: tick) } else { state = .recording }
+        } catch {
+            guard current(token) else { return }
+            if let session { _ = try? await stopCapture(session, at: stopTick ?? mach_continuous_time()) }
+            guard current(token) else { return }
+            session = nil; state = .idle; message = S.captureSaveFailed()
+        }
+    }
+    func statusChanged(_ value: CaptureSnapshot) async {
+        guard current(value.generation, id: value.recordingID), state == .starting || state == .recording,
+              value.sequence > sequence else { return }
+        sequence = value.sequence
+        do {
+            // Store validates the same identity/sequence on its serial owner before writing.
+            let updated = try await persistStatus(value)
+            guard current(value.generation, id: value.recordingID), value.sequence == sequence,
+                  state == .starting || state == .recording, let updated else { return }
+            note = updated; snapshots = value.sources
+        } catch {
+            guard current(value.generation, id: value.recordingID), value.sequence == sequence,
+                  state == .starting || state == .recording else { return }
+            message = S.captureSaveFailed()
+        }
+    }
+    func stop() {
+        let tick = mach_continuous_time() // spec: recording R13: before any wait
+        guard state == .starting || state == .recording else { return }
+        stopTick = tick
+        if session != nil { state = .stopping; Task { await finish(at: tick) } }
+    }
+    private func stopCapture(_ capture: CaptureSession, at tick: UInt64) async throws -> CaptureResult {
+        // Keep the retry owner even if Stop throws or a late open still owns its source lease.
+        if !incompleteSessions.contains(where: { $0 === capture }) { incompleteSessions.append(capture) }
+        let result = try await Task.detached(priority: .userInitiated) { try await capture.stop(at: tick) }.value
+        if result.isComplete { incompleteSessions.removeAll { $0 === capture } }
+        return result
+    }
+    private func finish(at tick: UInt64) async {
+        guard let capture = session, let existing = note else { return }
+        let token = generation, id = existing.header.id
+        state = .stopping
+        let samples = max(0, capture.clock.position(tick))
+        let end = existing.header.startMs + (Int64(samples) * 1000 + Int64(sampleRate) - 1) / Int64(sampleRate)
+        do { _ = try await store.update(id) { $0.header.stopSamples = samples; $0.header.endMs = end } }
+        catch { if current(token, id: id) { message = S.captureSaveFailed() } }
+        guard current(token, id: id) else { return }
+        do {
+            let result = try await stopCapture(capture, at: tick)
+            guard current(token, id: id) else { return }
+            snapshots = result.sources
+            let persisted = try await store.load(id)
+            guard current(token, id: id) else { return }
+            let recorded = persisted.header.recorded
+            if recorded.isEmpty {
+                try await store.removeUnstarted(id)
+                guard current(token, id: id) else { return }
+                note = nil; lastID = nil; session = nil; state = .idle; message = S.captureNoSource(); return
+            }
+            let folder = try store.folder(id)
+            let complete = result.isComplete && recorded.allSatisfy { (try? recordedSampleCount(folder.appending(path: $0.file))) == result.samples }
+            let saved = try await store.update(id) { saved in
+                saved.header.stopSamples = result.samples; saved.header.endMs = end
+                saved.header.sources = result.sources.map(\.info)
+                saved.header.status = complete ? .processing : .failed
+                if !complete { saved.body.error = NoteFailure(code: "audio-unreadable") }
+            }
+            guard current(token, id: id) else { return }
+            note = saved; lastID = saved.header.id
+            if saved.header.status == .processing { pending.append(ResumeCandidate(id: id, endMs: end)) }
+            message = complete ? S.capturePending() : S.captureSaveFailed()
+        } catch { if current(token, id: id) { message = S.captureSaveFailed() } }
+        guard current(token, id: id) else { return }
+        session = nil; state = .idle
+    }
+    func permissionsChanged(_ sources: Set<CaptureSource>) { if let session { Task { await session.setPermissions(sources) } } }
+    func willSleep() { if let session { Task { await session.willSleep() } } }
+    func didWake() {
+        guard let session else { return }
+        let token = generation
+        Task {
+            do { try await session.didWake() }
+            catch { if current(token), self.session === session { message = S.captureSaveFailed() } }
+        }
+    }
+    func pauseForCheck() async { await session?.pause() }
+    func resumeForCheck() async throws { try await session?.resume() }
+}

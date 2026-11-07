@@ -1,0 +1,23 @@
+{
+  "stopAfterSeconds": 0.2,
+  "stopLimitMs": 500,
+  "timeoutSeconds": 15,
+  "pollMs": 10,
+  "pauseSeconds": 0.5,
+  "toneLeadSeconds": 0.5,
+  "toneSeconds": 2,
+  "toneTailSeconds": 0.5,
+  "toneHz": 440,
+  "toneAmplitude": 0.002,
+  "toneToleranceSeconds": 0.1,
+  "werMargin": 0.03,
+  "referenceWav": "shared/fixtures/speech/librispeech-6930-75918.wav",
+  "referenceText": "shared/fixtures/speech/librispeech-6930-75918.txt",
+  "scaleNotes": 10000,
+  "scaleLines": 14400,
+  "scaleLineMs": 500,
+  "scaleSeconds": 1,
+  "quietSamples": 600,
+  "quietIntervalMs": 1000,
+  "delayedTeardownSeconds": 0.75
+}

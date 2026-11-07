@@ -13,7 +13,7 @@ python tools/delia.py check
 python -m unittest discover -s tools/tests
 ```
 
-After a change to `shared/strings/catalog.json`, run `python tools/delia.py strings` first. [Strings](../development/strings.md) explains the generated accessors.
+After a change to `shared/strings/catalog.json`, run `python tools/delia.py strings` first. On Mac, then run `python3 apps/mac/scripts/privacy-strings.py` before XcodeGen; it updates localized InfoPlist.strings and project.yml. [Strings](../development/strings.md) explains the generated accessors.
 
 ## Windows
 
@@ -68,7 +68,7 @@ xcodegen --version
 
 The last command must print the XcodeGen version in [Dependencies](../architecture/dependencies.md).
 
-From the repository root, every check of the repository and the Mac app, stopping at the first that fails. It also fails when a package passed no test, so deleting a package's tests can't leave the run green, and when `xcodegen --version` names another version.
+From the repository root, every check of the repository and the Mac app, stopping at the first that fails. It also fails when a package or startup suite passed no test, so deleting its tests can't leave the run green, and when `xcodegen --version` names another version.
 
 ```
 apps/mac/scripts/check-all.sh
@@ -79,8 +79,15 @@ It runs the tool tests, then the shared check, then:
 ```
 swift test --package-path apps/mac/Packages/DeliaCore
 swift test --package-path apps/mac/Packages/DeliaKit
+python3 apps/mac/scripts/check-audio-rt.py --self-test
+python3 apps/mac/scripts/check-capture-controller.py
+python3 apps/mac/scripts/privacy-strings.py
 xcodegen --spec apps/mac/project.yml
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
 ```
+
+The package tests remain mandatory. The controller checker copies actual app controllers/accessors and app tests into a temporary SwiftPM package; injected devices exercise real note persistence without launching AppKit or touching application data. The privacy generator writes NSMicrophoneUsageDescription and NSAudioCaptureUsageDescription into project.yml and localized InfoPlist.strings from the catalog, immediately before XcodeGen. `check-audio-rt.py` builds every dedicated real-time C object in Debug and Release and runs `nm -u -j` before linking or dead stripping. Only `_memcpy`, `___memcpy_chk`, `_mach_absolute_time` and `_mach_continuous_time` are allowed; control-thread allocation is a separate target. The mandatory self-test builds malloc, external `musttail` helper and real Swift `@_cdecl` export call variants in both configurations: all six must fail the same checker for their expected symbol. A compile/tool failure does not count as rejection. Objects, symbol listings, checker logs, tail assembly/relocations and Swift export evidence are saved under `_prive/capture/rt/`.
+
+It then builds the standalone `StartupTests` bundle in Debug and Release with `xcodebuild build-for-testing` and runs each with `xcrun xctest`, enforcing a nonzero Swift Testing result. Finally it builds the Release app. The isolated process checks stay separate: `python3 apps/mac/scripts/instance-check.py` requires both app builds and no Delia already running.
 
 The script verifies XcodeGen after the package tests and before generating the project. It does not pin or verify the selected Xcode or Swift compiler. The packages build and test on their own, reading `shared/` from the checkout. The app bundles the JSON files of `shared/config/` and the brand art straight from `shared/`, through `project.yml`. `Delia.xcodeproj` and its `Info.plist` are generated, and git ignores them and `DerivedData`. [Mac](../platforms/mac.md) describes every command and the run check.

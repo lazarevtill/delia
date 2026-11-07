@@ -67,7 +67,13 @@ def _problems(catalog):
         if not isinstance(entry, dict):
             errors.append(f"{key}: must map each language to its text")
             continue
-        errors += [f"{key}: unknown language {lang}" for lang in sorted(set(entry) - set(LANGUAGES))]
+        platforms = entry.get("platforms", ["windows", "mac"])
+        if (not isinstance(platforms, list) or not platforms
+                or any(not isinstance(p, str) for p in platforms)
+                or len(set(platforms)) != len(platforms)
+                or any(p not in ("windows", "mac") for p in platforms)):
+            errors.append(f"{key}: platforms must be a non-empty unique list of windows and mac")
+        errors += [f"{key}: unknown language {lang}" for lang in sorted(set(entry) - set(LANGUAGES) - {"platforms"})]
         holes = {}
         for lang in LANGUAGES:
             text = entry.get(lang)
@@ -236,7 +242,9 @@ def _swift(items):
             "    }",
             "",
         ]
-    return out[:-1] + ["}"]
+    if out[-1] == "":
+        out.pop()
+    return out + ["}"]
 
 
 def _rust(items):
@@ -247,13 +255,20 @@ def _rust(items):
         out += [f"    pub fn {snake(key)}({params}) -> String {{"]
         out += [f"        let en = {_lit(en)};", f"        let ru = {_lit(ru)};"]
         out += [f"        {value}", "    }", ""]
-    return out[:-1] + ["}"]
+    if out[-1] == "":
+        out.pop()
+    return out + ["}"]
 
 
 def _render(catalog):
-    """{path: file text} for the three generated files."""
-    items = [(key, entry["en"], entry["ru"], len(_holes(entry["en"]))) for key, entry in catalog["strings"].items()]
-    return {path: "\n".join(lines) + "\n" for path, lines in ((TS, _ts(items)), (RUST, _rust(items)), (SWIFT, _swift(items)))}
+    """Render only each platform's entries; unscoped entries retain their old byte-for-byte output."""
+    def items(platform):
+        return [(key, entry["en"], entry["ru"], len(_holes(entry["en"])))
+                for key, entry in catalog["strings"].items()
+                if platform in entry.get("platforms", ["windows", "mac"])]
+    outputs = ((TS, _ts(items("windows"))), (RUST, _rust(items("windows"))),
+               (SWIFT, _swift(items("mac"))))
+    return {path: "\n".join(lines) + "\n" for path, lines in outputs}
 
 
 def _sources(root):
