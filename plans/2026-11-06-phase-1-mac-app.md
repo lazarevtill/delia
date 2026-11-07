@@ -1547,11 +1547,11 @@ Expected: both checks exit 0; the instance check prints `PASS secondary exit 0, 
 
 ## Task 4 [Mac]: My notes, the transcript, export and the app commands
 
-**Rules restated:** My notes is a plain text editor autosaved into `myNotes`, and typing is never lost: versioned buffers per note, one save at a time, only a successful write acknowledges its revision and updates the selected note, a failed one stays pending and is shown; the editor binding's setter is the only place that records typing; flushed on leaving the note, on window close, at Quit (`.terminateLater`, then "Couldn't save My notes" with Retry and Quit Anyway) and before a check exits; the transcript is a right-hand `.inspector` with a View-menu toggle, inline in a narrow window, with the speakers in the note's colours; live lines keep stable ids, the view follows only from the bottom, the first visible line's time and pixel offset are kept per note and restored only after the replacement rows have reported their geometry, "Jump to live" returns (R34, R35); capture and transcription status are shown independently; export is R4 and R9 through an asynchronous sheet, from a snapshot, on a worker, never changing the note; ⌘N, ⌘R, ⌘E, ⌥⌘T, ⌘, and About are app commands. 14-day rule (FluidAudio 0.18.2 the only exception), no sudo, no desktop input.
+**Rules restated:** My notes is a plain text editor autosaved into `myNotes`, and typing is never lost: versioned buffers per note, one save at a time, only a successful write acknowledges its revision and updates the selected note, a failed one stays pending and is shown; the editor binding's setter is the only place that records typing; flushed on leaving the note, on window close, at Quit (`.terminateLater`, then "Couldn't save My notes" with Retry and Quit Anyway) and before a check exits; the transcript is a right-hand `.inspector` with a View-menu toggle, inline in a narrow window, with the speakers in the note's colours; live lines keep stable ids, the view follows only from the bottom, the first visible line's time and pixel offset are kept per note and restored only after the replacement rows have reported their geometry, "Jump to live" returns (R34, R35); capture and transcription status are shown independently; export is R4 and R9 through an asynchronous sheet, from a snapshot of the stored note taken after the pending My notes were saved through the one save chain (a failed save shows its message and exports nothing, as R11 and Windows do), on a worker, never changing the note; ⌘N, ⌘R, ⌘E, ⌥⌘T, ⌘, and About are app commands. 14-day rule (FluidAudio 0.18.2 the only exception), no sudo, no desktop input.
 
 **Files:** create `apps/mac/App/NoteSaver.swift`, `LiveVisibility.swift`, `Export.swift`, `TranscriptViewport.swift`, `QuitFlow.swift`, `AppCommands.swift`, `apps/mac/App/Pages/TranscriptView.swift`, `apps/mac/AppTests/NotePageTests.swift`, `apps/mac/AppTests/TranscriptViewRenderTests.swift`; replace `Pages/NotePage.swift`; update `Pages/SetupPage.swift` (the wordmark), `DeliaApp.swift`, `project.yml` (wordmark PNGs), `shared/config/mac-capture-checks.json` (`uiAutosaveMs` 600), the catalog (group 4), `docs/specs/note.md`, `docs/specs/recording.md` R34, `docs/platforms/mac.md`, `docs/architecture/configuration.md`.
 
-**Interfaces — Consumes:** `TranscriptModel`, `ProgressModel`, `TranscriptionApp.atBottom`/`anchor`/`setLiveViewVisible`, `coordinator.setLanguage`/`accept`, `SetupController.retry` for a failed model step (plan 3); `markdownExport`, `exportFileName`; `writeAtomic`. **Produces:** `NoteSaver`, `LiveVisibility`, `TranscriptViewport`, `TranscriptView`, `ExportSnapshot`, `exportMarkdown(_:to:)`, `exportWithSheet(_:window:)`, `QuitChoice`, `flushBeforeQuit`, `askAboutUnsavedNotes`, `AppCommands`, `AppRuntime.saver`, `liveVisibility`, `viewport`, `timings`.
+**Interfaces — Consumes:** `TranscriptModel`, `ProgressModel`, `TranscriptionApp.atBottom`/`anchor`/`setLiveViewVisible`, `coordinator.setLanguage`/`accept`, `SetupController.retry` for a failed model step (plan 3); `markdownExport`, `exportFileName`; `writeAtomic`. **Produces:** `NoteSaver`, `LiveVisibility`, `TranscriptViewport`, `TranscriptView`, `ExportSnapshot`, `ExportPreparation`, `prepareExport(_:saver:store:)`, `exportNote(_:runtime:window:)`, `exportMarkdown(_:to:)`, `exportWithSheet(_:window:)`, `QuitChoice`, `flushBeforeQuit`, `askAboutUnsavedNotes`, `AppCommands`, `AppRuntime.saver`, `liveVisibility`, `viewport`, `timings`.
 
 - [ ] **1. Failing tests.** `apps/mac/AppTests/NotePageTests.swift` (self-contained; reuses Task 3's `tempDir()`; every expectation below is what the scratch host produced):
 
@@ -1687,6 +1687,35 @@ import Testing
     #expect(v.anchor == ViewportAnchor(timeMs: 1000, offset: 0))
 }
 
+// spec: note R4 R11: export waits for the My notes save; typing then exporting at once exports the new text
+@MainActor @Test func exportAfterTypingWaitsForTheSaveAndExportsTheNewText() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
+    let saver = NoteSaver(store: store, delayMs: 60_000) // no autosave delay elapses in this test
+    saver.typed(id: note.header.id, text: "latest text")
+    guard case .ready(let saved) = await prepareExport(note, saver: saver, store: store) else { Issue.record("not ready"); return }
+    #expect(saved.body.myNotes == "latest text" && !saver.hasPending)
+    let target = dir.root.appending(path: "out.md")
+    try await exportMarkdown(ExportSnapshot(saved), to: target)
+    #expect(try String(contentsOf: target, encoding: .utf8).contains("## My notes\n\nlatest text\n"))
+}
+
+// spec: note R4 R11: a failed My notes save stops the export; nothing is written
+@MainActor @Test func exportStopsWhenTheMyNotesSaveFails() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
+    let saver = NoteSaver(store: store, delayMs: 60_000)
+    let folder = try store.folder(note.header.id)
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+    saver.typed(id: note.header.id, text: "unsaved")
+    guard case .failed(let message) = await prepareExport(note, saver: saver, store: store) else { Issue.record("exported"); return }
+    #expect(message == S.settingsErrorSave(S.noteMyNotes()) && saver.hasPending && saver.failed.contains(note.header.id))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.root.path).filter { $0.hasSuffix(".md") }.isEmpty)
+}
+
 // spec: note R4 R9
 @MainActor @Test func exportWritesASnapshotThroughATempAndReportsAFailedOverwrite() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -1763,7 +1792,7 @@ import Testing
 }
 ```
 
-The host inventory gains both test files, `NoteSaver.swift`, `LiveVisibility.swift`, `Export.swift`, `TranscriptViewport.swift`, `QuitFlow.swift`, `AppCommands.swift`, `Pages/TranscriptView.swift` and the new `Pages/NotePage.swift`; `HostRuntime.swift` gains `saver`, `liveVisibility`, `viewport` and `timings`. Expected red: `cannot find 'NoteSaver'`, `'LiveVisibility'`, `'TranscriptViewport'`, `'ExportSnapshot'`, `'flushBeforeQuit'`.
+The host inventory gains both test files, `NoteSaver.swift`, `LiveVisibility.swift`, `Export.swift`, `TranscriptViewport.swift`, `QuitFlow.swift`, `AppCommands.swift`, `Pages/TranscriptView.swift` and the new `Pages/NotePage.swift`; `HostRuntime.swift` gains `saver`, `liveVisibility`, `viewport` and `timings`. Expected red: `cannot find 'NoteSaver'`, `'LiveVisibility'`, `'TranscriptViewport'`, `'ExportSnapshot'`, `'prepareExport'`, `'flushBeforeQuit'`.
 
 - [ ] **2. The saver and the quit flow.** `apps/mac/App/NoteSaver.swift`:
 
@@ -2046,6 +2075,27 @@ func exportMarkdown(_ snapshot: ExportSnapshot, to url: URL) async throws {
     }.value
 }
 
+/// What an export starts from: the note as saved after the pending My notes went to disk, or the save failure.
+enum ExportPreparation { case ready(StoredNote), failed(String) }
+
+/// Export waits for the My notes save and stops if it failed (note R11, as Windows does): the pending buffer is
+/// flushed through the one save chain, a failure shows the save message and exports nothing, and the snapshot is
+/// taken from the stored note the flush published.
+@MainActor func prepareExport(_ note: StoredNote, saver: NoteSaver, store: NoteStore) async -> ExportPreparation {
+    await saver.flush()
+    guard !saver.failed.contains(note.header.id) else { return .failed(S.settingsErrorSave(S.noteMyNotes())) }
+    do { return .ready(try await store.load(note.header.id)) }
+    catch { appLog.error("export-load-failed \((error as NSError).code, privacy: .public)"); return .failed(S.notesErrorExport(error.localizedDescription)) }
+}
+
+/// Export from the toolbar or ⌘E: the flush first, then Save As on the saved note.
+@MainActor func exportNote(_ note: StoredNote, runtime: AppRuntime, window: NSWindow?) async -> String? {
+    switch await prepareExport(note, saver: runtime.saver, store: runtime.recording.store) {
+    case .failed(let message): return message
+    case .ready(let saved): return await exportWithSheet(saved, window: window)
+    }
+}
+
 /// Save As as a sheet on the window (modal without one), which confirms before overwriting; cancelling writes
 /// nothing. The result is the message the page shows, nil when cancelled.
 @MainActor func exportWithSheet(_ note: StoredNote, window: NSWindow?) async -> String? {
@@ -2199,7 +2249,7 @@ struct NotePage: View {
             }
             .toolbar {
                 Button(S.noteTranscriptShow(), systemImage: "text.quote") { runtime.ui.showTranscript.toggle() }
-                Button(S.notesActionExport()) { Task { message = await exportWithSheet(note, window: NSApp.keyWindow) ?? "" } }
+                Button(S.notesActionExport()) { Task { message = await exportNote(note, runtime: runtime, window: NSApp.keyWindow) ?? "" } }
                     .disabled(note.header.status != .ready || isDraft(note.header))
             }
             .navigationTitle(note.header.title)
@@ -2316,7 +2366,7 @@ struct AppCommands: Commands {
             Button(runtime.recording.state == .idle ? S.recordStart() : S.recordStop()) { toggleRecording(runtime, runtime.library) }.keyboardShortcut("r")
             Button(S.notesActionExport()) {
                 if let note = runtime.library.selected, note.header.status == .ready, !isDraft(note.header) {
-                    Task { _ = await exportWithSheet(note, window: NSApp.keyWindow) }
+                    Task { _ = await exportNote(note, runtime: runtime, window: NSApp.keyWindow) }
                 }
             }.keyboardShortcut("e")
         }
