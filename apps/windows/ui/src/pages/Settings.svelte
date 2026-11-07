@@ -102,7 +102,7 @@
       stopBlur();
       shortcutError = null;
       try {
-        shortcut = await capture.run(() => invoke("shortcut_set", { combination: made.text }));
+        shortcut = await capture.run(() => invoke("shortcut_set", { combination: made.text, window: windowNumber }));
       } catch (e) {
         // R6: refused, and the old combination is in use again; the page reads it back.
         shortcutError = String(e);

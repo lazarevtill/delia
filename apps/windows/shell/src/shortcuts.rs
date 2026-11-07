@@ -44,6 +44,8 @@ pub enum Refusal {
     Taken,
     /// It could not be saved.
     Save(std::io::Error),
+    /// It came from a window that is no longer open (R5).
+    Gone,
 }
 
 /// What Settings shows: the combination, and whether it works now.
@@ -115,6 +117,21 @@ impl<R: Registrar> Global<R> {
             self.suspended_by = None;
             self.register();
         }
+    }
+
+    /// R5, R6: `change` for a new combination from the Settings of `window`; refused when `window` is not the open one
+    /// (`open`), as a window that is gone no longer records, and another window's recording keeps its release.
+    pub fn change_from(
+        &mut self,
+        window: u64,
+        open: u64,
+        new: Shortcut,
+        save: impl FnOnce(&Shortcut) -> std::io::Result<()>,
+    ) -> Result<(), Refusal> {
+        if window == 0 || window != open {
+            return Err(Refusal::Gone);
+        }
+        self.change(new, save)
     }
 
     /// R6: a new combination is registered first, then saved, then taken; a refusal keeps the old one registered.
@@ -341,12 +358,14 @@ pub fn shortcut_set(
     state: State<Shortcuts>,
     notes: State<NotesState>,
     combination: String,
+    window: u64,
 ) -> Result<View, String> {
     let shortcut =
         Shortcut::parse(&combination).ok_or_else(|| s::error_unexpected(&combination))?;
     let (outcome, view) = {
         let mut global = state.0.lock().unwrap();
-        let outcome = global.change(shortcut, |new| {
+        let open = state.1.load(Ordering::SeqCst);
+        let outcome = global.change_from(window, open, shortcut, |new| {
             // Saved before it is taken, as every setting is (recording R28).
             let mut settings = notes.settings.lock().unwrap();
             let mut changed = settings.clone();
@@ -362,6 +381,8 @@ pub fn shortcut_set(
         Ok(()) => Ok(view),
         Err(Refusal::Taken) => Err(s::settings_shortcut_taken(&combination)),
         Err(Refusal::Save(e)) => Err(s::settings_error_save(&e.to_string())),
+        // Its page is gone, so no one reads the answer.
+        Err(Refusal::Gone) => Err(s::error_unexpected("the window is gone")),
     }
 }
 
@@ -458,6 +479,25 @@ mod tests {
             view("Ctrl+Alt+Shift+R", false),
             "the open window's release"
         );
+    }
+
+    // spec: shortcuts R5 R6. A new combination from a window that is gone changes nothing: the next window's recording
+    // keeps the old combination released.
+    #[test]
+    fn a_change_from_a_window_that_is_gone_changes_nothing() {
+        let mut global = Global::new(Fake::default(), shortcut("Ctrl+Alt+Shift+R"));
+        global.suspend(2, 2); // window 2 records
+        let outcome = global.change_from(1, 2, shortcut("Ctrl+Alt+K"), |_| panic!("not saved"));
+        assert!(matches!(outcome, Err(Refusal::Gone)), "{outcome:?}");
+        assert_eq!(
+            global.view(),
+            view("Ctrl+Alt+Shift+R", false),
+            "still released for window 2"
+        );
+        global
+            .change_from(2, 2, shortcut("Ctrl+Alt+K"), |_| Ok(()))
+            .unwrap();
+        assert_eq!(global.view(), view("Ctrl+Alt+K", true));
     }
 
     // spec: shortcuts R5. A window's return, or its close, gives back only its own release: a closed window's late
