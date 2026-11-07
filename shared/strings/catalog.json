@@ -180,6 +180,10 @@
       "en": "Delia can't create its data folder {0}: {1}",
       "ru": "Delia не может создать папку данных {0}: {1}"
     },
+    "error.notes-folder": {
+      "en": "Delia can't create its notes folder {0}: {1}",
+      "ru": "Delia не может создать папку заметок {0}: {1}"
+    },
     "record.start": {
       "en": "Record",
       "ru": "Записать"

@@ -312,6 +312,12 @@ pub mod s {
         fill(pick(en, ru), &[a0, a1])
     }
 
+    pub fn error_notes_folder(a0: &str, a1: &str) -> String {
+        let en = "Delia can't create its notes folder {0}: {1}";
+        let ru = "Delia не может создать папку заметок {0}: {1}";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
     pub fn record_start() -> String {
         let en = "Record";
         let ru = "Записать";

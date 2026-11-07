@@ -238,6 +238,11 @@ export const S = {
     const ru = "Delia не может создать папку данных {0}: {1}";
     return fill(pick(en, ru), [a0, a1]);
   },
+  errorNotesFolder(a0: string, a1: string): string {
+    const en = "Delia can't create its notes folder {0}: {1}";
+    const ru = "Delia не может создать папку заметок {0}: {1}";
+    return fill(pick(en, ru), [a0, a1]);
+  },
   recordStart(): string {
     const en = "Record";
     const ru = "Записать";

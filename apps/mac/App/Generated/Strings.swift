@@ -296,6 +296,12 @@ enum S {
         return fill(pick(en, ru), [a0, a1])
     }
 
+    static func errorNotesFolder(_ a0: String, _ a1: String) -> String {
+        let en = "Delia can't create its notes folder {0}: {1}"
+        let ru = "Delia не может создать папку заметок {0}: {1}"
+        return fill(pick(en, ru), [a0, a1])
+    }
+
     static func recordStart() -> String {
         let en = "Record"
         let ru = "Записать"

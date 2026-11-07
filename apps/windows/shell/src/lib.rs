@@ -159,11 +159,11 @@ fn start(app: &mut tauri::App) -> Result<(), String> {
     Ok(())
 }
 
-/// The note store in the data folder; a notes folder that can't be made is named with the OS error, as the data
-/// folder is (design 7.11).
+/// The note store in the data folder; a notes folder that can't be made is named, as the notes folder, with the OS
+/// error (design 7.11).
 fn open_store(dir: &DataDir) -> Result<NoteStore, String> {
     NoteStore::open(dir).map_err(|e| {
-        s::error_data_folder(
+        s::error_notes_folder(
             &NoteStore::folder_in(dir).display().to_string(),
             &e.to_string(),
         )
@@ -555,7 +555,8 @@ mod tests {
         assert_eq!(close_save_wait(), std::time::Duration::from_millis(ms));
     }
 
-    // Design 7.11: a notes folder that can't be made stops the launch with a dialog that names it and the OS error.
+    // Design 7.11: a notes folder that can't be made stops the launch with a dialog that names it, as the notes
+    // folder, and the OS error.
     #[test]
     fn a_notes_folder_that_cannot_be_made_is_named_with_the_os_error() {
         let dir = std::env::temp_dir().join(format!("delia-startup-{}", std::process::id()));
@@ -571,7 +572,7 @@ mod tests {
         let Err(text) = open_store(&data) else {
             panic!("a notes folder that is a file opened");
         };
-        assert_eq!(text, s::error_data_folder(&notes, &os_error));
+        assert_eq!(text, s::error_notes_folder(&notes, &os_error));
 
         std::fs::remove_file(dir.join("notes")).unwrap();
         assert!(open_store(&data).is_ok());
