@@ -388,10 +388,12 @@ private actor Recorder {
     let root=FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)
     let downloader=ModelDownloader(root:root,config:config)
     let good=#"{"name":"set/a","url":"https://huggingface.co/a/resolve/0123456789012345678901234567890123456789/a","sha256":"\#(hash)","size":1,"license":"MIT","origin":"o","allowedRedirectHosts":["huggingface.co"]}"#
-    let manifests=["[{","{}","null","[1]",#"[{"name":"set/a"}]"#,
-        good.replacingOccurrences(of:#""size":1"#,with:#""size":"1""#),good.replacingOccurrences(of:#","license":"MIT""#,with:""),
+    // The top level's shape first, then one bad field each, inside a list so decoding reaches that field.
+    let shapes=["[{","{}","null","[1]",#"[{"name":"set/a"}]"#]
+    let fields=[good.replacingOccurrences(of:#""size":1"#,with:#""size":"1""#),good.replacingOccurrences(of:#","license":"MIT""#,with:""),
         good.replacingOccurrences(of:#""allowedRedirectHosts":["huggingface.co"]"#,with:#""allowedRedirectHosts":"huggingface.co""#),
         good.replacingOccurrences(of:#""url":"https://huggingface.co/a/resolve/0123456789012345678901234567890123456789/a""#,with:#""url":7"#)]
+    let manifests=shapes+fields.map{"[\($0)]"}
     for json in manifests {
         #expect(throws:ModelDownloadError.manifest,"\(json)") {_=try ModelCatalog(json:Data(json.utf8),root:root,downloader:downloader,installed:{_ in})}
     }
