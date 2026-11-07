@@ -7,7 +7,7 @@
 use crate::export;
 use crate::strings::s;
 use delia_core::markdown::MarkdownLabels;
-use delia_core::note::{Language, Note};
+use delia_core::note::{Language, NoteHeader};
 use delia_notes::{
     ActionError, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError,
     SystemRequired,
@@ -190,7 +190,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     }
 }
 
-fn list_item(note: &Note, audio_kept: bool, waiting: Option<EngineKind>) -> NoteListItem {
+fn list_item(note: &NoteHeader, audio_kept: bool, waiting: Option<EngineKind>) -> NoteListItem {
     NoteListItem {
         id: note.id.clone(),
         title: note.title.clone(),
@@ -353,6 +353,7 @@ pub async fn notes_set_my_notes(
     .map_err(join_error)?
 }
 
+/// The list, from the notes' headers (note R15), with each note's audio and the engine it waits for.
 #[tauri::command(async)]
 pub fn notes_list(state: State<NotesState>) -> ListAnswer {
     let (notes, unreadable) = state.notes.list();
@@ -587,7 +588,8 @@ mod tests {
         let note = parse_note(include_bytes!(
             "../../../../shared/fixtures/note/valid/recording.json"
         ))
-        .unwrap();
+        .unwrap()
+        .header();
         let item = |waiting| serde_json::to_value(list_item(&note, true, waiting)).unwrap();
         assert_eq!(item(Some(EngineKind::GigaAm))["waitingFor"], "model-gigaam");
         assert_eq!(

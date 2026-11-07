@@ -216,6 +216,34 @@ pub struct Note {
     pub lines: Vec<Line>,
 }
 
+/// What the list keeps of a note (R15): never its sources, speakers, voice prints, lines or My notes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NoteHeader {
+    pub id: String,
+    pub title: String,
+    pub start_ms: i64,
+    pub end_ms: Option<i64>,
+    pub start_local: String,
+    pub status: NoteStatus,
+    pub language: Language,
+    pub error: Option<ErrorCode>,
+}
+
+impl Note {
+    pub fn header(&self) -> NoteHeader {
+        NoteHeader {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            start_ms: self.start_ms,
+            end_ms: self.end_ms,
+            start_local: self.start_local.clone(),
+            status: self.status,
+            language: self.language,
+            error: self.error.as_ref().map(|e| e.code),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CaptureWarning, ErrorCode, Language, NoteStatus, SourceKind};

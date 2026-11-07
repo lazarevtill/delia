@@ -1839,7 +1839,7 @@ fn my_notes_typed_while_a_note_is_transcribed_survive_the_run() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-// spec: note R11
+// spec: note R11 R15
 #[test]
 fn my_notes_that_cannot_be_saved_leave_the_note_as_it_was() {
     let (root, store) = temp_store("my-notes-save-failed");
@@ -1851,10 +1851,12 @@ fn my_notes_that_cannot_be_saved_leave_the_note_as_it_was() {
     let notes = open(store, FakeEngines::new());
     assert!(notes.wait_idle(IDLE));
 
-    // The note file became a folder: the save cannot write.
+    // The note file is read-only: the save cannot replace it.
     let file = root.join(&id).join("note.json");
-    std::fs::remove_file(&file).unwrap();
-    std::fs::create_dir(&file).unwrap();
+    let writable = std::fs::metadata(&file).unwrap().permissions();
+    let mut read_only = writable.clone();
+    read_only.set_readonly(true);
+    std::fs::set_permissions(&file, read_only).unwrap();
     assert!(matches!(
         notes.set_my_notes(&id, "lost?".into()),
         Err(ActionError::SaveFailed(_))
@@ -1862,10 +1864,23 @@ fn my_notes_that_cannot_be_saved_leave_the_note_as_it_was() {
     assert_eq!(
         notes.get(&id).unwrap().my_notes,
         "saved",
-        "memory keeps the saved text"
+        "the note keeps the saved text"
     );
+    std::fs::set_permissions(&file, writable).unwrap();
+
+    // R15: the note file became a folder, which can't be read: a ready note is not held, so it shows nothing and
+    // takes no change, and its header stays listed until the next launch.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert_eq!(notes.get(&id), None);
+    assert!(matches!(
+        notes.set_my_notes(&id, "lost?".into()),
+        Err(ActionError::SaveFailed(_))
+    ));
+    assert_eq!(notes.list().0[0].id, id);
 
     std::fs::remove_dir(&file).unwrap();
+    NoteStore::at(root.clone()).unwrap().save(&ready).unwrap();
     notes.set_my_notes(&id, "lost? no".into()).unwrap();
     assert_eq!(on_disk(&root, &id).my_notes, "lost? no");
     assert_eq!(
@@ -1896,7 +1911,8 @@ fn the_first_run_draft_is_saved_at_once_and_made_only_once() {
     assert_eq!(saved.status, NoteStatus::Draft);
     assert_eq!(saved.my_notes, "");
     assert!(saved.sources.is_empty() && saved.lines.is_empty() && saved.end_ms.is_none());
-    assert_eq!(notes.list().0, [saved], "listed, newest first");
+    assert_eq!(notes.list().0, [saved.header()], "listed, newest first");
+    assert_eq!(notes.get(&id), Some(saved));
 
     notes.set_my_notes(&id, "Agenda 😀".into()).unwrap();
     assert_eq!(draft_in(&notes), id, "the draft there is, not another");
