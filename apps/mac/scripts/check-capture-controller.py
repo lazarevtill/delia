@@ -39,6 +39,4 @@ let package = Package(name: "CaptureControllerChecks", platforms: [.macOS(.v26)]
         .product(name: "DeliaNotes", package: "DeliaKit"),
         .product(name: "DeliaSpeech", package: "DeliaKit")], path: "Tests")])
 '''.replace('CORE', core).replace('KIT', kit))
-    # One test at a time: the probe tests have a 0.2 s window, and a hot-key or settings test holding the main actor
-    # in parallel made them miss it.
-    subprocess.run(['swift', 'test', '--no-parallel', '--package-path', str(package)], check=True)
+    subprocess.run(['swift', 'test', '--package-path', str(package)], check=True)
