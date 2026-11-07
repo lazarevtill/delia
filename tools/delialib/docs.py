@@ -73,6 +73,19 @@ def _exists(base, rel):
     return not Path(rel).anchor
 
 
+def _generated(root):
+    """(folders, error lines): the folders the root .gitignore names by their path from the root, as `a/b/`, build
+    outputs that a fresh checkout lacks, so a doc may name a path in them that does not exist. No .gitignore, none."""
+    try:
+        lines = (Path(root) / ".gitignore").read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return (), []
+    except (OSError, ValueError) as e:  # unreadable, or bad UTF-8
+        return (), [f".gitignore: {getattr(e, 'strerror', None) or e}"]
+    folders = (line.strip().lstrip("/") for line in lines if not line.strip().startswith(("#", "!")))
+    return tuple(f for f in folders if f.endswith("/") and "/" in f[:-1] and not any(c in f for c in "*?[\\")), []
+
+
 def read(path):
     """The text of a doc. Raises ValueError, with a message that names no file, for a BOM or for invalid UTF-8."""
     data = Path(path).read_bytes()
@@ -117,7 +130,7 @@ def _named_in_docs(root):
     return spans
 
 
-def _doc_errors(root, doc):
+def _doc_errors(root, doc, generated=()):
     rel = doc.relative_to(root).as_posix()
     errors = []
     folder = doc.relative_to(root / "docs").parts
@@ -137,7 +150,7 @@ def _doc_errors(root, doc):
         errors.append(f"{rel}:{unclosed}: this code fence is never closed, so the rest of the doc is not checked")
     for n, line in lines:
         for span in CODE.findall(line):
-            if PATH.match(span) and not _exists(root, span):
+            if PATH.match(span) and not _exists(root, span) and not (span + "/").startswith(generated):
                 errors.append(f"{rel}:{n}: `{span}` does not exist")
         for target in LINK.findall(CODE.sub("", line)) + DEFINITION.findall(line):
             path = unquote(re.split(r"[#?]", target, maxsplit=1)[0])
@@ -149,9 +162,9 @@ def _doc_errors(root, doc):
 def check(root):
     """Return the error lines for the docs; an empty list means the check passed."""
     root = Path(root)
-    errors = []
+    generated, errors = _generated(root)
     for doc in _docs(root):
-        errors += _doc_errors(root, doc)
+        errors += _doc_errors(root, doc, generated)
     readme = root / "docs" / "README.md"
     try:
         if not readme.is_file() or readme.read_bytes() != index(root).encode("utf-8"):
