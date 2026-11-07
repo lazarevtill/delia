@@ -52,6 +52,16 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         self.speakerNames=speakerNames;self.saved=saved;self.progress=progress;self.retained=retained;self.modelState=modelState
     }
     public var waiting:@MainActor (String,Bool)->Void = {_,_ in}
+    private var stamp:@MainActor (String)->TranscriptStamp? = {_ in nil}
+    private var observed:@MainActor (StoredNote,TranscriptStamp)->Void = {_,_ in}
+    /// Shows every note this coordinator saves in `model`. `viewport` is the reader's place, read just before each update.
+    public func observe(_ model:TranscriptModel,viewport:@escaping @MainActor ()->(atBottom:Bool,anchor:ViewportAnchor?)) {
+        stamp={[weak model] in model?.stamp($0,count:3)}
+        observed={[weak model] note,stamp in let place=viewport();model?.apply(note,stamp:stamp,wasAtBottom:place.atBottom,anchor:place.anchor)}
+    }
+    /// Every publication takes its stamp before its work starts, so a result that arrives after the note was selected
+    /// again, or after a later publication, changes nothing in the model.
+    private func deliver(_ note:StoredNote,_ stamp:TranscriptStamp?) {saved(note);if let stamp {observed(note,stamp)}}
     /// Plan 4 sends the OR of recording-note inspector visibility and island hover-card visibility.
     /// Default false; opening a window or selecting a note alone is not live demand.
     public func setLiveViewVisible(_ visible:Bool) {
@@ -112,17 +122,18 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     /// Saves the note's language and its next revision first; a recording's live lines restart under it. The store
     /// refuses a change once Stop has saved its end (`invalidState`), and a failed save changes nothing.
     public func setLanguage(id:String,to language:MeetingLanguage) async throws {
-        let note=try await store.load(id)
+        let stamp=self.stamp(id),note=try await store.load(id)
         let updated=try await store.setLanguage(id,expectedRevision:note.header.languageRevision ?? 0,to:language)
-        saved(updated)
+        deliver(updated,stamp)
         if recordingID==id {revision=updated.header.languageRevision ?? 0;cancelLive();requestLive()}
     }
     /// Retry of a failed note or re-transcription of a ready one: refused while the engine is not ready, then admitted
     /// by the store, which saves processing, before it is queued.
     public func accept(id:String,purpose:RunPurpose) async throws {
         guard ready.contains(parameters.engineKey) else {throw ModelAvailabilityError.unavailable(parameters.engineKey)}
+        let stamp=self.stamp(id)
         let (_,note)=try await store.beginRun(id,generation:UUID().uuidString,purpose:purpose,length:{try recordedSampleCount($0)})
-        saved(note)
+        deliver(note,stamp)
         await queue.retry(PendingTranscription(id:id,revision:note.header.languageRevision ?? 0,engineSet:parameters.engineKey))
     }
     private func modelChanged(_ set:String,generation:Int,state:ModelState) async {
@@ -140,9 +151,10 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         return generation
     }
     private func noteFailed(_ request:PendingTranscription) async {
+        let stamp=self.stamp(request.id)
         guard let note=try? await store.load(request.id),(note.header.languageRevision ?? 0)==request.revision else{return}
         // NoteRunner persists actual pipeline failures. A stale/deleted request never damages another revision.
-        saved(note)
+        deliver(note,stamp)
     }
     private func process(_ request:PendingTranscription) async throws {
         let note=try await store.load(request.id)
@@ -159,8 +171,9 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         try await NoteRunner(store:store,pool:pool).run(id:request.id,purpose:.stopped,parameters:parameters,io:io,expected:RunExpectation(note.header))
     }
     private func publishCurrent(_ note:StoredNote) async {
+        let stamp=self.stamp(note.header.id)
         guard let latest=try? await store.load(note.header.id),latest.header.runGeneration==note.header.runGeneration,
-              latest.header.languageRevision==note.header.languageRevision else{return};saved(latest)
+              latest.header.languageRevision==note.header.languageRevision else{return};deliver(latest,stamp)
     }
     private func publishProgress(_ event:RunProgress) async {
         guard (try? await store.runIsCurrent(event.token))==true else{return};progress(event)
@@ -199,13 +212,13 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     private func publishLive(_ lines:[NoteLine],source:CaptureSource,expected:UUID,id:String,capture:String,language:Int) async throws {
         guard current(expected,id:id),revision==language else {throw CancellationError()}
         // The sequence is taken before the save, so one that failed is never used again.
-        liveSequence+=1;let sequence=liveSequence
+        liveSequence+=1;let sequence=liveSequence,stamp=self.stamp(id)
         let note:StoredNote?
         do {note=try await store.replaceLive(id,captureGeneration:capture,languageRevision:language,sequence:sequence,
             source:source,lines:lines,speakers:speakerNames)}
         catch {throw RunnerFailure("live-save-failed")}
         // A refusal saved nothing: the recording, its Stop or its language moved on, so this worker is stale.
         guard let note else {throw CancellationError()}
-        guard current(expected,id:id),revision==language else{return};saved(note)
+        guard current(expected,id:id),revision==language else{return};deliver(note,stamp)
     }
 }

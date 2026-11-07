@@ -20,15 +20,16 @@ public enum TranscriptDelta:Sendable {case append([NoteLine],[NoteSpeaker]),live
     public private(set) var transcriptionPending=false
     public private(set) var failureCode:String?
     private var sequence=0
+    @ObservationIgnored private var issued=0
     public init() {}
     /// Shows `note` and starts a new epoch, which every later update must carry.
     @discardableResult public func select(_ note:StoredNote)->UUID {
-        noteID=note.header.id;epoch=UUID();sequence=0;lines=note.body.lines;speakers=note.body.speakers
+        noteID=note.header.id;epoch=UUID();sequence=0;issued=0;lines=note.body.lines;speakers=note.body.speakers
         follow = .none;transcriptionPending=false;failureCode=note.body.error?.code;return epoch
     }
     public func expect(epoch:UUID,noteID:String) {
         guard self.noteID==noteID else {return}
-        self.epoch=epoch;sequence=0
+        self.epoch=epoch;sequence=0;issued=0
     }
     public func pending(_ value:Bool,stamp:TranscriptStamp) {
         guard valid(stamp) else {return};sequence=stamp.sequence;transcriptionPending=value
@@ -53,6 +54,27 @@ public enum TranscriptDelta:Sendable {case append([NoteLine],[NoteSpeaker]),live
         case .replace(let transcript):lines=transcript.lines;speakers=transcript.speakers;transcriptionPending=false;failureCode=nil
         }
         sequence=stamp.sequence;follow=followAction(wasAtBottom:wasAtBottom,anchor:anchor,lines:lines);followRevision+=1
+    }
+    /// The stamp of work about to start for `noteID`, taken before it starts: this selection's epoch and the next
+    /// `count` sequences, so its result changes nothing once the note is selected again or later work was shown. Nil
+    /// while another note is selected.
+    public func stamp(_ noteID:String,count:Int=1)->TranscriptStamp? {
+        guard self.noteID==noteID,count>0 else {return nil}
+        issued=max(issued,sequence)+1;defer{issued+=count-1}
+        return TranscriptStamp(noteID:noteID,epoch:epoch,sequence:issued)
+    }
+    /// A saved note as the updates of one `stamp(_:count:3)`: a ready note's final transcript, else each source's live
+    /// lines and the failure code. `wasAtBottom` and `anchor` are the reader's place just before.
+    public func apply(_ note:StoredNote,stamp:TranscriptStamp,wasAtBottom:Bool,anchor:ViewportAnchor?) {
+        func next(_ n:Int)->TranscriptStamp {TranscriptStamp(noteID:stamp.noteID,epoch:stamp.epoch,sequence:stamp.sequence+n)}
+        guard note.header.id==stamp.noteID else {return}
+        if note.header.status == .ready {
+            apply(.replace(BuiltTranscript(speakers:note.body.speakers,lines:note.body.lines)),stamp:stamp,wasAtBottom:wasAtBottom,anchor:anchor);return
+        }
+        for (n,source) in CaptureSource.allCases.enumerated() {
+            apply(.live(source,note.body.lines.filter{$0.id.hasPrefix("live-"+source.rawValue+"-")},note.body.speakers),stamp:next(n),wasAtBottom:wasAtBottom,anchor:anchor)
+        }
+        failure(note.body.error?.code,stamp:next(CaptureSource.allCases.count))
     }
     private func valid(_ stamp:TranscriptStamp)->Bool {noteID==stamp.noteID && epoch==stamp.epoch && stamp.sequence>sequence}
 }

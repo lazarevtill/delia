@@ -32,7 +32,6 @@ struct TransferSettings:Decodable {
     /// The code of the last failure that stopped live work, until a live view opens again.
     private(set) var liveWarning:String?
     private var bridge:SetupModelBridge?
-    private var lastSequence=0
     var atBottom=true
     var anchor:ViewportAnchor?
     init(store:NoteStore,models:URL,settings:TranscriptionSettings,speech:Data,manifestData:Data,
@@ -64,9 +63,10 @@ struct TransferSettings:Decodable {
         recording.transcription=coordinator
         recording.retentionChanged={[weak self] in self?.retention($0)}
         coordinator.waiting={[weak self] id,value in
-            guard let self,self.transcript.noteID==id else{return};self.lastSequence+=1
-            self.transcript.pending(value,stamp:.init(noteID:id,epoch:self.transcript.epoch,sequence:self.lastSequence))
+            guard let self,let stamp=self.transcript.stamp(id) else{return};self.transcript.pending(value,stamp:stamp)
         }
+        // Each saved note reaches the selected transcript with the stamp its work took before it started.
+        coordinator.observe(transcript){[weak self] in (atBottom:self?.atBottom ?? true,anchor:self?.anchor)}
         setup.modelSkipped={[weak self] id in
             if steps.contains(where:{$0.id==id && $0.set==settings.diarizerSet}) {self?.coordinator.separationEnabled(false)}
         }
@@ -88,7 +88,7 @@ struct TransferSettings:Decodable {
     }
     // Plan 4 aggregates the two visible surfaces and calls this on visibility transitions.
     func setLiveViewVisible(_ visible:Bool){if visible {liveWarning=nil};coordinator.setLiveViewVisible(visible)}
-    func select(_ note:StoredNote){transcript.select(note);lastSequence=0;refreshAvailability(note)}
+    func select(_ note:StoredNote){transcript.select(note);refreshAvailability(note)}
     private func refreshAvailability(_ note:StoredNote) {
         Task {let kept=(try? await coordinator.store.audioKept(note.header)) ?? false;availability[note.header.id]=kept}
     }
@@ -97,22 +97,6 @@ struct TransferSettings:Decodable {
         guard transcript.noteID==event.token.id else{return}
         progress.receive(event)
     }
-    private func receive(_ note:StoredNote) {
-        refreshAvailability(note)
-        guard transcript.noteID==note.header.id else{return}
-        lastSequence+=1
-        let stamp=TranscriptStamp(noteID:note.header.id,epoch:transcript.epoch,sequence:lastSequence)
-        if note.header.status == .ready {
-            transcript.apply(.replace(BuiltTranscript(speakers:note.body.speakers,lines:note.body.lines)),stamp:stamp,wasAtBottom:atBottom,anchor:anchor)
-        } else {
-            for source in CaptureSource.allCases {
-                lastSequence+=1
-                transcript.apply(.live(source,note.body.lines.filter{$0.id.hasPrefix("live-"+source.rawValue+"-")},note.body.speakers),
-                    stamp:TranscriptStamp(noteID:note.header.id,epoch:transcript.epoch,sequence:lastSequence),wasAtBottom:atBottom,anchor:anchor)
-            }
-            lastSequence+=1
-            transcript.failure(note.body.error?.code,stamp:TranscriptStamp(noteID:note.header.id,epoch:transcript.epoch,sequence:lastSequence))
-        }
-    }
+    private func receive(_ note:StoredNote) {refreshAvailability(note)}
 }
 @MainActor private final class AppRelay {weak var owner:TranscriptionApp?}

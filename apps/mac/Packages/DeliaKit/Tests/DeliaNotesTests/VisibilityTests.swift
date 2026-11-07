@@ -6,6 +6,7 @@ import Testing
 import Synchronization
 import DeliaCore
 @testable import DeliaSpeech
+@testable import DeliaAudio
 import DeliaStore
 @testable import DeliaNotes
 private let config=LiveParameters(intervalMs:250,maximumSeconds:6,minimumWindowSeconds:4,maximumLatencySeconds:6,pauseSeconds:0.4,minimumProgressSeconds:0.25,cutSearchSeconds:0.25,cutWindowSeconds:0.1,quietPeak:0.01,minimumInputSeconds:0.3,keepSeconds:30,blankRecoverySeconds:0.3)
@@ -105,8 +106,8 @@ private actor Gate {
 /// fail note writes or hold the next engine load until the test signals it.
 private final class Flags:Sendable {
     let reads=Mutex(0),loads=Mutex(0),decodes=Mutex(0),failWrites=Mutex(false),holdLoad=Mutex(false),loading=Mutex(false)
-    let failReads=Mutex(false),failDecodes=Mutex(false)
-    let loadGate=DispatchSemaphore(value:0)
+    let failReads=Mutex(false),failDecodes=Mutex(false),holdWrites=Mutex(false),heldWrites=Mutex(0)
+    let loadGate=DispatchSemaphore(value:0),writeGate=DispatchSemaphore(value:0)
 }
 private final class Words:SpeechEngine,Sendable {
     let chunkPlan=ChunkPlan(maxSamples:240000,quietWindow:1600,search:4000),flags:Flags
@@ -127,6 +128,7 @@ private final class Words:SpeechEngine,Sendable {
     let flags=Flags(),seen=Seen(),root=FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)
     let store=try NoteStore(dir:DataDir.at(root),headerLimit:65536,atomicWrite:{data,url in
         if flags.failWrites.withLock({$0}) {throw CocoaError(.fileWriteUnknown)}
+        if flags.holdWrites.withLock({$0}) {flags.heldWrites.withLock{$0+=1};flags.writeGate.wait()}
         try writeAtomic(data,to:url)
     })
     let note=try await store.create(startMs:1,title:"test",startLocal:"test");_=try await store.beginCapture(note.header.id,generation:"capture")
@@ -162,6 +164,49 @@ private func idle(_ pool:DecoderPool) async throws {
 }
 
 @Suite(.timeLimit(.minutes(1))) @MainActor struct VisibilityTests {
+    // spec: recording R34 R35
+    @Test func aPublicationStartedBeforeAReselectionChangesNothing() async throws {
+        let (c,store,pool,flags,seen,id,root)=try await rig();defer{try? FileManager.default.removeItem(at:root)}
+        try await ready(c,seen);start(c,id,flags)
+        let model=TranscriptModel(),note=try await store.load(id)
+        c.observe(model){(atBottom:true,anchor:nil)};model.select(note)
+        // The microphone's publication is being saved when the same note is selected again.
+        flags.holdWrites.withLock{$0=true}
+        c.setLiveViewVisible(true);try await until{flags.heldWrites.withLock{$0}==1}
+        model.select(note)
+        flags.writeGate.signal()
+        // Its result arrives once the next publication, the system's, is being saved: it changes nothing.
+        try await until{flags.heldWrites.withLock{$0}==2}
+        #expect(seen.saved.count==1);#expect(model.lines.isEmpty);#expect(model.followRevision==0)
+        flags.holdWrites.withLock{$0=false};flags.writeGate.signal()
+        try await until{model.lines.count==2}
+        #expect(model.lines.map(\.id)==["live-microphone-0","live-system-0"]);#expect(model.follow == .bottom)
+        c.setLiveViewVisible(false);try await idle(pool)
+        c.captureEnded()
+    }
+    // spec: recording R35
+    @Test func theFinalTranscriptReachesTheModelThroughThePublisherAndKeepsThePlace() async throws {
+        let (c,store,pool,_,seen,id,root)=try await rig();defer{try? FileManager.default.removeItem(at:root)}
+        try await ready(c,seen)
+        // The note as Stop leaves it: processing, both sources recorded with sound, and live lines of both.
+        _=try await store.update(id) {n in
+            n.header.status = .processing;n.header.endMs=3;n.header.stopSamples=32000;n.header.recorded=CaptureSource.allCases
+            n.body.speakers=liveSpeakers(me:"Me",others:"Others")
+            n.body.lines=[NoteLine(id:"live-microphone-0",speaker:"me",startMs:100,endMs:400,text:"words"),
+                NoteLine(id:"live-system-0",speaker:"others",startMs:1500,endMs:1800,text:"other")]
+        }
+        for source in CaptureSource.allCases {
+            let wav=try WavWriter(store.folder(id).appending(path:source.file))
+            try wav.append([Float](repeating:0.2,count:32000));try wav.end(at:32000)
+        }
+        let model=TranscriptModel()
+        c.observe(model){(atBottom:false,anchor:ViewportAnchor(timeMs:200,offset:12))};model.select(try await store.load(id))
+        c.captureFinished(ResumeCandidate(id:id,endMs:3))
+        try await until{!model.lines.isEmpty && !model.lines.contains{$0.id.hasPrefix("live-")}}
+        #expect(model.lines.map(\.id)==["l1"]);#expect(!model.speakers.contains{$0.id=="others"})
+        #expect(model.follow == .anchor(lineID:"l1",offset:12));#expect(try await store.load(id).header.status == .ready)
+        try await idle(pool)
+    }
     // spec: recording R34
     @Test func repeatedVisibilityAndASecondSurfaceStartOneWorker() async throws {
         let (c,_,pool,flags,seen,id,root)=try await rig();defer{try? FileManager.default.removeItem(at:root)}
