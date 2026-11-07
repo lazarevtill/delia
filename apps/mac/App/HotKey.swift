@@ -155,6 +155,20 @@ struct ShortcutRecorder: NSViewRepresentable {
             if window?.firstResponder === self { HotKey.suspended = false }
             super.viewWillMove(toWindow: newWindow)
         }
+        // A window that stops being key, or an app that stops being active, keeps the field focused, so the capture
+        // ends then too, or the shortcuts would stay suspended while the user works elsewhere.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+            center.removeObserver(self, name: NSApplication.didResignActiveNotification, object: nil)
+            guard let window else { return }
+            center.addObserver(self, selector: #selector(endCapture), name: NSWindow.didResignKeyNotification, object: window)
+            center.addObserver(self, selector: #selector(endCapture), name: NSApplication.didResignActiveNotification, object: nil)
+        }
+        @objc private func endCapture() {
+            if let window, window.firstResponder === self { window.makeFirstResponder(nil) }
+        }
         override func keyDown(with event: NSEvent) {
             // Escape leaves the field unchanged and Tab moves on, so the keyboard is never trapped in it.
             if event.keyCode == UInt16(kVK_Escape) { window?.makeFirstResponder(nil); return }

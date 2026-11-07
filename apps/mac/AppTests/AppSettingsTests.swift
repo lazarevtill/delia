@@ -82,3 +82,19 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     #expect(presses == 0)
     #expect(HotKey.dispatch(EventHotKeyID(signature: HotKey.signature, id: key.id)) == noErr && presses == 1)
 }
+
+// Mac design 12: leaving the window or the app ends a capture, so the shortcuts never stay suspended. The test posts
+// AppKit's notifications itself; no window is shown and no input is sent.
+@MainActor @Test func captureEndsWhenTheWindowResignsKeyOrTheAppDeactivates() {
+    _ = NSApplication.shared
+    defer { HotKey.suspended = false }
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let field = ShortcutRecorder.RecorderView()
+    window.contentView?.addSubview(field)
+    for (name, object) in [(NSWindow.didResignKeyNotification, window as AnyObject), (NSApplication.didResignActiveNotification, NSApp as AnyObject)] {
+        #expect(window.makeFirstResponder(field) && HotKey.suspended)
+        NotificationCenter.default.post(name: name, object: object)
+        #expect(!HotKey.suspended && window.firstResponder !== field, "\(name.rawValue)")
+    }
+}
