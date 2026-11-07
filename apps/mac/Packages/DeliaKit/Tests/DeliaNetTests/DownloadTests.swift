@@ -26,7 +26,8 @@ private struct Loopback {
         let port=try String(contentsOf:file,encoding:.utf8)
         origin=try #require(URL(string:"http://127.0.0.1:\(port)"))
     }
-    func close() {if process.isRunning {process.terminate();process.waitUntilExit()};try? FileManager.default.removeItem(at:root)}
+    // Polls isRunning: waitUntilExit can wait on a run loop that nothing spins.
+    func close() {if process.isRunning {process.terminate();while process.isRunning {usleep(10_000)}};try? FileManager.default.removeItem(at:root)}
     /// The lines of one of the server's logs, oldest first; none before its first entry.
     func log(_ name:String) throws -> [[String:Any]] {
         guard let text=try? String(contentsOf:root.appending(path:name),encoding:.utf8) else {return []}
