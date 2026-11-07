@@ -38,6 +38,8 @@ public actor ModelAdmission {
         }
     }
     public func occupancy()->[ModelUse] {Array(owners.values)}
+    /// How many requests wait; tests poll it to know a request is queued.
+    var waitingCount:Int {waiting.count}
 }
 public enum ModelAvailabilityError:Error,Equatable,Sendable {
     case unavailable(String),loadFailed(String)
