@@ -10,16 +10,23 @@ public struct SherpaDiarizationEngine:DiarizationEngine {
         self.modelsDir=modelsDir;self.manifest=manifest;self.set=set;self.parameters=parameters;self.threads=threads;self.clusterDistance=clusterDistance
     }
     /// The set's folder when every file is a regular file of its manifest size and SHA-256 (models R6): only the
-    /// manifest's bytes ever reach sherpa-onnx, which logs a missing file's path and may not survive a damaged one.
+    /// manifest's bytes ever reach sherpa-onnx, which logs a missing file's path and ends the process on a damaged one.
+    /// An absent or invalid installation is `unavailable`; a file or folder that cannot be read is `model-unreadable`.
     private func directory() throws->URL {
-        do {
-            let dir=try setDir(modelsDir,set:set,manifest:manifest)
-            for file in manifest.files(of:set) {
-                let data=try Data(contentsOf:dir.appending(path:file.path),options:.alwaysMapped)
-                guard SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined()==file.sha256 else {throw SpeechError.modelMissing(set)}
+        let dir=modelsDir.appending(path:set,directoryHint:.isDirectory),files=manifest.files(of:set)
+        guard !files.isEmpty else {throw ModelAvailabilityError.unavailable(set)}
+        for file in files {
+            let url=dir.appending(path:file.path);var info=stat()
+            guard lstat(url.path(percentEncoded:false),&info)==0 else {
+                if errno==ENOENT||errno==ENOTDIR {throw ModelAvailabilityError.unavailable(set)}
+                throw SpeechError.loadFailed("model-unreadable")
             }
-            return dir
-        } catch {throw ModelAvailabilityError.unavailable(set)}
+            guard info.st_mode & S_IFMT==S_IFREG,info.st_size==off_t(file.size) else {throw ModelAvailabilityError.unavailable(set)}
+            let data:Data
+            do {data=try Data(contentsOf:url,options:.alwaysMapped)} catch {throw SpeechError.loadFailed("model-unreadable")}
+            guard SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined()==file.sha256 else {throw ModelAvailabilityError.unavailable(set)}
+        }
+        return dir
     }
     private func handles(_ body:(OpaquePointer,OpaquePointer)throws->Void) throws {
         let root=try directory()
