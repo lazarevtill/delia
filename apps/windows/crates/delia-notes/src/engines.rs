@@ -49,10 +49,14 @@ impl Engines for SpeechEngines {
     }
 
     fn decoder(&self, kind: EngineKind) -> Result<Arc<dyn Decoder>, String> {
-        let recognizer = Recognizer::load(&self.models_dir, kind).map_err(|e| match e {
-            SpeechError::ModelMissing(set) => format!("the model set {set} is not installed"),
-            SpeechError::LoadFailed(reason) => reason,
-        })?;
+        let recognizer = Recognizer::load(&self.models_dir, kind)
+            .and_then(|r| {
+                delia_speech::warm_up(|chunk, offset| r.decode(chunk, offset)).map(|()| r)
+            })
+            .map_err(|e| match e {
+                SpeechError::ModelMissing(set) => format!("the model set {set} is not installed"),
+                SpeechError::LoadFailed(reason) => reason,
+            })?;
         Ok(Arc::new(recognizer))
     }
 

@@ -537,10 +537,8 @@ fn run(request: &Request, kind: EngineKind) -> Result<Value, String> {
         }
         .map_err(|e| format!("{e:?}"))?;
         let load_seconds = started.elapsed().as_secs_f64();
-        let warm_up = vec![0.001; (min_decode_seconds * f64::from(SAMPLE_RATE)) as usize];
-        recognizer
-            .decode(&warm_up, 0.0)
-            .ok_or("the first decode gave no result")?;
+        delia_speech::warm_up(|chunk, offset| recognizer.decode(chunk, offset))
+            .map_err(|e| format!("{e:?}"))?;
         Ok((recognizer, load_seconds, started.elapsed().as_secs_f64()))
     };
 
