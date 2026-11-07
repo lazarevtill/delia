@@ -188,6 +188,12 @@ struct ShortcutRecorder: NSViewRepresentable {
         @objc private func endCapture() {
             if let window, window.firstResponder === self { window.makeFirstResponder(nil) }
         }
+        // AppKit offers a menu's key equivalent, as ⌘Q, to the key window's views before the menu, so the focused field
+        // records it instead of the menu running it.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            guard window?.firstResponder === self, event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
+            keyDown(with: event); return true
+        }
         override func keyDown(with event: NSEvent) {
             // Escape leaves the field unchanged and Tab moves on, so the keyboard is never trapped in it.
             if event.keyCode == UInt16(kVK_Escape) { window?.makeFirstResponder(nil); return }

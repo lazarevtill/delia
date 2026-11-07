@@ -175,3 +175,22 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     #expect(runtime.recording.preferredMicrophone() == "pods" && !runtime.recording.recordsCallSound())
     #expect(AppSettings(dir: dir).value.microphone?.uid == "pods")
 }
+
+// Mac design 12: with the shortcut field focused, a menu's key equivalent such as ⌘Q is recorded, not run: AppKit offers
+// it to the key window's views before the menu. The event is made in-process and handed to the view; nothing is posted.
+@MainActor @Test func aMenuShortcutPressedInTheFieldIsRecordedNotRun() throws {
+    _ = NSApplication.shared
+    defer { HotKey.suspended = false }
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.titled], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let field = ShortcutRecorder.RecorderView()
+    var recorded: [Shortcut] = []
+    field.changed = { recorded.append($0) }
+    window.contentView?.addSubview(field)
+    let quit = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12))
+    #expect(!field.performKeyEquivalent(with: quit) && recorded.isEmpty) // unfocused, the field leaves it to the menu
+    #expect(window.makeFirstResponder(field))
+    #expect(field.performKeyEquivalent(with: quit))
+    #expect(recorded == [Shortcut(keyCode: 12, modifiers: ["command"], key: "Q")] && window.firstResponder !== field)
+}
