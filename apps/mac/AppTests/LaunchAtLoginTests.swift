@@ -54,3 +54,21 @@ import Testing
     #expect(throws: CocoaError.self) { try held.set(true) }
     held.registerOnceWhenSetupComplete(); #expect(held.registrationFailed && !held.isOn)
 }
+
+// spec: setup R18
+@MainActor @Test func anObservedDecisionThatCannotBeSavedIsKeptAndNeverRegistersLater() throws {
+    for seen in [SMAppService.Status.enabled, .requiresApproval] {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        var status = seen
+        let settings = AppSettings(dir: dir)
+        let login = LaunchAtLogin(settings: settings, setupComplete: { true }, register: { Issue.record("registered after the user's decision") },
+                                  unregister: { Issue.record("unregistered") }, readStatus: { status })
+        // A folder that refuses new files makes the save fail.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.root.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.root.path) }
+        login.registerOnceWhenSetupComplete(); #expect(login.registrationFailed && !settings.value.launchAtLoginRegistered)
+        status = .notRegistered; login.registerOnceWhenSetupComplete(); #expect(login.registrationFailed && !settings.value.launchAtLoginRegistered)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.root.path)
+        login.registerOnceWhenSetupComplete(); #expect(!login.registrationFailed && settings.value.launchAtLoginRegistered)
+    }
+}
