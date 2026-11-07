@@ -48,6 +48,8 @@ private actor RunContext {
     let sources:[CaptureSource]
     var sequence=0
     var plans:[[Chunk]]=[],words:[[TimedWord]]=[],lease:DecoderLease?,turns:[VoiceTurn]=[],room=false
+    /// The diarization in progress and the first error of its progress, which stops it.
+    var diarization:Task<[VoiceTurn],any Error>?,progressFailure:(any Error)?
     init(store:NoteStore,pool:DecoderPool,token:RunToken,note:StoredNote,p:RunParameters,io:RunIO) throws {
         self.store=store;self.pool=pool;self.token=token;self.note=note;self.p=p;self.io=io
         directory=try store.folder(token.id)
@@ -59,11 +61,19 @@ private actor RunContext {
         try Task.checkCancellation()
         guard try await store.runIsCurrent(token) else {throw RunStoreError.stale}
     }
+    /// Saves the next progress sequence, then reports it. Progress that cannot be saved fails the run as a save.
     func emit(_ stage:PipelineStage,completed:Int=0,total:Int=0) async throws {
         sequence+=1
         let event=RunProgress(token:token,sequence:sequence,stage:stage,completed:completed,total:total)
-        guard try await store.recordProgress(token,sequence:sequence) else {throw RunStoreError.stale}
+        let saved:Bool
+        do {saved=try await store.recordProgress(token,sequence:sequence)} catch {throw RunnerFailure("save-failed")}
+        guard saved else {throw RunStoreError.stale}
         try await current();await io.progress(event)
+    }
+    /// The diarizer's progress: the first error stops the diarization, and the step throws it.
+    func diarized(_ done:Int,_ total:Int) async {
+        guard progressFailure==nil else {return}
+        do {try await emit(.diarizing,completed:done,total:total)} catch {progressFailure=error;diarization?.cancel()}
     }
     func prepare() async throws -> ([[Bool]],Bool) {
         try await current()
@@ -114,9 +124,14 @@ private actor RunContext {
         let length=try total
         let permit=try await pool.admission.acquire(.diarizer(p.fingerprint))
         do {
-            turns=try await io.diarize(directory.appending(path:source.file),length) {done,total in
-                try? await self.emit(.diarizing,completed:done,total:total)
-            }
+            let io=io,url=directory.appending(path:source.file)
+            // Its own task, so a failed progress save can cancel it without cancelling the run.
+            let work=Task {try await io.diarize(url,length) {done,total in await self.diarized(done,total)}}
+            diarization=work
+            let result=await withTaskCancellationHandler {await work.result} onCancel:{work.cancel()}
+            diarization=nil
+            if let progressFailure {throw progressFailure}
+            turns=try result.get()
             await pool.admission.release(permit)
         } catch {await pool.admission.release(permit);throw error}
         try await emit(.diarizing,completed:length,total:length)

@@ -173,14 +173,17 @@ private func released(_ pool:DecoderPool,_ count:Counts) async {
     }
 }
 
-/// Where a run fails: a read while planning, a source whose length changed after admission, a chunk, the diarizer, the
-/// ready save or the sweep after it.
-enum RunFault:CaseIterable {case prepare,length,decode,diarize,save,sweep}
+/// Where a run fails: a read while planning, a source whose length changed after admission, a chunk, the progress
+/// saved after a chunk, the diarizer, the ready save or the sweep after it.
+enum RunFault:CaseIterable {case prepare,length,decode,progress,diarize,save,sweep}
 // spec: recording R5 R6 R7 R8 R32 R35
 @Test(arguments:RunFault.allCases) func activityEndsOnEveryExit(_ fault:RunFault) async throws {
     let failReady=Mutex(fault == .save)
     let(store,root,id)=try await fixtureStore(atomicWrite:{data,url in
-        if failReady.withLock({$0}),(try? NoteCodec.decode(data))?.header.status == .ready {throw POSIXError(.EIO)}
+        let header=(try? NoteCodec.decode(data))?.header
+        if failReady.withLock({$0}),header?.status == .ready {throw POSIXError(.EIO)}
+        // Sequence 1 is preparing, 2 the first chunk's progress.
+        if fault == .progress,header?.status == .processing,header?.runSequence==2 {throw POSIXError(.EIO)}
         try writeAtomic(data,to:url)
     });defer{try? FileManager.default.removeItem(at:root)}
     let count=Counts(),pool=DecoderPool(factory:{_ in FakeDecoder(count,failing:fault == .decode)})
@@ -205,18 +208,43 @@ enum RunFault:CaseIterable {case prepare,length,decode,diarize,save,sweep}
     await released(pool,count)
     switch fault {
     case .prepare,.length:#expect(v.acquired==0 && v.decoded==0)
-    case .decode:#expect(v.acquired==1 && v.decoded==1,"no inference after the failed chunk")
+    case .decode,.progress:#expect(v.acquired==1 && v.decoded==1,"no inference after the failed chunk")
     default:#expect(v.acquired==1)
     }
     if fault == .sweep {
         #expect(result=="delete-failed");#expect(saved.header.status == .ready);#expect(v.swept==1)
     } else {
-        let code=[RunFault.prepare:"audio-unreadable",.length:"audio-unreadable",.decode:"decode-failed",.diarize:"diarize-failed",.save:"save-failed"][fault]!
+        let code=[RunFault.prepare:"audio-unreadable",.length:"audio-unreadable",.decode:"decode-failed",.progress:"save-failed",.diarize:"diarize-failed",.save:"save-failed"][fault]!
         #expect(result==nil);#expect(v.swept==0,"no sweep after a failure")
         #expect(saved.header.status == .failed);#expect(saved.body.error==NoteFailure(code:code))
         #expect(saved.body.lines==before.body.lines && saved.body.speakers==before.body.speakers,"a failed run keeps the live lines")
         #expect(saved.body.myNotes=="owner notes")
     }
+}
+
+// spec: recording R6 R33
+@Test func aProgressWriteFailureStopsTheDiarizer() async throws {
+    let failNext=Mutex(false),parts=Mutex(0)
+    let(store,root,id)=try await fixtureStore(atomicWrite:{data,url in
+        if failNext.withLock({defer{$0=false};return $0}) {throw POSIXError(.EIO)}
+        try writeAtomic(data,to:url)
+    });defer{try? FileManager.default.removeItem(at:root)}
+    let count=Counts(),pool=DecoderPool(factory:{_ in FakeDecoder(count)})
+    let io=RunIO(length:{_ in 40000},read:speech,diarize:{_,_,progress in
+        failNext.withLock{$0=true} // the first part's progress cannot be saved
+        for part in 1...3 {
+            try Task.checkCancellation();parts.withLock{$0+=1}
+            await progress(part,3)
+        }
+        return [VoiceTurn(speaker:"a",start:0,end:3)]
+    },sweep:{count.state.withLock{$0.swept+=1};return RetentionUpdate()},publish:{_ in count.state.withLock{$0.published+=1}})
+    let result=try await NoteRunner(store:store,pool:pool).run(id:id,purpose:.stopped,parameters:parameters(diarize:true),io:io,activity:hooks(count))
+    #expect(result==nil);#expect(parts.withLock{$0}==1,"no diarization after the failed progress save")
+    let v=count.state.withLock{$0},saved=try await store.load(id)
+    #expect(v.swept==0 && v.published==1);#expect(v.begun==1 && v.ended==1)
+    await released(pool,count)
+    #expect(saved.header.status == .failed);#expect(saved.body.error==NoteFailure(code:"save-failed"))
+    #expect(saved.body.lines.map(\.text)==["old"])
 }
 
 enum RunBoundary:CaseIterable {case load,decode,save}
