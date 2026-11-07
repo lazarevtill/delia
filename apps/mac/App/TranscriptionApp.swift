@@ -58,7 +58,6 @@ struct TransferSettings:Decodable {
         relay.owner=self
         bridge=SetupModelBridge(steps:steps,request:{[weak self] in self?.coordinator.retryModels($0)},event:{[weak setup] in setup?.modelEvent($0)},
             availability:{[weak setup] set,state in setup?.modelAvailability(set,state:state)})
-        setup.modelRetry={[weak self] in self?.coordinator.retryModels($0)}
         setup.modelStart={[weak self] in self?.bridge?.start($0) ?? false}
         recording.transcription=coordinator
         recording.retentionChanged={[weak self] in self?.retention($0)}

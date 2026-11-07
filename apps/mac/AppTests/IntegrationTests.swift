@@ -28,3 +28,24 @@ import DeliaStore
     // A later download, as after a Retry, shows nothing until its own first report.
     setup.modelAvailability("ultra",state:.downloading);#expect(setup.percent("model-parakeet")==nil)
 }
+// spec: setup R4 R5 R8 R21
+@Test @MainActor func aFailedSetFailsItsDoneStepsInTheRunnerSoSkipCompletesSetup() throws {
+    let dir=try DataDir.at(FileManager.default.temporaryDirectory.appending(path:UUID().uuidString))
+    defer{try? FileManager.default.removeItem(at:dir.root)}
+    let steps=try JSONDecoder().decode([ModelStep].self,from:Data(#"[{"id":"model-parakeet","set":"ultra","load":false},{"id":"load-parakeet","set":"ultra","load":true}]"#.utf8))
+    try saveSetupState(dir,["os-version","disk-space","mic-test","system-audio-test","model-parakeet","load-parakeet"].map{($0,StepState.done)})
+    let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")),modelSteps:steps)
+    var started:[String]=[],skipped:[String]=[]
+    setup.modelStart={started.append($0);return true};setup.modelSkipped={skipped.append($0)}
+    setup.start()
+    // A set that was ready goes missing: its done steps fail in the runner itself, and no work starts without Retry.
+    setup.modelAvailability("ultra",state:.failed("model-unavailable"))
+    #expect(started.isEmpty);#expect(!setup.isComplete)
+    #expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .failed(S.setupFailDownload("model-unavailable")))
+    setup.skip("model-parakeet")
+    #expect(setup.states.filter{$0.0.hasSuffix("-parakeet")}.allSatisfy{$0.1 == .skipped});#expect(setup.isComplete)
+    #expect(skipped==["model-parakeet"]);#expect(try loadSetupState(dir)["model-parakeet"] == .skipped)
+    // A skipped step stays skipped whatever its set reports later, and a refused Skip reports nothing.
+    setup.modelAvailability("ultra",state:.failed("model-load-failed"));#expect(setup.isComplete)
+    setup.skip("os-version");#expect(skipped==["model-parakeet"])
+}

@@ -71,15 +71,14 @@ final class SetupController {
         self.writable = writable
     }
 
-    /// The runner's states, with each model step showing its set's current work (R21): a done step whose set is being
-    /// verified or loaded again runs, and one whose set went missing or failed to load fails, with Retry.
+    /// The runner's states, with a done model step running while its set is verified or loaded again (R21). Any other
+    /// state is the runner's own: a failure reaches the runner, and a skipped step stays skipped.
     var states: [(String, StepState)] {
         runner.states.map { id, state in
-            guard let set = modelSteps.first(where: { $0.id == id })?.set, let health = modelHealth[set] else { return (id, state) }
-            switch health {
-            case .failed(let code): return (id, .failed(S.setupFailDownload(code)))
-            case .downloading, .loading, .queued: return (id, state == .done ? .running : state)
-            case .ready: return (id, state)
+            guard state == .done, let set = modelSteps.first(where: { $0.id == id })?.set else { return (id, state) }
+            switch modelHealth[set] {
+            case .downloading?, .loading?, .queued?: return (id, .running)
+            case .ready?, .failed?, nil: return (id, state)
             }
         }
     }
@@ -90,6 +89,13 @@ final class SetupController {
     func modelAvailability(_ set: String, state: ModelState) {
         modelHealth[set] = state
         if state != .downloading { modelPercent[set] = nil } // a new download starts from its own first report
+        // A done set that failed, as one gone missing after it was ready, fails in the runner too (R6, then R4), so its
+        // Retry and Skip are ones the runner takes; `apply` fails its start at once, so no work starts without Retry.
+        if case .failed = state {
+            for step in modelSteps where step.set == set && !step.load && runner.states.first(where: { $0.0 == step.id })?.1 == .done {
+                apply(.rerun(step.id))
+            }
+        }
     }
     /// Bytes verified or downloaded of the set's total, kept as a whole percent so a redraw follows only its change.
     func modelProgress(_ set: String, done: Int, total: Int) {
@@ -105,7 +111,6 @@ final class SetupController {
     /// Starts a model step's work instead of `run`; true when `id` is a model step.
     var modelStart: ((String) -> Bool)?
     func modelEvent(_ event: SetupEvent) { apply(event) }
-    var modelRetry: ((String) -> Void)?
     var modelSkipped: ((String) -> Void)?
 
     var permissionCheck: (() -> Void)?
@@ -119,16 +124,16 @@ final class SetupController {
         }
     }
     func start() { apply(.start) }
-    /// Retry of a model step whose set failed asks for the set's work again, also for a done step that a launch's check
-    /// or a run found missing; its saved state stays.
+    /// Retry of a model step whose set failed queues the set again, so the step's next start asks for its work.
     func retry(_ id: String) {
-        if let set = modelSteps.first(where: { $0.id == id })?.set, case .failed = modelHealth[set] {
-            modelHealth[set] = .queued
-            apply(.retry(id)); modelRetry?(set); return
-        }
+        if let set = modelSteps.first(where: { $0.id == id })?.set, case .failed = modelHealth[set] { modelHealth[set] = .queued }
         apply(.retry(id))
     }
-    func skip(_ id: String) { apply(.userSkipped(id)); modelSkipped?(id) }
+    /// Skip, and the skip's hook only when the runner took it.
+    func skip(_ id: String) {
+        apply(.userSkipped(id))
+        if runner.states.first(where: { $0.0 == id })?.1 == .skipped { modelSkipped?(id) }
+    }
     func rerun(_ id: String) {
         apply(.rerun(id))
         if id == "mic-test" || id == "system-audio-test" { permissionCheck?() }
@@ -146,6 +151,9 @@ final class SetupController {
             }
         }
         for case .startStep(let id) in effects {
+            if let set = modelSteps.first(where: { $0.id == id })?.set, case .failed(let code) = modelHealth[set] {
+                apply(.failed(id, S.setupFailDownload(code))); continue
+            }
             if modelStart?(id) == true { continue }
             Task { apply(await Self.run(id, dir: dir, config: config)) }
         }

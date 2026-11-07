@@ -37,7 +37,9 @@ private struct IntegrationDecoder:SpeechEngine {
         guard installed.withLock({$0}) else{throw SpeechError.modelMissing("fixture")};return IntegrationDecoder()
     })
     let relay=IntegrationModelRelay()
-    let bridge=SetupModelBridge(steps:steps,request:{_ in},event:{setup.modelEvent($0)},availability:{setup.modelAvailability($0,state:$1)})
+    let bridge=SetupModelBridge(steps:steps,request:{set in Task{await relay.models?.request(set)}},event:{setup.modelEvent($0)},
+        availability:{setup.modelAvailability($0,state:$1)})
+    setup.modelStart={bridge.start($0)}
     let queue=TranscriptionQueue(run:{_ in
         attempts.withLock{$0+=1};let lease=try await pool.acquire("ultra",priority:.utility)
         await pool.release(lease);runs.withLock{$0+=1};await done.release()
@@ -50,15 +52,13 @@ private struct IntegrationDecoder:SpeechEngine {
         if state == .ready {await queue.modelReady(ModelReady(set:set,generation:generation));await ready.release()}
     })
     relay.models=models
-    let work=models
-    setup.modelRetry={set in Task{await work.request(set)}}
     setup.start();await models.request("ultra");await ready.wait();installed.withLock{$0=false};downloads.withLock{$0=0}
     let request=PendingTranscription(id:"1",revision:0,engineSet:"ultra")
     await queue.enqueue(request);await parked.wait();await queue.waitForFinalRelease()
     #expect(!setup.isComplete)
     #expect(setup.states.contains{if case .failed=$0.1{return $0.0=="model-parakeet"};return false})
     #expect(downloads.withLock{$0}==0) // No automatic reconnect while the failed row exposes Retry.
-    setup.retry("model-parakeet") // Exactly the action used by the visible StepList button.
+    setup.retry("model-parakeet") // Exactly the action used by the visible StepList button: the runner starts the step.
     await done.wait();await queue.waitForFinalRelease()
     await queue.modelReady(ModelReady(set:"ultra",generation:3));await queue.enqueue(request)
     #expect(setup.isComplete);#expect(runs.withLock{$0}==1);#expect(attempts.withLock{$0}==2);#expect(downloads.withLock{$0}==1)
