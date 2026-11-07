@@ -60,9 +60,10 @@ struct File {
     /// Missing in a file written before the field: not registered yet.
     #[serde(default)]
     launch_at_login_registered: bool,
-    /// Missing in a file written before the field: the default combination (shortcuts R2).
+    /// Missing in a file written before the field, or one this version cannot read: the default combination
+    /// (shortcuts R2). Any JSON value is read, so a value of another shape leaves the rest of the file valid.
     #[serde(default)]
-    record_shortcut: Option<String>,
+    record_shortcut: Option<serde_json::Value>,
 }
 
 /// The settings of `dir`. A missing file, or one another program holds, gives the defaults; a bad one is moved
@@ -72,10 +73,16 @@ pub fn load_settings(dir: &DataDir) -> Settings {
         let file = serde_json::from_slice::<File>(bytes).ok()?;
         let meeting_language =
             Language::parse(&file.meeting_language).filter(|_| file.version == 1)?;
-        // A value that is not a combination makes the file invalid, as a bad language does (shortcuts R2).
+        // Shortcuts R2: a combination this version cannot read, as a newer one may write, is the default, and the file
+        // stays, so its other settings, launch at login's record among them (setup R18), are kept.
         let record_shortcut = match file.record_shortcut {
-            Some(text) => Shortcut::parse(&text)?,
             None => default_record_shortcut(),
+            Some(value) => value.as_str().and_then(Shortcut::parse).unwrap_or_else(|| {
+                eprintln!(
+                    "settings.json: a recordShortcut this version cannot read; the default applies"
+                );
+                default_record_shortcut()
+            }),
         };
         Some(Settings {
             meeting_language,
@@ -97,7 +104,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         version: 1,
         meeting_language: settings.meeting_language.as_str().to_string(),
         launch_at_login_registered: settings.launch_at_login_registered,
-        record_shortcut: Some(settings.record_shortcut.text()),
+        record_shortcut: Some(settings.record_shortcut.text().into()),
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -238,19 +245,39 @@ mod tests {
 
     // spec: shortcuts R2
     // spec: recording R28
+    // spec: setup R18
     #[test]
-    fn a_value_that_is_not_a_combination_makes_the_file_invalid() {
-        for value in ["\"Ctrl+R\"", "\"Win+Ctrl+Alt+R\"", "\"\"", "7"] {
-            let dir = dir("bad-shortcut");
+    fn a_combination_this_version_cannot_read_is_the_default_and_the_file_is_kept() {
+        // "Win+R" as a newer Delia might write it, and values no version writes.
+        for value in ["\"Win+R\"", "\"Ctrl+R\"", "\"\"", "7", "null"] {
+            let dir = dir("unread-shortcut");
+            let path = dir.root().join("settings.json");
             let file = format!(
                 "{{\"version\": 1, \"meetingLanguage\": \"ru\", \"launchAtLoginRegistered\": true, \"recordShortcut\": {value}}}"
             );
-            std::fs::write(dir.root().join("settings.json"), &file).unwrap();
-            assert_eq!(load_settings(&dir), Settings::default(), "{value}");
+            std::fs::write(&path, &file).unwrap();
+            let settings = load_settings(&dir);
             assert_eq!(
-                std::fs::read_to_string(dir.root().join("settings.json.bad")).unwrap(),
-                file
+                settings,
+                Settings {
+                    meeting_language: Language::Russian,
+                    launch_at_login_registered: true,
+                    record_shortcut: default_record_shortcut(),
+                },
+                "{value}"
             );
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                file,
+                "{value}: kept"
+            );
+            assert!(!dir.root().join("settings.json.bad").exists(), "{value}");
+            // The next save writes the default.
+            save_settings(&dir, &settings).unwrap();
+            let saved: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(saved["recordShortcut"], default_record_shortcut().text());
+            assert_eq!(saved["launchAtLoginRegistered"], true);
             let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
         }
     }
