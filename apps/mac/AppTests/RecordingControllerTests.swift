@@ -452,3 +452,38 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     controller.stop(); try await waitFor { controller.state == .idle }
     try await waitFor { !gate.isProbing(.system) }
 }
+
+// spec: setup R16 recording R25
+@MainActor @Test func aProbeFinishingBeforeTheSessionIsInstalledStillAdmitsItsSource() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), probing = ReplyGate(), installing = ReplyGate(), systemOpens = ControllerCounter()
+    let permissions = PermissionController(config: config, name: "test")
+    permissions.authorizationStatus = { .authorized }
+    permissions.probe = { source, _, _ in
+        if source == .system { await probing.hold() }
+        return PermissionProbeResult(state: .opened, received: true, peak: 1)
+    }
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { permissions.allowed }
+    controller.willStart = { permissions.recordingWillStart() }
+    controller.didFinishStarting = { permissions.recordingStartFinished() }
+    controller.didBecomeIdle = { Task { await permissions.recordingEnded() } }
+    permissions.update = { _, _ in controller.permissionsChanged(permissions.allowed) }
+    controller.configure = { session in
+        await session.useOpening { source, _, _, _ in
+            if source == .system { _ = systemOpens.increment() }
+            return try controllerHandle(source)
+        }
+        await installing.hold() // Record has read allowed() and not yet installed the session.
+    }
+    let launching = Task { await permissions.firstLaunch() }
+    try await waitFor { await probing.entered }
+    try #require(permissions.allowed == [.microphone], "the system probe is outstanding")
+    controller.record(); try await waitFor { await installing.entered }
+    await probing.release(); await launching.value
+    try #require(permissions.system == .available && permissions.allowed == Set(CaptureSource.allCases))
+    await installing.release(); try await waitFor { controller.state == .recording }
+    #expect(systemOpens.value == 1, "the session must open a source whose probe finished before it was installed")
+    controller.stop(); try await waitFor { controller.state == .idle }
+}

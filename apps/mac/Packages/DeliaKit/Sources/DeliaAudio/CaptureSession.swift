@@ -277,7 +277,7 @@ public actor CaptureSession {
         for continuation in waiting.values { continuation.resume(returning: false) }; waiting.removeAll()
     }
     private func schedule(_ source: CaptureSource) {
-        guard active, !suspended, permitted.contains(source), retry[source] == nil, phases[source] == nil else { return }
+        guard active, started, !suspended, permitted.contains(source), retry[source] == nil, phases[source] == nil else { return }
         let current = epoch, delay = config.reopenAfterMs
         retry[source] = Task {
             do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
