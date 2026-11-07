@@ -68,7 +68,7 @@ xcodegen --version
 
 The last command must print the XcodeGen version in [Dependencies](../architecture/dependencies.md).
 
-From the repository root, every check of the repository and the Mac app, stopping at the first that fails. It also fails when a package or startup suite passed no test, so deleting its tests can't leave the run green, and when `xcodegen --version` names another version.
+From the repository root, every check of the repository and the Mac app, stopping at the first that fails. It also fails when a package, the controller host or a startup suite passed no test or ended without its run's summary, so deleting tests or a test process that exits early can't leave the run green, and when `xcodegen --version` names another version.
 
 ```
 apps/mac/scripts/check-all.sh
