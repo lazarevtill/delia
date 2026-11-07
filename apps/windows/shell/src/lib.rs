@@ -293,6 +293,8 @@ fn make_window(
         ))
         .data_directory(state.data.clone())
         .build()?;
+    // Settings in this window may record a new combination (shortcuts R5).
+    shortcuts::window_made(app);
     if let (Some(mut placement), Ok(hwnd)) = (closed.placement, window.hwnd()) {
         // Still hidden: shown later where it stood. Windows moves a place on a monitor unplugged since the close back
         // onto the screen.

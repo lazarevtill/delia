@@ -9,6 +9,7 @@ use delia_core::shortcut::Shortcut;
 use delia_notes::ActionError;
 use delia_store::settings::save_settings;
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State, Url};
 use windows_sys::Win32::Foundation::HWND;
@@ -98,10 +99,13 @@ impl<R: Registrar> Global<R> {
         }
     }
 
-    /// R5: releases the combination while Settings records a new one, so its keys reach the page.
-    pub fn suspend(&mut self) {
-        self.unregister();
-        self.suspended = true;
+    /// R5: releases the combination while Settings records a new one, so its keys reach the page; only while a window
+    /// is open, as a release that comes after its window closed has no page left to give the combination back.
+    pub fn suspend_while(&mut self, window_open: bool) {
+        if window_open {
+            self.unregister();
+            self.suspended = true;
+        }
     }
 
     /// R5: registers the combination again once Settings stops recording with nothing chosen.
@@ -216,7 +220,7 @@ impl Registrar for Windows {
 
 /// The app's global combination. Locked only off the main thread once the app runs, since its registrar waits for the
 /// main thread.
-pub struct Shortcuts(Mutex<Global<Windows>>);
+pub struct Shortcuts(Mutex<Global<Windows>>, AtomicBool);
 
 /// R3: registers the combination of `settings.json` on the tray's window, at launch, whatever setup's state and
 /// whether a window opens; the tray menu shows it when Windows gives it.
@@ -240,7 +244,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
         shortcut,
     );
     show(app, &global.view());
-    app.manage(Shortcuts(Mutex::new(global)));
+    app.manage(Shortcuts(Mutex::new(global), AtomicBool::new(false)));
     Ok(())
 }
 
@@ -270,9 +274,20 @@ pub fn pressed(app: &AppHandle) {
     });
 }
 
+/// R5: a window is made, so Settings can record a new combination in it.
+pub fn window_made(app: &AppHandle) {
+    if let Some(state) = app.try_state::<Shortcuts>() {
+        state.1.store(true, Ordering::SeqCst);
+    }
+}
+
 /// R5: the window is gone, maybe while Settings was recording a new combination: the old one works again. Off the
 /// main thread, which must not wait for the lock.
 pub fn window_gone(app: &AppHandle) {
+    // At once, on the main thread: a release still on its way from the closed page then finds no window.
+    if let Some(state) = app.try_state::<Shortcuts>() {
+        state.1.store(false, Ordering::SeqCst);
+    }
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(state) = app.try_state::<Shortcuts>() {
@@ -304,7 +319,7 @@ pub fn shortcut_capture(app: AppHandle, state: State<Shortcuts>, on: bool) -> Vi
     let view = {
         let mut global = state.0.lock().unwrap();
         if on {
-            global.suspend();
+            global.suspend_while(state.1.load(Ordering::SeqCst));
         } else {
             global.resume();
         }
@@ -422,11 +437,27 @@ mod tests {
         assert_eq!(global.registrar.mine.as_deref(), Some(DEFAULT));
     }
 
+    // spec: shortcuts R5. A window closed while its release was on its way: the release that comes after the close
+    // finds no window and leaves the combination registered, as nothing could give it back.
+    #[test]
+    fn a_release_that_comes_after_the_window_closed_changes_nothing() {
+        let mut global = Global::new(Fake::default(), shortcut("Ctrl+Alt+Shift+R"));
+        global.suspend_while(false);
+        assert_eq!(global.view(), view("Ctrl+Alt+Shift+R", true));
+        assert_eq!(global.registrar.mine.as_deref(), Some("Ctrl+Alt+Shift+R"));
+        global.suspend_while(true);
+        assert_eq!(
+            global.view(),
+            view("Ctrl+Alt+Shift+R", false),
+            "with a window, it is released"
+        );
+    }
+
     // spec: shortcuts R5
     #[test]
     fn recording_a_new_combination_releases_the_old_one_until_it_ends() {
         let mut global = Global::new(Fake::default(), shortcut(DEFAULT));
-        global.suspend();
+        global.suspend_while(true);
         assert_eq!(global.registrar.mine, None, "its keys reach the page");
         assert_eq!(global.view(), view(DEFAULT, false));
         global.retry();
@@ -449,7 +480,7 @@ mod tests {
     #[test]
     fn a_free_combination_is_registered_then_saved_then_taken() {
         let mut global = Global::new(Fake::default(), shortcut(DEFAULT));
-        global.suspend();
+        global.suspend_while(true);
         let saved = Cell::new(None);
         global
             .change(shortcut("Ctrl+Shift+F5"), |new| {
@@ -476,7 +507,7 @@ mod tests {
             ..Fake::default()
         };
         let mut global = Global::new(fake, shortcut(DEFAULT));
-        global.suspend();
+        global.suspend_while(true);
         let outcome = global.change(shortcut("Ctrl+Alt+K"), |_| {
             panic!("a refused combination is not saved")
         });
