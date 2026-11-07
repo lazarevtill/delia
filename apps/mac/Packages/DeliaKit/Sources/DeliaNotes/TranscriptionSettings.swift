@@ -6,7 +6,10 @@ import DeliaCore
 import DeliaSpeech
 
 public struct TranscriptionSettings:Decodable,Sendable {
-    public struct Measurement:Decodable,Sendable {public let captureSeconds:Int,scaleSeconds:Int,copyBytes:Int}
+    /// The system measurements' settings; the live file replay reads the last three.
+    public struct Measurement:Decodable,Sendable {
+        public let captureSeconds:Int,scaleSeconds:Int,copyBytes:Int,liveShiftSeconds:Double,liveTailSeconds:Double,liveFeedMs:Int
+    }
     public let measurement:Measurement
     public let variant:String,diarizerSet:String,fingerprint:String,activityReason:String
     public let live:LiveParameters,diarization:DiarizationParameters
@@ -29,6 +32,8 @@ public struct TranscriptionSettings:Decodable,Sendable {
             d.partSeconds<=1800,d.quietWindowSeconds<=d.partSeconds,d.cutSearchSeconds<=d.partSeconds,d.printMaxSeconds>=d.minPrintSeconds,(0...1).contains(d.fragmentShare),(-1...1).contains(d.linkSimilarity),
             d.segmentationBatch>0,d.embeddingBatch>0,d.segmentationStepRatio>0,d.segmentationStepRatio<=1,
             measurement.captureSeconds>=3600,measurement.scaleSeconds>=7200,measurement.copyBytes>0,
+            measurement.liveShiftSeconds>0,measurement.liveShiftSeconds<=live.keepSeconds,measurement.liveTailSeconds>0,
+            measurement.liveTailSeconds<=live.keepSeconds,(1...1000).contains(measurement.liveFeedMs),
             fingerprint.count==64,fingerprint.allSatisfy(\.isHexDigit),!activityReason.isEmpty else {throw LiveRuleError.config}
         let config=try SpeechConfig(json:speechData).withParakeet(version:variant),fields=try JSONDecoder().decode(SpeechFields.self,from:speechData)
         // Bounded before any conversion to samples: a finite but huge duration does not fit an Int.

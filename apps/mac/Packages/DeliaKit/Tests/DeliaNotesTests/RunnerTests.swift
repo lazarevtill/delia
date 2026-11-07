@@ -397,6 +397,9 @@ private func compose(settings:Data,speech:Data,manifest:Data) throws->RunParamet
         (settings,try edited(speech){nested(&$0,"cut"){$0["quietWindowSeconds"]=0}},manifest),
         (settings,try edited(speech){nested(&$0,"engines"){nested(&$0,"mac"){nested(&$0,"parakeet"){$0["maxChunkSeconds"]=20}}}},manifest),
         (settings,speech,withoutDiarizer),
+        (try edited(settings){nested(&$0,"measurement"){$0["liveFeedMs"]=0}},speech,manifest),
+        (try edited(settings){nested(&$0,"measurement"){$0["liveShiftSeconds"]=1e20}},speech,manifest),
+        (try edited(settings){nested(&$0,"measurement"){$0["liveTailSeconds"]=(-1)}},speech,manifest),
     ]
     for (index,(s,sp,m)) in cases.enumerated() {
         #expect(throws:LiveRuleError.config,"case \(index)") {try compose(settings:s,speech:sp,manifest:m)}
