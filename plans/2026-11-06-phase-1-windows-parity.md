@@ -136,7 +136,7 @@ The in-app run check (gap 26) belongs to Task 19: the WinUI design replaces `ui-
 ### Wave 7: gaps left in the landed tasks
 
 24. **Disabled controls:** a control while an action runs (`aria-disabled`) looks disabled on every page, and in a Windows contrast theme it is drawn in `GrayText` at full opacity instead of dimmed.
-25. **COM for the default devices:** asking for a default device (`device.rs`) never ends COM for the process while a device it returned is still in use.
+25. **COM for the default devices:** no change. A default device asked for (`device.rs`) on a thread that then ends stays usable on another, also with no other COM user in the process: an opt-in check of 400 asks across 20 ending threads, debug and release, found no failure on 2026-11-07, so no failing test exists for a fix.
 26. **A default that moves away and back:** a source whose default moved and came back to the device it records before `reopenAfterMs` is shown connected again, instead of disconnected for the rest of the recording.
 
 ## Order
