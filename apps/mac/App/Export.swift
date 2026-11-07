@@ -35,9 +35,9 @@ enum ExportPreparation { case ready(StoredNote), failed(String) }
 /// from the stored note after the flush.
 @MainActor func prepareExport(_ note: StoredNote, saver: NoteSaver, store: NoteStore) async -> ExportPreparation {
     await saver.flush()
-    guard !saver.failed.contains(note.header.id) else { return .failed(S.notesMyNotesUnsaved()) }
+    guard !saver.failed.contains(note.header.id) else { return .failed(S.noteExportUnsaved()) }
     do { return .ready(try await store.load(note.header.id)) }
-    catch { appLog.error("export-load-failed \((error as NSError).code, privacy: .public)"); return .failed(S.notesErrorExport(error.localizedDescription)) }
+    catch { appLog.error("export-load-failed \((error as NSError).code, privacy: .public)"); return .failed(S.noteActionFailed()) }
 }
 
 /// Export from the toolbar or ⌘E: the flush first, then Save As on the saved note. The result is the message the
@@ -62,6 +62,6 @@ enum ExportPreparation { case ready(StoredNote), failed(String) }
     do { try await exportMarkdown(snapshot, to: url); return S.notesExported(url.lastPathComponent) }
     catch {
         appLog.error("export-failed \((error as NSError).code, privacy: .public)")
-        return S.notesErrorExport(error.localizedDescription)
+        return S.noteExportFailed()
     }
 }

@@ -154,7 +154,7 @@ import Testing
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
     saver.typed(id: note.header.id, text: "unsaved")
     guard case .failed(let message) = await prepareExport(note, saver: saver, store: store) else { Issue.record("exported"); return }
-    #expect(message == S.notesMyNotesUnsaved() && saver.hasPending && saver.failed.contains(note.header.id))
+    #expect(message == S.noteExportUnsaved() && saver.hasPending && saver.failed.contains(note.header.id))
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir.root.path).filter { $0.hasSuffix(".md") }.isEmpty)
 }
 
@@ -217,4 +217,21 @@ import Testing
     #expect(!library.takeFocus("other") && library.focusMyNotes == draft.header.id)
     #expect(library.takeFocus(draft.header.id) && library.focusMyNotes == nil)
     #expect(!library.takeFocus(draft.header.id))
+}
+
+// spec: note R11 recording R34: what the note page shows for a code is one plain sentence with at most one action,
+// never the code or a technical word
+@MainActor @Test func notePageSaysEachCodeAsOnePlainSentence() {
+    for code in ["audio-unreadable", "model-missing", "decode-failed", "diarize-failed", "save-failed", "something-new"] {
+        let shown = failureText(code)
+        #expect(shown.text == S.noteFailedRetry() && shown.retry, "\(code)")
+    }
+    let missing = failureText("audio-missing")
+    #expect(missing.text == S.notesErrorAudioMissing() && !missing.retry)
+    let texts = [S.noteFailedRetry(), S.notesErrorAudioMissing(), S.noteLiveStopped(), S.noteWaitingSetup(), S.noteSetupFailed(),
+                 S.noteExportUnsaved(), S.noteExportFailed(), S.noteActionFailed(), S.quitUnsavedTitle(), S.quitUnsavedBody(),
+                 S.noteLanguageAuto(), S.noteLanguageRu(), S.noteRetranscribe(), S.notesErrorSaveFailed(S.notesMyNotesKept()),
+                 warningText(.disconnected, name: S.recordSourceMicrophone())]
+    let technical = ["device", "input", "wav", "diariz", "asr", "model", "chunk", "parakeet", "gigaam", "disk", "-failed", "устройств", "модел", "диск"]
+    for text in texts { #expect(!technical.contains { text.lowercased().contains($0) }, "\(text)") }
 }

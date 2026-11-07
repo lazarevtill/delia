@@ -109,22 +109,25 @@ struct NotePage: View {
         let transcript = runtime.transcription.transcript
         HStack(spacing: 12) {
             if transcript.noteID == note.header.id, transcript.transcriptionPending {
-                Text(S.notesWaitingModel())
                 let models = Set(runtime.setup.modelSteps.map(\.id))
                 if let step = runtime.setup.states.first(where: { if case .failed = $0.1 { models.contains($0.0) } else { false } }) {
-                    Button(S.setupActionRetry()) { runtime.setup.retry(step.0) }
+                    Text(S.noteSetupFailed())
+                    Button(S.notesActionRetry()) { runtime.setup.retry(step.0) }
+                } else {
+                    Text(S.noteWaitingSetup())
                 }
             } else if note.header.status == .processing {
                 ProgressLine(progress: runtime.transcription.progress)
             } else if note.header.status == .failed, let failure = note.body.error {
-                Text(errorText(failure.code, failure.detail))
-                if failure.code != "audio-missing" {
+                let shown = failureText(failure.code)
+                Text(shown.text)
+                if shown.retry {
                     Button(S.notesActionRetry()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retry) } }
                 }
             } else if note.header.status == .ready, !isDraft(note.header), runtime.transcription.availability[note.header.id] == true {
-                Menu(S.notesActionRetranscribe()) {
-                    Button(S.notesRetranscribeAuto()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retranscribe(.auto)) } }
-                    Button(S.notesRetranscribeRu()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retranscribe(.ru)) } }
+                Menu(S.noteRetranscribe()) {
+                    Button(S.noteLanguageAuto()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retranscribe(.auto)) } }
+                    Button(S.noteLanguageRu()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retranscribe(.ru)) } }
                 }
                 .fixedSize()
             }
@@ -132,16 +135,19 @@ struct NotePage: View {
                 Picker(S.notesLanguage(), selection: Binding(get: { note.header.language }, set: { language in
                     act { try await runtime.transcription.coordinator.setLanguage(id: note.header.id, to: language) }
                 })) {
-                    Text(S.notesRetranscribeAuto()).tag(MeetingLanguage.auto)
-                    Text(S.notesRetranscribeRu()).tag(MeetingLanguage.ru)
+                    Text(S.noteLanguageAuto()).tag(MeetingLanguage.auto)
+                    Text(S.noteLanguageRu()).tag(MeetingLanguage.ru)
                 }
                 .fixedSize()
             }
         }
     }
-    /// Every action shows its failure in words, never `try?`.
+    /// Every action shows its failure in plain words, never `try?`; the log keeps the code.
     private func act(_ work: @escaping @MainActor () async throws -> Void) {
-        Task { do { try await work(); runtime.ui.noteMessage = "" } catch { runtime.ui.noteMessage = S.errorUnexpected(error.localizedDescription) } }
+        Task {
+            do { try await work(); runtime.ui.noteMessage = "" }
+            catch { appLog.error("note-action-failed \((error as NSError).code, privacy: .public)"); runtime.ui.noteMessage = S.noteActionFailed() }
+        }
     }
 }
 
@@ -163,13 +169,8 @@ struct ProgressLine: View {
     }
 }
 
-func errorText(_ code: String, _ detail: String) -> String {
-    switch code {
-    case "audio-missing": S.notesErrorAudioMissing()
-    case "audio-unreadable": S.notesErrorAudioUnreadable(detail)
-    case "model-missing": S.notesErrorModelMissing()
-    case "decode-failed": S.notesErrorDecodeFailed(detail)
-    case "diarize-failed": S.notesErrorDiarizeFailed(detail)
-    default: S.notesErrorSaveFailed(detail)
-    }
+/// A failed run's code as one plain sentence (the plain-language rule): the recording is gone, or Delia could not
+/// finish and Retry may help. The code itself is never shown.
+func failureText(_ code: String) -> (text: String, retry: Bool) {
+    code == "audio-missing" ? (S.notesErrorAudioMissing(), false) : (S.noteFailedRetry(), true)
 }

@@ -18,7 +18,7 @@ struct ElapsedText: View {
 func warningText(_ warning: CaptureWarning, name: String) -> String {
     switch warning {
     case .interrupted: S.notesWarningInterrupted(name)
-    case .disconnected: S.notesWarningDisconnected(name)
+    case .disconnected: S.noteWarningDisconnected(name) // the shared text says "device"
     case .unavailable: S.notesWarningUnavailable(name)
     case .overrun: S.notesWarningOverrun(name)
     case .writeFailed: S.notesWarningWriteFailed(name)

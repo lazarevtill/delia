@@ -722,8 +722,8 @@
       ]
     },
     "note.live.stopped": {
-      "en": "Live lines stopped. The recording goes on, and the whole call is transcribed after Stop.",
-      "ru": "Живые строки остановились. Запись продолжается, весь звонок будет расшифрован после остановки.",
+      "en": "Delia couldn't save the live transcript. The recording is safe.",
+      "ru": "Delia не смогла сохранить живую расшифровку. Запись в сохранности.",
       "platforms": [
         "mac"
       ]
@@ -743,8 +743,8 @@
       ]
     },
     "quit.unsaved.body": {
-      "en": "Your latest text in My notes is not on disk yet. Retry the save, or quit and lose that text.",
-      "ru": "Последний текст в «Моих заметках» ещё не записан на диск. Повторите сохранение или выйдите, и этот текст пропадёт.",
+      "en": "Delia couldn't save your latest text in My notes. Try again, or quit and lose that text.",
+      "ru": "Delia не смогла сохранить последний текст в «Моих заметках». Попробуйте ещё раз или выйдите, и этот текст пропадёт.",
       "platforms": [
         "mac"
       ]
@@ -752,6 +752,76 @@
     "quit.anyway": {
       "en": "Quit Anyway",
       "ru": "Всё равно выйти",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.failed.retry": {
+      "en": "Delia couldn't finish this transcript. The recording is safe, so you can try again.",
+      "ru": "Delia не смогла закончить расшифровку. Запись в сохранности, можно попробовать ещё раз.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.waiting-setup": {
+      "en": "The transcript will appear once Delia finishes setting up.",
+      "ru": "Расшифровка появится, когда Delia закончит настройку.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.setup-failed": {
+      "en": "Delia couldn't finish setting up, so the transcript is waiting. Try again.",
+      "ru": "Delia не смогла закончить настройку, поэтому расшифровка ждёт. Попробуйте ещё раз.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.export.unsaved": {
+      "en": "Delia couldn't save My notes, so nothing was exported. Try again in a moment.",
+      "ru": "Delia не смогла сохранить «Мои заметки», поэтому ничего не экспортировано. Попробуйте ещё раз чуть позже.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.export.failed": {
+      "en": "Delia couldn't save the file there. Try another folder.",
+      "ru": "Delia не смогла сохранить файл туда. Выберите другую папку.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.action.failed": {
+      "en": "Delia couldn't do that just now. Try again in a moment.",
+      "ru": "Delia не смогла сделать это сейчас. Попробуйте ещё раз чуть позже.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.language.auto": {
+      "en": "Detect automatically",
+      "ru": "Определять автоматически",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.language.ru": {
+      "en": "Russian",
+      "ru": "Русский",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.retranscribe": {
+      "en": "Transcribe Again",
+      "ru": "Расшифровать заново",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.warning.disconnected": {
+      "en": "{0}: the sound source changed during the call, so some sound may be missing.",
+      "ru": "{0}: во время звонка источник звука сменился, часть звука могла пропасть.",
       "platforms": [
         "mac"
       ]
