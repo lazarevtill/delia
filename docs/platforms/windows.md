@@ -289,7 +289,7 @@ Delia's own threads at rest are three: the main thread, which runs Tauri's event
 
 ### Limits
 
-- A thread that starts and exits between two one-second samples is not in the thread table; its CPU time and cycles are in its process's totals.
+- A thread that starts and exits between two one-second samples is not in the thread table; its CPU time and cycles are in its process's totals. A child process that starts and exits between two samples is not counted at all.
 - CPU time comes in clock ticks of 15.625 ms, so a few short wakeups read 0 ms; cycles beside it count them.
 - Over a baseline of 0, as quiet's CPU time, the 20 % rule fails on any increase. Quiet's context switches and cycles come from Windows' thread pool and spread widely between runs, 11 to 34 switches and 3.7 to 8.3 million cycles, so a quiet comparison that fails on them alone needs the thread table read before it counts as a regression.
 - One PC, on AC power; battery power was not measured.

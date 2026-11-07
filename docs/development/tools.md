@@ -147,7 +147,7 @@ It exits 0 on success, 1 when the build or the run fails or the output exists, a
 A result holds `label`, `mode` (`interval` or `untilReady`), `seconds`, `samples`, the measured `exe` with its SHA-256, and:
 
 - `metrics`, every one worse when higher, which `compare` holds to the rule: over an interval `cpuMsPerMinute`, `cyclesPerMinute`, `contextSwitchesPerMinute` and `maxPrivateBytes`, the largest commit of the tree at one sample; from the launch `cpuMs`, `cycles`, `contextSwitches`, `maxPrivateBytes`, `wallSeconds` and `peakPrivateBytes`, the process's peak commit (`PeakPagefileUsage`).
-- `processes`: each one's CPU time, cycles, private bytes, peak commit and peak working set.
+- `processes`: each one's CPU time, cycles, private bytes, peak commit and peak working set, and whether it started or exited during the measurement. A process that exited is read once more through the handle the tool kept (`GetProcessTimes`, `QueryProcessCycleTime`), so the work it did after its last sample counts.
 - `threads`: each one's id, name (`GetThreadDescription`), `start`, the module of its start address and the offset in it, `contextSwitches`, `wokeInSamples` (the sample intervals in which it switched at least once), `cpuMs`, `cycles` (`QueryThreadCycleTime`), its state and wait reason at its last sample, and whether it started or exited during the measurement. A thread that exited is read once more through the handle the tool kept (`ThreadSystemThreadInformation`), so the switches it made to exit count.
 - `otherWork`: the five processes outside the tree that used the most CPU time meanwhile.
 - `machine`: logical processors, AC power, and `energy`, the joules of each Energy Meter Interface channel over the sampled seconds, or the reason there is none.

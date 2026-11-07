@@ -110,10 +110,14 @@ class Tracker:
     sample intervals each thread woke in. A process or thread first seen after the first snapshot counts from zero;
     with `from_launch` everything does, so a run is measured from the process's start. `describe(pid, tid)` adds what
     it returns to a thread's row, once, when the thread is first seen. A thread wakes to exit and is gone from the
-    next snapshot, so `final(row)` gives an exited thread's last `cpu` and `switches`, or None."""
+    next snapshot, so `final(row)` gives an exited thread's last `cpu` and `switches`, or None. A process too:
+    `describe_process(pid)` adds to its row when it is first seen, and `final_process(row)` gives an exited
+    process's last `cpu` and `cycles`, or None."""
 
-    def __init__(self, root, from_launch=False, describe=lambda pid, tid: {}, final=lambda row: None):
+    def __init__(self, root, from_launch=False, describe=lambda pid, tid: {}, final=lambda row: None,
+                 describe_process=lambda pid: {}, final_process=lambda row: None):
         self.root, self.from_launch, self.describe, self.final = root, from_launch, describe, final
+        self.describe_process, self.final_process = describe_process, final_process
         self.times = []
         self.procs = {}    # (pid, created) -> row state
         self.threads = {}  # (pid, tid, created) -> row state
@@ -132,8 +136,11 @@ class Tracker:
         for pid, p in procs.items():
             key = (pid, p["created"])
             if pid in members:
-                row = self.procs.setdefault(key, {"pid": pid, "image": p["name"], "new": not first,
-                                                  "base": (0, 0) if zero else (p["cpu"], p["cycles"])})
+                row = self.procs.get(key)
+                if row is None:
+                    row = self.procs[key] = {"pid": pid, "image": p["name"], "new": not first,
+                                             "base": (0, 0) if zero else (p["cpu"], p["cycles"]),
+                                             **self.describe_process(pid)}
                 row.update(last=p, sample=sample)
                 for tid, th in p["threads"].items():
                     t_row = self.threads.get((pid, tid, th["created"]))
@@ -157,6 +164,9 @@ class Tracker:
         processes = []
         for row in self.procs.values():
             p = row["last"]
+            gone = self.final_process(row) if row["sample"] < last else None
+            if gone:
+                p = {**p, **gone}
             processes.append({"pid": row["pid"], "image": row["image"], "new": row["new"],
                               "exited": row["sample"] < last, "cpuMs": _ms(p["cpu"] - row["base"][0]),
                               "cycles": p["cycles"] - row["base"][1], "privateBytes": p["private"],
@@ -280,6 +290,8 @@ class Win32:
         k.GetThreadDescription.argtypes = [H, ctypes.POINTER(ctypes.c_wchar_p)]
         k.LocalFree.argtypes = [ctypes.c_void_p]
         k.QueryThreadCycleTime.argtypes = [H, ctypes.POINTER(ctypes.c_uint64)]
+        k.QueryProcessCycleTime.argtypes = [H, ctypes.POINTER(ctypes.c_uint64)]
+        k.GetProcessTimes.argtypes = [H] + [ctypes.POINTER(ctypes.c_uint64)] * 4
         k.K32EnumProcessModulesEx.argtypes = [H, ctypes.c_void_p, DW, ctypes.POINTER(DW), DW]
         k.K32GetModuleBaseNameW.argtypes = [H, ctypes.c_void_p, wintypes.LPWSTR, DW]
         k.K32GetModuleInformation.argtypes = [H, ctypes.c_void_p, ctypes.c_void_p, DW]
@@ -369,6 +381,25 @@ class Win32:
             return None
         t = _fields(record.raw, 0, THREAD)
         return {"cpu": t["kernel"] + t["user"], "switches": t["switches"]}
+
+    def describe_process(self, pid):
+        """A handle kept open for a process's last counts, should it exit during the measurement."""
+        handle = self.k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return {}
+        self.handles.append(handle)
+        return {"handle": handle}
+
+    def final_process(self, row):
+        """An exited process's last CPU time and cycles, through the handle `describe_process` kept, if that handle
+        names the process the row is (its creation time)."""
+        if not row.get("handle"):
+            return None
+        c = self.c
+        created, exited, kernel, user, cycles = (c.c_uint64() for _ in range(5))
+        if not self.k32.GetProcessTimes(row["handle"], *(c.byref(v) for v in (created, exited, kernel, user))) or                 created.value != row["last"]["created"] or                 not self.k32.QueryProcessCycleTime(row["handle"], c.byref(cycles)):
+            return None
+        return {"cpu": kernel.value + user.value, "cycles": cycles.value}
 
     def cycles(self, handle):
         count = self.c.c_uint64()
@@ -467,7 +498,8 @@ def measure(args):
     step = config["sampleIntervalSeconds"]
     win = Win32()
     try:
-        tracker = Tracker(args.pid, from_launch=bool(args.until_ready), describe=win.describe, final=win.final)
+        tracker = Tracker(args.pid, from_launch=bool(args.until_ready), describe=win.describe, final=win.final,
+                          describe_process=win.describe_process, final_process=win.final_process)
         try:
             meters = win.meters()
             readings = win.read(meters)

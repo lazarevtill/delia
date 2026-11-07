@@ -188,6 +188,24 @@ class Tracking(unittest.TestCase):
         self.assertEqual(rows[10, 4]["cpuMs"], 16.0)
         self.assertEqual(rows[10, 1]["contextSwitches"], 5)  # a thread still there keeps its snapshot's counts
 
+    def test_a_child_that_exited_counts_the_work_it_did_after_its_last_snapshot(self):
+        # A WebView2 process works as it shuts down and is gone by the next snapshot: only its handle has its totals.
+        s0 = snapshot({10: ("delia.exe", 1, 500, 100 * MS, 1_000, 8 << 20, {1: (10 * MS, 50)}),
+                       20: ("msedgewebview2.exe", 10, 600, 31 * MS, 900, 50 << 20, {9: (31 * MS, 40)})})
+        s1 = snapshot({10: ("delia.exe", 1, 500, 100 * MS, 1_000, 8 << 20, {1: (10 * MS, 50)})})
+        final = {(20, 600): {"cpu": 131 * MS, "cycles": 5_900}}
+        tracker = tool.Tracker(10, final_process=lambda row: final.get((row["pid"], row["last"]["created"])))
+        tracker.add(0.0, s0)
+        tracker.add(60.0, s1)
+        result = tracker.result()
+        procs = {p["pid"]: p for p in result["processes"]}
+        self.assertTrue(procs[20]["exited"])
+        self.assertEqual(procs[20]["cpuMs"], 100.0)
+        self.assertEqual(procs[20]["cycles"], 5_000)
+        self.assertEqual(result["metrics"]["cpuMsPerMinute"], 100.0)
+        self.assertEqual(result["metrics"]["cyclesPerMinute"], 5_000)
+        self.assertEqual(procs[10]["cpuMs"], 0.0)  # a process still there keeps its snapshot's counts
+
     def test_the_root_gone_is_an_error(self):
         tracker = tool.Tracker(10)
         tracker.add(0.0, self.three_snapshots()[0])
