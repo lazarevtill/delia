@@ -524,3 +524,33 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(try readWav(system) == Array(repeating: 0.25, count: 40) + Array(repeating: 0, count: 60), "the shorter source padded with silence")
     #expect(try await store.audioKept(saved.header))
 }
+
+@_silgen_name("objc_autoreleasePoolPush") private func poolPush() -> UnsafeMutableRawPointer
+@_silgen_name("objc_autoreleasePoolPop") private func poolPop(_ token: UnsafeMutableRawPointer)
+
+/// How many objects `body` leaves in this thread's autorelease pool: the slots between two pool boundaries on one of
+/// the runtime's 16 KB pages, measured again when they fall on two pages.
+private func leftAutoreleased(_ body: () throws -> Void) rethrows -> Int {
+    for _ in 0..<3 {
+        let start = poolPush()
+        defer { poolPop(start) }
+        try body()
+        let end = poolPush()
+        poolPop(end)
+        if UInt(bitPattern: start) >> 14 == UInt(bitPattern: end) >> 14 { return (Int(bitPattern: end) - Int(bitPattern: start)) / 8 - 1 }
+    }
+    return .max
+}
+
+/// Reading, checking and writing a note leave nothing in the autorelease pool: a run saves its note at every step, and
+/// a Swift concurrency thread drains its pool only once it runs out of queued work.
+@Test func aNoteReadOrWrittenLeavesNothingAutoreleased() throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appending(path: "shared/fixtures/mac-note/valid-v2.json"))
+    let note = try NoteCodec.decode(data)
+    #expect(try leftAutoreleased { _ = try NoteCodec.decode(data) } == 0)
+    #expect(try leftAutoreleased { _ = try NoteCodec.header(data[..<data.firstIndex(of: 10)!]) } == 0)
+    #expect(try leftAutoreleased { _ = try NoteCodec.encode(note, limit: 262144) } == 0)
+}
