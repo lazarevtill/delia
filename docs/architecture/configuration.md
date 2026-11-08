@@ -70,6 +70,7 @@ The Windows Rust readers use `include_str!` and the Windows front end imports it
 | `denseLineMs`, `denseWordsPerLine`, `densePeople` | 500, 3, 8 | The dense synthetic two-hour note: a line every 500 ms, 14,400 lines of three words for eight people with prints. |
 | `captureOnsetSeconds`, `captureOnsetToleranceSeconds` | 1, 0.5 | When the reference starts playing after Record, and how far before it a live word may start. |
 | `referenceMatchSeconds` | 1 | How far from a reference word's start a publication of the same normalized text may start to match it. |
+| `catchUpObserveSeconds`, `catchUpContinueSeconds`, `catchUpNoiseAmplitude` | 2, 60, 0.02 | How long a catch-up case watches a reopened view that should publish nothing, how many seconds of speech the missing-tail and continued cases feed in real time, and the noise level of the blank case, above the live quiet peak. |
 
 `shared/config/mac-capture-checks.json` holds these values. The isolated `apps/mac/scripts/instance-check.py` consumes `timeoutSeconds` and `pollMs`; CaptureRunCheck uses stopAfterSeconds, stopLimitMs, timeoutSeconds and pollMs and decodes pauseSeconds. The nonshipping CaptureHardwareTests consumes delayedTeardownSeconds, stopAfterSeconds, stopLimitMs, pauseSeconds, timeoutSeconds, pollMs, every tone key, werMargin and both reference paths. NoteScaleTests consumes scaleNotes, scaleLines, scaleLineMs and scaleSeconds. The quiet-power commands consume quietSamples and quietIntervalMs. None of these tests or measurement commands adds an app timer:
 

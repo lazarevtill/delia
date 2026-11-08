@@ -410,6 +410,8 @@ func scored(_ report: LiveReport, reference: URL, lead: Double, _ c: BenchCompos
             factory: { try ParakeetEngine.load(modelsDir: models, config: config, manifest: manifest) })
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         if let control { return try encoder.encode(try await harness.hidden(input: input, control: control)) }
-        return try encoder.encode(try await harness.catchUp(input: input))
+        struct CatchUp: Encodable { let trials: CatchUpReport, cases: [CatchUpCase], pass: Bool }
+        let trials = try await harness.catchUp(input: input), cases = try await harness.cases(input: input)
+        return try encoder.encode(CatchUp(trials: trials, cases: cases, pass: cases.allSatisfy(\.pass)))
     }
 }

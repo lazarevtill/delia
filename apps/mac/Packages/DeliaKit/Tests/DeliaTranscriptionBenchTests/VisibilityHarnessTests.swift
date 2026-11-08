@@ -31,7 +31,11 @@ private func settings(_ change:@escaping (inout [String:Any])->Void={_ in}) thro
 }
 private struct FixtureDecoder:SpeechEngine {
     let chunkPlan:ChunkPlan
-    func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {[TimedWord(text:"tail",start:offset,end:offset+0.1)]}
+    /// No words for sound below speech level, else one word ending with the audio.
+    func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {
+        guard audio.contains(where:{abs($0)>=0.05}) else {return []}
+        let end=offset+Double(audio.count)/16000;return [TimedWord(text:"tail",start:end-0.1,end:end)]
+    }
 }
 // spec: recording R34 R35; uses the real coordinator, file writer, live ring, pool and store.
 @Test(.timeLimit(.minutes(2))) @MainActor func visibilityHarnessRequiresReadyMatchesWAVsAndPublishesBothSourcesOnFirstDecode() async throws {
@@ -58,4 +62,23 @@ private struct FixtureDecoder:SpeechEngine {
     let failing=VisibilityHarness(store:store,parameters:p,live:t.live,settings:s,factory:{throw SpeechError.modelMissing("fixture")})
     do {_=try await failing.hidden(input:inputs,control:false,realtime:false,duration:1);Issue.record("not-ready measurement accepted")}
     catch MetricError.invalid {}
+}
+// spec: recording R34 R35; the catch-up cases, with the real coordinator, writer, live tail, pool and store.
+@Test(.timeLimit(.minutes(2))) @MainActor func catchUpCoversSilentMissingBlankConsumedReopenedAndContinuedViews() async throws {
+    let work=FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)
+    defer{try? FileManager.default.removeItem(at:work)}
+    let store=try NoteStore(dir:DataDir.at(work),headerLimit:262144)
+    let speech=try Data(contentsOf:root.appending(path:"shared/config/speech.json"))
+    let manifest=try Data(contentsOf:root.appending(path:"shared/config/models-mac.json"))
+    let t=try JSONDecoder().decode(TranscriptionSettings.self,from:Data(contentsOf:root.appending(path:"shared/config/transcription-mac.json")))
+    var p=try t.parameters(speechData:speech,manifestData:manifest,me:"me",person:{"person-\($0)"});p.needsDiarization=false
+    var s=try settings();s.timeoutSeconds=10;s.checkMs=5;s.catchUpObserveSeconds=0.6;s.catchUpContinueSeconds=8;s.hiddenSeconds=31
+    let plan=p.chunkPlan
+    let harness=VisibilityHarness(store:store,parameters:p,live:t.live,settings:s,factory:{FixtureDecoder(chunkPlan:plan)})
+    let wav=root.appending(path:"shared/fixtures/speech/two-voices.wav")
+    let cases=try await harness.cases(input:[.microphone:wav,.system:wav])
+    #expect(cases.map(\.name)==["silent-tail","missing-tail","blank-tail","consumed-tail","immediate-reopen","continued-visible"])
+    for item in cases {#expect(item.pass,"\(item.name)")}
+    #expect(cases.first{$0.name=="blank-tail"}?.blankSamples ?? 0>0)
+    #expect(cases.first{$0.name=="continued-visible"}?.lineEndLatency != nil)
 }

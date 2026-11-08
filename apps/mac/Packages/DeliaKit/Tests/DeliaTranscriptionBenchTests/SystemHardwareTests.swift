@@ -139,7 +139,9 @@ private struct HiddenPair: Codable { let kind: String, qualifiesEnergy: Bool, co
     @Test(.timeLimit(.minutes(20))) func liveViewCatchUpFirstLine() async throws {
         let input = try path("DELIA_HOUR_DIR").appending(path: "english-hour.wav").path
         let result = try await bench("live-catch-up", "live-catch-up", ["--microphone", input, "--system", input])
-        #expect((result["firstSuccessfulDecodePublishes"] as? Bool) == true && (result["waitedForPause"] as? Bool) == false)
+        let trials = result["trials"] as? [String: Any]
+        #expect((trials?["firstSuccessfulDecodePublishes"] as? Bool) == true && (trials?["waitedForPause"] as? Bool) == false)
+        #expect((result["pass"] as? Bool) == true, "every catch-up case: \(result["cases"] ?? "")")
     }
     // spec: setup R15 R21; what every launch costs: each set hashed again and loaded once.
     @Test(.timeLimit(.minutes(10))) func launchVerifiesAndReloadsEveryModelSet() async throws {
