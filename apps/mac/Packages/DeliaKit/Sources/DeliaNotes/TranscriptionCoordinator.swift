@@ -55,15 +55,32 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     }
     public var waiting:@MainActor (String,Bool)->Void = {_,_ in}
     private var stamp:@MainActor (String)->TranscriptStamp? = {_ in nil}
-    private var observed:@MainActor (StoredNote,TranscriptStamp)->Void = {_,_ in}
+    private var observed:@MainActor (StoredNote,TranscriptStamp)->Bool = {_,_ in true}
+    private var selected:@MainActor ()->String? = {nil}
     /// Shows every note this coordinator saves in `model`. `viewport` is the reader's place, read just before each update.
     public func observe(_ model:TranscriptModel,viewport:@escaping @MainActor ()->(atBottom:Bool,anchor:ViewportAnchor?)) {
         stamp={[weak model] in model?.stamp($0,count:3)}
-        observed={[weak model] note,stamp in let place=viewport();model?.apply(note,stamp:stamp,wasAtBottom:place.atBottom,anchor:place.anchor)}
+        observed={[weak model] note,stamp in let place=viewport();return model?.apply(note,stamp:stamp,wasAtBottom:place.atBottom,anchor:place.anchor) ?? true}
+        selected={[weak model] in model?.noteID}
     }
     /// Every publication takes its stamp before its work starts, so a result that arrives after the note was selected
-    /// again, or after a later publication, changes nothing in the model.
-    private func deliver(_ note:StoredNote,_ stamp:TranscriptStamp?) {saved(note);if let stamp {observed(note,stamp)}}
+    /// again, or after a later publication, is not shown as it is. When that note is the selected one, it is read
+    /// again under a fresh stamp instead, so its latest saved state still shows; `reloads` bounds those reads.
+    private func deliver(_ note:StoredNote,_ stamp:TranscriptStamp?,reloads:Int=2) {
+        saved(note)
+        if let stamp,observed(note,stamp) {return}
+        if reloads>0,selected()==note.header.id {reload(note.header.id,reloads:reloads-1)}
+    }
+    /// Reads the selected note `id` again under a stamp taken before the read: for a selection made from a read that a
+    /// save may have overtaken, as of a recording or processing note.
+    public func refresh(_ id:String) {if selected()==id {reload(id,reloads:2)}}
+    private func reload(_ id:String,reloads:Int) {
+        let stamp=self.stamp(id)
+        Task {[weak self] in
+            guard let self,let note=try? await self.store.load(id) else {return}
+            self.deliver(note,stamp,reloads:reloads)
+        }
+    }
     /// Plan 4 sends the OR of recording-note inspector visibility and island hover-card visibility.
     /// Default false; opening a window or selecting a note alone is not live demand.
     public func setLiveViewVisible(_ visible:Bool) {
