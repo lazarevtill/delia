@@ -244,6 +244,7 @@ private struct TrayLabel: View {
     }
     func windowWillClose(_ notification: Notification) {
         AppRuntime.shared.ui.windowOnScreen = false
+        AppRuntime.shared.viewport.close() // the views' teardown is not where the reader is
         Task { await AppRuntime.shared.saver.flush() } // the note page's text goes to disk with the window
         window?.contentView = nil; window = nil; NSApp.hide(nil); NSApp.setActivationPolicy(.accessory)
     }

@@ -129,6 +129,113 @@ import Testing
     #expect(v.anchor == ViewportAnchor(timeMs: 1000, offset: 0))
 }
 
+// spec: recording R34: reopening the window on the same note scrolls the new view back to the kept place; the old
+// window's position is never taken for the new one's
+@MainActor @Test func reopeningTheSameNoteScrollsTheNewViewToTheKeptPlace() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 40), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 95, width: 300, height: 100), contentHeight: 400)
+    #expect(v.anchor == ViewportAnchor(timeMs: 2000, offset: 15))
+    v.open("n", lines: lines) // a new window, whose scroll view starts at the top
+    #expect(v.pending == .anchor(lineID: "l2", offset: 15))
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 40), width: 300, height: 40)) }
+    #expect(v.requestedY == 95 && v.pending != nil)
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 400) // the new view's first geometry, at the top
+    #expect(v.pending != nil && v.anchor == ViewportAnchor(timeMs: 2000, offset: 15))
+    v.applied(at: 95); v.viewport(CGRect(x: 0, y: 95, width: 300, height: 100), contentHeight: 400)
+    #expect(v.pending == nil && v.anchor == ViewportAnchor(timeMs: 2000, offset: 15))
+}
+
+// spec: recording R34: a restore whose view is not where it asked, after a newer request for the same y, asks again,
+// so a scroll the view never received cannot leave the reader elsewhere
+@MainActor @Test func aRestoreAsksForTheSameYAgainUntilTheViewIsThere() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    v.open("n", lines: lines)
+    v.restore(.anchor(lineID: "l2", offset: 15), lines: lines)
+    v.rowFrame("l2", CGRect(x: 0, y: 80, width: 300, height: 40))
+    #expect(v.requestedY == 95 && asked.last == 95)
+    let count = asked.count
+    v.viewport(CGRect(x: 0, y: 700, width: 300, height: 100), contentHeight: 4000) // the view went somewhere else
+    #expect(v.requestedY == 95 && asked.count > count && asked.last == 95 && v.pending != nil)
+    v.restore(.bottom, lines: lines); #expect(asked.last == .greatestFiniteMagnitude)
+}
+
+// spec: recording R34: the lazy stack can report a new row first where it only passes through, then where it is: the
+// restore follows the anchored row's newest measurement
+@MainActor @Test func aRestoreFollowsTheAnchoredRowsNewestMeasurement() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "f\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.restore(.anchor(lineID: "f2", offset: 15), lines: lines)
+    v.rowFrame("f2", CGRect(x: 0, y: 3101.5, width: 300, height: 31)) // created at the end of the old content first
+    v.rowFrame("f2", CGRect(x: 0, y: 94, width: 300, height: 31)) // then placed
+    #expect(v.requestedY == 109 && v.pending != nil)
+}
+
+// spec: recording R34: a row still holding a taller measurement from a narrower layout never takes the top edge from
+// the row really there
+@MainActor @Test func theAnchorIsTheRowAtTheTopEdgeEvenWithAStaleTallerRowAbove() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.rowFrame("l0", CGRect(x: 0, y: 16, width: 300, height: 359)) // measured while the inspector was still narrow
+    v.rowFrame("l1", CGRect(x: 0, y: 55, width: 300, height: 31)); v.rowFrame("l2", CGRect(x: 0, y: 94, width: 300, height: 31))
+    v.viewport(CGRect(x: 0, y: 109, width: 300, height: 700), contentHeight: 3000)
+    #expect(v.firstVisibleID == "l2" && v.anchor == ViewportAnchor(timeMs: 2000, offset: 15))
+}
+
+// spec: recording R34: after Jump to live, content that grows below the reader, as a long transcript's rows replace
+// their estimated heights, is followed; the reader scrolling up ends it
+@MainActor @Test func theBottomIsFollowedAsTheContentGrowsUntilTheReaderScrollsUp() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 1000)
+    v.restore(.bottom, lines: lines)
+    v.viewport(CGRect(x: 0, y: 900, width: 300, height: 100), contentHeight: 1000)
+    #expect(v.atBottom)
+    asked.removeAll()
+    v.viewport(CGRect(x: 0, y: 900, width: 300, height: 100), contentHeight: 1008) // the rows near the end measured taller
+    #expect(asked == [.greatestFiniteMagnitude])
+    v.viewport(CGRect(x: 0, y: 908, width: 300, height: 100), contentHeight: 1008)
+    asked.removeAll()
+    v.viewport(CGRect(x: 0, y: 500, width: 300, height: 100), contentHeight: 1008) // the reader scrolled up
+    v.viewport(CGRect(x: 0, y: 500, width: 300, height: 100), contentHeight: 1100)
+    #expect(asked.isEmpty && !v.atBottom)
+}
+
+// spec: recording R34: the content's height is its newest measurement, so a row frame left over from an estimated
+// layout below the real end never keeps the view from being at the bottom
+@MainActor @Test func aStaleRowBelowTheEndNeverKeepsTheViewFromTheBottom() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.rowFrame("l9", CGRect(x: 0, y: 968, width: 300, height: 40)) // measured where the stack first estimated it
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 1000) // the content measured
+    v.viewport(CGRect(x: 0, y: 900, width: 300, height: 100), contentHeight: v.contentHeight) // a scroll, as the view reports it
+    #expect(v.contentHeight == 1000 && v.atBottom)
+}
+
+// spec: recording R34: the view is at the bottom once the last line is in full view, also when the scroll view stops a
+// few points before the content's measured end, as a long lazy transcript's does
+@MainActor @Test func theLastLineInFullViewIsTheBottom() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.rowFrame("l9", CGRect(x: 0, y: 945, width: 300, height: 39))
+    v.viewport(CGRect(x: 0, y: 892, width: 300, height: 100), contentHeight: 1000) // the scroll view's end, 8 points short
+    #expect(v.atBottom)
+    v.viewport(CGRect(x: 0, y: 860, width: 300, height: 100), contentHeight: 1000)
+    #expect(!v.atBottom)
+}
+
 // spec: recording R34: returning to a long transcript reaches the kept place through a lazy stack that measures only
 // the rows near where the view is; no frame is supplied by hand
 @MainActor @Test func returningToALongTranscriptReachesTheKeptPlaceThroughTheLazyRows() {
