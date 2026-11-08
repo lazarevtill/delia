@@ -716,6 +716,36 @@ enum S {
         return pick(en, ru)
     }
 
+    static func settingsLaunchAtLoginStatus(_ a0: String) -> String {
+        let en = "Status: {0}"
+        let ru = "Состояние: {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func settingsLaunchAtLoginEnabled() -> String {
+        let en = "On"
+        let ru = "Включено"
+        return pick(en, ru)
+    }
+
+    static func settingsLaunchAtLoginOff() -> String {
+        let en = "Off"
+        let ru = "Выключено"
+        return pick(en, ru)
+    }
+
+    static func settingsLaunchAtLoginApproval() -> String {
+        let en = "Turned off in Login Items"
+        let ru = "Выключено в объектах входа"
+        return pick(en, ru)
+    }
+
+    static func settingsLaunchAtLoginNotFound() -> String {
+        let en = "Not set up"
+        let ru = "Не настроено"
+        return pick(en, ru)
+    }
+
     static func settingsShortcut() -> String {
         let en = "Shortcut for Record and Stop"
         let ru = "Сочетание клавиш для записи и остановки"

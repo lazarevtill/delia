@@ -118,6 +118,14 @@ import Testing
     login.set(false); #expect(!login.registrationFailed && !login.isOn)
 }
 
+// spec: setup R19: the switch's status line names each state macOS has in plain words, `.notFound` apart from Off
+@MainActor @Test func theStatusLineNamesEachStateMacOSHasInPlainWords() {
+    let texts = [SMAppService.Status.enabled, .notRegistered, .requiresApproval, .notFound].map(loginStatusText)
+    #expect(texts == [S.settingsLaunchAtLoginEnabled(), S.settingsLaunchAtLoginOff(), S.settingsLaunchAtLoginApproval(),
+                      S.settingsLaunchAtLoginNotFound()])
+    #expect(Set(texts).count == 4)
+}
+
 /// Main-actor turns until `done` holds, at most about a second; a check that nothing happens waits the whole time.
 @MainActor private func turns(until done: () -> Bool = { false }) async {
     for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(5)) }

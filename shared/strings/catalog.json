@@ -525,6 +525,41 @@
         "mac"
       ]
     },
+    "settings.launch-at-login.status": {
+      "en": "Status: {0}",
+      "ru": "Состояние: {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.launch-at-login.enabled": {
+      "en": "On",
+      "ru": "Включено",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.launch-at-login.off": {
+      "en": "Off",
+      "ru": "Выключено",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.launch-at-login.approval": {
+      "en": "Turned off in Login Items",
+      "ru": "Выключено в объектах входа",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.launch-at-login.not-found": {
+      "en": "Not set up",
+      "ru": "Не настроено",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.shortcut": {
       "en": "Shortcut for Record and Stop",
       "ru": "Сочетание клавиш для записи и остановки"
