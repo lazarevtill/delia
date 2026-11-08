@@ -11,7 +11,7 @@ use crate::capture::{Capture, OpenError, Warnings, levels, warn};
 use crate::device::{default_device, device_id};
 use crate::live::{LiveBuffer, LiveParams};
 use crate::ring::{Packet, Ring};
-use crate::{SAMPLE_RATE, Source, WavWriter, config, lock};
+use crate::{DeviceWatch, SAMPLE_RATE, Source, WavWriter, config, lock};
 use delia_core::log::log;
 use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
 use std::io;
@@ -198,6 +198,9 @@ pub struct Track {
     live: Arc<Mutex<LiveBuffer>>,
     /// R36: closed by Pause until Resume; recovery (R16) waits too.
     paused: bool,
+    /// R16: set by the recording's device watch when Windows reports a change that may concern this source; `None`
+    /// without a watch, and then every refresh asks which device is the default.
+    changed: Option<Arc<AtomicBool>>,
 }
 
 impl Track {
@@ -260,7 +263,14 @@ impl Track {
             last_attempt: Instant::now(),
             live,
             paused: false,
+            changed: None,
         })
+    }
+
+    /// R16: from now on a refresh asks which device is the default only after `watch` reports a change that may
+    /// concern this source, or when the source records nothing and may reopen.
+    pub fn follow(&mut self, watch: &DeviceWatch) {
+        self.changed = Some(watch.mark(self.source));
     }
 
     /// R34: the source's newest stretch for the live transcript, as (its start in seconds on the recording's timeline,
@@ -313,22 +323,41 @@ impl Track {
     /// R16: reopens the source on its current device when its stream failed, its device disappeared or the default
     /// moved, `reopenAfterMs` or more after the previous attempt ended. A changed device is `disconnected` (R17).
     pub fn refresh(&mut self) {
+        let source = self.source;
+        self.refresh_with(|| default_device(source));
+    }
+
+    /// `refresh`, asking `look` for the source's default device; a test counts the asks.
+    fn refresh_with(&mut self, look: impl FnOnce() -> Option<cpal::Device>) {
         if self.paused {
             return;
         }
-        let current = default_device(self.source);
+        // Taken before the look, so a change reported during it is looked at again at the next refresh.
+        let changed = self
+            .changed
+            .as_ref()
+            .is_none_or(|changed| changed.swap(false, Ordering::Relaxed));
+        let waited = self.last_attempt.elapsed() >= Duration::from_millis(config().reopen_after_ms);
+        if !look_needed(changed, self.streaming(), waited) {
+            return;
+        }
+        let current = look();
         let current_id = current.as_ref().and_then(device_id);
         let failed = self.capture.as_ref().is_some_and(|c| c.error().is_some());
-        if failed || (self.capture.is_some() && current_id != self.opened) {
-            self.connected = false;
-            if !failed {
-                warn(
-                    &mut lock(&self.warnings),
-                    CaptureWarning::Disconnected,
-                    config().max_warnings_per_source,
-                );
-            }
+        if !failed && self.capture.is_some() && current_id != self.opened {
+            warn(
+                &mut lock(&self.warnings),
+                CaptureWarning::Disconnected,
+                config().max_warnings_per_source,
+            );
         }
+        self.connected = connected_after_look(
+            self.connected,
+            self.capture.is_some(),
+            failed,
+            self.opened.as_deref(),
+            current_id.as_deref(),
+        );
         let wait = Duration::from_millis(config().reopen_after_ms);
         if recovery_needed(
             self.capture.is_some(),
@@ -342,10 +371,14 @@ impl Track {
         }
     }
 
+    /// Whether the source records now: its stream is open, has not failed and is on the device it should be.
+    fn streaming(&self) -> bool {
+        self.connected && self.capture.as_ref().is_some_and(|c| c.error().is_none())
+    }
+
     pub fn status(&self) -> TrackStatus {
         let meter = lock(&self.meter);
-        let connected =
-            self.connected && self.capture.as_ref().is_some_and(|c| c.error().is_none());
+        let connected = self.streaming();
         let fresh = Duration::from_millis(config().monitor_interval_ms);
         TrackStatus {
             kind: self.source.kind(),
@@ -513,6 +546,31 @@ fn spawn_writer(
         })
 }
 
+/// R16: whether a refresh asks which device is the source's default: at once after a change Windows reported, so a
+/// moved default is `disconnected` at that refresh (R17); and while the source records nothing (no stream, a failed
+/// one, or one on a device no longer the default) once `reopenAfterMs` allows another open, since an open can fail
+/// for reasons no notification tells.
+fn look_needed(changed: bool, streaming: bool, waited: bool) -> bool {
+    changed || (!streaming && waited)
+}
+
+/// R16, R17: whether a source counts as connected after a look at its default device: its stream has not failed and
+/// is on the default, also when the default moved away and came back before `reopenAfterMs` allowed a reopen. With no
+/// stream, a look changes nothing; an open decides.
+fn connected_after_look(
+    was: bool,
+    open: bool,
+    failed: bool,
+    opened_id: Option<&str>,
+    current_id: Option<&str>,
+) -> bool {
+    if open {
+        !failed && opened_id == current_id
+    } else {
+        was
+    }
+}
+
 /// R16: whether a source needs reopening.
 fn recovery_needed(
     open: bool,
@@ -525,12 +583,17 @@ fn recovery_needed(
 
 #[cfg(test)]
 mod tests {
-    use super::{Channel, Track, TrackStatus, queue, recovery_needed, spawn_writer};
+    use super::{
+        Channel, Track, TrackStatus, connected_after_look, look_needed, queue, recovery_needed,
+        spawn_writer,
+    };
     use crate::capture::{OpenError, Packets, Warnings};
     use crate::ring::Ring;
     use crate::wav::temp_path;
     use crate::{SAMPLE_RATE, Source, config, read_wav};
     use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, mpsc};
     use std::time::{Duration, Instant};
 
@@ -1044,6 +1107,32 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+    // spec: recording R16 R17
+    #[test]
+    fn a_source_is_connected_again_when_its_default_comes_back_before_a_reopen() {
+        for (was, open, failed, from, to, expected) in [
+            // Recording on its default: stays connected.
+            (true, true, false, Some("buds"), Some("buds"), true),
+            // The default moved away: disconnected (R17), until `reopenAfterMs` allows a reopen (R16).
+            (true, true, false, Some("buds"), Some("speakers"), false),
+            (true, true, false, Some("buds"), None, false),
+            // It came back to the device the stream never left, before any reopen: connected again.
+            (false, true, false, Some("buds"), Some("buds"), true),
+            // A failed stream is not connected, wherever the default is.
+            (true, true, true, Some("buds"), Some("buds"), false),
+            (false, true, true, Some("buds"), Some("buds"), false),
+            // No stream: a look changes nothing, an open decides.
+            (false, false, false, None, Some("buds"), false),
+            (false, false, false, None, None, false),
+        ] {
+            assert_eq!(
+                connected_after_look(was, open, failed, from, to),
+                expected,
+                "was {was}, open {open}, failed {failed}, {from:?} → {to:?}"
+            );
+        }
+    }
+
     // spec: recording R16
     #[test]
     fn recovery_follows_failures_and_device_changes() {
@@ -1062,6 +1151,89 @@ mod tests {
                 "{from:?} → {to:?}"
             );
         }
+    }
+
+    // spec: recording R16
+    #[test]
+    fn a_source_looks_for_its_device_after_a_notification_or_when_it_may_reopen() {
+        for (changed, streaming, waited, expected) in [
+            // Recording on its device and nothing reported: no look, however long it has been.
+            (false, true, false, false),
+            (false, true, true, false),
+            // A change reported: a look at once, so a moved default is `disconnected` at this refresh (R17).
+            (true, true, false, true),
+            (true, true, true, true),
+            (true, false, false, true),
+            (true, false, true, true),
+            // Recording nothing (no stream, a failed one, or one on a device no longer the default): a look once
+            // `reopenAfterMs` allows another open, notified or not, since an open can fail for reasons no
+            // notification tells.
+            (false, false, false, false),
+            (false, false, true, true),
+        ] {
+            assert_eq!(
+                look_needed(changed, streaming, waited),
+                expected,
+                "changed {changed}, streaming {streaming}, waited {waited}"
+            );
+        }
+    }
+
+    // spec: recording R16 R36
+    #[test]
+    fn a_watched_source_looks_only_after_a_notification_or_on_its_reopen_wait() {
+        let path = temp_path("watched.wav");
+        let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
+        let changed = Arc::new(AtomicBool::new(false));
+        track.changed = Some(Arc::clone(&changed));
+        let looks = Cell::new(0);
+        let look = || {
+            looks.set(looks.get() + 1);
+            None
+        };
+        track.refresh_with(look);
+        assert_eq!(looks.get(), 0, "nothing reported, within reopenAfterMs");
+        changed.store(true, Ordering::Relaxed);
+        track.refresh_with(look);
+        assert_eq!(looks.get(), 1, "a change reported: one look");
+        assert!(!changed.load(Ordering::Relaxed), "the look took the mark");
+        track.refresh_with(look);
+        assert_eq!(looks.get(), 1);
+        track.last_attempt -= Duration::from_millis(config().reopen_after_ms);
+        track.refresh_with(look);
+        assert_eq!(looks.get(), 2, "no stream: the timed retry goes on");
+        track.refresh_with(look);
+        assert_eq!(
+            looks.get(),
+            2,
+            "that retry found no device: the next one waits"
+        );
+        // Paused: no look, and the mark waits for the first refresh after Resume.
+        assert!(track.pause_at(Duration::from_secs(1)));
+        changed.store(true, Ordering::Relaxed);
+        track.refresh_with(look);
+        assert_eq!(looks.get(), 2);
+        assert!(changed.load(Ordering::Relaxed));
+        drop(track);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R16
+    #[test]
+    fn a_source_that_follows_no_watch_looks_at_every_refresh() {
+        let path = temp_path("unwatched.wav");
+        let mut track = Track::new(Source::System, Instant::now(), &path).unwrap();
+        let looks = Cell::new(0);
+        let look = || {
+            looks.set(looks.get() + 1);
+            None
+        };
+        for _ in 0..3 {
+            track.refresh_with(look);
+        }
+        assert_eq!(looks.get(), 3);
+        drop(track);
+        std::fs::remove_file(path).unwrap();
     }
 
     // spec: recording R13 R17

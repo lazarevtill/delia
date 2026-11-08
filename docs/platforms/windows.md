@@ -30,7 +30,8 @@ The Windows app's identity, data folder, main window, tray icon and menu, island
   - Record/Stop and Export: an edge in `ButtonText`, as the other buttons have;
   - the selected note: `Highlight` with `HighlightText`, with `forced-color-adjust: none` so its text gets no backplate in the window colour;
   - the sidebar: only the current page's bar shows, in `Highlight`; the other links' bars are `Canvas`;
-  - the step list: only a failed step's bar shows, in `CanvasText`.
+  - the step list: only a failed step's bar shows, in `CanvasText`;
+  - a button or drop-down list while an action runs (`aria-disabled`), which is otherwise dimmed: its text and edge in `GrayText`, at full opacity, as Windows draws a disabled control.
 
   Everything else, text, buttons with a border, fields and focus rings, takes the theme's colours as WebView2 forces them; the selected note, which is not forced, keeps Chromium's own two-tone focus ring. This was checked with forced colours emulated through the DevTools protocol (`Emulation.setEmulatedMedia`), with a dark and a light colour scheme, focus rings included; a real contrast theme has not been tried.
 - No motion of Delia's own: the page has no CSS transitions or animations and no smooth scrolling, and the live transcript's jump to its bottom is instant; the island draws only at the recorder's reports and animates nothing. Windows' Animation effects setting has nothing of Delia's to stop; the island's buttons are Windows' own controls.
@@ -196,7 +197,7 @@ The window talks to the recorder, the notes and the settings through these comma
 - The loopback hears the playback mix before the master volume. Whether it still hears it while the output is muted or at zero volume is not verified.
 - While nothing plays, the loopback delivers no audio at all. The recording's timeline fills that time with silence (R13), and `system-audio-test` passes if the loopback opens and reports no stream error during the probe.
 - WASAPI flags the first packet of every stream as a discontinuity. It is not an `interrupted` warning, because nothing came before it. A loopback that starts delivering again after `loopbackIdleMs` or more with no packet was idle — nothing was playing — so its discontinuity is not a warning either; a discontinuity while packets were flowing stays `interrupted`.
-- While recording, each source's device is checked every `monitorIntervalMs`. A stream error, a device that is gone or a default that moved reopens the source on the current default (R16).
+- While recording, Delia is registered for Windows' endpoint notifications (`IMMNotificationClient` on an `IMMDeviceEnumerator`), from Record, before the devices open, until Stop. A notification only marks the sources it may concern, on Windows' thread, with no lock, allocation or log. The recorder's check every `monitorIntervalMs`, which also reports the levels, asks for a marked source's default device; a source that records nothing asks each time `reopenAfterMs` allows another open. A stream error, a device that is gone or a default that moved reopens the source on the current default (R16). If the registration fails, every check asks for both devices.
 - The microphone needs Windows Settings → Privacy & security → Microphone: "Microphone access" and "Let desktop apps access your microphone" on. With either off, the microphone is expected not to open — that path is not verified on real hardware — and `mic-test` then fails with `setup.fail.mic`, which names that page; Retry works once access is on. The computer's sound needs no permission.
 
 ## Speech chunk length
@@ -294,7 +295,7 @@ Delia's own threads at rest are three: the main thread, which runs Tauri's event
 - **After a recording,** with the window never opened: the thread pool runs a few work items, at five moments in the 7 minutes of the timeline run, after the Windows audio components the recording used; no Delia thread wakes.
 - **After a command from the window or the shortcut:** the tokio runtime Tauri starts at the first command keeps its workers, which did not wake at rest; a blocking thread wakes once to exit, after tokio's keep-alive of 10 s.
 - **Window open, which is not quiet:** the main thread woke about 6 times a second, in every second, with no CPU time Windows counted, in the same seconds as the Text Services Framework's monitor thread in the WebView2 browser process (`msctfmonitor.dll`), which suggests that one but does not show it; Chromium's thread pools in the WebView2 processes wake most. A hidden desktop is not the input desktop, so text services may behave otherwise on the screen.
-- **Recording, which is not quiet either:** the microphone's capture thread wakes at each WASAPI packet, about 100 times a second, and the loopback's not at all, as nothing played; each source's writer takes the ring every `writerPollMs` (10 ms), whether or not audio came, which Windows' timer makes about 68 times a second; the recorder's watch and the live transcript wake every second, and the main thread about 5 times a second for the tray menu and the island.
+- **Recording, which is not quiet either:** the microphone's capture thread wakes at each WASAPI packet, about 100 times a second, and the loopback's not at all, as nothing played; each source's writer takes the ring every `writerPollMs` (100 ms), whether or not audio came, about 10 times a second; the recorder's watch and the live transcript wake every second, and the main thread about 5 times a second for the tray menu and the island.
 
 ### Limits
 
