@@ -114,7 +114,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             island.levels = { try await recording.readLevels() }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                          island: island)
-            connectMicrophone(settings: appSettings, recording: recording, permissions: permissions)
+            // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
+            let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
+                                                hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
+            connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: realAudio)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts,

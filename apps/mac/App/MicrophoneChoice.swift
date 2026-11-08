@@ -63,13 +63,15 @@ extension MicrophoneList {
 }
 
 /// The app's composition of the choice, which `DeliaApp.swift` and the controller host's runtime both call: recording
-/// and the setup microphone test read it from `settings.json`.
-@MainActor func connectMicrophone(settings: AppSettings, recording: RecordingController, permissions: PermissionController) {
+/// and the setup microphone test read it from `settings.json`. Without `realAudio` (`launchUsesRealAudio`) the permission
+/// check has no probe, so it opens nothing, no source is allowed and Record opens none.
+@MainActor func connectMicrophone(settings: AppSettings, recording: RecordingController, permissions: PermissionController, realAudio: Bool,
+    probe: @escaping (CaptureSource, CaptureConfig, String, String?) async -> PermissionProbeResult = {
+        await probeSource($0, config: $1, name: $2, preferredMicrophone: $3)
+    }) {
     recording.preferredMicrophone = { settings.value.microphone?.uid }
     recording.recordsCallSound = { settings.value.recordCallSound }
-    permissions.probe = { source, config, name in
-        await probeSource(source, config: config, name: name, preferredMicrophone: settings.value.microphone?.uid)
-    }
+    permissions.probe = realAudio ? { source, config, name in await probe(source, config, name, settings.value.microphone?.uid) } : nil
 }
 
 extension AppRuntime {

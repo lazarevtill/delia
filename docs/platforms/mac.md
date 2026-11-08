@@ -237,6 +237,8 @@ After a change to `shared/strings/catalog.json`, run `python3 tools/delia.py str
 
 Started with the launch argument `-DeliaRunCheck <file>`, Delia writes the page its window shows, `home`, `note`, `settings` or `setup`, to that file whenever the window opens or changes page, and `closed` when it closes. So the check needs no Accessibility or Screen Recording access, and it sends no input: the quit is an Apple event. The check uses an isolated `_prive` data folder selected by the Debug-only `-DeliaCheckData` argument. Release refuses this argument (including a missing value) before data access, logs the public code `check-data-release` and exits 1; it never uses the real data folder instead. A Release build made for the UI check's timings with the `DELIA_UI_CHECK` compile condition ([The UI check](#the-ui-check)) accepts it as Debug does; the shipping Release is never built with it. From the repository root, after the Debug build, with no other Delia running:
 
+A check launch, one with any `-Delia…` argument (`-DeliaCheckData`, `-DeliaRunCheck`, `-DeliaUICheck`, `-DeliaInstanceCheck`, `-DeliaCaptureCheck`, `-DeliaTranscriptionCheck`), opens no real audio device, process tap or aggregate and starts no audio, so the checks agents run never touch the Mac's sound system: its permission check asks macOS nothing and opens nothing, both sources stay not checked (`PermissionController.State.notChecked`), and Record opens no source. A check that needs real devices opts in as the hardware tests do, with `DELIA_HW_TESTS=1` in its environment or the argument `-DeliaHardware YES`; the capture and transcription checks below do (`launchUsesRealAudio` in `apps/mac/App/StartupChecks.swift`, composed by `connectMicrophone`).
+
 The Debug `-DeliaInstanceCheck YES` hook reuses the validated startup recording configuration and closes the window only after its configured sleep succeeds. Configuration, sleep and cancellation failures write `error check-configuration`, `error check-sleep` or `error check-cancelled` and log that public code. Once an error is reported, subsequent page or close notifications cannot replace it with `closed`. A report write failure is logged as `run-check-write` and its numeric error code.
 
 The owner grants permissions to this app and closes other Delia instances first. Permission dialogs are owner actions; this check never answers one. Completing only os-version/disk-space no longer completes setup: both permission probes must pass, unless explicitly skipped. The first incomplete launch reports `home` and then `note`, once the blank note is made; later window visibility depends on all four saved steps.
@@ -245,7 +247,7 @@ The owner grants permissions to this app and closes other Delia instances first.
 mkdir -p _prive/capture/run-check
 capture_run=$(mktemp -d "$PWD/_prive/capture/run-check/run.XXXXXX")
 app=apps/mac/DerivedData/Build/Products/Debug/Delia.app
-"$app/Contents/MacOS/Delia" -DeliaCheckData "$capture_run/data" -DeliaCaptureCheck "$capture_run/reports" -DeliaRunCheck "$capture_run/window.txt"
+DELIA_HW_TESTS=1 "$app/Contents/MacOS/Delia" -DeliaCheckData "$capture_run/data" -DeliaCaptureCheck "$capture_run/reports" -DeliaRunCheck "$capture_run/window.txt"
 capture_status=$?
 cat "$capture_run"/reports/*/result.txt
 test "$capture_status" -eq 0
@@ -264,7 +266,7 @@ mkdir -p _prive/capture/run-check
 check_run=$(mktemp -d "$PWD/_prive/capture/run-check/transcription.XXXXXX")
 mkdir -p "$check_run/data" && cp -cR _prive/transcription/models-task10 "$check_run/data/models"
 app=apps/mac/DerivedData/Build/Products/Debug/Delia.app
-"$app/Contents/MacOS/Delia" -DeliaCheckData "$check_run/data" -DeliaTranscriptionCheck "$check_run/reports" -DeliaRunCheck "$check_run/window.txt"
+DELIA_HW_TESTS=1 "$app/Contents/MacOS/Delia" -DeliaCheckData "$check_run/data" -DeliaTranscriptionCheck "$check_run/reports" -DeliaRunCheck "$check_run/window.txt"
 check_status=$?
 cat "$check_run"/reports/*/result.txt
 test "$check_status" -eq 0

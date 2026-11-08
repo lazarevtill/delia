@@ -124,7 +124,7 @@ final class SetupController {
         case .available: apply(.userCompleted(id))
         case .muted, .denied, .unavailable:
             if runner.states.first(where: { $0.0 == id })?.1 == .done { apply(.rerun(id)) }
-        case .pending, .checking: break
+        case .pending, .checking, .notChecked: break
         }
     }
     func start() { apply(.start) }

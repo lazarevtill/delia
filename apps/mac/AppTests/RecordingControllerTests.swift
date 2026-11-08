@@ -1058,3 +1058,38 @@ func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async th
     runtime.transcription.noteSaved(settled) // its transcript arrived
     #expect(controller.notice == nil)
 }
+
+// A check launch (`-DeliaCheckData`, `-DeliaRunCheck`, `-DeliaUICheck`, `-DeliaTranscriptionCheck` and the like) opens no
+// real audio device unless it opts in as the hardware tests do: the composition gives the permission check no probe, so
+// it neither asks macOS nor opens a source, both sources are not checked, and none may record. With the opt-in, or in a
+// launch with no check argument, the probe is the one the composition was given.
+// docs/development/hardware-tests.md; spec: recording R25
+@MainActor @Test func aCheckLaunchWithoutTheHardwareOptInNeverProbesARealSource() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig()
+    for check in [["-DeliaCheckData", "/x"], ["-DeliaRunCheck", "/x"], ["-DeliaUICheck", "/x"], ["-DeliaTranscriptionCheck", "/x"],
+                  ["-DeliaCaptureCheck", "/x"], ["-DeliaInstanceCheck", "YES"]] {
+        let arguments = ["/Delia.app/Contents/MacOS/Delia"] + check
+        #expect(!launchUsesRealAudio(arguments: arguments, environment: [:], hardware: false), "\(check)")
+        #expect(launchUsesRealAudio(arguments: arguments, environment: ["DELIA_HW_TESTS": "1"], hardware: false), "\(check)")
+        #expect(launchUsesRealAudio(arguments: arguments + ["-DeliaHardware", "YES"], environment: [:], hardware: true), "\(check)")
+    }
+    #expect(launchUsesRealAudio(arguments: ["/Delia.app/Contents/MacOS/Delia"], environment: [:], hardware: false))
+    #expect(!launchUsesRealAudio(arguments: ["/Delia", "-DeliaCheckData", "/x"], environment: ["DELIA_HW_TESTS": "0"], hardware: false))
+    for real in [false, true] {
+        let permissions = PermissionController(config: config, name: "test"), asked = ControllerCounter(), probed = ControllerCounter()
+        permissions.authorizationStatus = { _ = asked.increment(); return .authorized }
+        let recording = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+        connectMicrophone(settings: AppSettings(dir: dir), recording: recording, permissions: permissions, realAudio: real,
+                          probe: { _, _, _, _ in _ = probed.increment(); return PermissionProbeResult(state: .opened, received: true, peak: 1) })
+        await permissions.firstLaunch()
+        await permissions.becameActive()
+        if real {
+            #expect(probed.value == 4 && asked.value == 2 && permissions.allowed == Set(CaptureSource.allCases))
+        } else {
+            #expect(probed.value == 0 && asked.value == 0, "a check launch asked macOS or opened a source")
+            #expect(permissions.microphone == .notChecked && permissions.system == .notChecked && permissions.allowed.isEmpty)
+        }
+    }
+}

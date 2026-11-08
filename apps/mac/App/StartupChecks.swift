@@ -54,6 +54,12 @@ func checkDataURL(_ path: String?, supplied: Bool = false, checkout: URL? = nil)
     #endif
 }
 
+/// Whether this launch may open real audio devices (docs/development/hardware-tests.md): a check launch, one with any
+/// `-Delia…` argument, never does unless it opts in as the hardware tests do, with `DELIA_HW_TESTS=1` or `-DeliaHardware YES`.
+func launchUsesRealAudio(arguments: [String], environment: [String: String], hardware: Bool) -> Bool {
+    hardware || environment["DELIA_HW_TESTS"] == "1" || !arguments.dropFirst().contains { $0.hasPrefix("-Delia") }
+}
+
 /// The UI check's data folder is new: absent, or empty as the check made it. A folder another run left can hold notes
 /// recovery would read and model sets the transcription would check, so it is refused before any controller exists.
 func requireFreshCheckData(_ url: URL) throws {

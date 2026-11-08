@@ -5,7 +5,8 @@ import DeliaCore
 import Observation
 
 @MainActor @Observable final class PermissionController {
-    enum State { case pending, checking, available, muted, denied, unavailable }
+    /// `notChecked`: a check launch without the hardware opt-in, which asks and opens nothing.
+    enum State { case pending, checking, available, muted, denied, unavailable, notChecked }
     private(set) var microphone: State = .pending
     private(set) var system: State = .pending
     private(set) var microphoneAccess = SourceAccess()
@@ -18,7 +19,9 @@ import Observation
     private var recheckSources = Set<CaptureSource>()
     private var waitingForRelease = Set<CaptureSource>()
     var authorizationStatus: () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .audio) }
-    var probe: (CaptureSource, CaptureConfig, String) async -> PermissionProbeResult = { await probeSource($0, config: $1, name: $2) }
+    /// Opens a source briefly to see that it works. Nil in a check launch without the hardware opt-in: nothing is asked or
+    /// opened, each source is `.notChecked`, and none may record.
+    var probe: ((CaptureSource, CaptureConfig, String) async -> PermissionProbeResult)? = { await probeSource($0, config: $1, name: $2) }
     var onSourceRelease: (CaptureSource, @escaping @Sendable () -> Void) -> Void = whenSourceReleased
     var update: ((CaptureSource, State) -> Void)?
     init(config: CaptureConfig, name: String) { self.config = config; self.name = name }
@@ -50,6 +53,13 @@ import Observation
         await check(request: false, sources: sources)
     }
     private func check(request: Bool, sources: Set<CaptureSource> = Set(CaptureSource.allCases)) async {
+        guard let probe else {
+            for source in sources {
+                if source == .microphone { microphone = .notChecked } else { system = .notChecked }
+                update?(source, .notChecked)
+            }
+            return
+        }
         guard !running else { return }; running = true
         defer {
             running = false
@@ -64,15 +74,15 @@ import Observation
             if request && auth == .notDetermined { granted = await requestMicrophone() }
             microphoneAccess.authorization = granted ? .authorized : (auth == .notDetermined && !request ? .unknown : .denied)
             if granted {
-                await checkSource(.microphone)
+                await checkSource(.microphone, probe)
             } else {
                 microphone = microphoneAccess.needsSettings ? .denied : .pending
                 update?(.microphone, microphone)
             }
         }
-        if sources.contains(.system) { await checkSource(.system) }
+        if sources.contains(.system) { await checkSource(.system, probe) }
     }
-    private func checkSource(_ source: CaptureSource) async {
+    private func checkSource(_ source: CaptureSource, _ probe: (CaptureSource, CaptureConfig, String) async -> PermissionProbeResult) async {
         // Record owns the interval from its click through cleanup retries and source opens.
         guard recordingStarts == 0 else {
             pendingSources.insert(source); recheckSources.insert(source)
