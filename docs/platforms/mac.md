@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, notch island, setup steps, note-store, audio capture and transcription modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, capture acceptance with store-scale and quiet-CPU evidence, the selected sherpa-onnx diarizer and its acceptance state, the measured rejection of FluidAudio's diarizer, and the live transcript's latency, WER, CPU and energy estimates on meeting files. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/speech-energy.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, notch island, setup steps, note-store, audio capture and transcription modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, capture acceptance with store-scale and quiet-CPU evidence, the selected sherpa-onnx diarizer and its acceptance state, the measured rejection of FluidAudio's diarizer, and the live transcript's latency, WER, CPU and energy estimates on meeting files. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/speech-energy.sh`, `apps/mac/scripts/ui-check.sh`.
 
 ## Identity
 
@@ -120,7 +120,7 @@ PermissionProbe retains failed close and partial-open resources and retries thei
 
 The ordinary deterministic tests pass, including separate cleanup diagnostics that preserve the original failure, rejection of nonzero or truncated pause intervals on both sources, precreated silent WAVs, incomplete Stop results, wrong WAV format and incompatible scoring normalization. Four opt-in hardware checks live in the nonshipping DeliaCaptureHardwareTests target; an opt-in 10,000-note measurement lives in DeliaStoreTests. [Hardware tests](../development/hardware-tests.md#mac-capture-checks) lists prerequisites, commands and owner artifacts. Skipping these tests is not hardware acceptance.
 
-On the Apple M3 Mac15,3 with 16 GB RAM, macOS 27.0.1 (26A434), a Debug store measurement listed **10,000 headers in 0.843022334 s** and loaded a **14,400-line, two-hour note in 0.495921542 s**, both within the unchanged one-second limit. Artifact: `_prive/capture/scale/A830B128-5F6D-46A9-92E1-A6EF677AFEE4/result.json`; command log: `_prive/capture/scale.txt`. Generation is outside both timings. Listing suspends its caller while the system worker pool reads and strictly validates independent bounded headers, then returns the complete sorted result. Recovery and retention keep synchronous listing within their serialized mutation operations; there is no index, full-note cache or idle listing worker. This measures the store, not notes-list rendering. The listing result has about 157 ms of margin on this machine; host load can affect it.
+On the Apple M3 Mac15,3 with 16 GB RAM, macOS 27.0.1 (26A434), a Debug store measurement listed **10,000 headers in 0.843022334 s** and loaded a **14,400-line, two-hour note in 0.495921542 s**, both within the unchanged one-second limit. Artifact: `_prive/capture/scale/A830B128-5F6D-46A9-92E1-A6EF677AFEE4/result.json`; command log: `_prive/capture/scale.txt`. Generation is outside both timings. Listing suspends its caller while the system worker pool reads and strictly validates independent bounded headers, then returns the complete sorted result. Recovery and retention keep synchronous listing within their serialized mutation operations; there is no index, full-note cache or idle listing worker. This measures the store; [the UI check](#the-ui-check) measures the window's list and note in Release. The listing result has about 157 ms of margin on this machine; host load can affect it.
 
 The Stop and Pause/Resume hardware gates remain **pending**. The available attempts failed because the microphone supplied no packets while the system source supplied packets. `_prive/capture/tone-and-stop.txt` is diagnostic evidence of each source's connected/packet state, not an accepted hardware result. Neither failed run wrote a PASS artifact. Microphone authorization reported authorized for the probe process, which did not establish that its real input could open. This is a hardware acceptance gap, not a synthetic-test failure. Both source permissions and actual input availability must be resolved by the owner before rerunning.
 
@@ -235,7 +235,7 @@ After a change to `shared/strings/catalog.json`, run `python3 tools/delia.py str
 
 ### The run check
 
-Started with the launch argument `-DeliaRunCheck <file>`, Delia writes the page its window shows, `home`, `note`, `settings` or `setup`, to that file whenever the window opens or changes page, and `closed` when it closes. So the check needs no Accessibility or Screen Recording access, and it sends no input: the quit is an Apple event. The check uses an isolated `_prive` data folder selected by the Debug-only `-DeliaCheckData` argument. Release refuses this argument (including a missing value) before data access, logs the public code `check-data-release` and exits 1; it never uses the real data folder instead. From the repository root, after the Debug build, with no other Delia running:
+Started with the launch argument `-DeliaRunCheck <file>`, Delia writes the page its window shows, `home`, `note`, `settings` or `setup`, to that file whenever the window opens or changes page, and `closed` when it closes. So the check needs no Accessibility or Screen Recording access, and it sends no input: the quit is an Apple event. The check uses an isolated `_prive` data folder selected by the Debug-only `-DeliaCheckData` argument. Release refuses this argument (including a missing value) before data access, logs the public code `check-data-release` and exits 1; it never uses the real data folder instead. A Release build made for the UI check's timings with the `DELIA_UI_CHECK` compile condition ([The UI check](#the-ui-check)) accepts it as Debug does; the shipping Release is never built with it. From the repository root, after the Debug build, with no other Delia running:
 
 The Debug `-DeliaInstanceCheck YES` hook reuses the validated startup recording configuration and closes the window only after its configured sleep succeeds. Configuration, sleep and cancellation failures write `error check-configuration`, `error check-sleep` or `error check-cancelled` and log that public code. Once an error is reported, subsequent page or close notifications cannot replace it with `closed`. A report write failure is logged as `run-check-write` and its numeric error code.
 
@@ -256,6 +256,58 @@ test "$capture_status" -eq 0
 Wait for this check to finish before reading its result. The required result is `PASS Record Stop note WAV close reopen`; any FAIL is a failure. CaptureRunCheck calls the same Record/Stop functions as the buttons, checks the actual persisted processing note and every enrolled WAV, and closes/reopens the app's own window with AppKit actions. The stop delay is 0.2 s and the maximum note duration 500 ms, from bundled mac-capture-checks.json. Every WAV must match stopSamples and fit within rounded endMs. No final transcript is expected.
 
 The check exits after verifying the reopened window. Then run `python3 apps/mac/scripts/instance-check.py`. Both checks use isolated data and no generated keyboard or mouse input; they never remove the owner's setup state.
+
+### The UI check
+
+`apps/mac/scripts/ui-check.sh` runs Delia's own window through its own actions, with synthetic notes only, and sends no keyboard or mouse input. From the repository root, after the Debug build, with no other Delia running:
+
+```bash
+apps/mac/scripts/ui-check.sh        # the Debug build
+apps/mac/scripts/ui-check.sh scale  # Release, 10,000 notes and a two-hour note, timed
+```
+
+The script starts the app with `-DeliaCheckData <run>/data -DeliaUICheck <run>/reports -DeliaRunCheck <run>/window.txt` in a new `_prive/capture/ui-check/run.*` folder. `scale` first builds Release with the `DELIA_UI_CHECK` compile condition into `apps/mac/DerivedData/UICheck`, reusing the package checkouts, and adds `-DeliaUIScale YES`. The check, `apps/mac/App/UIRunCheck.swift`, exists only in Debug and in that build. `-DeliaUICheck` without a validated `-DeliaCheckData` stops the launch as `check-data-invalid` (`UIRunCheckRules.requireIsolated`).
+
+The check's runtime is synthetic: setup does not start, and there is no permission probe, first-run note, login registration, global hot key, recheck on activation, or island fed by the recording feed. Nothing records. SwiftUI builds its accessibility nodes only once an assistive client asks for them, so the check asks Delia itself, through the client API on its own process, which needs no Accessibility permission. It reads the tree through the window's own accessibility calls (`apps/mac/App/WindowSnapshot.swift`), as VoiceOver reads it, a form control's title included. The steps, each of which fails the check:
+
+1. It saves `uiNotes` ready notes of `uiLines` lines (`shared/config/mac-capture-checks.json`), or `scaleNotes` with the newest at `scaleLines` lines in the scale mode, and four older ones for the page's messages: one with source warnings, a failed run, a run whose recording is gone, and a draft.
+2. It lists the notes and opens the window. The list counts once the sidebar's tree holds the newest row, measured at the start of the read that found it.
+3. It selects the newest note through `NotesLibrary.select`. The note counts once its first line has a laid-out frame and the window has drawn. The tree must hold that line, My notes, Export as Text…, Show Transcript and the sidebar's label. It writes `tree.txt` and `window.png`.
+4. It scrolls through `TranscriptViewport` and reads the view's real scroll geometry. Each time, the reader's line and offset must be kept, and the view must really be there:
+   - It scrolls to line 2 plus 15 points, and Jump to live must show.
+   - A live line lands above the reader.
+   - The final transcript replaces every id.
+   - The window closes and reopens.
+   - The page leaves for Home and comes back. The note is then read again as saved, so the reader is on the line at the same time.
+   - It presses Jump to live through the button's own accessibility action. The view must reach the bottom, and the button must go.
+   - A new live line arrives at the bottom and must be followed.
+5. It reads what the pages say:
+   - the warnings of a recorded note;
+   - the live transcript's stopped sentence, never its code;
+   - a failed run's sentence and Retry, never its code;
+   - a recording that is gone;
+   - a draft's Record and microphone button.
+6. It reads Settings: the launch-at-login switch and its status line, the shortcut field and its ⌃⌥⌘R, its two lines, the microphone picker and its choice, the call-sound switch, and the setup steps' names. Each control must have the label VoiceOver reads. It writes `settings-tree.txt`.
+7. It shows a synthetic recording on the island. It gives the island its own visibility and hover inputs, as the island's tests do, because a locked screen occludes every window. It reads the card: the mascot's label, the line, Stop, Pause and Open note. No capture runs, so the card shows no source rows. Then it reads notes-ready. It writes `island-tree.txt` and `island.png`.
+8. It reads the app's menu: New note ⌘N, Record ⌘R, Export as Text… ⌘E, Show Transcript ⌥⌘T, Settings ⌘, and About Delia. It writes `menu.txt`.
+9. Every label and value it read, and those menu titles, must pass `shared/config/plain-language.json` ([Strings](../development/strings.md#plain-words-on-the-mac)). Any that does not is listed in `plain.txt`.
+10. It writes `timings.json`: `notes`, `listSeconds`, `openSeconds`, `scale` and `build`. In the scale mode, both must be at most `scaleSeconds` (1 s).
+
+The result is `<reports>/<uuid>/result.txt`, from the capture check's report writer (`CaptureRunCheck.execute`). A pass reads `PASS UI select line close reopen anchor`, and the process exits 0. A failure also writes three files:
+
+- `failed.txt`: the step, and the transcript's and viewport's ids, counts and positions;
+- `failed-tree.txt`;
+- `failed-island-tree.txt`.
+
+The window's own views draw `window.png`, so materials and vibrant text come out darker than on screen. Use the image for the layout, not the colours.
+
+Measured on the owner's Apple M3 Mac15,3, macOS 27.0.1 (26A434), on AC power with the screen locked, with the Release build `scale`, 10,004 notes and a 14,400-line note:
+
+- The app's listing of the headers, as at launch, took 0.715 s.
+- Opening the window showed the newest row 0.311 s later.
+- The two-hour note opened in 0.411 s.
+
+Opening the window lists nothing. It shows the `ListedNote` headers the library read once at launch and has kept current since, so the 1 s window target counts from the window's opening. A store benchmark of the listing alone took 0.77 to 0.99 s on this Mac, in the `_prive` folder and in a temporary folder alike. About 140 µs of each note's open, read and close is the file system's, and the listing reads each header in parallel. The same Debug check took 0.06 s to show the list and 0.14 to 0.28 s to open the note. Artifacts: `_prive/capture/ui-check/run.0cn2f0/reports`.
 
 ## Speech reference accuracy
 

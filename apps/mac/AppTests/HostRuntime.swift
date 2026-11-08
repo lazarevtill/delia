@@ -29,6 +29,8 @@ import SwiftUI
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
     let login: LaunchAtLogin
+    /// The host is never the UI check's runtime.
+    let synthetic = false
     /// `list` stands in for the library's listing, and `removeRetainedFile` is the store's, so a test can hold either.
     init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil,
          removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) throws {

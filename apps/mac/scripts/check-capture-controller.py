@@ -38,13 +38,15 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      # The notch island, with the mascot's view it shows.
                      'apps/mac/App/Mascot/MascotView.swift', 'apps/mac/App/Island/IslandPanel.swift',
                      'apps/mac/App/Island/IslandController.swift', 'apps/mac/App/Island/IslandView.swift',
-                     'apps/mac/AppTests/IslandTests.swift']:
+                     'apps/mac/AppTests/IslandTests.swift',
+                     # The UI check's own assertions and the accessibility reader it uses.
+                     'apps/mac/App/UIRunCheckRules.swift', 'apps/mac/App/WindowSnapshot.swift', 'apps/mac/AppTests/UIRunCheckTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
     # The tests read these from the package root, as they read them from the checkout.
     for relative in ['shared/config/recording.json', 'shared/config/presence.json', 'shared/brand/tokens/delia-colours.json',
                      'shared/config/setup.json', 'shared/config/model-steps-mac.json', 'shared/config/transcription-mac.json',
                      'shared/config/speech.json', 'shared/config/models-mac.json', 'shared/config/net.json', 'shared/config/storage.json',
-                     'shared/config/mac-capture-checks.json', 'shared/config/shortcuts.json',
+                     'shared/config/mac-capture-checks.json', 'shared/config/shortcuts.json', 'shared/config/plain-language.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
         (package / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / relative, package / relative)

@@ -37,16 +37,20 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let shortcuts: ShortcutsConfig
     let microphones: MicrophoneList
     let login: LaunchAtLogin
+    /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps, permission probes, first-run
+    /// draft, login registration, island bridges or global hot key; the check drives the app itself.
+    let synthetic: Bool
     private(set) lazy var hotKeys = HotKey.Registry { [unowned self] in toggleRecording(self, library) }
     private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
-                 appSettings: AppSettings, shortcuts: ShortcutsConfig, microphones: MicrophoneList, login: LaunchAtLogin) {
+                 appSettings: AppSettings, shortcuts: ShortcutsConfig, microphones: MicrophoneList, login: LaunchAtLogin, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
         self.appSettings = appSettings; self.shortcuts = shortcuts; self.microphones = microphones; self.login = login
+        self.synthetic = synthetic
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -54,6 +58,13 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         do {
             let candidate = try checkDataURL(UserDefaults.standard.string(forKey: "DeliaCheckData"),
                 supplied: ProcessInfo.processInfo.arguments.contains("-DeliaCheckData"))
+            #if DEBUG || DELIA_UI_CHECK
+            let uiCheck = UserDefaults.standard.string(forKey: "DeliaUICheck")
+            do { try UIRunCheckRules.requireIsolated(checkData: candidate?.path, uiCheck: uiCheck) } catch { throw StartupFailure.checkDataInvalid }
+            let synthetic = uiCheck != nil
+            #else
+            let synthetic = false
+            #endif
             let app: AppConfig = try bundled("app")
             let config: CaptureConfig
             do { config = try bundled("recording"); try config.validate() }
@@ -104,7 +115,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts,
-                              microphones: MicrophoneList(limit: config.mac.microphoneChoices), login: login)
+                              microphones: MicrophoneList(limit: config.mac.microphoneChoices), login: login, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -159,20 +170,23 @@ private struct TrayLabel: View {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let runtime = AppRuntime.shared
         runtime.gate.install { [weak self] in self?.showWindow() }
-        runtime.setup.start()
+        let synthetic = runtime.synthetic
+        if !synthetic { runtime.setup.start() }
         runtime.installHotKey()
         // Launch at login is registered once setup is complete: at this launch, or when its last step ends (setup R18).
         // A check launch over its own data folder never registers the build it tests.
         if UserDefaults.standard.string(forKey: "DeliaCheckData") == nil { runtime.install(runtime.login.followSetup()) }
-        if !runtime.setup.completeAtLaunch { showWindow() }
+        if !runtime.setup.completeAtLaunch && !synthetic { showWindow() }
         runtime.install(Observed { runtime.feed.pauseStateChanged(runtime.recording.pauseState) })
         runtime.install(Observed { runtime.liveVisibility.window(onScreen: runtime.ui.windowOnScreen) })
         // The island follows the recording feed; showing the same summary again changes nothing.
         runtime.island.actions.open = { [weak self] in self?.openNote($0) }
-        runtime.install(Observed {
-            if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }
-            else if runtime.island.recording != nil { runtime.island.hide() }
-        })
+        if !synthetic {
+            runtime.install(Observed {
+                if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }
+                else if runtime.island.recording != nil { runtime.island.hide() }
+            })
+        }
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {
             instanceCheckTask = Task {
@@ -182,9 +196,11 @@ private struct TrayLabel: View {
             }
         }
         #endif
-        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in runtime.login.refresh(); await runtime.permissions.becameActive() }
-        })
+        if !synthetic {
+            observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+                Task { @MainActor in runtime.login.refresh(); await runtime.permissions.becameActive() }
+            })
+        }
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in runtime.recording.willSleep() }
@@ -203,6 +219,14 @@ private struct TrayLabel: View {
             // One listing, after recovery saved its notes; while setup was not complete at launch and there is no
             // note, a blank note opens (Mac design 12).
             await runtime.library.reload()
+            #if DEBUG || DELIA_UI_CHECK
+            if synthetic, let file = UserDefaults.standard.string(forKey: "DeliaUICheck") {
+                let outcome = await UIRunCheck.run(runtime: runtime, report: URL(filePath: file), scale: UserDefaults.standard.bool(forKey: "DeliaUIScale"),
+                    config: { try bundled("mac-capture-checks") }, plain: { try bundled("plain-language") },
+                    show: { [weak self] in self?.showWindow() }, window: { [weak self] in self?.window })
+                exit(outcome.exitStatus)
+            }
+            #endif
             if !runtime.setup.completeAtLaunch { await runtime.library.openFirstLaunchNote() }
             await runtime.permissions.firstLaunch()
             #if DEBUG

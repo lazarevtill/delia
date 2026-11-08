@@ -132,10 +132,14 @@ extension AppRuntime {
     var recordShortcut: Shortcut { appSettings.value.recordShortcut ?? shortcuts.recordStop.mac }
     /// Registers it, at launch and when Settings shows it unregistered. A taken one registers nothing and keeps the
     /// setting; Settings says so.
-    func installHotKey() {
+    /// Registers the Record/Stop shortcut; false when it could not be. The UI check's runtime registers none.
+    @discardableResult func installHotKey() -> Bool {
+        guard !synthetic else { return true }
         if let error = hotKeys.use(recordShortcut) {
             if case .taken = error { appLog.error("hot-key-taken") } else { appLog.error("hot-key-failed") }
+            return false
         }
+        return true
     }
 }
 

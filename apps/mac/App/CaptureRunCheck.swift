@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || DELIA_UI_CHECK
 import AppKit
 import DeliaAudio
 import DeliaCore
@@ -47,7 +47,8 @@ struct CaptureCheckOutcome {
             guard NSApp.windows.contains(where: { $0.isVisible }) else { throw CaptureRuleError.invalid }
         }
     }
-    static func execute(report directory: URL, write: (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
+    /// `label` names what a pass checked, on its PASS line.
+    static func execute(report directory: URL, label: String = "Record Stop note WAV close reopen", write: (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
                         check: () async throws -> Void) async -> CaptureCheckOutcome {
         let folder = directory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         let report = folder.appending(path: "result.txt")
@@ -63,7 +64,7 @@ struct CaptureCheckOutcome {
         do { try await check(); passed = true }
         catch { passed = false; log.error("capture-check-failed") }
         do {
-            try write(Data((passed ? "PASS Record Stop note WAV close reopen\n" : "FAIL capture check\n").utf8), report)
+            try write(Data((passed ? "PASS " + label + "\n" : "FAIL capture check\n").utf8), report)
         } catch {
             log.error("capture-check-report-write")
             return CaptureCheckOutcome(report: report, exitStatus: 1)

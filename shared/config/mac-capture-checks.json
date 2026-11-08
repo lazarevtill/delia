@@ -20,5 +20,7 @@
   "quietSamples": 600,
   "quietIntervalMs": 1000,
   "delayedTeardownSeconds": 0.75,
-  "uiAutosaveMs": 600
+  "uiAutosaveMs": 600,
+  "uiNotes": 3,
+  "uiLines": 80
 }

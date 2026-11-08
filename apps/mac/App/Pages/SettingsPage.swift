@@ -32,8 +32,7 @@ struct SettingsPage: View {
         .onAppear {
             // A shortcut that could not be registered is tried again each time Settings shows.
             guard runtime.hotKeys.current == nil else { return }
-            runtime.installHotKey()
-            problem = runtime.hotKeys.current == nil ? S.settingsShortcutInUse(runtime.recordShortcut.display) : nil
+            problem = runtime.installHotKey() ? nil : S.settingsShortcutInUse(runtime.recordShortcut.display)
         }
     }
     /// Registered first, saved while both registrations exist, then the old one is released (recording R28).

@@ -1,0 +1,361 @@
+// The UI check (docs/platforms/mac.md, The UI check): `-DeliaUICheck <dir>` with a validated `-DeliaCheckData`, on the
+// synthetic runtime. Synthetic notes only, the app's own actions only, its own window image and accessibility tree;
+// no input is sent to the desktop. `-DeliaUIScale YES` adds the 10,000-note list and two-hour note timings.
+#if DEBUG || DELIA_UI_CHECK
+import AppKit
+import DeliaCore
+import DeliaNotes
+import DeliaStore
+import Foundation
+
+/// The check's values in `shared/config/mac-capture-checks.json`.
+struct UICheckConfig: Decodable {
+    let timeoutSeconds: Double
+    let pollMs: Int
+    let uiNotes: Int
+    let uiLines: Int
+    let scaleNotes: Int
+    let scaleLines: Int
+    let scaleLineMs: Int
+    let scaleSeconds: Double
+}
+
+@MainActor enum UIRunCheck {
+    static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
+                    show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?) async -> CaptureCheckOutcome {
+        await CaptureRunCheck.execute(report: report, label: "UI select line close reopen anchor") {
+            let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window)
+            do { try await run.all(scale: scale) }
+            catch {
+                // The step that did not hold, for the owner; the check's own names only.
+                try? Data(("FAIL at " + run.step + "\n" + run.state + "\n").utf8).write(to: report.appending(path: "failed.txt"))
+                if let w = window() { try? accessibilityTree(w, descend: run.descend).write(to: report.appending(path: "failed-tree.txt"), atomically: true, encoding: .utf8) }
+                if let panel = NSApp.windows.first(where: { $0 is IslandPanel && $0.isVisible && $0.contentView != nil }) {
+                    try? accessibilityTree(panel).write(to: report.appending(path: "failed-island-tree.txt"), atomically: true, encoding: .utf8)
+                }
+                throw error
+            }
+        }
+    }
+}
+
+@MainActor private final class UIRun {
+    let runtime: AppRuntime, report: URL, config: UICheckConfig, plain: PlainWords
+    let show: @MainActor () -> Void, window: @MainActor () -> NSWindow?
+    private(set) var step = "start"
+    /// The transcript's and the viewport's state, for a failure's report: ids, counts and positions only.
+    var state: String {
+        let v = runtime.viewport, m = runtime.transcription.transcript
+        return "transcript \(m.noteID ?? "-") lines \(m.lines.count) follow \(m.follow) | viewport \(v.noteID ?? "-") frames \(v.frames.count) "
+            + "visible \(v.visible) content \(v.contentHeight) bottom \(v.atBottom) first \(v.firstVisibleID ?? "-") pending \(String(describing: v.pending)) "
+            + "requested \(String(describing: v.requestedY)) anchor \(String(describing: v.anchor)) generation \(v.restoreGeneration) "
+            + ["l0", "l2", "f0", "f1", "f2"].compactMap { id in v.frames[id].map { "\(id) \($0.minY)–\($0.maxY)" } }.joined(separator: " ")
+    }
+    /// Which nodes a read goes into: in the scale mode not the 10,000 rows of the sidebar, which AppKit would create
+    /// views for, after the list's own timed read.
+    private(set) var descend: (AccessibilityNode) -> Bool = { _ in true }
+    /// Every visible text that is not plain, with why.
+    private var unplain: Set<String> = []
+    private let clock = ContinuousClock()
+    private var model: TranscriptModel { runtime.transcription.transcript }
+    private var viewport: TranscriptViewport { runtime.viewport }
+
+    init(runtime: AppRuntime, report: URL, config: UICheckConfig, plain: PlainWords,
+         show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?) {
+        self.runtime = runtime; self.report = report; self.config = config; self.plain = plain; self.show = show; self.window = window
+    }
+
+    func all(scale: Bool) async throws {
+        let count = scale ? config.scaleNotes : config.uiNotes
+        askOwnAccessibility()
+        try await notes(count: count, scale: scale)
+        if scale { descend = { $0.role != "AXOutline" } }
+        let (readSeconds, listSeconds, openSeconds) = try await listAndOpen(count: count)
+        step = "timings"
+        #if DEBUG
+        let build = "debug"
+        #else
+        let build = "release"
+        #endif
+        let result: [String: Any] = ["notes": count + 4, "readSeconds": readSeconds, "listSeconds": listSeconds, "openSeconds": openSeconds,
+                                     "scale": scale, "build": build]
+        try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]).write(to: report.appending(path: "timings.json"))
+        if scale { try require(listSeconds <= config.scaleSeconds && openSeconds <= config.scaleSeconds, "scale") }
+        try await scroll(String(count * 1000))
+        try await warnings()
+        try await settings()
+        try await island(String(count * 1000))
+        try menu()
+        if !unplain.isEmpty {
+            try (unplain.sorted().joined(separator: "\n") + "\n").write(to: report.appending(path: "plain.txt"), atomically: true, encoding: .utf8)
+        }
+        try require(unplain.isEmpty, "plain")
+        await runtime.saver.flush()
+    }
+
+    // MARK: The synthetic notes
+
+    private func lines(_ count: Int, id: String = "l", text: String = "Synthetic line") -> [NoteLine] {
+        (0..<count).map { NoteLine(id: "\(id)\($0)", speaker: "me", startMs: ms($0), endMs: ms($0 + 1), text: "\(text) \($0)") }
+    }
+    private func ms(_ line: Int) -> Int64 { Int64(line * config.scaleLineMs) }
+
+    /// `count` ready notes "Synthetic 1"…, newest last, each with `uiLines` lines (the newest with `scaleLines` in the
+    /// scale mode), and four older ones for the page's messages: warnings, a failed run, audio that is gone and a draft.
+    private func notes(count: Int, scale: Bool) async throws {
+        step = "notes"
+        let store = runtime.recording.store, me = [NoteSpeaker(id: "me", name: "Synthetic", color: 0, isMe: true)]
+        func save(_ startMs: Int64, _ title: String, lines: Int, _ change: (inout StoredNote) -> Void = { _ in }) async throws {
+            var note = try await store.create(startMs: startMs, title: title, startLocal: "2026-11-06 10:00", status: .ready)
+            note.body.speakers = me; note.body.lines = self.lines(lines)
+            note.header.endMs = startMs + ms(lines)
+            change(&note)
+            try await store.save(note)
+        }
+        try await save(1, "Synthetic warnings", lines: 3) {
+            $0.header.recorded = [.microphone, .system]
+            $0.header.sources[0].warnings = [.interrupted]; $0.header.sources[1].warnings = [.disconnected]
+        }
+        try await save(2, "Synthetic failed", lines: 0) {
+            $0.header.status = .failed; $0.header.recorded = [.microphone]; $0.body.error = NoteFailure(code: "decode-failed")
+        }
+        try await save(3, "Synthetic gone", lines: 0) {
+            $0.header.status = .failed; $0.header.recorded = [.microphone]; $0.body.error = NoteFailure(code: "audio-missing")
+        }
+        try await save(4, "Synthetic draft", lines: 0) { $0.body.speakers = []; $0.header.endMs = nil }
+        for index in 1...count {
+            try await save(Int64(index) * 1000, "Synthetic \(index)", lines: index == count && scale ? config.scaleLines : config.uiLines)
+        }
+    }
+
+    // MARK: The list and the note, timed
+
+    /// The notes are listed first, as the app lists them once at launch (`readSeconds`); opening the window shows the
+    /// headers the library holds. The list counts from opening the window until the sidebar's accessibility tree holds
+    /// the newest row, measured at the start of the read that found it (the read itself is not counted); the note counts
+    /// once its first line has a laid-out frame and the window has drawn it, and the tree then shows it.
+    private func listAndOpen(count: Int) async throws -> (read: Double, list: Double, open: Double) {
+        let newest = "Synthetic \(count)", last = String(count * 1000)
+        let readStart = clock.now
+        await runtime.library.reload()
+        let readSeconds = seconds(readStart.duration(to: clock.now))
+        let listStart = clock.now
+        show()
+        var shown = listStart
+        try await until("list") {
+            let started = clock.now
+            guard let w = window(), UIRunCheckRules.shows(accessibilityNodes(w, stop: { n, _ in n.label.contains(newest) || n.value.contains(newest) }), newest)
+            else { return false }
+            shown = started; return true
+        }
+        let listSeconds = seconds(listStart.duration(to: shown))
+        let openStart = clock.now
+        await runtime.library.select(last)
+        try await until("open") { model.noteID == last && viewport.noteID == last && viewport.frames["l0"] != nil }
+        await frame()
+        let openSeconds = seconds(openStart.duration(to: clock.now))
+        try await until("open-tree") { UIRunCheckRules.shows(nodes(), "Synthetic line 0") }
+        let page = [S.notesMyNotes(), S.noteExport(), S.noteTranscriptShow(), S.navLabel()]
+        try await until("note-page") { let all = nodes(); return page.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        guard let w = window() else { throw UICheckFailure.step("open-window") }
+        try accessibilityTree(w, descend: descend).write(to: report.appending(path: "tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "window.png"))
+        return (readSeconds, listSeconds, openSeconds)
+    }
+
+    // MARK: Scrolling: the anchor, the final transcript, close and reopen, Jump to live and follow
+
+    private func scroll(_ last: String) async throws {
+        guard var recording = runtime.library.selected, recording.header.id == last else { throw UICheckFailure.step("scroll-note") }
+        // The note is shown as the one recording, so the page offers Jump to live while the reader is above the bottom.
+        recording.header.status = .recording
+        runtime.feed.noteChanged(recording)
+        try require(viewport.contentHeight > viewport.visible.height + 100, "scroll-tall")
+        // The reader scrolls to line 2 with a 15-point offset, through the app's own scroll controller.
+        guard let row2 = viewport.frames["l2"] else { throw UICheckFailure.step("scroll-row") }
+        viewport.requestedY = row2.minY + 15
+        try await until("scroll-read") { viewport.requestedY == nil && viewport.anchor?.timeMs == ms(2) && !viewport.atBottom }
+        await frame()
+        let before = viewport.anchor
+        try require(UIRunCheckRules.anchorKept(before: ViewportAnchor(timeMs: ms(2), offset: 15), after: before), "scroll-offset")
+        try await until("jump-shown") { UIRunCheckRules.shows(nodes(), S.notesJumpToLive()) }
+        // A live line lands above the reader, so every row below it moves down; the reader's place stays.
+        let live = NoteLine(id: "live-microphone-0", speaker: "me", startMs: ms(1) - ms(1) / 2, endMs: ms(1), text: "Synthetic live line")
+        try apply(.live(.microphone, [live], model.speakers), last)
+        try await settled("live-anchor")
+        try require(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && placed("l2", before), "live-anchor")
+        // The final transcript replaces every id; the reader stays on the line at the same time.
+        let kept = model.lines.filter { !$0.id.hasPrefix("live-") }
+        let end = kept.map(\.endMs).max() ?? 0
+        let final = kept.enumerated().map { i, l in NoteLine(id: "f\(i)", speaker: l.speaker, startMs: l.startMs, endMs: l.endMs, text: "Synthetic final \(i)") }
+            + [NoteLine(id: "f\(kept.count)", speaker: "me", startMs: end, endMs: end + ms(1), text: "Synthetic final line")]
+        try require(Set(final.map(\.id)).count == final.count && zip(final, final.dropFirst()).allSatisfy { $0.startMs <= $1.startMs }, "final-rows")
+        try apply(.replace(BuiltTranscript(speakers: model.speakers, lines: final)), last)
+        try await settled("final-anchor") { viewport.frames["f2"] != nil }
+        try require(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && viewport.firstVisibleID == "f2" && placed("f2", before), "final-anchor")
+        // Close and reopen: a new window, a new layout, and the same place.
+        let generation = viewport.restoreGeneration
+        window()?.performClose(nil)
+        try await until("close") { window() == nil }
+        show()
+        try await until("reopen") {
+            window()?.isVisible == true && runtime.library.selection == .note(last) && viewport.restoreGeneration > generation
+                && viewport.pending == nil && viewport.frames["f2"] != nil
+        }
+        await frame()
+        try require(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && placed("f2", before), "reopen-anchor")
+        // Leave the note for another page and come back: the note is read again as saved (its first lines), and the
+        // reader is on the line at the same time, at the same offset.
+        let left = viewport.restoreGeneration
+        runtime.library.selection = .page(.home)
+        try await until("leave") { window()?.title == S.pageHome() }
+        await runtime.library.select(last)
+        try await until("return") { viewport.restoreGeneration > left && viewport.pending == nil && viewport.frames["l2"] != nil }
+        await frame()
+        try require(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && placed("l2", before), "return-anchor")
+        runtime.feed.noteChanged(recording) // the note read again is the recording one again
+        // Jump to live, pressed through the button's own accessibility action, returns to the bottom and hides itself.
+        guard let w = window() else { throw UICheckFailure.step("jump-window") }
+        try require(pressAccessibilityElement(w, label: S.notesJumpToLive()), "jump-press")
+        try await until("jump-bottom") { viewport.atBottom && !UIRunCheckRules.shows(nodes(), S.notesJumpToLive()) }
+        // At the bottom, a new live line is followed.
+        let newest = NoteLine(id: "live-microphone-1", speaker: "me", startMs: end + ms(1), endMs: end + ms(2), text: "Synthetic newest line")
+        try apply(.live(.microphone, [newest], model.speakers), last)
+        try await until("follow") { model.follow == .bottom && viewport.frames[newest.id] != nil && viewport.atBottom }
+        await frame()
+        try require(viewport.atBottom && UIRunCheckRules.shows(nodes(), "Synthetic newest line"), "follow")
+        runtime.feed.ended()
+    }
+    /// A transcript update as the coordinator sends one: stamped for the selection, with the reader's place just before.
+    private func apply(_ delta: TranscriptDelta, _ id: String) throws {
+        guard let stamp = model.stamp(id) else { throw UICheckFailure.step("stamp") }
+        model.apply(delta, stamp: stamp, wasAtBottom: viewport.atBottom, anchor: viewport.anchor)
+    }
+    /// The view restored the reader's place: the restore is done and the window drew it.
+    private func settled(_ name: String, _ also: () -> Bool = { true }) async throws {
+        try await until(name) { viewport.pending == nil && viewport.requestedY == nil && also() }
+        await frame()
+    }
+    /// The real scroll position is the anchor's row top plus its offset, from the geometry the view reported.
+    private func placed(_ id: String, _ anchor: ViewportAnchor?) -> Bool {
+        guard let frame = viewport.frames[id], let anchor else { return false }
+        return abs(viewport.visible.minY - (frame.minY + CGFloat(anchor.offset))) < 1
+    }
+
+    // MARK: What the pages say
+
+    private func warnings() async throws {
+        let microphone = S.recordSourceMicrophone(), system = S.recordSourceSystem()
+        try await page("1", "warnings", [warningText(.interrupted, name: microphone), warningText(.disconnected, name: system)])
+        // The live transcript stopped on a failure while this note records: one sentence, never the code.
+        guard var recording = runtime.library.selected else { throw UICheckFailure.step("live-note") }
+        recording.header.status = .recording
+        runtime.feed.noteChanged(recording); runtime.feed.liveWarning("live-save-failed")
+        try await until("live-stopped") { UIRunCheckRules.shows(nodes(), S.noteLiveStopped()) }
+        try require(!UIRunCheckRules.shows(nodes(), "live-save-failed"), "live-code")
+        runtime.feed.ended()
+        try await page("2", "failed", [S.noteFailedRetry(), S.notesActionRetry()])
+        try require(!UIRunCheckRules.shows(nodes(), "decode-failed"), "failed-code")
+        try await page("3", "gone", [S.notesErrorAudioMissing()])
+        try await page("4", "draft", [S.recordStart(), S.captureSourceState(microphone, ""), S.notesMyNotes()])
+    }
+    private func page(_ id: String, _ name: String, _ texts: [String]) async throws {
+        await runtime.library.select(id)
+        try await until(name) { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+    }
+    private func settings() async throws {
+        runtime.library.selection = .page(.settings)
+        let texts = [S.settingsLaunchAtLogin(), S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsShortcut(),
+                     runtime.recordShortcut.display, S.settingsShortcutDetail(), S.settingsShortcutHint(), S.settingsRecording(),
+                     S.recordSourceMicrophone(), S.settingsCallSound(), S.setupStepOsVersion(), S.setupStepFreeSpace()]
+        try await until("settings") { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        // Each control has the label VoiceOver reads.
+        let controls = [("AXCheckBox", S.settingsLaunchAtLogin()), ("AXCheckBox", S.settingsCallSound()), ("AXPopUpButton", S.recordSourceMicrophone()),
+                        ("AXTextField", S.settingsShortcut())]
+        let all = nodes()
+        try require(controls.allSatisfy { role, label in all.contains { $0.role == role && $0.label == label } }, "settings-labels")
+        if let w = window() { try accessibilityTree(w, descend: descend).write(to: report.appending(path: "settings-tree.txt"), atomically: true, encoding: .utf8) }
+    }
+
+    // MARK: The island
+
+    private func island(_ last: String) async throws {
+        // No capture runs, so the island reads no source; its card shows the line and its buttons.
+        let island = runtime.island
+        island.showRecording(RecordingSummary(noteID: last, startMs: nowMs() - 65_000, newestLine: "Synthetic live line"))
+        // The island's own inputs, as its occlusion notification and tracking area send them; a locked screen
+        // occludes every window, so the check gives them again until the card is open rather than wait for the
+        // window server's word.
+        try await until("island-card") { island.visibilityChanged(true); island.pointerInside(true); return island.hoverCardVisible }
+        guard let panel = islandPanel() else { throw UICheckFailure.step("island-panel") }
+        await frame(panel)
+        let texts = [S.islandMascotRecording(), "Synthetic live line", S.recordStop(), S.recordPause(), S.islandOpen()]
+        try await until("island-texts") { let all = read(accessibilityNodes(panel)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        try accessibilityTree(panel).write(to: report.appending(path: "island-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(panel).write(to: report.appending(path: "island.png"))
+        island.pointerInside(false); island.hide()
+        island.showReady(noteID: last)
+        try await until("island-ready") {
+            guard let panel = islandPanel() else { return false }
+            let all = read(accessibilityNodes(panel))
+            return UIRunCheckRules.shows(all, S.islandNotesReady()) && UIRunCheckRules.shows(all, S.islandMascotReady())
+        }
+        island.hide()
+    }
+
+    /// The island's panel on screen; a dismissed one stays in the app's windows, empty, until it is released.
+    private func islandPanel() -> NSWindow? { NSApp.windows.first { $0 is IslandPanel && $0.isVisible && $0.contentView != nil } }
+
+    // MARK: The app's menu
+
+    /// The app's commands are in the menu bar with their keys (Mac design 6), read from the app's own menu.
+    private func menu() throws {
+        step = "menu"
+        NSApp.mainMenu?.update()
+        func items(_ menu: NSMenu?) -> [NSMenuItem] { (menu?.items ?? []).flatMap { [$0] + items($0.submenu) } }
+        let all = items(NSApp.mainMenu)
+        let lines = all.map { $0.title + (($0.keyEquivalent.isEmpty) ? "" : " ⌘" + $0.keyEquivalent) + ($0.isEnabled ? "" : " (disabled)") }
+        try (lines.joined(separator: "\n") + "\n").write(to: report.appending(path: "menu.txt"), atomically: true, encoding: .utf8)
+        let commands: [(String, String, NSEvent.ModifierFlags)] = [(S.noteNew(), "n", [.command]), (S.recordStart(), "r", [.command]),
+            (S.noteExport(), "e", [.command]), (S.noteTranscriptShow(), "t", [.command, .option]), (S.pageSettings(), ",", [.command])]
+        for (title, key, modifiers) in commands {
+            try require(all.contains { $0.title == title && $0.keyEquivalent == key && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == modifiers },
+                        "menu " + title)
+        }
+        try require(all.contains { $0.title == S.appAbout() }, "menu about")
+        for title in [S.noteNew(), S.recordStart(), S.noteExport(), S.noteTranscriptShow(), S.appAbout()] { check(title) }
+    }
+
+    // MARK: Reading and waiting
+
+    /// The window's nodes, with each text checked for plain words.
+    private func nodes() -> [AccessibilityNode] { read(window().map { accessibilityNodes($0, descend: descend) } ?? []) }
+    @discardableResult private func read(_ nodes: [AccessibilityNode]) -> [AccessibilityNode] {
+        for node in nodes { check(node.label); check(node.value) }
+        return nodes
+    }
+    private func check(_ text: String) {
+        let found = UIRunCheckRules.problems(text, plain)
+        if !found.isEmpty { unplain.insert(text + " -> " + found.joined(separator: ", ")) }
+    }
+    private func require(_ ok: Bool, _ name: String) throws {
+        step = name
+        if !ok { throw UICheckFailure.step(name) }
+    }
+    private func until(_ name: String, _ condition: () -> Bool) async throws {
+        step = name
+        let limit = clock.now + .seconds(config.timeoutSeconds)
+        while !condition() {
+            guard clock.now < limit else { throw UICheckFailure.step(name) }
+            try await Task.sleep(for: .milliseconds(config.pollMs))
+        }
+    }
+    /// A rendered-frame barrier: the window draws what it has, then one main-queue turn passes.
+    private func frame(_ target: NSWindow? = nil) async {
+        (target ?? window())?.contentView?.displayIfNeeded()
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { c.resume() } }
+    }
+    private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
+}
+
+#endif

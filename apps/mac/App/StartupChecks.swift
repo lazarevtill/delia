@@ -15,7 +15,8 @@ enum StartupFailure: String, Error {
 }
 
 func checkDataURL(_ path: String?, supplied: Bool = false, checkout: URL? = nil) throws -> URL? {
-    #if DEBUG
+    // A Release build accepts an isolated folder only when it is built for the UI check's timings (`DELIA_UI_CHECK`).
+    #if DEBUG || DELIA_UI_CHECK
     guard let path else {
         if supplied { throw StartupFailure.checkDataInvalid }
         return nil
