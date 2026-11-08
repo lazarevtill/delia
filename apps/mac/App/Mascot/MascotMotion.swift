@@ -1,5 +1,5 @@
-// The mascot's clocks (Mac design 6, docs/brand/motion.md): one blink at a time while a recording is open, the end of
-// the ready turn, and the wave's cap of `waveFps` redraws a second. Nothing is scheduled at rest or while she is hidden.
+// The mascot's clocks (Mac design 6, docs/brand/motion.md): one blink at a time while she is visible, the end of the
+// ready turn, and the wave's cap of `waveFps` redraws a second. Nothing is scheduled while she is hidden.
 
 import Foundation
 import Observation
@@ -12,12 +12,12 @@ enum MascotState: Equatable {
     case ready(since: Date)
 }
 
-/// Whether she may blink: only while visible, with motion allowed, and listening or paused.
+/// Whether she may blink: only while visible, with motion allowed, and never while the ready check turns.
 func blinkAllowed(_ state: MascotState, visible: Bool, reduceMotion: Bool) -> Bool {
     guard visible, !reduceMotion else { return false }
     switch state {
-    case .listening, .paused: return true
-    case .idle, .ready: return false
+    case .idle, .listening, .paused: return true
+    case .ready: return false
     }
 }
 

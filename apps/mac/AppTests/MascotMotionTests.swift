@@ -33,16 +33,17 @@ private func presence() throws -> PresenceConfig {
 
 private let start = Date(timeIntervalSinceReferenceDate: 1000)
 
-// docs/brand/motion.md, Mac mascot view: blinks only while a recording is open and she is visible with motion
-@Test func blinksAreAllowedOnlyWhileListeningOrPausedVisibleAndMoving() {
-    for state in [MascotState.listening(level: 0.3), .paused] {
+// docs/brand/motion.md, Mac mascot view: blinks at rest and while a recording is open, only while she is visible with
+// motion; never while the ready check turns
+@Test func blinksAreAllowedOnlyWhileVisibleAndMovingAndNeverWhenReady() {
+    for state in [MascotState.idle, .listening(level: 0.3), .paused] {
         #expect(blinkAllowed(state, visible: true, reduceMotion: false))
         #expect(!blinkAllowed(state, visible: false, reduceMotion: false) && !blinkAllowed(state, visible: true, reduceMotion: true))
     }
-    for state in [MascotState.idle, .ready(since: start)] { #expect(!blinkAllowed(state, visible: true, reduceMotion: false)) }
+    #expect(!blinkAllowed(.ready(since: start), visible: true, reduceMotion: false))
 }
 
-// docs/brand/motion.md, Mac mascot view: one blink at a time, cancelled when the recording ends or she is hidden
+// docs/brand/motion.md, Mac mascot view: one blink at a time, cancelled when she is hidden
 @MainActor @Test func aBlinkRunsWhileRecordingAndIsCancelledWhenItsStateEnds() async throws {
     let p = try presence(), waits = Waits(), ticks = Ticks(), motion = MascotMotion(sleep: waits.sleep, clock: ticks.now)
     defer { motion.stop() }
@@ -50,7 +51,7 @@ private let start = Date(timeIntervalSinceReferenceDate: 1000)
         ticks.elapsed = .seconds(seconds)
         motion.update(state, visible: visible, reduceMotion: false, presence: p, now: start.addingTimeInterval(seconds))
     }
-    update(.idle, at: 0)
+    update(.idle, visible: false, at: 0)
     #expect(!motion.scheduled)
     update(.listening(level: 0.2), at: 1)
     await until { waits.durations.count == 1 }
@@ -59,7 +60,7 @@ private let start = Date(timeIntervalSinceReferenceDate: 1000)
     waits.release(0)
     await until { motion.blinking }
     #expect(motion.blinking && waits.durations.count == 2 && waits.durations[1] == .milliseconds(p.blinkMs))
-    update(.idle, at: 3) // the recording ends while her eyes are closed
+    update(.idle, visible: false, at: 3) // the window closes as the recording ends, while her eyes are closed
     #expect(!motion.blinking && !motion.scheduled)
     await until { waits.cancelled == 1 }
     #expect(waits.cancelled == 1)

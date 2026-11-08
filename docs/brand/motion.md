@@ -23,16 +23,16 @@ The idle and ready SVGs disable their CSS animations under `prefers-reduced-moti
 
 ## Mac mascot view
 
-`MascotView` draws her in a `Canvas` from `delia-base.svg`, `delia-recording.svg` and `delia-ready.svg`, sized to fit its frame, with the timings of `shared/config/presence.json`. Her clocks are in `MascotMotion`: one blink, the end of the ready turn and the wave's cap. A `TimelineView` drives frames only for the ready turn, and only while the view is visible; at rest no timer runs. The Canvas redraws only when the frame it draws changes.
+`MascotView` draws her in a `Canvas` from `delia-base.svg`, `delia-recording.svg` and `delia-ready.svg`, sized to fit its frame, with the timings of `shared/config/presence.json`. Her clocks are in `MascotMotion`: one blink, the end of the ready turn and the wave's cap. A `TimelineView` drives frames only for the ready turn, and only while the view is visible; when she is not visible, no timer runs. The Canvas redraws only when the frame it draws changes.
 
 | State | What it draws |
 |---|---|
-| Idle | The base art, still. |
+| Idle | The base art, still but for a blink. |
 | Listening | The recording art's body and eyes, scaled and moved by its group transform, and the red light where its file places it. The wave replaces the bottom segment at the sampled level, 0 to 1 ([Brand identity](identity.md)). The wave redraws at most `waveFps` times a second: a level that comes within one frame of the last redraw waits for that frame's end, and only the newest waiting level is drawn. Each frame starts when its redraw actually happens, by a monotonic clock, so a late wake cannot let the next level through early; a level drawn at once cancels any held redraw it overtakes. `presence.json` may not read the level faster than that either (`levelIntervalMs` ≥ 1000 / `waveFps`). |
 | Paused | The listening drawing without the wave, with the light in the `muted` token. |
 | Ready | One linear turn of `readySpinMs` about the body's own centre, at most `waveFps` frames a second. The check appears at `readyCheckMs` and stays; the timeline then stops. When the view is not visible, the check lands at once and nothing turns. |
 
-- **Blink:** only while she is listening or paused, visible and with motion allowed; never at rest in Idle, nor in Ready. One blink at a time: after a random wait from `blinkMinMs` to `blinkMaxMs`, the eyes close to short lines for `blinkMs`. It draws twice, at the close and at the open, with no frames in between. Leaving those states, hiding her or turning on Reduce Motion cancels the pending blink and opens her eyes.
+- **Blink:** while she is idle, listening or paused, visible and with motion allowed; never in Ready. In the window she is visible while the window is on screen, so a closed or covered window schedules nothing. One blink at a time: after a random wait from `blinkMinMs` to `blinkMaxMs`, the eyes close to short lines for `blinkMs`. It draws twice, at the close and at the open, with no frames in between. Leaving those states, hiding her or turning on Reduce Motion cancels the pending blink and opens her eyes.
 - **Reduce Motion:** no wave, no turn and no blink, and nothing is scheduled; the ready check shows at once. The light and the still shapes stay.
 - **Colours:** the body takes the base file's gradient stops, corner to corner of the body's box, turning with her; the eyes take the `eyes` token. Whatever the system appearance, the light takes the dark mode's `recording` token (`muted` when paused) and the check its `success` token ([Brand colours](colours.md)).
 - **Accessibility:** one image element with the label its caller passes.
