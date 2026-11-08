@@ -48,11 +48,10 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let store = try NoteStore(dir: dir, headerLimit: 262144)
     let library = NotesLibrary(store: store, load: { try await store.load($0) })
-    await library.reload(); await library.openFirstLaunchNote()
+    await library.reload(); await library.newNote()
     #expect(library.rows.count == 1 && library.selected?.header.title == S.noteNew() && library.selection == .note(library.rows[0].id))
     #expect(library.selected.map { isDraft($0.header) } == true)
     #expect(library.focusMyNotes == library.rows[0].id) // the note editor takes the cursor when it shows this note
-    await library.openFirstLaunchNote(); #expect(library.rows.count == 1)
     library.selection = .page(.home)
     #expect(library.focusMyNotes == nil)
     #expect(library.recordTarget == library.rows[0].id) // the draft stays the target from Home
@@ -154,15 +153,15 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     #expect(library.selected == nil && library.loadFailed == "2" && library.rows.isEmpty && library.recordTarget == nil)
 }
 
-// A listing that fails is not an empty library, and makes no first-launch note; a New note that fails says so.
+// A listing that fails is not an empty library; a New note that fails says so.
 // spec: note R6 R16
-@MainActor @Test(.timeLimit(.minutes(1))) func aFailedListingOrNewNoteIsShownAndMakesNoFirstLaunchNote() async throws {
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedListingOrNewNoteIsShown() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let store = try NoteStore(dir: dir, headerLimit: 262144)
     var failing = true
     let library = NotesLibrary(store: store, load: { try await store.load($0) },
                                list: { if failing { throw CocoaError(.fileReadNoPermission) }; return try await store.list() })
-    await library.reload(); await library.openFirstLaunchNote()
+    await library.reload()
     #expect(library.listFailed && library.rows.isEmpty && library.selection == nil)
     #expect(try await store.list().notes.isEmpty)
     failing = false; await library.reload()

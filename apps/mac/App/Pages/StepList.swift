@@ -1,7 +1,7 @@
 import DeliaCore
 import SwiftUI
 
-/// Every setup step with its state, its reason and its actions (setup R14); the Setup page and Settings both show it.
+/// Every setup step with its state, its reason and its actions (setup R14), in Settings' Troubleshooting.
 struct StepList: View {
     let setup: SetupController
 
@@ -34,6 +34,7 @@ struct StepList: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .frame(minHeight: 28).padding(.vertical, 2)
         }
     }
 

@@ -4,7 +4,7 @@ import DeliaNotes
 import DeliaStore
 import SwiftUI
 
-/// The note as a document (Mac design 6, Phase 1): title, date, setup's progress, the capture and transcription status
+/// The note as a document (Mac design 6, Phase 1): title, date, the capture and transcription status
 /// and actions, shown independently, My notes, and the transcript in an inspector (inline when the window is narrow).
 struct NotePage: View {
     let runtime: AppRuntime
@@ -33,7 +33,6 @@ struct NotePage: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(note.header.title).font(.title2).bold().textSelection(.enabled)
                         Text(note.header.startLocal + " · " + statusText(note.header)).font(.caption).foregroundStyle(.secondary)
-                        SetupSummary(setup: runtime.setup, library: library)
                     }
                     capture(note)
                     transcription(note)

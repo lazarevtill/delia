@@ -46,12 +46,16 @@ import DeliaStore
         #expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .failed(sentence))
     }
 }
-// spec: setup R13: the progress on Home and the note says what is being done, with the count, not the count alone
-@Test @MainActor func theSetupSummarySaysSettingUpDeliaWithTheCount() throws {
+// spec: setup R13: the automatic steps were ready at launch while a permission step still waits, so Home never says
+// "Ready" this launch; with one automatic step left they were not
+@Test @MainActor func theAutomaticStepsReadyAtLaunchIgnoreThePermissionSteps() throws {
     let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
-    try saveSetupState(dir,[("os-version",.done),("disk-space",.skipped)])
-    let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")))
-    #expect(setupSummaryText(setup)==S.setupSummary("2","4") && setupSummaryText(setup) != S.setupProgress("2","4"))
+    let config=SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0"))
+    try saveSetupState(dir,[("os-version",.done),("disk-space",.skipped),("mic-test",.waitingForUser)])
+    let ready=try SetupController(dir:dir,config:config)
+    #expect(ready.readyAtLaunch && !ready.completeAtLaunch)
+    try saveSetupState(dir,[("os-version",.done),("mic-test",.done),("system-audio-test",.done)])
+    #expect(try !SetupController(dir:dir,config:config).readyAtLaunch)
 }
 // spec: setup R4 R5 R8 R21
 @Test @MainActor func aFailedSetFailsItsDoneStepsInTheRunnerSoSkipCompletesSetup() throws {

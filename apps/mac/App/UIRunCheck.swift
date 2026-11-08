@@ -23,7 +23,7 @@ struct UICheckConfig: Decodable {
 @MainActor enum UIRunCheck {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI select line close reopen anchor\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window)
             do { try await run.all(scale: scale) }
             catch {
@@ -32,6 +32,9 @@ struct UICheckConfig: Decodable {
                 UIRunCheckRules.writeDiagnostic(Data(("FAIL at " + run.step + "\n" + run.state + "\n").utf8), to: report.appending(path: "failed.txt"))
                 if let w = window() {
                     UIRunCheckRules.writeDiagnostic(Data(accessibilityTree(w, descend: run.descend).utf8), to: report.appending(path: "failed-tree.txt"))
+                }
+                for (index, other) in NSApp.windows.filter({ $0.isVisible && $0 !== window() && !($0 is IslandPanel) && $0.styleMask.contains(.titled) }).enumerated() {
+                    UIRunCheckRules.writeDiagnostic(Data(accessibilityTree(other).utf8), to: report.appending(path: "failed-window-\(index)-tree.txt"))
                 }
                 if let panel = NSApp.windows.first(where: { $0 is IslandPanel && $0.isVisible && $0.contentView != nil }) {
                     UIRunCheckRules.writeDiagnostic(Data(accessibilityTree(panel).utf8), to: report.appending(path: "failed-island-tree.txt"))
@@ -71,6 +74,7 @@ struct UICheckConfig: Decodable {
     func all(scale: Bool) async throws {
         let count = scale ? config.scaleNotes : config.uiNotes
         askOwnAccessibility()
+        try await welcome()
         try await notes(count: count, scale: scale)
         if scale { descend = { $0.role != "AXOutline" } }
         let (readSeconds, listSeconds, openSeconds) = try await listAndOpen(count: count)
@@ -87,6 +91,7 @@ struct UICheckConfig: Decodable {
         try await scroll(String(count * 1000))
         try await warnings()
         try await settings()
+        try await failedStep()
         try await island(String(count * 1000))
         try menu()
         if !unplain.isEmpty {
@@ -94,6 +99,39 @@ struct UICheckConfig: Decodable {
         }
         try require(unplain.isEmpty, "plain")
         await runtime.saver.flush()
+    }
+
+    // MARK: The welcome screen and Home
+
+    /// A new data folder opens on the welcome screen, with no sidebar; Get started, pressed through its own accessibility
+    /// action, leads to Home: the Record button, the sidebar's Home and Notes, and no step list, Setup or Settings.
+    private func welcome() async throws {
+        try require(!runtime.appSettings.value.welcomed, "welcome-fresh")
+        show()
+        let texts = [S.welcomeTitle(), S.welcomePrivate(), S.welcomeStart()]
+        try await until("welcome") { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        try require(!UIRunCheckRules.shows(nodes(), S.navLabel()) && !UIRunCheckRules.shows(nodes(), S.recordStart()), "welcome-alone")
+        guard let w = window() else { throw UICheckFailure.step("welcome-window") }
+        try accessibilityTree(w).write(to: report.appending(path: "welcome-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "welcome.png"))
+        try require(pressAccessibilityElement(w, label: S.welcomeStart()), "welcome-press")
+        try await until("home") {
+            let all = nodes()
+            return all.contains { $0.role == "AXButton" && $0.label == S.recordStart() } && UIRunCheckRules.shows(all, S.homeRecent())
+                && UIRunCheckRules.shows(all, S.pageHome()) && UIRunCheckRules.shows(all, S.pageNotes())
+        }
+        let all = nodes()
+        let steps = [S.setupStepOsVersion(), S.setupStepFreeSpace(), S.setupStepDownloadSpeech(), S.setupStepLoadParakeet(),
+                     S.setupStepMicTest(), S.setupStepSystemAudioTest(), S.setupStateRunning(), S.setupActionRunAgain()]
+        try require(steps.allSatisfy { !UIRunCheckRules.shows(all, $0) }, "home-no-steps")
+        try require(!all.contains { [S.pageSettings(), S.pageSetup(), S.setupTitle()].contains($0.label) }, "home-no-setup")
+        try require(runtime.appSettings.value.welcomed, "welcome-kept")
+        if let w = window() {
+            try accessibilityTree(w).write(to: report.appending(path: "home-tree.txt"), atomically: true, encoding: .utf8)
+            try windowImage(w).write(to: report.appending(path: "home.png"))
+        }
+        window()?.performClose(nil)
+        try await until("home-close") { window() == nil }
     }
 
     // MARK: The synthetic notes
@@ -143,6 +181,7 @@ struct UICheckConfig: Decodable {
         // listing, before any window opens, so one untimed listing stands for the launch; the timed one still opens,
         // reads and parses every header again.
         _ = try await runtime.recording.store.list()
+        runtime.library.selection = .page(.notes) // the window opens on Notes, which lists every note
         let listStart = clock.now
         await runtime.library.reload()
         let readSeconds = seconds(listStart.duration(to: clock.now))
@@ -211,7 +250,7 @@ struct UICheckConfig: Decodable {
         // reader is on the line at the same time, at the same offset.
         let left = viewport.restoreGeneration
         runtime.library.selection = .page(.home)
-        try await until("leave") { window()?.title == S.pageHome() }
+        try await until("leave") { window()?.title == S.appName() }
         await runtime.library.select(last)
         try await until("return") { viewport.restoreGeneration > left && viewport.pending == nil && viewport.frames["l2"] != nil }
         await frame()
@@ -266,18 +305,62 @@ struct UICheckConfig: Decodable {
         await runtime.library.select(id)
         try await until(name) { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
     }
+    /// Settings is its own window, opened by the app menu's ⌘, item: Recording, Shortcut, General and Troubleshooting,
+    /// whose steps stay closed away while none failed.
     private func settings() async throws {
-        runtime.library.selection = .page(.settings)
-        let texts = [S.settingsLaunchAtLogin(), S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsShortcut(),
-                     runtime.recordShortcut.display, S.settingsShortcutDetail(), S.settingsShortcutHint(), S.settingsRecording(),
-                     S.recordSourceMicrophone(), S.settingsCallSound(), S.setupStepOsVersion(), S.setupStepFreeSpace()]
-        try await until("settings") { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        step = "settings-open"
+        let settings = try await openSettings()
+        let texts = [S.settingsRecording(), S.recordSourceMicrophone(), S.settingsCallSound(), S.settingsShortcutSection(), S.settingsShortcut(),
+                     runtime.recordShortcut.display, S.settingsShortcutDetail(), S.settingsShortcutHint(), S.settingsGeneral(), S.settingsLaunchAtLogin(),
+                     S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsTroubleshooting()]
+        try await until("settings") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        let all = read(accessibilityNodes(settings))
+        try require(!UIRunCheckRules.shows(all, S.setupStepOsVersion()) && !UIRunCheckRules.shows(all, S.setupActionSkip()), "settings-closed")
         // Each control has the label VoiceOver reads.
         let controls = [("AXCheckBox", S.settingsLaunchAtLogin()), ("AXCheckBox", S.settingsCallSound()), ("AXPopUpButton", S.recordSourceMicrophone()),
                         ("AXTextField", S.settingsShortcut())]
-        let all = nodes()
         try require(controls.allSatisfy { role, label in all.contains { $0.role == role && $0.label == label } }, "settings-labels")
-        if let w = window() { try accessibilityTree(w, descend: descend).write(to: report.appending(path: "settings-tree.txt"), atomically: true, encoding: .utf8) }
+        try accessibilityTree(settings).write(to: report.appending(path: "settings-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(settings).write(to: report.appending(path: "settings.png"))
+        settings.performClose(nil)
+        try await until("settings-close") { settingsWindow() == nil }
+    }
+    /// A setup step that fails: Home's one card says so with Try again, and Settings' Troubleshooting opens by itself and
+    /// says the step below tells what to do. The model steps are claimed, so nothing downloads, and the two checks' ends
+    /// are given here; the checks themselves also run, on the check's own folder, and their late ends change nothing.
+    private func failedStep() async throws {
+        step = "failed-step"
+        runtime.setup.modelStart = { _ in true }
+        runtime.setup.start()
+        ["os-version", "disk-space"].forEach { runtime.setup.modelEvent(.finished($0)) }
+        runtime.setup.modelEvent(.failed("model-parakeet", S.setupFailModelDownload()))
+        runtime.library.selection = .page(.home)
+        try await until("home-card") {
+            let all = nodes()
+            return UIRunCheckRules.shows(all, S.homeProblemDownload()) && all.contains { $0.role == "AXButton" && $0.label == S.homeTryAgain() }
+                && !UIRunCheckRules.shows(all, S.homeGettingReady())
+        }
+        if let w = window() { try accessibilityTree(w).write(to: report.appending(path: "home-card-tree.txt"), atomically: true, encoding: .utf8) }
+        let settings = try await openSettings()
+        let texts = [S.settingsTroubleshootingFailed(), S.setupStepOsVersion(), S.setupStepDownloadSpeech(), S.setupFailModelDownload(), S.setupActionRetry()]
+        try await until("troubleshooting-open") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        try accessibilityTree(settings).write(to: report.appending(path: "troubleshooting-tree.txt"), atomically: true, encoding: .utf8)
+        settings.performClose(nil)
+        try await until("troubleshooting-close") { settingsWindow() == nil }
+    }
+    /// Opens Settings through the app menu's own ⌘, item and waits for its window.
+    private func openSettings() async throws -> NSWindow {
+        NSApp.mainMenu?.update()
+        guard let item = menuItems(NSApp.mainMenu).first(where: { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == [.command] }),
+              let menu = item.menu else { throw UICheckFailure.step("settings-item") }
+        menu.performActionForItem(at: menu.index(of: item))
+        try await until("settings-window") { settingsWindow() != nil }
+        guard let settings = settingsWindow() else { throw UICheckFailure.step("settings-window") }
+        return settings
+    }
+    /// The Settings window on screen: the one visible window that is neither the main window nor the island.
+    private func settingsWindow() -> NSWindow? {
+        NSApp.windows.first { $0.isVisible && $0 !== window() && !($0 is IslandPanel) && $0.contentView != nil && $0.styleMask.contains(.titled) }
     }
 
     // MARK: The island
@@ -315,21 +398,23 @@ struct UICheckConfig: Decodable {
     private func menu() throws {
         step = "menu"
         NSApp.mainMenu?.update()
-        func items(_ menu: NSMenu?) -> [NSMenuItem] { (menu?.items ?? []).flatMap { [$0] + items($0.submenu) } }
-        let all = items(NSApp.mainMenu)
+        let all = menuItems(NSApp.mainMenu)
         let lines = all.map { $0.title + (($0.keyEquivalent.isEmpty) ? "" : " ⌘" + $0.keyEquivalent) + ($0.isEnabled ? "" : " (disabled)") }
         try (lines.joined(separator: "\n") + "\n").write(to: report.appending(path: "menu.txt"), atomically: true, encoding: .utf8)
         let commands: [(String, String, NSEvent.ModifierFlags)] = [(S.noteNew(), "n", [.command]), (S.recordStart(), "r", [.command]),
-            (S.noteExport(), "e", [.command]), (S.noteTranscriptShow(), "t", [.command, .option]), (S.pageSettings(), ",", [.command])]
+            (S.noteExport(), "e", [.command]), (S.noteTranscriptShow(), "t", [.command, .option])]
         for (title, key, modifiers) in commands {
             try require(all.contains { $0.title == title && $0.keyEquivalent == key && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == modifiers },
                         "menu " + title)
         }
         try require(all.contains { $0.title == S.appAbout() }, "menu about")
+        try require(all.contains { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == [.command] }, "menu settings")
         for title in [S.noteNew(), S.recordStart(), S.noteExport(), S.noteTranscriptShow(), S.appAbout()] { check(title) }
     }
 
     // MARK: Reading and waiting
+
+    private func menuItems(_ menu: NSMenu?) -> [NSMenuItem] { (menu?.items ?? []).flatMap { [$0] + menuItems($0.submenu) } }
 
     /// The window's nodes, with each text checked for plain words.
     private func nodes() -> [AccessibilityNode] { read(window().map { accessibilityNodes($0, descend: descend) } ?? []) }

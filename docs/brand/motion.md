@@ -2,7 +2,7 @@
 
 The static states and three animated SVG references in `shared/brand/mascot/`, their reduced-motion branches, and the Mac's `apps/mac/App/Mascot/MascotView.swift` and `apps/mac/App/Mascot/MascotMotion.swift`.
 
-Neither app loads these animated files. Both tray icons are still: the Mac's is the solid art, and Windows' is the solid art at rest and the recording art while recording. The Mac's `MascotView` draws the listening wave, a blink and the ready turn itself, from the still SVGs ([Mac mascot view](#mac-mascot-view)); the notch island shows her while recording and when notes are ready ([Mac](../platforms/mac.md#the-notch-island)). Windows has no mascot motion code, and neither app has meeting-detection motion.
+Neither app loads these animated files. Both tray icons are still: the Mac's is the solid art, and Windows' is the solid art at rest and the recording art while recording. The Mac's `MascotView` draws the listening wave, a blink and the ready turn itself, from the still SVGs ([Mac mascot view](#mac-mascot-view)); the welcome screen and Home show her in the window, at rest and while recording, and the notch island while recording and when notes are ready ([Mac](../platforms/mac.md#the-main-window)). Windows has no mascot motion code, and neither app has meeting-detection motion.
 
 ## Reference assets
 

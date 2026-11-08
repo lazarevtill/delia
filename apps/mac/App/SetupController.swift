@@ -33,8 +33,12 @@ final class SetupController {
         StepDef(id: "system-audio-test", needsUser: true, dependsOn: []),
     ]
 
-    /// Whether setup was complete at launch, before any step ran: if not, the window opens on Setup (R13).
+    /// The steps that wait for macOS's permission dialogs; every other step is automatic.
+    static let permissionSteps: Set<String> = ["mic-test", "system-audio-test"]
+    /// Whether setup was complete at launch, before any step ran: if not, the window opens (R13).
     let completeAtLaunch: Bool
+    /// Whether every automatic step was done or skipped at launch: then Home never says "Ready" (R13).
+    let readyAtLaunch: Bool
     private var runner: SetupRunner
     /// The model steps of `model-steps-mac.json`, after the base steps; their work reports each set's state.
     /// The model and load steps of `model-steps-mac.json`; the note page offers Retry for a failed one.
@@ -65,6 +69,7 @@ final class SetupController {
         }
         let runner = try SetupRunner(steps: steps, maxParallel: config.maxParallel, saved: saved)
         completeAtLaunch = runner.isComplete
+        readyAtLaunch = runner.states.allSatisfy { Self.permissionSteps.contains($0.0) || $0.1 == .done || $0.1 == .skipped }
         self.modelSteps = modelSteps
         self.runner = runner
         self.dir = dir

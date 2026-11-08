@@ -18,10 +18,7 @@
     },
     "page.notes": {
       "en": "Notes",
-      "ru": "Заметки",
-      "platforms": [
-        "windows"
-      ]
+      "ru": "Заметки"
     },
     "page.settings": {
       "en": "Settings",
@@ -1200,6 +1197,146 @@
     "microphone.using": {
       "en": "Delia is using “{0}” for now.",
       "ru": "Пока Delia записывает через «{0}».",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "welcome.title": {
+      "en": "Delia writes down your calls, right on your Mac.",
+      "ru": "Delia превращает ваши звонки в заметки прямо на вашем Mac.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "welcome.private": {
+      "en": "Nothing leaves this computer.",
+      "ru": "Ничего не покидает этот компьютер.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "welcome.start": {
+      "en": "Get started",
+      "ru": "Начать",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "welcome.microphone": {
+      "en": "First, Delia asks for your microphone, so it can hear you.",
+      "ru": "Сначала Delia попросит доступ к микрофону, чтобы слышать вас.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "welcome.call-sound": {
+      "en": "Next, Delia asks for the call's sound, so it can hear the others.",
+      "ru": "Затем Delia попросит доступ к звуку звонка, чтобы слышать собеседников.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "home.recent": {
+      "en": "Recent notes",
+      "ru": "Недавние заметки",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "home.all-notes": {
+      "en": "All notes",
+      "ru": "Все заметки",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "home.no-notes": {
+      "en": "Your notes will show up here.",
+      "ru": "Здесь появятся ваши заметки.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "home.getting-ready": {
+      "en": "Getting ready to write notes; you can already record.",
+      "ru": "Delia готовится писать заметки; записывать уже можно.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "home.problem.microphone": {
+      "en": "Delia needs your microphone to hear you.",
+      "ru": "Delia нужен ваш микрофон, чтобы слышать вас.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "home.problem.call-sound": {
+      "en": "Delia needs the call's sound to hear the others.",
+      "ru": "Delia нужен звук звонка, чтобы слышать собеседников.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "home.problem.space": {
+      "en": "Your Mac is out of space for Delia; free some up, then try again.",
+      "ru": "На Mac не хватает места для Delia; освободите место и попробуйте снова.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "home.problem.download": {
+      "en": "Delia couldn't download what it needs; check your internet.",
+      "ru": "Delia не удалось скачать то, что ей нужно; проверьте интернет.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "home.problem.getting-ready": {
+      "en": "Delia couldn't finish getting ready.",
+      "ru": "Delia не удалось закончить подготовку.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "home.try-again": {
+      "en": "Try again",
+      "ru": "Попробовать снова",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.status.writing": {
+      "en": "Writing your notes…",
+      "ru": "Delia пишет заметки…",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.shortcut-section": {
+      "en": "Shortcut",
+      "ru": "Сочетание клавиш",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.general": {
+      "en": "General",
+      "ru": "Основные",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.troubleshooting": {
+      "en": "Troubleshooting",
+      "ru": "Если что-то не работает",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.troubleshooting.failed": {
+      "en": "Something didn't work; the step below says what to do.",
+      "ru": "Что-то не получилось; ниже написано, что делать.",
       "platforms": [
         "mac"
       ]

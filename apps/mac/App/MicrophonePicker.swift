@@ -27,7 +27,7 @@ struct MicrophonePicker: View {
     }
 }
 
-/// The small microphone button next to Record; its popover holds the picker.
+/// The quiet "Microphone: …" line under Record; its popover holds the picker.
 struct MicrophoneButton: View {
     let runtime: AppRuntime
     @State private var open = false
@@ -35,7 +35,15 @@ struct MicrophoneButton: View {
         let list = runtime.microphones, chosen = runtime.appSettings.value.microphone
         let current = chosen.map { c in list.option(c.uid) ?? MicrophoneOption(uid: c.uid, name: c.name, symbol: "mic.slash") } ?? list.automatic
         let label = S.captureSourceState(S.recordSourceMicrophone(), current?.name ?? S.microphoneAutomatic())
-        Button { open = true } label: { Image(systemName: current?.symbol ?? "mic") }
+        Button { open = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: current?.symbol ?? "mic")
+                Text(label).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(.secondary).contentShape(Rectangle())
+        }
+            .buttonStyle(.plain)
             .accessibilityLabel(label)
             .help(label)
             .popover(isPresented: $open) { MicrophonePicker(runtime: runtime).pickerStyle(.inline).labelsHidden().padding() }

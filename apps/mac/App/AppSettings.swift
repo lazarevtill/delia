@@ -17,9 +17,11 @@ struct MacSettings: Codable, Equatable, Sendable {
     var tipHeadphonesDismissed = false
     /// The notes that have shown the headphones tip, kept only while they are drafts or being recorded (recording R41).
     var tipHeadphonesNotes: [String] = []
+    /// Get started was clicked on the welcome screen (setup R13).
+    var welcomed = false
     init() {}
     private enum CodingKeys: String, CodingKey {
-        case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes
+        case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -31,6 +33,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         recordCallSound = try c.decodeIfPresent(Bool.self, forKey: .recordCallSound) ?? true
         tipHeadphonesDismissed = try c.decodeIfPresent(Bool.self, forKey: .tipHeadphonesDismissed) ?? false
         tipHeadphonesNotes = try c.decodeIfPresent([String].self, forKey: .tipHeadphonesNotes) ?? []
+        welcomed = try c.decodeIfPresent(Bool.self, forKey: .welcomed) ?? false
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -42,6 +45,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(recordCallSound, forKey: .recordCallSound)
         try c.encode(tipHeadphonesDismissed, forKey: .tipHeadphonesDismissed)
         try c.encode(tipHeadphonesNotes, forKey: .tipHeadphonesNotes)
+        try c.encode(welcomed, forKey: .welcomed)
     }
 }
 

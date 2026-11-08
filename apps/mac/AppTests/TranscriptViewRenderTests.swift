@@ -105,7 +105,7 @@ import Testing
     await runtime.library.reload()
     #expect(runtime.library.listFailed && runtime.library.rows.isEmpty)
     failing = false
-    let window = show(Sidebar(runtime: runtime, library: runtime.library), width: 320, height: 480)
+    let window = show(NotesPage(library: runtime.library), width: 320, height: 480)
     defer { window.close() }
     NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
     askOwnAccessibility()

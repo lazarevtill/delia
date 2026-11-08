@@ -1,0 +1,71 @@
+import DeliaCore
+import Foundation
+import Testing
+
+// spec: setup R13 R14: the sidebar is Home and Notes only, a note shows under Notes, and the run check names the welcome
+// screen, Home, Notes and a note
+@Test func theSidebarIsHomeAndNotesAndANoteShowsUnderNotes() {
+    #expect(Page.allCases == [.home, .notes])
+    #expect(Selection.page(.home).sidebarPage == .home && Selection.page(.notes).sidebarPage == .notes)
+    #expect(Selection.note("n1").sidebarPage == .notes)
+    #expect(windowReport(welcomed: false, selection: .note("n1")) == "welcome")
+    #expect(windowReport(welcomed: true, selection: nil) == "home")
+    #expect(windowReport(welcomed: true, selection: .page(.notes)) == "notes")
+    #expect(windowReport(welcomed: true, selection: .note("n1")) == "note")
+}
+
+// spec: setup R13 R16: Get started asks for the microphone, then for the call's sound, then leaves the welcome screen;
+// a second click while it asks starts nothing
+@MainActor @Test func getStartedAsksTheMicrophoneThenTheCallSoundThenFinishes() async {
+    let ui = UIState()
+    var asked: [(CaptureSource, WelcomeStep)] = [], finished = 0
+    #expect(ui.welcomeStep == .intro)
+    await getStarted(ui, ask: { source in
+        asked.append((source, ui.welcomeStep))
+        if source == .microphone { await getStarted(ui, ask: { _ in asked.append((.system, .intro)) }, finish: { finished += 10 }) }
+    }, finish: { finished += 1 })
+    #expect(asked.map(\.0) == [.microphone, .system] && asked.map(\.1) == [.microphone, .callSound])
+    #expect(finished == 1)
+}
+
+private func steps(_ states: [String: StepState]) -> [(String, StepState)] {
+    ["os-version", "disk-space", "mic-test", "system-audio-test", "model-parakeet", "load-parakeet", "model-diarizer", "load-diarizer"]
+        .map { ($0, states[$0] ?? .done) }
+}
+
+// spec: setup R20 R21: one card, the most important problem first, with at most one button; a waiting permission step
+// or the call's sound turned off is no problem
+@MainActor @Test func homeShowsOneProblemCardMostImportantFirst() {
+    let fine = steps([:])
+    #expect(homeProblem(microphoneDenied: false, callSoundDenied: false, recordCallSound: true, steps: fine) == nil)
+    #expect(homeProblem(microphoneDenied: false, callSoundDenied: false, recordCallSound: true,
+                        steps: steps(["mic-test": .waitingForUser, "model-parakeet": .running])) == nil)
+    let download = steps(["model-parakeet": .failed(S.setupFailModelDownload()), "model-diarizer": .failed(S.setupFailModelDownload())])
+    #expect(homeProblem(microphoneDenied: false, callSoundDenied: false, recordCallSound: true, steps: download)
+            == HomeProblem(text: S.homeProblemDownload(), action: .retry(["model-parakeet", "model-diarizer"])))
+    #expect(homeProblem(microphoneDenied: true, callSoundDenied: true, recordCallSound: true, steps: download)
+            == HomeProblem(text: S.homeProblemMicrophone(), action: .openSettings(.microphone)))
+    #expect(homeProblem(microphoneDenied: false, callSoundDenied: true, recordCallSound: true, steps: download)
+            == HomeProblem(text: S.homeProblemCallSound(), action: .openSettings(.system)))
+    #expect(homeProblem(microphoneDenied: false, callSoundDenied: true, recordCallSound: false, steps: fine) == nil)
+    let space = steps(["disk-space": .failed(S.setupFailSpace("2.0 GB", "0.5 GB")), "model-parakeet": .skipped])
+    #expect(homeProblem(microphoneDenied: false, callSoundDenied: false, recordCallSound: true, steps: space)
+            == HomeProblem(text: S.homeProblemSpace(), action: .retry(["disk-space"])))
+    let load = steps(["load-parakeet": .failed(S.setupFailModelOpen()), "disk-space": .failed(S.setupFailSpaceUnknown())])
+    #expect(homeProblem(microphoneDenied: false, callSoundDenied: false, recordCallSound: true, steps: load)
+            == HomeProblem(text: S.homeProblemGettingReady(), action: .retry(["disk-space", "load-parakeet"])))
+}
+
+// spec: setup R13 R21: one quiet line while the automatic steps run, never a count; "Ready" once when they finish during
+// this launch; nothing when they were ready at launch or one failed
+@MainActor @Test func gettingReadyIsOneLineThenReadyOnce() {
+    let running = steps(["os-version": .done, "disk-space": .done, "mic-test": .waitingForUser, "model-parakeet": .running,
+                         "load-parakeet": .pending, "model-diarizer": .pending, "load-diarizer": .pending])
+    #expect(readyLine(steps: running, percent: { $0 == "model-parakeet" ? 50 : nil }, readyAtLaunch: false) == .preparing(2.5 / 6))
+    #expect(readyLine(steps: running, percent: { _ in nil }, readyAtLaunch: true) == .preparing(2 / 6))
+    let done = steps(["mic-test": .waitingForUser, "model-diarizer": .skipped, "load-diarizer": .skipped])
+    #expect(readyLine(steps: done, percent: { _ in nil }, readyAtLaunch: false) == .ready)
+    #expect(readyLine(steps: done, percent: { _ in nil }, readyAtLaunch: true) == .hidden)
+    let failed = steps(["model-parakeet": .failed(S.setupFailModelDownload()), "load-parakeet": .pending])
+    #expect(readyLine(steps: failed, percent: { _ in nil }, readyAtLaunch: false) == .hidden)
+}

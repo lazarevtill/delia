@@ -38,8 +38,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let shortcuts: ShortcutsConfig
     let microphones: MicrophoneList
     let login: LaunchAtLogin
-    /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps, permission probes, first-run
-    /// draft, login registration, island bridges or global hot key; the check drives the app itself.
+    /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
+    /// permission probes or requests, login registration, island bridges or global hot key; the check drives the app itself.
     let synthetic: Bool
     private(set) lazy var hotKeys = HotKey.Registry { [unowned self] in toggleRecording(self, library) }
     private var observations: [Observed] = []
@@ -146,16 +146,20 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             Button(S.trayQuit()) { NSApp.terminate(nil) }
         } label: { TrayLabel(recording: AppRuntime.shared.recording) }
         .commands { AppCommands(runtime: AppRuntime.shared, show: { delegate.showWindow() }) }
+        // The standard Settings window: ⌘, and the app menu's own item (setup R14, R19).
+        Settings { SettingsPage(runtime: AppRuntime.shared) }
     }
 }
 /// Open last note and Settings (recording R37).
 private struct TrayItems: View {
     let delegate: AppDelegate
     let library: NotesLibrary
+    @Environment(\.openSettings) private var openSettings
     var body: some View {
         let last = library.lastCallID
         Button(S.trayLastNote()) { if let last { delegate.openNote(last) } }.disabled(last == nil)
-        Button(S.pageSettings()) { delegate.showWindow(); library.selection = .page(.settings) }
+        // From the menu bar Delia may not be the active app, so the Settings window would open behind another.
+        Button(S.pageSettings()) { NSApp.activate(); openSettings() }
     }
 }
 /// The solid art at rest and the recording art from Record to Stop, paused or not, as templates (recording R37).
@@ -179,7 +183,8 @@ private struct TrayLabel: View {
         // Launch at login is registered once setup is complete: at this launch, or when its last step ends (setup R18).
         // A check launch over its own data folder never registers the build it tests.
         if UserDefaults.standard.string(forKey: "DeliaCheckData") == nil { runtime.install(runtime.login.followSetup()) }
-        if !runtime.setup.completeAtLaunch && !synthetic { showWindow() }
+        // The window opens until Get started is clicked, and while setup was not complete at launch (setup R13).
+        if (!runtime.setup.completeAtLaunch || !runtime.appSettings.value.welcomed) && !synthetic { showWindow() }
         runtime.install(Observed { runtime.feed.pauseStateChanged(runtime.recording.pauseState) })
         runtime.install(Observed { runtime.liveVisibility.window(onScreen: runtime.ui.windowOnScreen) })
         // The island follows the recording feed; showing the same summary again changes nothing.
@@ -220,8 +225,7 @@ private struct TrayLabel: View {
                 let alert = NSAlert(); alert.messageText = S.appName(); alert.informativeText = S.errorStartFailed()
                 alert.runModal(); NSApp.terminate(nil); return
             }
-            // One listing, after recovery saved its notes; while setup was not complete at launch and there is no
-            // note, a blank note opens (Mac design 12).
+            // One listing, after recovery saved its notes.
             await runtime.library.reload()
             #if DEBUG || DELIA_UI_CHECK
             if synthetic, let file = UserDefaults.standard.string(forKey: "DeliaUICheck") {
@@ -231,16 +235,18 @@ private struct TrayLabel: View {
                 exit(outcome.exitStatus)
             }
             #endif
-            if !runtime.setup.completeAtLaunch { await runtime.library.openFirstLaunchNote() }
-            await runtime.permissions.firstLaunch()
+            // Until Get started, macOS is asked nothing: the welcome screen asks (setup R16).
+            if runtime.appSettings.value.welcomed { await runtime.permissions.firstLaunch() }
             #if DEBUG
             if let file = UserDefaults.standard.string(forKey: "DeliaCaptureCheck") {
+                await runtime.permissions.firstLaunch()
                 let outcome = await CaptureRunCheck.run(recording: runtime.recording, report: URL(filePath: file),
                     config: { try bundled("mac-capture-checks") }, show: showWindow)
                 await runtime.saver.flush()
                 exit(outcome.exitStatus)
             }
             if let file = UserDefaults.standard.string(forKey: "DeliaTranscriptionCheck") {
+                await runtime.permissions.firstLaunch()
                 let recording = runtime.recording, store = runtime.recording.store, origin = ContinuousClock.now
                 var line = ""
                 let outcome = await CaptureRunCheck.execute(report: URL(filePath: file), pass: { line }, fail: "FAIL transcription check\n") {

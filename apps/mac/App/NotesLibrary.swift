@@ -20,7 +20,7 @@ import Observation
     private(set) var listFailed = false
     /// The last New note could not be saved.
     private(set) var newNoteFailed = false
-    /// The note whose My notes take the cursor when its page shows it: a new draft (Mac design 12). The editor clears
+    /// The note whose My notes take the cursor when its page shows it: a new draft (note R16). The editor clears
     /// it once focused; any other selection clears it too.
     var focusMyNotes: String?
     /// The editor of note `id` takes the cursor mark: true once, for the marked note only.
@@ -141,11 +141,6 @@ import Observation
         publish(.changed(note))
         selected = note; selection = .note(note.header.id); focusMyNotes = note.header.id; didSelect(note)
         return note
-    }
-    /// The first launch's blank note: only after a listing that found no note at all, readable or not (Mac design 12).
-    func openFirstLaunchNote() async {
-        guard !listFailed, rows.isEmpty, unreadable == 0 else { return }
-        await newNote()
     }
     /// Record goes into the last-opened note while it is a draft, else into a new note.
     var recordTarget: String? {

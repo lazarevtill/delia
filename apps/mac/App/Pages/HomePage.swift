@@ -1,33 +1,215 @@
+import DeliaAudio
+import DeliaCore
 import SwiftUI
 
-/// Home: how far setup is until it is complete, then "Ready" until the next launch (Mac design 12), and the shared
-/// capture controls.
+/// Home (Mac design 6, 12): at most one problem card, the mascot, one big Record button with the shortcut and the
+/// microphone under it, one quiet line while Delia gets ready, and the five newest notes. Never a step list.
 struct HomePage: View {
     let runtime: AppRuntime
     let library: NotesLibrary
     var body: some View {
-        Form {
-            SetupSummary(setup: runtime.setup, library: library)
-            CaptureControls(runtime: runtime, library: library, visible: runtime.ui.windowOnScreen)
+        ScrollView {
+            VStack(spacing: 0) {
+                ProblemCard(runtime: runtime).padding(.bottom, 8)
+                Recorder(runtime: runtime, library: library).padding(.top, 16)
+                RecentNotes(library: library).padding(.top, 40)
+            }
+            .frame(maxWidth: 520)
+            .padding(.horizontal, 32).padding(.top, 16).padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
-        .formStyle(.grouped)
-        .navigationTitle(S.pageHome())
+        .navigationTitle(S.appName())
     }
 }
 
-/// Setup's progress as a link to the Setup page while setup is not complete; "Ready" once it completes during this
-/// launch; nothing when it was complete at launch (setup R13).
-struct SetupSummary: View {
-    let setup: SetupController
+/// The one problem that matters now, with its one button (setup R20, R21).
+private struct ProblemCard: View {
+    let runtime: AppRuntime
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    var body: some View {
+        let permissions = runtime.permissions
+        if let problem = homeProblem(microphoneDenied: permissions.microphoneAccess.needsSettings, callSoundDenied: permissions.systemAccess.needsSettings,
+                                     recordCallSound: runtime.appSettings.value.recordCallSound, steps: runtime.setup.states) {
+            let mode = runtime.mascot.colours.mode(scheme)
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.circle").font(.title3).foregroundStyle(hexColor(mode.recording)).accessibilityHidden(true)
+                Text(problem.text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                switch problem.action {
+                case .openSettings(let source)?: Button(S.captureOpenSettings()) { permissions.openSettings(source) }
+                case .retry(let ids)?: Button(S.homeTryAgain()) { ids.forEach(runtime.setup.retry) }
+                case nil: EmptyView()
+                }
+            }
+            .padding(14)
+            .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).stroke(contrast == .increased ? hexColor(mode.text) : .secondary.opacity(0.25)) }
+            .accessibilityElement(children: .contain)
+        }
+    }
+}
+
+/// The mascot, Record or Stop, and what goes with them: the shortcut, the microphone, the getting-ready line, and while
+/// recording the time, Pause and each source's level.
+private struct Recorder: View {
+    let runtime: AppRuntime
+    let library: NotesLibrary
+    @Environment(\.colorScheme) private var scheme
+    /// The newest levels, read every `levelIntervalMs` only while recording and on screen, as the island reads them.
+    @State private var levels: [SourceSnapshot]?
+    var body: some View {
+        let recording = runtime.recording, mode = runtime.mascot.colours.mode(scheme)
+        let active = recording.state != .idle, visible = runtime.ui.windowOnScreen
+        let sources = (levels ?? recording.snapshots).filter { $0.info.kind == .microphone || runtime.appSettings.value.recordCallSound }
+        VStack(spacing: 0) {
+            MascotView(art: runtime.mascot.art, colours: runtime.mascot.colours, presence: runtime.mascot.presence,
+                       state: !active ? .idle : recording.pauseState == .paused ? .paused : .listening(level: sources.map(\.level).max() ?? 0),
+                       visible: visible, label: active ? S.islandMascotRecording() : S.appName())
+                .frame(width: 92, height: 92)
+            HStack(spacing: 12) {
+                Button { toggleRecording(runtime, library) } label: {
+                    Label(active ? S.recordStop() : S.recordStart(), systemImage: active ? "stop.fill" : "circle.fill")
+                }
+                .buttonStyle(PillButtonStyle(fill: hexColor(active ? mode.recording : mode.accent), ink: hexColor(scheme == .dark ? mode.bg : mode.surface)))
+                .disabled(recording.state == .stopping)
+                if recording.state == .recording {
+                    Button(recording.pauseState == .paused ? S.recordResume() : S.recordPause()) {
+                        if recording.pauseState == .paused { recording.resume() } else { recording.pause() }
+                    }
+                    .controlSize(.large).buttonBorderShape(.capsule)
+                }
+            }
+            .padding(.top, 24)
+            Group {
+                if active, let summary = runtime.feed.summary {
+                    ElapsedText(startMs: summary.startMs, paused: recording.pauseState == .paused, visible: visible, font: .callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(runtime.recordShortcut.display).font(.callout.monospaced()).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 10)
+            if active {
+                VStack(spacing: 10) {
+                    ForEach(sources, id: \.info.kind) { source in
+                        let name = source.info.kind == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem()
+                        LevelRow(name: name, level: source.connected ? source.level : nil, tint: hexColor(mode.accent))
+                        ForEach(source.info.warnings, id: \.self) { Text(warningText($0, name: name)).font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
+                .frame(maxWidth: 320).padding(.top, 20)
+            }
+            MicrophoneButton(runtime: runtime).padding(.top, active ? 14 : 18)
+            VStack(spacing: 6) {
+                MicrophoneLines(runtime: runtime, tipNote: runtime.feed.summary?.noteID)
+                RecordingNotice(recording: recording)
+                if runtime.permissions.microphone == .unavailable { Text(S.captureWarningUnavailable(S.recordSourceMicrophone())) }
+                if runtime.permissions.microphone == .muted { Text(S.captureMicMuted()) }
+            }
+            .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 10)
+            ReadyLineView(runtime: runtime).padding(.top, 16)
+        }
+        .frame(maxWidth: .infinity)
+        .task(id: active && visible) {
+            guard active && visible else { levels = nil; return }
+            while !Task.isCancelled {
+                do { levels = try await runtime.recording.readLevels() } catch { levels = nil }
+                do { try await Task.sleep(for: .milliseconds(runtime.mascot.presence.levelIntervalMs)) } catch { return }
+            }
+        }
+    }
+}
+
+/// One source's level with its plain name; "Not connected" when it is not.
+private struct LevelRow: View {
+    let name: String
+    let level: Float?
+    let tint: Color
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(name).font(.callout).foregroundStyle(.secondary).frame(width: 120, alignment: .trailing)
+            if let level {
+                ProgressView(value: Double(min(max(level, 0), 1)), total: 1).tint(tint).accessibilityLabel(name)
+            } else {
+                Text(S.recordSourceOff()).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+/// While Delia gets ready to write notes, one calm line with a thin bar; "Ready" once, which fades (setup R13).
+private struct ReadyLineView: View {
+    let runtime: AppRuntime
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        let setup = runtime.setup
+        let line = readyLine(steps: setup.states, percent: { setup.percent($0) }, readyAtLaunch: setup.readyAtLaunch)
+        Group {
+            switch line {
+            case .preparing(let done):
+                VStack(spacing: 8) {
+                    Text(S.homeGettingReady()).font(.callout).foregroundStyle(.secondary)
+                    ProgressView(value: done, total: 1).frame(width: 220).controlSize(.small).accessibilityLabel(S.homeGettingReady())
+                }
+            case .ready where !runtime.ui.readyFaded:
+                Label(S.setupReady(), systemImage: "checkmark").font(.callout).foregroundStyle(.secondary)
+                    .transition(.opacity)
+                    .task {
+                        // shortcut: the island's notes-ready hide time; a timing of its own when the two need to differ.
+                        do { try await Task.sleep(for: .milliseconds(runtime.mascot.presence.readyHideMs)) } catch { return }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.6)) { runtime.ui.readyFaded = true }
+                    }
+            default:
+                EmptyView()
+            }
+        }
+        .frame(minHeight: 36, alignment: .top)
+    }
+}
+
+/// The five newest notes as plain rows, and All notes.
+private struct RecentNotes: View {
     let library: NotesLibrary
     var body: some View {
-        if !setup.isComplete {
-            Button(setupSummaryText(setup)) { library.selection = .page(.setup) }.buttonStyle(.link)
-        } else if !setup.completeAtLaunch {
-            Text(S.setupReady())
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(S.homeRecent()).font(.headline)
+                Spacer()
+                Button(S.homeAllNotes()) { library.selection = .page(.notes) }.buttonStyle(.link)
+            }
+            .padding(.bottom, 8)
+            if library.rows.isEmpty {
+                Text(library.listFailed ? S.notesErrorList() : S.homeNoNotes()).foregroundStyle(.secondary).padding(.vertical, 10)
+            }
+            ForEach(Array(library.rows.prefix(5).enumerated()), id: \.element.id) { index, row in
+                if index > 0 { Divider() }
+                Button { library.selection = .note(row.id) } label: {
+                    HStack(spacing: 12) {
+                        Text(row.header.title).lineLimit(1)
+                        Spacer(minLength: 12)
+                        Text(String(row.header.startLocal.suffix(5)) + " · " + statusText(row.header)).font(.callout).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 8).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 }
 
-/// Setup's progress, shown on Home and the note while setup is not complete.
-@MainActor func setupSummaryText(_ setup: SetupController) -> String { S.setupSummary(String(setup.done), String(setup.states.count)) }
+/// A large capsule in one colour, for Record and Get started; pressed, it dims; with Increase Contrast it has an edge.
+struct PillButtonStyle: ButtonStyle {
+    let fill: Color
+    let ink: Color
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.title3.weight(.semibold)).foregroundStyle(ink)
+            .padding(.horizontal, 34).frame(minHeight: 52)
+            .background(fill.opacity(configuration.isPressed ? 0.8 : enabled ? 1 : 0.5), in: Capsule())
+            .overlay { if contrast == .increased { Capsule().stroke(ink, lineWidth: 2) } }
+            .contentShape(Capsule())
+    }
+}

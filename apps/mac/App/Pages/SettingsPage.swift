@@ -1,22 +1,16 @@
+import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// Settings: launch at login (setup R19), the Record/Stop shortcut, the microphone and the call's sound (recording R41),
-/// and the Setup section (setup R14).
+/// Settings, the standard macOS Settings window (⌘, and the app menu): Recording, the microphone and the call's sound
+/// (recording R41); Shortcut, Record and Stop's (recording R28); General, launch at login (setup R19); and
+/// Troubleshooting, the setup steps (setup R14), closed unless a step failed.
 struct SettingsPage: View {
     let runtime: AppRuntime
     /// What the last change of the shortcut, or its registration, ran into.
     @State private var problem: String?
     var body: some View {
         Form {
-            LaunchAtLoginSection(login: runtime.login, work: runtime.settingsWork)
-            Section(S.settingsShortcut()) {
-                // The setting is observed, so a saved change shows at once.
-                ShortcutRecorder(shortcut: runtime.recordShortcut) { change($0) }
-                Text(S.settingsShortcutDetail()).font(.caption).foregroundStyle(.secondary)
-                Text(S.settingsShortcutHint()).font(.caption).foregroundStyle(.secondary)
-                if let problem { Text(problem).font(.caption) }
-            }
             Section(S.settingsRecording()) {
                 MicrophonePicker(runtime: runtime)
                 Toggle(S.settingsCallSound(), isOn: Binding(get: { runtime.appSettings.value.recordCallSound },
@@ -25,11 +19,21 @@ struct SettingsPage: View {
                     RecordingNotice(recording: runtime.recording).font(.caption)
                 }
             }
-            Section(S.pageSetup()) { StepList(setup: runtime.setup) }
+            Section(S.settingsShortcutSection()) {
+                // The setting is observed, so a saved change shows at once.
+                ShortcutRecorder(shortcut: runtime.recordShortcut) { change($0) }
+                Text(S.settingsShortcutDetail()).font(.caption).foregroundStyle(.secondary)
+                Text(S.settingsShortcutHint()).font(.caption).foregroundStyle(.secondary)
+                if let problem { Text(problem).font(.caption) }
+            }
+            LaunchAtLoginSection(login: runtime.login, work: runtime.settingsWork)
+            Troubleshooting(setup: runtime.setup)
         }
         .formStyle(.grouped)
-        .navigationTitle(S.pageSettings())
+        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear {
+
             // A shortcut that could not be registered is tried again each time Settings shows.
             guard runtime.hotKeys.current == nil else { return }
             problem = runtime.installHotKey() ? nil : S.settingsShortcutInUse(runtime.recordShortcut.display)
@@ -47,6 +51,23 @@ struct SettingsPage: View {
     }
 }
 
+/// The setup steps with Run again, Retry and Skip (setup R14), closed by default; a failed step opens it, and a line
+/// says the step below tells what to do.
+private struct Troubleshooting: View {
+    let setup: SetupController
+    @State private var open = false
+    var body: some View {
+        let failed = setup.states.contains { if case .failed = $0.1 { true } else { false } }
+        Section {
+            DisclosureGroup(S.settingsTroubleshooting(), isExpanded: $open) {
+                if failed { Text(S.settingsTroubleshootingFailed()).font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4) }
+                StepList(setup: setup)
+            }
+        }
+        .onChange(of: failed, initial: true) { if failed { open = true } }
+    }
+}
+
 /// The launch-at-login switch shows macOS's own status, read again each time it shows, with one quiet line naming it.
 /// While macOS waits for the user's approval in Login Items, the switch is off and disabled, and a card opens Login Items.
 struct LaunchAtLoginSection: View {
@@ -54,7 +75,7 @@ struct LaunchAtLoginSection: View {
     /// Where the switch's change runs, so Quit waits for it.
     let work: SettingsWork
     var body: some View {
-        Section {
+        Section(S.settingsGeneral()) {
             // The change is saved before it is taken, on the settings worker; the switch shows the status it leaves.
             Toggle(S.settingsLaunchAtLogin(), isOn: Binding(get: { login.isOn }, set: { on in work.run { await login.set(on) } }))
                 .disabled(login.requiresApproval)

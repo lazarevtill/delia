@@ -1,6 +1,6 @@
 # Brand identity
 
-Delia's look: the mascot, the app and tray icons and the wordmarks, where each asset lives and how to use it at small sizes. Assets: `shared/brand/mascot/`, `shared/brand/icons/`, `shared/brand/tray/`, `shared/brand/wordmarks/`; the Mac mascot reader: `apps/mac/App/Mascot/MascotArt.swift`; the Mac wordmark: `apps/mac/App/Pages/SetupPage.swift`.
+Delia's look: the mascot, the app and tray icons and the wordmarks, where each asset lives and how to use it at small sizes. Assets: `shared/brand/mascot/`, `shared/brand/icons/`, `shared/brand/tray/`, `shared/brand/wordmarks/`; the Mac mascot reader: `apps/mac/App/Mascot/MascotArt.swift`; the Mac wordmark: `apps/mac/App/AppCommands.swift`.
 
 ## The mascot
 
@@ -12,7 +12,7 @@ Delia is a quiet rounded delta: an equilateral triangle softened at its three co
 - **States:** an SVG and a 512 px PNG for each of idle, listening, recording, detected, ready and blink, plus `delia-flat` in one coral ink with the eyes as cut-outs.
 - **Motion references:** `delia-idle-animated.svg`, `delia-listening-animated.svg` and `delia-ready-animated.svg` show the motion; they are references, not app code. [Mascot motion](motion.md) has the timings.
 - **Listening:** the body's straight bottom segment is replaced by the wave curve, so the silhouette stays one closed shape. The wave is never a line inside the body.
-- **Mac:** the app bundles `delia-base.svg`, `delia-recording.svg` and `delia-ready.svg`. `MascotArt` in `apps/mac/App/Mascot/MascotArt.swift` reads absolute path data (M L H V C S Q Z), circles, gradient stops and one group transform: `translate(x y)`, `scale(s)` or both in that order. Any other path command, such as a relative one or an arc, any other or malformed transform, a second transform, a transform on anything but a group and any number it cannot read are errors; other elements are skipped. `bodyWithWave` swaps the body's longest horizontal line for the reversed `bottom-wave` guide, its offsets from the baseline scaled by the level, and keeps the body unchanged when the guide does not span that line exactly. At startup, `MascotResources.load` in `apps/mac/App/Presence.swift` reads the three files, `delia-colours.json` and `presence.json` from the app bundle, and `AppRuntime` keeps them as `mascot`. A missing or unreadable file, a colour token or gradient stop that is not `#RRGGBB`, or presence timings that fail validation stop startup with `check-configuration`. Nothing shows her yet. [Mascot motion](motion.md) says what `MascotView` draws.
+- **Mac:** the app bundles `delia-base.svg`, `delia-recording.svg` and `delia-ready.svg`. `MascotArt` in `apps/mac/App/Mascot/MascotArt.swift` reads absolute path data (M L H V C S Q Z), circles, gradient stops and one group transform: `translate(x y)`, `scale(s)` or both in that order. Any other path command, such as a relative one or an arc, any other or malformed transform, a second transform, a transform on anything but a group and any number it cannot read are errors; other elements are skipped. `bodyWithWave` swaps the body's longest horizontal line for the reversed `bottom-wave` guide, its offsets from the baseline scaled by the level, and keeps the body unchanged when the guide does not span that line exactly. At startup, `MascotResources.load` in `apps/mac/App/Presence.swift` reads the three files, `delia-colours.json` and `presence.json` from the app bundle, and `AppRuntime` keeps them as `mascot`. A missing or unreadable file, a colour token or gradient stop that is not `#RRGGBB`, or presence timings that fail validation stop startup with `check-configuration`. The welcome screen and Home show her, about 128 and 92 points tall, and the notch island while recording and when notes are ready. [Mascot motion](motion.md) says what `MascotView` draws.
 
 ## App icons
 
@@ -47,7 +47,7 @@ Both apps show the recording variant from Record to Stop and the solid one other
 - **Lockups:** `delia-horizontal-*` puts the mascot left of the wordmark, with a minimum width of 156 px. `delia-stacked-*` puts it above, with a minimum width of 114 px. `delia-wordmark-*` is the lettering alone.
 - **Variants:** `dark` has warm white lettering for dark backgrounds, `light` has charcoal lettering, and `coral` is one `#FF8575` ink with transparent eye cut-outs. Every background is transparent.
 - **Clear space:** at least one eye-to-eye distance around the whole lockup. Below the minimum widths, use the mascot or a tray asset instead.
-- **In the Mac app:** the Setup page shows `delia-horizontal-dark.png` or `delia-horizontal-light.png` for the current appearance, at most 240 points wide, and About Delia shows the same art (`apps/mac/App/Pages/SetupPage.swift`).
+- **In the Mac app:** About Delia shows `delia-horizontal-dark.png` or `delia-horizontal-light.png` for the current appearance (`wordmark` in `apps/mac/App/AppCommands.swift`).
 
 ![The wordmarks](previews/wordmarks-preview.png)
 

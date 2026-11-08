@@ -31,6 +31,8 @@ struct BrandColours: Decodable, Sendable, Equatable {
         let modes = [tokens.dark, tokens.light].flatMap { [$0.bg, $0.surface, $0.text, $0.muted, $0.recording, $0.success, $0.accent] }
         guard (modes + [tokens.brand.coral, tokens.brand.peach, tokens.brand.eyes]).allSatisfy(isHexColour) else { throw CaptureRuleError.invalid }
     }
+    /// The tokens of the window's appearance.
+    func mode(_ scheme: ColorScheme) -> Mode { scheme == .dark ? tokens.dark : tokens.light }
 }
 
 /// The mascot's art, the brand colours and the presence timings, read once at startup (Mac design 6).

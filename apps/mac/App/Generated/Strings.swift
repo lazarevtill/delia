@@ -50,6 +50,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func pageNotes() -> String {
+        let en = "Notes"
+        let ru = "Заметки"
+        return pick(en, ru)
+    }
+
     static func pageSettings() -> String {
         let en = "Settings"
         let ru = "Настройки"
@@ -1362,5 +1368,125 @@ enum S {
         let en = "Delia is using “{0}” for now."
         let ru = "Пока Delia записывает через «{0}»."
         return fill(pick(en, ru), [a0])
+    }
+
+    static func welcomeTitle() -> String {
+        let en = "Delia writes down your calls, right on your Mac."
+        let ru = "Delia превращает ваши звонки в заметки прямо на вашем Mac."
+        return pick(en, ru)
+    }
+
+    static func welcomePrivate() -> String {
+        let en = "Nothing leaves this computer."
+        let ru = "Ничего не покидает этот компьютер."
+        return pick(en, ru)
+    }
+
+    static func welcomeStart() -> String {
+        let en = "Get started"
+        let ru = "Начать"
+        return pick(en, ru)
+    }
+
+    static func welcomeMicrophone() -> String {
+        let en = "First, Delia asks for your microphone, so it can hear you."
+        let ru = "Сначала Delia попросит доступ к микрофону, чтобы слышать вас."
+        return pick(en, ru)
+    }
+
+    static func welcomeCallSound() -> String {
+        let en = "Next, Delia asks for the call's sound, so it can hear the others."
+        let ru = "Затем Delia попросит доступ к звуку звонка, чтобы слышать собеседников."
+        return pick(en, ru)
+    }
+
+    static func homeRecent() -> String {
+        let en = "Recent notes"
+        let ru = "Недавние заметки"
+        return pick(en, ru)
+    }
+
+    static func homeAllNotes() -> String {
+        let en = "All notes"
+        let ru = "Все заметки"
+        return pick(en, ru)
+    }
+
+    static func homeNoNotes() -> String {
+        let en = "Your notes will show up here."
+        let ru = "Здесь появятся ваши заметки."
+        return pick(en, ru)
+    }
+
+    static func homeGettingReady() -> String {
+        let en = "Getting ready to write notes; you can already record."
+        let ru = "Delia готовится писать заметки; записывать уже можно."
+        return pick(en, ru)
+    }
+
+    static func homeProblemMicrophone() -> String {
+        let en = "Delia needs your microphone to hear you."
+        let ru = "Delia нужен ваш микрофон, чтобы слышать вас."
+        return pick(en, ru)
+    }
+
+    static func homeProblemCallSound() -> String {
+        let en = "Delia needs the call's sound to hear the others."
+        let ru = "Delia нужен звук звонка, чтобы слышать собеседников."
+        return pick(en, ru)
+    }
+
+    static func homeProblemSpace() -> String {
+        let en = "Your Mac is out of space for Delia; free some up, then try again."
+        let ru = "На Mac не хватает места для Delia; освободите место и попробуйте снова."
+        return pick(en, ru)
+    }
+
+    static func homeProblemDownload() -> String {
+        let en = "Delia couldn't download what it needs; check your internet."
+        let ru = "Delia не удалось скачать то, что ей нужно; проверьте интернет."
+        return pick(en, ru)
+    }
+
+    static func homeProblemGettingReady() -> String {
+        let en = "Delia couldn't finish getting ready."
+        let ru = "Delia не удалось закончить подготовку."
+        return pick(en, ru)
+    }
+
+    static func homeTryAgain() -> String {
+        let en = "Try again"
+        let ru = "Попробовать снова"
+        return pick(en, ru)
+    }
+
+    static func notesStatusWriting() -> String {
+        let en = "Writing your notes…"
+        let ru = "Delia пишет заметки…"
+        return pick(en, ru)
+    }
+
+    static func settingsShortcutSection() -> String {
+        let en = "Shortcut"
+        let ru = "Сочетание клавиш"
+        return pick(en, ru)
+    }
+
+    static func settingsGeneral() -> String {
+        let en = "General"
+        let ru = "Основные"
+        return pick(en, ru)
+    }
+
+    static func settingsTroubleshooting() -> String {
+        let en = "Troubleshooting"
+        let ru = "Если что-то не работает"
+        return pick(en, ru)
+    }
+
+    static func settingsTroubleshootingFailed() -> String {
+        let en = "Something didn't work; the step below says what to do."
+        let ru = "Что-то не получилось; ниже написано, что делать."
+        return pick(en, ru)
     }
 }

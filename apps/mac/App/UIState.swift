@@ -12,4 +12,10 @@ import Observation
     var tipNote: String?
     /// The notes that showed it during this launch, at once; `settings.json` keeps them for the next, in its turn.
     var tipSeen: Set<String> = []
+    /// Where the welcome screen's Get started is: not clicked yet, asking for the microphone, or for the call's sound.
+    var welcomeStep = WelcomeStep.intro
+    /// Home's "Ready" has shown and faded during this launch.
+    var readyFaded = false
 }
+
+enum WelcomeStep: Equatable { case intro, microphone, callSound }

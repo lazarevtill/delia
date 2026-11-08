@@ -29,6 +29,8 @@ import Observation
         return result
     }
     func firstLaunch() async { await check(request: true) }
+    /// The welcome screen's Get started: macOS's own dialog for one source at a time (setup R16).
+    func ask(_ source: CaptureSource) async { await check(request: true, sources: [source]) }
     func becameActive() async {
         guard microphone != .pending, system != .pending else { return }
         await check(request: false)

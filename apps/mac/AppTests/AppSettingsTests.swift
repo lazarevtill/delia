@@ -182,6 +182,21 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     #expect(again.microphone == chosen && again.tipHeadphonesDismissed && !again.recordCallSound && again.launchAtLoginRegistered)
 }
 
+// spec: setup R13: a settings file from before the welcome screen reads as not welcomed, and Get started's mark is kept
+// for the next launch
+@MainActor @Test(.timeLimit(.minutes(1))) func theWelcomeIsShownUntilGetStartedAndRemembered() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    try Data(#"{"launchAtLoginRegistered": false, "version": 1}"#.utf8).write(to: file)
+    let older = AppSettings(dir: dir)
+    #expect(!older.value.welcomed)
+    older.keep { $0.welcomed = true }
+    for _ in 0..<200 where !((try? Data(contentsOf: file)).map { String(decoding: $0, as: UTF8.self).contains("\"welcomed\" : true") } ?? false) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(older.value.welcomed && AppSettings(dir: dir).value.welcomed)
+}
+
 // The choice as a person sees it: Automatic with what it uses now, then plain names and symbols, at most the limit;
 // the composition hands the choice and the call's sound to the recording and the microphone test.
 // spec: recording R41

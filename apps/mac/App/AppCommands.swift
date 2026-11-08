@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The app's commands (Mac design 6): ⌘N New note, ⌘R Record or Stop, ⌘E Export, ⌥⌘T the transcript, ⌘, Settings,
-/// and About with the wordmark.
+/// The app's commands (Mac design 6): ⌘N New note, ⌘R Record or Stop, ⌘E Export, ⌥⌘T the transcript, and About with
+/// the wordmark; ⌘, Settings is the system's own item for the Settings window.
 struct AppCommands: Commands {
     let runtime: AppRuntime
     let show: @MainActor () -> Void
@@ -25,9 +25,6 @@ struct AppCommands: Commands {
             Toggle(S.noteTranscriptShow(), isOn: Binding(get: { runtime.ui.showTranscript }, set: { runtime.ui.showTranscript = $0 }))
                 .keyboardShortcut("t", modifiers: [.command, .option])
         }
-        CommandGroup(replacing: .appSettings) {
-            Button(S.pageSettings()) { show(); runtime.library.selection = .page(.settings) }.keyboardShortcut(",")
-        }
         CommandGroup(replacing: .appInfo) {
             Button(S.appAbout()) {
                 let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -36,3 +33,6 @@ struct AppCommands: Commands {
         }
     }
 }
+
+/// The horizontal wordmark for a dark or light background, bundled straight from `shared/brand/wordmarks/`.
+@MainActor func wordmark(dark: Bool) -> NSImage? { NSImage(named: dark ? "delia-horizontal-dark" : "delia-horizontal-light") }

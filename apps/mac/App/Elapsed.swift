@@ -8,12 +8,13 @@ struct ElapsedText: View {
     let visible: Bool
     /// Only the clock, for the island, whose mascot shows recording or paused; VoiceOver still reads the whole line.
     var compact = false
+    var font = Font.system(.caption, design: .monospaced)
     var body: some View {
         TimelineView(.animation(minimumInterval: 1, paused: !visible)) { context in
             let clock = clockText(max(0, Int64(context.date.timeIntervalSince1970 * 1000) - startMs))
             let line = paused ? S.recordPausedElapsed(clock) : S.recordElapsed(clock)
             Text(compact ? clock : line)
-                .font(.system(.caption, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.7)
+                .font(font).lineLimit(1).minimumScaleFactor(0.7)
                 .accessibilityLabel(line)
         }
     }
