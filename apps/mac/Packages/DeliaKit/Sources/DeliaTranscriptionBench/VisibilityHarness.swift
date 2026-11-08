@@ -273,8 +273,12 @@ private struct ReplaySource {
             cleanupPending: result.cleanupPendingSources.map(\.rawValue), cleanupFailures: result.cleanupFailures.count)
     }
 }
+/// Each block in its own autorelease pool, as the app reads files, so no hashed input stays in the measured footprint.
 func fileSHA256(_ url: URL, blockBytes: Int) throws -> String {
     let file = try FileHandle(forReadingFrom: url); defer { try? file.close() }; var hash = SHA256()
-    while let data = try file.read(upToCount: blockBytes), !data.isEmpty { hash.update(data: data) }
+    while try autoreleasepool(invoking: {
+        guard let data = try file.read(upToCount: blockBytes), !data.isEmpty else { return false }
+        hash.update(data: data); return true
+    }) {}
     return hash.finalize().map { String(format: "%02x", $0) }.joined()
 }

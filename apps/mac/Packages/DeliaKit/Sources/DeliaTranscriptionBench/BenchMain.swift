@@ -88,8 +88,11 @@ func repeatWav(_ input: URL, to output: URL, seconds duration: Int, minimum: Int
     while left > 0 {
         try source.seek(toOffset: 44); var part = min(left, count * 2)
         while part > 0 {
-            guard let data = try source.read(upToCount: min(part, copyBytes)), !data.isEmpty else { throw MetricError.invalid }
-            try target.write(contentsOf: data); part -= data.count; left -= data.count
+            // Its own pool frees each copied block, so the copy adds nothing to the run's measured footprint.
+            try autoreleasepool {
+                guard let data = try source.read(upToCount: min(part, copyBytes)), !data.isEmpty else { throw MetricError.invalid }
+                try target.write(contentsOf: data); part -= data.count; left -= data.count
+            }
         }
     }
     try target.synchronize()
