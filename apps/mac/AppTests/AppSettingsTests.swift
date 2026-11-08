@@ -275,10 +275,20 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     relaunched.tipAppeared(id); #expect(relaunched.ui.tipNote == nil)
 }
 
-// The controls' warnings and the muted microphone are plain and the Mac's own: no device, disk or Windows.
-// spec: recording R41
+// The controls' warnings and the muted microphone are plain and the Mac's own: no device, disk or Windows. Each source's
+// warning names that source, the microphone or the computer's sound, and never the other one.
+// spec: recording R25 R41
 @MainActor @Test func theControlsWarningsArePlainAndTheMacsOwn() {
-    let texts = CaptureWarning.allCases.map { warningText($0, name: S.recordSourceMicrophone()) } + [S.captureMicMuted()]
+    for source in CaptureSource.allCases {
+        let own = source == .microphone ? ["microphone", "микрофон"] : ["computer", "компьютер"]
+        let other = source == .microphone ? ["computer", "компьютер"] : ["microphone", "микрофон"]
+        for warning in CaptureWarning.allCases {
+            let text = warningText(warning, source: source)
+            #expect(own.contains { text.localizedCaseInsensitiveContains($0) } && !other.contains { text.localizedCaseInsensitiveContains($0) },
+                    "\(source) \(warning): \(text)")
+        }
+    }
+    let texts = CaptureSource.allCases.flatMap { source in CaptureWarning.allCases.map { warningText($0, source: source) } } + [S.captureMicMuted()]
     for text in texts {
         #expect(["device", "disk", "Windows", "устройств", "диск"].allSatisfy { !text.localizedCaseInsensitiveContains($0) }, "\(text)")
     }

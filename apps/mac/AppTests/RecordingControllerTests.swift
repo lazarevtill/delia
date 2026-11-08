@@ -1093,3 +1093,16 @@ func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async th
         }
     }
 }
+
+// Each source's lines stay with that source: the permission check's microphone line is among the microphone's lines,
+// never under the computer's sound row, and a warning the recording already shows is not said twice.
+// spec: recording R25
+@Test func aSourcesWarningsStayWithThatSource() {
+    let microphone = warningText(.unavailable, source: .microphone)
+    #expect(sourceWarnings(.system, snapshot: SourceSnapshot(info: SourceInfo(.system), connected: false, level: 0), checkFailed: false).isEmpty)
+    #expect(sourceWarnings(.microphone, snapshot: nil, checkFailed: true) == [microphone])
+    var failed = SourceSnapshot(info: SourceInfo(.microphone), connected: false, level: 0)
+    failed.info.warn(.unavailable, limit: 4); failed.info.warn(.interrupted, limit: 4)
+    #expect(sourceWarnings(.microphone, snapshot: failed, checkFailed: true) == [microphone, warningText(.interrupted, source: .microphone)])
+    #expect(sourceWarnings(.system, snapshot: nil, checkFailed: true) == [warningText(.unavailable, source: .system)])
+}

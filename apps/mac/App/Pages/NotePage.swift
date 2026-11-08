@@ -95,7 +95,7 @@ struct NotePage: View {
         } else {
             ForEach(note.header.sources, id: \.kind) { source in
                 ForEach(source.warnings, id: \.self) {
-                    Text(warningText($0, name: source.kind == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem())).font(.caption)
+                    Text(warningText($0, source: source.kind)).font(.caption)
                 }
             }
         }

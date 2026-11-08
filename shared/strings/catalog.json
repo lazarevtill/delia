@@ -1162,9 +1162,16 @@
         "mac"
       ]
     },
-    "capture.warning.unavailable": {
-      "en": "{0} couldn't be used, so it wasn't recorded.",
-      "ru": "{0}: не удалось включить, поэтому не записано.",
+    "capture.warning.unavailable.microphone": {
+      "en": "Delia couldn't open the microphone, so it wasn't recorded.",
+      "ru": "Delia не удалось открыть микрофон, поэтому он не записан.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.unavailable.system": {
+      "en": "Delia couldn't open the computer's sound, so it wasn't recorded.",
+      "ru": "Delia не удалось открыть звук компьютера, поэтому он не записан.",
       "platforms": [
         "mac"
       ]

@@ -1,3 +1,4 @@
+import DeliaAudio
 import DeliaCore
 import SwiftUI
 
@@ -33,15 +34,18 @@ struct CaptureControls: View {
             // The tip belongs to the note shown, or on Home to the note being recorded.
             MicrophoneLines(runtime: runtime, tipNote: menu ? nil : shownNote ?? runtime.feed.summary?.noteID)
             RecordingNotice(recording: recording)
-            // The call's sound turned off has no line.
-            ForEach(recording.snapshots.filter { $0.info.kind == .microphone || runtime.appSettings.value.recordCallSound }, id: \.info.kind) { source in
-                let name = source.info.kind == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem()
-                Text(S.captureSourceState(name, source.connected ? S.notesStatusRecording() : S.recordSourceOff()))
-                ProgressView(value: Double(source.level), total: 1).accessibilityLabel(name)
-                ForEach(source.info.warnings, id: \.self) { Text(warningText($0, name: name)) }
+            // Each source's lines stay together, so none sits under the other source's row: its state and meter while
+            // recording, then its warnings. The call's sound turned off has no lines.
+            ForEach(CaptureSource.allCases.filter { $0 == .microphone || runtime.appSettings.value.recordCallSound }, id: \.self) { kind in
+                let name = kind == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem()
+                let snapshot = recording.snapshots.first { $0.info.kind == kind }
+                if let snapshot {
+                    Text(S.captureSourceState(name, snapshot.connected ? S.notesStatusRecording() : S.recordSourceOff()))
+                    ProgressView(value: Double(snapshot.level), total: 1).accessibilityLabel(name)
+                }
+                let checkFailed = (kind == .microphone ? permissions.microphone : permissions.system) == .unavailable
+                ForEach(sourceWarnings(kind, snapshot: snapshot, checkFailed: checkFailed), id: \.self) { Text($0) }
             }
-            if permissions.microphone == .unavailable { Text(S.captureWarningUnavailable(S.recordSourceMicrophone())) }
-            if permissions.system == .unavailable { Text(S.captureWarningUnavailable(S.recordSourceSystem())) }
             if permissions.microphone == .muted { Text(S.captureMicMuted()) }
             if permissions.microphoneAccess.needsSettings {
                 Text(S.captureMicDenied()); Button(S.captureOpenSettings()) { permissions.openSettings(.microphone) }.help(S.captureMicUsage())
@@ -51,6 +55,13 @@ struct CaptureControls: View {
             }
         }
     }
+}
+
+/// A source's warnings, each naming that source: what the recording found, then the permission check's when it could not
+/// open the source and the recording does not say so already.
+func sourceWarnings(_ source: CaptureSource, snapshot: SourceSnapshot?, checkFailed: Bool) -> [String] {
+    let warnings = snapshot?.info.warnings ?? []
+    return (warnings + (checkFailed && !warnings.contains(.unavailable) ? [.unavailable] : [])).map { warningText($0, source: source) }
 }
 
 /// One Record/Stop for the buttons and the menu: Record goes into the last-opened note while it is a draft.
