@@ -8,6 +8,7 @@
 //   progress-saves     --prepared <a run's work folder> --saves <n>: the whole-note save, n times, on a copy
 //   live-capture       --microphone <reference wav played through the speakers> --seconds <s> --permissions-already-granted true
 //                      [--reference <its words.json>]; live-file takes --reference too: every reference word is scored
+//   live-catch-up      also --reference <name.words.json>: <name>.wav is read in real time after a catch-up
 //   hidden-recording   --microphone <wav> --system <wav> --control <true|false>
 //   live-catch-up      --microphone <wav> --system <wav>
 //   launch             (the launch's verification and reload of every model set)
@@ -46,7 +47,8 @@ struct BenchArguments {
         if let value = values["--saves"] {
             guard first == "progress-saves", let count = Int(value), count > 0 else { throw MetricError.invalid }
         }
-        if values["--reference"] != nil { guard ["live-capture", "live-file"].contains(first) else { throw MetricError.invalid } }
+        if values["--reference"] != nil { guard ["live-capture", "live-file", "live-catch-up"].contains(first) else { throw MetricError.invalid } }
+        if first == "live-catch-up" { guard values["--reference"] != nil else { throw MetricError.invalid } }
         if values["--prepared"] != nil { guard ["open", "progress-saves"].contains(first) else { throw MetricError.invalid } }
         if let value = values["--seconds"] {
             guard first == "live-capture", let seconds = Double(value), seconds.isFinite, seconds > 0 else { throw MetricError.invalid }
@@ -99,11 +101,20 @@ func repeatWav(_ input: URL, to output: URL, seconds duration: Int, minimum: Int
     while left > 0 {
         try source.seek(toOffset: 44); var part = min(left, count * 2)
         while part > 0 {
-            guard let data = try source.read(upToCount: min(part, copyBytes)), !data.isEmpty else { throw MetricError.invalid }
-            try target.write(contentsOf: data); part -= data.count; left -= data.count
+            // Its own pool frees each copied block, so the copy adds nothing to the run's measured footprint.
+            try autoreleasepool {
+                guard let data = try source.read(upToCount: min(part, copyBytes)), !data.isEmpty else { throw MetricError.invalid }
+                try target.write(contentsOf: data); part -= data.count; left -= data.count
+            }
         }
     }
     try target.synchronize()
+}
+/// The not-run reason of a failed capture measurement whose source the OS kept silent, `<source>-silent`; nil when
+/// both sources have sound, and always nil after a failed Stop or cleanup, which must surface as itself.
+func silentSourceReason(after error: any Error, folder: URL) throws -> String? {
+    if error is CaptureCleanupFailure { return nil }
+    return try silentSources(folder).first.map { $0.rawValue + "-silent" }
 }
 /// Why live capture cannot run without asking: nil once the owner attests that both permissions are granted and the
 /// microphone's status, read without a prompt, is authorized.
@@ -260,6 +271,7 @@ func scored(_ report: LiveReport, reference: URL, lead: Double, _ c: BenchCompos
         case let error as ModelAvailabilityError: error == .unavailable(error.set) ? "model-unavailable" : "model-load-failed"
         case is SpeechError: "speech"
         case let error as RunnerFailure: error.code
+        case let error as CaptureCleanupFailure: error.code
         case is CancellationError: "cancelled"
         default: "other"
         }
@@ -336,10 +348,12 @@ func scored(_ report: LiveReport, reference: URL, lead: Double, _ c: BenchCompos
             let (captured, report, markers): (CaptureResult, LiveReport, [String: Double])
             do { (captured, report, markers) = try await harness.liveCapture(session: session, seconds: duration, config: c.settings.live) }
             catch {
-                playback.cancel(); player.withLock { $0?.terminate() }
-                // A source the OS kept silent is the owner's prerequisite, not a failed measurement.
-                if let source = try silentSources(folder).first {
-                    let reason = source.rawValue + "-silent"
+                // The reference stops and its task is drained before anything else is reported.
+                playback.cancel(); _ = await playback.result
+                if let process = player.withLock({ $0 }), process.isRunning { process.terminate(); while process.isRunning { usleep(10_000) } }
+                // A source the OS kept silent is the owner's prerequisite, not a failed measurement; a failed Stop or
+                // cleanup is always the failure it is.
+                if let reason = try silentSourceReason(after: error, folder: folder) {
                     try writeResult(try JSONSerialization.data(withJSONObject: ["status": "not-run", "reason": reason, "testedSHA": sha], options: .sortedKeys), to: output, ready: nil)
                     throw NotRun(reason: reason)
                 }
@@ -367,10 +381,11 @@ func scored(_ report: LiveReport, reference: URL, lead: Double, _ c: BenchCompos
                       "onsetSeconds": start, "firstWordSeconds": firstWords, "captureSamples": captured.samples, "reference": scores ?? "not-available",
                       "final": try await summary(final, store: store)]
         case "hidden-recording":
-            let report = try await Self.visibility(c, store: store, input: [.microphone: a.url("--microphone"), .system: a.url("--system")], control: a.options["--control"] == "true")
+            let report = try await Self.visibility(c, store: store, input: [.microphone: a.url("--microphone"), .system: a.url("--system")], control: a.options["--control"] == "true", reference: nil)
             result = try JSONSerialization.jsonObject(with: report) as! [String: Any]
         case "live-catch-up":
-            let report = try await Self.visibility(c, store: store, input: [.microphone: a.url("--microphone"), .system: a.url("--system")], control: nil)
+            let report = try await Self.visibility(c, store: store, input: [.microphone: a.url("--microphone"), .system: a.url("--system")], control: nil,
+                reference: VisibleReference(words: a.url("--reference")))
             result = try JSONSerialization.jsonObject(with: report) as! [String: Any]
         case "launch":
             // R15 and R21 at launch: every file of each set hashed again, then its first load, as TranscriptionApp does.
@@ -401,12 +416,15 @@ func scored(_ report: LiveReport, reference: URL, lead: Double, _ c: BenchCompos
         try writeResult(JSONSerialization.data(withJSONObject: envelope, options: [.prettyPrinted, .sortedKeys]), to: output,
             ready: a.options["--energy-ready"].map { URL(fileURLWithPath: $0) })
     }
-    @MainActor static func visibility(_ c: BenchComposition, store: NoteStore, input: [CaptureSource: URL], control: Bool?) async throws -> Data {
+    @MainActor static func visibility(_ c: BenchComposition, store: NoteStore, input: [CaptureSource: URL], control: Bool?, reference: VisibleReference?) async throws -> Data {
         let config = c.config, manifest = c.manifest, models = c.models
         let harness = VisibilityHarness(store: store, parameters: c.parameters, live: c.settings.live, settings: c.bench,
             factory: { try ParakeetEngine.load(modelsDir: models, config: config, manifest: manifest) })
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         if let control { return try encoder.encode(try await harness.hidden(input: input, control: control)) }
-        return try encoder.encode(try await harness.catchUp(input: input))
+        struct CatchUp: Encodable { let trials: CatchUpReport, cases: [CatchUpCase], pass: Bool }
+        guard let reference else { throw MetricError.invalid }
+        let trials = try await harness.catchUp(input: input), cases = try await harness.cases(input: input, reference: reference)
+        return try encoder.encode(CatchUp(trials: trials, cases: cases, pass: cases.allSatisfy(\.pass)))
     }
 }

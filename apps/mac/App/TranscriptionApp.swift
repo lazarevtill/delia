@@ -37,10 +37,8 @@ struct TransferSettings:Decodable {
     /// Each note the transcription saves, and each change to whether a note keeps its audio, for the notes list.
     var noteSaved:(StoredNote)->Void = {_ in}
     var availabilityChanged:(String,Bool)->Void = {_,_ in}
-    // Per note, so a selection restores what is current: the waiting flag, the current run's token and its last progress.
+    // Per note, so a selection restores it; `progress` keeps each note's current run and its last progress.
     private var pendingByNote:Set<String>=[]
-    private var tokenByNote:[String:RunToken]=[:]
-    private var progressByNote:[String:RunProgress]=[:]
     var atBottom=true
     var anchor:ViewportAnchor?
     init(store:NoteStore,models:URL,settings:TranscriptionSettings,speech:Data,manifestData:Data,
@@ -63,7 +61,7 @@ struct TransferSettings:Decodable {
         coordinator=TranscriptionCoordinator(store:store,pool:pool,parameters:parameters,live:settings.live,budget:settings.retentionBytes,
             download:{set in try await catalog.verifyAndInstall(set:set,progress:{done,total in await setup.modelProgress(set,done:done,total:total)})},
             cancelDownload:{await catalog.cancel(set:$0)},
-            loader:loader,diarizer:{engine},speakerNames:liveSpeakers(me:me,others:others),
+            loader:loader,diarizerSet:settings.diarizerSet,diarizer:{engine},speakerNames:liveSpeakers(me:me,others:others),
             saved:{relay.owner?.receive($0)},progress:{relay.owner?.receive($0)},retained:{relay.owner?.retention($0.availability);relay.owner?.retentionFailures=$0.failures.map(\.code)},
             modelState:{set,generation,state in relay.owner?.bridge?.changed(set,generation:generation,state:state)})
         relay.owner=self
@@ -96,11 +94,7 @@ struct TransferSettings:Decodable {
                 else {self.coordinator.retryModels(step.set)}
             }
         } }
-        coordinator.runStarted={[weak self] token in
-            guard let self else{return}
-            self.tokenByNote[token.id]=token;self.progressByNote[token.id]=nil // a new run: the note's earlier progress is gone
-            if self.transcript.noteID==token.id {self.progress.expect(token)}
-        }
+        coordinator.runStarted={[weak self] token in guard let self else{return};self.progress.runStarted(token,selected:self.transcript.noteID==token.id)}
         coordinator.liveGap={[weak self] source,count in self?.gaps[source,default:0]+=count}
         coordinator.liveBlank={[weak self] source,count in self?.blanks[source,default:0]+=count}
         coordinator.liveWarning={[weak self] in self?.liveWarning=$0}
@@ -111,10 +105,8 @@ struct TransferSettings:Decodable {
         transcript.select(note);refreshAvailability(note)
         let id=note.header.id
         if pendingByNote.contains(id),let stamp=transcript.stamp(id) {transcript.pending(true,stamp:stamp)}
-        if let token=tokenByNote[id] {
-            progress.expect(token)
-            if let cached=progressByNote[id] {progress.receive(cached)}
-        } else {progress.clear()}
+        // The run that started last on the note, else the one a processing note's snapshot names, with its latest progress.
+        progress.select(id,snapshot:note.header.status == .processing ? note.header.runGeneration.map{RunToken(id:id,generation:$0,languageRevision:note.header.languageRevision ?? 0)} : nil)
         // A recording or processing note can be saved again between its read and this selection: read it once more.
         if note.header.status == .recording || note.header.status == .processing {coordinator.refresh(id)}
     }
@@ -125,12 +117,7 @@ struct TransferSettings:Decodable {
         }
     }
     private func retention(_ values:[AudioAvailability]){for value in values{availability[value.id]=value.audioKept;availabilityChanged(value.id,value.audioKept)}}
-    private func receive(_ event:RunProgress) {
-        guard tokenByNote[event.token.id]==event.token else{return} // only the current run's events are kept
-        if event.sequence>(progressByNote[event.token.id]?.sequence ?? 0) {progressByNote[event.token.id]=event}
-        guard transcript.noteID==event.token.id else{return}
-        progress.receive(event)
-    }
+    private func receive(_ event:RunProgress) {progress.receive(event)}
     // The coordinator shows a saved note in the selected transcript itself (observe); the list and audio state follow here.
     private func receive(_ note:StoredNote) {noteSaved(note);refreshAvailability(note)}
 }

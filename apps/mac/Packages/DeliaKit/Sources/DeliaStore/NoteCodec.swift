@@ -17,7 +17,10 @@ public enum NoteCodec {
         try JSONGuard.check(data)
         return data
     }
-    public static func decode(_ data: Data) throws -> StoredNote {
+    /// Its JSONSerialization objects are autoreleased: its own pool frees them before it returns, as a Swift
+    /// concurrency thread drains only when it runs out of work.
+    public static func decode(_ data: Data) throws -> StoredNote { try autoreleasepool { try decoded(data) } }
+    private static func decoded(_ data: Data) throws -> StoredNote {
         try checkVersion(data)
         try JSONGuard.check(data)
         parsed()
@@ -32,8 +35,10 @@ public enum NoteCodec {
         return note
     }
     /// The listing's reader: the header line is read once, strictly, into a tree that the version check, the decode and
-    /// the key check all use. It accepts and rejects exactly what `decode` does for the same header.
-    public static func header(_ data: Data) throws -> NoteHeader {
+    /// the key check all use. It accepts and rejects exactly what `decode` does for the same header. Its own pool frees
+    /// what it autoreleases before it returns, as `decode`'s does.
+    public static func header(_ data: Data) throws -> NoteHeader { try autoreleasepool { try headerOf(data) } }
+    private static func headerOf(_ data: Data) throws -> NoteHeader {
         guard data.last == 44 else { throw NoteFileError.invalid }
         let wrapped = data.dropLast() + Data("}".utf8)
         // A line the strict reader refuses fails as `decode` fails on it: newer when JSONSerialization reads a newer

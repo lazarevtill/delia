@@ -29,7 +29,7 @@ private struct Turns:DiarizationEngine {
 }
 /// What the coordinator told the app.
 @MainActor private final class Seen {
-    var saved:[StoredNote]=[],started=0,models:Set<String>=[],failed:Set<String>=[]
+    var saved:[StoredNote]=[],started=0,models:Set<String>=[],failed:Set<String>=[],parked=0
     var ready:Door?
     func note(_ note:StoredNote) {saved.append(note);if note.header.status == .ready,let ready {Task{await ready.release()}}}
 }
@@ -47,13 +47,14 @@ private let live=LiveParameters(intervalMs:250,maximumSeconds:6,minimumWindowSec
     let parameters=RunParameters(engineKey:"engine",chunkPlan:plan,transcript:transcript,autoSeconds:20,cyrillicShare:0.6,callWords:1,roomWords:20,
         fingerprint:String(repeating:"a",count:64),meName:"Me",activityReason:"test",personName:{"Person \($0)"},needsDiarization:diarize)
     let c=TranscriptionCoordinator(store:store,pool:pool,parameters:parameters,live:live,budget:Int64.max/2,download:download,cancelDownload:cancelDownload,
-        loader:ModelLoader(pool:pool,minimum:{_ in 4800},isDiarizer:{$0=="diarizer"},firstDiarizerLoad:{_ in}),diarizer:diarizer,
+        loader:ModelLoader(pool:pool,minimum:{_ in 4800},isDiarizer:{$0=="diarizer"},firstDiarizerLoad:{_ in}),diarizerSet:"diarizer",diarizer:diarizer,
         speakerNames:liveSpeakers(me:"Me",others:"Others"),saved:{seen.note($0)},progress:{_ in},retained:{_ in},
         modelState:{set,_,state in
             if state == .ready {seen.models.insert(set)}
             if case .failed = state {seen.failed.insert(set)}
         })
     c.runStarted={_ in seen.started+=1}
+    c.waiting={_,waits in if waits {seen.parked+=1}}
     return c
 }
 private func store() throws->NoteStore {
@@ -93,6 +94,7 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         let store=try store(),id=try await note(store),seen=Seen(),done=Door(),held=Door();seen.ready=done
         let downloads=Mutex(0),pool=DecoderPool(plans:["engine":plan],factory:{_ in Words()})
         let c=coordinator(store,pool,seen,download:{_ in downloads.withLock{$0+=1};await held.wait()})
+        await c.models.request("engine") // setup's step asks for it
         c.captureFinished(ResumeCandidate(id:id,endMs:3))
         for _ in 0..<10000 {await Task.yield()}
         // One download asked for the note's engine, and nothing else runs while it waits: no poll, no retry, no run.
@@ -146,6 +148,34 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         #expect(attempts.withLock{$0}==1);await pool.release(lease)
         await q.recordingChanged(active:false);await done.wait()
         #expect(attempts.withLock{$0}==2)
+    }
+    // spec: recording R9 R30
+    @Test func aRetryAcceptedWhileItsFailedRunEndsIsKept() async throws {
+        let failedSaved=Door(),finish=Door(),runs=Mutex(0)
+        let q=TranscriptionQueue(run:{_ in
+            // The first run saves and publishes its failure, and its task has not ended yet.
+            if runs.withLock({$0+=1;return $0})==1 {await failedSaved.release();await finish.wait()}
+        },failed:{_,_ in},unavailable:{_,_ in 0})
+        let item=PendingTranscription(id:"1",revision:0,engineSet:"engine")
+        await q.modelReady(ModelReady(set:"engine",generation:1));await q.enqueue(item);await failedSaved.wait()
+        // Retry saves processing again under the same revision.
+        await q.retry(item);await finish.release()
+        await q.waitForFinalRelease();await q.waitForFinalRelease()
+        #expect(runs.withLock{$0}==2)
+    }
+    // spec: setup R22 recording R33
+    @Test func aSetReadyWhileItsWaitIsHandledRunsTheNoteAtOnce() async throws {
+        let inRun=Door(),proceed=Door(),runs=Mutex(0)
+        let q=TranscriptionQueue(run:{_ in
+            // The first run finds the diarizer not ready; its ready event lands before the queue takes the refusal.
+            if runs.withLock({$0+=1;return $0})==1 {await inRun.release();await proceed.wait();throw ModelNotReady("diarizer")}
+        },failed:{_,_ in Issue.record("waiting for a set is no failure")},unavailable:{_,_ in Issue.record("nothing was lost");return 0})
+        await q.modelReady(ModelReady(set:"engine",generation:1))
+        await q.enqueue(PendingTranscription(id:"1",revision:0,engineSet:"engine"));await inRun.wait()
+        await q.modelReady(ModelReady(set:"diarizer",generation:1))
+        await proceed.release()
+        await q.waitForFinalRelease();await q.waitForFinalRelease()
+        #expect(runs.withLock{$0}==2)
     }
     // spec: setup R21 R22
     @Test func aFreshReadyDuringTheLossReportIsKept() async throws {
@@ -240,6 +270,42 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         #expect(seen.saved.isEmpty && seen.started==0);#expect(try await store.load(id)==before)
     }
     // spec: setup R22 recording R33
+    @Test @MainActor func aNoteNeedingADiarizerNotReadyDecodesNothingUntilItIs() async throws {
+        let store=try store(),id=try await note(store),seen=Seen(),done=Door(),held=Door(),decodes=Mutex(0),installed=Mutex(false)
+        seen.ready=done
+        final class Counted:SpeechEngine,Sendable {
+            let chunkPlan=plan,counted:@Sendable()->Void
+            init(_ counted:@escaping @Sendable()->Void){self.counted=counted}
+            func decode(_ samples:[Float],at offset:Double) async->[TimedWord]? {
+                counted();return [TimedWord(text:"hello",start:offset+0.1,end:offset+0.4)]
+            }
+        }
+        let c=coordinator(store,DecoderPool(plans:["engine":plan],factory:{_ in Counted{decodes.withLock{$0+=1}}}),seen,diarize:true,
+            download:{set in if set=="diarizer" {await held.wait();installed.withLock{$0=true}}},
+            diarizer:{Turns(missing:{!installed.withLock{$0}})})
+        try await ready(c,seen);let warm=decodes.withLock{$0}
+        await c.models.request("diarizer")
+        c.recovered([ResumeCandidate(id:id,endMs:3)]);try await until{seen.parked==1}
+        // The engine is ready and the diarizer not: the note waits before its first chunk.
+        #expect(decodes.withLock{$0}==warm);#expect(seen.started==0)
+        await held.release();await done.wait()
+        #expect(seen.started==1);#expect(decodes.withLock{$0}>warm)
+        #expect(seen.failed.isEmpty) // waiting for the diarizer reported no model failure and invalidated nothing
+    }
+    // spec: setup R22 recording R33
+    @Test @MainActor func runningTheDiarizerAgainAfterASkipBringsSeparationBack() async throws {
+        let store=try store(),id=try await note(store),seen=Seen(),done=Door(),diarized=Mutex(0)
+        seen.ready=done
+        let c=coordinator(store,DecoderPool(plans:["engine":plan],factory:{_ in Words()}),seen,diarize:true,
+            diarizer:{diarized.withLock{$0+=1};return Turns(missing:{false})})
+        // The user skipped speaker separation, then ran its steps again, which made the diarizer ready.
+        await c.separationEnabled(false).value
+        try await ready(c,seen);try await ready(c,seen,"diarizer")
+        c.recovered([ResumeCandidate(id:id,endMs:3)]);await done.wait()
+        #expect(diarized.withLock{$0}==1)
+        #expect(try await store.load(id).body.speakers.contains{$0.name.hasPrefix("Person")})
+    }
+    // spec: setup R22 recording R33
     @Test @MainActor func skippingSeparationRunsANoteWaitingForTheDiarizerAtOnce() async throws {
         let store=try store(),id=try await note(store),seen=Seen(),done=Door(),held=Door()
         seen.ready=done
@@ -247,11 +313,11 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
             download:{set in if set=="diarizer" {await held.wait()}},diarizer:{Turns(missing:{true})})
         try await ready(c,seen);await c.models.request("diarizer")
         c.recovered([ResumeCandidate(id:id,endMs:3)])
-        try await until{seen.started==1};await c.queue.waitForFinalRelease()
-        #expect(try await store.load(id).header.status == .processing)
+        try await until{seen.parked==1};await c.queue.waitForFinalRelease()
+        #expect(try await store.load(id).header.status == .processing);#expect(seen.started==0)
         // Skip of speaker separation: the waiting note runs now, without the diarizer still downloading.
         c.separationEnabled(false);await done.wait()
-        #expect(seen.started==2);#expect(try await store.load(id).header.status == .ready)
+        #expect(seen.started==1);#expect(try await store.load(id).header.status == .ready)
         await held.release()
     }
     // spec: setup R22 recording R33
@@ -260,7 +326,8 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         seen.ready=done
         let pool=DecoderPool(plans:["engine":plan],factory:{_ in hold.withLock{$0} ? Words(entered:entered,held:held):Words()})
         let c=coordinator(store,pool,seen,diarize:true,diarizer:{Turns(missing:{true})})
-        try await ready(c,seen);hold.withLock{$0=true}
+        // Both sets are ready when the run starts; the diarizer's files are gone by the time it is needed.
+        try await ready(c,seen);try await ready(c,seen,"diarizer");hold.withLock{$0=true}
         c.recovered([ResumeCandidate(id:id,endMs:3)]);await entered.wait()
         // Skip lands while the run, composed with speaker separation, is decoding; its diarizer then turns out missing.
         await c.separationEnabled(false).value
@@ -277,12 +344,12 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         try await ready(c,seen)
         await c.models.request("diarizer")
         c.recovered([ResumeCandidate(id:id,endMs:3)])
-        try await until{seen.started==1};await c.queue.waitForFinalRelease()
-        // The run found no diarizer: the note waits for it, and its download goes on.
-        #expect(try await store.load(id).header.status == .processing);#expect(cancels.withLock{$0}==0)
+        try await until{seen.parked==1};await c.queue.waitForFinalRelease()
+        // The note waits for the diarizer before decoding, and its download goes on.
+        #expect(try await store.load(id).header.status == .processing);#expect(cancels.withLock{$0}==0);#expect(seen.started==0)
         #expect(seen.failed.isEmpty) // its step goes on running, with no Retry asked for
         missing.withLock{$0=false};await held.release();await done.wait()
-        #expect(seen.started==2);#expect(cancels.withLock{$0}==0)
+        #expect(seen.started==1);#expect(cancels.withLock{$0}==0)
         #expect(try await store.load(id).header.status == .ready) // the diarizer ran: a missing one would park it again
     }
 }

@@ -4,6 +4,9 @@
 import Foundation
 import DeliaSpeech
 
+/// A run's refusal to start before a set it needs is ready, as the diarizer still loading: the request waits for that
+/// set's ready event and keeps any readiness already reported. It is no model failure.
+public struct ModelNotReady:Error,Equatable,Sendable {public let set:String;public init(_ set:String){self.set=set}}
 public struct ModelReady:Sendable,Equatable {public let set:String,generation:Int
     public init(set:String,generation:Int){self.set=set;self.generation=generation}}
 /// One note's run as it was asked for: its id, the language revision it saw and the engine it needs.
@@ -33,8 +36,12 @@ public actor TranscriptionQueue {
         guard !completed.contains(key(request)),active?.0 != request,!pending.contains(request) else {return}
         pending.removeAll{$0.id==request.id};pending.append(request);startNext()
     }
-    /// Queues an accepted Retry or re-transcription, which may repeat a revision already done.
-    public func retry(_ request:PendingTranscription) {completed.remove(key(request));enqueue(request)}
+    /// Queues an accepted Retry or re-transcription, which may repeat a revision already done or still ending: the store
+    /// has saved it processing, so it runs after the attempt in progress, never merged into it.
+    public func retry(_ request:PendingTranscription) {
+        completed.remove(key(request))
+        pending.removeAll{$0.id==request.id};pending.append(request);startNext()
+    }
     public func modelReady(_ event:ModelReady) {
         guard event.generation>(blocked[event.set] ?? -1),event.generation>(ready[event.set] ?? -1) else {return}
         ready[event.set]=event.generation;startNext()
@@ -48,7 +55,9 @@ public actor TranscriptionQueue {
     /// Stops waiting for every set `skipped` names, as for the diarizer when speaker separation is skipped, and runs
     /// what can now run.
     /// A run already started without the change that then misses such a set runs again rather than waiting for it.
-    public func stopWaiting(for sets:@escaping @Sendable(String)->Bool) {
+    /// With nil, every set is waited for again, as when speaker separation comes back.
+    public func stopWaiting(for sets:(@Sendable(String)->Bool)?) {
+        guard let sets else {skipped={_ in false};return}
         let earlier=skipped;skipped={earlier($0) || sets($0)}
         waitingFor=waitingFor.mapValues{$0.filter{!sets($0)}};startNext()
     }
@@ -63,6 +72,11 @@ public actor TranscriptionQueue {
         let task=Task.detached(priority:.utility) {
             var requeue=false,done=false
             do {try await self.run(item);done=true}
+            catch let wait as ModelNotReady {
+                // Not ready yet: wait for it, keeping a ready event that came meanwhile, which runs the note again at once.
+                if await !self.isSkipped(wait.set) {await self.wait(item,for:wait.set)}
+                requeue=true
+            }
             catch let error as ModelAvailabilityError {
                 // A skipped set parks nothing: the run goes again without it.
                 if await !self.isSkipped(error.set) {
@@ -81,6 +95,7 @@ public actor TranscriptionQueue {
         active=(item,ticket,task)
     }
     private func isSkipped(_ set:String)->Bool {skipped(set)}
+    private func wait(_ item:PendingTranscription,for set:String) {waitingFor[key(item),default:[]].insert(set)}
     private func park(_ item:PendingTranscription,set:String) {ready[set]=nil;waitingFor[key(item),default:[]].insert(set)}
     private func finished(_ item:PendingTranscription,ticket:UUID,requeue:Bool,done:Bool) {
         guard active?.1==ticket else {return};active=nil

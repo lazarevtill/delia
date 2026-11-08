@@ -20,12 +20,12 @@ public actor ModelWorkQueue {
         guard !ready.contains(set),active?.0 != set,!pending.contains(set) else {return}
         pending.append(set);startNext()
     }
-    /// The note's engine goes first: an optional transfer in progress stops, keeping its `.part` for a Range resume,
-    /// and waits behind it.
+    /// The note's engine goes first among the sets asked for: an optional transfer in progress stops, keeping its
+    /// `.part` for a Range resume, and waits behind it. A set nobody asked for, as one whose steps were skipped or one
+    /// that failed and waits for its Retry, is not fetched.
     public func prioritize(_ set:String) async {
         preferred=set
-        if !ready.contains(set),active?.0 != set,!pending.contains(set) {pending.insert(set,at:0)}
-        if let current=active,current.0 != set,!ready.contains(set) {current.2.cancel();await cancelDownload(current.0)}
+        if let current=active,current.0 != set,pending.contains(set) {current.2.cancel();await cancelDownload(current.0)}
         startNext()
     }
     /// Forgets that `set` is ready, after its files went missing or its load failed: only a new request, from a Retry,

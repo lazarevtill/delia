@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Run the app controller against its real packages with injected devices, without launching AppKit."""
+"""Run the app controller against its real packages with injected devices, without launching AppKit. With
+DELIA_HW_TESTS=1 and --filter stopWhileLiveLoadsKeepsCutoff it runs the opt-in real-device Stop measurement instead."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 repo = Path(__file__).resolve().parents[3]
@@ -40,7 +43,8 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/Island/IslandController.swift', 'apps/mac/App/Island/IslandView.swift',
                      'apps/mac/AppTests/IslandTests.swift',
                      # The UI check's own assertions and the accessibility reader it uses.
-                     'apps/mac/App/UIRunCheckRules.swift', 'apps/mac/App/WindowSnapshot.swift', 'apps/mac/AppTests/UIRunCheckTests.swift']:
+                     'apps/mac/App/UIRunCheckRules.swift', 'apps/mac/App/WindowSnapshot.swift', 'apps/mac/AppTests/UIRunCheckTests.swift',
+                     'apps/mac/AppTests/ControllerHardwareTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
     # The tests read these from the package root, as they read them from the checkout.
     for relative in ['shared/config/recording.json', 'shared/config/presence.json', 'shared/brand/tokens/delia-colours.json',
@@ -64,4 +68,6 @@ let package = Package(name: "CaptureControllerChecks", platforms: [.macOS(.v26)]
         .product(name: "DeliaNotes", package: "DeliaKit"),
         .product(name: "DeliaSpeech", package: "DeliaKit")], path: "Tests")])
 '''.replace('CORE', core).replace('KIT', kit))
-    subprocess.run(['swift', 'test', '--package-path', str(package)], check=True)
+    # Arguments go to swift test (a --filter); the opt-in hardware test reads the measured checkout's config.
+    subprocess.run(['swift', 'test', '--package-path', str(package)] + sys.argv[1:], check=True,
+                   env=dict(os.environ, DELIA_CHECKOUT=str(repo)))

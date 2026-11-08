@@ -12,6 +12,30 @@ private let lp=LiveParameters(intervalMs:250,maximumSeconds:6,minimumWindowSecon
     cutSearchSeconds:0.25,cutWindowSeconds:0.1,quietPeak:0.01,minimumInputSeconds:0.3,keepSeconds:30,blankRecoverySeconds:0.3)
 private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWithinSeconds:2,echoMarginSeconds:1.5,echoMarginOneWordSeconds:0.8,echoShare:0.6)
 
+// spec: recording R12 R35
+@Test(.timeLimit(.minutes(1))) @MainActor func selectingAnOlderSnapshotKeepsTheRunThatStarted() {
+    let model=ProgressModel(),old=RunToken(id:"1",generation:"old",languageRevision:0),new=RunToken(id:"1",generation:"new",languageRevision:0)
+    // A run restarted while another note was selected; then a snapshot read before the restart is selected.
+    model.runStarted(new,selected:false);model.select("1",snapshot:old)
+    model.receive(RunProgress(token:new,sequence:1,stage:.preparing,completed:0,total:0))
+    #expect(model.value?.token==new)
+    // A note with no run started in this session expects the run its snapshot names.
+    model.select("2",snapshot:RunToken(id:"2",generation:"g",languageRevision:0))
+    model.receive(RunProgress(token:RunToken(id:"2",generation:"g",languageRevision:0),sequence:1,stage:.preparing,completed:0,total:0))
+    #expect(model.value?.token.id=="2")
+}
+// spec: recording R12 R35
+@Test(.timeLimit(.minutes(1))) @MainActor func selectingANoteAgainRestoresItsRunsLatestProgress() {
+    let model=ProgressModel(),old=RunToken(id:"1",generation:"old",languageRevision:0),new=RunToken(id:"1",generation:"new",languageRevision:0)
+    model.runStarted(old,selected:true)
+    model.receive(RunProgress(token:old,sequence:3,stage:.preparing,completed:1,total:4))
+    // Another note is selected while the run goes on; selecting the note again shows its latest event at once.
+    model.select("2",snapshot:nil);#expect(model.value==nil)
+    model.receive(RunProgress(token:old,sequence:4,stage:.preparing,completed:2,total:4))
+    model.select("1",snapshot:nil);#expect(model.value?.sequence==4)
+    // A new run drops the earlier run's progress.
+    model.runStarted(new,selected:false);model.select("2",snapshot:nil);model.select("1",snapshot:nil);#expect(model.value==nil)
+}
 // spec: recording R12 R29 R35
 @Test(.timeLimit(.minutes(1))) @MainActor func progressRejectsStaleGenerationAndSequence() {
     let model=ProgressModel(),a=RunToken(id:"1",generation:"old",languageRevision:0),b=RunToken(id:"1",generation:"new",languageRevision:1)
@@ -88,6 +112,22 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
     #expect(calls.count==4);#expect(calls[0].1==calls[1].1);#expect(calls[2].1==calls[3].1)
     #expect(calls[1].0-calls[0].0==4800);#expect(calls[2].1>=Double(calls[0].0)/16000)
     #expect(published.withLock{$0}==1);#expect(gaps.withLock{$0}>0);#expect(await progress.cursor(.microphone)>samples(11))
+}
+// spec: recording R34
+@Test(.timeLimit(.minutes(1))) func aBufferLongerThanTheLiveRulesKeepIsAConfigurationError() async throws {
+    final class Mute:SpeechEngine,Sendable {
+        let chunkPlan=ChunkPlan(maxSamples:240000,quietWindow:1600,search:4000)
+        func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {[]}
+    }
+    // Capture's tail and the live rules each have a keep; a longer tail than the rules allow is refused, not ignored.
+    let pool=DecoderPool(plans:["test":Mute().chunkPlan],factory:{_ in Mute()})
+    let inputs=LiveInputs(read:{_ in .init(start:0,samples:[Float](repeating:0.2,count:samples(lp.keepSeconds+1)))},current:{true},
+        publish:{_,_ in Issue.record("no publication")},gap:{_,_ in})
+    await #expect(throws:LiveRuleError.config) {
+        try await runLive(pool:pool,key:"test",sources:[.microphone],config:lp,transcript:p,progress:LiveProgress(),inputs:inputs,
+            clock:LiveClock(now:{0},sleepUntil:{_ in throw CancellationError()}))
+    }
+    #expect(await pool.admission.occupancy().isEmpty)
 }
 // spec: recording R34 R35
 @Test(.timeLimit(.minutes(1))) func hiddenWorkerLoadsNoModel() async throws {

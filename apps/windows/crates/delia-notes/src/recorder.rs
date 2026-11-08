@@ -3,7 +3,7 @@
 //! The recorder: both sources started on one click (R25, R26) onto one timeline, and what opening each one gave.
 //! `Track::start`, `refresh` and `stop` can block on a driver, so nothing here runs on the UI thread.
 
-use delia_audio::{Device, Source, Track, TrackStatus, default_device};
+use delia_audio::{Device, DeviceWatch, Source, Track, TrackStatus, default_device};
 use delia_core::note::SourceKind;
 use delia_store::notes::NoteStore;
 use std::time::Instant;
@@ -15,13 +15,25 @@ pub(crate) struct Recorder {
     origin: Instant,
     /// The microphone, then the computer's sound.
     tracks: [Track; 2],
+    /// R16: Windows' device notifications for the tracks, from before they open until Stop.
+    watch: Option<DeviceWatch>,
 }
 
 impl Recorder {
-    /// Opens both sources on their default devices into the note's folder. Only a WAV that can't be created is an
-    /// `Io` error: the tracks that opened are stopped and the folder is left for the caller to delete.
+    /// Opens both sources on their default devices into the note's folder, watching Windows' device notifications
+    /// (R16). Only a WAV that can't be created is an `Io` error: the tracks that opened are stopped and the folder is
+    /// left for the caller to delete.
     pub(crate) fn start(store: &NoteStore, id: &str) -> std::io::Result<Recorder> {
-        Recorder::start_with(store, id, default_device)
+        // Registered before the devices open, so a change while they open is looked at too.
+        let watch = DeviceWatch::start();
+        let mut recorder = Recorder::start_with(store, id, default_device)?;
+        if let Some(watch) = &watch {
+            for track in &mut recorder.tracks {
+                track.follow(watch);
+            }
+        }
+        recorder.watch = watch;
+        Ok(recorder)
     }
 
     /// `start` on the devices `pick` gives each source; a test gives none.
@@ -48,6 +60,7 @@ impl Recorder {
             id: id.to_string(),
             origin,
             tracks: [mic, system],
+            watch: None,
         })
     }
 
@@ -66,6 +79,8 @@ impl Recorder {
     /// R13: stops both tracks at one stop time, `asked`, read before either device closes (closing one can take half a
     /// second), cutting back or padding each WAV to it, and returns their final states.
     pub(crate) fn stop_tracks(&mut self, asked: Instant) -> Vec<TrackStatus> {
+        // R16: the recording ends here, and Windows' notifications with it.
+        self.watch = None;
         let at = asked.saturating_duration_since(self.origin);
         self.tracks
             .iter_mut()

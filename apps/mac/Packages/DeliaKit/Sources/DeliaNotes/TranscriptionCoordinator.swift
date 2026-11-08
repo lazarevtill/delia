@@ -8,6 +8,7 @@ import DeliaAudio
 import DeliaSpeech
 import DeliaStore
 private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"live")
+private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"transcription")
 /// The stamp each source's last window took when it closed, before its decode, for that window's publication.
 @MainActor private final class WindowStamps {var bySource:[CaptureSource:TranscriptStamp]=[:]}
 /// App-owned composition; callbacks do no model work on the Record/Stop stack.
@@ -16,6 +17,8 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     private var parameters:RunParameters
     private let liveConfig:LiveParameters,budget:Int64
     private let download:ModelWorkQueue.Action,cancelDownload:@Sendable(String)async->Void,loader:ModelLoader
+    /// The diarizer's model set: a run that needs it waits for it before decoding anything.
+    private let diarizerSet:String
     private let diarizer:@Sendable()throws->any DiarizationEngine
     private let speakerNames:[NoteSpeaker]
     private let saved:@MainActor (StoredNote)->Void,progress:@MainActor (RunProgress)->Void
@@ -38,7 +41,8 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     private var generations:[String:Int]=[:]
     public lazy var queue=TranscriptionQueue(run:{[weak self] request in
         guard let self else {throw CancellationError()};try await self.process(request)
-    },failed:{[weak self] request,_ in
+    },failed:{[weak self] request,code in
+        runLog.error("\(code,privacy:.public)") // a run that ended on an error no step recorded, as a failed admission save
         guard let self else{return};await self.noteFailed(request)
     },unavailable:{[weak self] request,error in
         guard let self else{return 0};return await self.invalidate(request,error:error)
@@ -46,13 +50,13 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     public lazy var models=ModelWorkQueue(download:download,load:{[loader] in try await loader.load($0)},cancelDownload:cancelDownload,
         changed:{[weak self] set,generation,state in await self?.modelChanged(set,generation:generation,state:state)})
     public init(store:NoteStore,pool:DecoderPool,parameters:RunParameters,live:LiveParameters,budget:Int64,
-        download:@escaping ModelWorkQueue.Action,cancelDownload:@escaping @Sendable(String)async->Void,loader:ModelLoader,
+        download:@escaping ModelWorkQueue.Action,cancelDownload:@escaping @Sendable(String)async->Void,loader:ModelLoader,diarizerSet:String,
         diarizer:@escaping @Sendable()throws->any DiarizationEngine,speakerNames:[NoteSpeaker],
         saved:@escaping @MainActor (StoredNote)->Void,progress:@escaping @MainActor (RunProgress)->Void,
         retained:@escaping @MainActor (RetentionUpdate)->Void,modelState:@escaping @MainActor (String,Int,ModelState)->Void,liveClock:LiveClock = .continuous()) {
         self.liveClock=liveClock
         self.store=store;self.pool=pool;self.parameters=parameters;liveConfig=live;self.budget=budget
-        self.download=download;self.cancelDownload=cancelDownload;self.loader=loader;self.diarizer=diarizer
+        self.download=download;self.cancelDownload=cancelDownload;self.loader=loader;self.diarizerSet=diarizerSet;self.diarizer=diarizer
         self.speakerNames=speakerNames;self.saved=saved;self.progress=progress;self.retained=retained;self.modelState=modelState
     }
     public var waiting:@MainActor (String,Bool)->Void = {_,_ in}
@@ -97,12 +101,12 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
             guard current(expected,id:id) else {return};await restartLive()
         }
     }
-    /// Without speaker separation, runs skip the diarizer, and a note waiting for a missing one runs at once.
-    /// The returned task ends once the queue has taken the change.
+    /// Without speaker separation, runs skip the diarizer, and a note waiting for a missing one runs at once; with it
+    /// again, the queue waits for the diarizer again. The returned task ends once the queue has taken the change.
     @discardableResult public func separationEnabled(_ value:Bool)->Task<Void,Never> {
         parameters.needsDiarization=value
         let isDiarizer=loader.isDiarizer
-        return Task {if !value {await queue.stopWaiting(for:isDiarizer)}}
+        return Task {await queue.stopWaiting(for:value ? nil:isDiarizer)}
     }
     public func recovered(_ values:[ResumeCandidate]) {for value in values {captureFinished(value)}}
     public func captureRequested() {
@@ -161,6 +165,8 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     }
     private func modelChanged(_ set:String,generation:Int,state:ModelState) async {
         generations[set]=generation
+        // The diarizer is ready only when its steps ran, as on Run again after a Skip: separation is back.
+        if state == .ready,set==diarizerSet,!parameters.needsDiarization {await separationEnabled(true).value}
         // Observers hear of a ready set once the queue and live work have it, so nothing it starts comes after them.
         if state == .ready {ready.insert(set);await queue.modelReady(ModelReady(set:set,generation:generation));await restartLive()}
         else {ready.remove(set)}
@@ -188,6 +194,9 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         // A stale request is dropped, and a note already saved ready, as by a run cancelled after that save, never
         // runs again from the start.
         guard (note.header.languageRevision ?? 0)==request.revision,note.header.status == .processing else{return}
+        // A note that needs the diarizer waits for it before its first chunk, so it is never decoded twice. A set not
+        // ready yet is no loss: nothing is invalidated.
+        if parameters.needsDiarization,!ready.contains(diarizerSet) {waiting(request.id,true);throw ModelNotReady(diarizerSet)}
         let io=RunIO(length:{try recordedSampleCount($0)},read:{try readWav($0,offset:$1,count:$2)},diarize:{[diarizer] url,total,progress in
             let engine=try diarizer()
             return try await engine.diarize(total:total,read:{try readWav(url,offset:$0,count:$1)},progress:progress)

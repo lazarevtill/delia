@@ -160,10 +160,6 @@
     font: inherit;
     cursor: pointer;
   }
-  button.settings[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: default;
-  }
   button.pause {
     padding: 8px 20px;
     border: 1px solid var(--delia-muted);
@@ -172,10 +168,6 @@
     color: var(--delia-text);
     font: 600 14px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     cursor: pointer;
-  }
-  button.pause[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: default;
   }
   .paused {
     margin-left: 8px;
@@ -195,7 +187,8 @@
     background: var(--delia-text);
     color: var(--delia-bg);
   }
-  button.record[aria-disabled="true"] {
+  /* While an action runs; after the buttons' own rules, which it overrides. */
+  button[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
   }
@@ -241,7 +234,8 @@
     color: var(--delia-muted);
   }
   /* A Windows contrast theme paints every background in its window colour and drops gradients: the meter's fill, the
-     track's extent and Record's edge take its system colours instead. */
+     track's extent and Record's edge take its system colours instead, and a button while an action runs is drawn as
+     Windows draws a disabled control, in GrayText, not dimmed into a colour the theme does not have. */
   @media (forced-colors: active) {
     .bar {
       outline: 1px solid CanvasText;
@@ -251,6 +245,13 @@
     }
     button.record {
       border: 1px solid ButtonText;
+    }
+    /* Stop's own colours (`data-recording`) are as specific as `button.record[aria-disabled]`, which comes later. */
+    button[aria-disabled="true"],
+    button.record[aria-disabled="true"] {
+      opacity: 1;
+      color: GrayText;
+      border-color: GrayText;
     }
   }
 </style>

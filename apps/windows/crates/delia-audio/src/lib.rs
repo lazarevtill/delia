@@ -10,6 +10,7 @@ mod probe;
 mod resample;
 mod ring;
 mod track;
+mod watch;
 mod wav;
 
 use delia_core::note::SourceKind;
@@ -22,6 +23,7 @@ pub use device::default_device;
 pub use probe::{Probe, probe};
 pub use resample::Resampler;
 pub use track::{Track, TrackStatus};
+pub use watch::DeviceWatch;
 pub use wav::{WavWriter, read_wav, read_wav_range, wav_len};
 
 /// The rate of every sample this crate hands out or writes.

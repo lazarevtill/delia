@@ -49,10 +49,23 @@ private func name(_ state:ModelState)->String {
         changed:{set,_,state in if state == .ready {await events.add("ready:"+set);if set=="diarizer" {await done.release()}}})
         await models.request("diarizer")
         try await until{await events.list.contains("download:diarizer")}
-        // The note's engine takes the only slot from the optional transfer, which waits and then starts again.
-        await models.prioritize("parakeet");await done.wait()
+        // The note's engine, asked for by setup, takes the only slot from the optional transfer, which waits and then
+        // starts again.
+        await models.request("parakeet");await models.prioritize("parakeet");await done.wait()
         #expect(await events.list==["download:diarizer","cancel:diarizer","download:parakeet","load:parakeet","ready:parakeet",
             "download:diarizer","load:diarizer","ready:diarizer"])
+    }
+    // spec: setup R22
+    @Test func aNoteDoesNotFetchASetSetupDidNotAskFor() async throws {
+        let events=Events(),held=Door(),done=Door()
+        let models=ModelWorkQueue(download:{set in await events.add("download:"+set);if set=="diarizer" {await held.wait()}},
+            load:{_ in},cancelDownload:{set in await events.add("cancel:"+set)},
+            changed:{set,_,state in if state == .ready,set=="diarizer" {await done.release()}})
+        await models.request("diarizer");try await until{await events.list.contains("download:diarizer")}
+        // The engine's steps were skipped, or it failed and waits for Retry: a recording note does not fetch it.
+        await models.prioritize("parakeet");await held.release();await done.wait()
+        for _ in 0..<1000 {await Task.yield()}
+        #expect(await events.list==["download:diarizer"])
     }
     // spec: setup R21
     @Test func installedButLoadFailedIsNotReady() async throws {

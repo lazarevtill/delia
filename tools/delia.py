@@ -3,7 +3,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from delialib import config, docs, energy, fixtures, models, notice, rules, strings
+from delialib import config, docs, energy, fixtures, models, notice, rules, strings, transcription_evidence
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -32,6 +32,8 @@ def main(argv=None, root=ROOT):
     cmd.add_argument("--dir", help="the models folder; default: DELIA_MODELS_DIR, else models/ in the data folder")
     cmd = commands.add_parser("energy", help="joules per subsystem of delia-speech-bench runs from powermetrics captures, each run's quiet baseline subtracted, and the median of the runs")
     cmd.add_argument("capture", nargs="+", help="pairs: a bench run's capture, then its baseline capture")
+    cmd = commands.add_parser("evidence", help="check the Mac transcription evidence index and its artifacts: accepted, provisional or invalid")
+    cmd.add_argument("index", help="the index; its artifacts are relative to its folder")
     commands.add_parser("check", help="run every check")
     args = parser.parse_args(argv)
 
@@ -54,6 +56,11 @@ def main(argv=None, root=ROOT):
             return _report(["energy takes pairs: a run's capture, then its baseline capture"])
         lines, errors = energy.medians(list(zip(args.capture[::2], args.capture[1::2])))
         print("\n".join(lines))
+        return _report(errors)
+    if args.command == "evidence":
+        lines, errors = transcription_evidence.command(args.index, root / "shared" / "config")
+        if lines:
+            print("\n".join(lines))
         return _report(errors)
     if args.command == "models":
         return _report(models.fetch(root, args.dir or models.default_dir(root), args.set, manifest=args.manifest))

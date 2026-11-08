@@ -61,7 +61,7 @@ private actor Gate {
  }
  let decoder=HeldDecoder(started,release,{block.withLock{$0}}),pool=DecoderPool(plans:["test":decoder.chunkPlan],factory:{_ in loads.withLock{$0+=1};return decoder})
  let parameters=RunParameters(engineKey:"test",chunkPlan:decoder.chunkPlan,transcript:transcript,autoSeconds:20,cyrillicShare:0.6,callWords:1,roomWords:20,fingerprint:String(repeating:"a",count:64),meName:"Me",activityReason:"test",personName:{"Person \($0)"},needsDiarization:false)
- let coordinator=TranscriptionCoordinator(store:store,pool:pool,parameters:parameters,live:config,budget:0,download:{_ in},cancelDownload:{_ in},loader:ModelLoader(pool:pool,minimum:{_ in 4800},isDiarizer:{_ in false},firstDiarizerLoad:{_ in}),diarizer:{throw CancellationError()},speakerNames:liveSpeakers(me:"Me",others:"Others"),saved:{_ in pubs.withLock{$0+=1}},progress:{_ in},retained:{_ in},modelState:{_,_,state in if state == .ready {Task{await ready.release()}}})
+ let coordinator=TranscriptionCoordinator(store:store,pool:pool,parameters:parameters,live:config,budget:0,download:{_ in},cancelDownload:{_ in},loader:ModelLoader(pool:pool,minimum:{_ in 4800},isDiarizer:{_ in false},firstDiarizerLoad:{_ in}),diarizerSet:"diarizer",diarizer:{throw CancellationError()},speakerNames:liveSpeakers(me:"Me",others:"Others"),saved:{_ in pubs.withLock{$0+=1}},progress:{_ in},retained:{_ in},modelState:{_,_,state in if state == .ready {Task{await ready.release()}}})
  // Explicit Setup load precedes recording; hidden recording must never start another one.
  await coordinator.models.request("test");await ready.wait();let before=loads.withLock{$0}
  coordinator.captureRequested();coordinator.captureStarted(id:note.header.id,generation:"test",read:{_ in reads.withLock{$0+=1};return .init(start:samples(3570),samples:[Float](repeating:0.2,count:samples(30)))})
@@ -150,7 +150,7 @@ private final class Words:SpeechEngine,Sendable {
     })
     let parameters=RunParameters(engineKey:"test",chunkPlan:engine.chunkPlan,transcript:transcript,autoSeconds:20,cyrillicShare:0.6,callWords:1,roomWords:20,fingerprint:String(repeating:"a",count:64),meName:"Me",activityReason:"test",personName:{"Person \($0)"},needsDiarization:false)
     let coordinator=TranscriptionCoordinator(store:store,pool:pool,parameters:parameters,live:config,budget:0,download:{_ in},cancelDownload:{_ in},
-        loader:ModelLoader(pool:pool,minimum:{_ in 4800},isDiarizer:{_ in false},firstDiarizerLoad:{_ in}),diarizer:{throw CancellationError()},
+        loader:ModelLoader(pool:pool,minimum:{_ in 4800},isDiarizer:{_ in false},firstDiarizerLoad:{_ in}),diarizerSet:"diarizer",diarizer:{throw CancellationError()},
         speakerNames:liveSpeakers(me:"Me",others:"Others"),saved:{seen.saved.append($0)},progress:{_ in},retained:{_ in},
         modelState:{_,_,state in if state == .ready {seen.ready=true}},
         liveClock:LiveClock(now:{0},sleepUntil:{_ in try await Task.sleep(for:.seconds(3600))}))

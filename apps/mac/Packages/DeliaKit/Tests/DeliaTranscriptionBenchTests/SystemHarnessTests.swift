@@ -6,7 +6,7 @@ import Synchronization
 import DeliaCore
 import DeliaSpeech
 import DeliaStore
-import DeliaAudio
+@testable import DeliaAudio
 import DeliaNotes
 @testable import DeliaTranscriptionBench
 
@@ -278,4 +278,32 @@ private func harness(_ store:NoteStore,_ decoder:Decoder,activity:ActivityHooks?
     let delivery=LiveDelivery(store:store,note:note,generation:"another recording")
     do {try await delivery.publish(.microphone,[NoteLine(id:"live-microphone-0",speaker:"me",startMs:0,endMs:1,text:"x")]);Issue.record("a refused save was published")}
     catch MetricError.invalid {}
+}
+// spec: recording R13 R25; a capture measurement that fails still stops its session, and a Stop that fails or leaves
+// the capture incomplete is reported with the original failure, never discarded.
+@Test func aFailedCaptureMeasurementReportsItsStop() async throws {
+    struct Original:Error {}
+    let complete=CaptureResult(samples:0,sources:[]),incomplete=CaptureResult(finalization:.incomplete([.microphone]),samples:0,sources:[])
+    var stops=0
+    #expect(await cleanupCapture(after:Original()){stops+=1;return complete} is Original)
+    let left=await cleanupCapture(after:Original()){stops+=1;return incomplete}
+    #expect((left as? CaptureCleanupFailure)?.code=="capture-incomplete" && (left as? CaptureCleanupFailure)?.original is Original)
+    let thrown=await cleanupCapture(after:Original()){stops+=1;throw POSIXError(.EIO)}
+    #expect((thrown as? CaptureCleanupFailure)?.code=="capture-stop-failed" && (thrown as? CaptureCleanupFailure)?.original is Original)
+    #expect(stops==3)
+    #expect(TranscriptionBench.code(CaptureCleanupFailure(code:"capture-stop-failed",original:Original()))=="capture-stop-failed")
+}
+// spec: recording R13 R25; a failed Stop or cleanup stays a failure even when a source is also silent: never not-run.
+@Test func aCleanupFailureIsNeverReportedAsASilentSource() throws {
+    let folder=try scratch();defer{try? FileManager.default.removeItem(at:folder)}
+    var silent=try Data(contentsOf:twoVoices);silent.replaceSubrange(44..<silent.count,with:Data(count:silent.count-44))
+    try silent.write(to:folder.appending(path:CaptureSource.microphone.file))
+    try FileManager.default.copyItem(at:twoVoices,to:folder.appending(path:CaptureSource.system.file))
+    for code in ["capture-incomplete","capture-stop-failed"] {
+        #expect(try silentSourceReason(after:CaptureCleanupFailure(code:code,original:MetricError.invalid),folder:folder)==nil)
+    }
+    #expect(try silentSourceReason(after:MetricError.invalid,folder:folder)=="microphone-silent")
+    try FileManager.default.removeItem(at:folder.appending(path:CaptureSource.microphone.file))
+    try FileManager.default.copyItem(at:twoVoices,to:folder.appending(path:CaptureSource.microphone.file))
+    #expect(try silentSourceReason(after:MetricError.invalid,folder:folder)==nil)
 }

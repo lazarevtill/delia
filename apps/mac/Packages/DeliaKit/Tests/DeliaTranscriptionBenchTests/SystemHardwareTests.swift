@@ -95,21 +95,6 @@ private struct HiddenPair: Codable { let kind: String, qualifiesEnergy: Bool, co
             #expect(((result["final"] as? [String: Any])?["status"] as? String) == "ready")
         }
     }
-    // spec: recording R13 R34; Stop keeps its cutoff while a live load is held, and the late load publishes nothing.
-    @Test(.timeLimit(.minutes(5))) @MainActor func stopWhileLiveLoadsKeepsCutoff() async throws {
-        try capturePermitted()
-        let c = try composition(), dir = try evidence(), work = dir.appending(path: "work-short-stop-" + UUID().uuidString)
-        let store = try NoteStore(dir: DataDir.at(work), headerLimit: c.capture.mac.headerLimitBytes)
-        let config = c.config, manifest = c.manifest, models = c.models
-        let harness = VisibilityHarness(store: store, parameters: c.parameters, live: c.settings.live, settings: c.bench,
-            factory: { try ParakeetEngine.load(modelsDir: models, config: config, manifest: manifest) })
-        let report = try await harness.shortStop(folder: work.appending(path: "capture"), capture: c.capture, name: c.displayName)
-        try write(report, "short-stop")
-        #expect(report.loadHeldAtStop && report.complete)
-        #expect(report.stopSamples == report.cutoffSamples && report.endMs <= Int64(c.bench.stopLimitMs))
-        #expect(report.wavSamples.values.allSatisfy { $0 == report.stopSamples } && report.wavSamples.count == 2)
-        #expect(report.publications == 0 && report.liveDecodes == 0)
-    }
     // spec: recording R2 R12 R33 R35 note R2; the hour runs, then the two-hour note's data-to-model open in a fresh process.
     @Test(.timeLimit(.minutes(120))) func stopToReadyAndTwoHourTranscript() async throws {
         let hour = try path("DELIA_HOUR_DIR"), c = try composition()
@@ -153,8 +138,11 @@ private struct HiddenPair: Codable { let kind: String, qualifiesEnergy: Bool, co
     // spec: recording R34 R35
     @Test(.timeLimit(.minutes(20))) func liveViewCatchUpFirstLine() async throws {
         let input = try path("DELIA_HOUR_DIR").appending(path: "english-hour.wav").path
-        let result = try await bench("live-catch-up", "live-catch-up", ["--microphone", input, "--system", input])
-        #expect((result["firstSuccessfulDecodePublishes"] as? Bool) == true && (result["waitedForPause"] as? Bool) == false)
+        let words = root.appending(path: "shared/fixtures/speech/librispeech-6930-75918.words.json").path
+        let result = try await bench("live-catch-up", "live-catch-up", ["--microphone", input, "--system", input, "--reference", words])
+        let trials = result["trials"] as? [String: Any]
+        #expect((trials?["firstSuccessfulDecodePublishes"] as? Bool) == true && (trials?["waitedForPause"] as? Bool) == false)
+        #expect((result["pass"] as? Bool) == true, "every catch-up case: \(result["cases"] ?? "")")
     }
     // spec: setup R15 R21; what every launch costs: each set hashed again and loaded once.
     @Test(.timeLimit(.minutes(10))) func launchVerifiesAndReloadsEveryModelSet() async throws {

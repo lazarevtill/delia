@@ -528,3 +528,31 @@ private func replayRedirects(_ folder:URL) throws {
     try FileManager.default.createDirectory(at:empty,withIntermediateDirectories:true);defer{try? FileManager.default.removeItem(at:empty)}
     #expect(throws:BadFixture.self){try replayRedirects(empty)}
 }
+
+@_silgen_name("objc_autoreleasePoolPush") private func poolPush()->UnsafeMutableRawPointer
+@_silgen_name("objc_autoreleasePoolPop") private func poolPop(_ token:UnsafeMutableRawPointer)
+/// How many objects `body` leaves in this thread's autorelease pool: the slots between two pool boundaries on one of
+/// the runtime's 16 KB pages, measured again when they fall on two pages.
+private func leftAutoreleased(_ body:()throws->Void) rethrows->Int {
+    for _ in 0..<3 {
+        let start=poolPush();defer{poolPop(start)}
+        try body()
+        let end=poolPush();poolPop(end)
+        if UInt(bitPattern:start)>>14==UInt(bitPattern:end)>>14 {return (Int(bitPattern:end)-Int(bitPattern:start))/8-1}
+    }
+    return .max
+}
+/// Verifying a model file leaves none of its blocks behind: the launch hashes every installed file again, and a Swift
+/// concurrency thread drains its autorelease pool only once it runs out of queued work.
+// spec: models R3
+@Test func hashingAFileLeavesNoBlockBehind() throws {
+    let url=FileManager.default.temporaryDirectory.appending(path:UUID().uuidString),bytes=Data((0..<(64*1024)).map{UInt8(truncatingIfNeeded:$0)})
+    try bytes.write(to:url);defer{try? FileManager.default.removeItem(at:url)}
+    var digest=""
+    let left=try leftAutoreleased {
+        let file=try FileHandle(forReadingFrom:url);defer{try? file.close()}
+        digest=try sha256Hex(file,bufferBytes:1024)
+    }
+    #expect(digest==SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined())
+    #expect(left<=1,"at most the handle's own object, never one per block")
+}

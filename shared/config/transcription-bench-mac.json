@@ -8,6 +8,7 @@
   "maximumUncertaintyWhPerHour": 0.05,
   "stopAfterSeconds": 0.2,
   "stopLimitMs": 500,
+  "readyTimeoutSeconds": 600,
   "quietSeconds": 600,
   "quietMaximumWakeups": 30,
   "quietMaximumCpuSeconds": 0.05,
@@ -19,5 +20,8 @@
   "densePeople": 8,
   "captureOnsetSeconds": 1,
   "captureOnsetToleranceSeconds": 0.5,
-  "referenceMatchSeconds": 1
+  "referenceMatchSeconds": 1,
+  "catchUpObserveSeconds": 2,
+  "catchUpContinueSeconds": 60,
+  "catchUpNoiseAmplitude": 0.02
 }

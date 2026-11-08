@@ -240,6 +240,24 @@ private struct TrayLabel: View {
                 await runtime.saver.flush()
                 exit(outcome.exitStatus)
             }
+            if let file = UserDefaults.standard.string(forKey: "DeliaTranscriptionCheck") {
+                let recording = runtime.recording, store = runtime.recording.store, origin = ContinuousClock.now
+                var line = ""
+                let outcome = await CaptureRunCheck.execute(report: URL(filePath: file), pass: { line }, fail: "FAIL transcription check\n") {
+                    let config: TranscriptionCheckConfig = try bundled("transcription-bench-mac")
+                    showWindow()
+                    line = try await TranscriptionRunCheck.check(record: { recording.record() }, stop: { recording.stop() },
+                        idle: { recording.state == .idle }, lastID: { recording.lastID }, load: { try await store.load($0) },
+                        wavSamples: { note in
+                            let folder = try store.folder(note.header.id)
+                            return try note.header.recorded.map { try recordedSampleCount(folder.appending(path: $0.file)) }
+                        },
+                        usage: { try TranscriptionRunCheck.processUsage() },
+                        now: { let d = ContinuousClock.now - origin; return Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 },
+                        sleep: { try await Task.sleep(for: .seconds($0)) }, config: config)
+                }
+                exit(outcome.exitStatus)
+            }
             #endif
         }
     }
