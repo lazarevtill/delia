@@ -25,6 +25,14 @@
     }
   },
   "bundle": {
-    "icon": ["../../../shared/brand/icons/windows/Delia.ico"]
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Delia",
+    "icon": ["../../../shared/brand/icons/windows/Delia.ico"],
+    "windows": {
+      "nsis": {
+        "languages": ["English", "Russian"]
+      }
+    }
   }
 }
