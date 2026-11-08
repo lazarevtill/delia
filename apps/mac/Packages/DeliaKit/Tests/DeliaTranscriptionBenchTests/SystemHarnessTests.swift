@@ -293,3 +293,17 @@ private func harness(_ store:NoteStore,_ decoder:Decoder,activity:ActivityHooks?
     #expect(stops==3)
     #expect(TranscriptionBench.code(CaptureCleanupFailure(code:"capture-stop-failed",original:Original()))=="capture-stop-failed")
 }
+// spec: recording R13 R25; a failed Stop or cleanup stays a failure even when a source is also silent: never not-run.
+@Test func aCleanupFailureIsNeverReportedAsASilentSource() throws {
+    let folder=try scratch();defer{try? FileManager.default.removeItem(at:folder)}
+    var silent=try Data(contentsOf:twoVoices);silent.replaceSubrange(44..<silent.count,with:Data(count:silent.count-44))
+    try silent.write(to:folder.appending(path:CaptureSource.microphone.file))
+    try FileManager.default.copyItem(at:twoVoices,to:folder.appending(path:CaptureSource.system.file))
+    for code in ["capture-incomplete","capture-stop-failed"] {
+        #expect(try silentSourceReason(after:CaptureCleanupFailure(code:code,original:MetricError.invalid),folder:folder)==nil)
+    }
+    #expect(try silentSourceReason(after:MetricError.invalid,folder:folder)=="microphone-silent")
+    try FileManager.default.removeItem(at:folder.appending(path:CaptureSource.microphone.file))
+    try FileManager.default.copyItem(at:twoVoices,to:folder.appending(path:CaptureSource.microphone.file))
+    #expect(try silentSourceReason(after:MetricError.invalid,folder:folder)==nil)
+}

@@ -108,6 +108,12 @@ func repeatWav(_ input: URL, to output: URL, seconds duration: Int, minimum: Int
     }
     try target.synchronize()
 }
+/// The not-run reason of a failed capture measurement whose source the OS kept silent, `<source>-silent`; nil when
+/// both sources have sound, and always nil after a failed Stop or cleanup, which must surface as itself.
+func silentSourceReason(after error: any Error, folder: URL) throws -> String? {
+    if error is CaptureCleanupFailure { return nil }
+    return try silentSources(folder).first.map { $0.rawValue + "-silent" }
+}
 /// Why live capture cannot run without asking: nil once the owner attests that both permissions are granted and the
 /// microphone's status, read without a prompt, is authorized.
 func captureNotRun(granted: String?, microphoneAuthorized: Bool) -> String? {
@@ -343,9 +349,9 @@ func scored(_ report: LiveReport, reference: URL, lead: Double, _ c: BenchCompos
                 // The reference stops and its task is drained before anything else is reported.
                 playback.cancel(); _ = await playback.result
                 if let process = player.withLock({ $0 }), process.isRunning { process.terminate(); while process.isRunning { usleep(10_000) } }
-                // A source the OS kept silent is the owner's prerequisite, not a failed measurement.
-                if let source = try silentSources(folder).first {
-                    let reason = source.rawValue + "-silent"
+                // A source the OS kept silent is the owner's prerequisite, not a failed measurement; a failed Stop or
+                // cleanup is always the failure it is.
+                if let reason = try silentSourceReason(after: error, folder: folder) {
                     try writeResult(try JSONSerialization.data(withJSONObject: ["status": "not-run", "reason": reason, "testedSHA": sha], options: .sortedKeys), to: output, ready: nil)
                     throw NotRun(reason: reason)
                 }
