@@ -9,8 +9,11 @@ public struct CaptureSnapshot: Sendable {
     public let generation: String
     public let sequence: Int
     public let sources: [SourceSnapshot]
-    public init(recordingID: String, generation: String, sequence: Int, sources: [SourceSnapshot]) {
+    /// A lookup of a returning chosen microphone is past `mac.lookupWatchdogMs` without an answer (recording R41).
+    public let lookupStalled: Bool
+    public init(recordingID: String, generation: String, sequence: Int, sources: [SourceSnapshot], lookupStalled: Bool = false) {
         self.recordingID = recordingID; self.generation = generation; self.sequence = sequence; self.sources = sources
+        self.lookupStalled = lookupStalled
     }
 }
 public enum CaptureFinalization: Sendable, Equatable {
@@ -45,10 +48,27 @@ public actor CaptureSession {
     private var deadline: [CaptureSource: Task<Void, Never>] = [:]
     private var waiting: [CaptureSource: CheckedContinuation<Bool, Never>] = [:]
     private var expired = Set<CaptureSource>()
-    private var opening: @Sendable (CaptureSource, CaptureConfig, Int, String) throws -> HALDevice = {
-        try HALDevice.open($0, config: $1, number: $2, name: $3)
+    private var opening: @Sendable (CaptureSource, CaptureConfig, Int, String, String?) throws -> HALDevice = {
+        try HALDevice.open($0, config: $1, number: $2, name: $3, preferred: $4)
     }
+    /// The microphone the user chose (recording R41), nil for Automatic; `present` says whether it is connected.
+    private var preferredMicrophone: String?
+    private var present: @Sendable (String) -> Bool = { inputDevice(uid: $0) != nil }
+    /// While a microphone is chosen, the device list is watched, so one that comes back takes over from the default.
+    private var deviceList: HALListeners?
+    /// The newest revision of the microphone choice and of the permitted sources applied: one older arriving later
+    /// changes nothing, so a slow change never undoes a newer one (recording R41).
+    private var microphoneRevision = Int.min
+    private var permittedRevision = Int.min
+    /// One presence lookup at a time: the changes that arrive while it runs are looked at once more after it returns.
+    private var lookingUp = false
+    private var lookAgain = false
+    /// The newest lookup's number, and whether it is past its watchdog without an answer.
+    private var lookupNumber = 0
+    private var lookupStalled = false
     private var openGate = SourceOpenGate.shared
+    /// The HAL status the latest failed open or start of a source returned, so the controls can name the cause (R25).
+    public private(set) var openFailure: OSStatus?
     private var closing: @Sendable (HALDevice) -> [HALCleanupFailure] = { $0.close() }
     func useClosing(_ value: @escaping @Sendable (HALDevice) -> [HALCleanupFailure]) { precondition(!started); closing = value }
     private var pendingCleanup: [CaptureSource: HALResources] = [:]
@@ -69,6 +89,7 @@ public actor CaptureSession {
     private var stopped: CaptureResult?
     private var stopAttempt: CaptureResult?
     private var stopTarget: Int?
+    private var stopPause: Int?
     private var writerRunning = false
     private var finalTails: [CaptureSource: LiveSlice] = [:]
     // An actor alone is reentrant at await. This FIFO gate serializes complete transitions, including cleanup.
@@ -85,7 +106,12 @@ public actor CaptureSession {
     }
     func useOpening(gate: SourceOpenGate = SourceOpenGate(),
                     _ opening: @escaping @Sendable (CaptureSource, CaptureConfig, Int, String) throws -> HALDevice) {
-        precondition(!started); self.opening = opening; openGate = gate; watchDefaults = false
+        useMicrophoneOpening(gate: gate) { source, config, number, name, _ in try opening(source, config, number, name) }
+    }
+    /// The test seam of the microphone choice: the opening gets the preferred UID, and `present` stands in for the HAL.
+    func useMicrophoneOpening(gate: SourceOpenGate = SourceOpenGate(), present: @escaping @Sendable (String) -> Bool = { _ in false },
+                              _ opening: @escaping @Sendable (CaptureSource, CaptureConfig, Int, String, String?) throws -> HALDevice) {
+        precondition(!started); self.opening = opening; self.present = present; openGate = gate; watchDefaults = false
     }
     public init(folder: URL, clock: CaptureClock, config: CaptureConfig, name: String,
                 recordingID: String = UUID().uuidString, generation: String = UUID().uuidString,
@@ -117,6 +143,17 @@ public actor CaptureSession {
             }
             defaults[source] = watch
         }
+        if preferredMicrophone != nil && deviceList == nil {
+            let watch = HALListeners(calls: listenerCalls)
+            if watchDefaults { try watch.add(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices) }
+            deviceList = watch
+        }
+    }
+    func deviceListChangedForTest() async throws {
+        guard let watch = deviceList else { throw CaptureRuleError.invalid }
+        var address = AudioObjectPropertyAddress()
+        _ = DeliaAudioRTChanged(0, 1, &address, UnsafeMutableRawPointer(watch.flags))
+        await publish()
     }
     func defaultChangedForTest(source: CaptureSource = .system) async throws {
         guard let watch = defaults[source] else { throw CaptureRuleError.invalid }
@@ -152,12 +189,13 @@ public actor CaptureSession {
         guard let lease = openGate.claim(source) else { schedule(source); leave(); return false }
         serial += 1
         let number = serial, current = epoch, config = config, name = name, opening = opening
+        let preferred = source == .microphone ? preferredMicrophone : nil
         phases[source] = .opening(number); expired.remove(source)
         return await withCheckedContinuation { continuation in
             waiting[source] = continuation
             // Dedicated OS worker, never a cooperative executor blocked in a driver.
             Thread.detachNewThread {
-                let result = Result { try lease.open { try opening(source, config, number, name) } }
+                let result = Result { try lease.open { try opening(source, config, number, name, preferred) } }
                 Task { await self.opened(source, number: number, epoch: current, result: result) }
             }
             deadline[source] = Task {
@@ -210,6 +248,7 @@ public actor CaptureSession {
         case .success(let handle):
             phases[source] = .closing(number, handle); await closeOffThread(handle)
         case .failure(let error):
+            if let status = halStatus(error) { openFailure = status }
             if let failure = error as? HALOpenFailure {
                 pendingCleanup[source] = failure.resources
                 cleanupErrors[source] = failure.failures
@@ -230,8 +269,12 @@ public actor CaptureSession {
         if case .success = result, active, !suspended, epoch == current,
            !expired.contains(source), permitted.contains(source) {
             phases[source] = .attached(number, handle)
-            waiting.removeValue(forKey: source)?.resume(returning: true); return
+            waiting.removeValue(forKey: source)?.resume(returning: true)
+            // A device-list change while this stand-in opened was spent: look once now.
+            if source == .microphone { recheckChoice() }
+            return
         }
+        if case .failure(let error) = result, let status = halStatus(error) { openFailure = status }
         phases[source] = .closing(number, handle)
         await closeOffThread(handle)
         if stopped == nil { try? await writer.detach(handle) }
@@ -294,8 +337,10 @@ public actor CaptureSession {
         leave()
         if ready { _ = await open(source) }
     }
-    public func setPermissions(_ allowed: Set<CaptureSource>) async {
+    /// `revision`, when given, drops a change older than one already applied (recording R41).
+    public func setPermissions(_ allowed: Set<CaptureSource>, revision: Int? = nil) async {
         await enter(); defer { leave() }
+        if let revision { guard revision > permittedRevision else { return }; permittedRevision = revision }
         let removed = permitted.subtracting(allowed); permitted = allowed
         for source in removed {
             expired.insert(source); retry.removeValue(forKey: source)?.cancel()
@@ -313,6 +358,10 @@ public actor CaptureSession {
             defaultCleanupErrors[source] = failures
             await reportCleanup(source)
         }
+        if let watch = deviceList {
+            let failures = watch.remove()
+            if failures.isEmpty { deviceList = nil } else { defaultCleanupErrors[.microphone, default: []] += failures; await reportCleanup(.microphone) }
+        }
         cancelWaiting()
         for source in CaptureSource.allCases { await retryCleanup(source) }
         for source in CaptureSource.allCases { await closeAttached(source) }
@@ -322,6 +371,99 @@ public actor CaptureSession {
         await enter(); defer { leave() }
         guard active, !paused || reopening else { return }; paused = true; await suspendLocked()
     }
+    /// `tick` is the Pause's instant, read at the click (R36): once both producers are quiet, both WAVs and their live
+    /// tails end there, so audio a device delivered after the click, as while a Resume was still reopening, goes. A cut
+    /// that fails is thrown and kept: Resume and Stop retry it first.
+    public func pause(at tick: UInt64) async throws {
+        await enter(); defer { leave() }
+        guard active, !paused || reopening else { return }; paused = true; await suspendLocked()
+        try await writer.end(at: max(0, clock.position(tick)))
+    }
+    /// The microphone the user chose (recording R41), nil for Automatic. While recording it takes over at once, through
+    /// the device-change reopen; while paused, at Resume. The timeline and the WAVs go on, the gap being silence. When
+    /// the device list cannot be watched, the choice still applies and the failure is thrown, so the user hears that a
+    /// return of the microphone will not be noticed.
+    public func setPreferredMicrophone(uid: String?, revision: Int? = nil) async throws {
+        await enter()
+        if let revision { guard revision > microphoneRevision else { leave(); return }; microphoneRevision = revision }
+        guard uid != preferredMicrophone else {
+            // Unchanged: a watching that is missing is installed again, so a success means the choice is watched.
+            defer { leave() }
+            if uid != nil, active, started, !suspended { try installDefaults() }
+            return
+        }
+        preferredMicrophone = uid
+        guard active, started, !suspended else { leave(); return }
+        var watching: Error?
+        do { try installDefaults() } catch { watching = error } // the device list, now that a microphone is chosen
+        switch phases[.microphone] {
+        case .attached?:
+            await closeAttached(.microphone)
+            leave()
+            _ = await open(.microphone) // a failed open schedules its own retry
+        case .opening?:
+            // The open in flight used the old choice: its result is dropped and the microphone opened again.
+            expired.insert(.microphone); leave()
+        default: leave()
+        }
+        if let watching { throw watching }
+    }
+    /// Retry after the watching of a chosen microphone failed (recording R41): it is installed again, and the microphone
+    /// is looked for at once, though the choice is unchanged. A failure is thrown again.
+    public func rewatchMicrophone() async throws {
+        await enter(); defer { leave() }
+        guard active, started, !suspended, preferredMicrophone != nil else { return }
+        try installDefaults()
+        // A lookup past its watchdog stays reserved and its answer still counts; Retry starts a fresh one beside it.
+        if lookupStalled { lookupStalled = false; lookingUp = true; Task { await lookUp() } } else { recheckChoice() }
+    }
+    /// The chosen microphone, while the default stands in for it.
+    private func standInForChoice() -> String? {
+        guard let preferred = preferredMicrophone, case .attached(_, let handle) = phases[.microphone], handle.binding == .fallback else { return nil }
+        return preferred
+    }
+    /// Looks whether a chosen microphone came back, to take over from the default standing in for it. Any other change
+    /// of the device list, Delia's own private devices included, reopens nothing. One worker looks at a time; a change
+    /// while it runs is looked at once more after it returns.
+    private func recheckChoice() {
+        guard standInForChoice() != nil else { return }
+        if lookingUp { lookAgain = true; return }
+        lookingUp = true
+        Task { await lookUp() }
+    }
+    /// The HAL lookup runs on its own thread, outside the transition gate, so Pause and Stop never wait for it; nothing
+    /// waits for it either, so an answer that comes late is still acted on. The microphone is reopened only while the
+    /// default still stands in for the same choice.
+    private func lookUp() async {
+        var mine = 0
+        while let preferred = standInForChoice() {
+            lookAgain = false
+            lookupNumber += 1; mine = lookupNumber
+            let present = present, number = mine, watchdog = config.mac.lookupWatchdogMs
+            // The watchdog runs on its own task, outside the transition gate; it only reports, the worker stays reserved.
+            let watch = Task {
+                do { try await Task.sleep(for: .milliseconds(watchdog)) } catch { return }
+                await self.lookupOverdue(number)
+            }
+            let back = await withCheckedContinuation { continuation in
+                Thread.detachNewThread { continuation.resume(returning: present(preferred)) }
+            }
+            watch.cancel()
+            if mine == lookupNumber { lookupStalled = false }
+            if back {
+                await enter()
+                let takeOver = active && !suspended && standInForChoice() == preferred
+                if takeOver { await closeAttached(.microphone); schedule(.microphone) }
+                leave()
+                if takeOver { break }
+            }
+            // A Retry started a newer lookup while this one hung: its late answer was used above, and the newer one goes on.
+            guard mine == lookupNumber else { return }
+            if !lookAgain { break } // else the choice or the list changed meanwhile: look again
+        }
+        if mine == 0 || mine == lookupNumber { lookingUp = false }
+    }
+    private func lookupOverdue(_ number: Int) { if number == lookupNumber, lookingUp { lookupStalled = true } }
     public func willSleep() async {
         await enter(); defer { leave() }
         if active && !suspended { await suspendLocked() }
@@ -329,6 +471,8 @@ public actor CaptureSession {
     @discardableResult public func resume() async throws -> Bool {
         await enter()
         guard active, paused, !reopening else { leave(); return false }
+        // No device reopens over audio a failed Pause cut left after its boundary (R36).
+        do { try await writer.repair() } catch { leave(); throw error }
         do { try reopenLocked() } catch { await suspendLocked(); leave(); throw error }
         reopening = true
         let current = epoch
@@ -339,8 +483,8 @@ public actor CaptureSession {
         await enter(); defer { leave() }
         guard active, epoch == current, !suspended else { return false }
         reopening = false
-        if result.0 || result.1 || permitted.isEmpty { paused = false; return true }
-        await suspendLocked() // No source reopened: preserve the explicit pause for another Resume.
+        if result.0 || result.1 { paused = false; return true }
+        await suspendLocked() // No source reopened, permitted or not: preserve the explicit pause for another Resume.
         return false
     }
     public func didWake() async throws {
@@ -370,17 +514,23 @@ public actor CaptureSession {
             let source = sources[index].info.kind
             sources[index].cleanupFailures = (cleanupErrors[source] ?? []) + (defaultCleanupErrors[source] ?? [])
         }
-        let pending = CaptureSource.allCases.filter { phases[$0] != nil || pendingCleanup[$0] != nil || defaults[$0] != nil }
+        let pending = CaptureSource.allCases.filter {
+            phases[$0] != nil || pendingCleanup[$0] != nil || defaults[$0] != nil || ($0 == .microphone && deviceList != nil)
+        }
         return CaptureResult(finalization: result.finalization, cleanupPendingSources: pending, samples: result.samples, sources: sources)
     }
-    public func stop(at tick: UInt64) async throws -> CaptureResult {
+    /// `pausedAt` is the instant of a Pause this Stop overtook: the audio after it goes, as the Pause would have dropped it.
+    public func stop(at tick: UInt64, pausedAt pause: UInt64? = nil) async throws -> CaptureResult {
         await enter(); defer { leave() }
         if let stopped { return stopped }
-        if stopTarget == nil { stopTarget = max(0, clock.position(tick)) }
+        if stopTarget == nil {
+            stopTarget = max(0, clock.position(tick))
+            stopPause = pause.map { min(stopTarget!, max(0, clock.position($0))) }
+        }
         if !writerRunning { started = true; writer.start(); writerRunning = true }
         active = false; await suspendLocked()
         let samples = stopTarget!
-        let finished = try await writer.finish(at: samples)
+        let finished = try await writer.finish(at: samples, silentFrom: stopPause)
         let result = currentResult(CaptureResult(finalization: finished.incomplete.isEmpty ? .complete : .incomplete(finished.incomplete),
             samples: samples, sources: finished.sources))
         finalTails = try await writer.tails()
@@ -396,6 +546,7 @@ public actor CaptureSession {
         await enter()
         guard active, !suspended else { leave(); return }
         let changedDefaults = Set(defaults.compactMap { source, watch in watch.takeFlags() != 0 ? source : nil })
+        let listChanged = (deviceList?.takeFlags() ?? 0) != 0
         for source in changedDefaults {
             if case .opening = phases[source] {
                 expired.insert(source); waiting.removeValue(forKey: source)?.resume(returning: false)
@@ -403,16 +554,21 @@ public actor CaptureSession {
         }
         if let values = try? await writer.snapshot(now: mach_continuous_time()) {
             for value in values where changedDefaults.contains(value.info.kind) || value.requiresReopen {
-                if case .attached(let number, _) = phases[value.info.kind], number == value.generation {
+                // A chosen microphone that is connected does not follow the default input.
+                if case .attached(let number, let handle) = phases[value.info.kind], number == value.generation,
+                   value.requiresReopen || handle.binding != .preferred {
                     try? await writer.warn(value.info.kind, .disconnected)
                     await closeAttached(value.info.kind); schedule(value.info.kind)
                 }
             }
         }
+        if listChanged { recheckChoice() }
         guard let values = try? await writer.snapshot(now: mach_continuous_time()) else { leave(); return }
         sequence += 1
-        let snapshot = CaptureSnapshot(recordingID: recordingID, generation: generation, sequence: sequence, sources: values)
+        let snapshot = CaptureSnapshot(recordingID: recordingID, generation: generation, sequence: sequence, sources: values,
+                                       lookupStalled: lookupStalled)
         leave() // Never call application code with the transition gate held.
         await changed(snapshot)
     }
 }
+

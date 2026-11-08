@@ -28,6 +28,35 @@ import DeliaStore
     // A later download, as after a Retry, shows nothing until its own first report.
     setup.modelAvailability("ultra",state:.downloading);#expect(setup.percent("model-parakeet")==nil)
 }
+// spec: setup R21: a failed model step says one plain sentence, never its code, from the bridge and on a done step
+@Test @MainActor func aFailedModelStepSaysOnePlainSentenceAndNotItsCode() throws {
+    let steps=try JSONDecoder().decode([ModelStep].self,from:Data(#"[{"id":"model-parakeet","set":"ultra","load":false}]"#.utf8))
+    let sentences=["model-load-or-download":S.setupFailModelDownload(),"model-unavailable":S.setupFailModelMissing(),
+                   "model-load-failed":S.setupFailModelOpen(),"a-new-code":S.setupFailModelDownload()]
+    for (code,sentence) in sentences {
+        var reason:String?
+        let bridge=SetupModelBridge(steps:steps,request:{_ in},event:{if case .failed(_,let text)=$0{reason=text}})
+        #expect(bridge.start("model-parakeet"));bridge.changed("ultra",generation:1,state:.failed(code))
+        #expect(reason==sentence && reason?.contains(code)==false)
+        let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+        try saveSetupState(dir,["os-version","disk-space","mic-test","system-audio-test","model-parakeet"].map{($0,StepState.done)})
+        let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")),modelSteps:steps)
+        setup.modelStart={_ in true};setup.start()
+        setup.modelAvailability("ultra",state:.failed(code))
+        #expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .failed(sentence))
+    }
+}
+// spec: setup R13: the automatic steps were ready at launch while a permission step still waits, so Home never says
+// "Ready" this launch; with one automatic step left they were not
+@Test @MainActor func theAutomaticStepsReadyAtLaunchIgnoreThePermissionSteps() throws {
+    let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+    let config=SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0"))
+    try saveSetupState(dir,[("os-version",.done),("disk-space",.skipped),("mic-test",.waitingForUser)])
+    let ready=try SetupController(dir:dir,config:config)
+    #expect(ready.readyAtLaunch && !ready.completeAtLaunch)
+    try saveSetupState(dir,[("os-version",.done),("mic-test",.done),("system-audio-test",.done)])
+    #expect(try !SetupController(dir:dir,config:config).readyAtLaunch)
+}
 // spec: setup R4 R5 R8 R21
 @Test @MainActor func aFailedSetFailsItsDoneStepsInTheRunnerSoSkipCompletesSetup() throws {
     let dir=try DataDir.at(FileManager.default.temporaryDirectory.appending(path:UUID().uuidString))
@@ -41,7 +70,7 @@ import DeliaStore
     // A set that was ready goes missing: its done steps fail in the runner itself, and no work starts without Retry.
     setup.modelAvailability("ultra",state:.failed("model-unavailable"))
     #expect(started.isEmpty);#expect(!setup.isComplete)
-    #expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .failed(S.setupFailDownload("model-unavailable")))
+    #expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .failed(S.setupFailModelMissing()))
     setup.skip("model-parakeet")
     #expect(setup.states.filter{$0.0.hasSuffix("-parakeet")}.allSatisfy{$0.1 == .skipped});#expect(setup.isComplete)
     #expect(skipped==["model-parakeet"]);#expect(try loadSetupState(dir)["model-parakeet"] == .skipped)
@@ -65,6 +94,29 @@ import DeliaStore
     #expect(setup.isComplete);#expect(started.isEmpty)
     let saved=try loadSetupState(dir)
     #expect(saved["load-parakeet"] == .skipped);#expect(saved["model-parakeet"] == .done)
+}
+// spec: setup R12: on the Mac, a free-space read that fails says one plain sentence, never macOS's own error text
+@Test @MainActor func aFreeSpaceReadThatFailsSaysOnePlainSentence() async throws {
+    let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+    try saveSetupState(dir,["os-version","mic-test","system-audio-test"].map{($0,StepState.done)})
+    let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")))
+    try FileManager.default.removeItem(at:dir.root) // the data folder's volume can no longer be read
+    setup.start()
+    let limit=ContinuousClock.now + .seconds(10)
+    while case .running? = setup.states.first(where:{$0.0=="disk-space"})?.1, ContinuousClock.now<limit {try await Task.sleep(for:.milliseconds(10))}
+    #expect(setup.states.first{$0.0=="disk-space"}?.1 == .failed(S.setupFailSpaceUnknown()))
+}
+// spec: setup R15 R21: the UI check's runtime reconciles no model set at launch: sets saved as done and missing are
+// neither checked again nor downloaded, and setup stays as saved
+@Test @MainActor func theCheckRuntimeAsksForNoModelWork() async throws {
+    let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+    let steps=["os-version","disk-space","mic-test","system-audio-test","model-parakeet","load-parakeet","model-diarizer","load-diarizer"]
+    try saveSetupState(dir,steps.map{($0,StepState.done)})
+    let runtime=try AppRuntime(dir:dir,reconcileModels:false)
+    for _ in 0..<20 {await Task.yield();try await Task.sleep(for:.milliseconds(10))}
+    #expect(runtime.setup.states.allSatisfy{$0.1 == .done})
+    let models=dir.root.appending(path:"models")
+    #expect(((try? FileManager.default.contentsOfDirectory(atPath:models.path)) ?? []).isEmpty)
 }
 // spec: setup R4 R5 R6 R21
 @Test @MainActor func runAgainAfterAFailureAndASkipAsksForTheSetAgain() throws {

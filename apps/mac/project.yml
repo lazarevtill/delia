@@ -28,7 +28,31 @@ targets:
       - path: ../../shared/brand/tray/delia-tray-solid-18@2x.png
         group: Shared
         buildPhase: resources
+      - path: ../../shared/brand/tray/delia-tray-recording-18.png
+        group: Shared
+        buildPhase: resources
+      - path: ../../shared/brand/tray/delia-tray-recording-18@2x.png
+        group: Shared
+        buildPhase: resources
       - path: ../../shared/brand/icons/macos/Delia.icns
+        group: Shared
+        buildPhase: resources
+      - path: ../../shared/brand/mascot/delia-base.svg
+        group: Shared
+        buildPhase: resources
+      - path: ../../shared/brand/mascot/delia-recording.svg
+        group: Shared
+        buildPhase: resources
+      - path: ../../shared/brand/mascot/delia-ready.svg
+        group: Shared
+        buildPhase: resources
+      - path: ../../shared/brand/tokens/delia-colours.json
+        group: Shared
+        buildPhase: resources
+      - path: ../../shared/brand/wordmarks/delia-horizontal-dark.png
+        group: Shared
+        buildPhase: resources
+      - path: ../../shared/brand/wordmarks/delia-horizontal-light.png
         group: Shared
         buildPhase: resources
     dependencies:

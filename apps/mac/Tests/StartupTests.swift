@@ -81,6 +81,24 @@ import Testing
     }
     #endif
 
+    // The UI check's data folder: a folder another run left, here with a processing note recovery would read, is
+    // refused and left as it is; an absent folder or an empty one is the check's own.
+    @Test func uiCheckRefusesAReusedDataFolder() throws {
+        let base = try folder()
+        let reused = base.appending(path: "data"), note = reused.appending(path: "notes/1000/note.json")
+        try FileManager.default.createDirectory(at: note.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let bytes = Data(#"{"header":{"id":"1000","status":"processing"},"body":{}}"#.utf8)
+        try bytes.write(to: note)
+        #expect(throws: StartupFailure.checkDataInvalid) { try requireFreshCheckData(reused) }
+        #expect(try Data(contentsOf: note) == bytes)
+        let absent = base.appending(path: "new")
+        #expect(throws: Never.self) { try requireFreshCheckData(absent) }
+        #expect(!FileManager.default.fileExists(atPath: absent.path))
+        let empty = base.appending(path: "empty")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        #expect(throws: Never.self) { try requireFreshCheckData(empty) }
+    }
+
     @Test func secondInstanceRequiresAcknowledgement() throws {
         let identifier = "startup-test." + UUID().uuidString
         let lock = FileManager.default.temporaryDirectory.appending(path: identifier + ".instance")

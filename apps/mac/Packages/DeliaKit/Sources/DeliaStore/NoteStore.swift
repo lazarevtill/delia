@@ -10,6 +10,7 @@ public struct ListedNote: Sendable, Identifiable {
     public let header: NoteHeader
     public let audioKept: Bool
     public var id: String { header.id }
+    public init(header: NoteHeader, audioKept: Bool) { self.header = header; self.audioKept = audioKept }
 }
 public struct ResumeCandidate: Sendable {
     public let id: String
@@ -58,12 +59,14 @@ public actor NoteStore {
         }
         return url
     }
-    public func create(startMs: Int64, title: String, startLocal: String) throws -> StoredNote {
+    /// `status: .ready` makes a draft (note R16); the default is a recording's note.
+    public func create(startMs: Int64, title: String, startLocal: String, status: NoteStatus = .recording) throws -> StoredNote {
         var number = startMs
         while true {
             let id = String(number), directory = try folder(String(number))
             if mkdir(directory.path, 0o700) == 0 {
-                let note = StoredNote(header: NoteHeader(id: id, title: title, startMs: startMs, startLocal: startLocal))
+                var note = StoredNote(header: NoteHeader(id: id, title: title, startMs: startMs, startLocal: startLocal))
+                note.header.status = status
                 do { try save(note); return note }
                 catch { try? FileManager.default.removeItem(at: directory); throw error }
             }
@@ -235,10 +238,43 @@ public actor NoteStore {
         note.header.captureSequence = sequence; note.header.sources = sources
         try save(note); return note
     }
-    public func removeUnstarted(_ id: String) throws {
-        let note = try load(id)
-        guard note.header.recorded.isEmpty && note.header.status == .recording else { throw NoteFileError.invalid }
-        try FileManager.default.removeItem(at: folder(id))
+    /// Record into a draft (note R16): it becomes the recording's note at the click's time, keeping its id and My notes.
+    public func attachCapture(_ id: String, startMs: Int64, startLocal: String, title: String, generation: String) throws -> StoredNote {
+        try update(id) { note in
+            guard note.header.status == .ready, note.header.recorded.isEmpty, note.header.endMs == nil,
+                  note.body.lines.isEmpty, note.body.speakers.isEmpty else { throw NoteFileError.invalid }
+            note.header.startMs = startMs; note.header.startLocal = startLocal; note.header.title = title
+            note.header.stopSamples = nil; note.header.status = .recording
+            note.header.sources = CaptureSource.allCases.map(SourceInfo.init)
+            note.header.captureGeneration = generation; note.header.captureSequence = 0
+        }
+    }
+    /// Undoes a start in which no source delivered sound, for a draft Record attached to: it is the draft it was, with the
+    /// My notes typed meanwhile (note R16). A source that enrolled and then never started delivered none. The unstarted
+    /// capture's WAVs, which hold no audio, go first, so the next Record can create them again; a failed removal throws and
+    /// leaves the note as it was.
+    public func revertUnstarted(_ id: String, to draft: NoteHeader) throws -> StoredNote {
+        let dir = try folder(id), remove = removeRetainedFile
+        return try update(id) { note in
+            guard draft.id == id, !note.header.sources.contains(where: \.received), note.header.status == .recording else {
+                throw NoteFileError.invalid
+            }
+            for source in CaptureSource.allCases where FileManager.default.fileExists(atPath: dir.appending(path: source.file).path) {
+                try remove(dir.appending(path: source.file))
+            }
+            note.header.title = draft.title; note.header.startMs = draft.startMs; note.header.startLocal = draft.startLocal
+            note.header.sources = draft.sources; note.header.recorded = []; note.header.status = .ready
+            note.header.captureGeneration = nil; note.header.captureSequence = nil
+            note.header.endMs = nil; note.header.stopSamples = nil
+        }
+    }
+    /// Undoes a start in which no source delivered sound, for a note Record made (note R16, recording R25): it becomes a draft
+    /// titled `title`, with fresh sources, keeping its id and whatever My notes it holds, through `revertUnstarted`.
+    /// It is never removed, so text typed while the start was undone always has a note to save into.
+    public func draftUnstarted(_ id: String, title: String) throws -> StoredNote {
+        var draft = try load(id).header
+        draft.title = title; draft.sources = CaptureSource.allCases.map(SourceInfo.init)
+        return try revertUnstarted(id, to: draft)
     }
     public func saveReadyThenSweep(_ note: StoredNote, budget: Int64) throws -> RetentionResult {
         guard note.header.status == .ready else { throw NoteFileError.invalid }

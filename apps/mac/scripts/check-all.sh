@@ -19,7 +19,8 @@ python3 apps/mac/scripts/build-sherpa-diarizer.py "$PWD" "$PWD/_prive/sherpa-dia
 swift_test apps/mac/Packages/DeliaCore
 swift_test apps/mac/Packages/DeliaKit
 python3 apps/mac/scripts/check-audio-rt.py --self-test
-python3 apps/mac/scripts/check-capture-controller.py
+# A test process that ends early, also with status 0, prints no run summary, so the summary is required too.
+python3 apps/mac/scripts/check-capture-controller.py 2>&1 | tee /dev/stderr | grep -E "Test run with [1-9][0-9]* tests? .*passed" > /dev/null
 if [ "$(xcodegen --version)" != "Version: $xcodegen_version" ]; then
     echo "check-all.sh: XcodeGen $xcodegen_version is needed; docs/operations/build.md says how to install it" >&2
     exit 1

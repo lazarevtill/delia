@@ -1,0 +1,36 @@
+import AppKit
+
+enum QuitChoice { case retry, quitAnyway }
+
+/// Quit never silently loses text: every pending My notes buffer is flushed; while one still fails, the user chooses
+/// Retry or Quit Anyway. Returns true when the app may terminate.
+@MainActor func flushBeforeQuit(saver: NoteSaver, ask: () -> QuitChoice) async -> Bool {
+    while true {
+        await saver.flush()
+        guard saver.hasPending else { return true }
+        if ask() == .quitAnyway { return true }
+    }
+}
+
+/// Whether Quit has anything to wait for: a recording, settings changes still being saved and applied, or My notes.
+@MainActor func quitMustWait(_ runtime: AppRuntime) -> Bool {
+    runtime.recording.state != .idle || !runtime.settingsWork.isEmpty || runtime.saver.hasPending
+}
+
+/// Quit's wait: a recording stops and ends, the settings changes are saved and applied, then My notes are saved
+/// (`flushBeforeQuit`). True when the app may terminate.
+@MainActor func settleBeforeQuit(runtime: AppRuntime, ask: () -> QuitChoice) async -> Bool {
+    let recording = runtime.recording
+    if recording.state != .idle { recording.stop() }
+    while recording.state != .idle { try? await Task.sleep(for: .milliseconds(recording.config.mac.writerPollMs)) }
+    await runtime.settingsWork.settle()
+    return await flushBeforeQuit(saver: runtime.saver, ask: ask)
+}
+
+/// The alert of `flushBeforeQuit` in the app.
+@MainActor func askAboutUnsavedNotes() -> QuitChoice {
+    let alert = NSAlert()
+    alert.messageText = S.quitUnsavedTitle(); alert.informativeText = S.quitUnsavedBody()
+    alert.addButton(withTitle: S.notesActionRetry()); alert.addButton(withTitle: S.quitAnyway())
+    return alert.runModal() == .alertFirstButtonReturn ? .retry : .quitAnyway
+}

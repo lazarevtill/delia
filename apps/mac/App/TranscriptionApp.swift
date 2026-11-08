@@ -34,10 +34,16 @@ struct TransferSettings:Decodable {
     /// The code of the last failure that stopped live work, until a live view opens again.
     private(set) var liveWarning:String?
     private var bridge:SetupModelBridge?
+    /// Each note the transcription saves, and each change to whether a note keeps its audio, for the notes list.
+    var noteSaved:(StoredNote)->Void = {_ in}
+    var availabilityChanged:(String,Bool)->Void = {_,_ in}
+    // Per note, so a selection restores it; `progress` keeps each note's current run and its last progress.
+    private var pendingByNote:Set<String>=[]
     var atBottom=true
     var anchor:ViewportAnchor?
     init(store:NoteStore,models:URL,settings:TranscriptionSettings,speech:Data,manifestData:Data,
-        transfer:TransferSettings,storage:StorageSettings,steps:[ModelStep],recording:RecordingController,setup:SetupController) throws {
+        transfer:TransferSettings,storage:StorageSettings,steps:[ModelStep],recording:RecordingController,setup:SetupController,
+        reconcileModels:Bool=true) throws {
         let config=try SpeechConfig(json:speech).withParakeet(version:settings.variant)
         let manifest=try ModelManifest(json:manifestData),me=S.notesSpeakerMe(),others=S.notesSpeakerOthers()
         let parameters=try settings.parameters(speechData:speech,manifestData:manifestData,me:me,person:{S.notesSpeakerPerson(String($0))})
@@ -65,7 +71,9 @@ struct TransferSettings:Decodable {
         recording.transcription=coordinator
         recording.retentionChanged={[weak self] in self?.retention($0)}
         coordinator.waiting={[weak self] id,value in
-            guard let self,let stamp=self.transcript.stamp(id) else{return};self.transcript.pending(value,stamp:stamp)
+            guard let self else{return}
+            if value {self.pendingByNote.insert(id)} else {self.pendingByNote.remove(id)}
+            guard let stamp=self.transcript.stamp(id) else{return};self.transcript.pending(value,stamp:stamp)
         }
         // Each saved note reaches the selected transcript with the stamp its work took before it started.
         coordinator.observe(transcript){[weak self] in (atBottom:self?.atBottom ?? true,anchor:self?.anchor)}
@@ -76,8 +84,8 @@ struct TransferSettings:Decodable {
             coordinator.separationEnabled(false)
         }
         // R15 and R21 at launch: a done set that is missing runs its steps again; one that is present is verified and
-        // loaded again, once, before it counts as ready.
-        Task { [weak self,weak setup] in
+        // loaded again, once, before it counts as ready. The UI check's runtime does none of it (`reconcileModels`).
+        if reconcileModels { Task { [weak self,weak setup] in
             guard let self,let setup else{return}
             // A set with a step the user skipped is left as it is: neither loaded nor run again, so the skip stays.
             let skipped=Set(steps.filter{step in setup.states.contains{$0.0==step.id && $0.1 == .skipped}}.map(\.set))
@@ -85,7 +93,7 @@ struct TransferSettings:Decodable {
                 if (try? await catalog.installed(set:step.set)) != true {setup.rerun(step.id)}
                 else {self.coordinator.retryModels(step.set)}
             }
-        }
+        } }
         coordinator.runStarted={[weak self] token in guard let self else{return};self.progress.runStarted(token,selected:self.transcript.noteID==token.id)}
         coordinator.liveGap={[weak self] source,count in self?.gaps[source,default:0]+=count}
         coordinator.liveBlank={[weak self] source,count in self?.blanks[source,default:0]+=count}
@@ -95,21 +103,22 @@ struct TransferSettings:Decodable {
     func setLiveViewVisible(_ visible:Bool){if visible {liveWarning=nil};coordinator.setLiveViewVisible(visible)}
     func select(_ note:StoredNote){
         transcript.select(note);refreshAvailability(note)
-        // A run already in progress on the note shows its progress from its next event.
-        if note.header.status == .processing {
-            progress.select(note.header.id,snapshot:note.header.runGeneration.map{RunToken(id:note.header.id,generation:$0,languageRevision:note.header.languageRevision ?? 0)})
-        }
+        let id=note.header.id
+        if pendingByNote.contains(id),let stamp=transcript.stamp(id) {transcript.pending(true,stamp:stamp)}
+        // The run that started last on the note, else the one a processing note's snapshot names, with its latest progress.
+        progress.select(id,snapshot:note.header.status == .processing ? note.header.runGeneration.map{RunToken(id:id,generation:$0,languageRevision:note.header.languageRevision ?? 0)} : nil)
         // A recording or processing note can be saved again between its read and this selection: read it once more.
-        if note.header.status == .recording || note.header.status == .processing {coordinator.refresh(note.header.id)}
+        if note.header.status == .recording || note.header.status == .processing {coordinator.refresh(id)}
     }
     private func refreshAvailability(_ note:StoredNote) {
-        Task {let kept=(try? await coordinator.store.audioKept(note.header)) ?? false;availability[note.header.id]=kept}
+        Task {
+            let kept=(try? await coordinator.store.audioKept(note.header)) ?? false
+            availability[note.header.id]=kept;availabilityChanged(note.header.id,kept)
+        }
     }
-    private func retention(_ values:[AudioAvailability]){for value in values{availability[value.id]=value.audioKept}}
-    private func receive(_ event:RunProgress) {
-        guard transcript.noteID==event.token.id else{return}
-        progress.receive(event)
-    }
-    private func receive(_ note:StoredNote) {refreshAvailability(note)}
+    private func retention(_ values:[AudioAvailability]){for value in values{availability[value.id]=value.audioKept;availabilityChanged(value.id,value.audioKept)}}
+    private func receive(_ event:RunProgress) {progress.receive(event)}
+    // The coordinator shows a saved note in the selected transcript itself (observe); the list and audio state follow here.
+    private func receive(_ note:StoredNote) {noteSaved(note);refreshAvailability(note)}
 }
 @MainActor private final class AppRelay {weak var owner:TranscriptionApp?}

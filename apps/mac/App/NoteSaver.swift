@@ -1,0 +1,76 @@
+// My notes autosave (docs/specs/note.md R11, R12): versioned per-note buffers, one save at a time, only a successful
+// write acknowledges its revision, a failed one stays pending and is shown. Nothing runs when nothing is pending.
+
+import DeliaCore
+import DeliaStore
+import Foundation
+import Observation
+
+/// The app's own timings in `shared/config/mac-capture-checks.json`.
+struct AppTimings: Decodable { let uiAutosaveMs: Int }
+
+@MainActor @Observable final class NoteSaver {
+    private struct Buffer { var text: String; var revision: Int; var saved: Int }
+    private let delayMs: Int
+    private var buffers: [String: Buffer] = [:]
+    private var timer: Task<Void, Never>?
+    /// One chain of saves: every flush appends a task that awaits the one before it, installed before any
+    /// suspension, so acknowledgements never cross buffer lifetimes.
+    private var saving: Task<Void, Never>?
+    /// Injectable for tests; the real one is the store's update, which changes only `myNotes` of the latest note.
+    var write: (String, String) async throws -> StoredNote
+    /// Note ids whose last write failed; the note page says so for them until a write succeeds.
+    private(set) var failed: Set<String> = []
+    /// A successful save, with the note as written, so the list and the selected note never go stale.
+    var saved: (StoredNote) -> Void = { _ in }
+    init(store: NoteStore, delayMs: Int) {
+        self.delayMs = delayMs
+        write = { id, text in try await store.update(id) { $0.body.myNotes = text } }
+    }
+
+    /// What the editor shows for a note: the unsaved buffer wins over the stored body, so reopening never regresses.
+    func text(for id: String, stored: String) -> String { buffers[id]?.text ?? stored }
+    var hasPending: Bool { buffers.values.contains { $0.revision != $0.saved } }
+
+    /// A keystroke; hydrating the editor with the stored text is not typing and does not call this.
+    func typed(id: String, text: String) {
+        var buffer = buffers[id] ?? Buffer(text: text, revision: 0, saved: 0)
+        guard buffer.text != text || buffer.revision == 0 else { return }
+        buffer.text = text; buffer.revision += 1; buffers[id] = buffer
+        timer?.cancel()
+        timer = Task { [weak self, delayMs] in
+            guard (try? await Task.sleep(for: .milliseconds(delayMs))) != nil else { return }
+            await self?.flush()
+        }
+    }
+    /// Saves every pending buffer, one after the other, waiting for a save already running. Safe to call any time.
+    func flush() async {
+        let task = flushTask()
+        await task.value
+        if saving == task { saving = nil }
+    }
+    /// The chain link, installed synchronously, so a flush requested before a suspension precedes a later one.
+    @discardableResult func flushTask() -> Task<Void, Never> {
+        timer?.cancel(); timer = nil
+        let previous = saving
+        let task = Task { await previous?.value; await self.saveAll() }
+        saving = task
+        return task
+    }
+    private func saveAll() async {
+        var tried: Set<String> = []
+        while let (id, buffer) = buffers.sorted(by: { $0.key < $1.key }).first(where: { $0.value.revision != $0.value.saved && !tried.contains($0.key) }) {
+            do {
+                let written = try await write(id, buffer.text)
+                saved(written)
+                guard var now = buffers[id] else { continue }
+                now.saved = max(now.saved, buffer.revision); buffers[id] = now
+                failed.remove(id)
+                if now.saved == now.revision { buffers[id] = nil } // typed again meanwhile: the loop saves it once more
+            } catch {
+                appLog.error("my-notes-save-failed \((error as NSError).code, privacy: .public)")
+                failed.insert(id); tried.insert(id) // keep the buffer; the next keystroke or flush retries
+            }
+        }
+    }
+}

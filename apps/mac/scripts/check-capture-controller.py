@@ -15,12 +15,46 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
     tests = package / 'Tests'; tests.mkdir()
     for relative in ['apps/mac/App/RecordingController.swift', 'apps/mac/App/PermissionController.swift',
                      'apps/mac/App/SetupController.swift', 'apps/mac/App/CaptureRunCheck.swift', 'apps/mac/App/SetupModelBridge.swift',
-                     'apps/mac/AppTests/TranscriptionIntegrationTests.swift', 'apps/mac/AppTests/IntegrationTests.swift',
+                     'apps/mac/App/Mascot/MascotArt.swift', 'apps/mac/App/Mascot/MascotMotion.swift', 'apps/mac/App/Presence.swift',
+                     'apps/mac/App/StartupChecks.swift', 'apps/mac/App/AppSettings.swift', 'apps/mac/App/HotKey.swift',
+                     'apps/mac/App/LaunchAtLogin.swift', 'apps/mac/AppTests/TranscriptionIntegrationTests.swift',
+                     'apps/mac/AppTests/IntegrationTests.swift',
                      'apps/mac/App/Generated/Strings.swift', 'apps/mac/AppTests/RecordingControllerTests.swift',
-                     'apps/mac/AppTests/CaptureRunCheckTests.swift', 'apps/mac/AppTests/ControllerHardwareTests.swift']:
+                     'apps/mac/AppTests/CaptureRunCheckTests.swift', 'apps/mac/AppTests/MascotArtTests.swift',
+                     'apps/mac/AppTests/MascotResourcesTests.swift', 'apps/mac/AppTests/MascotMotionTests.swift',
+                     'apps/mac/AppTests/AppSettingsTests.swift', 'apps/mac/AppTests/LaunchAtLoginTests.swift',
+                     # The notes list, the feed and the views, so they compile where the controllers do, with the
+                     # transcription they read and a test-only AppRuntime.
+                     'apps/mac/App/Selection.swift', 'apps/mac/App/AppLog.swift', 'apps/mac/App/NotesLibrary.swift',
+                     'apps/mac/App/RecordingFeed.swift', 'apps/mac/App/Elapsed.swift', 'apps/mac/App/UIState.swift',
+                     'apps/mac/App/Observe.swift', 'apps/mac/App/TranscriptionApp.swift', 'apps/mac/App/MainWindow.swift',
+                     'apps/mac/App/CaptureControls.swift', 'apps/mac/App/Pages/Sidebar.swift', 'apps/mac/App/Pages/HomePage.swift',
+                     'apps/mac/App/Pages/NotePage.swift', 'apps/mac/App/Pages/SettingsPage.swift', 'apps/mac/App/Pages/NotesPage.swift',
+                     'apps/mac/App/Pages/WelcomePage.swift', 'apps/mac/App/HomeRules.swift',
+                     'apps/mac/App/Pages/StepList.swift', 'apps/mac/AppTests/HostRuntime.swift', 'apps/mac/AppTests/HomeTests.swift', 'apps/mac/AppTests/ScreenRenders.swift',
+                     'apps/mac/App/MicrophoneChoice.swift', 'apps/mac/App/MicrophonePicker.swift',
+                     'apps/mac/AppTests/NotesLibraryTests.swift', 'apps/mac/AppTests/ObservedTests.swift',
+                     # The note page: My notes, the transcript, export and the app commands.
+                     'apps/mac/App/NoteSaver.swift', 'apps/mac/App/LiveVisibility.swift', 'apps/mac/App/Export.swift',
+                     'apps/mac/App/TranscriptViewport.swift', 'apps/mac/App/QuitFlow.swift', 'apps/mac/App/AppCommands.swift',
+                     'apps/mac/App/Pages/TranscriptView.swift', 'apps/mac/AppTests/NotePageTests.swift',
+                     'apps/mac/AppTests/TranscriptViewRenderTests.swift',
+                     # The notch island, with the mascot's view it shows.
+                     'apps/mac/App/Mascot/MascotView.swift', 'apps/mac/App/Island/IslandPanel.swift',
+                     'apps/mac/App/Island/IslandController.swift', 'apps/mac/App/Island/IslandView.swift',
+                     'apps/mac/AppTests/IslandTests.swift',
+                     # The UI check's own assertions and the accessibility reader it uses.
+                     'apps/mac/App/UIRunCheckRules.swift', 'apps/mac/App/WindowSnapshot.swift', 'apps/mac/AppTests/UIRunCheckTests.swift',
+                     'apps/mac/AppTests/ControllerHardwareTests.swift']:
         shutil.copyfile(repo / relative, tests / Path(relative).name)
-    config = package / 'shared/config/recording.json'; config.parent.mkdir(parents=True)
-    shutil.copyfile(repo / 'shared/config/recording.json', config)
+    # The tests read these from the package root, as they read them from the checkout.
+    for relative in ['shared/config/recording.json', 'shared/config/presence.json', 'shared/brand/tokens/delia-colours.json',
+                     'shared/config/setup.json', 'shared/config/model-steps-mac.json', 'shared/config/transcription-mac.json',
+                     'shared/config/speech.json', 'shared/config/models-mac.json', 'shared/config/net.json', 'shared/config/storage.json',
+                     'shared/config/mac-capture-checks.json', 'shared/config/shortcuts.json', 'shared/config/plain-language.json',
+                     'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
+        (package / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(repo / relative, package / relative)
     core = json.dumps(str(repo / 'apps/mac/Packages/DeliaCore'))
     kit = json.dumps(str(repo / 'apps/mac/Packages/DeliaKit'))
     (package / 'Package.swift').write_text('''// swift-tools-version: 6.4
@@ -31,6 +65,7 @@ let package = Package(name: "CaptureControllerChecks", platforms: [.macOS(.v26)]
         .product(name: "DeliaCore", package: "DeliaCore"),
         .product(name: "DeliaAudio", package: "DeliaKit"),
         .product(name: "DeliaStore", package: "DeliaKit"),
+        .product(name: "DeliaNet", package: "DeliaKit"),
         .product(name: "DeliaNotes", package: "DeliaKit"),
         .product(name: "DeliaSpeech", package: "DeliaKit")], path: "Tests")])
 '''.replace('CORE', core).replace('KIT', kit))

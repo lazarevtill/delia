@@ -1,0 +1,220 @@
+import DeliaCore
+import DeliaStore
+import Foundation
+import Synchronization
+import Testing
+
+/// Holds a read until the test opens it.
+actor AsyncGate { private var opened = false; private var waiters: [CheckedContinuation<Void, Never>] = []
+    func wait() async { if opened { return }; await withCheckedContinuation { waiters.append($0) } }
+    func open() { opened = true; waiters.forEach { $0.resume() }; waiters.removeAll() } }
+
+// spec: note R6 R7 R8
+@MainActor @Test(.timeLimit(.minutes(1))) func libraryListsHeadersGroupsByDayAndInvalidatesLoadsOnNavigation() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    for (ms, day) in [(1, "2026-11-05 10:00"), (2, "2026-11-06 09:00"), (3, "2026-11-06 11:00")] {
+        var note = try await store.create(startMs: Int64(ms), title: "t\(ms)", startLocal: day, status: .ready)
+        note.body.myNotes = "body \(ms)"; try await store.save(note)
+    }
+    try Data("{".utf8).write(to: store.folder("1").appending(path: "note.json"))
+    var loads = 0
+    let gate = AsyncGate()
+    let library = NotesLibrary(store: store, load: { id in loads += 1; await gate.wait(); return try await store.load(id) })
+    await library.reload()
+    #expect(library.rows.map(\.id) == ["3", "2"] && library.unreadable == 1 && loads == 0)
+    #expect(library.groups == [DayGroup(day: "2026-11-06", ids: ["3", "2"])])
+    library.selection = .note("2")
+    while loads == 0 { await Task.yield() } // the load is outstanding at the gate
+    library.selection = .page(.home)        // navigation invalidates it
+    await gate.open()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(library.selected == nil && loads == 1 && library.lastNoteID == "2")
+    await library.select("3")
+    #expect(library.selected?.body.myNotes == "body 3")
+    var changed = try await store.load("2"); changed.header.startMs = 9; changed.header.startLocal = "2026-11-07 08:00"; try await store.save(changed)
+    library.noteChanged(changed)             // a changed start time re-sorts and regroups
+    #expect(library.rows.map(\.id) == ["2", "3"] && library.groups.map(\.day) == ["2026-11-07", "2026-11-06"])
+    let before = library.groups; library.noteChanged(changed); #expect(library.groups == before)
+    // A missing note ends its read with an error state, never an endless wait; a removal takes its row.
+    await library.select("9")
+    #expect(library.selected == nil && library.loadFailed == "9")
+    library.noteRemoved("3")
+    #expect(library.rows.map(\.id) == ["2"] && library.groups.map(\.day) == ["2026-11-07"])
+}
+
+// spec: note R16 recording R25 R26
+@MainActor @Test(.timeLimit(.minutes(1))) func newNoteIsADraftAtTheFrontAndStaysTheRecordTargetFromHome() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    await library.reload(); await library.newNote()
+    #expect(library.rows.count == 1 && library.selected?.header.title == S.noteNew() && library.selection == .note(library.rows[0].id))
+    #expect(library.selected.map { isDraft($0.header) } == true)
+    #expect(library.focusMyNotes == library.rows[0].id) // the note editor takes the cursor when it shows this note
+    library.selection = .page(.home)
+    #expect(library.focusMyNotes == nil)
+    #expect(library.recordTarget == library.rows[0].id) // the draft stays the target from Home
+    let attached = try await store.attachCapture(library.rows[0].id, startMs: 5, startLocal: "x", title: "y", generation: "g")
+    library.noteChanged(attached)
+    #expect(library.recordTarget == nil)
+}
+
+// Mac design 6: the feed follows the recording note and keeps the newest live line by time
+@MainActor @Test func feedKeepsTheNewestLineByTimeAndEndsWithTheRecording() {
+    let feed = RecordingFeed()
+    var note = StoredNote(header: NoteHeader(id: "r", title: "", startMs: 10, startLocal: "2026-11-06 09:00"))
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true), NoteSpeaker(id: "others", name: "Others", color: 1, isMe: false)]
+    note.body.lines = [NoteLine(id: "live-microphone-0", speaker: "me", startMs: 5000, endMs: 6000, text: "newest"), NoteLine(id: "live-system-0", speaker: "others", startMs: 1000, endMs: 2000, text: "older")]
+    feed.noteChanged(note)
+    #expect(feed.summary == RecordingSummary(noteID: "r", startMs: 10, pauseState: .running, newestLine: "newest"))
+    feed.pauseStateChanged(.resuming); #expect(feed.summary?.paused == false && feed.summary?.pauseState == .resuming)
+    feed.pauseStateChanged(.paused); #expect(feed.summary?.paused == true)
+    note.header.status = .processing; feed.noteChanged(note); #expect(feed.summary == nil)
+}
+
+// The app's composition: the controller's and the transcription's publications reach the list and the feed, the
+// end of a recording ends the feed, and a note left waiting for its engine is shown waiting when it is selected.
+// spec: note R7 recording R30
+@MainActor @Test(.timeLimit(.minutes(1))) func publicationsReachTheListAndTheFeedAndSelectionRestoresAWaitingNote() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir)
+    var note = try await runtime.recording.store.create(startMs: 5, title: "", startLocal: "2026-11-06 09:00")
+    runtime.recording.noteChanged(note)
+    #expect(runtime.library.rows.map(\.id) == ["5"] && runtime.feed.summary?.noteID == "5")
+    runtime.recording.didBecomeIdle?()
+    #expect(runtime.feed.summary == nil)
+    note.header.status = .processing; try await runtime.recording.store.save(note)
+    runtime.transcription.noteSaved(note)
+    #expect(runtime.library.rows.map(\.header.status) == [.processing])
+    runtime.transcription.coordinator.waiting("5", true) // while no note is shown
+    await runtime.library.select("5")
+    #expect(runtime.transcription.transcript.noteID == "5" && runtime.transcription.transcript.transcriptionPending)
+    runtime.library.noteRemoved("5")
+    #expect(runtime.library.rows.isEmpty && runtime.library.selected == nil)
+}
+
+// The listing keeps what was published while it ran: a newer status, a new note and a removal win over its result.
+// spec: note R6 R7
+@MainActor @Test(.timeLimit(.minutes(1))) func aListingKeepsTheChangesPublishedWhileItRuns() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let a = try await store.create(startMs: 1, title: "a", startLocal: "2026-11-06 09:00", status: .recording)
+    let b = try await store.create(startMs: 2, title: "b", startLocal: "2026-11-06 10:00", status: .ready)
+    let gate = AsyncGate()
+    var listed = false
+    let library = NotesLibrary(store: store, load: { try await store.load($0) },
+                               list: { let listing = try await store.list(); listed = true; await gate.wait(); return listing })
+    let reload = Task { await library.reload() }
+    while !listed { await Task.yield() } // the listing holds its result from before the changes below
+    let processing = try await store.update(a.header.id) { $0.header.status = .processing }
+    library.noteChanged(processing)
+    let c = try await store.create(startMs: 3, title: "c", startLocal: "2026-11-07 09:00", status: .recording)
+    library.noteChanged(c)
+    try FileManager.default.removeItem(at: store.folder(b.header.id))
+    library.noteRemoved(b.header.id)
+    library.audioKeptChanged(a.header.id, true)
+    await gate.open(); await reload.value
+    #expect(library.rows.map(\.id) == ["3", "1"] && library.rows.map(\.header.status) == [.recording, .processing])
+    #expect(library.rows.map(\.audioKept) == [false, true])
+    #expect(library.groups.map(\.day) == ["2026-11-07", "2026-11-06"] && !library.listFailed)
+    // Without a listing in flight nothing is kept for later: the next listing is the disk's.
+    await library.reload()
+    #expect(library.rows.map(\.id) == ["3", "1"] && library.rows.map(\.audioKept) == [false, false])
+}
+
+// A removed note that is shown, or still being read, is shown as gone; its read never brings it back.
+// spec: note R6 recording R25
+@MainActor @Test(.timeLimit(.minutes(1))) func removingTheShownNoteInvalidatesItsReadAndShowsItGone() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    for ms in [1, 2] { _ = try await store.create(startMs: Int64(ms), title: "t\(ms)", startLocal: "2026-11-06 09:00", status: .ready) }
+    var loads = 0, captured = false
+    let gate = AsyncGate()
+    // The read takes the note's content before the removal and returns it after.
+    let library = NotesLibrary(store: store, load: { id in
+        loads += 1; let note = try await store.load(id)
+        if id == "1" { captured = true; await gate.wait() }
+        return note
+    })
+    await library.reload()
+    // During the read: the one read of the selection has the content when the note is removed.
+    let first = Task { await library.select("1") }
+    while !captured { await Task.yield() }
+    try FileManager.default.removeItem(at: store.folder("1")); library.noteRemoved("1")
+    await gate.open()
+    await first.value
+    #expect(loads == 1 && library.selected == nil && library.loadFailed == "1" && library.selection == .note("1"))
+    #expect(library.rows.map(\.id) == ["2"] && library.lastNoteID == nil && library.recordTarget == nil)
+    // After the read.
+    await library.select("2")
+    #expect(library.selected?.header.id == "2")
+    try FileManager.default.removeItem(at: store.folder("2")); library.noteRemoved("2")
+    #expect(library.selected == nil && library.loadFailed == "2" && library.rows.isEmpty && library.recordTarget == nil)
+}
+
+// A listing that fails is not an empty library; a New note that fails says so.
+// spec: note R6 R16
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedListingOrNewNoteIsShown() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var failing = true
+    let library = NotesLibrary(store: store, load: { try await store.load($0) },
+                               list: { if failing { throw CocoaError(.fileReadNoPermission) }; return try await store.list() })
+    await library.reload()
+    #expect(library.listFailed && library.rows.isEmpty && library.selection == nil)
+    #expect(try await store.list().notes.isEmpty)
+    failing = false; await library.reload()
+    #expect(!library.listFailed)
+    let diskFull = Mutex(true)
+    let fullDir = try tempDir(); defer { try? FileManager.default.removeItem(at: fullDir.root) }
+    let full = try NoteStore(dir: fullDir, headerLimit: 262144, atomicWrite: { data, url in
+        if diskFull.withLock({ $0 }) { throw POSIXError(.ENOSPC) }; try writeAtomic(data, to: url)
+    })
+    let refused = NotesLibrary(store: full, load: { try await full.load($0) })
+    await refused.reload()
+    #expect(await refused.newNote() == nil)
+    #expect(refused.newNoteFailed && refused.rows.isEmpty && refused.selection == nil)
+    diskFull.withLock { $0 = false }
+    #expect(await refused.newNote() != nil && !refused.newNoteFailed && refused.rows.count == 1)
+}
+
+// Open last note: the newest note that is not a draft, which while recording is the note being recorded.
+// spec: recording R37
+@MainActor @Test(.timeLimit(.minutes(1))) func openLastNoteIsTheNewestNoteThatIsNotADraft() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    await library.reload()
+    #expect(library.lastCallID == nil)
+    var call = try await store.create(startMs: 1, title: "call", startLocal: "2026-11-06 09:00", status: .ready)
+    call.header.recorded = [.microphone]; call.header.endMs = 2; try await store.save(call)
+    _ = try await store.create(startMs: 3, title: S.noteNew(), startLocal: "2026-11-06 10:00", status: .ready)
+    await library.reload()
+    #expect(library.rows.map(\.id) == ["3", "1"] && library.lastCallID == "1")
+    let recording = try await store.create(startMs: 4, title: "now", startLocal: "2026-11-06 11:00")
+    library.noteChanged(recording)
+    #expect(library.lastCallID == recording.header.id)
+}
+
+// spec: note R12: a My notes save published while the note's read is held wins over that older read, so reopening a
+// note never brings back text that was saved over
+@MainActor @Test(.timeLimit(.minutes(1))) func aSavePublishedWhileTheReadIsHeldWinsOverTheOlderRead() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var note = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-08 09:00", status: .ready)
+    note.body.myNotes = "old"; try await store.save(note)
+    let read = AsyncGate(), gate = AsyncGate()
+    // The read takes the note as it is, then waits.
+    let library = NotesLibrary(store: store, load: { id in let note = try await store.load(id); await read.open(); await gate.wait(); return note })
+    let saver = NoteSaver(store: store, delayMs: 60_000)
+    saver.saved = { library.noteChanged($0) }
+    saver.typed(id: "1", text: "new") // typed before the note is opened again
+    let opening = Task { await library.select("1") }
+    await read.wait() // the read holds the old text
+    await saver.flush() // the save lands and is published while the page has no note yet
+    #expect(!saver.hasPending && library.selected?.body.myNotes == "new")
+    await gate.open(); await opening.value
+    #expect(library.selected?.body.myNotes == "new" && library.loadFailed == nil)
+    #expect(saver.text(for: "1", stored: library.selected?.body.myNotes ?? "") == "new")
+}

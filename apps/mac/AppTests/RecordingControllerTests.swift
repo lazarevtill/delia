@@ -6,19 +6,32 @@ import DeliaStore
 import Foundation
 import Testing
 
-private func controllerConfig(retentionBudget: Int64? = nil, deviceAnswerMs: Int? = nil, probeSeconds: Double = 0.01) throws -> CaptureConfig {
+private func controllerConfig(retentionBudget: Int64? = nil, deviceAnswerMs: Int? = nil, probeSeconds: Double = 0.01,
+                              reopenAfterMs: Int? = nil, lookupWatchdogMs: Int? = nil, monitorIntervalMs: Int? = nil) throws -> CaptureConfig {
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/config/recording.json"))) as? [String: Any])
     json["probeSeconds"] = probeSeconds
     if let retentionBudget { json["audioRetentionBytes"] = retentionBudget }
     if let deviceAnswerMs { json["deviceAnswerMs"] = deviceAnswerMs }
+    if let reopenAfterMs { json["reopenAfterMs"] = reopenAfterMs }
+    if let monitorIntervalMs { json["monitorIntervalMs"] = monitorIntervalMs }
+    if let lookupWatchdogMs, var mac = json["mac"] as? [String: Any] { mac["lookupWatchdogMs"] = lookupWatchdogMs; json["mac"] = mac }
     return try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
 }
-private func controllerHandle(_ source: CaptureSource) throws -> HALDevice {
+/// `sounding`: the source delivers a packet as it starts, as a real one does, so its recording has sound (recording R25).
+func controllerHandle(_ source: CaptureSource, binding: MicrophoneBinding = .followsDefault, calls: HALCalls = HALCalls(),
+                      sounding: Bool = false) throws -> HALDevice {
     let f = AudioStreamBasicDescription(mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
         mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4, mFramesPerPacket: 1,
         mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
-    return HALDevice(testSource: source, format: f, ring: try PacketRing(slots: 4, frames: 16, format: f, number: 1))
+    let ring = try PacketRing(slots: 4, frames: 16, format: f, number: 1)
+    var calls = calls
+    if sounding { calls.start = soundingStart(ring) }
+    return HALDevice(testSource: source, format: f, ring: ring, calls: calls, binding: binding)
+}
+/// A start that delivers one silent packet, as a real source's first callback does.
+func soundingStart(_ ring: PacketRing) -> @Sendable (AudioObjectID, AudioDeviceIOProcID?) -> OSStatus {
+    { _, _ in push(ring, 0); return noErr }
 }
 
 // spec: recording R22 R31
@@ -42,7 +55,7 @@ private func controllerHandle(_ source: CaptureSource) throws -> HALDevice {
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path) }
     let controller = RecordingController(store: store, config: config, name: "test")
     try await controller.launch()
-    #expect(controller.message == S.errorUnexpected("delete-failed, note-invalid"))
+    #expect(controller.notice == .recoveryFailed)
     #expect(controller.pending.map(\.id) == ["4"])
     #expect(try await store.load("4").header.status == .processing)
     #expect(!FileManager.default.fileExists(atPath: try store.folder("3").appending(path: "mic.wav").path))
@@ -69,7 +82,7 @@ private func controllerHandle(_ source: CaptureSource) throws -> HALDevice {
     try await controller.launch()
     #expect(controller.pending.map(\.id) == ["1"])
     #expect(try await store.load("1").header.status == .processing)
-    #expect(controller.message == S.errorUnexpected("note-invalid"))
+    #expect(controller.notice == .recoveryFailed)
     #expect(FileManager.default.fileExists(atPath: damaged.path + ".bad"))
     #expect(FileManager.default.fileExists(atPath: try store.folder("2").appending(path: "mic.wav").path))
 }
@@ -218,12 +231,7 @@ private final class ControllerOpenBarrier: @unchecked Sendable {
     let controller = RecordingController(store: store, config: config, name: "test")
     controller.allowed = { [.microphone] }
     controller.configure = { session in
-        await session.useOpening { source, _, _, _ in
-            let f = AudioStreamBasicDescription(mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
-                mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4, mFramesPerPacket: 1,
-                mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
-            return HALDevice(testSource: source, format: f, ring: try PacketRing(slots: 4, frames: 16, format: f, number: 1))
-        }
+        await session.useOpening { source, _, _, _ in try controllerHandle(source, sounding: true) }
     }
     controller.record(); try await waitFor { controller.state == .recording }
     let oldID = try #require(controller.lastID), oldGeneration = controller.generation
@@ -279,8 +287,11 @@ struct ProbeBreak: Sendable {
 func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSource, failure: ProbeBreak) async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
-    // The sampling window must outlast a loaded main actor's poll, which injects the afterSamples break inside it.
-    let config = try controllerConfig(probeSeconds: 1), probes = PermissionProbes(), gate = SourceOpenGate()
+    // The sampling window must outlast a loaded main actor's poll, which injects the afterSamples break inside it: the
+    // host runs window tests on the main actor beside this one. The break ends that probe at once, so a long window
+    // costs nothing; the other moments do not depend on the poll and keep a short one.
+    let probeSeconds: Double = failure.moment == .afterSamples ? 30 : 1
+    let config = try controllerConfig(probeSeconds: probeSeconds), probes = PermissionProbes(), gate = SourceOpenGate()
     let setup = try SetupController(dir: dir, config: SetupConfig(maxParallel: 2, minFreeDiskBytes: 0,
         minVersions: .init(macos: "26.0.0")))
     setup.start()
@@ -345,6 +356,7 @@ func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSo
     let gate = SourceOpenGate(), destroys = ControllerCounter(), opens = ControllerCounter()
     let prototype = try controllerHandle(.system)
     var calls = HALCalls()
+    calls.start = soundingStart(prototype.ring)
     calls.destroyTap = { _ in
         #expect(!Thread.isMainThread)
         return destroys.increment() <= failures ? kAudioHardwareUnspecifiedError : noErr
@@ -408,6 +420,7 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     defer { probeOpening.release() }
     let prototype = try controllerHandle(.system)
     var calls = HALCalls()
+    calls.start = soundingStart(prototype.ring)
     calls.destroyTap = { _ in destroys.increment() == 1 ? kAudioHardwareUnspecifiedError : noErr }
     let handle = HALDevice(testSource: .system, format: prototype.format, ring: prototype.ring, calls: calls, tap: 7)
     defer { _ = handle.close() }
@@ -489,4 +502,677 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     await installing.release(); try await waitFor { controller.state == .recording }
     #expect(systemOpens.value == 1, "the session must open a source whose probe finished before it was installed")
     controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// spec: note R16 recording R25 R36
+@MainActor @Test(.timeLimit(.minutes(1))) func recordAttachesToTheOpenDraftRevertsItAndPauseWinsOverResume() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), gate = SourceOpenGate()
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    let draft = try await store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-06 09:00", status: .ready)
+    _ = try await store.update(draft.header.id) { $0.body.myNotes = "typed before Record" }
+    let controller = RecordingController(store: store, config: config, name: "test")
+    var published: [NoteStatus] = [], boundaries = 0
+    controller.noteChanged = { published.append($0.header.status); if $0.header.status == .recording && $0.header.endMs != nil { boundaries += 1 } }
+    controller.allowed = { [] }
+    controller.record(into: draft.header.id)
+    try await waitFor { controller.state == .idle }
+    // No source opened: the draft is a draft again, as it was, with My notes; nothing is removed.
+    let reverted = try await store.load(draft.header.id)
+    #expect(reverted.header.status == .ready && reverted.header.recorded.isEmpty && reverted.body.myNotes == "typed before Record")
+    #expect(reverted.header.title == S.noteNew() && reverted.header.startMs == 1 && reverted.header.startLocal == "2026-11-06 09:00")
+    #expect(published == [.recording, .ready] && controller.lastID == nil)
+    // Record with no open note makes a new one, which becomes a draft, never removed, when no source opens.
+    controller.record(); try await waitFor { controller.state == .idle }
+    #expect(published == [.recording, .ready, .recording, .ready])
+    let notes = try await store.list().notes
+    #expect(notes.count == 2 && notes.allSatisfy { isDraft($0.header) } && notes.contains { $0.id == draft.header.id })
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) } }
+    // The retry goes into the same draft: the failed start left none of its WAVs behind.
+    let second = try await store.update(draft.header.id) { $0.header.title = "private-title" }
+    published = []
+    controller.record(into: second.header.id)
+    try await waitFor { controller.state == .recording }
+    let recording = try await store.load(second.header.id)
+    #expect(recording.header.status == .recording && recording.header.title == "private-title" && recording.header.startMs > 1)
+    #expect(recording.body.myNotes == "typed before Record")
+    #expect(published.first == .recording && controller.lastID == second.header.id)
+    #expect(try await !controller.readLevels().isEmpty)
+    controller.pause(); #expect(controller.pauseState == .paused && controller.paused)
+    controller.resume(); #expect(controller.pauseState == .resuming && controller.paused)
+    controller.pause(); #expect(controller.pauseState == .paused) // Pause wins over the Resume in progress
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(controller.pauseState == .paused && controller.state == .recording)
+    #expect(gate.claim(.microphone) != nil, "Pause closed the microphone and the overtaken Resume did not reopen it")
+    controller.resume(); try await waitFor { controller.pauseState == .running }
+    #expect(gate.claim(.microphone) == nil, "Resume reopened the microphone")
+    controller.stop(); try await waitFor { controller.state == .idle }
+    let saved = try await store.load(second.header.id)
+    #expect(saved.header.status == .processing && saved.header.recorded == [.microphone])
+    #expect(published.last == .processing && boundaries == 1 && controller.pauseState == .running)
+    #expect(try await controller.readLevels().isEmpty)
+}
+
+// spec: recording R36
+@MainActor @Test(.timeLimit(.minutes(1))) func aResumeThatReopensNoSourceStaysPausedAndSaysSo() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), opens = ControllerCounter()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in
+        await session.useOpening { source, _, _, _ in
+            guard opens.increment() == 1 else { throw CaptureRuleError.invalid }
+            return try controllerHandle(source)
+        }
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    await controller.pauseForCheck()
+    #expect(controller.pauseState == .paused && controller.message.isEmpty)
+    try await controller.resumeForCheck()
+    #expect(controller.pauseState == .paused && controller.notice == .noSourceAtResume && opens.value == 2)
+    controller.stop(); try await waitFor { controller.state == .idle }
+    #expect(controller.pauseState == .running)
+}
+
+// spec: note R16 recording R25
+@MainActor @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func aSessionThatCannotBeMadeLeavesTheDraftADraftOrSaysTheRollbackFailed(rollbackFails: Bool) async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig()
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, removeRetainedFile: { url in
+        if rollbackFails { throw POSIXError(.EPERM) }
+        try FileManager.default.removeItem(at: url)
+    })
+    let draft = try await store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-06 09:00", status: .ready)
+    // A file where the session creates its system WAV makes the session fail after the attach, before any source enrolls.
+    let stale = try store.folder(draft.header.id).appending(path: CaptureSource.system.file)
+    try Data().write(to: stale)
+    let controller = RecordingController(store: store, config: config, name: "test")
+    var published: [NoteStatus] = []
+    controller.noteChanged = { published.append($0.header.status) }
+    controller.allowed = { [.microphone] }
+    controller.record(into: draft.header.id)
+    try await waitFor { controller.state == .idle }
+    let note = try await store.load(draft.header.id)
+    if rollbackFails {
+        #expect(note.header.status == .recording && published == [.recording])
+        #expect(controller.notice == .rollbackFailed)
+    } else {
+        #expect(note.header.status == .ready && note.header.title == S.noteNew() && note.header.startMs == 1)
+        #expect(published == [.recording, .ready] && controller.lastID == nil && controller.message == S.captureSaveFailed())
+        #expect(!FileManager.default.fileExists(atPath: stale.path))
+    }
+}
+
+/// Holds whoever reaches it until it opens; once open, it stays open.
+private actor CommandGate {
+    private(set) var entered = false
+    private var open = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    func hold() async { entered = true; if !open { await withCheckedContinuation { waiting.append($0) } } }
+    func release() { open = true; waiting.forEach { $0.resume() }; waiting = [] }
+}
+
+// spec: recording R36
+@MainActor @Test(.timeLimit(.minutes(1))) func pauseThenResumeAskedBackToBackEndRunningWhateverReachesTheSessionFirst() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), gate = SourceOpenGate(), held = CommandGate()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
+    // The Pause's device operation is held before it reaches the session, as a scheduler may hold it.
+    controller.pauseSession = { capture, tick in await held.hold(); try await capture.pause(at: tick) }
+    controller.record(); try await waitFor { controller.state == .recording }
+    controller.pause(); controller.resume()
+    try await waitFor { await held.entered }
+    await held.release()
+    try await waitFor { controller.pauseState != .resuming }
+    // The last command was Resume: the recording runs and holds its microphone.
+    #expect(controller.pauseState == .running && controller.message.isEmpty)
+    #expect(gate.claim(.microphone) == nil)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// spec: recording R36
+@MainActor @Test(.timeLimit(.minutes(1))) func resumeThenPauseAskedBackToBackEndPausedWhateverReachesTheSessionFirst() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), gate = SourceOpenGate(), held = CommandGate()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
+    controller.record(); try await waitFor { controller.state == .recording }
+    await controller.pauseForCheck()
+    try #require(controller.pauseState == .paused && gate.claim(.microphone) != nil)
+    // The Resume's device operation is held before it reaches the session, so the Pause asked after it could pass it.
+    controller.resumeSession = { capture in await held.hold(); return try await capture.resume() }
+    controller.resume(); controller.pause()
+    await held.release()
+    await controller.pauseForCheck()
+    try await Task.sleep(for: .milliseconds(100)) // time for a Resume that passed the Pause to reopen
+    // The last command was Pause: the recording stays paused and its microphone closed.
+    #expect(controller.pauseState == .paused)
+    #expect(gate.claim(.microphone) != nil)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// spec: recording R36
+@MainActor @Test(.timeLimit(.minutes(1))) func aResumeWithEveryPermissionRevokedStaysPaused() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), gate = SourceOpenGate()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
+    controller.record(); try await waitFor { controller.state == .recording }
+    await controller.pauseForCheck()
+    controller.permissionsChanged([])
+    try await Task.sleep(for: .milliseconds(50)) // the session takes the revocation on its own task
+    try await controller.resumeForCheck()
+    #expect(controller.pauseState == .paused && controller.notice == .noSourceAtResume)
+    #expect(gate.claim(.microphone) != nil)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// spec: recording R36
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedLevelReadIsAnErrorNotAnEmptySourceList() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening { source, _, _, _ in try controllerHandle(source) } }
+    controller.record(); try await waitFor { controller.state == .recording }
+    #expect(try await controller.readLevels().count == CaptureSource.allCases.count)
+    controller.snapshotSession = { _ in throw CaptureRuleError.invalid }
+    await #expect(throws: CaptureRuleError.self) { try await controller.readLevels() }
+    controller.stop(); try await waitFor { controller.state == .idle }
+    #expect(try await controller.readLevels().isEmpty, "with no recording there is no source to read")
+}
+
+/// What a test keeps of the session and of the microphone it last opened, to read their audio.
+private final class CaptureBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: CaptureSession?
+    private var microphone: HALDevice?
+    var session: CaptureSession? { lock.withLock { kept } }
+    var handle: HALDevice? { lock.withLock { microphone } }
+    func keep(_ session: CaptureSession) { lock.withLock { kept = session } }
+    func keep(_ handle: HALDevice) { lock.withLock { microphone = handle } }
+}
+private func pushSamples(_ handle: HALDevice, _ value: Float) { push(handle.ring, value) }
+private func push(_ ring: PacketRing, _ value: Float) {
+    var samples = [Float](repeating: value, count: 16), time = AudioTimeStamp()
+    samples.withUnsafeMutableBytes { bytes in
+        var list = AudioBufferList(mNumberBuffers: 1,
+            mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+        ring.push(&list, &time)
+    }
+}
+
+/// A recording paused once and resumed: the microphone has reopened, and the computer's sound open is held at the
+/// barrier, so the Resume, and every command asked for after it, waits.
+@MainActor private struct StalledResume {
+    let controller: RecordingController, store: NoteStore, box: CaptureBox, stalled: ControllerOpenBarrier, id: String
+    init(_ dir: DataDir) async throws {
+        let config = try controllerConfig(), gate = SourceOpenGate(), stalled = ControllerOpenBarrier()
+        let systemOpens = ControllerCounter(), box = CaptureBox()
+        store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+        let controller = RecordingController(store: store, config: config, name: "test")
+        controller.allowed = { Set(CaptureSource.allCases) }
+        controller.configure = { session in
+            box.keep(session)
+            await session.useOpening(gate: gate) { source, _, _, _ in
+                let handle = try controllerHandle(source)
+                if source == .microphone { box.keep(handle) } else if systemOpens.increment() == 2 { stalled.hold() }
+                return handle
+            }
+        }
+        controller.record(); try await waitFor { controller.state == .recording }
+        id = try #require(controller.lastID)
+        await controller.pauseForCheck()
+        controller.resume() // the microphone reopens; the computer's sound stalls, holding the Resume
+        self.controller = controller; self.box = box; self.stalled = stalled
+        try await waitFor { stalled.entered }
+        try await waitFor { try await controller.readLevels().first { $0.info.kind == .microphone }?.connected == true }
+    }
+    /// Feeds 16 samples of `value` to the reopened microphone and waits until the writer has taken them.
+    func feed(_ value: Float) async throws {
+        let before = try await packets()
+        pushSamples(try #require(box.handle), value)
+        try await waitFor { try await packets() > before }
+    }
+    func packets() async throws -> Int { try await controller.readLevels().first { $0.info.kind == .microphone }?.packets ?? 0 }
+    func wav() throws -> [Float] { try readWav(store.folder(id).appending(path: CaptureSource.microphone.file)) }
+    func live() async throws -> [Float] { try await #require(box.session).live(.microphone).samples }
+}
+
+// spec: recording R13 R34 R36
+@MainActor @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func audioAfterThePauseClickNeverReachesTheWavOrTheLiveTail(stopFirst: Bool) async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let run = try await StalledResume(dir)
+    defer { run.stalled.release() }
+    try await run.feed(0.5) // heard while recording
+    // Longer than alignToleranceMs, so the next packet is placed by its own time, after the click, not joined to this one.
+    try await Task.sleep(for: .milliseconds(50))
+    run.controller.pause() // the click; its device side waits behind the stalled Resume
+    try await run.feed(0.25) // heard after the click, while the window says Paused
+    if stopFirst {
+        run.controller.stop() // Stop overtakes the queued Pause
+        run.stalled.release()
+        try await waitFor { run.controller.state == .idle }
+    } else {
+        run.stalled.release()
+        await run.controller.pauseForCheck() // the queued Pause runs once the Resume has ended
+        try #require(run.controller.pauseState == .paused)
+    }
+    let wav = try run.wav(), live = try await run.live()
+    #expect(wav.filter { $0 != 0 }.count == 16 && !wav.contains(0.25), "only the audio before the click is in the WAV")
+    #expect(live.filter { $0 != 0 }.count == 16 && !live.contains(0.25), "and in the live tail")
+    if !stopFirst { run.controller.stop(); try await waitFor { run.controller.state == .idle } }
+}
+
+// spec: recording R13 R36
+@MainActor @Test(.timeLimit(.minutes(1))) func stopOvertakingSeveralPausesEndsTheAudioAtTheEarliest() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let run = try await StalledResume(dir)
+    defer { run.stalled.release() }
+    try await run.feed(0.5)
+    try await Task.sleep(for: .milliseconds(50)) // longer than alignToleranceMs
+    run.controller.pause() // Pause A, queued behind the stalled Resume
+    try await run.feed(0.25) // after A
+    run.controller.resume(); run.controller.pause() // Resume B and Pause B, queued too
+    run.controller.stop() // Stop overtakes all three
+    run.stalled.release()
+    try await waitFor { run.controller.state == .idle }
+    let wav = try run.wav(), live = try await run.live()
+    #expect(wav.filter { $0 != 0 }.count == 16 && !wav.contains(0.25), "nothing after Pause A is kept")
+    #expect(live.filter { $0 != 0 }.count == 16 && !live.contains(0.25))
+}
+
+// spec: recording R25 R36
+@MainActor @Test(.timeLimit(.minutes(1))) func stopAfterAnAppliedPauseKeepsWhatAReopenedSourceRecorded() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let run = try await StalledResume(dir) // its first Pause has run; the Resume has reopened the microphone alone so far
+    defer { run.stalled.release() }
+    try await run.feed(0.5) // recorded by the reopened microphone, before any further Pause
+    run.controller.stop()
+    run.stalled.release()
+    try await waitFor { run.controller.state == .idle }
+    let wav = try run.wav(), live = try await run.live()
+    #expect(wav.filter { $0 == 0.5 }.count == 16, "the Pause that already ran does not bind Stop")
+    #expect(live.filter { $0 == 0.5 }.count == 16)
+}
+
+// Every message the controls can show about recording is one plain sentence from the catalog, never a code; the codes
+// go only to the log (the launch test above shows `.recoveryFailed` for two codes).
+// spec: recording R25 R36
+@Test func everyRecordingMessageIsAPlainSentenceWithoutACode() {
+    for notice in RecordingController.Notice.allCases {
+        let text = notice.text
+        #expect(!text.isEmpty && !text.contains("{") && text.range(of: #"[a-z0-9]+-[a-z0-9]+"#, options: .regularExpression) == nil, "\(notice)")
+    }
+}
+
+// A slow change of microphone never brings back the call's sound turned off meanwhile: each change of what the recording
+// may open is numbered, and the session drops one older than what it already applied.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func aSlowMicrophoneChangeNeverBringsBackTheCallSoundTurnedOffMeanwhile() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(reopenAfterMs: 10), slow = ControllerOpenBarrier(), systemOpens = ControllerCounter()
+    defer { slow.release() }
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    var microphone: String?, callSound = true
+    controller.allowed = { [.microphone, .system] }
+    controller.preferredMicrophone = { microphone }
+    controller.recordsCallSound = { callSound }
+    controller.configure = { session in
+        await session.useMicrophoneOpening(present: { _ in true }) { source, _, _, _, preferred in
+            if source == .system { _ = systemOpens.increment() }
+            if preferred == "usb" { slow.hold() } // the switch to the new microphone is slow
+            return try controllerHandle(source, binding: preferred == nil ? .followsDefault : .preferred)
+        }
+    }
+    func connected(_ source: CaptureSource) async throws -> Bool {
+        try await controller.readLevels().first { $0.info.kind == source }?.connected == true
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    try await waitFor { let mic = try await connected(.microphone); let system = try await connected(.system); return mic && system }
+    microphone = "usb"; controller.choicesChanged()
+    try await waitFor { slow.entered }
+    callSound = false; controller.choicesChanged()
+    try await waitFor { try await !connected(.system) }
+    slow.release()
+    try await waitFor { try await connected(.microphone) }
+    try await Task.sleep(for: .milliseconds(200)) // well past the reopen delay a stale change would schedule
+    let system = try await connected(.system)
+    #expect(!system && systemOpens.value == 1)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// A chosen microphone whose return Delia cannot watch for still switches, and the controls say so in one plain sentence.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func aChosenMicrophoneThatCannotBeWatchedForSaysSo() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(), opened = ControllerCounter()
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    var microphone: String?
+    controller.allowed = { [.microphone] }
+    controller.preferredMicrophone = { microphone }
+    var calls = HALCalls()
+    calls.addListener = { _, address, _, _ in address.pointee.mSelector == kAudioHardwarePropertyDevices ? -778 : noErr }
+    calls.removeListener = { _, _, _, _ in noErr }
+    let failing = calls
+    controller.configure = { session in
+        await session.useMicrophoneOpening(present: { _ in true }) { source, _, _, _, preferred in
+            if preferred == "usb" { _ = opened.increment() }
+            return try controllerHandle(source, binding: preferred == nil ? .followsDefault : .preferred)
+        }
+        await session.useDefaultListeners(failing)
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    microphone = "usb"; controller.choicesChanged()
+    try await waitFor { controller.notice == .microphoneWatchFailed }
+    #expect(opened.value == 1)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+private final class ControllerFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Bool
+    init(_ value: Bool) { stored = value }
+    var value: Bool { get { lock.withLock { stored } } set { lock.withLock { stored = newValue } } }
+}
+@MainActor private func watchingController(_ dir: DataDir, failing: ControllerFlag, present: ControllerFlag, slow: ControllerOpenBarrier? = nil,
+                                bound: ControllerCounter) throws -> (RecordingController, (String?) -> Void) {
+    let config = try controllerConfig(reopenAfterMs: 10)
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    var microphone: String?
+    controller.allowed = { [.microphone] }
+    controller.preferredMicrophone = { microphone }
+    var calls = HALCalls()
+    calls.addListener = { _, address, _, _ in address.pointee.mSelector == kAudioHardwarePropertyDevices && failing.value ? -778 : noErr }
+    calls.removeListener = { _, _, _, _ in noErr }
+    let listeners = calls
+    controller.configure = { session in
+        await session.useMicrophoneOpening(present: { _ in present.value }) { source, _, _, _, preferred in
+            if preferred != nil { slow?.hold() }
+            let binding: MicrophoneBinding = preferred == nil ? .followsDefault : present.value ? .preferred : .fallback
+            if binding == .preferred { _ = bound.increment() }
+            return try controllerHandle(source, binding: binding)
+        }
+        await session.useDefaultListeners(listeners)
+    }
+    return (controller, { microphone = $0 })
+}
+
+// A chosen microphone whose return cannot be watched for says so with one Retry, which installs the watching again
+// and looks for the microphone at once, though the choice is unchanged; a success clears the notice.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func retryWatchesTheChosenMicrophoneAgainAndClearsTheNotice() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = ControllerFlag(true), present = ControllerFlag(false), bound = ControllerCounter()
+    let (controller, choose) = try watchingController(dir, failing: failing, present: present, bound: bound)
+    controller.record(); try await waitFor { controller.state == .recording }
+    choose("usb"); controller.choicesChanged()
+    try await waitFor { controller.notice == .microphoneWatchFailed }
+    failing.value = false; present.value = true
+    controller.retryMicrophoneWatch()
+    try await waitFor { controller.notice == nil && bound.value == 1 }
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// Only the newest change's answer sets or clears the watching notice: an older failure arriving late changes nothing.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func anOlderWatchFailureArrivingLateLeavesNoNotice() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = ControllerFlag(true), present = ControllerFlag(true), bound = ControllerCounter(), slow = ControllerOpenBarrier()
+    defer { slow.release() }
+    let (controller, choose) = try watchingController(dir, failing: failing, present: present, slow: slow, bound: bound)
+    controller.record(); try await waitFor { controller.state == .recording }
+    choose("usb"); controller.choicesChanged() // its watching fails, and its open is slow
+    try await waitFor { slow.entered }
+    failing.value = false; controller.choicesChanged() // the same choice, now watched
+    try await Task.sleep(for: .milliseconds(50))
+    slow.release()
+    try await waitFor { bound.value == 1 }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(controller.notice == nil)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// A lookup of the chosen microphone that hangs past its watchdog says "Delia can't check your microphone right now."
+// with one Retry, whose fresh lookup hands over to the reconnected microphone and clears the notice.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func aHangingLookupSaysSoAndRetryRecovers() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(reopenAfterMs: 10, lookupWatchdogMs: 30, monitorIntervalMs: 10)
+    let stall = ControllerOpenBarrier(), lookups = ControllerCounter(), bound = ControllerCounter(), present = ControllerFlag(false)
+    defer { stall.release() }
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    var microphone: String?
+    controller.allowed = { [.microphone] }
+    controller.preferredMicrophone = { microphone }
+    controller.configure = { session in
+        await session.useMicrophoneOpening(present: { _ in if lookups.increment() == 1 { stall.hold() }; return present.value }) { source, _, _, _, preferred in
+            let binding: MicrophoneBinding = preferred == nil ? .followsDefault : present.value ? .preferred : .fallback
+            if binding == .preferred { _ = bound.increment() }
+            return try controllerHandle(source, binding: binding)
+        }
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    microphone = "usb"; controller.choicesChanged()
+    try await waitFor { controller.notice == .lookupStalled }
+    #expect(RecordingController.Notice.lookupStalled.text == S.captureLookupStalled())
+    present.value = true
+    controller.retryMicrophoneWatch()
+    try await waitFor { bound.value == 1 && controller.notice == nil }
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// spec: note R16 recording R25: a new note whose start fails keeps the My notes typed while its sources opened, saved
+// or still pending, as a draft; a note with no My notes becomes a draft too, never removed
+@MainActor @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), controller = runtime.recording, barrier = ControllerOpenBarrier()
+    controller.allowed = { [.microphone, .system] }
+    // Both sources' opening is held, then fails.
+    controller.configure = { session in await session.useOpening { _, _, _, _ in barrier.hold(); throw CaptureRuleError.invalid } }
+    controller.record()
+    try await waitFor { barrier.entered }
+    let id = try #require(controller.lastID)
+    runtime.saver.typed(id: id, text: "Agenda")
+    if autosaved {
+        await runtime.saver.flush() // the autosave lands while the sources open
+        #expect(try await runtime.recording.store.load(id).body.myNotes == "Agenda" && !runtime.saver.hasPending)
+    } else {
+        #expect(runtime.saver.hasPending) // still being typed when the start fails
+    }
+    barrier.release()
+    try await waitFor { controller.state == .idle }
+    let kept = try await runtime.recording.store.load(id)
+    #expect(isDraft(kept.header) && kept.header.title == S.noteNew() && controller.message == S.captureNoSource())
+    #expect(runtime.library.rows.first { $0.id == id }.map { isDraft($0.header) } == true)
+    await runtime.saver.flush() // a pending text is kept and saves into the draft
+    #expect(try await runtime.recording.store.load(id).body.myNotes == "Agenda" && !runtime.saver.hasPending)
+    // A new note with no My notes becomes a draft as well.
+    controller.configure = { session in await session.useOpening { _, _, _, _ in throw CaptureRuleError.invalid } }
+    controller.record(); try await waitFor { controller.state == .idle }
+    let left = try await runtime.recording.store.list().notes
+    #expect(left.count == 2 && left.allSatisfy { isDraft($0.header) } && left.contains { $0.id == id })
+}
+
+// spec: note R16 recording R25: a new note whose start fails always becomes a draft, also when the user types while the
+// store is undoing the start, so what is typed then saves into it
+@MainActor @Test(.timeLimit(.minutes(1))) func typingWhileAFailedStartIsUndoneSavesIntoTheDraft() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let barrier = ControllerOpenBarrier()
+    // The store's removal of the unstarted capture's audio is held, so the undo of the start is in flight on the store.
+    let runtime = try AppRuntime(dir: dir, removeRetainedFile: { url in barrier.hold(); try FileManager.default.removeItem(at: url) })
+    let controller = runtime.recording
+    controller.allowed = { [.microphone, .system] }
+    controller.configure = { session in await session.useOpening { _, _, _, _ in throw CaptureRuleError.invalid } }
+    var made: String?
+    let publish = controller.noteChanged
+    controller.noteChanged = { made = made ?? $0.header.id; publish($0) }
+    controller.record()
+    try await waitFor { barrier.entered || controller.state == .idle }
+    let id = try #require(made)
+    runtime.saver.typed(id: id, text: "Typed meanwhile") // after every check the controller made, before the store is done
+    barrier.release()
+    try await waitFor { controller.state == .idle }
+    await runtime.saver.flush()
+    let kept = try await runtime.recording.store.load(id)
+    #expect(isDraft(kept.header) && kept.header.title == S.noteNew() && kept.body.myNotes == "Typed meanwhile")
+    #expect(!runtime.saver.hasPending && runtime.saver.failed.isEmpty && runtime.library.rows.contains { $0.id == id && isDraft($0.header) })
+}
+
+// spec: recording R30: "the transcript comes next" is about the note just recorded, and goes once that note is ready or
+// failed; another note settling leaves it
+@MainActor @Test(.timeLimit(.minutes(1))) func theTranscriptComesNextNoticeGoesWhenItsNoteSettles() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), controller = runtime.recording, gate = SourceOpenGate()
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) } }
+    controller.record(); try await waitFor { controller.state == .recording }
+    controller.stop(); try await waitFor { controller.state == .idle }
+    let id = try #require(controller.lastID)
+    #expect(controller.notice == .pending)
+    let other = try await controller.store.create(startMs: 1, title: "other", startLocal: "2026-11-08 09:00", status: .ready)
+    runtime.transcription.noteSaved(other) // another note's publication, as composed
+    #expect(controller.notice == .pending)
+    var settled = try await controller.store.load(id)
+    #expect(settled.header.status == .processing)
+    settled.header.status = .ready
+    runtime.transcription.noteSaved(settled) // its transcript arrived
+    #expect(controller.notice == nil)
+}
+
+// A check launch (`-DeliaCheckData`, `-DeliaRunCheck`, `-DeliaUICheck`, `-DeliaTranscriptionCheck` and the like) opens no
+// real audio device unless it opts in as the hardware tests do: the composition gives the permission check no probe, so
+// it neither asks macOS nor opens a source, both sources are not checked, and none may record. With the opt-in, or in a
+// launch with no check argument, the probe is the one the composition was given.
+// docs/development/hardware-tests.md; spec: recording R25
+@MainActor @Test func aCheckLaunchWithoutTheHardwareOptInNeverProbesARealSource() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig()
+    for check in [["-DeliaCheckData", "/x"], ["-DeliaRunCheck", "/x"], ["-DeliaUICheck", "/x"], ["-DeliaTranscriptionCheck", "/x"],
+                  ["-DeliaCaptureCheck", "/x"], ["-DeliaInstanceCheck", "YES"]] {
+        let arguments = ["/Delia.app/Contents/MacOS/Delia"] + check
+        #expect(!launchUsesRealAudio(arguments: arguments, environment: [:], hardware: false), "\(check)")
+        #expect(launchUsesRealAudio(arguments: arguments, environment: ["DELIA_HW_TESTS": "1"], hardware: false), "\(check)")
+        #expect(launchUsesRealAudio(arguments: arguments + ["-DeliaHardware", "YES"], environment: [:], hardware: true), "\(check)")
+    }
+    #expect(launchUsesRealAudio(arguments: ["/Delia.app/Contents/MacOS/Delia"], environment: [:], hardware: false))
+    #expect(!launchUsesRealAudio(arguments: ["/Delia", "-DeliaCheckData", "/x"], environment: ["DELIA_HW_TESTS": "0"], hardware: false))
+    for real in [false, true] {
+        let permissions = PermissionController(config: config, name: "test"), asked = ControllerCounter(), probed = ControllerCounter()
+        permissions.authorizationStatus = { _ = asked.increment(); return .authorized }
+        let recording = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+        connectMicrophone(settings: AppSettings(dir: dir), recording: recording, permissions: permissions, realAudio: real,
+                          probe: { _, _, _, _ in _ = probed.increment(); return PermissionProbeResult(state: .opened, received: true, peak: 1) })
+        await permissions.firstLaunch()
+        await permissions.becameActive()
+        if real {
+            #expect(probed.value == 4 && asked.value == 2 && permissions.allowed == Set(CaptureSource.allCases))
+        } else {
+            #expect(probed.value == 0 && asked.value == 0, "a check launch asked macOS or opened a source")
+            #expect(permissions.microphone == .notChecked && permissions.system == .notChecked && permissions.allowed.isEmpty)
+        }
+    }
+}
+
+// Each source's lines stay with that source: the permission check's microphone line is among the microphone's lines,
+// never under the computer's sound row, and a warning the recording already shows is not said twice.
+// spec: recording R25
+@Test func aSourcesWarningsStayWithThatSource() {
+    let microphone = warningText(.unavailable, source: .microphone)
+    #expect(sourceWarnings(.system, snapshot: SourceSnapshot(info: SourceInfo(.system), connected: false, level: 0), checkFailed: false).isEmpty)
+    #expect(sourceWarnings(.microphone, snapshot: nil, checkFailed: true) == [microphone])
+    var failed = SourceSnapshot(info: SourceInfo(.microphone), connected: false, level: 0)
+    failed.info.warn(.unavailable, limit: 4); failed.info.warn(.interrupted, limit: 4)
+    #expect(sourceWarnings(.microphone, snapshot: failed, checkFailed: true) == [microphone, warningText(.interrupted, source: .microphone)])
+    #expect(sourceWarnings(.system, snapshot: nil, checkFailed: true) == [warningText(.unavailable, source: .system)])
+}
+
+/// A source that opens and enrolls; the sound system answers its start with `start`.
+private func soundSystemHandle(_ source: CaptureSource, start: OSStatus) throws -> HALDevice {
+    try controllerHandle(source, calls: HALCalls(start: { _, _ in start }))
+}
+
+// spec: recording R25 note R16: a Record whose sources both enrolled and then never started, refused by the sound system,
+// failed: the new note becomes a draft, and the controls say why in one plain sentence, the sound system's own when it
+// answered 'stop' (kAudioHardwareNotRunningError), never that the recording could not be saved completely
+@MainActor @Test(.timeLimit(.minutes(1)), arguments: [kAudioHardwareNotRunningError, kAudioHardwareUnspecifiedError])
+func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(reopenAfterMs: 60_000), gate = SourceOpenGate()
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    let controller = RecordingController(store: store, config: config, name: "test")
+    var made: String?
+    controller.noteChanged = { made = made ?? $0.header.id }
+    controller.allowed = { Set(CaptureSource.allCases) }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try soundSystemHandle(source, start: status) } }
+    controller.record(); try await waitFor { controller.state == .idle }
+    let note = try await store.load(try #require(made))
+    #expect(isDraft(note.header) && note.header.title == S.noteNew(), "\(note.header.status) \(note.header.recorded)")
+    #expect(controller.notice == (status == kAudioHardwareNotRunningError ? .soundSystemStopped : .noSource))
+    #expect(controller.message != S.captureSaveFailed())
+}
+
+// spec: recording R25 note R16: a recording whose sources attached but never delivered sound, stopped while the computer's
+// sound cannot be closed, recorded nothing: the note becomes a draft and the controls say so in one plain sentence, never
+// "could not be saved completely" with its audio "kept"
+@MainActor @Test(.timeLimit(.minutes(1))) func aStopWithNoSoundFromEitherSourceLeavesADraftNotAFailedRecording() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(reopenAfterMs: 60_000), gate = SourceOpenGate()
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    let controller = RecordingController(store: store, config: config, name: "test")
+    // The computer's sound attaches and delivers nothing; closing its tap fails, so the Stop is incomplete.
+    let prototype = try controllerHandle(.system)
+    let handle = HALDevice(testSource: .system, format: prototype.format, ring: prototype.ring,
+                           calls: HALCalls(destroyTap: { _ in kAudioHardwareNotRunningError }), tap: 7)
+    defer { _ = handle.close() }
+    controller.allowed = { [.system] }
+    controller.configure = { session in await session.useOpening(gate: gate) { _, _, _, _ in handle } }
+    controller.record(); try await waitFor { controller.state == .recording }
+    let id = try #require(controller.lastID)
+    controller.stop(); try await waitFor { controller.state == .idle }
+    let note = try await store.load(id)
+    #expect(isDraft(note.header), "\(note.header.status) \(note.header.recorded)")
+    #expect(controller.notice == .noSource && controller.message == S.captureNoSource())
+}
+
+// spec: recording R25 setup R16: the Mac's sound system refusing to open a source ('stop', kAudioHardwareNotRunningError)
+// is one plain sentence for both sources in place of a line for each; its code goes only to the log
+@MainActor @Test(.timeLimit(.minutes(1))) func aPermissionCheckTheSoundSystemRefusesSaysSoOnce() async throws {
+    let config = try controllerConfig(), probes = PermissionProbes()
+    await probes.useOpening(gate: SourceOpenGate()) { _, _, _, _ in throw HALFailure(status: kAudioHardwareNotRunningError) }
+    let permissions = PermissionController(config: config, name: "test")
+    permissions.authorizationStatus = { .authorized }
+    permissions.probe = { source, config, name in await probes.run(source, config: config, name: name) }
+    await permissions.firstLaunch()
+    #expect(permissions.soundSystemStopped && permissions.microphone == .unavailable && permissions.system == .unavailable)
+    #expect(RecordingController.Notice.soundSystemStopped.text == S.captureSoundSystem())
 }

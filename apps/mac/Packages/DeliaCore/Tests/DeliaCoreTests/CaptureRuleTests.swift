@@ -32,7 +32,7 @@ private let checkout = URL(filePath: #filePath).deletingLastPathComponent().dele
 // spec: recording R13 R36
 @Test func sharedCaptureTimelineCases() throws {
     let folder = checkout.appending(path: "shared/fixtures/mac-capture")
-    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["timeline.json"])
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["devices.json", "timeline.json"])
     let raw = try Data(contentsOf: folder.appending(path: "timeline.json"))
     let root = try #require(JSONSerialization.jsonObject(with: raw) as? [String: Any])
     #expect(Set(root.keys) == ["rules", "cases"])
@@ -65,5 +65,24 @@ private let checkout = URL(filePath: #filePath).deletingLastPathComponent().dele
                 bytes: try #require(n["bytes"] as? Int64), stuck: n["stuck"] as? Bool ?? false)
         }
         #expect(retentionOrder(notes, budget: try #require(c["budget"] as? Int64)) == (c["swept"] as? [String]))
+    }
+}
+
+// Which microphones are offered, in which order and how many, and when the headphones tip shows, over real-looking
+// devices: built-in, AirPods, Bluetooth, USB, iPhone and the headphone jack offered; aggregates, Delia's own, app-made
+// devices, AirPlay, an unknown transport and devices without input never.
+// spec: recording R41
+@Test func sharedMicrophoneChoiceCases() throws {
+    struct Choice: Decodable { let uid: String; let kind: MicrophoneKind }
+    struct Tip: Decodable { let microphone: String; let output: String; let shown: Bool }
+    struct Fixture: Decodable { let rules: [String]; let limit: Int; let devices: [AudioDevice]; let choices: [Choice]; let tip: [Tip] }
+    let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: checkout.appending(path: "shared/fixtures/mac-capture/devices.json")))
+    #expect(fixture.rules == ["R41"])
+    let offered = microphoneChoices(fixture.devices, limit: fixture.limit)
+    #expect(offered.map(\.device.uid) == fixture.choices.map(\.uid) && offered.map(\.kind) == fixture.choices.map(\.kind))
+    #expect(microphoneChoices(fixture.devices, limit: 100).last.map { ($0.device.uid, $0.kind) }! == ("BuiltInHeadphoneInputDevice", .headphones))
+    let byUID = Dictionary(uniqueKeysWithValues: fixture.devices.map { ($0.uid, $0) })
+    for tip in fixture.tip {
+        #expect(suggestsHeadphones(microphone: byUID[tip.microphone], output: byUID[tip.output]) == tip.shown, "\(tip.microphone) \(tip.output)")
     }
 }

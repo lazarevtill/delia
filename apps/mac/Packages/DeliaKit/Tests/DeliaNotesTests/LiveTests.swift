@@ -24,6 +24,18 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
     model.receive(RunProgress(token:RunToken(id:"2",generation:"g",languageRevision:0),sequence:1,stage:.preparing,completed:0,total:0))
     #expect(model.value?.token.id=="2")
 }
+// spec: recording R12 R35
+@Test(.timeLimit(.minutes(1))) @MainActor func selectingANoteAgainRestoresItsRunsLatestProgress() {
+    let model=ProgressModel(),old=RunToken(id:"1",generation:"old",languageRevision:0),new=RunToken(id:"1",generation:"new",languageRevision:0)
+    model.runStarted(old,selected:true)
+    model.receive(RunProgress(token:old,sequence:3,stage:.preparing,completed:1,total:4))
+    // Another note is selected while the run goes on; selecting the note again shows its latest event at once.
+    model.select("2",snapshot:nil);#expect(model.value==nil)
+    model.receive(RunProgress(token:old,sequence:4,stage:.preparing,completed:2,total:4))
+    model.select("1",snapshot:nil);#expect(model.value?.sequence==4)
+    // A new run drops the earlier run's progress.
+    model.runStarted(new,selected:false);model.select("2",snapshot:nil);model.select("1",snapshot:nil);#expect(model.value==nil)
+}
 // spec: recording R12 R29 R35
 @Test(.timeLimit(.minutes(1))) @MainActor func progressRejectsStaleGenerationAndSequence() {
     let model=ProgressModel(),a=RunToken(id:"1",generation:"old",languageRevision:0),b=RunToken(id:"1",generation:"new",languageRevision:1)

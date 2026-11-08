@@ -10,6 +10,8 @@ public struct PermissionProbeResult: Sendable {
     public let received: Bool
     public let peak: Float
     public let cleanupFailures: [HALCleanupFailure]
+    /// The Mac's sound system refused to run the source (`kAudioHardwareNotRunningError`, 'stop').
+    public var soundSystemStopped = false
     public init(state: State, received: Bool, peak: Float, cleanupFailures: [HALCleanupFailure] = []) {
         self.state = state; self.received = received; self.peak = peak; self.cleanupFailures = cleanupFailures
     }
@@ -44,14 +46,19 @@ actor PermissionProbes {
     private var cleaning = Set<CaptureSource>()
     private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "permission-probe")
     private var openGate = SourceOpenGate.shared
-    var opening: @Sendable (CaptureSource, CaptureConfig, Int, String) throws -> HALDevice = {
-        try HALDevice.open($0, config: $1, number: $2, name: $3)
+    var opening: @Sendable (CaptureSource, CaptureConfig, Int, String, String?) throws -> HALDevice = {
+        try HALDevice.open($0, config: $1, number: $2, name: $3, preferred: $4)
     }
     func useOpening(gate: SourceOpenGate = SourceOpenGate(),
                     _ value: @escaping @Sendable (CaptureSource, CaptureConfig, Int, String) throws -> HALDevice) {
+        useMicrophoneOpening(gate: gate) { source, config, number, name, _ in try value(source, config, number, name) }
+    }
+    func useMicrophoneOpening(gate: SourceOpenGate = SourceOpenGate(),
+                              _ value: @escaping @Sendable (CaptureSource, CaptureConfig, Int, String, String?) throws -> HALDevice) {
         precondition(attempts.isEmpty && pendingCleanup.isEmpty && cleaning.isEmpty); opening = value; openGate = gate
     }
-    func run(_ source: CaptureSource, config: CaptureConfig, name: String) async -> PermissionProbeResult {
+    /// `preferred` is the chosen microphone's UID (recording R41); the default input stands in while it is missing.
+    func run(_ source: CaptureSource, config: CaptureConfig, name: String, preferred: String? = nil) async -> PermissionProbeResult {
         guard attempts[source] == nil, !cleaning.contains(source) else { return Self.unavailable }
         if let resource = pendingCleanup[source] {
             cleaning.insert(source)
@@ -71,7 +78,7 @@ actor PermissionProbes {
             attempts[source] = Attempt(id: id, waiter: continuation, deadline: deadline)
             Thread.detachNewThread {
                 let result = Result {
-                    let handle = try lease.open { try opening(source, config, 0, name) }
+                    let handle = try lease.open { try opening(source, config, 0, name, preferred) }
                     do { try handle.start(); return handle }
                     catch {
                         let failures = handle.close()
@@ -157,6 +164,10 @@ actor PermissionProbes {
         } else if case .failure(let error as HALFailure) = result, error.status == kAudioDevicePermissionsError {
             answer = PermissionProbeResult(state: .denied, received: false, peak: 0)
         }
+        if case .failure(let error) = result, halStatus(error) == kAudioHardwareNotRunningError {
+            log.error("source-open-failed \(kAudioHardwareNotRunningError, privacy: .public)")
+            answer.soundSystemStopped = true
+        }
         guard attempts[source]?.id == id else { return }
         attempts.removeValue(forKey: source)?.waiter?.resume(returning: answer)
     }
@@ -167,6 +178,6 @@ public func sourceProbeOutstanding(_ source: CaptureSource) -> Bool { SourceOpen
 public func whenSourceReleased(_ source: CaptureSource, _ retry: @escaping @Sendable () -> Void) {
     SourceOpenGate.shared.whenReleased(source, retry)
 }
-public func probeSource(_ source: CaptureSource, config: CaptureConfig, name: String) async -> PermissionProbeResult {
-    await permissionProbes.run(source, config: config, name: name)
+public func probeSource(_ source: CaptureSource, config: CaptureConfig, name: String, preferredMicrophone: String? = nil) async -> PermissionProbeResult {
+    await permissionProbes.run(source, config: config, name: name, preferred: source == .microphone ? preferredMicrophone : nil)
 }

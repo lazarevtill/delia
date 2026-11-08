@@ -1,7 +1,7 @@
 import DeliaCore
 import SwiftUI
 
-/// Every setup step with its state, its reason and its actions (setup R14); the Setup page and Settings both show it.
+/// Every setup step with its state, its reason and its actions (setup R14), in Settings' Troubleshooting.
 struct StepList: View {
     let setup: SetupController
 
@@ -34,6 +34,7 @@ struct StepList: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .frame(minHeight: 28).padding(.vertical, 2)
         }
     }
 
@@ -41,10 +42,10 @@ struct StepList: View {
     private static func name(_ id: String) -> String {
         switch id {
         case "os-version": S.setupStepOsVersion()
-        case "disk-space": S.setupStepDiskSpace()
-        case "model-parakeet": S.setupStepModelParakeet()
+        case "disk-space": S.setupStepFreeSpace()
+        case "model-parakeet": S.setupStepDownloadSpeech()
         case "load-parakeet": S.setupStepLoadParakeet()
-        case "model-diarizer": S.setupStepModelDiarizer()
+        case "model-diarizer": S.setupStepDownloadVoices()
         case "load-diarizer": S.setupStepLoadDiarizer()
         case "mic-test": S.setupStepMicTest()
         case "system-audio-test": S.setupStepSystemAudioTest()

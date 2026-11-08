@@ -1,0 +1,78 @@
+// The test-only runtime: the fields of `DeliaApp.swift`'s `AppRuntime` that the views and tests read, built with the
+// real controllers and transcription over a temporary data folder and the shared files the host copies (the host never
+// compiles `DeliaApp.swift`). The composition is the app's own `connectNotes`.
+import DeliaAudio
+import DeliaCore
+import DeliaNotes
+import DeliaStore
+import Foundation
+import ServiceManagement
+import SwiftUI
+
+@MainActor final class AppRuntime {
+    let setup: SetupController
+    let permissions: PermissionController
+    let recording: RecordingController
+    let mascot: MascotResources
+    let transcription: TranscriptionApp
+    let library: NotesLibrary
+    let feed = RecordingFeed()
+    let ui = UIState()
+    let settingsWork = SettingsWork()
+    let viewport = TranscriptViewport()
+    let saver: NoteSaver
+    let liveVisibility: LiveVisibility
+    let timings: AppTimings
+    let island: IslandController
+    let appSettings: AppSettings
+    let shortcuts: ShortcutsConfig
+    let microphones: MicrophoneList
+    private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
+    /// Launch at login over stand-ins, so the host never registers with macOS.
+    let login: LaunchAtLogin
+    /// The host is never the UI check's runtime.
+    let synthetic = false
+    /// `list` stands in for the library's listing, and `removeRetainedFile` is the store's, so a test can hold either.
+    init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil, reconcileModels: Bool = true,
+         removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
+         settingsWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) throws {
+        let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
+        func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
+        func json<T: Decodable>(_ path: String) throws -> T { try JSONDecoder().decode(T.self, from: data(path)) }
+        // MascotResources reads one bundle folder, as the app's resources are.
+        let bundle = dir.root.appending(path: "bundle", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: bundle) // a second runtime over the same folder stands for a relaunch
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        for path in ["brand/mascot/delia-base.svg", "brand/mascot/delia-recording.svg", "brand/mascot/delia-ready.svg",
+                     "brand/tokens/delia-colours.json", "config/presence.json"] {
+            try FileManager.default.copyItem(at: shared.appending(path: path), to: bundle.appending(path: URL(filePath: path).lastPathComponent))
+        }
+        guard let resources = Bundle(url: bundle) else { throw CocoaError(.fileNoSuchFile) }
+        mascot = try MascotResources.load(resources)
+        let config: CaptureConfig = try json("config/recording.json")
+        let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, removeRetainedFile: removeRetainedFile)
+        shortcuts = try json("config/shortcuts.json")
+        let steps: ModelStepConfig = try json("config/model-steps-mac.json")
+        setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)
+        appSettings = AppSettings(dir: dir, write: settingsWrite)
+        login = LaunchAtLogin(settings: appSettings, setupComplete: { false }, register: {}, unregister: {}, readStatus: { .notRegistered })
+        permissions = PermissionController(config: config, name: "test")
+        recording = RecordingController(store: store, config: config, name: "test")
+        timings = try json("config/mac-capture-checks.json")
+        saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
+        let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
+            settings: json("config/transcription-mac.json"), speech: data("config/speech.json"), manifestData: data("config/models-mac.json"),
+            transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup,
+            reconcileModels: reconcileModels)
+        self.transcription = transcription
+        liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
+        library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
+        let art = mascot.art, colours = mascot.colours
+        island = IslandController(presence: mascot.presence, actions: IslandActions(),
+                                  makeView: { AnyView(IslandView(island: $0, art: art, colours: colours)) })
+        connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
+                     island: island)
+        microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
+        connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
+    }
+}

@@ -21,6 +21,7 @@ The colour tokens for dark and light mode, the mascot gradient and their checked
 - **One ink:** a flat coral body, with the eyes as transparent cut-outs.
 - **CSS:** the brand colours are on `:root`; the mode colours are under `[data-theme="dark"]` and `[data-theme="light"]`.
 - The three token files hold the same values; change them together.
+- **Mac:** the app bundles `delia-colours.json`, and `BrandColours` in `apps/mac/App/Presence.swift` declares its tokens. `MascotView` takes the `eyes` token and the dark `recording`, `muted` and `success` tokens ([Mascot motion](motion.md)). `AppRuntime` decodes the file at startup and stops with `check-configuration` unless every token is `#RRGGBB` ([Brand identity](identity.md)).
 
 ## Text contrast
 

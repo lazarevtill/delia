@@ -17,29 +17,75 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let setup: SetupController
     let permissions: PermissionController
     let recording: RecordingController
+    /// The mascot's art, colours and timings, read once here (docs/brand/identity.md).
+    let mascot: MascotResources
     let transcription: TranscriptionApp
+    /// The notes list (headers only) and what the menu knows of the recording.
+    let library: NotesLibrary
+    let feed: RecordingFeed
+    let ui = UIState()
+    let settingsWork = SettingsWork()
+    /// The note page: where the reader is in the transcript, the My notes saver, and the live view's demand.
+    let viewport = TranscriptViewport()
+    let saver: NoteSaver
+    let liveVisibility: LiveVisibility
+    let timings: AppTimings
+    /// The notch island: the recording while it runs, then notes-ready (Mac design 6).
+    let island: IslandController
+    /// `settings.json`, the Record/Stop shortcut's default and registration, and launch at login, which records its
+    /// registration there (setup R18, R19).
+    let appSettings: AppSettings
+    let shortcuts: ShortcutsConfig
+    let microphones: MicrophoneList
+    let login: LaunchAtLogin
+    /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
+    /// permission probes or requests, login registration, island bridges or global hot key; the check drives the app itself.
+    let synthetic: Bool
+    private(set) lazy var hotKeys = HotKey.Registry { [unowned self] in toggleRecording(self, library) }
+    private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
-                 transcription: TranscriptionApp) {
-        self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording
-        self.transcription = transcription
+                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
+                 saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
+                 appSettings: AppSettings, shortcuts: ShortcutsConfig, microphones: MicrophoneList, login: LaunchAtLogin, synthetic: Bool) {
+        self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
+        self.transcription = transcription; self.library = library; self.feed = feed
+        self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
+        self.appSettings = appSettings; self.shortcuts = shortcuts; self.microphones = microphones; self.login = login
+        self.synthetic = synthetic
     }
+    /// Keeps an observation bridge for the life of the app.
+    func install(_ observed: Observed) { observations.append(observed) }
     private static func make() -> AppRuntime {
         do {
             let candidate = try checkDataURL(UserDefaults.standard.string(forKey: "DeliaCheckData"),
                 supplied: ProcessInfo.processInfo.arguments.contains("-DeliaCheckData"))
+            #if DEBUG || DELIA_UI_CHECK
+            let uiCheck = UserDefaults.standard.string(forKey: "DeliaUICheck")
+            do { try UIRunCheckRules.requireIsolated(checkData: candidate?.path, uiCheck: uiCheck) } catch { throw StartupFailure.checkDataInvalid }
+            let synthetic = uiCheck != nil
+            // Before any controller exists: the check's folder is new, so nothing in it is recovered or downloaded.
+            if synthetic, let candidate { try requireFreshCheckData(candidate) }
+            #else
+            let synthetic = false
+            #endif
             let app: AppConfig = try bundled("app")
             let config: CaptureConfig
             do { config = try bundled("recording"); try config.validate() }
             catch { throw StartupFailure.checkConfiguration }
+            let shortcuts: ShortcutsConfig
+            do { shortcuts = try bundled("shortcuts") } catch { throw StartupFailure.checkConfiguration }
+            let mascot = try MascotResources.load(.main)
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
             // Application data is opened or created only after path validation and the instance lease.
             let dir: DataDir
             if let candidate { dir = try DataDir.at(candidate) }
             else { dir = try DataDir.system(identifier: app.identifier) }
             let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+            let appSettings = AppSettings(dir: dir)
             let permissions = PermissionController(config: config, name: app.displayName)
             let modelSteps: ModelStepConfig = try bundled("model-steps-mac")
             let setup = try SetupController(dir: dir, config: bundled("setup"), modelSteps: modelSteps.steps)
+            let login = LaunchAtLogin(settings: appSettings, setupComplete: { setup.isComplete })
             let recording = RecordingController(store: store, config: config, name: app.displayName)
             recording.allowed = { permissions.allowed }
             recording.willStart = { permissions.recordingWillStart() }
@@ -56,8 +102,26 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                   let manifest = Bundle.main.url(forResource: "models-mac", withExtension: "json") else { throw StartupFailure.checkConfiguration }
             let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
                 settings: settings, speech: Data(contentsOf: speech), manifestData: Data(contentsOf: manifest), transfer: bundled("net"),
-                storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup)
-            return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, transcription: transcription)
+                storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup, reconcileModels: !synthetic)
+            let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
+            let timings: AppTimings = try bundled("mac-capture-checks")
+            let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
+            let liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
+            // Open is set by the app delegate, which shows the window.
+            let island = IslandController(presence: mascot.presence,
+                actions: IslandActions(stop: { recording.stop() }, pause: { recording.pause() }, resume: { recording.resume() }),
+                makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours)) })
+            island.levels = { try await recording.readLevels() }
+            connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
+                         island: island)
+            // A check launch opens no real audio device unless it opts in (docs/development/hardware-tests.md).
+            let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
+                                                hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
+            connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: realAudio)
+            return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
+                              transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
+                              island: island, appSettings: appSettings, shortcuts: shortcuts,
+                              microphones: MicrophoneList(limit: config.mac.microphoneChoices), login: login, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -67,7 +131,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 || UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") { exit(1) }
             NSApp.activate()
             let alert = NSAlert(); alert.messageText = S.appName()
-            alert.informativeText = S.errorUnexpected(error.localizedDescription); alert.runModal(); exit(1)
+            alert.informativeText = S.errorStartFailed(); alert.runModal(); exit(1)
         }
     }
 }
@@ -76,11 +140,37 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     init() { _ = AppRuntime.shared }
     var body: some Scene {
         MenuBarExtra {
-            CaptureControls(recording: AppRuntime.shared.recording, permissions: AppRuntime.shared.permissions)
+            // The menu's content exists only while the menu is open.
+            CaptureControls(runtime: AppRuntime.shared, library: AppRuntime.shared.library, visible: true, menu: true)
+            MicrophonePicker(runtime: AppRuntime.shared)
             Divider()
             Button(S.trayOpen()) { delegate.showWindow() }
+            TrayItems(delegate: delegate, library: AppRuntime.shared.library)
             Button(S.trayQuit()) { NSApp.terminate(nil) }
-        } label: { Image(nsImage: trayIcon) }
+        } label: { TrayLabel(recording: AppRuntime.shared.recording) }
+        .commands { AppCommands(runtime: AppRuntime.shared, show: { delegate.showWindow() }) }
+        // The standard Settings window: ⌘, and the app menu's own item (setup R14, R19).
+        Settings { SettingsPage(runtime: AppRuntime.shared) }
+    }
+}
+/// Open last note and Settings (recording R37).
+private struct TrayItems: View {
+    let delegate: AppDelegate
+    let library: NotesLibrary
+    @Environment(\.openSettings) private var openSettings
+    var body: some View {
+        let last = library.lastCallID
+        Button(S.trayLastNote()) { if let last { delegate.openNote(last) } }.disabled(last == nil)
+        // From the menu bar Delia may not be the active app, so the Settings window would open behind another.
+        Button(S.pageSettings()) { NSApp.activate(); openSettings() }
+    }
+}
+/// The solid art at rest and the recording art from Record to Stop, paused or not, as templates (recording R37).
+private struct TrayLabel: View {
+    let recording: RecordingController
+    var body: some View {
+        let idle = recording.state == .idle
+        Image(nsImage: idle ? trayIcon : trayRecordingIcon).accessibilityLabel(idle ? S.appName() : S.trayLabelRecording())
     }
 }
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -89,9 +179,33 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     private var observers: [NSObjectProtocol] = []
     func applicationDidFinishLaunching(_ notification: Notification) {
         let runtime = AppRuntime.shared
+        // Settings is the system's window, so its close is seen here; the main window's own close goes through its delegate.
+        observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] note in
+            nonisolated(unsafe) let note = note // delivered on the main queue (`queue: .main`)
+            MainActor.assumeIsolated {
+                guard let self, let closing = note.object as? NSWindow, closing.delegate !== self, closing.styleMask.contains(.titled) else { return }
+                self.leaveDockIfNoWindowIsOpen(closing: closing)
+            }
+        })
         runtime.gate.install { [weak self] in self?.showWindow() }
-        runtime.setup.start()
-        if !runtime.setup.completeAtLaunch { showWindow() }
+        let synthetic = runtime.synthetic
+        if !synthetic { runtime.setup.start() }
+        runtime.installHotKey()
+        // Launch at login is registered once setup is complete: at this launch, or when its last step ends (setup R18).
+        // A check launch over its own data folder never registers the build it tests.
+        if UserDefaults.standard.string(forKey: "DeliaCheckData") == nil { runtime.install(runtime.login.followSetup()) }
+        // The window opens until Get started is clicked, and while setup was not complete at launch (setup R13).
+        if (!runtime.setup.completeAtLaunch || !runtime.appSettings.value.welcomed) && !synthetic { showWindow() }
+        runtime.install(Observed { runtime.feed.pauseStateChanged(runtime.recording.pauseState) })
+        runtime.install(Observed { runtime.liveVisibility.window(onScreen: runtime.ui.windowOnScreen) })
+        // The island follows the recording feed; showing the same summary again changes nothing.
+        runtime.island.actions.open = { [weak self] in self?.openNote($0) }
+        if !synthetic {
+            runtime.install(Observed {
+                if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }
+                else if runtime.island.recording != nil { runtime.island.hide() }
+            })
+        }
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {
             instanceCheckTask = Task {
@@ -101,9 +215,11 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             }
         }
         #endif
-        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in await runtime.permissions.becameActive() }
-        })
+        if !synthetic {
+            observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+                Task { @MainActor in runtime.login.refresh(); await runtime.permissions.becameActive() }
+            })
+        }
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in runtime.recording.willSleep() }
@@ -112,20 +228,36 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             Task { @MainActor in runtime.recording.didWake() }
         })
         Task {
-            do { try await runtime.recording.launch() }
+            // The UI check's new folder holds nothing to recover, and its runtime recovers and sweeps nothing.
+            do { if !synthetic { try await runtime.recording.launch() } }
             catch {
+                appLog.error("launch-failed \((error as NSError).code, privacy: .public)")
                 showWindow()
-                let alert = NSAlert(); alert.messageText = S.appName(); alert.informativeText = S.errorUnexpected(error.localizedDescription)
+                let alert = NSAlert(); alert.messageText = S.appName(); alert.informativeText = S.errorStartFailed()
                 alert.runModal(); NSApp.terminate(nil); return
             }
-            await runtime.permissions.firstLaunch()
+            // One listing, after recovery saved its notes.
+            await runtime.library.reload()
+            #if DEBUG || DELIA_UI_CHECK
+            if synthetic, let file = UserDefaults.standard.string(forKey: "DeliaUICheck") {
+                let outcome = await UIRunCheck.run(runtime: runtime, report: URL(filePath: file), scale: UserDefaults.standard.bool(forKey: "DeliaUIScale"),
+                    config: { try bundled("mac-capture-checks") }, plain: { try bundled("plain-language") },
+                    show: { [weak self] in self?.showWindow() }, window: { [weak self] in self?.window })
+                exit(outcome.exitStatus)
+            }
+            #endif
+            // Until Get started, macOS is asked nothing: the welcome screen asks (setup R16).
+            if runtime.appSettings.value.welcomed { await runtime.permissions.firstLaunch() }
             #if DEBUG
             if let file = UserDefaults.standard.string(forKey: "DeliaCaptureCheck") {
+                await runtime.permissions.firstLaunch()
                 let outcome = await CaptureRunCheck.run(recording: runtime.recording, report: URL(filePath: file),
                     config: { try bundled("mac-capture-checks") }, show: showWindow)
+                await runtime.saver.flush()
                 exit(outcome.exitStatus)
             }
             if let file = UserDefaults.standard.string(forKey: "DeliaTranscriptionCheck") {
+                await runtime.permissions.firstLaunch()
                 let recording = runtime.recording, store = runtime.recording.store, origin = ContinuousClock.now
                 var line = ""
                 let outcome = await CaptureRunCheck.execute(report: URL(filePath: file), pass: { line }, fail: "FAIL transcription check\n") {
@@ -156,30 +288,51 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
 
     func showWindow() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-            w.title = S.appName(); w.isReleasedWhenClosed = false; w.delegate = self
-            w.contentView = NSHostingView(rootView: MainWindow(setup: AppRuntime.shared.setup))
-            w.center(); window = w
+            let w = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: AppRuntime.shared, library: AppRuntime.shared.library)))
+            w.delegate = self; w.center(); window = w
         }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
-    func windowWillClose(_ notification: Notification) {
-        window?.contentView = nil; window = nil; NSApp.hide(nil); NSApp.setActivationPolicy(.accessory)
+    /// Shows the window on note `id`, for the island and the menu's Open last note; a missing note ends in the page's
+    /// error state.
+    func openNote(_ id: String?) {
+        showWindow()
+        guard let id else { return }
+        Task { await AppRuntime.shared.library.select(id) }
     }
+    func windowWillClose(_ notification: Notification) {
+        AppRuntime.shared.ui.windowOnScreen = false
+        AppRuntime.shared.viewport.close() // the views' teardown is not where the reader is
+        Task { await AppRuntime.shared.saver.flush() } // the note page's text goes to disk with the window
+        window?.contentView = nil; window = nil
+        leaveDockIfNoWindowIsOpen(closing: notification.object as? NSWindow)
+    }
+    /// The one place Delia goes back to its menu-bar icon: when the main window and Settings are both closed. Hiding
+    /// first activates the app in line before Delia, so leaving the Dock takes no focus away.
+    private func leaveDockIfNoWindowIsOpen(closing: NSWindow?) {
+        guard !windowKeepsDock(NSApp.windows, closing: closing) else { return }
+        NSApp.hide(nil); NSApp.setActivationPolicy(.accessory)
+    }
+    // The window is on screen while it is visible and not miniaturized; the elapsed time ticks only then.
+    func windowDidChangeOcclusionState(_ notification: Notification) { windowVisibilityChanged() }
+    func windowDidMiniaturize(_ notification: Notification) { windowVisibilityChanged() }
+    func windowDidDeminiaturize(_ notification: Notification) { windowVisibilityChanged() }
+    private func windowVisibilityChanged() {
+        AppRuntime.shared.ui.windowOnScreen = window.map { $0.occlusionState.contains(.visible) && !$0.isMiniaturized } ?? false
+    }
+    /// Quit waits for a recording to stop and the settings changes to be saved and applied, then saves My notes; a save
+    /// that still fails asks Retry or Quit Anyway.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let recording = AppRuntime.shared.recording
-        guard recording.state != .idle else { return .terminateNow }
-        recording.stop()
-        Task {
-            while recording.state != .idle { try? await Task.sleep(for: .milliseconds(recording.config.mac.writerPollMs)) }
-            NSApp.reply(toApplicationShouldTerminate: true)
-        }
+        let runtime = AppRuntime.shared
+        guard quitMustWait(runtime) else { return .terminateNow }
+        Task { NSApp.reply(toApplicationShouldTerminate: await settleBeforeQuit(runtime: runtime, ask: askAboutUnsavedNotes)) }
         return .terminateLater
     }
 }
-@MainActor private let trayIcon: NSImage = {
-    guard let image = NSImage(named: "delia-tray-solid-18") else { preconditionFailure("tray resource missing") }
+@MainActor private let trayIcon = trayImage("delia-tray-solid-18")
+@MainActor private let trayRecordingIcon = trayImage("delia-tray-recording-18")
+private func trayImage(_ name: String) -> NSImage {
+    guard let image = NSImage(named: name) else { preconditionFailure("tray resource missing") }
     image.size = NSSize(width: 18, height: 18); image.isTemplate = true; return image
-}()
+}

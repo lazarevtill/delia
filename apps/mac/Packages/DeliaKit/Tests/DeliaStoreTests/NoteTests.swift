@@ -1,6 +1,6 @@
 import DeliaCore
 @testable import DeliaAudio
-import DeliaStore
+@testable import DeliaStore
 import Foundation
 import Synchronization
 import Testing
@@ -203,9 +203,9 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     let folder = root.appending(path: "shared/fixtures/mac-note")
     let rejected: [String: NoteFileError] = ["duplicate.json": .invalid, "newer.json": .newer, "v1-run-fields.json": .invalid,
                                              "negative-sequence.json": .invalid, "bad-generation.json": .invalid]
-    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == (["valid.json", "valid-v2.json"] + rejected.keys).sorted())
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == (["valid.json", "valid-v2.json", "draft.json"] + rejected.keys).sorted())
     // Schema 1 is replayed as schema 1: reading never upgrades it.
-    for (name, version) in [("valid.json", 1), ("valid-v2.json", 2)] {
+    for (name, version) in [("valid.json", 1), ("valid-v2.json", 2), ("draft.json", 2)] {
         let data = try Data(contentsOf: folder.appending(path: name))
         let note = try NoteCodec.decode(data)
         #expect(note.header.schemaVersion == version)
@@ -523,6 +523,135 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(try readWav(mic) == Array(repeating: 0.25, count: 100), "the longest timeline")
     #expect(try readWav(system) == Array(repeating: 0.25, count: 40) + Array(repeating: 0, count: 60), "the shorter source padded with silence")
     #expect(try await store.audioKept(saved.header))
+}
+
+// spec: note R8 R16 recording R25
+@Test func draftNotesAreReadyWithoutSourcesAndAttachOrRevertOnRecord() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let draft = try await store.create(startMs: 10, title: "draft", startLocal: "2026-11-06 09:00", status: .ready)
+    #expect(draft.header.status == .ready && draft.header.recorded.isEmpty && draft.body.lines.isEmpty)
+    #expect(try await store.list().notes.map(\.id) == [draft.header.id])
+    #expect(try await store.audioKept(draft.header) == false)
+    let attached = try await store.attachCapture(draft.header.id, startMs: 20, startLocal: "2026-11-06 09:01", title: "Meeting", generation: "g1")
+    #expect(attached.header.status == .recording && attached.header.startMs == 20 && attached.header.captureGeneration == "g1" && attached.header.title == "Meeting")
+    // The unstarted capture's WAVs go with a revert, so the next Record can create them again; a refused revert keeps them.
+    let wavs = try CaptureSource.allCases.map { try store.folder(draft.header.id).appending(path: $0.file) }
+    for wav in wavs { try Data(repeating: 0, count: 44).write(to: wav) }
+    // A source that delivered sound refuses the revert; one that only enrolled and never started does not.
+    try await store.participate(draft.header.id, generation: "g1", source: .microphone)
+    var heard = SourceInfo(.microphone); heard.received = true
+    _ = try await store.captureStatus(draft.header.id, generation: "g1", sequence: 1, sources: [heard, SourceInfo(.system)])
+    await #expect(throws: NoteFileError.self) { try await store.revertUnstarted(draft.header.id, to: draft.header) }
+    #expect(wavs.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    var again = try await store.load(draft.header.id); again.header.sources = CaptureSource.allCases.map(SourceInfo.init); try await store.save(again)
+    let reverted = try await store.revertUnstarted(draft.header.id, to: draft.header)
+    #expect(!wavs.contains { FileManager.default.fileExists(atPath: $0.path) } && reverted.header.recorded.isEmpty)
+    #expect(reverted.header.status == .ready && reverted.header.captureGeneration == nil && reverted.header.endMs == nil)
+    #expect(reverted.header.title == "draft" && reverted.header.startMs == 10 && reverted.header.startLocal == "2026-11-06 09:00")
+    _ = try await store.attachCapture(draft.header.id, startMs: 30, startLocal: "2026-11-06 09:02", title: "Again", generation: "g2")
+    _ = try await store.revertUnstarted(draft.header.id, to: draft.header)
+    await #expect(throws: NoteFileError.self) {
+        _ = try await store.update(draft.header.id) { $0.header.recorded = [.system] }
+        _ = try await store.attachCapture(draft.header.id, startMs: 40, startLocal: "x", title: "y", generation: "g3")
+    }
+    // The Mac envelope's draft fixture attaches as it is, keeping its id and My notes.
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: store.folder("3"), withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: root.appending(path: "shared/fixtures/mac-note/draft.json"), to: store.folder("3").appending(path: "note.json"))
+    let typed = try await store.attachCapture("3", startMs: 50, startLocal: "2026-11-06 09:03", title: "Meeting", generation: "g4")
+    #expect(typed.header.id == "3" && typed.header.status == .recording && typed.body.myNotes == "Мои заметки до записи")
+}
+
+// spec: note R16 recording R25: a note Record made that no source delivered sound into, enrolled or not, becomes a draft
+// with whatever My notes it holds, never removed; a note a source delivered sound into is refused
+@Test func anUnstartedNoteBecomesADraftWithItsMyNotes() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    func started(_ ms: Int64) async throws -> String {
+        let note = try await store.create(startMs: ms, title: "Meeting", startLocal: "2026-11-08 10:00")
+        _ = try await store.beginCapture(note.header.id, generation: "g\(ms)")
+        try Data().write(to: store.folder(note.header.id).appending(path: CaptureSource.microphone.file))
+        return note.header.id
+    }
+    let empty = try await started(1), typed = try await started(2)
+    _ = try await store.update(typed) { $0.body.myNotes = "Agenda" }
+    for id in [empty, typed] {
+        let draft = try await store.draftUnstarted(id, title: "New note")
+        #expect(draft.header.status == .ready && draft.header.recorded.isEmpty && draft.header.endMs == nil && draft.header.title == "New note")
+        #expect(draft.header.captureGeneration == nil && draft.header.sources == CaptureSource.allCases.map(SourceInfo.init))
+        #expect(!FileManager.default.fileExists(atPath: try store.folder(id).appending(path: CaptureSource.microphone.file).path))
+    }
+    let listed = try await store.list().notes.count
+    #expect(try await store.load(typed).body.myNotes == "Agenda" && listed == 2)
+    // A source that enrolled and never started delivered nothing: the note is a draft again, without it.
+    let enrolled = try await started(4)
+    _ = try await store.participate(enrolled, generation: "g4", source: .microphone)
+    let silent = try await store.draftUnstarted(enrolled, title: "New note")
+    #expect(silent.header.status == .ready && silent.header.recorded.isEmpty)
+    // A note a source delivered sound into is refused, and stays as it was.
+    let heard = try await started(5)
+    _ = try await store.participate(heard, generation: "g5", source: .microphone)
+    var received = SourceInfo(.microphone); received.received = true
+    _ = try await store.captureStatus(heard, generation: "g5", sequence: 1, sources: [received, SourceInfo(.system)])
+    await #expect(throws: (any Error).self) { try await store.draftUnstarted(heard, title: "New note") }
+    #expect(try await store.load(heard).header.status == .recording)
+}
+
+/// What reading a header line gave: the header, or the kind of its rejection.
+private enum HeaderOutcome: Equatable { case header(NoteHeader), newer, invalid, tooLarge, decoding, other }
+private func outcome(_ read: () throws -> NoteHeader) -> HeaderOutcome {
+    do { return .header(try read()) }
+    catch NoteFileError.newer { return .newer } catch NoteFileError.invalid { return .invalid }
+    catch NoteFileError.tooLarge { return .tooLarge } catch is DecodingError { return .decoding } catch { return .other }
+}
+/// A saved note's header line, as the listing reads it: every kind of field set.
+private func headerLine() throws -> String {
+    var note = StoredNote(header: NoteHeader(id: "1000", title: "Call", startMs: 1000, startLocal: "2026-11-06 10:00"))
+    note.header.endMs = 61_000; note.header.stopSamples = 960_000; note.header.status = .ready; note.header.recorded = [.microphone, .system]
+    note.header.sources[0].received = true; note.header.sources[0].devices = ["MacBook"]; note.header.sources[1].warnings = [.interrupted]
+    note.header.languageRevision = 1; note.header.runGeneration = "0F2B-run"; note.header.runSequence = 2; note.header.detectedLanguage = .ru
+    let data = try NoteCodec.encode(note, limit: 262144)
+    return String(decoding: data[..<data.firstIndex(of: 10)!], as: UTF8.self)
+}
+
+// spec: note R1 R3: a listed header's bytes are parsed once
+@Test func aListedHeaderIsParsedOnce() throws {
+    let line = Data(try headerLine().utf8)
+    let count = ParseCount()
+    let header = try NoteCodec.$parses.withValue(count) { try NoteCodec.header(line) }
+    let parses = count.value.withLock { $0 }
+    #expect(header.id == "1000" && parses == 1, "\(parses) parses")
+}
+
+// spec: note R1 R2 R3: the header reader rejects exactly what the full reader rejects in the same header, the same way
+@Test func theHeaderReaderRejectsWhatTheFullReaderRejects() throws {
+    let line = try headerLine()
+    let body = String(decoding: try JSONEncoder().encode(NoteBody()), as: UTF8.self)
+    func swap(_ old: String, _ new: String) -> String { precondition(line.contains(old), old); return line.replacingOccurrences(of: old, with: new) }
+    let variants = [line, swap(#""title":"Call""#, #""title":"Call","extra":1"#), swap(#""title":"Call""#, #""title":"Call","endMs":null"#),
+        swap(#""title":"Call""#, #""title":"Call","title":"Other""#), swap(#""startMs":1000"#, #""startMs":1000.5"#),
+        swap(#""startMs":1000"#, #""startMs":99999999999999999999"#), swap(#""schemaVersion":2"#, #""schemaVersion":3"#),
+        swap(#""schemaVersion":2"#, #""schemaVersion":3.0"#), swap(#""schemaVersion":2"#, #""schemaVersion":3,"x":1.5"#),
+        swap(#""title":"Call""#, #""title":"C\u0061ll\n\/""#), swap(#""title":"Call""#, "\"title\":\"C\u{1}ll\""),
+        swap(#""title":"Call""#, #""title":"C\xll""#), swap(#""title":"Call""#, #""title":"C\ud800ll""#),
+        swap(#""startLocal":"2026-11-06 10:00","#, ""), swap(#""title":"Call""#, #""title":5"#), swap(#""startMs":1000"#, #""startMs":true"#),
+        swap(#""status":"ready""#, #""status":"weird""#), swap(#""startMs":1000"#, #""startMs":-1"#),
+        swap(#""received":true"#, #""received":true,"more":[]"#), swap(#""warnings":["interrupted"]"#, #""warnings":null"#),
+        swap(#""recorded":["microphone","system"]"#, #""recorded":["microphone","microphone"]"#),
+        swap(#""title":"Call""#, #""title":"Сall""#), swap(#"{"header":"#, #"{"x":1,"header":"#), swap(#"{"header":"#, #"{ "header" :"#),
+        String(line.prefix(30)) + ",", "[1,2],", "{},", "\"header\","]
+    for text in variants {
+        let header = outcome { try NoteCodec.header(Data(text.utf8)) }
+        let full = outcome { try NoteCodec.decode(Data((text + "\n\"body\":" + body + "}\n").utf8)).header }
+        #expect(header == full, "\(text)")
+    }
+    var bad = Data(line.utf8); bad[bad.firstIndex(of: UInt8(ascii: "C"))!] = 0xFF
+    #expect(outcome { try NoteCodec.header(bad) } == outcome { try NoteCodec.decode(bad + Data(("\n\"body\":" + body + "}\n").utf8)).header })
 }
 
 @_silgen_name("objc_autoreleasePoolPush") private func poolPush() -> UnsafeMutableRawPointer

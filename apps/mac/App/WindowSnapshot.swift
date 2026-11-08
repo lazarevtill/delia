@@ -1,0 +1,82 @@
+// Delia's own accessibility tree and window image for the UI check (docs/platforms/mac.md, The UI check): read and
+// rendered in-process, so no other program needs Accessibility or Screen Recording access, and no input is sent.
+
+import AppKit
+import ApplicationServices
+import Foundation
+
+/// One node of a window's accessibility tree: its role, its label (or title) and its value.
+struct AccessibilityNode: Equatable {
+    let depth: Int
+    let role: String
+    let label: String
+    let value: String
+    var line: String { String(repeating: "  ", count: depth) + role + " \"" + label + "\"" + (value.isEmpty ? "" : " = " + value) }
+}
+
+/// SwiftUI builds its accessibility nodes only once an assistive client has asked the app for them. This asks Delia
+/// itself, through the public client API on its own process, which needs no Accessibility permission.
+@MainActor func askOwnAccessibility() {
+    var windows: CFTypeRef?
+    _ = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute as CFString, &windows)
+}
+
+/// SwiftUI's accessibility nodes answer the NSAccessibility selectors but do not adopt the Swift protocol, so the walk
+/// goes through the selectors; a list's rows and columns answer only the older attribute call.
+@MainActor private func attribute(_ node: NSObject, _ name: String) -> Any? {
+    let selector = NSSelectorFromString(name)
+    if node.responds(to: selector) { return node.perform(selector)?.takeUnretainedValue() }
+    let legacy = NSSelectorFromString("accessibilityAttributeValue:")
+    let names = ["accessibilityRole": "AXRole", "accessibilityLabel": "AXDescription", "accessibilityTitle": "AXTitle",
+                 "accessibilityValue": "AXValue", "accessibilityChildren": "AXChildren"]
+    guard let old = names[name], node.responds(to: legacy) else { return nil }
+    return node.perform(legacy, with: old)?.takeUnretainedValue()
+}
+
+/// The window's accessibility nodes in depth-first order; `stop` ends the walk early once it returns true, and the walk
+/// does not go into a node `descend` refuses.
+@MainActor func accessibilityNodes(_ window: NSWindow, descend: (AccessibilityNode) -> Bool = { _ in true },
+                                   stop: (AccessibilityNode, NSObject) -> Bool = { _, _ in false }) -> [AccessibilityNode] {
+    var nodes: [AccessibilityNode] = [], done = false
+    func walk(_ element: Any, depth: Int) {
+        guard !done, let node = element as? NSObject, depth < 40 else { return }
+        // A form's control can be titled by a text beside it, which VoiceOver reads as its label.
+        let titled = (attribute(node, "accessibilityTitleUIElement") as? NSObject).flatMap { attribute($0, "accessibilityValue") as? String }
+        let label = [attribute(node, "accessibilityLabel") as? String, attribute(node, "accessibilityTitle") as? String, titled]
+            .compactMap { $0 }.first { !$0.isEmpty } ?? ""
+        let value = attribute(node, "accessibilityValue").map { String(describing: $0) } ?? ""
+        let found = AccessibilityNode(depth: depth, role: attribute(node, "accessibilityRole") as? String ?? "?", label: label, value: value)
+        nodes.append(found)
+        if stop(found, node) { done = true; return }
+        guard descend(found) else { return }
+        for child in attribute(node, "accessibilityChildren") as? [Any] ?? [] { walk(child, depth: depth + 1) }
+    }
+    walk(window, depth: 0)
+    return nodes
+}
+
+/// `role "label" = value` lines, indented by depth.
+@MainActor func accessibilityTree(_ window: NSWindow, descend: (AccessibilityNode) -> Bool = { _ in true }) -> String {
+    accessibilityNodes(window, descend: descend).map(\.line).joined(separator: "\n") + "\n"
+}
+
+/// Presses the first element labelled `label` through its own accessibility action, as VoiceOver would; false when
+/// there is none. No event is posted.
+@MainActor func pressAccessibilityElement(_ window: NSWindow, label: String) -> Bool {
+    var target: NSObject?
+    _ = accessibilityNodes(window, descend: { $0.role != "AXOutline" }, stop: { found, node in
+        guard found.label == label, node.responds(to: NSSelectorFromString("accessibilityPerformPress")) else { return false }
+        target = node; return true
+    })
+    guard let target else { return false }
+    _ = target.perform(NSSelectorFromString("accessibilityPerformPress")) // it returns a BOOL, never an object to read
+    return true
+}
+
+/// The window's content rendered by its own views into PNG bytes.
+@MainActor func windowImage(_ window: NSWindow) throws -> Data {
+    guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.featureUnsupported) }
+    view.cacheDisplay(in: view.bounds, to: rep)
+    guard let png = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.featureUnsupported) }
+    return png
+}

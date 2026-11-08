@@ -1,0 +1,143 @@
+// The Mac app's own settings file, `settings.json` in the data folder (recording R28 for its save-before-take rule).
+
+import DeliaStore
+import Foundation
+import Observation
+import os
+
+private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "settings")
+
+struct MacSettings: Codable, Equatable, Sendable {
+    var version = 1
+    var recordShortcut: Shortcut?
+    var launchAtLoginRegistered = false
+    /// The chosen microphone, nil for Automatic, and whether the call's sound is recorded (recording R41).
+    var microphone: ChosenMicrophone?
+    var recordCallSound = true
+    var tipHeadphonesDismissed = false
+    /// The notes that have shown the headphones tip, kept only while they are drafts or being recorded (recording R41).
+    var tipHeadphonesNotes: [String] = []
+    /// Get started was clicked on the welcome screen (setup R13).
+    var welcomed = false
+    init() {}
+    private enum CodingKeys: String, CodingKey {
+        case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
+    }
+    // A file from before a key existed keeps its other values and takes that key's default.
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        recordShortcut = try c.decodeIfPresent(Shortcut.self, forKey: .recordShortcut)
+        launchAtLoginRegistered = try c.decode(Bool.self, forKey: .launchAtLoginRegistered)
+        microphone = try c.decodeIfPresent(ChosenMicrophone.self, forKey: .microphone)
+        recordCallSound = try c.decodeIfPresent(Bool.self, forKey: .recordCallSound) ?? true
+        tipHeadphonesDismissed = try c.decodeIfPresent(Bool.self, forKey: .tipHeadphonesDismissed) ?? false
+        tipHeadphonesNotes = try c.decodeIfPresent([String].self, forKey: .tipHeadphonesNotes) ?? []
+        welcomed = try c.decodeIfPresent(Bool.self, forKey: .welcomed) ?? false
+    }
+    // Automatic is written as `"microphone": null`.
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(version, forKey: .version)
+        try c.encodeIfPresent(recordShortcut, forKey: .recordShortcut)
+        try c.encode(launchAtLoginRegistered, forKey: .launchAtLoginRegistered)
+        try c.encode(microphone, forKey: .microphone)
+        try c.encode(recordCallSound, forKey: .recordCallSound)
+        try c.encode(tipHeadphonesDismissed, forKey: .tipHeadphonesDismissed)
+        try c.encode(tipHeadphonesNotes, forKey: .tipHeadphonesNotes)
+        try c.encode(welcomed, forKey: .welcomed)
+    }
+}
+
+@MainActor @Observable final class AppSettings {
+    private(set) var value: MacSettings
+    private let file: URL
+    private let writable: Bool
+    /// Every save runs on this one worker, off the main actor; the main actor never waits on the file.
+    private let disk: SettingsDisk
+    /// Saves take turns, in the order they were asked for, each starting from the setting the one before left.
+    private var saving = false
+    private var turns: [CheckedContinuation<Void, Never>] = []
+
+    /// A missing file is the defaults. An invalid one is renamed `.bad` and the defaults apply. One that cannot be
+    /// read, or an invalid one that cannot be renamed, is left alone; the defaults apply and saves are refused for
+    /// this launch (R28). `write` is `writeAtomic` unless a test holds it.
+    init(dir: DataDir, write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) {
+        file = dir.root.appending(path: "settings.json")
+        disk = SettingsDisk(write: write)
+        var loaded = MacSettings(), writable = true
+        if FileManager.default.fileExists(atPath: file.path) {
+            do {
+                let data = try Data(contentsOf: file)
+                do {
+                    let parsed = try JSONDecoder().decode(MacSettings.self, from: data)
+                    guard parsed.version == 1 else { throw CocoaError(.fileReadCorruptFile) }
+                    loaded = parsed
+                } catch {
+                    log.error("settings-invalid")
+                    // An original that could not be set aside must never be overwritten.
+                    if rename(file.path, file.path + ".bad") != 0 {
+                        let code = errno
+                        log.error("settings-quarantine \(code, privacy: .public)")
+                        writable = false
+                    }
+                }
+            } catch {
+                log.error("settings-unreadable \((error as NSError).code, privacy: .public)")
+                writable = false
+            }
+        }
+        value = loaded; self.writable = writable
+    }
+    private func turn() async {
+        if !saving { saving = true; return }
+        await withCheckedContinuation { turns.append($0) }
+    }
+    private func done() { if turns.isEmpty { saving = false } else { turns.removeFirst().resume() } }
+    /// Saved before it is taken, in its turn, on the settings worker: the caller awaits it, and a failed save leaves the
+    /// setting as it was.
+    func update(_ change: (inout MacSettings) -> Void) async throws {
+        await turn(); defer { done() }
+        var next = value; change(&next)
+        guard next != value else { return }
+        guard writable else { throw CocoaError(.fileWriteNoPermission) }
+        try await disk.write(next, to: file)
+        value = next
+    }
+    /// Delia's own bookkeeping, not the user's choice: taken and saved in its turn, with nobody waiting; a save that
+    /// fails is logged, and the next save writes it.
+    func keep(_ change: @escaping (inout MacSettings) -> Void) {
+        Task {
+            await turn(); defer { done() }
+            var next = value; change(&next)
+            guard next != value else { return }
+            value = next
+            guard writable else { return }
+            do { try await disk.write(next, to: file) } catch { log.error("settings-keep-failed") }
+        }
+    }
+}
+
+/// The settings file's one writer, off the main actor.
+private actor SettingsDisk {
+    private let write: @Sendable (Data, URL) throws -> Void
+    init(write: @escaping @Sendable (Data, URL) throws -> Void) { self.write = write }
+    func write(_ settings: MacSettings, to file: URL) throws {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        try write(try encoder.encode(settings) + Data("\n".utf8), file)
+    }
+}
+
+/// The settings changes a click started (the microphone, the call's sound, launch at login, the shortcut), from the
+/// click until they are saved and applied; Quit waits for them, so a change is never cut short (recording R28).
+@MainActor final class SettingsWork {
+    private var running: [UUID: Task<Void, Never>] = [:]
+    var isEmpty: Bool { running.isEmpty }
+    /// Starts `work` at once and keeps it until it ends.
+    func run(_ work: @escaping @MainActor () async -> Void) {
+        let id = UUID()
+        running[id] = Task { await work(); self.running[id] = nil }
+    }
+    /// Returns once every change started so far, and any started meanwhile, has ended.
+    func settle() async { while let next = running.values.first { await next.value } }
+}

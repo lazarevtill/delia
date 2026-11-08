@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || DELIA_UI_CHECK
 import AppKit
 import DeliaAudio
 import DeliaCore

@@ -33,11 +33,16 @@ final class SetupController {
         StepDef(id: "system-audio-test", needsUser: true, dependsOn: []),
     ]
 
-    /// Whether setup was complete at launch, before any step ran: if not, the window opens on Setup (R13).
+    /// The steps that wait for macOS's permission dialogs; every other step is automatic.
+    static let permissionSteps: Set<String> = ["mic-test", "system-audio-test"]
+    /// Whether setup was complete at launch, before any step ran: if not, the window opens (R13).
     let completeAtLaunch: Bool
+    /// Whether every automatic step was done or skipped at launch: then Home never says "Ready" (R13).
+    let readyAtLaunch: Bool
     private var runner: SetupRunner
     /// The model steps of `model-steps-mac.json`, after the base steps; their work reports each set's state.
-    private let modelSteps: [ModelStep]
+    /// The model and load steps of `model-steps-mac.json`; the note page offers Retry for a failed one.
+    let modelSteps: [ModelStep]
     private var modelHealth: [String: ModelState] = [:]
     private var modelPercent: [String: Int] = [:]
     private let dir: DataDir
@@ -64,6 +69,7 @@ final class SetupController {
         }
         let runner = try SetupRunner(steps: steps, maxParallel: config.maxParallel, saved: saved)
         completeAtLaunch = runner.isComplete
+        readyAtLaunch = runner.states.allSatisfy { Self.permissionSteps.contains($0.0) || $0.1 == .done || $0.1 == .skipped }
         self.modelSteps = modelSteps
         self.runner = runner
         self.dir = dir
@@ -123,7 +129,7 @@ final class SetupController {
         case .available: apply(.userCompleted(id))
         case .muted, .denied, .unavailable:
             if runner.states.first(where: { $0.0 == id })?.1 == .done { apply(.rerun(id)) }
-        case .pending, .checking: break
+        case .pending, .checking, .notChecked: break
         }
     }
     func start() { apply(.start) }
@@ -163,7 +169,7 @@ final class SetupController {
         }
         for case .startStep(let id) in effects {
             if let set = modelSteps.first(where: { $0.id == id })?.set, case .failed(let code) = modelHealth[set] {
-                apply(.failed(id, S.setupFailDownload(code))); continue
+                apply(.failed(id, modelFailure(code))); continue
             }
             if modelStart?(id) == true { continue }
             Task { apply(await Self.run(id, dir: dir, config: config)) }
@@ -185,14 +191,16 @@ final class SetupController {
             case nil: .failed(id, S.setupFailOsUnknown(actual))
             }
         case "disk-space":
-            // R12: the free bytes on the data folder's volume against the minimum, or what macOS said.
+            // R12: the free bytes on the data folder's volume against the minimum; a read that fails says one plain
+            // sentence, and only its code goes to the log.
             do {
                 let free = try freeBytes(dir.root)
                 return enoughDisk(free, config.minFreeDiskBytes)
                     ? .finished(id)
-                    : .failed(id, S.setupFailDisk(gigabytesText(config.minFreeDiskBytes), gigabytesText(free)))
+                    : .failed(id, S.setupFailSpace(gigabytesText(config.minFreeDiskBytes), gigabytesText(free)))
             } catch {
-                return .failed(id, error.localizedDescription)
+                log.error("free-space-read \((error as NSError).code, privacy: .public)")
+                return .failed(id, S.setupFailSpaceUnknown())
             }
         default:
             preconditionFailure("every step in steps has a case in run")

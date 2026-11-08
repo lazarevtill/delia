@@ -1,0 +1,389 @@
+import CoreGraphics
+import DeliaCore
+import DeliaStore
+import Foundation
+import Testing
+
+// spec: note R11 R12: versioned buffers, serialized saves, failures kept, successful saves published
+@MainActor @Test(.timeLimit(.minutes(1))) func autosaveAcknowledgesOnlySuccessfulRevisionsAndKeepsFailedText() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var note = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-06 09:00", status: .ready)
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1, text: "kept")]; try await store.save(note)
+    _ = try await store.create(startMs: 2, title: "u", startLocal: "2026-11-06 09:00", status: .ready)
+    let saver = NoteSaver(store: store, delayMs: 5)
+    var published: [String] = []
+    saver.saved = { published.append($0.body.myNotes) }
+    saver.typed(id: "1", text: "first"); saver.typed(id: "1", text: "second")
+    await saver.flush()
+    #expect(try await store.load("1").body.myNotes == "second" && !saver.hasPending && published == ["second"])
+    let folder = try store.folder("1")
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path) // the write fails
+    saver.typed(id: "1", text: "third"); saver.typed(id: "2", text: "other")
+    await saver.flush()
+    #expect(saver.failed.contains("1") && saver.hasPending && saver.text(for: "1", stored: "stale") == "third")
+    let one = try await store.load("1"), two = try await store.load("2")
+    #expect(one.body.myNotes == "second" && two.body.myNotes == "other" && published == ["second", "other"])
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    _ = try await store.update("1") { $0.body.lines.append(NoteLine(id: "l2", speaker: "me", startMs: 2, endMs: 3, text: "live")) }
+    async let a: Void = saver.flush()
+    async let b: Void = saver.flush() // concurrent flushes are serialized
+    _ = await (a, b)
+    let saved = try await store.load("1")
+    #expect(saved.body.myNotes == "third" && saved.body.lines.count == 2 && saver.failed.isEmpty && !saver.hasPending)
+    saver.typed(id: "1", text: "fourth")
+    var choices = [QuitChoice.retry, .quitAnyway], asked = 0
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+    let mayQuit = await flushBeforeQuit(saver: saver) { asked += 1; return choices.removeFirst() }
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    #expect(mayQuit && asked == 2 && saver.hasPending) // Quit Anyway after one Retry; nothing was lost silently
+    #expect(await flushBeforeQuit(saver: saver) { Issue.record("asked without a failure"); return .quitAnyway })
+    #expect(try await store.load("1").body.myNotes == "fourth")
+}
+
+// spec: note R11 R12: three overlapping flushes with typing between them never cross acknowledgements
+@MainActor @Test(.timeLimit(.minutes(1))) func overlappingFlushesRunInOneChainAndTypingBetweenThemIsSaved() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    _ = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-06 09:00", status: .ready)
+    let gate = AsyncGate(), started = AsyncGate(), saver = NoteSaver(store: store, delayMs: 1000)
+    var writes: [String] = []
+    saver.write = { id, text in writes.append(text); await started.open(); await gate.wait(); return try await store.update(id) { $0.body.myNotes = text } }
+    saver.typed(id: "1", text: "a")
+    let first = saver.flushTask()
+    await started.wait() // the first write is in flight before the next keystroke
+    saver.typed(id: "1", text: "b")
+    let second = saver.flushTask()
+    saver.typed(id: "1", text: "c")
+    let third = saver.flushTask()
+    try await Task.sleep(for: .milliseconds(20)); await gate.open()
+    await first.value; await second.value; await third.value
+    #expect(writes == ["a", "c"] && !saver.hasPending) // one chain: a first, then the newest text once, nothing crossed
+    #expect(try await store.load("1").body.myNotes == "c")
+}
+
+// spec: recording R34
+@MainActor @Test func liveVisibilityIsTheOrOfInspectorAndHoverCardWhileTheWindowIsOnScreen() {
+    var sent: [Bool] = []
+    let live = LiveVisibility { sent.append($0) }
+    live.recordingNoteID = "7"
+    live.inspector(noteID: "7", presented: true)
+    live.window(onScreen: true)                  // true
+    live.hoverCard(true)
+    live.window(onScreen: false)                 // the card keeps it
+    live.hoverCard(false)                        // false
+    live.window(onScreen: true)                  // true
+    live.inspector(noteID: "8", presented: true) // false: reading another note
+    live.inspector(noteID: "7", presented: true) // true
+    live.recordingNoteID = nil                   // false
+    #expect(sent == [true, false, true, false, true, false])
+}
+
+// spec: recording R34: the viewport keeps the first visible line's time and pixel offset across a replacement
+@MainActor @Test func viewportAnchorsByTimeAndOffsetAndFollowsOnlyFromTheBottom() {
+    let v = TranscriptViewport()
+    let lines = (0..<5).map { NoteLine(id: "live-microphone-\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 40), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 55, width: 300, height: 100), contentHeight: 200)
+    #expect(v.anchor == ViewportAnchor(timeMs: 1000, offset: 15) && !v.atBottom && v.firstVisibleID == "live-microphone-1")
+    let final = (0..<6).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "y") }
+    v.restore(.anchor(lineID: "l1", offset: 15), lines: final)
+    #expect(abs((v.requestedY ?? -1) - 200 / 6) < 0.01 && v.pending != nil && v.frames.isEmpty && v.restoreGeneration == 1) // no frame: its share of the 200-point content; stale frames pruned
+    v.viewport(CGRect(x: 0, y: 50, width: 300, height: 100), contentHeight: 300)
+    #expect(v.anchor == ViewportAnchor(timeMs: 1000, offset: 15) && v.pending != nil) // the saved anchor stays until the restore completes
+    for (i, line) in final.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 50), width: 300, height: 50)) }
+    #expect(v.requestedY == 65 && v.pending != nil) // the exact y once the row measured; pending until applied
+    v.applied(at: 65); #expect(v.pending == nil && v.requestedY == nil)
+    #expect(v.estimatedY("l5") == 250 && v.estimatedY("l1") == 50) // from the nearest measured row and the mean height
+    v.viewport(CGRect(x: 0, y: 100, width: 300, height: 100), contentHeight: 200)
+    #expect(v.atBottom && v.anchor == ViewportAnchor(timeMs: 2000, offset: 0))
+    v.restore(.bottom, lines: final)
+    #expect(v.requestedBottom && v.requestedY == nil)
+    v.open("other", lines: []); #expect(v.anchor == nil && v.frames.isEmpty)
+    v.open("n", lines: final); #expect(v.anchor == ViewportAnchor(timeMs: 2000, offset: 0) && v.pending == .anchor(lineID: "l2", offset: 0) && v.requestedY == 0) // no frames and no content height after open: the estimate is 0
+    // A live line appended below the reader leaves the anchored row's frame unchanged: the restore still completes,
+    // from the re-measure the generation forces, and from the geometry pass when the position already matches.
+    for (i, line) in final.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 50), width: 300, height: 50)) }
+    v.applied(at: 100)
+    v.viewport(CGRect(x: 0, y: 100, width: 300, height: 100), contentHeight: 350)
+    let appended = final + [NoteLine(id: "l6", speaker: "me", startMs: 6000, endMs: 6900, text: "live")]
+    v.restore(followAction(wasAtBottom: false, anchor: v.anchor, lines: appended), lines: appended)
+    #expect(v.pending == .anchor(lineID: "l2", offset: 0) && v.restoreGeneration == 3 && v.requestedY == nil) // the row has a frame: no scroll by estimate
+    v.viewport(CGRect(x: 0, y: 100, width: 300, height: 350), contentHeight: 350) // a geometry pass before the re-measure: a stale frame never completes it
+    #expect(v.pending != nil)
+    v.rowFrame("l2", CGRect(x: 0, y: 100, width: 300, height: 50)) // same frame, re-reported by the generation: in place, complete
+    #expect(v.requestedY == nil && v.pending == nil && v.anchor == ViewportAnchor(timeMs: 2000, offset: 0))
+    // A line interleaved above the reader moved the anchored row: the stale frame says 100, the re-measure says 150;
+    // the restore completes with the re-measured y, never the stale one.
+    v.restore(.anchor(lineID: "l2", offset: 0), lines: appended)
+    v.viewport(CGRect(x: 0, y: 100, width: 300, height: 100), contentHeight: 400); #expect(v.pending != nil)
+    v.rowFrame("l2", CGRect(x: 0, y: 125, width: 300, height: 50)); #expect(v.requestedY == 125 && v.pending != nil)
+    v.viewport(CGRect(x: 0, y: 125, width: 300, height: 100), contentHeight: 400); #expect(v.pending == nil && v.anchor == ViewportAnchor(timeMs: 2000, offset: 0))
+    // Navigating away during a pending restore installs only the destination's; the destination's scrolling saves.
+    v.restore(.anchor(lineID: "l1", offset: 0), lines: appended); #expect(v.pending != nil)
+    v.open("other", lines: final); #expect(v.pending == nil)
+    for (i, line) in final.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 50), width: 300, height: 50)) }
+    v.viewport(CGRect(x: 0, y: 50, width: 300, height: 100), contentHeight: 300)
+    #expect(v.anchor == ViewportAnchor(timeMs: 1000, offset: 0))
+}
+
+// spec: recording R34: reopening the window on the same note scrolls the new view back to the kept place; the old
+// window's position is never taken for the new one's
+@MainActor @Test func reopeningTheSameNoteScrollsTheNewViewToTheKeptPlace() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 40), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 95, width: 300, height: 100), contentHeight: 400)
+    #expect(v.anchor == ViewportAnchor(timeMs: 2000, offset: 15))
+    v.open("n", lines: lines) // a new window, whose scroll view starts at the top
+    #expect(v.pending == .anchor(lineID: "l2", offset: 15))
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 40), width: 300, height: 40)) }
+    #expect(v.requestedY == 95 && v.pending != nil)
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 400) // the new view's first geometry, at the top
+    #expect(v.pending != nil && v.anchor == ViewportAnchor(timeMs: 2000, offset: 15))
+    v.applied(at: 95); v.viewport(CGRect(x: 0, y: 95, width: 300, height: 100), contentHeight: 400)
+    #expect(v.pending == nil && v.anchor == ViewportAnchor(timeMs: 2000, offset: 15))
+}
+
+// spec: recording R34: a restore whose view is not where it asked, after a newer request for the same y, asks again,
+// so a scroll the view never received cannot leave the reader elsewhere
+@MainActor @Test func aRestoreAsksForTheSameYAgainUntilTheViewIsThere() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    v.open("n", lines: lines)
+    v.restore(.anchor(lineID: "l2", offset: 15), lines: lines)
+    v.rowFrame("l2", CGRect(x: 0, y: 80, width: 300, height: 40))
+    #expect(v.requestedY == 95 && asked.last == 95)
+    let count = asked.count
+    v.viewport(CGRect(x: 0, y: 700, width: 300, height: 100), contentHeight: 4000) // the view went somewhere else
+    #expect(v.requestedY == 95 && asked.count > count && asked.last == 95 && v.pending != nil)
+    v.restore(.bottom, lines: lines); #expect(asked.last == .greatestFiniteMagnitude)
+}
+
+// spec: recording R34: the lazy stack can report a new row first where it only passes through, then where it is: the
+// restore follows the anchored row's newest measurement
+@MainActor @Test func aRestoreFollowsTheAnchoredRowsNewestMeasurement() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "f\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.restore(.anchor(lineID: "f2", offset: 15), lines: lines)
+    v.rowFrame("f2", CGRect(x: 0, y: 3101.5, width: 300, height: 31)) // created at the end of the old content first
+    v.rowFrame("f2", CGRect(x: 0, y: 94, width: 300, height: 31)) // then placed
+    #expect(v.requestedY == 109 && v.pending != nil)
+}
+
+// spec: recording R34: a row still holding a taller measurement from a narrower layout never takes the top edge from
+// the row really there
+@MainActor @Test func theAnchorIsTheRowAtTheTopEdgeEvenWithAStaleTallerRowAbove() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.rowFrame("l0", CGRect(x: 0, y: 16, width: 300, height: 359)) // measured while the inspector was still narrow
+    v.rowFrame("l1", CGRect(x: 0, y: 55, width: 300, height: 31)); v.rowFrame("l2", CGRect(x: 0, y: 94, width: 300, height: 31))
+    v.viewport(CGRect(x: 0, y: 109, width: 300, height: 700), contentHeight: 3000)
+    #expect(v.firstVisibleID == "l2" && v.anchor == ViewportAnchor(timeMs: 2000, offset: 15))
+}
+
+// spec: recording R34: after Jump to live, content that grows below the reader, as a long transcript's rows replace
+// their estimated heights, is followed; the reader scrolling up ends it
+@MainActor @Test func theBottomIsFollowedAsTheContentGrowsUntilTheReaderScrollsUp() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 1000)
+    v.restore(.bottom, lines: lines)
+    v.viewport(CGRect(x: 0, y: 900, width: 300, height: 100), contentHeight: 1000)
+    #expect(v.atBottom)
+    asked.removeAll()
+    v.viewport(CGRect(x: 0, y: 900, width: 300, height: 100), contentHeight: 1008) // the rows near the end measured taller
+    #expect(asked == [.greatestFiniteMagnitude])
+    v.viewport(CGRect(x: 0, y: 908, width: 300, height: 100), contentHeight: 1008)
+    asked.removeAll()
+    v.viewport(CGRect(x: 0, y: 500, width: 300, height: 100), contentHeight: 1008) // the reader scrolled up
+    v.viewport(CGRect(x: 0, y: 500, width: 300, height: 100), contentHeight: 1100)
+    #expect(asked.isEmpty && !v.atBottom)
+}
+
+// spec: recording R34: the content's height is its newest measurement, so a row frame left over from an estimated
+// layout below the real end never keeps the view from being at the bottom
+@MainActor @Test func aStaleRowBelowTheEndNeverKeepsTheViewFromTheBottom() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.rowFrame("l9", CGRect(x: 0, y: 968, width: 300, height: 40)) // measured where the stack first estimated it
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 1000) // the content measured
+    v.viewport(CGRect(x: 0, y: 900, width: 300, height: 100), contentHeight: v.contentHeight) // a scroll, as the view reports it
+    #expect(v.contentHeight == 1000 && v.atBottom)
+}
+
+// spec: recording R34: the view is at the bottom once the last line is in full view, also when the scroll view stops a
+// few points before the content's measured end, as a long lazy transcript's does
+@MainActor @Test func theLastLineInFullViewIsTheBottom() {
+    let v = TranscriptViewport()
+    let lines = (0..<10).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    v.rowFrame("l9", CGRect(x: 0, y: 945, width: 300, height: 39))
+    v.viewport(CGRect(x: 0, y: 892, width: 300, height: 100), contentHeight: 1000) // the scroll view's end, 8 points short
+    #expect(v.atBottom)
+    v.viewport(CGRect(x: 0, y: 860, width: 300, height: 100), contentHeight: 1000)
+    #expect(!v.atBottom)
+}
+
+// spec: recording R34: returning to a long transcript reaches the kept place through a lazy stack that measures only
+// the rows near where the view is; no frame is supplied by hand
+@MainActor @Test func returningToALongTranscriptReachesTheKeptPlaceThroughTheLazyRows() {
+    let v = TranscriptViewport(), count = 1000, spacing: CGFloat = 8, height: CGFloat = 300
+    let lines = (0..<count).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    let heights = (0..<count).map { CGFloat(30 + ($0 % 3) * 20) }
+    var tops: [CGFloat] = [], top: CGFloat = 0
+    for h in heights { tops.append(top); top += h + spacing }
+    let total = top - spacing
+    /// What the view does at `y`: the lazy stack creates and measures the rows near the visible rect, then the scroll
+    /// geometry reaches TranscriptView, which acknowledges a requested y it arrived at.
+    var target: CGFloat?
+    func show(_ y: CGFloat) {
+        let rect = CGRect(x: 0, y: y, width: 300, height: height)
+        for i in 0..<count where tops[i] < rect.maxY + 100 && tops[i] + heights[i] > rect.minY - 100 {
+            v.rowFrame(lines[i].id, CGRect(x: 0, y: tops[i], width: 300, height: heights[i]))
+        }
+        if let t = target, abs(y - t) <= 1 { v.applied(at: y); target = nil }
+        v.viewport(rect, contentHeight: total)
+    }
+    v.open("n", lines: lines)
+    show(tops[700] + 12)
+    let kept = ViewportAnchor(timeMs: 700_000, offset: 12)
+    #expect(v.anchor == kept)
+    v.open("other", lines: []); v.open("n", lines: lines)
+    #expect(v.pending == .anchor(lineID: "l700", offset: 12))
+    // TranscriptView scrolls to every new requested y; the restore must arrive within a few layouts.
+    var y: CGFloat = 0, asked: CGFloat?, passes = 0
+    while v.pending != nil, passes < 30 {
+        passes += 1
+        if v.requestedY != asked { asked = v.requestedY; if let r = asked { target = r; y = min(max(0, r), total - height) } }
+        show(y)
+    }
+    #expect(v.pending == nil && v.anchor == kept && abs(y - (tops[700] + 12)) <= 1 && passes < 10, "\(passes) passes, at \(y)")
+}
+
+// spec: note R4 R11: export waits for the My notes save; typing then exporting at once exports the new text
+@MainActor @Test(.timeLimit(.minutes(1))) func exportAfterTypingWaitsForTheSaveAndExportsTheNewText() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
+    let saver = NoteSaver(store: store, delayMs: 60_000) // no autosave delay elapses in this test
+    saver.typed(id: note.header.id, text: "latest text")
+    guard case .ready(let saved) = await prepareExport(note, saver: saver, store: store) else { Issue.record("not ready"); return }
+    #expect(saved.body.myNotes == "latest text" && !saver.hasPending)
+    let target = dir.root.appending(path: "out.md")
+    try await exportMarkdown(ExportSnapshot(saved), to: target)
+    #expect(try String(contentsOf: target, encoding: .utf8).contains("## \(S.exportMyNotes())\n\nlatest text\n"))
+}
+
+// spec: note R4 R11: a failed My notes save stops the export; nothing is written
+@MainActor @Test(.timeLimit(.minutes(1))) func exportStopsWhenTheMyNotesSaveFails() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
+    let saver = NoteSaver(store: store, delayMs: 60_000)
+    let folder = try store.folder(note.header.id)
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+    saver.typed(id: note.header.id, text: "unsaved")
+    guard case .failed(let message) = await prepareExport(note, saver: saver, store: store) else { Issue.record("exported"); return }
+    #expect(message == S.noteExportUnsaved() && saver.hasPending && saver.failed.contains(note.header.id))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.root.path).filter { $0.hasSuffix(".md") }.isEmpty)
+}
+
+// spec: note R4 R9
+@MainActor @Test(.timeLimit(.minutes(1))) func exportWritesASnapshotThroughATempAndReportsAFailedOverwrite() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var note = try await store.create(startMs: 75000, title: "Release planning", startLocal: "2025-11-02 11:00", status: .ready)
+    note.header.endMs = 75000 + 63 * 60000 - 20000
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = [NoteLine(id: "l1", speaker: "me", startMs: 75000, endMs: 76000, text: "Thanks ")]
+    note.body.myNotes = "\n  Ship Friday \n\nAsk about beta  \n"
+    try await store.save(note)
+    let before = try Data(contentsOf: store.folder(note.header.id).appending(path: "note.json"))
+    let target = dir.root.appending(path: exportFileName(note.header.title, fallback: S.exportDefaultName()))
+    try await exportMarkdown(ExportSnapshot(note), to: target)
+    #expect(target.lastPathComponent == "Release planning.md")
+    let expected = "# Release planning\n\n_2025-11-02 11:00 · 63 \(S.exportMinutes())_\n\n_Me_\n\n## \(S.exportMyNotes())\n\n  Ship Friday\n\nAsk about beta\n\n## \(S.exportTranscript())\n\n**Me** (1:15): Thanks\n"
+    #expect(try String(contentsOf: target, encoding: .utf8) == expected)
+    #expect(try Data(contentsOf: store.folder(note.header.id).appending(path: "note.json")) == before)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.root.path).filter { $0.hasSuffix(".tmp") }.isEmpty)
+    let locked = dir.root.appending(path: "locked", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: locked.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path) }
+    await #expect(throws: (any Error).self) { try await exportMarkdown(ExportSnapshot(note), to: locked.appending(path: "x.md")) }
+    #expect(try String(contentsOf: target, encoding: .utf8).hasPrefix("# Release planning"))
+}
+
+// spec: note R11 R16 recording R34: the app's composition publishes every My notes save to the list, keeps the
+// recording note for live visibility, and shows a live warning on the recording until a newer live line arrives
+@MainActor @Test(.timeLimit(.minutes(1))) func compositionPublishesMyNotesSavesLiveWarningsAndTheRecordingNote() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir)
+    #expect(runtime.timings.uiAutosaveMs > 0)
+    guard let draft = await runtime.library.newNote() else { Issue.record("no draft"); return }
+    runtime.saver.typed(id: draft.header.id, text: "typed")
+    await runtime.saver.flush()
+    #expect(runtime.library.selected?.body.myNotes == "typed") // published, so the list and the page are never stale
+    var recording = draft
+    recording.header.status = .recording
+    recording.header.liveSequence = 1
+    recording.body.lines = [NoteLine(id: "live-microphone-0", speaker: "me", startMs: 0, endMs: 1, text: "hello")]
+    runtime.recording.noteChanged(recording) // the controller's publication, as composed
+    #expect(runtime.liveVisibility.recordingNoteID == draft.header.id && runtime.feed.summary?.liveWarning == nil)
+    runtime.transcription.coordinator.liveWarning("live-save-failed")
+    #expect(runtime.feed.summary?.liveWarning == "live-save-failed")
+    recording.body.myNotes = "more"
+    runtime.recording.noteChanged(recording) // a save that is not a live publication: the warning stays
+    #expect(runtime.feed.summary?.liveWarning == "live-save-failed")
+    // A newer live publication repeating the same words: live lines are saved again, so the warning is over.
+    recording.header.liveSequence = 3
+    recording.body.lines = [NoteLine(id: "live-microphone-1", speaker: "me", startMs: 2, endMs: 3, text: "hello")]
+    runtime.recording.noteChanged(recording)
+    #expect(runtime.feed.summary?.liveWarning == nil && runtime.feed.summary?.newestLine == "hello")
+    runtime.recording.didBecomeIdle?()
+    #expect(runtime.liveVisibility.recordingNoteID == nil && runtime.feed.summary == nil)
+}
+
+// spec: note R16: the cursor mark of a new draft is taken once, by that note's editor
+@MainActor @Test(.timeLimit(.minutes(1))) func theNewDraftsCursorMarkIsTakenOnceByItsOwnEditor() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    guard let draft = await library.newNote() else { Issue.record("no draft"); return }
+    #expect(!library.takeFocus("other") && library.focusMyNotes == draft.header.id)
+    #expect(library.takeFocus(draft.header.id) && library.focusMyNotes == nil)
+    #expect(!library.takeFocus(draft.header.id))
+}
+
+// spec: note R11 recording R34: what the note page shows for a code is one plain sentence with at most one action,
+// never the code or a technical word
+@MainActor @Test func notePageSaysEachCodeAsOnePlainSentence() {
+    for code in ["model-missing", "decode-failed", "diarize-failed", "save-failed", "something-new"] {
+        let shown = failureText(code)
+        #expect(shown.text == S.noteFailedRetry() && shown.retry, "\(code)")
+    }
+    let missing = failureText("audio-missing")
+    #expect(missing.text == S.notesErrorAudioMissing() && !missing.retry)
+    // A recording that could not be finished or read whole is never called safe.
+    let unreadable = failureText("audio-unreadable")
+    #expect(unreadable.text == S.noteFailedUnreadable() && unreadable.retry && !unreadable.text.lowercased().contains("safe"))
+    let texts = [S.noteFailedRetry(), S.notesErrorAudioMissing(), S.noteFailedUnreadable(), S.noteLiveStopped(), S.noteWaitingSetup(), S.noteSetupFailed(),
+                 S.noteExportUnsaved(), S.noteExportFailed(), S.noteActionFailed(), S.quitUnsavedTitle(), S.quitUnsavedBody(),
+                 S.noteLanguageAuto(), S.noteLanguageRu(), S.noteRetranscribe(), S.noteSaveFailed(),
+                 warningText(.disconnected, source: .microphone)]
+    let technical = ["device", "input", "wav", "diariz", "asr", "model", "chunk", "parakeet", "gigaam", "disk", "-failed", "устройств", "модел", "диск"]
+    for text in texts { #expect(!technical.contains { text.lowercased().contains($0) }, "\(text)") }
+}
