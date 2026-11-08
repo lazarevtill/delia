@@ -54,6 +54,15 @@ func checkDataURL(_ path: String?, supplied: Bool = false, checkout: URL? = nil)
     #endif
 }
 
+/// The UI check's data folder is new: absent, or empty as the check made it. A folder another run left can hold notes
+/// recovery would read and model sets the transcription would check, so it is refused before any controller exists.
+func requireFreshCheckData(_ url: URL) throws {
+    guard FileManager.default.fileExists(atPath: url.path) else { return }
+    guard let entries = try? FileManager.default.contentsOfDirectory(atPath: url.path), entries.isEmpty else {
+        throw StartupFailure.checkDataInvalid
+    }
+}
+
 @MainActor final class RunCheckReport {
     static let shared = RunCheckReport(file: UserDefaults.standard.string(forKey: "DeliaRunCheck").map { URL(filePath: $0) })
     private let file: URL?

@@ -44,7 +44,8 @@ struct TransferSettings:Decodable {
     var atBottom=true
     var anchor:ViewportAnchor?
     init(store:NoteStore,models:URL,settings:TranscriptionSettings,speech:Data,manifestData:Data,
-        transfer:TransferSettings,storage:StorageSettings,steps:[ModelStep],recording:RecordingController,setup:SetupController) throws {
+        transfer:TransferSettings,storage:StorageSettings,steps:[ModelStep],recording:RecordingController,setup:SetupController,
+        reconcileModels:Bool=true) throws {
         let config=try SpeechConfig(json:speech).withParakeet(version:settings.variant)
         let manifest=try ModelManifest(json:manifestData),me=S.notesSpeakerMe(),others=S.notesSpeakerOthers()
         let parameters=try settings.parameters(speechData:speech,manifestData:manifestData,me:me,person:{S.notesSpeakerPerson(String($0))})
@@ -85,8 +86,8 @@ struct TransferSettings:Decodable {
             coordinator.separationEnabled(false)
         }
         // R15 and R21 at launch: a done set that is missing runs its steps again; one that is present is verified and
-        // loaded again, once, before it counts as ready.
-        Task { [weak self,weak setup] in
+        // loaded again, once, before it counts as ready. The UI check's runtime does none of it (`reconcileModels`).
+        if reconcileModels { Task { [weak self,weak setup] in
             guard let self,let setup else{return}
             // A set with a step the user skipped is left as it is: neither loaded nor run again, so the skip stays.
             let skipped=Set(steps.filter{step in setup.states.contains{$0.0==step.id && $0.1 == .skipped}}.map(\.set))
@@ -94,7 +95,7 @@ struct TransferSettings:Decodable {
                 if (try? await catalog.installed(set:step.set)) != true {setup.rerun(step.id)}
                 else {self.coordinator.retryModels(step.set)}
             }
-        }
+        } }
         coordinator.runStarted={[weak self] token in
             guard let self else{return}
             self.tokenByNote[token.id]=token;self.progressByNote[token.id]=nil // a new run: the note's earlier progress is gone

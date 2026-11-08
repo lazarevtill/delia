@@ -102,3 +102,15 @@ import DeliaStore
     while case .running? = setup.states.first(where:{$0.0=="disk-space"})?.1, ContinuousClock.now<limit {try await Task.sleep(for:.milliseconds(10))}
     #expect(setup.states.first{$0.0=="disk-space"}?.1 == .failed(S.setupFailSpaceUnknown()))
 }
+// spec: setup R15 R21: the UI check's runtime reconciles no model set at launch: sets saved as done and missing are
+// neither checked again nor downloaded, and setup stays as saved
+@Test @MainActor func theCheckRuntimeAsksForNoModelWork() async throws {
+    let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+    let steps=["os-version","disk-space","mic-test","system-audio-test","model-parakeet","load-parakeet","model-diarizer","load-diarizer"]
+    try saveSetupState(dir,steps.map{($0,StepState.done)})
+    let runtime=try AppRuntime(dir:dir,reconcileModels:false)
+    for _ in 0..<20 {await Task.yield();try await Task.sleep(for:.milliseconds(10))}
+    #expect(runtime.setup.states.allSatisfy{$0.1 == .done})
+    let models=dir.root.appending(path:"models")
+    #expect(((try? FileManager.default.contentsOfDirectory(atPath:models.path)) ?? []).isEmpty)
+}

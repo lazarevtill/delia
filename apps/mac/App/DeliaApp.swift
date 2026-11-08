@@ -62,6 +62,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let uiCheck = UserDefaults.standard.string(forKey: "DeliaUICheck")
             do { try UIRunCheckRules.requireIsolated(checkData: candidate?.path, uiCheck: uiCheck) } catch { throw StartupFailure.checkDataInvalid }
             let synthetic = uiCheck != nil
+            // Before any controller exists: the check's folder is new, so nothing in it is recovered or downloaded.
+            if synthetic, let candidate { try requireFreshCheckData(candidate) }
             #else
             let synthetic = false
             #endif
@@ -99,7 +101,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                   let manifest = Bundle.main.url(forResource: "models-mac", withExtension: "json") else { throw StartupFailure.checkConfiguration }
             let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
                 settings: settings, speech: Data(contentsOf: speech), manifestData: Data(contentsOf: manifest), transfer: bundled("net"),
-                storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup)
+                storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup, reconcileModels: !synthetic)
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
@@ -209,7 +211,8 @@ private struct TrayLabel: View {
             Task { @MainActor in runtime.recording.didWake() }
         })
         Task {
-            do { try await runtime.recording.launch() }
+            // The UI check's new folder holds nothing to recover, and its runtime recovers and sweeps nothing.
+            do { if !synthetic { try await runtime.recording.launch() } }
             catch {
                 appLog.error("launch-failed \((error as NSError).code, privacy: .public)")
                 showWindow()

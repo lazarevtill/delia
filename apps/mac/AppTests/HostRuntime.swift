@@ -32,7 +32,7 @@ import SwiftUI
     /// The host is never the UI check's runtime.
     let synthetic = false
     /// `list` stands in for the library's listing, and `removeRetainedFile` is the store's, so a test can hold either.
-    init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil,
+    init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil, reconcileModels: Bool = true,
          removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
         func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
@@ -60,7 +60,8 @@ import SwiftUI
         saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
         let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
             settings: json("config/transcription-mac.json"), speech: data("config/speech.json"), manifestData: data("config/models-mac.json"),
-            transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup)
+            transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup,
+            reconcileModels: reconcileModels)
         self.transcription = transcription
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
