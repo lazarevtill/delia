@@ -94,6 +94,7 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         let store=try store(),id=try await note(store),seen=Seen(),done=Door(),held=Door();seen.ready=done
         let downloads=Mutex(0),pool=DecoderPool(plans:["engine":plan],factory:{_ in Words()})
         let c=coordinator(store,pool,seen,download:{_ in downloads.withLock{$0+=1};await held.wait()})
+        await c.models.request("engine") // setup's step asks for it
         c.captureFinished(ResumeCandidate(id:id,endMs:3))
         for _ in 0..<10000 {await Task.yield()}
         // One download asked for the note's engine, and nothing else runs while it waits: no poll, no retry, no run.

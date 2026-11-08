@@ -109,11 +109,11 @@ private struct Hello:SpeechEngine {
     })
     controller.transcription=coordinator
     controller.didFinishStarting={Task{await started.release()}};controller.didBecomeIdle={Task{await idle.release()}}
-    // The engine's download is suspended for the whole recording: Record, Stop and the processing save go on.
+    // Setup's step asks for the engine; its download is suspended for the whole recording: Record, Stop and the
+    // processing save go on.
+    await coordinator.models.request("engine");await asked.wait()
     controller.record();await started.wait()
-    #expect(controller.state == .recording)
-    // The recording note's engine is asked for while it records, and Record has not waited for it.
-    await asked.wait();#expect(downloads.withLock{$0}==1)
+    #expect(controller.state == .recording);#expect(downloads.withLock{$0}==1)
     let id=try #require(controller.lastID)
     controller.stop();await idle.wait()
     let stopped=try await store.load(id)
