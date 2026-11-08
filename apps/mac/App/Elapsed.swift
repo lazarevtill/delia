@@ -20,11 +20,13 @@ struct ElapsedText: View {
     }
 }
 
-func warningText(_ warning: CaptureWarning, name: String) -> String {
-    switch warning {
+/// A source's warning, naming that source in plain words: the microphone, or the computer's sound.
+func warningText(_ warning: CaptureWarning, source: CaptureSource) -> String {
+    let name = source == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem()
+    return switch warning {
     case .interrupted: S.captureWarningInterrupted(name)
     case .disconnected: S.captureWarningDisconnected(name)
-    case .unavailable: S.captureWarningUnavailable(name)
+    case .unavailable: source == .microphone ? S.captureWarningUnavailableMicrophone() : S.captureWarningUnavailableSystem()
     case .overrun: S.captureWarningOverrun(name)
     case .writeFailed: S.captureWarningWriteFailed(name)
     }

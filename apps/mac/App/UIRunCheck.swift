@@ -287,8 +287,8 @@ struct UICheckConfig: Decodable {
     // MARK: What the pages say
 
     private func warnings() async throws {
-        let microphone = S.recordSourceMicrophone(), system = S.recordSourceSystem()
-        try await page("1", "warnings", [warningText(.interrupted, name: microphone), warningText(.disconnected, name: system)])
+        let microphone = S.recordSourceMicrophone()
+        try await page("1", "warnings", [warningText(.interrupted, source: .microphone), warningText(.disconnected, source: .system)])
         // The live transcript stopped on a failure while this note records: one sentence, never the code.
         guard var recording = runtime.library.selected else { throw UICheckFailure.step("live-note") }
         recording.header.status = .recording

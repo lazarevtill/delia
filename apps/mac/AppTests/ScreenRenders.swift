@@ -116,8 +116,16 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 
     let problem = try await runtime(root, "problem")
     problem.permissions.authorizationStatus = { .denied }
+    problem.permissions.probe = { _, _, _ in PermissionProbeResult(state: .denied, received: false, peak: 0) } // the host opens no audio
     await problem.permissions.ask(.microphone)
     try await shoot(window(problem), "05-home-microphone-off", to: folder)
+    let stalled = try await runtime(root, "stalled")
+    stalled.permissions.authorizationStatus = { .authorized }
+    stalled.permissions.probe = { _, _, _ in
+        var result = PermissionProbeResult(state: .unavailable, received: false, peak: 0); result.soundSystemStopped = true; return result
+    }
+    await stalled.permissions.ask(.microphone)
+    try await shoot(window(stalled), "05b-home-sound-system", to: folder)
     let download = try await runtime(root, "download", setup: [("os-version", .done), ("disk-space", .done)])
     download.setup.modelStart = { _ in true }
     download.setup.start()

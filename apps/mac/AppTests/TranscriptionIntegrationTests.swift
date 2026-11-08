@@ -94,12 +94,7 @@ private struct Hello:SpeechEngine {
     let controller=RecordingController(store:store,config:config,name:"test")
     controller.allowed={[.microphone]}
     controller.configure={session in
-        await session.useOpening {source,_,_,_ in
-            let f=AudioStreamBasicDescription(mSampleRate:Double(sampleRate),mFormatID:kAudioFormatLinearPCM,
-                mFormatFlags:kAudioFormatFlagsNativeFloatPacked,mBytesPerPacket:4,mFramesPerPacket:1,
-                mBytesPerFrame:4,mChannelsPerFrame:1,mBitsPerChannel:32,mReserved:0)
-            return HALDevice(testSource:source,format:f,ring:try PacketRing(slots:4,frames:16,format:f,number:1))
-        }
+        await session.useOpening {source,_,_,_ in try controllerHandle(source,sounding:true)}
     }
     let held=IntegrationSignal(),asked=IntegrationSignal(),started=IntegrationSignal(),idle=IntegrationSignal(),transcribed=IntegrationSignal()
     let loads=Mutex(0),downloads=Mutex(0)

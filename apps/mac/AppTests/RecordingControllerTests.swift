@@ -18,11 +18,20 @@ private func controllerConfig(retentionBudget: Int64? = nil, deviceAnswerMs: Int
     if let lookupWatchdogMs, var mac = json["mac"] as? [String: Any] { mac["lookupWatchdogMs"] = lookupWatchdogMs; json["mac"] = mac }
     return try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
 }
-private func controllerHandle(_ source: CaptureSource, binding: MicrophoneBinding = .followsDefault) throws -> HALDevice {
+/// `sounding`: the source delivers a packet as it starts, as a real one does, so its recording has sound (recording R25).
+func controllerHandle(_ source: CaptureSource, binding: MicrophoneBinding = .followsDefault, calls: HALCalls = HALCalls(),
+                      sounding: Bool = false) throws -> HALDevice {
     let f = AudioStreamBasicDescription(mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
         mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4, mFramesPerPacket: 1,
         mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
-    return HALDevice(testSource: source, format: f, ring: try PacketRing(slots: 4, frames: 16, format: f, number: 1), binding: binding)
+    let ring = try PacketRing(slots: 4, frames: 16, format: f, number: 1)
+    var calls = calls
+    if sounding { calls.start = soundingStart(ring) }
+    return HALDevice(testSource: source, format: f, ring: ring, calls: calls, binding: binding)
+}
+/// A start that delivers one silent packet, as a real source's first callback does.
+func soundingStart(_ ring: PacketRing) -> @Sendable (AudioObjectID, AudioDeviceIOProcID?) -> OSStatus {
+    { _, _ in push(ring, 0); return noErr }
 }
 
 // spec: recording R22 R31
@@ -222,12 +231,7 @@ private final class ControllerOpenBarrier: @unchecked Sendable {
     let controller = RecordingController(store: store, config: config, name: "test")
     controller.allowed = { [.microphone] }
     controller.configure = { session in
-        await session.useOpening { source, _, _, _ in
-            let f = AudioStreamBasicDescription(mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
-                mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4, mFramesPerPacket: 1,
-                mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
-            return HALDevice(testSource: source, format: f, ring: try PacketRing(slots: 4, frames: 16, format: f, number: 1))
-        }
+        await session.useOpening { source, _, _, _ in try controllerHandle(source, sounding: true) }
     }
     controller.record(); try await waitFor { controller.state == .recording }
     let oldID = try #require(controller.lastID), oldGeneration = controller.generation
@@ -352,6 +356,7 @@ func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSo
     let gate = SourceOpenGate(), destroys = ControllerCounter(), opens = ControllerCounter()
     let prototype = try controllerHandle(.system)
     var calls = HALCalls()
+    calls.start = soundingStart(prototype.ring)
     calls.destroyTap = { _ in
         #expect(!Thread.isMainThread)
         return destroys.increment() <= failures ? kAudioHardwareUnspecifiedError : noErr
@@ -415,6 +420,7 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     defer { probeOpening.release() }
     let prototype = try controllerHandle(.system)
     var calls = HALCalls()
+    calls.start = soundingStart(prototype.ring)
     calls.destroyTap = { _ in destroys.increment() == 1 ? kAudioHardwareUnspecifiedError : noErr }
     let handle = HALDevice(testSource: .system, format: prototype.format, ring: prototype.ring, calls: calls, tap: 7)
     defer { _ = handle.close() }
@@ -523,7 +529,7 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     let notes = try await store.list().notes
     #expect(notes.count == 2 && notes.allSatisfy { isDraft($0.header) } && notes.contains { $0.id == draft.header.id })
     controller.allowed = { [.microphone] }
-    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) } }
     // The retry goes into the same draft: the failed start left none of its WAVs behind.
     let second = try await store.update(draft.header.id) { $0.header.title = "private-title" }
     published = []
@@ -699,12 +705,13 @@ private final class CaptureBox: @unchecked Sendable {
     func keep(_ session: CaptureSession) { lock.withLock { kept = session } }
     func keep(_ handle: HALDevice) { lock.withLock { microphone = handle } }
 }
-private func pushSamples(_ handle: HALDevice, _ value: Float) {
+private func pushSamples(_ handle: HALDevice, _ value: Float) { push(handle.ring, value) }
+private func push(_ ring: PacketRing, _ value: Float) {
     var samples = [Float](repeating: value, count: 16), time = AudioTimeStamp()
     samples.withUnsafeMutableBytes { bytes in
         var list = AudioBufferList(mNumberBuffers: 1,
             mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
-        handle.ring.push(&list, &time)
+        ring.push(&list, &time)
     }
 }
 
@@ -1044,7 +1051,7 @@ func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async th
     defer { try? FileManager.default.removeItem(at: dir.root) }
     let runtime = try AppRuntime(dir: dir), controller = runtime.recording, gate = SourceOpenGate()
     controller.allowed = { [.microphone] }
-    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source, sounding: true) } }
     controller.record(); try await waitFor { controller.state == .recording }
     controller.stop(); try await waitFor { controller.state == .idle }
     let id = try #require(controller.lastID)
@@ -1057,4 +1064,115 @@ func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async th
     settled.header.status = .ready
     runtime.transcription.noteSaved(settled) // its transcript arrived
     #expect(controller.notice == nil)
+}
+
+// A check launch (`-DeliaCheckData`, `-DeliaRunCheck`, `-DeliaUICheck`, `-DeliaTranscriptionCheck` and the like) opens no
+// real audio device unless it opts in as the hardware tests do: the composition gives the permission check no probe, so
+// it neither asks macOS nor opens a source, both sources are not checked, and none may record. With the opt-in, or in a
+// launch with no check argument, the probe is the one the composition was given.
+// docs/development/hardware-tests.md; spec: recording R25
+@MainActor @Test func aCheckLaunchWithoutTheHardwareOptInNeverProbesARealSource() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig()
+    for check in [["-DeliaCheckData", "/x"], ["-DeliaRunCheck", "/x"], ["-DeliaUICheck", "/x"], ["-DeliaTranscriptionCheck", "/x"],
+                  ["-DeliaCaptureCheck", "/x"], ["-DeliaInstanceCheck", "YES"]] {
+        let arguments = ["/Delia.app/Contents/MacOS/Delia"] + check
+        #expect(!launchUsesRealAudio(arguments: arguments, environment: [:], hardware: false), "\(check)")
+        #expect(launchUsesRealAudio(arguments: arguments, environment: ["DELIA_HW_TESTS": "1"], hardware: false), "\(check)")
+        #expect(launchUsesRealAudio(arguments: arguments + ["-DeliaHardware", "YES"], environment: [:], hardware: true), "\(check)")
+    }
+    #expect(launchUsesRealAudio(arguments: ["/Delia.app/Contents/MacOS/Delia"], environment: [:], hardware: false))
+    #expect(!launchUsesRealAudio(arguments: ["/Delia", "-DeliaCheckData", "/x"], environment: ["DELIA_HW_TESTS": "0"], hardware: false))
+    for real in [false, true] {
+        let permissions = PermissionController(config: config, name: "test"), asked = ControllerCounter(), probed = ControllerCounter()
+        permissions.authorizationStatus = { _ = asked.increment(); return .authorized }
+        let recording = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+        connectMicrophone(settings: AppSettings(dir: dir), recording: recording, permissions: permissions, realAudio: real,
+                          probe: { _, _, _, _ in _ = probed.increment(); return PermissionProbeResult(state: .opened, received: true, peak: 1) })
+        await permissions.firstLaunch()
+        await permissions.becameActive()
+        if real {
+            #expect(probed.value == 4 && asked.value == 2 && permissions.allowed == Set(CaptureSource.allCases))
+        } else {
+            #expect(probed.value == 0 && asked.value == 0, "a check launch asked macOS or opened a source")
+            #expect(permissions.microphone == .notChecked && permissions.system == .notChecked && permissions.allowed.isEmpty)
+        }
+    }
+}
+
+// Each source's lines stay with that source: the permission check's microphone line is among the microphone's lines,
+// never under the computer's sound row, and a warning the recording already shows is not said twice.
+// spec: recording R25
+@Test func aSourcesWarningsStayWithThatSource() {
+    let microphone = warningText(.unavailable, source: .microphone)
+    #expect(sourceWarnings(.system, snapshot: SourceSnapshot(info: SourceInfo(.system), connected: false, level: 0), checkFailed: false).isEmpty)
+    #expect(sourceWarnings(.microphone, snapshot: nil, checkFailed: true) == [microphone])
+    var failed = SourceSnapshot(info: SourceInfo(.microphone), connected: false, level: 0)
+    failed.info.warn(.unavailable, limit: 4); failed.info.warn(.interrupted, limit: 4)
+    #expect(sourceWarnings(.microphone, snapshot: failed, checkFailed: true) == [microphone, warningText(.interrupted, source: .microphone)])
+    #expect(sourceWarnings(.system, snapshot: nil, checkFailed: true) == [warningText(.unavailable, source: .system)])
+}
+
+/// A source that opens and enrolls; the sound system answers its start with `start`.
+private func soundSystemHandle(_ source: CaptureSource, start: OSStatus) throws -> HALDevice {
+    try controllerHandle(source, calls: HALCalls(start: { _, _ in start }))
+}
+
+// spec: recording R25 note R16: a Record whose sources both enrolled and then never started, refused by the sound system,
+// failed: the new note becomes a draft, and the controls say why in one plain sentence, the sound system's own when it
+// answered 'stop' (kAudioHardwareNotRunningError), never that the recording could not be saved completely
+@MainActor @Test(.timeLimit(.minutes(1)), arguments: [kAudioHardwareNotRunningError, kAudioHardwareUnspecifiedError])
+func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(reopenAfterMs: 60_000), gate = SourceOpenGate()
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    let controller = RecordingController(store: store, config: config, name: "test")
+    var made: String?
+    controller.noteChanged = { made = made ?? $0.header.id }
+    controller.allowed = { Set(CaptureSource.allCases) }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try soundSystemHandle(source, start: status) } }
+    controller.record(); try await waitFor { controller.state == .idle }
+    let note = try await store.load(try #require(made))
+    #expect(isDraft(note.header) && note.header.title == S.noteNew(), "\(note.header.status) \(note.header.recorded)")
+    #expect(controller.notice == (status == kAudioHardwareNotRunningError ? .soundSystemStopped : .noSource))
+    #expect(controller.message != S.captureSaveFailed())
+}
+
+// spec: recording R25 note R16: a recording whose sources attached but never delivered sound, stopped while the computer's
+// sound cannot be closed, recorded nothing: the note becomes a draft and the controls say so in one plain sentence, never
+// "could not be saved completely" with its audio "kept"
+@MainActor @Test(.timeLimit(.minutes(1))) func aStopWithNoSoundFromEitherSourceLeavesADraftNotAFailedRecording() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(reopenAfterMs: 60_000), gate = SourceOpenGate()
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    let controller = RecordingController(store: store, config: config, name: "test")
+    // The computer's sound attaches and delivers nothing; closing its tap fails, so the Stop is incomplete.
+    let prototype = try controllerHandle(.system)
+    let handle = HALDevice(testSource: .system, format: prototype.format, ring: prototype.ring,
+                           calls: HALCalls(destroyTap: { _ in kAudioHardwareNotRunningError }), tap: 7)
+    defer { _ = handle.close() }
+    controller.allowed = { [.system] }
+    controller.configure = { session in await session.useOpening(gate: gate) { _, _, _, _ in handle } }
+    controller.record(); try await waitFor { controller.state == .recording }
+    let id = try #require(controller.lastID)
+    controller.stop(); try await waitFor { controller.state == .idle }
+    let note = try await store.load(id)
+    #expect(isDraft(note.header), "\(note.header.status) \(note.header.recorded)")
+    #expect(controller.notice == .noSource && controller.message == S.captureNoSource())
+}
+
+// spec: recording R25 setup R16: the Mac's sound system refusing to open a source ('stop', kAudioHardwareNotRunningError)
+// is one plain sentence for both sources in place of a line for each; its code goes only to the log
+@MainActor @Test(.timeLimit(.minutes(1))) func aPermissionCheckTheSoundSystemRefusesSaysSoOnce() async throws {
+    let config = try controllerConfig(), probes = PermissionProbes()
+    await probes.useOpening(gate: SourceOpenGate()) { _, _, _, _ in throw HALFailure(status: kAudioHardwareNotRunningError) }
+    let permissions = PermissionController(config: config, name: "test")
+    permissions.authorizationStatus = { .authorized }
+    permissions.probe = { source, config, name in await probes.run(source, config: config, name: name) }
+    await permissions.firstLaunch()
+    #expect(permissions.soundSystemStopped && permissions.microphone == .unavailable && permissions.system == .unavailable)
+    #expect(RecordingController.Notice.soundSystemStopped.text == S.captureSoundSystem())
 }

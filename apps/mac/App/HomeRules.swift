@@ -16,12 +16,14 @@ struct HomeProblem: Equatable {
 }
 
 /// The one card Home shows, the most important first: the microphone turned off, then the call's sound (only while it
-/// is recorded), then a failed automatic step: no space, a failed download, or anything else that stops getting ready.
-/// A permission step that waits is no problem: macOS asks, and a denial is the card.
-@MainActor func homeProblem(microphoneDenied: Bool, callSoundDenied: Bool, recordCallSound: Bool,
+/// is recorded), then the Mac's sound system not responding, then a failed automatic step: no space, a failed download,
+/// or anything else that stops getting ready. A permission step that waits is no problem: macOS asks, and a denial is the
+/// card.
+@MainActor func homeProblem(microphoneDenied: Bool, callSoundDenied: Bool, recordCallSound: Bool, soundSystemStopped: Bool = false,
                             steps: [(String, StepState)]) -> HomeProblem? {
     if microphoneDenied { return HomeProblem(text: S.homeProblemMicrophone(), action: .openSettings(.microphone)) }
     if callSoundDenied && recordCallSound { return HomeProblem(text: S.homeProblemCallSound(), action: .openSettings(.system)) }
+    if soundSystemStopped { return HomeProblem(text: S.captureSoundSystem(), action: nil) }
     let failed = steps.compactMap { id, state -> (id: String, reason: String)? in
         guard !SetupController.permissionSteps.contains(id), case .failed(let reason) = state else { return nil }
         return (id, reason)

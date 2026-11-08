@@ -30,7 +30,9 @@ private struct ProblemCard: View {
     var body: some View {
         let permissions = runtime.permissions
         if let problem = homeProblem(microphoneDenied: permissions.microphoneAccess.needsSettings, callSoundDenied: permissions.systemAccess.needsSettings,
-                                     recordCallSound: runtime.appSettings.value.recordCallSound, steps: runtime.setup.states) {
+                                     recordCallSound: runtime.appSettings.value.recordCallSound,
+                                     soundSystemStopped: permissions.soundSystemStopped || runtime.recording.notice == .soundSystemStopped,
+                                     steps: runtime.setup.states) {
             let mode = runtime.mascot.colours.mode(scheme)
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.circle").font(.title3).foregroundStyle(hexColor(mode.recording)).accessibilityHidden(true)
@@ -61,6 +63,12 @@ private struct Recorder: View {
         let recording = runtime.recording, mode = runtime.mascot.colours.mode(scheme)
         let active = recording.state != .idle, visible = runtime.ui.windowOnScreen
         let sources = (levels ?? recording.snapshots).filter { $0.info.kind == .microphone || runtime.appSettings.value.recordCallSound }
+        // The call's sound turned off has no lines; the sound system's own failure is Home's card, not a source's line.
+        let kinds = CaptureSource.allCases.filter { $0 == .microphone || runtime.appSettings.value.recordCallSound }
+        let permissions = runtime.permissions
+        let checkFailed: (CaptureSource) -> Bool = { kind in
+            !permissions.soundSystemStopped && (kind == .microphone ? permissions.microphone : permissions.system) == .unavailable
+        }
         VStack(spacing: 0) {
             MascotView(art: runtime.mascot.art, colours: runtime.mascot.colours, presence: runtime.mascot.presence,
                        state: !active ? .idle : recording.pauseState == .paused ? .paused : .listening(level: sources.map(\.level).max() ?? 0),
@@ -91,10 +99,14 @@ private struct Recorder: View {
             .padding(.top, 10)
             if active {
                 VStack(spacing: 10) {
-                    ForEach(sources, id: \.info.kind) { source in
-                        let name = source.info.kind == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem()
-                        LevelRow(name: name, level: source.connected ? source.level : nil, tint: hexColor(mode.accent))
-                        ForEach(source.info.warnings, id: \.self) { Text(warningText($0, name: name)).font(.caption).foregroundStyle(.secondary) }
+                    // Each source's lines stay together: its level, then its warnings, each naming that source.
+                    ForEach(kinds, id: \.self) { kind in
+                        let snapshot = sources.first { $0.info.kind == kind }
+                        LevelRow(name: kind == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem(),
+                                 level: snapshot.flatMap { $0.connected ? $0.level : nil }, tint: hexColor(mode.accent))
+                        ForEach(sourceWarnings(kind, snapshot: snapshot, checkFailed: checkFailed(kind)), id: \.self) {
+                            Text($0).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .frame(maxWidth: 320).padding(.top, 20)
@@ -102,9 +114,9 @@ private struct Recorder: View {
             MicrophoneButton(runtime: runtime).padding(.top, active ? 14 : 18)
             VStack(spacing: 6) {
                 MicrophoneLines(runtime: runtime, tipNote: runtime.feed.summary?.noteID)
-                RecordingNotice(recording: recording)
-                if runtime.permissions.microphone == .unavailable { Text(S.captureWarningUnavailable(S.recordSourceMicrophone())) }
-                if runtime.permissions.microphone == .muted { Text(S.captureMicMuted()) }
+                if recording.notice != .soundSystemStopped { RecordingNotice(recording: recording) }
+                if !active { ForEach(kinds.flatMap { sourceWarnings($0, snapshot: nil, checkFailed: checkFailed($0)) }, id: \.self) { Text($0) } }
+                if permissions.microphone == .muted { Text(S.captureMicMuted()) }
             }
             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 10)
             ReadyLineView(runtime: runtime).padding(.top, 16)

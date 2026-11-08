@@ -73,6 +73,6 @@ import SwiftUI
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                      island: island)
         microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
-        connectMicrophone(settings: appSettings, recording: recording, permissions: permissions)
+        connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
     }
 }

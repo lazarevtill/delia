@@ -999,8 +999,14 @@ enum S {
     }
 
     static func captureNoSource() -> String {
-        let en = "Delia couldn't hear the microphone or the call, so nothing was recorded; try Record again."
-        let ru = "Delia не слышит ни микрофон, ни звонок, поэтому ничего не записано; попробуйте записать ещё раз."
+        let en = "Delia couldn't open the microphone or the computer's sound, so nothing was recorded."
+        let ru = "Delia не удалось открыть ни микрофон, ни звук компьютера, поэтому ничего не записано."
+        return pick(en, ru)
+    }
+
+    static func captureSoundSystem() -> String {
+        let en = "Your Mac's sound system isn't responding; restarting your Mac usually fixes this."
+        let ru = "Звуковая система Mac не отвечает; обычно помогает перезагрузка Mac."
         return pick(en, ru)
     }
 
@@ -1334,10 +1340,16 @@ enum S {
         return fill(pick(en, ru), [a0])
     }
 
-    static func captureWarningUnavailable(_ a0: String) -> String {
-        let en = "{0} couldn't be used, so it wasn't recorded."
-        let ru = "{0}: не удалось включить, поэтому не записано."
-        return fill(pick(en, ru), [a0])
+    static func captureWarningUnavailableMicrophone() -> String {
+        let en = "Delia couldn't open the microphone, so it wasn't recorded."
+        let ru = "Delia не удалось открыть микрофон, поэтому он не записан."
+        return pick(en, ru)
+    }
+
+    static func captureWarningUnavailableSystem() -> String {
+        let en = "Delia couldn't open the computer's sound, so it wasn't recorded."
+        let ru = "Delia не удалось открыть звук компьютера, поэтому он не записан."
+        return pick(en, ru)
     }
 
     static func captureWarningOverrun(_ a0: String) -> String {

@@ -768,8 +768,15 @@
       ]
     },
     "capture.no-source": {
-      "en": "Delia couldn't hear the microphone or the call, so nothing was recorded; try Record again.",
-      "ru": "Delia не слышит ни микрофон, ни звонок, поэтому ничего не записано; попробуйте записать ещё раз.",
+      "en": "Delia couldn't open the microphone or the computer's sound, so nothing was recorded.",
+      "ru": "Delia не удалось открыть ни микрофон, ни звук компьютера, поэтому ничего не записано.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.sound-system": {
+      "en": "Your Mac's sound system isn't responding; restarting your Mac usually fixes this.",
+      "ru": "Звуковая система Mac не отвечает; обычно помогает перезагрузка Mac.",
       "platforms": [
         "mac"
       ]
@@ -1159,9 +1166,16 @@
         "mac"
       ]
     },
-    "capture.warning.unavailable": {
-      "en": "{0} couldn't be used, so it wasn't recorded.",
-      "ru": "{0}: не удалось включить, поэтому не записано.",
+    "capture.warning.unavailable.microphone": {
+      "en": "Delia couldn't open the microphone, so it wasn't recorded.",
+      "ru": "Delia не удалось открыть микрофон, поэтому он не записан.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.unavailable.system": {
+      "en": "Delia couldn't open the computer's sound, so it wasn't recorded.",
+      "ru": "Delia не удалось открыть звук компьютера, поэтому он не записан.",
       "platforms": [
         "mac"
       ]

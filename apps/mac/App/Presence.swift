@@ -12,11 +12,14 @@ struct PresenceConfig: Decodable, Sendable, Equatable {
     let readySpinMs: Int
     let readyCheckMs: Int
     let readyHideMs: Int
+    /// The island's hover card fades in and out over this; Reduce Motion shows it at once.
+    let hoverCardTransitionMs: Int
     let mascotPoints: Double
     func validate() throws {
         // The level is read no faster than the wave may redraw (docs/brand/motion.md).
         guard waveFps > 0, levelIntervalMs > 0, Double(levelIntervalMs) >= 1000 / Double(waveFps), blinkMinMs > 0, blinkMaxMs >= blinkMinMs,
-              blinkMs > 0, readySpinMs > 0, readyCheckMs >= readySpinMs, readyHideMs >= readyCheckMs, mascotPoints > 0 else { throw CaptureRuleError.invalid }
+              blinkMs > 0, readySpinMs > 0, readyCheckMs >= readySpinMs, readyHideMs >= readyCheckMs, hoverCardTransitionMs > 0,
+              mascotPoints > 0 else { throw CaptureRuleError.invalid }
     }
 }
 

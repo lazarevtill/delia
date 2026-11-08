@@ -56,7 +56,7 @@ struct IslandView: View {
         }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12))
         .environment(\.colorScheme, .dark) // always dark, whatever the system appearance
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: island.hoverCardVisible)
+        .animation(reduceMotion ? nil : .easeOut(duration: Double(island.presence.hoverCardTransitionMs) / 1000), value: island.hoverCardVisible)
     }
 
     /// The newest live line, each source's state, level and warnings, and Stop, Pause or Resume, and Open note.
@@ -72,7 +72,7 @@ struct IslandView: View {
                 HStack {
                     Text(S.captureSourceState(name, state)).font(.caption)
                     ProgressView(value: r?.paused == true ? 0 : Double(source.level), total: 1).frame(width: 60).accessibilityLabel(name)
-                    ForEach(source.info.warnings, id: \.self) { Text(warningText($0, name: name)).font(.caption2) }
+                    ForEach(source.info.warnings, id: \.self) { Text(warningText($0, source: source.info.kind)).font(.caption2) }
                 }
             }
             Spacer(minLength: 0)

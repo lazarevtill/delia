@@ -48,6 +48,11 @@ private func steps(_ states: [String: StepState]) -> [(String, StepState)] {
     #expect(homeProblem(microphoneDenied: false, callSoundDenied: true, recordCallSound: true, steps: download)
             == HomeProblem(text: S.homeProblemCallSound(), action: .openSettings(.system)))
     #expect(homeProblem(microphoneDenied: false, callSoundDenied: true, recordCallSound: false, steps: fine) == nil)
+    // The Mac's sound system not responding: the microphone fix's own sentence, with no button, before a failed step.
+    #expect(homeProblem(microphoneDenied: false, callSoundDenied: false, recordCallSound: true, soundSystemStopped: true, steps: download)
+            == HomeProblem(text: S.captureSoundSystem(), action: nil))
+    #expect(homeProblem(microphoneDenied: true, callSoundDenied: false, recordCallSound: true, soundSystemStopped: true, steps: fine)
+            == HomeProblem(text: S.homeProblemMicrophone(), action: .openSettings(.microphone)))
     let space = steps(["disk-space": .failed(S.setupFailSpace("2.0 GB", "0.5 GB")), "model-parakeet": .skipped])
     #expect(homeProblem(microphoneDenied: false, callSoundDenied: false, recordCallSound: true, steps: space)
             == HomeProblem(text: S.homeProblemSpace(), action: .retry(["disk-space"])))
