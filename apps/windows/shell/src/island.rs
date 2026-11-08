@@ -1,98 +1,141 @@
 // Spec: docs/specs/recording.md
-//! The island (recording R40): a small pill at the top centre of one monitor while a recording runs, paused or not,
-//! with a red dot, or "Paused", the elapsed time, and Pause or Resume and Stop. It is a borderless, topmost tool window
-//! that never activates. Direct2D draws its background, dot and clock; the two buttons are real Win32 BUTTON windows,
-//! which screen readers reach by name through their MSAA and UI Automation proxies. The window and everything it
-//! draws with are made at the first report of a recording and destroyed at the report at rest, so at rest nothing of
-//! it exists. It changes only at the recorder's reports, every `monitorIntervalMs`, and runs no timer of its own.
+//! The pill (recording R40): a thin capsule resting on the right edge of the primary monitor's work area while
+//! `showPill` in `settings.json` is on. The pointer over it, or UI Automation's Expand, opens it into Record and Open
+//! Delia; while a recording runs, paused or not, it stays open with a dot, the elapsed time, Pause or Resume, and Stop.
+//! It is a topmost, layered tool window that never activates: Direct2D draws each look into a memory bitmap, and
+//! `UpdateLayeredWindow` shows it with per-pixel alpha. The window keeps that image, so between changes nothing of the
+//! pill runs and it holds no drawing resources. Its buttons are a UI Automation provider's, with Invoke.
 
+use crate::notes::NotesState;
 use crate::strings::s;
 use crate::tray::{self, Command};
 use delia_core::log::log;
 use delia_core::markdown::clock;
 use delia_notes::RecorderStatus;
+use delia_store::settings::save_settings;
 use serde::Deserialize;
 use std::cell::RefCell;
-use std::io;
 use std::sync::{Mutex, OnceLock};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{
-    COLORREF, D2DERR_RECREATE_TARGET, ERROR_CLASS_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT,
-    POINT, RECT, WPARAM,
+    COLORREF, ERROR_CLASS_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE,
+    WPARAM,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_RECT_F, D2D1_ALPHA_MODE_IGNORE, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
+    D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_HOLLOW,
+    D2D1_FIGURE_END_CLOSED, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_RENDER_TARGET_PROPERTIES,
-    D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT, D2D1CreateFactory, ID2D1DCRenderTarget,
-    ID2D1Factory,
+    D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_LINE_JOIN_ROUND, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
+    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1DCRenderTarget, ID2D1Factory,
+    ID2D1PathGeometry, ID2D1SolidColorBrush, ID2D1StrokeStyle,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
-};
-use windows::Win32::Graphics::Dwm::{
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
+    DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextLayout,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT,
-    CreateFontIndirectW, CreateSolidBrush, DeleteObject, EndPaint, FillRect, GetMonitorInfoW,
-    GetSysColor, HBRUSH, HDC, HFONT, HMONITOR, InvalidateRect, LOGFONTW, MONITOR_DEFAULTTONEAREST,
-    MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, MonitorFromWindow, PAINTSTRUCT,
-    PtInRect, SYS_COLOR_INDEX,
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, COLOR_GRAYTEXT,
+    COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, CreateCompatibleDC,
+    CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetMonitorInfoW,
+    GetSysColor, HBITMAP, HDC, HGDIOBJ, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    SYS_COLOR_INDEX, SelectObject,
 };
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, SAFEARRAY};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
-use windows::Win32::UI::Controls::SetWindowTheme;
-use windows::Win32::UI::HiDpi::{
-    GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SystemParametersInfoForDpi,
+use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Variant::{VARIANT, VT_I4};
+use windows::Win32::UI::Accessibility::{
+    ExpandCollapseState, ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded,
+    HCF_HIGHCONTRASTON, HIGHCONTRASTW, IExpandCollapseProvider, IExpandCollapseProvider_Impl,
+    IInvokeProvider, IInvokeProvider_Impl, IRawElementProviderFragment,
+    IRawElementProviderFragment_Impl, IRawElementProviderFragmentRoot,
+    IRawElementProviderFragmentRoot_Impl, IRawElementProviderSimple,
+    IRawElementProviderSimple_Impl, NavigateDirection, NavigateDirection_FirstChild,
+    NavigateDirection_LastChild, NavigateDirection_NextSibling, NavigateDirection_Parent,
+    NavigateDirection_PreviousSibling, ProviderOptions, ProviderOptions_ServerSideProvider,
+    ProviderOptions_UseComThreading, StructureChangeType_ChildrenInvalidated,
+    UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId, UIA_ControlTypePropertyId,
+    UIA_E_ELEMENTNOTAVAILABLE, UIA_ExpandCollapseExpandCollapseStatePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_IsKeyboardFocusablePropertyId,
+    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_PaneControlTypeId, UiaAppendRuntimeId,
+    UiaClientsAreListening, UiaDisconnectProvider, UiaHostProviderFromHwnd,
+    UiaRaiseAutomationPropertyChangedEvent, UiaRaiseStructureChangedEvent, UiaRect,
+    UiaReturnRawElementProvider, UiaRootObjectId,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture};
-use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI, SystemParametersInfoForDpi};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
+use windows::Win32::UI::Shell::{
+    ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, SHAppBarMessage,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_CLICK, BM_SETSTATE, BN_CLICKED, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW,
-    DestroyWindow, GWLP_USERDATA, GetClientRect, GetCursorPos, GetParent, GetWindowLongPtrW, HMENU,
-    HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW, RegisterClassExW,
-    SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageW, SetWindowLongPtrW, SetWindowPos,
-    SetWindowTextW, ShowWindow, SystemParametersInfoW, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_ACTIVATE, WM_CAPTURECHANGED, WM_COMMAND, WM_CTLCOLORBTN, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_NCDESTROY,
-    WM_PAINT, WM_PRINTCLIENT, WM_SETFOCUS, WM_SETFONT, WM_SETTINGCHANGE, WNDCLASSEXW, WS_CHILD,
-    WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, IDC_ARROW, IsWindowVisible, KillTimer, LoadCursorW,
+    MA_NOACTIVATE, NONCLIENTMETRICSW, RegisterClassExW, SPI_GETHIGHCONTRAST,
+    SPI_GETNONCLIENTMETRICS, SW_HIDE, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA,
+    UpdateLayeredWindow, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_GETOBJECT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_SETFOCUS, WM_SETTINGCHANGE, WM_TIMER,
+    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-use windows::core::{HRESULT, HSTRING, PCWSTR, w};
-use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
+use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, implement, w};
+use windows_core::IUnknownImpl;
+use windows_numerics::Vector2;
 
-/// The island's size in DIPs, `island` in `shared/config/presence.json`.
+/// The pill's sizes in DIPs, its alphas and its close grace: `pill` in `shared/config/presence.json`.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Size {
-    width_dip: u32,
-    height_dip: u32,
-    top_dip: u32,
-    button_width_dip: u32,
-    button_height_dip: u32,
-    dot_dip: u32,
+    rest_length_dip: f32,
+    rest_thickness_dip: f32,
+    rest_alpha: f32,
+    rest_outline_dip: f32,
+    rest_outline_alpha: f32,
+    open_thickness_dip: f32,
+    open_alpha: f32,
+    open_outline_dip: f32,
+    open_outline_alpha: f32,
+    edge_dip: f32,
+    zone_dip: f32,
+    gap_dip: f32,
+    button_dip: f32,
+    hover_alpha: f32,
+    pressed_alpha: f32,
+    icon_dip: f32,
+    stroke_dip: f32,
+    dot_dip: f32,
+    clock_dip: f32,
+    stop_dip: f32,
+    stop_alpha: f32,
+    stop_square_dip: f32,
+    stop_corner_dip: f32,
+    close_grace_ms: u32,
 }
 
 fn size() -> &'static Size {
     #[derive(Deserialize)]
     struct Presence {
-        island: Size,
+        pill: Size,
     }
     static SIZE: OnceLock<Size> = OnceLock::new();
     SIZE.get_or_init(|| {
         serde_json::from_str::<Presence>(include_str!("../../../../shared/config/presence.json"))
-            .expect("shared/config/presence.json holds island; a test reads it")
-            .island
+            .expect("shared/config/presence.json holds pill; a test reads it")
+            .pill
     })
 }
 
-/// What the island shows: it exists only while a recording runs, paused or not.
+/// A recording, paused or not, as the pill shows it.
 #[derive(Clone, Debug, PartialEq)]
 struct Model {
     paused: bool,
@@ -106,30 +149,21 @@ fn model(status: &RecorderStatus) -> Option<Model> {
     })
 }
 
-/// The command of the first button: Pause while recording, Resume while paused.
-fn toggle(model: &Model) -> Command {
-    if model.paused {
+/// The command of the recording's first button: Pause while recording, Resume while paused.
+fn toggle(paused: bool) -> Command {
+    if paused {
         Command::Resume
     } else {
         Command::Pause
     }
 }
 
-/// The first button's text, which is its name for a screen reader.
-fn toggle_text(model: &Model) -> String {
-    if model.paused {
-        s::record_resume()
-    } else {
-        s::record_pause()
-    }
-}
-
 /// The dot's brand colour token: `recording` while recording, `muted` while paused.
-fn dot(model: &Model) -> &'static str {
-    if model.paused { "muted" } else { "recording" }
+fn dot(paused: bool) -> &'static str {
+    if paused { "muted" } else { "recording" }
 }
 
-/// The text beside the dot: the elapsed time, after "Paused" while paused.
+/// The clock's text: the elapsed time, after "Paused" while paused.
 fn label(model: &Model) -> String {
     if model.paused {
         s::tray_paused(&clock(model.elapsed_ms))
@@ -138,54 +172,200 @@ fn label(model: &Model) -> String {
     }
 }
 
-/// The window's name, which a screen reader reads: "Recording 1:01" or "Paused 1:01", as the tray menu says it.
-fn name(model: &Model) -> String {
-    if model.paused {
-        s::tray_paused(&clock(model.elapsed_ms))
-    } else {
-        s::tray_recording(&clock(model.elapsed_ms))
+/// The window's name, which a screen reader reads: "Recording 1:01" or "Paused 1:01" as the tray menu says it, and
+/// the pill's own name at rest.
+fn name(model: Option<&Model>) -> String {
+    match model {
+        None => s::pill_name(),
+        Some(model) if model.paused => s::tray_paused(&clock(model.elapsed_ms)),
+        Some(model) => s::tray_recording(&clock(model.elapsed_ms)),
     }
 }
 
-/// DIPs in physical pixels at `dpi`, rounded to the nearest.
-fn px(dip: u32, dpi: u32) -> i32 {
-    ((dip * dpi + 48) / 96) as i32
-}
-
-/// The island's rectangle in physical pixels: `size` at `dpi`, centred at the top of the work area `work`.
-fn place(work: RECT, dpi: u32, size: &Size) -> RECT {
-    let (width, height) = (px(size.width_dip, dpi), px(size.height_dip, dpi));
-    let left = work.left + (work.right - work.left - width) / 2;
-    let top = work.top + px(size.top_dip, dpi);
-    RECT {
-        left,
-        top,
-        right: left + width,
-        bottom: top + height,
+/// A button's name for a screen reader, its text in the tray menu.
+fn button_name(command: Command) -> String {
+    match command {
+        Command::Record => s::record_start(),
+        Command::Open => s::tray_open(),
+        Command::Pause => s::record_pause(),
+        Command::Resume => s::record_resume(),
+        Command::Stop => s::record_stop(),
+        Command::LastNote => s::tray_last_note(),
+        Command::Quit => s::tray_quit(),
     }
 }
 
-/// The two buttons' rectangles in the island's client pixels at `dpi`: Pause or Resume, then Stop, at the right end,
-/// with the margin above and below them also between them and at the end.
-fn buttons(dpi: u32, size: &Size) -> [RECT; 2] {
-    let (width, height) = (px(size.width_dip, dpi), px(size.height_dip, dpi));
-    let (button_width, button_height) = (
-        px(size.button_width_dip, dpi),
-        px(size.button_height_dip, dpi),
-    );
-    let margin = (height - button_height) / 2;
-    let at = |right: i32| RECT {
-        left: right - button_width,
-        top: margin,
-        right,
-        bottom: margin + button_height,
+/// What the pill looks like: the thin bar, open with Record and Open Delia, or the recording.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum Look {
+    Rest,
+    Open,
+    Recording,
+}
+
+/// A recording always shows; otherwise the pill is open while the pointer is over it or UI Automation expanded it.
+fn look(recording: bool, open: bool) -> Look {
+    match (recording, open) {
+        (true, _) => Look::Recording,
+        (false, true) => Look::Open,
+        (false, false) => Look::Rest,
+    }
+}
+
+/// Whether the window shows: always while recording, and at rest unless a full-screen app covers its monitor.
+fn shown(recording: bool, full_screen: bool) -> bool {
+    recording || !full_screen
+}
+
+/// What sits in the open capsule, from its top: a dot, the clock or a button.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Part {
+    Dot,
+    Clock,
+    Button(Command),
+}
+
+/// The parts of a look, from the top.
+fn parts(look: Look, paused: bool) -> Vec<Part> {
+    match look {
+        Look::Rest => Vec::new(),
+        Look::Open => vec![Part::Button(Command::Record), Part::Button(Command::Open)],
+        Look::Recording => vec![
+            Part::Dot,
+            Part::Clock,
+            Part::Button(toggle(paused)),
+            Part::Button(Command::Stop),
+        ],
+    }
+}
+
+/// The space between the open capsule's side and a button, which the clock keeps too, in pixels at `scale`.
+fn inset(scale: f32, size: &Size) -> f32 {
+    (size.open_thickness_dip - size.button_dip) / 2.0 * scale
+}
+
+/// The capsule's thickness in pixels at `scale`: the bar's at rest, else the open capsule's, made wider when the
+/// clock's longest word, `word` pixels wide, would not fit between the insets, so the clock is never clipped.
+fn thickness(look: Look, scale: f32, size: &Size, word: f32) -> f32 {
+    match look {
+        Look::Rest => size.rest_thickness_dip * scale,
+        Look::Open => size.open_thickness_dip * scale,
+        Look::Recording => (size.open_thickness_dip * scale).max(word + 2.0 * inset(scale, size)),
+    }
+}
+
+/// Where everything is: the window in virtual-screen pixels, and the capsule and its parts in the window's pixels.
+#[derive(Clone, Debug, PartialEq)]
+struct Layout {
+    window: RECT,
+    capsule: D2D_RECT_F,
+    parts: Vec<(Part, D2D_RECT_F)>,
+}
+
+/// The look's layout on the work area `work` at `dpi`. The capsule is `edgeDip` from the work area's right edge,
+/// centred on its height, so a taskbar on the right is left free; the window around it reaches `zoneDip` beyond it
+/// on the other three sides, the zone in which the pointer counts as over the pill. In the open capsule the parts
+/// follow one another `gapDip` apart, the first and the last centred in its round ends. The clock is `text_height`
+/// pixels tall, its lines as wide as the capsule's insets leave, and its longest word `word` pixels wide.
+fn layout(
+    look: Look,
+    paused: bool,
+    work: RECT,
+    dpi: u32,
+    size: &Size,
+    word: f32,
+    text_height: f32,
+) -> Layout {
+    let scale = dpi as f32 / 96.0;
+    let thickness = thickness(look, scale, size, word);
+    let parts = parts(look, paused);
+    let along = |part: Part| match part {
+        Part::Dot => size.dot_dip * scale,
+        Part::Clock => text_height,
+        Part::Button(Command::Stop) => size.stop_dip * scale,
+        Part::Button(_) => size.button_dip * scale,
     };
-    let stop = at(width - margin);
-    [at(stop.left - margin), stop]
+    let across = |part: Part| match part {
+        Part::Clock => thickness - 2.0 * inset(scale, size),
+        other => along(other),
+    };
+    let gap = size.gap_dip * scale;
+    let (lead, length) = match (parts.first(), parts.last()) {
+        (Some(&first), Some(&last)) => {
+            let lead = (thickness - along(first)) / 2.0;
+            let inner: f32 =
+                parts.iter().map(|&part| along(part)).sum::<f32>() + gap * (parts.len() - 1) as f32;
+            (lead, lead + inner + (thickness - along(last)) / 2.0)
+        }
+        _ => (0.0, size.rest_length_dip * scale),
+    };
+    let zone = size.zone_dip * scale;
+    let edge = size.edge_dip * scale;
+    let width = (zone + thickness + edge).round() as i32;
+    let height = (length + 2.0 * zone).round() as i32;
+    let top = work.top + (work.bottom - work.top - height) / 2;
+    let right = width as f32 - edge;
+    let capsule_top = (height as f32 - length) / 2.0;
+    let capsule = D2D_RECT_F {
+        left: right - thickness,
+        top: capsule_top,
+        right,
+        bottom: capsule_top + length,
+    };
+    let centre = (capsule.left + capsule.right) / 2.0;
+    let mut y = capsule.top + lead;
+    let parts = parts
+        .into_iter()
+        .map(|part| {
+            let (along, across) = (along(part), across(part));
+            let rect = D2D_RECT_F {
+                left: centre - across / 2.0,
+                top: y,
+                right: centre + across / 2.0,
+                bottom: y + along,
+            };
+            y += along + gap;
+            (part, rect)
+        })
+        .collect();
+    Layout {
+        window: RECT {
+            left: work.right - width,
+            top,
+            right: work.right,
+            bottom: top + height,
+        },
+        capsule,
+        parts,
+    }
 }
 
-/// A brand colour token of the light or dark mode (`shared/brand/tokens/delia-colours.json`), as 0xRRGGBB.
-fn colour(light: bool, token: &str) -> u32 {
+/// The button under a point in the window's pixels, if any.
+fn hit(layout: &Layout, x: f32, y: f32) -> Option<Command> {
+    layout.parts.iter().find_map(|(part, at)| match part {
+        Part::Button(command) if x >= at.left && x < at.right && y >= at.top && y < at.bottom => {
+            Some(*command)
+        }
+        _ => None,
+    })
+}
+
+/// The buttons of a layout, from the top.
+fn buttons(layout: &Layout) -> Vec<Command> {
+    layout
+        .parts
+        .iter()
+        .filter_map(|(part, _)| match part {
+            Part::Button(command) => Some(*command),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A brand colour token of dark mode (`shared/brand/tokens/delia-colours.json`), as 0xRRGGBB: the pill is always
+/// dark, as the Mac's island is.
+fn colour(token: &str) -> u32 {
     static TOKENS: OnceLock<serde_json::Value> = OnceLock::new();
     let tokens = TOKENS.get_or_init(|| {
         serde_json::from_str(include_str!(
@@ -193,42 +373,10 @@ fn colour(light: bool, token: &str) -> u32 {
         ))
         .expect("the brand colour tokens; a test reads them")
     });
-    let hex = tokens["tokens"][if light { "light" } else { "dark" }][token]
+    let hex = tokens["tokens"]["dark"][token]
         .as_str()
-        .expect("a brand colour token; a test reads each one the island uses");
+        .expect("a brand colour token; a test reads each one the pill uses");
     u32::from_str_radix(hex.trim_start_matches('#'), 16).expect("#RRGGBB")
-}
-
-fn d2d_colour(rgb: u32) -> D2D1_COLOR_F {
-    let channel = |shift: u32| ((rgb >> shift) & 0xFF) as f32 / 255.0;
-    D2D1_COLOR_F {
-        r: channel(16),
-        g: channel(8),
-        b: channel(0),
-        a: 1.0,
-    }
-}
-
-/// GDI's 0x00BBGGRR.
-fn colorref(rgb: u32) -> COLORREF {
-    COLORREF(((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF))
-}
-
-/// Whether Windows' app mode is light: `AppsUseLightTheme` under `HKCU\...\Themes\Personalize`, the mode Delia's
-/// window follows. A value that cannot be read is light, Windows' own default.
-fn light(value: io::Result<Option<(u32, Vec<u8>)>>) -> bool {
-    match value {
-        Ok(Some((_, bytes))) => bytes.iter().any(|&byte| byte != 0),
-        _ => true,
-    }
-}
-
-fn app_mode_is_light() -> bool {
-    light(crate::system::read(
-        HKEY_CURRENT_USER,
-        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-        "AppsUseLightTheme",
-    ))
 }
 
 /// Whether a Windows contrast theme is on: `HCF_HIGHCONTRASTON` in the flags `SPI_GETHIGHCONTRAST` gives. Flags that
@@ -254,154 +402,725 @@ fn contrast_is_on() -> bool {
     contrast(read.ok().map(|()| value.dwFlags.0))
 }
 
-/// Where a part of the island takes its colour: a brand token of the app mode, or one of Windows' system colours.
+/// Where a part takes its colour: black, white, a dark-mode brand token, or one of Windows' system colours.
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Paint {
+    Black,
+    White,
     Token(&'static str),
     System(SYS_COLOR_INDEX),
 }
 
-/// The colours of the island's background, clock and dot.
-struct Palette {
-    background: Paint,
-    text: Paint,
-    dot: Paint,
+/// A paint at an opacity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Tint {
+    paint: Paint,
+    alpha: f32,
 }
 
-/// The island's colours: the brand tokens, or in a contrast theme its window and text colours, with the dot in its
-/// highlight colour while recording and its disabled-text colour while paused.
-fn palette(contrast: bool, model: &Model) -> Palette {
+/// The colours of the capsule, its outline, the icons and the clock, a button under the pointer or pressed, the icon
+/// on such a button, the Stop button's own disc and the dot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Palette {
+    fill: Tint,
+    outline: Tint,
+    ink: Tint,
+    hover: Tint,
+    pressed: Tint,
+    active_ink: Tint,
+    stop: Tint,
+    dot: Tint,
+}
+
+/// The pill's colours: black and white at `presence.json`'s alphas with the dark tokens, or in a contrast theme its
+/// system colours, opaque: the window colour behind, the window-text colour for the outline, icons and clock, the
+/// highlight colour under a button with the highlight-text colour on it, and the dot in the highlight colour while
+/// recording or the disabled-text colour while paused.
+fn palette(contrast: bool, look: Look, paused: bool, size: &Size) -> Palette {
+    let tint = |paint, alpha| Tint { paint, alpha };
+    let opaque = |index| tint(Paint::System(index), 1.0);
     if contrast {
-        Palette {
-            background: Paint::System(COLOR_WINDOW),
-            text: Paint::System(COLOR_WINDOWTEXT),
-            dot: Paint::System(if model.paused {
+        return Palette {
+            fill: opaque(COLOR_WINDOW),
+            outline: opaque(COLOR_WINDOWTEXT),
+            ink: opaque(COLOR_WINDOWTEXT),
+            hover: opaque(COLOR_HIGHLIGHT),
+            pressed: opaque(COLOR_HIGHLIGHT),
+            active_ink: opaque(COLOR_HIGHLIGHTTEXT),
+            stop: opaque(COLOR_WINDOW),
+            dot: opaque(if paused {
                 COLOR_GRAYTEXT
             } else {
                 COLOR_HIGHLIGHT
             }),
+        };
+    }
+    let rest = look == Look::Rest;
+    let text = tint(Paint::Token("text"), 1.0);
+    Palette {
+        fill: tint(
+            Paint::Black,
+            if rest {
+                size.rest_alpha
+            } else {
+                size.open_alpha
+            },
+        ),
+        outline: tint(
+            Paint::White,
+            if rest {
+                size.rest_outline_alpha
+            } else {
+                size.open_outline_alpha
+            },
+        ),
+        ink: text,
+        hover: tint(Paint::White, size.hover_alpha),
+        pressed: tint(Paint::White, size.pressed_alpha),
+        active_ink: text,
+        stop: tint(Paint::White, size.stop_alpha),
+        dot: tint(Paint::Token(dot(paused)), 1.0),
+    }
+}
+
+/// A tint as Direct2D's colour: the system colours as Windows has them now.
+fn d2d_colour(tint: Tint) -> D2D1_COLOR_F {
+    let rgb = match tint.paint {
+        Paint::Black => 0,
+        Paint::White => 0xFF_FF_FF,
+        Paint::Token(token) => colour(token),
+        // SAFETY: a plain read of a system colour, GDI's 0x00BBGGRR.
+        Paint::System(index) => {
+            let bgr = unsafe { GetSysColor(index) };
+            ((bgr & 0xFF) << 16) | (bgr & 0xFF00) | ((bgr >> 16) & 0xFF)
         }
-    } else {
-        Palette {
-            background: Paint::Token("bg"),
-            text: Paint::Token("text"),
-            dot: Paint::Token(dot(model)),
+    };
+    let channel = |shift: u32| ((rgb >> shift) & 0xFF) as f32 / 255.0;
+    D2D1_COLOR_F {
+        r: channel(16),
+        g: channel(8),
+        b: channel(0),
+        a: tint.alpha,
+    }
+}
+
+/// What a draw takes: the look, the recording, the button under the pointer and the one pressed, whether a contrast
+/// theme is on, and the work area and DPI of the primary monitor.
+#[derive(Clone, Debug)]
+struct Scene {
+    look: Look,
+    model: Option<Model>,
+    hot: Option<Command>,
+    pressed: Option<Command>,
+    contrast: bool,
+    work: RECT,
+    dpi: u32,
+}
+
+/// A drawn look: premultiplied 32-bit pixels, top-down, in a DIB selected into a memory DC. Dropping it releases both.
+struct Pixels {
+    dc: HDC,
+    bitmap: HBITMAP,
+    previous: HGDIOBJ,
+    /// The DIB's memory, which the rendering test reads.
+    #[cfg(test)]
+    bits: *const u8,
+    width: i32,
+    height: i32,
+}
+
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        // SAFETY: the DC and the bitmap were made for this one and nothing else holds them; the bitmap is deselected
+        // before both are deleted.
+        unsafe {
+            SelectObject(self.dc, self.previous);
+            let _ = DeleteObject(self.bitmap.into());
+            let _ = DeleteDC(self.dc);
         }
     }
 }
 
-/// Whether the buttons take Explorer's dark visual style, `DarkMode_Explorer`: in dark mode, but never in a contrast
-/// theme, where Windows' own style draws them in the theme's colours. The dark style is undocumented and made for dark
-/// mode.
-fn dark_buttons(contrast: bool, light: bool) -> bool {
-    !contrast && !light
-}
+impl Pixels {
+    fn new(width: i32, height: i32) -> windows::core::Result<Pixels> {
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                // Negative: top-down rows, as Direct2D and UpdateLayeredWindow take them.
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        // SAFETY: a memory DC compatible with the screen, and a DIB of the size the header says, selected into it;
+        // each is released on the error paths and by Drop.
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            if dc.is_invalid() {
+                return Err(windows::core::Error::from_thread());
+            }
+            let bitmap = match CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)
+            {
+                Ok(bitmap) => bitmap,
+                Err(e) => {
+                    let _ = DeleteDC(dc);
+                    return Err(e);
+                }
+            };
+            let previous = SelectObject(dc, bitmap.into());
+            Ok(Pixels {
+                dc,
+                bitmap,
+                previous,
+                #[cfg(test)]
+                bits: bits.cast_const().cast(),
+                width,
+                height,
+            })
+        }
+    }
 
-/// A paint as 0xRRGGBB: a token of the light or dark mode, or the system colour as Windows has it now.
-fn rgb(paint: Paint, light: bool) -> u32 {
-    match paint {
-        Paint::Token(token) => colour(light, token),
-        // SAFETY: a plain read of a system colour. GDI's 0x00BBGGRR, swapped back as `colorref` swaps, is 0xRRGGBB.
-        Paint::System(index) => colorref(unsafe { GetSysColor(index) }).0,
+    /// The pixels, B, G, R and premultiplied A, row by row from the top.
+    #[cfg(test)]
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: GDI has finished drawing; the DIB holds width x height 32-bit pixels for as long as self lives.
+        unsafe {
+            let _ = GdiFlush();
+            std::slice::from_raw_parts(self.bits, (self.width * self.height * 4) as usize)
+        }
     }
 }
 
-/// The island's window, as `Island` drives it; dropping it releases the window and everything it draws with.
+/// Windows' message font at `dpi`, whose face the clock takes.
+fn message_font(dpi: u32) -> windows::core::Result<windows::Win32::Graphics::Gdi::LOGFONTW> {
+    let mut metrics = NONCLIENTMETRICSW {
+        cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the buffer is a NONCLIENTMETRICSW of the size it says.
+    unsafe {
+        SystemParametersInfoForDpi(
+            SPI_GETNONCLIENTMETRICS.0,
+            metrics.cbSize,
+            Some((&raw mut metrics).cast()),
+            0,
+            dpi,
+        )?;
+    }
+    Ok(metrics.lfMessageFont)
+}
+
+/// The clock laid out by DirectWrite, centred, semibold, with tabular figures, in the message font's face at
+/// `clockDip`, wrapping between words.
+fn clock_text(text: &str, scale: f32, size: &Size) -> windows::core::Result<IDWriteTextLayout> {
+    let font = message_font(96)?;
+    let text: Vec<u16> = text.encode_utf16().collect();
+    // SAFETY: plain factory and layout calls; the face name is NUL-terminated and outlives the call.
+    unsafe {
+        let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+        let format = write.CreateTextFormat(
+            PCWSTR(font.lfFaceName.as_ptr()),
+            None,
+            DWRITE_FONT_WEIGHT_SEMI_BOLD,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            size.clock_dip * scale,
+            &HSTRING::from(s::app_language()),
+        )?;
+        format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+        format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+        let layout = write.CreateTextLayout(&text, &format, f32::MAX, f32::MAX)?;
+        let typography = write.CreateTypography()?;
+        typography.AddFontFeature(DWRITE_FONT_FEATURE {
+            nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+            parameter: 1,
+        })?;
+        layout.SetTypography(
+            &typography,
+            DWRITE_TEXT_RANGE {
+                startPosition: 0,
+                length: text.len() as u32,
+            },
+        )?;
+        Ok(layout)
+    }
+}
+
+/// Draws a scene: the clock measured first, as its longest word can widen the capsule and its lines lengthen it,
+/// then the layout, then the pixels. Every Direct2D and DirectWrite object is made for this draw and released after
+/// it.
+fn render(scene: &Scene, size: &Size) -> windows::core::Result<(Layout, Pixels)> {
+    let scale = scene.dpi as f32 / 96.0;
+    let model = scene
+        .model
+        .as_ref()
+        .filter(|_| scene.look == Look::Recording);
+    let text = model
+        .map(|model| clock_text(&label(model), scale, size))
+        .transpose()?;
+    let (mut word, mut text_height) = (0.0, 0.0);
+    if let Some(text) = &text {
+        // SAFETY: plain layout calls; the metrics are an out value of the size DirectWrite writes.
+        unsafe {
+            word = text.DetermineMinWidth()?;
+            let width = thickness(scene.look, scale, size, word) - 2.0 * inset(scale, size);
+            text.SetMaxWidth(width)?;
+            let mut metrics = DWRITE_TEXT_METRICS::default();
+            text.GetMetrics(&mut metrics)?;
+            text_height = metrics.height;
+        }
+    }
+    let paused = model.is_some_and(|model| model.paused);
+    let layout = layout(
+        scene.look,
+        paused,
+        scene.work,
+        scene.dpi,
+        size,
+        word,
+        text_height,
+    );
+    let pixels = Pixels::new(
+        layout.window.right - layout.window.left,
+        layout.window.bottom - layout.window.top,
+    )?;
+    draw(
+        &pixels,
+        scene,
+        &layout,
+        palette(scene.contrast, scene.look, paused, size),
+        text.as_ref(),
+        size,
+    )?;
+    Ok((layout, pixels))
+}
+
+/// Draws the layout into the pixels: the zone at alpha 1, which shows nothing but takes the pointer, the capsule and
+/// its outline, and the parts.
+fn draw(
+    pixels: &Pixels,
+    scene: &Scene,
+    layout: &Layout,
+    palette: Palette,
+    text: Option<&IDWriteTextLayout>,
+    size: &Size,
+) -> windows::core::Result<()> {
+    let scale = scene.dpi as f32 / 96.0;
+    // SAFETY: plain Direct2D calls on objects made here; every brush, stroke style and geometry is made before
+    // BeginDraw, so every BeginDraw reaches its EndDraw.
+    unsafe {
+        let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+        // The software target at 96 DPI: the layout is in pixels already. A hardware target's Direct3D device costs
+        // tens of megabytes for a few thousand pixels (docs/platforms/windows.md).
+        let target: ID2D1DCRenderTarget =
+            factory.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
+                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                dpiX: 96.0,
+                dpiY: 96.0,
+                ..Default::default()
+            })?;
+        // ClearType needs an opaque background; the pill's is see-through.
+        target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        target.BindDC(
+            pixels.dc,
+            &RECT {
+                left: 0,
+                top: 0,
+                right: pixels.width,
+                bottom: pixels.height,
+            },
+        )?;
+        let round: ID2D1StrokeStyle = factory.CreateStrokeStyle(
+            &D2D1_STROKE_STYLE_PROPERTIES {
+                startCap: D2D1_CAP_STYLE_ROUND,
+                endCap: D2D1_CAP_STYLE_ROUND,
+                dashCap: D2D1_CAP_STYLE_ROUND,
+                lineJoin: D2D1_LINE_JOIN_ROUND,
+                miterLimit: 10.0,
+                dashStyle: D2D1_DASH_STYLE_SOLID,
+                dashOffset: 0.0,
+            },
+            None,
+        )?;
+        let brush = |tint: Tint| -> windows::core::Result<ID2D1SolidColorBrush> {
+            target.CreateSolidColorBrush(&d2d_colour(tint), None)
+        };
+        let fill = brush(palette.fill)?;
+        let outline = brush(palette.outline)?;
+        let ink = brush(palette.ink)?;
+        let active_ink = brush(palette.active_ink)?;
+        let hover = brush(palette.hover)?;
+        let pressed = brush(palette.pressed)?;
+        let stop = brush(palette.stop)?;
+        let dot = brush(palette.dot)?;
+        let unit = size.icon_dip * scale / 24.0;
+        let triangle = layout
+            .parts
+            .iter()
+            .find(|(part, _)| *part == Part::Button(Command::Resume))
+            .map(|(_, at)| play(&factory, at, unit))
+            .transpose()?;
+        let outline_width = if scene.look == Look::Rest {
+            size.rest_outline_dip
+        } else {
+            size.open_outline_dip
+        } * scale;
+        let capsule = layout.capsule;
+        let radius = (capsule.right - capsule.left) / 2.0;
+        let stroke = size.stroke_dip * scale;
+
+        target.BeginDraw();
+        target.Clear(Some(&D2D1_COLOR_F {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 1.0 / 255.0,
+        }));
+        target.FillRoundedRectangle(&rounded(capsule, radius), &fill);
+        // The outline inside the capsule's edge, as the original's inset shadow.
+        let half = outline_width / 2.0;
+        target.DrawRoundedRectangle(
+            &rounded(
+                D2D_RECT_F {
+                    left: capsule.left + half,
+                    top: capsule.top + half,
+                    right: capsule.right - half,
+                    bottom: capsule.bottom - half,
+                },
+                radius - half,
+            ),
+            &outline,
+            outline_width,
+            &round,
+        );
+        for &(part, at) in &layout.parts {
+            match part {
+                Part::Dot => {
+                    target.FillRoundedRectangle(&rounded(at, (at.right - at.left) / 2.0), &dot)
+                }
+                Part::Clock => {
+                    if let Some(text) = text {
+                        target.DrawTextLayout(
+                            Vector2 {
+                                X: at.left,
+                                Y: at.top,
+                            },
+                            text,
+                            &ink,
+                            D2D1_DRAW_TEXT_OPTIONS_NONE,
+                        );
+                    }
+                }
+                Part::Button(command) => {
+                    let disc = rounded(at, (at.right - at.left) / 2.0);
+                    if command == Command::Stop {
+                        target.FillRoundedRectangle(&disc, &stop);
+                    }
+                    let active = if scene.pressed == Some(command) {
+                        target.FillRoundedRectangle(&disc, &pressed);
+                        true
+                    } else if scene.hot == Some(command) {
+                        target.FillRoundedRectangle(&disc, &hover);
+                        true
+                    } else {
+                        false
+                    };
+                    let ink = if active { &active_ink } else { &ink };
+                    let centre = Vector2 {
+                        X: (at.left + at.right) / 2.0,
+                        Y: (at.top + at.bottom) / 2.0,
+                    };
+                    // The icons are drawn on a 24-unit grid, `iconDip` across, centred on the button.
+                    let p = |x: f32, y: f32| Vector2 {
+                        X: centre.X + (x - 12.0) * unit,
+                        Y: centre.Y + (y - 12.0) * unit,
+                    };
+                    match command {
+                        Command::Record => {
+                            for r in [8.5, 3.0] {
+                                target.DrawEllipse(
+                                    &D2D1_ELLIPSE {
+                                        point: centre,
+                                        radiusX: r * unit,
+                                        radiusY: r * unit,
+                                    },
+                                    ink,
+                                    stroke,
+                                    &round,
+                                );
+                            }
+                        }
+                        Command::Open => {
+                            let (a, b) = (p(3.5, 5.0), p(20.5, 19.0));
+                            target.DrawRectangle(
+                                &D2D_RECT_F {
+                                    left: a.X,
+                                    top: a.Y,
+                                    right: b.X,
+                                    bottom: b.Y,
+                                },
+                                ink,
+                                stroke,
+                                &round,
+                            );
+                            target.DrawLine(p(3.5, 9.0), p(20.5, 9.0), ink, stroke, &round);
+                        }
+                        Command::Pause => {
+                            for x in [9.0, 15.0] {
+                                target.DrawLine(p(x, 6.0), p(x, 18.0), ink, stroke, &round);
+                            }
+                        }
+                        Command::Resume => {
+                            if let Some(triangle) = &triangle {
+                                target.DrawGeometry(triangle, ink, stroke, &round);
+                            }
+                        }
+                        Command::Stop => {
+                            let half = size.stop_square_dip * scale / 2.0;
+                            target.FillRoundedRectangle(
+                                &rounded(
+                                    D2D_RECT_F {
+                                        left: centre.X - half,
+                                        top: centre.Y - half,
+                                        right: centre.X + half,
+                                        bottom: centre.Y + half,
+                                    },
+                                    size.stop_corner_dip * scale,
+                                ),
+                                ink,
+                            );
+                        }
+                        Command::LastNote | Command::Quit => {}
+                    }
+                }
+            }
+        }
+        target.EndDraw(None, None)
+    }
+}
+
+fn rounded(rect: D2D_RECT_F, radius: f32) -> D2D1_ROUNDED_RECT {
+    D2D1_ROUNDED_RECT {
+        rect,
+        radiusX: radius,
+        radiusY: radius,
+    }
+}
+
+/// Resume's triangle, pointing right, on the icon grid of the button at `at`.
+fn play(
+    factory: &ID2D1Factory,
+    at: &D2D_RECT_F,
+    unit: f32,
+) -> windows::core::Result<ID2D1PathGeometry> {
+    let (cx, cy) = ((at.left + at.right) / 2.0, (at.top + at.bottom) / 2.0);
+    let p = |x: f32, y: f32| Vector2 {
+        X: cx + (x - 12.0) * unit,
+        Y: cy + (y - 12.0) * unit,
+    };
+    // SAFETY: plain geometry calls on objects made here; the sink is closed before the geometry is used.
+    unsafe {
+        let geometry = factory.CreatePathGeometry()?;
+        let sink = geometry.Open()?;
+        sink.BeginFigure(p(8.0, 5.5), D2D1_FIGURE_BEGIN_HOLLOW);
+        sink.AddLine(p(18.5, 12.0));
+        sink.AddLine(p(8.0, 18.5));
+        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink.Close()?;
+        Ok(geometry)
+    }
+}
+
+/// The pill's window, as `Island` drives it; dropping it releases the window and everything it holds.
 trait Surface {
-    fn update(&mut self, model: &Model);
+    fn update(&mut self, model: Option<&Model>);
 }
 
-/// The island's one window, made when a recording starts and released when it ends.
+/// The pill, on the main thread: its window while `showPill` is on, and the recorder's newest report.
 struct Island<S> {
     surface: Option<S>,
+    model: Option<Model>,
+    on: bool,
 }
 
 impl<S: Surface> Island<S> {
-    /// Follows a recorder report: `open` makes the window for the first report of a recording, later reports update
-    /// it, and the report at rest drops it. A window that could not be made is tried again at the next report.
-    fn follow(&mut self, model: Option<&Model>, open: impl FnOnce(&Model) -> Option<S>) {
-        match (model, &mut self.surface) {
-            (None, surface) => *surface = None,
-            (Some(model), Some(surface)) => surface.update(model),
-            (Some(model), surface @ None) => *surface = open(model),
+    /// A recorder report: the window shows it; with the switch on and no window, as when it could not be made, the
+    /// window is made now.
+    fn report(&mut self, model: Option<Model>, open: impl FnOnce(Option<&Model>) -> Option<S>) {
+        self.model = model;
+        match &mut self.surface {
+            Some(surface) => surface.update(self.model.as_ref()),
+            None if self.on => self.surface = open(self.model.as_ref()),
+            None => {}
+        }
+    }
+
+    /// The Settings switch, the launch and Quit: on makes the window at once, off releases it at once.
+    fn switch(&mut self, on: bool, open: impl FnOnce(Option<&Model>) -> Option<S>) {
+        self.on = on;
+        if !on {
+            self.surface = None;
+        } else if self.surface.is_none() {
+            self.surface = open(self.model.as_ref());
         }
     }
 }
 
-/// The newest report not yet shown: `Some(None)` is a report at rest.
-static PENDING: Mutex<Option<Option<Model>>> = Mutex::new(None);
-
-thread_local! {
-    /// The island, on the main thread, which owns its window and runs its messages.
-    static ISLAND: RefCell<Island<Window>> = const { RefCell::new(Island { surface: None }) };
+/// What the main thread has not taken yet: the newest recorder report (`Some(None)` is a report at rest) and the
+/// newest switch.
+#[derive(Default)]
+struct Pending {
+    report: Option<Option<Model>>,
+    on: Option<bool>,
 }
 
-/// A recorder report (R40): the island follows it on the main thread.
-pub(crate) fn recorder(app: &AppHandle, status: &RecorderStatus) {
-    *PENDING.lock().unwrap() = Some(model(status));
+static PENDING: Mutex<Pending> = Mutex::new(Pending {
+    report: None,
+    on: None,
+});
+
+thread_local! {
+    /// The pill, on the main thread, which owns its window and runs its messages.
+    static ISLAND: RefCell<Island<Window>> = const {
+        RefCell::new(Island { surface: None, model: None, on: false })
+    };
+}
+
+/// Takes what is pending on the main thread.
+fn follow(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         ISLAND.with(|island| {
-            // A render already running on this thread takes the newest report in its own loop.
+            // A draw already running on this thread takes the newest in its own loop.
             let Ok(mut island) = island.try_borrow_mut() else {
                 return;
             };
             loop {
-                let Some(model) = PENDING.lock().unwrap().take() else {
+                let pending = std::mem::take(&mut *PENDING.lock().unwrap());
+                if pending.report.is_none() && pending.on.is_none() {
                     break;
-                };
-                island.follow(model.as_ref(), |model| Window::open(&handle, model));
+                }
+                if let Some(on) = pending.on {
+                    island.switch(on, |model| Window::open(&handle, model));
+                }
+                if let Some(model) = pending.report {
+                    island.report(model, |model| Window::open(&handle, model));
+                }
             }
         });
     });
 }
 
-/// The control ids of the two buttons, which their clicks carry.
-const TOGGLE: usize = 1;
-const STOP: usize = 2;
-const CLASS: PCWSTR = w!("DeliaIsland");
+/// A recorder report (R40): the pill follows it on the main thread.
+pub(crate) fn recorder(app: &AppHandle, status: &RecorderStatus) {
+    PENDING.lock().unwrap().report = Some(model(status));
+    follow(app);
+}
+
+/// The launch: the pill shows when `showPill` is on.
+pub(crate) fn start(app: &AppHandle) {
+    let on = app.state::<NotesState>().settings.lock().unwrap().show_pill;
+    PENDING.lock().unwrap().on = Some(on);
+    follow(app);
+}
+
+/// Quit: the window goes with everything it holds. On the main thread, as Tauri's exit event runs.
+pub(crate) fn quit() {
+    ISLAND.with(|island| {
+        if let Ok(mut island) = island.try_borrow_mut() {
+            island.switch(false, |_| None);
+        }
+    });
+}
+
+/// Whether the pill shows, `showPill` in `settings.json`.
+#[tauri::command(async)]
+pub fn pill_get(state: tauri::State<NotesState>) -> bool {
+    state.settings.lock().unwrap().show_pill
+}
+
+/// The Settings switch: saved first and only then taken, so a choice that cannot be saved changes nothing (R28); then
+/// the pill is made or released at once.
+#[tauri::command(async)]
+pub fn pill_set(app: AppHandle, state: tauri::State<NotesState>, on: bool) -> Result<(), String> {
+    let mut settings = state.settings.lock().unwrap();
+    let mut changed = settings.clone();
+    changed.show_pill = on;
+    save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
+    *settings = changed;
+    PENDING.lock().unwrap().on = Some(on);
+    follow(&app);
+    Ok(())
+}
+
+const CLASS: PCWSTR = w!("DeliaPill");
+/// The one-shot timer of the close grace, which exists only from the pointer leaving until it ends or comes back.
+const GRACE: usize = 1;
+/// The message Explorer sends the pill as an appbar, for a full-screen app on its monitor.
+const APPBAR: u32 = WM_APP + 1;
 
 /// What the window holds, behind its `GWLP_USERDATA` from `create` until `WM_NCDESTROY`.
 struct State {
     app: AppHandle,
-    model: Model,
-    light: bool,
-    /// Whether a Windows contrast theme is on, read with the app mode.
+    model: Option<Model>,
+    /// The pointer is over the pill, or left it less than `closeGraceMs` ago.
+    hovered: bool,
+    /// UI Automation's Expand opened it; the pointer leaving or Collapse closes it.
+    expanded: bool,
+    hot: Option<Command>,
+    pressed: Option<Command>,
+    /// `TrackMouseEvent` will send `WM_MOUSELEAVE`.
+    tracking: bool,
+    /// The close grace's timer runs.
+    grace: bool,
+    full_screen: bool,
     contrast: bool,
-    buttons: [HWND; 2],
-    /// The buttons' font, Windows' message font at the window's DPI.
-    font: HFONT,
-    /// The background colour for GDI: behind the buttons' rounded corners.
-    background: HBRUSH,
-    /// Made at the first paint and dropped when the size, scale or device changes.
-    graphics: Option<Graphics>,
+    work: RECT,
+    dpi: u32,
+    /// The layout last drawn, which clicks and UI Automation read.
+    layout: Option<Layout>,
+    name: String,
+    /// Registered as an appbar, for `ABN_FULLSCREENAPP`.
+    appbar: bool,
+    /// The UI Automation root, made at the first `WM_GETOBJECT` that asks for it.
+    root: Option<IRawElementProviderSimple>,
 }
 
-impl Drop for State {
-    fn drop(&mut self) {
-        // SAFETY: both handles were made for this state and nothing else uses them; a null one is refused harmlessly.
-        unsafe {
-            let _ = DeleteObject(self.font.into());
-            let _ = DeleteObject(self.background.into());
+impl State {
+    fn open(&self) -> bool {
+        self.hovered || self.expanded
+    }
+
+    fn scene(&self) -> Scene {
+        Scene {
+            look: look(self.model.is_some(), self.open()),
+            model: self.model.clone(),
+            hot: self.hot,
+            pressed: self.pressed,
+            contrast: self.contrast,
+            work: self.work,
+            dpi: self.dpi,
         }
     }
 }
 
-/// The Direct2D render target and the clock's text format. The target is Direct2D's software one, drawing into the
-/// window's paint DC: the island is a few hundred pixels drawn once a second, and a hardware target's Direct3D device
-/// costs tens of megabytes (docs/platforms/windows.md).
-struct Graphics {
-    target: ID2D1DCRenderTarget,
-    text: IDWriteTextFormat,
-}
-
-/// The island's window; dropping it destroys the window and its buttons, and with its state what it draws with.
+/// The pill's window; dropping it destroys the window, and with its state what it holds.
 struct Window {
     hwnd: HWND,
 }
 
 impl Drop for Window {
     fn drop(&mut self) {
-        // SAFETY: the window is this one's, made on this thread; WM_NCDESTROY frees its state.
+        // SAFETY: the window is this one's, made on this thread; WM_DESTROY and WM_NCDESTROY release what it holds.
         unsafe {
             let _ = DestroyWindow(self.hwnd);
         }
@@ -409,126 +1128,116 @@ impl Drop for Window {
 }
 
 impl Window {
-    /// The island for `model`, shown without activation on the monitor under the pointer; `None`, logged, when
-    /// Windows refuses it.
-    fn open(app: &AppHandle, model: &Model) -> Option<Window> {
+    /// The pill for the recorder's newest report; `None`, logged, when Windows refuses it.
+    fn open(app: &AppHandle, model: Option<&Model>) -> Option<Window> {
         Window::create(app, model)
             .inspect_err(|e| {
                 log(
-                    "could not show the island",
+                    "could not show the pill",
                     &[("hresult", &(e.code().0 as u32))],
                 )
             })
             .ok()
     }
 
-    fn create(app: &AppHandle, model: &Model) -> windows::core::Result<Window> {
+    fn create(app: &AppHandle, model: Option<&Model>) -> windows::core::Result<Window> {
         // SAFETY: no module name asks for this program's own module.
         let instance: HINSTANCE = unsafe { GetModuleHandleW(None)? }.into();
         register(instance)?;
-        let (work, dpi) = work_area(pointer_monitor())?;
-        let at = place(work, dpi, size());
-        // SAFETY: the class is registered, and the strings outlive the call. No WS_VISIBLE: it shows below, without
-        // activation.
+        let (work, dpi) = primary_work_area()?;
+        // UI Automation calls the provider through COM on this thread's apartment (`ProviderOptions_UseComThreading`),
+        // so the main thread is a single-threaded one, as tao and WebView2 make it too. Already so is S_FALSE, kept
+        // for the process's life, as tao keeps its own.
+        // SAFETY: a plain call on this thread.
+        let apartment = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        if apartment.is_err() {
+            log(
+                "the pill's buttons are not reachable by screen readers: no single-threaded apartment",
+                &[("hresult", &(apartment.0 as u32))],
+            );
+        }
+        // SAFETY: the class is registered, and the strings outlive the call. No WS_VISIBLE: the first draw shows it,
+        // without activation; its place and size come with that draw.
         let hwnd = unsafe {
             CreateWindowExW(
-                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                 CLASS,
                 &HSTRING::from(name(model)),
-                WS_POPUP | WS_CLIPCHILDREN,
-                at.left,
-                at.top,
-                at.right - at.left,
-                at.bottom - at.top,
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
                 None,
                 None,
                 Some(instance),
                 None,
             )?
         };
-        // From here on, an error destroys the window with its buttons.
+        // From here on, an error destroys the window.
         let window = Window { hwnd };
-        let mut handles = [HWND::default(); 2];
-        for (id, text) in [(TOGGLE, toggle_text(model)), (STOP, s::record_stop())] {
-            // SAFETY: the parent is the window just made; the id goes in the menu handle, as a child's id does.
-            let button = unsafe {
-                CreateWindowExW(
-                    WINDOW_EX_STYLE::default(),
-                    w!("BUTTON"),
-                    &HSTRING::from(text),
-                    WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-                    0,
-                    0,
-                    0,
-                    0,
-                    Some(hwnd),
-                    Some(HMENU(id as _)),
-                    Some(instance),
-                    None,
-                )?
-            };
-            // SAFETY: the button is alive and on this thread; the procedure removes itself at WM_NCDESTROY.
-            if !unsafe { SetWindowSubclass(button, Some(button_proc), id, 0) }.as_bool() {
-                return Err(windows::core::Error::from_thread());
-            }
-            handles[id - 1] = button;
-        }
-        let (light, contrast) = (app_mode_is_light(), contrast_is_on());
-        let background = rgb(palette(contrast, model).background, light);
         let state = Box::new(RefCell::new(State {
             app: app.clone(),
-            model: model.clone(),
-            light,
-            contrast,
-            buttons: handles,
-            font: HFONT::default(),
-            // SAFETY: a plain solid brush, deleted with the state.
-            background: unsafe { CreateSolidBrush(colorref(background)) },
-            graphics: None,
+            model: model.cloned(),
+            hovered: false,
+            expanded: false,
+            hot: None,
+            pressed: None,
+            tracking: false,
+            grace: false,
+            full_screen: false,
+            contrast: contrast_is_on(),
+            work,
+            dpi,
+            layout: None,
+            name: name(model),
+            appbar: false,
+            root: None,
         }));
         // SAFETY: the window is alive; WM_NCDESTROY takes the box back.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as isize) };
-        layout(hwnd)?;
-        let round = DWMWCP_ROUND;
-        // SAFETY: the attribute is a DWM_WINDOW_CORNER_PREFERENCE of its own size. A window DWM refuses it for
-        // stays square, which is still the island.
-        unsafe {
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE,
-                (&raw const round).cast(),
-                size_of_val(&round) as u32,
+        // An appbar that reserves no space, only to hear of a full-screen app: no ABM_SETPOS is ever sent.
+        let mut bar = appbar(hwnd);
+        // SAFETY: the data is an APPBARDATA of its own size, naming this window.
+        let registered = unsafe { SHAppBarMessage(ABM_NEW, &mut bar) } != 0;
+        if registered {
+            if let Some(state) = state_of(hwnd) {
+                state.borrow_mut().appbar = true;
+            }
+        } else {
+            log(
+                "the pill will not hide for a full-screen app: no appbar",
+                &[],
             );
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
+        redraw(hwnd);
         Ok(window)
     }
 }
 
 impl Surface for Window {
-    fn update(&mut self, model: &Model) {
-        let Some(state) = state(self.hwnd) else {
+    fn update(&mut self, model: Option<&Model>) {
+        let Some(state) = state_of(self.hwnd) else {
             return;
         };
-        let (toggle_button, before) = {
-            let Ok(mut state) = state.try_borrow_mut() else {
-                return;
-            };
-            let before = std::mem::replace(&mut state.model, model.clone());
-            (state.buttons[0], before)
-        };
-        // SAFETY: both windows are this island's, alive and on this thread.
-        unsafe {
-            if before.paused != model.paused {
-                let _ = SetWindowTextW(toggle_button, &HSTRING::from(toggle_text(model)));
-            }
-            let _ = SetWindowTextW(self.hwnd, &HSTRING::from(name(model)));
-            let _ = InvalidateRect(Some(self.hwnd), None, false);
+        match state.try_borrow_mut() {
+            Ok(mut state) => state.model = model.cloned(),
+            Err(_) => return,
         }
+        redraw(self.hwnd);
     }
 }
 
-/// Registers the island's window class, once per process.
+fn appbar(hwnd: HWND) -> APPBARDATA {
+    APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        hWnd: hwnd,
+        uCallbackMessage: APPBAR,
+        ..Default::default()
+    }
+}
+
+/// Registers the pill's window class, once per process.
 fn register(instance: HINSTANCE) -> windows::core::Result<()> {
     let class = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
@@ -549,294 +1258,356 @@ fn register(instance: HINSTANCE) -> windows::core::Result<()> {
     Ok(())
 }
 
-/// The monitor under the pointer; the primary one when Windows gives no pointer position, as on another desktop.
-fn pointer_monitor() -> HMONITOR {
-    let mut point = POINT::default();
-    // SAFETY: `point` is a valid out pointer. (0, 0) is always on the primary monitor.
-    unsafe {
-        if GetCursorPos(&mut point).is_err() {
-            point = POINT::default();
-        }
-        MonitorFromPoint(point, MONITOR_DEFAULTTOPRIMARY)
-    }
-}
-
-/// A monitor's work area, in virtual-screen pixels, and its DPI.
-fn work_area(monitor: HMONITOR) -> windows::core::Result<(RECT, u32)> {
+/// The primary monitor's work area, in virtual-screen pixels, and its DPI.
+fn primary_work_area() -> windows::core::Result<(RECT, u32)> {
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
     let (mut dpi, mut dpi_y) = (0, 0);
-    // SAFETY: the monitor came from Windows just now, and every out pointer is valid.
+    // SAFETY: (0, 0) is always on the primary monitor, and every out pointer is valid.
     unsafe {
+        let monitor = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
         GetMonitorInfoW(monitor, &mut info).ok()?;
         GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y)?;
     }
     Ok((info.rcWork, dpi))
 }
 
-/// Windows' message font at `dpi`, which dialogs and their buttons use.
-fn message_font(dpi: u32) -> windows::core::Result<LOGFONTW> {
-    let mut metrics = NONCLIENTMETRICSW {
-        cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: the buffer is a NONCLIENTMETRICSW of the size it says.
-    unsafe {
-        SystemParametersInfoForDpi(
-            SPI_GETNONCLIENTMETRICS.0,
-            metrics.cbSize,
-            Some((&raw mut metrics).cast()),
-            0,
-            dpi,
-        )?;
-    }
-    Ok(metrics.lfMessageFont)
-}
-
 /// The state `create` gave the window; `None` before it does and after `WM_NCDESTROY`.
-fn state<'a>(hwnd: HWND) -> Option<&'a RefCell<State>> {
+fn state_of<'a>(hwnd: HWND) -> Option<&'a RefCell<State>> {
     // SAFETY: the value is 0 or the box `create` leaked, which lives until WM_NCDESTROY on this thread.
     unsafe { (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<State>).as_ref() }
 }
 
-/// The buttons' font, place and theme for the window's DPI, the app mode and a contrast theme.
-fn layout(hwnd: HWND) -> windows::core::Result<()> {
-    // SAFETY: the window is alive on this thread.
-    let dpi = unsafe { GetDpiForWindow(hwnd) };
-    // SAFETY: a font from Windows' own metrics; the state deletes it.
-    let font = unsafe { CreateFontIndirectW(&message_font(dpi)?) };
-    let Some(state) = state(hwnd) else {
-        return Ok(());
-    };
-    let (handles, dark, before) = {
-        let mut state = state.borrow_mut();
-        let before = std::mem::replace(&mut state.font, font);
-        (
-            state.buttons,
-            dark_buttons(state.contrast, state.light),
-            before,
-        )
-    };
-    for (button, at) in handles.into_iter().zip(buttons(dpi, size())) {
-        // SAFETY: the buttons are this island's, alive and on this thread; the font outlives them, as the state
-        // deletes it after they are destroyed.
-        unsafe {
-            SendMessageW(button, WM_SETFONT, Some(WPARAM(font.0 as usize)), None);
-            let _ = SetWindowTheme(
-                button,
-                if dark {
-                    w!("DarkMode_Explorer")
-                } else {
-                    PCWSTR::null()
-                },
-                PCWSTR::null(),
-            );
-            SetWindowPos(
-                button,
-                None,
-                at.left,
-                at.top,
-                at.right - at.left,
-                at.bottom - at.top,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            )?;
-        }
-    }
-    // SAFETY: the buttons hold the new font now.
-    unsafe {
-        let _ = DeleteObject(before.into());
-    }
-    Ok(())
-}
-
-/// Places the island again at the top centre of the monitor it is on, after a display, scale, work area or theme
-/// change, and draws it again for that.
-fn place_again(hwnd: HWND) {
-    // SAFETY: the window is alive on this thread.
-    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
-    let Ok((work, dpi)) = work_area(monitor) else {
+/// Draws the pill as its state says and shows it: its place and size come with the image. Then the window's name,
+/// whether it shows, and UI Automation's events follow what changed.
+fn redraw(hwnd: HWND) {
+    let Some(cell) = state_of(hwnd) else {
         return;
     };
-    let at = place(work, dpi, size());
-    let (light, contrast) = (app_mode_is_light(), contrast_is_on());
-    if let Some(state) = state(hwnd)
-        && let Ok(mut state) = state.try_borrow_mut()
-    {
-        state.light = light;
-        state.contrast = contrast;
-        // Made again even when neither changed: another contrast theme changes only the system colours.
-        let background = rgb(palette(contrast, &state.model).background, light);
-        // SAFETY: a plain solid brush; the one it replaces is no longer used.
-        unsafe {
-            let before = std::mem::replace(
-                &mut state.background,
-                CreateSolidBrush(colorref(background)),
+    let Ok(scene) = cell.try_borrow().map(|state| state.scene()) else {
+        return;
+    };
+    let (layout, pixels) = match render(&scene, size()) {
+        Ok(drawn) => drawn,
+        Err(e) => {
+            log(
+                "could not draw the pill",
+                &[("hresult", &(e.code().0 as u32))],
             );
-            let _ = DeleteObject(before.into());
+            return;
         }
-        // Made again at the next paint, at the new size and scale.
-        state.graphics = None;
-    }
-    // SAFETY: the window is alive on this thread; it moves without activation. A new scale sends WM_DPICHANGED
-    // during the move, which places it again the same way.
-    unsafe {
-        let _ = SetWindowPos(
+    };
+    let at = layout.window;
+    // SAFETY: the window is alive on this thread, and the DC holds a DIB of the size given, drawn and flushed.
+    let shown_image = unsafe {
+        let _ = GdiFlush();
+        UpdateLayeredWindow(
             hwnd,
-            Some(HWND_TOPMOST),
-            at.left,
-            at.top,
-            at.right - at.left,
-            at.bottom - at.top,
-            SWP_NOACTIVATE,
-        );
-    }
-    if let Err(e) = layout(hwnd) {
+            None,
+            Some(&POINT {
+                x: at.left,
+                y: at.top,
+            }),
+            Some(&SIZE {
+                cx: at.right - at.left,
+                cy: at.bottom - at.top,
+            }),
+            Some(pixels.dc),
+            Some(&POINT::default()),
+            COLORREF(0),
+            Some(&BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            }),
+            ULW_ALPHA,
+        )
+    };
+    drop(pixels);
+    if let Err(e) = shown_image {
         log(
-            "could not lay out the island",
+            "could not show the pill's image",
             &[("hresult", &(e.code().0 as u32))],
         );
     }
-    // SAFETY: as above.
-    unsafe {
-        let _ = InvalidateRect(Some(hwnd), None, true);
-    }
-}
-
-impl Graphics {
-    fn new(hwnd: HWND) -> windows::core::Result<Graphics> {
-        // SAFETY: the window is alive on this thread.
-        let dpi = unsafe { GetDpiForWindow(hwnd) } as f32;
-        // The clock in the message font, at its size in DIPs: its height in pixels at 96 DPI.
-        let font = message_font(96)?;
-        // SAFETY: plain factory and resource calls; the face name is NUL-terminated and outlives the call.
-        unsafe {
-            let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            // At the window's DPI, so everything below is drawn in DIPs.
-            let target = factory.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
-                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-                pixelFormat: D2D1_PIXEL_FORMAT {
-                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    alphaMode: D2D1_ALPHA_MODE_IGNORE,
-                },
-                dpiX: dpi,
-                dpiY: dpi,
-                ..Default::default()
-            })?;
-            let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-            let text = write.CreateTextFormat(
-                PCWSTR(font.lfFaceName.as_ptr()),
-                None,
-                DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
-                font.lfHeight.unsigned_abs() as f32,
-                &HSTRING::from(s::app_language()),
-            )?;
-            text.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
-            text.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-            Ok(Graphics { target, text })
-        }
-    }
-}
-
-/// Draws the background, the dot and the clock into `dc`, the window's client area. The buttons draw themselves: the
-/// window clips them out.
-fn draw(hwnd: HWND, dc: HDC, state: &mut State) -> windows::core::Result<()> {
-    if state.graphics.is_none() {
-        state.graphics = Some(Graphics::new(hwnd)?);
-    }
-    let Some(graphics) = &state.graphics else {
-        return Ok(());
-    };
-    let size = size();
-    let height = size.height_dip as f32;
-    let (centre, radius) = (height / 2.0, size.dot_dip as f32 / 2.0);
-    let palette = palette(state.contrast, &state.model);
-    // At 96 DPI pixels are DIPs; the clock ends a margin before the first button.
-    let first = buttons(96, size)[0];
-    let text: Vec<u16> = label(&state.model).encode_utf16().collect();
-    let target = &graphics.target;
-    let mut client = RECT::default();
-    // SAFETY: the window, the DC, the target and the text format are alive; the brushes are made before BeginDraw, so
-    // every BeginDraw reaches its EndDraw.
-    unsafe {
-        GetClientRect(hwnd, &mut client)?;
-        target.BindDC(dc, &client)?;
-        let dot = target.CreateSolidColorBrush(&d2d_colour(rgb(palette.dot, state.light)), None)?;
-        let ink =
-            target.CreateSolidColorBrush(&d2d_colour(rgb(palette.text, state.light)), None)?;
-        target.BeginDraw();
-        target.Clear(Some(&d2d_colour(rgb(palette.background, state.light))));
-        target.FillRoundedRectangle(
-            &D2D1_ROUNDED_RECT {
-                rect: D2D_RECT_F {
-                    left: centre - radius,
-                    top: centre - radius,
-                    right: centre + radius,
-                    bottom: centre + radius,
-                },
-                radiusX: radius,
-                radiusY: radius,
-            },
-            &dot,
-        );
-        target.DrawText(
-            &text,
-            &graphics.text,
-            &D2D_RECT_F {
-                left: centre + radius + size.dot_dip as f32,
-                top: 0.0,
-                right: (first.left - first.top) as f32,
-                bottom: height,
-            },
-            &ink,
-            D2D1_DRAW_TEXT_OPTIONS_CLIP,
-            DWRITE_MEASURING_MODE_NATURAL,
-        );
-        target.EndDraw(None, None)
-    }
-}
-
-/// Draws into `dc`. A failure drops the graphics, made again at the next paint; a lost target asks for one now.
-fn paint(hwnd: HWND, dc: HDC, state: &RefCell<State>) {
-    if let Ok(mut state) = state.try_borrow_mut()
-        && let Err(e) = draw(hwnd, dc, &mut state)
-    {
-        state.graphics = None;
-        if e.code() == D2DERR_RECREATE_TARGET {
-            // SAFETY: the window is alive on this thread.
-            unsafe {
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
-        } else {
-            log(
-                "could not draw the island",
-                &[("hresult", &(e.code().0 as u32))],
-            );
-        }
-    }
-}
-
-/// A button was clicked: Pause, Resume or Stop, as the tray menu runs them (R36, R37).
-fn clicked(hwnd: HWND, id: usize) {
-    let Some((app, model)) = state(hwnd)
-        .and_then(|state| state.try_borrow().ok())
-        .map(|state| (state.app.clone(), state.model.clone()))
-    else {
+    let recording = scene.model.is_some();
+    let new_name = name(scene.model.as_ref());
+    let Ok(mut state) = cell.try_borrow_mut() else {
         return;
     };
-    let command = match id {
-        TOGGLE => toggle(&model),
-        STOP => Command::Stop,
-        _ => return,
-    };
-    tray::run(&app, command);
+    let children = state.layout.as_ref().map(buttons) != Some(buttons(&layout));
+    let was_expanded = state
+        .layout
+        .as_ref()
+        .is_some_and(|before| !buttons(before).is_empty());
+    let expanded = scene.look != Look::Rest;
+    let old_name = std::mem::replace(&mut state.name, new_name.clone());
+    state.layout = Some(layout);
+    let want = shown(recording, state.full_screen);
+    let root = state.root.clone();
+    drop(state);
+    // SAFETY: the window is alive on this thread; these send it messages, which borrow its state afresh.
+    unsafe {
+        if old_name != new_name {
+            let _ = SetWindowTextW(hwnd, &HSTRING::from(new_name.as_str()));
+        }
+        if want != IsWindowVisible(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, if want { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
+    }
+    // Only for a client that listens: while recording the name changes every second.
+    if let Some(root) = root
+        // SAFETY: a plain query.
+        && unsafe { UiaClientsAreListening() }.as_bool()
+    {
+        // SAFETY: the provider is this window's root; the values outlive the calls.
+        unsafe {
+            if children {
+                let _ = UiaRaiseStructureChangedEvent(
+                    &root,
+                    StructureChangeType_ChildrenInvalidated,
+                    std::ptr::null_mut(),
+                    0,
+                );
+            }
+            if old_name != new_name {
+                let _ = UiaRaiseAutomationPropertyChangedEvent(
+                    &root,
+                    UIA_NamePropertyId,
+                    &VARIANT::from(old_name.as_str()),
+                    &VARIANT::from(new_name.as_str()),
+                );
+            }
+            if was_expanded != expanded {
+                let state = |open: bool| VARIANT::from(expand_state(open).0);
+                let _ = UiaRaiseAutomationPropertyChangedEvent(
+                    &root,
+                    UIA_ExpandCollapseExpandCollapseStatePropertyId,
+                    &state(was_expanded),
+                    &state(expanded),
+                );
+            }
+        }
+    }
 }
 
-fn background(hwnd: HWND) -> Option<HBRUSH> {
-    Some(state(hwnd)?.try_borrow().ok()?.background)
+fn expand_state(open: bool) -> ExpandCollapseState {
+    if open {
+        ExpandCollapseState_Expanded
+    } else {
+        ExpandCollapseState_Collapsed
+    }
+}
+
+/// Places the pill again on the primary monitor and reads the contrast theme again, after a display, scale, work
+/// area or theme change, and draws it for that.
+fn place_again(hwnd: HWND) {
+    let Ok((work, dpi)) = primary_work_area() else {
+        return;
+    };
+    let contrast = contrast_is_on();
+    if let Some(state) = state_of(hwnd)
+        && let Ok(mut state) = state.try_borrow_mut()
+    {
+        state.work = work;
+        state.dpi = dpi;
+        state.contrast = contrast;
+    }
+    redraw(hwnd);
+}
+
+/// A point of a mouse message, in the window's pixels.
+fn point(lparam: LPARAM) -> (f32, f32) {
+    let x = (lparam.0 & 0xFFFF) as u16 as i16;
+    let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16;
+    (f32::from(x), f32::from(y))
+}
+
+/// Runs a button's command as the tray menu runs it (R36, R37), after this message: Open makes the main window, which
+/// runs messages while WebView2 starts, and UI Automation's Invoke must return at once.
+fn run(app: &AppHandle, command: Command) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || tray::run(&handle, command));
+}
+
+/// The pointer moved over the pill: it opens, the leave is watched, a close grace in progress ends, and the button
+/// under the pointer shows it.
+fn moved(hwnd: HWND, x: f32, y: f32) {
+    let Some(cell) = state_of(hwnd) else {
+        return;
+    };
+    let Ok(mut state) = cell.try_borrow_mut() else {
+        return;
+    };
+    let arm = !std::mem::replace(&mut state.tracking, true);
+    let grace = std::mem::take(&mut state.grace);
+    let hot = state.layout.as_ref().and_then(|layout| hit(layout, x, y));
+    let changed = !state.hovered || hot != state.hot;
+    state.hovered = true;
+    state.hot = hot;
+    drop(state);
+    // SAFETY: the window is alive on this thread; the structure is a TRACKMOUSEEVENT of its own size.
+    unsafe {
+        if arm {
+            let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
+            });
+        }
+        if grace {
+            let _ = KillTimer(Some(hwnd), GRACE);
+        }
+    }
+    if changed {
+        redraw(hwnd);
+    }
+}
+
+/// The pointer left the pill: no button shows it, and the pill closes once the grace has passed with the pointer
+/// still away.
+fn left(hwnd: HWND) {
+    let Some(cell) = state_of(hwnd) else {
+        return;
+    };
+    let Ok(mut state) = cell.try_borrow_mut() else {
+        return;
+    };
+    state.tracking = false;
+    state.grace = true;
+    let changed = state.hot.take().is_some();
+    drop(state);
+    // SAFETY: the window is alive on this thread.
+    unsafe { SetTimer(Some(hwnd), GRACE, size().close_grace_ms, None) };
+    if changed {
+        redraw(hwnd);
+    }
+}
+
+/// The close grace has passed with the pointer away: the pill closes, unless a recording keeps it open.
+fn grace_ended(hwnd: HWND) {
+    // SAFETY: the window is alive on this thread; the timer is one-shot.
+    unsafe {
+        let _ = KillTimer(Some(hwnd), GRACE);
+    }
+    let Some(cell) = state_of(hwnd) else {
+        return;
+    };
+    if let Ok(mut state) = cell.try_borrow_mut() {
+        state.grace = false;
+        state.hovered = false;
+        state.expanded = false;
+    }
+    redraw(hwnd);
+}
+
+/// The left button went down on the pill: a button under it shows pressed, with the mouse captured until it goes up.
+fn pressed(hwnd: HWND, x: f32, y: f32) {
+    let Some(cell) = state_of(hwnd) else {
+        return;
+    };
+    let Ok(mut state) = cell.try_borrow_mut() else {
+        return;
+    };
+    let Some(command) = state.layout.as_ref().and_then(|layout| hit(layout, x, y)) else {
+        return;
+    };
+    state.pressed = Some(command);
+    drop(state);
+    // SAFETY: the window is alive on this thread. Capture never activates it.
+    unsafe { SetCapture(hwnd) };
+    redraw(hwnd);
+}
+
+/// The left button went up: released over the button it pressed, that button acts.
+fn released(hwnd: HWND, x: f32, y: f32) {
+    let Some(cell) = state_of(hwnd) else {
+        return;
+    };
+    let Ok(mut state) = cell.try_borrow_mut() else {
+        return;
+    };
+    let pressed = state.pressed.take();
+    let over = state.layout.as_ref().and_then(|layout| hit(layout, x, y));
+    let app = state.app.clone();
+    drop(state);
+    // SAFETY: plain call on this thread; WM_CAPTURECHANGED finds nothing pressed any more.
+    unsafe {
+        let _ = ReleaseCapture();
+    }
+    if let Some(command) = pressed {
+        if over == Some(command) {
+            run(&app, command);
+        }
+        redraw(hwnd);
+    }
+}
+
+/// The capture went elsewhere before the button came up: nothing is pressed any more.
+fn capture_lost(hwnd: HWND) {
+    let released = state_of(hwnd)
+        .and_then(|cell| cell.try_borrow_mut().ok())
+        .is_some_and(|mut state| state.pressed.take().is_some());
+    if released {
+        redraw(hwnd);
+    }
+}
+
+/// Explorer says a full-screen app opened or closed on the pill's monitor.
+fn full_screen(hwnd: HWND, on: bool) {
+    let changed = state_of(hwnd)
+        .and_then(|cell| cell.try_borrow_mut().ok())
+        .is_some_and(|mut state| std::mem::replace(&mut state.full_screen, on) != on);
+    if changed {
+        redraw(hwnd);
+    }
+}
+
+/// The UI Automation root, made at the first request.
+fn root(hwnd: HWND) -> Option<IRawElementProviderSimple> {
+    let cell = state_of(hwnd)?;
+    let mut state = cell.try_borrow_mut().ok()?;
+    Some(
+        state
+            .root
+            .get_or_insert_with(|| {
+                Root {
+                    hwnd: hwnd.0 as isize,
+                }
+                .into()
+            })
+            .clone(),
+    )
+}
+
+/// The window goes: the timer, the appbar and the UI Automation provider with it.
+fn destroyed(hwnd: HWND) {
+    let (registered, root) = state_of(hwnd)
+        .and_then(|cell| cell.try_borrow_mut().ok())
+        .map_or((false, None), |mut state| {
+            (std::mem::take(&mut state.appbar), state.root.take())
+        });
+    // SAFETY: the window is alive until WM_NCDESTROY, on this thread; the appbar data names it.
+    unsafe {
+        let _ = KillTimer(Some(hwnd), GRACE);
+        if registered {
+            let mut bar = appbar(hwnd);
+            SHAppBarMessage(ABM_REMOVE, &mut bar);
+        }
+        UiaReturnRawElementProvider(
+            hwnd,
+            WPARAM(0),
+            LPARAM(0),
+            None::<&IRawElementProviderSimple>,
+        );
+        if let Some(root) = root {
+            let _ = UiaDisconnectProvider(&root);
+        }
+    }
 }
 
 unsafe extern "system" fn window_proc(
@@ -846,56 +1617,55 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
-        // A click never activates the island, on it or on a button, which passes this up.
+        // A click never activates the pill.
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         // Neither ever happens; the log says so if one does.
         WM_ACTIVATE if (wparam.0 & 0xFFFF) as u32 != WA_INACTIVE => {
-            log("the island was activated", &[]);
+            log("the pill was activated", &[]);
         }
-        WM_SETFOCUS => log("the island took the focus", &[]),
-        WM_PAINT => {
-            if let Some(state) = state(hwnd) {
-                let mut ps = PAINTSTRUCT::default();
-                // SAFETY: the window is alive on this thread; BeginPaint's WM_ERASEBKGND runs before the state is
-                // borrowed, and EndPaint takes the PAINTSTRUCT BeginPaint filled.
-                unsafe {
-                    let dc = BeginPaint(hwnd, &mut ps);
-                    paint(hwnd, dc, state);
-                    let _ = EndPaint(hwnd, &ps);
-                }
-                return LRESULT(0);
-            }
-        }
-        // The client area drawn into another DC, as PrintWindow asks for it.
-        WM_PRINTCLIENT => {
-            if let Some(state) = state(hwnd) {
-                paint(hwnd, HDC(wparam.0 as _), state);
-                return LRESULT(0);
-            }
-        }
-        // The background under Direct2D's, and behind the buttons' rounded corners, which themed buttons ask their
-        // parent to draw.
-        WM_ERASEBKGND => {
-            if let Some(background) = background(hwnd) {
-                let mut client = RECT::default();
-                // SAFETY: the DC is the one the message carries, the window is alive.
-                unsafe {
-                    let _ = GetClientRect(hwnd, &mut client);
-                    FillRect(HDC(wparam.0 as _), &client, background);
-                }
-                return LRESULT(1);
-            }
-        }
-        WM_CTLCOLORBTN => {
-            if let Some(background) = background(hwnd) {
-                return LRESULT(background.0 as isize);
-            }
-        }
-        WM_COMMAND if (wparam.0 >> 16) & 0xFFFF == BN_CLICKED as usize => {
-            clicked(hwnd, wparam.0 & 0xFFFF);
+        WM_SETFOCUS => log("the pill took the focus", &[]),
+        WM_MOUSEMOVE => {
+            let (x, y) = point(lparam);
+            moved(hwnd, x, y);
             return LRESULT(0);
         }
-        WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => place_again(hwnd),
+        WM_MOUSELEAVE => {
+            left(hwnd);
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == GRACE => {
+            grace_ended(hwnd);
+            return LRESULT(0);
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            let (x, y) = point(lparam);
+            pressed(hwnd, x, y);
+            return LRESULT(0);
+        }
+        WM_LBUTTONUP => {
+            let (x, y) = point(lparam);
+            released(hwnd, x, y);
+            return LRESULT(0);
+        }
+        WM_CAPTURECHANGED => capture_lost(hwnd),
+        WM_DISPLAYCHANGE | WM_SETTINGCHANGE => place_again(hwnd),
+        // The pill places itself; Windows' suggested rectangle is for a window that scales its own contents.
+        WM_DPICHANGED => {
+            place_again(hwnd);
+            return LRESULT(0);
+        }
+        APPBAR if wparam.0 as u32 == ABN_FULLSCREENAPP => {
+            full_screen(hwnd, lparam.0 != 0);
+            return LRESULT(0);
+        }
+        // UI Automation asks for the provider with the object id in the low 32 bits.
+        WM_GETOBJECT if lparam.0 as i32 == UiaRootObjectId => {
+            if let Some(root) = root(hwnd) {
+                // SAFETY: the arguments are the message's, the provider this window's.
+                return unsafe { UiaReturnRawElementProvider(hwnd, wparam, lparam, &root) };
+            }
+        }
+        WM_DESTROY => destroyed(hwnd),
         WM_NCDESTROY => {
             // SAFETY: the value is 0 or the box `create` leaked, taken back once.
             let state = unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) } as *mut RefCell<State>;
@@ -910,76 +1680,340 @@ unsafe extern "system" fn window_proc(
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
-/// Sends the parent the click of a button, as BUTTON does.
-fn click(button: HWND, id: usize) {
-    // SAFETY: the button and its parent are alive on this thread.
+/// UI Automation's root: the pill as a pane with its name and ExpandCollapse, and its buttons as fragments.
+#[implement(
+    IRawElementProviderSimple,
+    IRawElementProviderFragment,
+    IRawElementProviderFragmentRoot,
+    IExpandCollapseProvider
+)]
+struct Root {
+    hwnd: isize,
+}
+
+/// One of the pill's buttons for UI Automation: a Button with its name and Invoke, named by its command.
+#[implement(
+    IRawElementProviderSimple,
+    IRawElementProviderFragment,
+    IInvokeProvider
+)]
+struct Button {
+    hwnd: isize,
+    command: Command,
+}
+
+/// The element is gone: the window was destroyed, or the button is not in the pill's look any more.
+fn gone() -> windows::core::Error {
+    HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32).into()
+}
+
+/// Reads the window's state for UI Automation, which calls a provider returned for `WM_GETOBJECT` on the window's own
+/// thread; any other thread, a destroyed window or a state in use is gone.
+fn with_state<T>(hwnd: isize, read: impl FnOnce(&State) -> T) -> windows::core::Result<T> {
+    let hwnd = HWND(hwnd as _);
+    // SAFETY: plain queries; a destroyed window's thread is 0.
+    let owner = unsafe { GetWindowThreadProcessId(hwnd, None) };
+    if owner != unsafe { GetCurrentThreadId() } {
+        return Err(gone());
+    }
+    let state = state_of(hwnd).ok_or_else(gone)?;
+    let state = state.try_borrow().map_err(|_| gone())?;
+    Ok(read(&state))
+}
+
+/// Changes the window's state for UI Automation, then draws it.
+fn change(hwnd: isize, edit: impl FnOnce(&mut State)) -> windows::core::Result<()> {
+    with_state(hwnd, |_| ())?;
+    let window = HWND(hwnd as _);
+    let state = state_of(window).ok_or_else(gone)?;
+    edit(&mut *state.try_borrow_mut().map_err(|_| gone())?);
+    redraw(window);
+    Ok(())
+}
+
+/// A null interface with S_OK: the element has none.
+fn none<T>() -> windows::core::Result<T> {
+    Err(windows::core::Error::empty())
+}
+
+/// A rectangle in the window's pixels on the screen, for UI Automation.
+fn screen_rect(hwnd: isize, at: &D2D_RECT_F) -> UiaRect {
+    let mut window = RECT::default();
+    // SAFETY: the window is alive on this thread; a failure leaves the origin at 0, 0.
     unsafe {
-        if let Ok(parent) = GetParent(button) {
-            SendMessageW(
-                parent,
-                WM_COMMAND,
-                Some(WPARAM(((BN_CLICKED as usize) << 16) | id)),
-                Some(LPARAM(button.0 as isize)),
-            );
-        }
+        let _ = GetWindowRect(HWND(hwnd as _), &mut window);
+    }
+    UiaRect {
+        left: f64::from(window.left) + f64::from(at.left),
+        top: f64::from(window.top) + f64::from(at.top),
+        width: f64::from(at.right - at.left),
+        height: f64::from(at.bottom - at.top),
     }
 }
 
-/// BUTTON's own press calls SetFocus, which activates the island's window whatever its styles. This subclass presses
-/// the button itself, with the mouse captured as BUTTON does, and clicks it on release inside it.
-unsafe extern "system" fn button_proc(
-    button: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    id: usize,
-    _data: usize,
-) -> LRESULT {
-    // SAFETY: every call below is on this live button, on its own thread.
+/// A runtime id for a button: UI Automation's prefix for an element inside a window, then the command's number.
+fn runtime_id(command: Command) -> windows::core::Result<*mut SAFEARRAY> {
+    let ids = [UiaAppendRuntimeId as i32, command as i32 + 1];
+    // SAFETY: a vector of two 4-byte integers, filled in place; UI Automation frees it.
     unsafe {
-        match message {
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-                SetCapture(button);
-                SendMessageW(button, BM_SETSTATE, Some(WPARAM(1)), None);
-                return LRESULT(0);
-            }
-            WM_LBUTTONUP => {
-                let pressed = GetCapture() == button;
-                let _ = ReleaseCapture();
-                let mut client = RECT::default();
-                let _ = GetClientRect(button, &mut client);
-                let point = POINT {
-                    x: i32::from((lparam.0 & 0xFFFF) as u16 as i16),
-                    y: i32::from(((lparam.0 >> 16) & 0xFFFF) as u16 as i16),
-                };
-                if pressed && PtInRect(&client, point).as_bool() {
-                    click(button, id);
-                }
-                return LRESULT(0);
-            }
-            WM_CAPTURECHANGED => {
-                SendMessageW(button, BM_SETSTATE, Some(WPARAM(0)), None);
-            }
-            // A screen reader's Invoke sends BM_CLICK: the same click.
-            BM_CLICK => {
-                click(button, id);
-                return LRESULT(0);
-            }
-            WM_SETFOCUS => log("an island button took the focus", &[]),
-            WM_NCDESTROY => {
-                let _ = RemoveWindowSubclass(button, Some(button_proc), id);
-            }
-            _ => {}
+        let array = SafeArrayCreateVector(VT_I4, 0, ids.len() as u32);
+        if array.is_null() {
+            return Err(windows::core::Error::from_thread());
         }
-        DefSubclassProc(button, message, wparam, lparam)
+        for (index, id) in ids.iter().enumerate() {
+            SafeArrayPutElement(array, &(index as i32), (id as *const i32).cast())?;
+        }
+        Ok(array)
+    }
+}
+
+fn button(hwnd: isize, command: Command) -> IRawElementProviderFragment {
+    Button { hwnd, command }.into()
+}
+
+impl IRawElementProviderSimple_Impl for Root_Impl {
+    fn ProviderOptions(&self) -> windows::core::Result<ProviderOptions> {
+        Ok(ProviderOptions_ServerSideProvider | ProviderOptions_UseComThreading)
+    }
+
+    fn GetPatternProvider(
+        &self,
+        pattern: UIA_PATTERN_ID,
+    ) -> windows::core::Result<windows::core::IUnknown> {
+        if pattern == UIA_ExpandCollapsePatternId {
+            Ok(self.to_interface::<IExpandCollapseProvider>().into())
+        } else {
+            none()
+        }
+    }
+
+    fn GetPropertyValue(&self, property: UIA_PROPERTY_ID) -> windows::core::Result<VARIANT> {
+        let name = with_state(self.hwnd, |state| state.name.clone())?;
+        Ok(if property == UIA_ControlTypePropertyId {
+            VARIANT::from(UIA_PaneControlTypeId.0)
+        } else if property == UIA_NamePropertyId {
+            VARIANT::from(name.as_str())
+        } else if property == UIA_IsKeyboardFocusablePropertyId {
+            VARIANT::from(false)
+        } else {
+            VARIANT::default()
+        })
+    }
+
+    fn HostRawElementProvider(&self) -> windows::core::Result<IRawElementProviderSimple> {
+        // SAFETY: the window this root was made for.
+        unsafe { UiaHostProviderFromHwnd(HWND(self.hwnd as _)) }
+    }
+}
+
+impl IRawElementProviderFragment_Impl for Root_Impl {
+    fn Navigate(
+        &self,
+        direction: NavigateDirection,
+    ) -> windows::core::Result<IRawElementProviderFragment> {
+        let buttons = with_state(self.hwnd, |state| {
+            state.layout.as_ref().map(buttons).unwrap_or_default()
+        })?;
+        let pick = if direction == NavigateDirection_FirstChild {
+            buttons.first()
+        } else if direction == NavigateDirection_LastChild {
+            buttons.last()
+        } else {
+            None
+        };
+        pick.map_or_else(none, |&command| Ok(button(self.hwnd, command)))
+    }
+
+    fn GetRuntimeId(&self) -> windows::core::Result<*mut SAFEARRAY> {
+        // The host provider gives the window's.
+        Ok(std::ptr::null_mut())
+    }
+
+    fn BoundingRectangle(&self) -> windows::core::Result<UiaRect> {
+        // The host provider gives the window's.
+        Ok(UiaRect::default())
+    }
+
+    fn GetEmbeddedFragmentRoots(&self) -> windows::core::Result<*mut SAFEARRAY> {
+        Ok(std::ptr::null_mut())
+    }
+
+    fn SetFocus(&self) -> windows::core::Result<()> {
+        // The pill never takes the focus; the tray menu has its commands for the keyboard.
+        Ok(())
+    }
+
+    fn FragmentRoot(&self) -> windows::core::Result<IRawElementProviderFragmentRoot> {
+        Ok(self.to_interface())
+    }
+}
+
+impl IRawElementProviderFragmentRoot_Impl for Root_Impl {
+    fn ElementProviderFromPoint(
+        &self,
+        x: f64,
+        y: f64,
+    ) -> windows::core::Result<IRawElementProviderFragment> {
+        let mut window = RECT::default();
+        // SAFETY: the window is alive on this thread.
+        unsafe { GetWindowRect(HWND(self.hwnd as _), &mut window)? };
+        let (x, y) = (
+            (x - f64::from(window.left)) as f32,
+            (y - f64::from(window.top)) as f32,
+        );
+        let over = with_state(self.hwnd, |state| {
+            state.layout.as_ref().and_then(|layout| hit(layout, x, y))
+        })?;
+        Ok(match over {
+            Some(command) => button(self.hwnd, command),
+            None => self.to_interface(),
+        })
+    }
+
+    fn GetFocus(&self) -> windows::core::Result<IRawElementProviderFragment> {
+        none()
+    }
+}
+
+impl IExpandCollapseProvider_Impl for Root_Impl {
+    fn Expand(&self) -> windows::core::Result<()> {
+        change(self.hwnd, |state| state.expanded = true)
+    }
+
+    /// Closes the pill at rest; a recording keeps it open.
+    fn Collapse(&self) -> windows::core::Result<()> {
+        change(self.hwnd, |state| {
+            state.expanded = false;
+            state.hovered = false;
+        })
+    }
+
+    fn ExpandCollapseState(&self) -> windows::core::Result<ExpandCollapseState> {
+        with_state(self.hwnd, |state| {
+            expand_state(state.model.is_some() || state.open())
+        })
+    }
+}
+
+impl Button_Impl {
+    /// The button's place in the pill's look now, or gone when the look has none.
+    fn at(&self) -> windows::core::Result<(Vec<Command>, D2D_RECT_F)> {
+        with_state(self.hwnd, |state| {
+            let layout = state.layout.as_ref()?;
+            let at = layout
+                .parts
+                .iter()
+                .find_map(|&(part, at)| (part == Part::Button(self.command)).then_some(at))?;
+            Some((buttons(layout), at))
+        })?
+        .ok_or_else(gone)
+    }
+}
+
+impl IRawElementProviderSimple_Impl for Button_Impl {
+    fn ProviderOptions(&self) -> windows::core::Result<ProviderOptions> {
+        Ok(ProviderOptions_ServerSideProvider | ProviderOptions_UseComThreading)
+    }
+
+    fn GetPatternProvider(
+        &self,
+        pattern: UIA_PATTERN_ID,
+    ) -> windows::core::Result<windows::core::IUnknown> {
+        if pattern == UIA_InvokePatternId {
+            Ok(self.to_interface::<IInvokeProvider>().into())
+        } else {
+            none()
+        }
+    }
+
+    fn GetPropertyValue(&self, property: UIA_PROPERTY_ID) -> windows::core::Result<VARIANT> {
+        self.at()?;
+        Ok(if property == UIA_ControlTypePropertyId {
+            VARIANT::from(UIA_ButtonControlTypeId.0)
+        } else if property == UIA_NamePropertyId {
+            VARIANT::from(button_name(self.command).as_str())
+        } else if property == UIA_AutomationIdPropertyId {
+            // The command's name, as the tray menu's item ids and the fixtures spell it.
+            let id = serde_json::to_value(self.command).unwrap_or_default();
+            VARIANT::from(id.as_str().unwrap_or_default())
+        } else if property == UIA_IsKeyboardFocusablePropertyId {
+            VARIANT::from(false)
+        } else {
+            VARIANT::default()
+        })
+    }
+
+    fn HostRawElementProvider(&self) -> windows::core::Result<IRawElementProviderSimple> {
+        none()
+    }
+}
+
+impl IRawElementProviderFragment_Impl for Button_Impl {
+    fn Navigate(
+        &self,
+        direction: NavigateDirection,
+    ) -> windows::core::Result<IRawElementProviderFragment> {
+        let (buttons, _) = self.at()?;
+        if direction == NavigateDirection_Parent {
+            return root(HWND(self.hwnd as _))
+                .ok_or_else(gone)?
+                .cast::<IRawElementProviderFragment>();
+        }
+        let index = buttons
+            .iter()
+            .position(|&c| c == self.command)
+            .ok_or_else(gone)?;
+        let next = if direction == NavigateDirection_NextSibling {
+            buttons.get(index + 1)
+        } else if direction == NavigateDirection_PreviousSibling {
+            index.checked_sub(1).and_then(|i| buttons.get(i))
+        } else {
+            None
+        };
+        next.map_or_else(none, |&command| Ok(button(self.hwnd, command)))
+    }
+
+    fn GetRuntimeId(&self) -> windows::core::Result<*mut SAFEARRAY> {
+        self.at()?;
+        runtime_id(self.command)
+    }
+
+    fn BoundingRectangle(&self) -> windows::core::Result<UiaRect> {
+        let (_, at) = self.at()?;
+        Ok(screen_rect(self.hwnd, &at))
+    }
+
+    fn GetEmbeddedFragmentRoots(&self) -> windows::core::Result<*mut SAFEARRAY> {
+        Ok(std::ptr::null_mut())
+    }
+
+    fn SetFocus(&self) -> windows::core::Result<()> {
+        Ok(())
+    }
+
+    fn FragmentRoot(&self) -> windows::core::Result<IRawElementProviderFragmentRoot> {
+        root(HWND(self.hwnd as _))
+            .ok_or_else(gone)?
+            .cast::<IRawElementProviderFragmentRoot>()
+    }
+}
+
+impl IInvokeProvider_Impl for Button_Impl {
+    /// The same command as a click, run after this call returns.
+    fn Invoke(&self) -> windows::core::Result<()> {
+        self.at()?;
+        let app = with_state(self.hwnd, |state| state.app.clone())?;
+        run(&app, self.command);
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        Island, Model, Paint, Size, Surface, buttons, clock, colorref, colour, contrast,
-        dark_buttons, dot, label, light, model, name, palette, place, size, toggle, toggle_text,
+        Command, Island, Layout, Look, Model, Paint, Part, Scene, Size, Surface, Tint, clock,
+        colour, contrast, dot, hit, label, layout, look, model, name, palette, render, shown, size,
+        toggle,
     };
     use crate::strings::s;
     use delia_audio::TrackStatus;
@@ -987,10 +2021,12 @@ mod tests {
     use delia_notes::RecorderStatus;
     use serde::Deserialize;
     use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
     use std::rc::Rc;
-    use windows::Win32::Foundation::{COLORREF, RECT};
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
     use windows::Win32::Graphics::Gdi::{
-        COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT,
+        COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT,
     };
 
     /// `shared/fixtures/recording/island.json`, read strictly: an unknown key or a missing one fails.
@@ -998,32 +2034,70 @@ mod tests {
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct Fixture {
         rules: Vec<String>,
-        island: Size,
+        pill: Size,
+        looks: Vec<LookCase>,
+        shown: Vec<ShownCase>,
         placements: Vec<Placement>,
-        buttons: Vec<Buttons>,
+        hits: Vec<Hit>,
         models: Vec<ModelCase>,
-        app_modes: Vec<AppMode>,
         contrasts: Vec<Contrast>,
         colours: Vec<Colours>,
     }
 
-    /// Rects are `[left, top, right, bottom]` in pixels.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct LookCase {
+        name: String,
+        recording: bool,
+        open: bool,
+        look: Look,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct ShownCase {
+        name: String,
+        recording: bool,
+        full_screen: bool,
+        shown: bool,
+    }
+
+    /// The layout's inputs and what it gives. Rects are `[left, top, right, bottom]`, the window's in virtual-screen
+    /// pixels, the capsule's and the parts' in the window's.
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct Placement {
         name: String,
+        look: Look,
+        paused: bool,
         work_area: [i32; 4],
         dpi: u32,
+        word: f32,
+        text_height: f32,
         window: [i32; 4],
+        capsule: [f32; 4],
+        parts: Vec<PartCase>,
     }
 
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct Buttons {
+    struct PartCase {
+        part: String,
+        rect: [f32; 4],
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Hit {
         name: String,
+        look: Look,
+        paused: bool,
+        work_area: [i32; 4],
         dpi: u32,
-        toggle: [i32; 4],
-        stop: [i32; 4],
+        word: f32,
+        text_height: f32,
+        point: [f32; 2],
+        button: Option<String>,
     }
 
     #[derive(Deserialize)]
@@ -1031,7 +2105,7 @@ mod tests {
     struct ModelCase {
         name: String,
         status: Status,
-        island: Option<Shown>,
+        pill: Option<Shown>,
     }
 
     /// A recorder report, in the shape of `tray-menu.json`.
@@ -1062,15 +2136,6 @@ mod tests {
         toggle: String,
     }
 
-    /// `value` is the `AppsUseLightTheme` DWORD's bytes, `null` when there is none, or `"unreadable"`.
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct AppMode {
-        name: String,
-        value: serde_json::Value,
-        light: bool,
-    }
-
     /// `flags` is `SPI_GETHIGHCONTRAST`'s `dwFlags`, `null` when they cannot be read.
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -1080,34 +2145,59 @@ mod tests {
         on: bool,
     }
 
-    /// Each part's colour is a brand token's name or a `GetSysColor` index's name.
+    /// Each part's colour: `black`, `white`, a dark-mode brand token's name or a `GetSysColor` index's name, with its
+    /// opacity.
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct Colours {
         name: String,
         contrast: bool,
-        light: bool,
+        look: Look,
         paused: bool,
-        background: String,
-        text: String,
-        dot: String,
-        dark_buttons: bool,
+        fill: (String, f32),
+        outline: (String, f32),
+        ink: (String, f32),
+        hover: (String, f32),
+        pressed: (String, f32),
+        active_ink: (String, f32),
+        stop: (String, f32),
+        dot: (String, f32),
     }
 
-    fn paint_name(paint: Paint) -> String {
+    fn tint_name(tint: Tint) -> (String, f32) {
         let system = [
             (COLOR_WINDOW, "COLOR_WINDOW"),
             (COLOR_WINDOWTEXT, "COLOR_WINDOWTEXT"),
             (COLOR_HIGHLIGHT, "COLOR_HIGHLIGHT"),
+            (COLOR_HIGHLIGHTTEXT, "COLOR_HIGHLIGHTTEXT"),
             (COLOR_GRAYTEXT, "COLOR_GRAYTEXT"),
         ];
-        match paint {
+        let name = match tint.paint {
+            Paint::Black => "black".to_string(),
+            Paint::White => "white".to_string(),
             Paint::Token(token) => token.to_string(),
             Paint::System(index) => system
                 .iter()
                 .find(|(known, _)| *known == index)
                 .map_or_else(|| format!("{index:?}"), |(_, name)| name.to_string()),
+        };
+        (name, tint.alpha)
+    }
+
+    fn part_name(part: Part) -> String {
+        match part {
+            Part::Dot => "dot".into(),
+            Part::Clock => "clock".into(),
+            Part::Button(command) => command_name(command),
         }
+    }
+
+    fn command_name(command: Command) -> String {
+        serde_json::to_value(command)
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string()
     }
 
     fn fixture() -> Fixture {
@@ -1117,10 +2207,11 @@ mod tests {
         .unwrap();
         assert_eq!(fixture.rules, ["R40"]);
         assert!(
-            !fixture.placements.is_empty()
-                && !fixture.buttons.is_empty()
+            !fixture.looks.is_empty()
+                && !fixture.shown.is_empty()
+                && !fixture.placements.is_empty()
+                && !fixture.hits.is_empty()
                 && !fixture.models.is_empty()
-                && !fixture.app_modes.is_empty()
                 && !fixture.contrasts.is_empty()
                 && !fixture.colours.is_empty(),
             "every kind of case has at least one"
@@ -1135,6 +2226,17 @@ mod tests {
             right,
             bottom,
         }
+    }
+
+    fn close(found: D2D_RECT_F, [left, top, right, bottom]: [f32; 4]) -> bool {
+        [
+            found.left - left,
+            found.top - top,
+            found.right - right,
+            found.bottom - bottom,
+        ]
+        .iter()
+        .all(|d| d.abs() < 0.001)
     }
 
     fn recorder_status(status: &Status) -> RecorderStatus {
@@ -1161,26 +2263,87 @@ mod tests {
 
     // spec: recording R40
     #[test]
-    fn the_island_hangs_from_the_top_centre_of_the_work_area_at_its_scale() {
+    fn a_recording_always_shows_and_otherwise_the_pointer_or_expand_opens_the_pill() {
+        for case in &fixture().looks {
+            assert_eq!(look(case.recording, case.open), case.look, "{}", case.name);
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn a_full_screen_app_hides_the_pill_at_rest_but_not_while_recording() {
+        for case in &fixture().shown {
+            assert_eq!(
+                shown(case.recording, case.full_screen),
+                case.shown,
+                "{}",
+                case.name
+            );
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_pill_rests_on_the_right_edge_of_the_work_area_with_its_parts_in_order() {
         let fixture = fixture();
         for case in &fixture.placements {
+            let found = layout(
+                case.look,
+                case.paused,
+                rect(case.work_area),
+                case.dpi,
+                &fixture.pill,
+                case.word,
+                case.text_height,
+            );
+            assert_eq!(found.window, rect(case.window), "{}: window", case.name);
+            assert!(
+                close(found.capsule, case.capsule),
+                "{}: capsule {:?}",
+                case.name,
+                found.capsule
+            );
             assert_eq!(
-                place(rect(case.work_area), case.dpi, &fixture.island),
-                rect(case.window),
-                "{}",
+                found
+                    .parts
+                    .iter()
+                    .map(|&(part, _)| part_name(part))
+                    .collect::<Vec<_>>(),
+                case.parts
+                    .iter()
+                    .map(|part| part.part.clone())
+                    .collect::<Vec<_>>(),
+                "{}: parts",
                 case.name
             );
+            for ((part, at), expected) in found.parts.iter().zip(&case.parts) {
+                assert!(
+                    close(*at, expected.rect),
+                    "{}: {} {at:?}",
+                    case.name,
+                    part_name(*part)
+                );
+            }
         }
     }
 
     // spec: recording R40
     #[test]
-    fn the_buttons_sit_at_the_right_end_with_equal_margins() {
+    fn a_point_hits_the_button_it_is_on_and_nothing_else() {
         let fixture = fixture();
-        for case in &fixture.buttons {
+        for case in &fixture.hits {
+            let found = layout(
+                case.look,
+                case.paused,
+                rect(case.work_area),
+                case.dpi,
+                &fixture.pill,
+                case.word,
+                case.text_height,
+            );
             assert_eq!(
-                buttons(case.dpi, &fixture.island),
-                [rect(case.toggle), rect(case.stop)],
+                hit(&found, case.point[0], case.point[1]).map(command_name),
+                case.button,
                 "{}",
                 case.name
             );
@@ -1189,15 +2352,39 @@ mod tests {
 
     // spec: recording R40
     #[test]
-    fn the_island_shows_only_while_a_recording_runs_paused_or_not() {
+    fn the_open_window_covers_the_resting_one_so_opening_never_makes_the_pointer_leave() {
+        let size = size();
+        for dpi in [96, 108, 120, 132, 144, 168, 192, 240, 288, 384] {
+            for work in [
+                rect([0, 0, 1920, 1040]),
+                rect([0, 0, 1920, 1041]),
+                rect([-2560, -300, 0, 1139]),
+            ] {
+                let rest = layout(Look::Rest, false, work, dpi, size, 0.0, 0.0).window;
+                let open = layout(Look::Open, false, work, dpi, size, 0.0, 0.0).window;
+                assert!(
+                    open.left <= rest.left
+                        && open.top <= rest.top
+                        && open.right >= rest.right
+                        && open.bottom >= rest.bottom,
+                    "{dpi} {work:?}: {open:?} around {rest:?}"
+                );
+            }
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_pill_shows_the_recording_paused_or_not() {
         for case in &fixture().models {
             let found = model(&recorder_status(&case.status));
-            let (Some(shown), Some(found)) = (&case.island, &found) else {
+            let (Some(shown), Some(found)) = (&case.pill, &found) else {
                 assert!(
-                    case.island.is_none() && found.is_none(),
+                    case.pill.is_none() && found.is_none(),
                     "{}: {found:?}",
                     case.name
                 );
+                assert_eq!(name(None), s::pill_name(), "{}", case.name);
                 continue;
             };
             assert_eq!(
@@ -1210,44 +2397,22 @@ mod tests {
                 case.name
             );
             assert_eq!(clock(found.elapsed_ms), shown.clock, "{}", case.name);
-            assert_eq!(dot(found), shown.dot, "{}", case.name);
+            assert_eq!(dot(found.paused), shown.dot, "{}", case.name);
             assert_eq!(
-                serde_json::to_value(toggle(found)).unwrap(),
-                shown.toggle.as_str(),
+                command_name(toggle(found.paused)),
+                shown.toggle,
                 "{}",
                 case.name
             );
             // The texts are the app's: the clock, with the catalog's words around it.
-            let (text, window, button) = if found.paused {
+            let (text, window) = if found.paused {
                 let paused = s::tray_paused(&shown.clock);
-                (paused.clone(), paused, s::record_resume())
+                (paused.clone(), paused)
             } else {
-                (
-                    shown.clock.clone(),
-                    s::tray_recording(&shown.clock),
-                    s::record_pause(),
-                )
+                (shown.clock.clone(), s::tray_recording(&shown.clock))
             };
             assert_eq!(label(found), text, "{}", case.name);
-            assert_eq!(name(found), window, "{}", case.name);
-            assert_eq!(toggle_text(found), button, "{}", case.name);
-        }
-    }
-
-    // spec: recording R40
-    #[test]
-    fn the_app_mode_is_light_unless_windows_says_dark() {
-        for case in &fixture().app_modes {
-            let read = match &case.value {
-                serde_json::Value::Null => Ok(None),
-                serde_json::Value::Array(bytes) => Ok(Some((
-                    4, // REG_DWORD
-                    bytes.iter().map(|b| b.as_u64().unwrap() as u8).collect(),
-                ))),
-                other if other == "unreadable" => Err(std::io::Error::other("unreadable")),
-                other => panic!("{}: an unknown value {other}", case.name),
-            };
-            assert_eq!(light(read), case.light, "{}", case.name);
+            assert_eq!(name(Some(found)), window, "{}", case.name);
         }
     }
 
@@ -1261,19 +2426,33 @@ mod tests {
 
     // spec: recording R40
     #[test]
-    fn a_contrast_theme_gives_the_island_windows_colours_and_buttons() {
-        for case in &fixture().colours {
-            let model = at(case.paused, 0);
-            let found = palette(case.contrast, &model);
+    fn the_pill_is_always_dark_and_a_contrast_theme_gives_it_windows_colours() {
+        let fixture = fixture();
+        for case in &fixture.colours {
+            let found = palette(case.contrast, case.look, case.paused, &fixture.pill);
             assert_eq!(
-                [found.background, found.text, found.dot].map(paint_name),
-                [&case.background, &case.text, &case.dot].map(String::clone),
-                "{}",
-                case.name
-            );
-            assert_eq!(
-                dark_buttons(case.contrast, case.light),
-                case.dark_buttons,
+                [
+                    found.fill,
+                    found.outline,
+                    found.ink,
+                    found.hover,
+                    found.pressed,
+                    found.active_ink,
+                    found.stop,
+                    found.dot
+                ]
+                .map(tint_name),
+                [
+                    &case.fill,
+                    &case.outline,
+                    &case.ink,
+                    &case.hover,
+                    &case.pressed,
+                    &case.active_ink,
+                    &case.stop,
+                    &case.dot
+                ]
+                .map(Clone::clone),
                 "{}",
                 case.name
             );
@@ -1282,40 +2461,53 @@ mod tests {
 
     // spec: recording R40
     #[test]
-    fn the_island_size_comes_from_shared_config() {
-        // Reading it fails the test when shared/config/presence.json does not hold island, with every key.
+    fn the_pill_size_comes_from_shared_config() {
+        // Reading it fails the test when shared/config/presence.json does not hold pill, with every key.
         let size = size();
-        // The buttons and the dot fit in the island, with room for the clock between them.
-        assert!(size.button_height_dip < size.height_dip && size.dot_dip < size.height_dip);
-        assert!(2 * size.button_width_dip + size.height_dip < size.width_dip);
+        // A button, the dot and the Stop disc fit in the open capsule, the bar is thinner than it, and every opacity
+        // is one.
+        assert!(size.button_dip < size.open_thickness_dip);
+        assert!(size.dot_dip < size.open_thickness_dip && size.stop_dip <= size.button_dip);
+        assert!(size.icon_dip < size.button_dip && size.stop_square_dip < size.stop_dip);
+        assert!(size.rest_thickness_dip < size.open_thickness_dip);
+        assert!(size.rest_length_dip > size.rest_thickness_dip);
+        for alpha in [
+            size.rest_alpha,
+            size.rest_outline_alpha,
+            size.open_alpha,
+            size.open_outline_alpha,
+            size.hover_alpha,
+            size.pressed_alpha,
+            size.stop_alpha,
+        ] {
+            assert!((0.0..=1.0).contains(&alpha), "{alpha}");
+        }
+        assert!(size.close_grace_ms > 0 && size.zone_dip > 0.0);
     }
 
-    // spec: recording R40. docs/brand/colours.md: the island's background, clock and dots are brand tokens.
+    // spec: recording R40. docs/brand/colours.md: the pill's ink and dots are dark-mode brand tokens.
     #[test]
-    fn the_island_draws_in_the_brand_colours_of_the_app_mode() {
-        for token in ["bg", "text", "muted", "recording"] {
-            assert_ne!(colour(true, token), colour(false, token), "{token}");
-        }
-        assert_eq!(colour(false, "bg"), 0x14141A);
-        assert_eq!(colour(true, "recording"), 0xBF263B);
-        assert_eq!(colorref(0x14141A), COLORREF(0x1A1414));
-        assert_eq!(colorref(0xBF263B), COLORREF(0x3B26BF));
+    fn the_pill_draws_in_the_dark_brand_colours() {
+        assert_eq!(colour("text"), 0xF7F3EE);
+        assert_eq!(colour("recording"), 0xFF4D5E);
+        assert_eq!(colour("muted"), 0xA6A1B8);
     }
 
     fn at(paused: bool, elapsed_ms: u64) -> Model {
         Model { paused, elapsed_ms }
     }
 
-    /// A surface that counts what the island does with it; dropping it counts as releasing the window.
+    /// A surface that counts what the pill does with it; dropping it counts as releasing the window.
     struct Fake {
         log: Rc<RefCell<Vec<String>>>,
     }
 
     impl Surface for Fake {
-        fn update(&mut self, model: &Model) {
-            self.log
-                .borrow_mut()
-                .push(format!("update {} {}", model.paused, model.elapsed_ms));
+        fn update(&mut self, model: Option<&Model>) {
+            self.log.borrow_mut().push(match model {
+                Some(model) => format!("update {} {}", model.paused, model.elapsed_ms),
+                None => "update rest".into(),
+            });
         }
     }
 
@@ -1327,52 +2519,275 @@ mod tests {
 
     // spec: recording R40
     #[test]
-    fn the_island_is_made_at_record_updated_by_reports_and_released_at_stop() {
+    fn the_switch_makes_and_releases_the_pill_and_reports_update_it() {
         let log = Rc::new(RefCell::new(Vec::new()));
-        let mut island = Island { surface: None };
-        let open = |model: &Model| {
-            log.borrow_mut()
-                .push(format!("open {} {}", model.paused, model.elapsed_ms));
+        let mut island = Island {
+            surface: None,
+            model: None,
+            on: false,
+        };
+        let open = |model: Option<&Model>| {
+            log.borrow_mut().push(match model {
+                Some(model) => format!("open {} {}", model.paused, model.elapsed_ms),
+                None => "open rest".into(),
+            });
             Some(Fake {
                 log: Rc::clone(&log),
             })
         };
-        island.follow(None, open);
-        assert!(log.borrow().is_empty(), "at rest nothing is made");
-        island.follow(Some(&at(false, 0)), open);
-        island.follow(Some(&at(false, 1000)), open);
-        island.follow(Some(&at(true, 2000)), open);
-        island.follow(Some(&at(false, 3000)), open);
-        island.follow(None, open);
-        island.follow(None, open);
+        // The launch with the switch on.
+        island.switch(true, open);
+        island.report(Some(at(false, 0)), open);
+        island.report(Some(at(true, 1000)), open);
+        island.report(None, open);
+        // Off releases it at once; a recording meanwhile makes nothing.
+        island.switch(false, open);
+        island.report(Some(at(false, 0)), open);
+        island.report(Some(at(false, 1000)), open);
+        // On during the recording shows it at once; Quit releases it.
+        island.switch(true, open);
+        island.switch(false, open);
         assert_eq!(
             *log.borrow(),
             [
-                "open false 0",
-                "update false 1000",
-                "update true 2000",
-                "update false 3000",
+                "open rest",
+                "update false 0",
+                "update true 1000",
+                "update rest",
+                "release",
+                "open false 1000",
                 "release"
             ]
         );
-        assert!(island.surface.is_none(), "nothing is held at rest");
-        // The next recording makes a new window.
-        island.follow(Some(&at(false, 0)), open);
-        assert_eq!(log.borrow().last().unwrap(), "open false 0");
+        assert!(island.surface.is_none(), "nothing is held once off");
     }
 
     // spec: recording R40
     #[test]
     fn a_window_that_could_not_be_made_is_tried_again_at_the_next_report() {
         let opened = Rc::new(RefCell::new(0));
-        let mut island = Island::<Fake> { surface: None };
-        let failing = |_: &Model| {
+        let mut island = Island::<Fake> {
+            surface: None,
+            model: None,
+            on: false,
+        };
+        let failing = |_: Option<&Model>| {
             *opened.borrow_mut() += 1;
             None
         };
-        island.follow(Some(&at(false, 0)), failing);
-        island.follow(Some(&at(false, 1000)), failing);
-        assert_eq!(*opened.borrow(), 2);
+        island.switch(true, failing);
+        island.report(Some(at(false, 0)), failing);
+        island.report(None, failing);
+        assert_eq!(*opened.borrow(), 3);
         assert!(island.surface.is_none());
+    }
+
+    /// The cargo target folder: `CARGO_TARGET_DIR`, else the one this test runs from.
+    fn target_dir() -> PathBuf {
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(
+            || {
+                let exe = std::env::current_exe().unwrap();
+                // target/<profile>/deps/<test>.exe
+                exe.ancestors().nth(3).unwrap().to_path_buf()
+            },
+            PathBuf::from,
+        )
+    }
+
+    /// The pixel at a point of the window, as B, G, R and premultiplied A.
+    fn pixel(bytes: &[u8], width: i32, x: f32, y: f32) -> [u8; 4] {
+        let at = ((y as i32 * width + x as i32) * 4) as usize;
+        bytes[at..at + 4].try_into().unwrap()
+    }
+
+    fn centre(at: D2D_RECT_F) -> (f32, f32) {
+        ((at.left + at.right) / 2.0, (at.top + at.bottom) / 2.0)
+    }
+
+    fn part(layout: &Layout, wanted: Part) -> D2D_RECT_F {
+        layout
+            .parts
+            .iter()
+            .find(|(part, _)| *part == wanted)
+            .unwrap()
+            .1
+    }
+
+    // spec: recording R40
+    #[test]
+    fn each_look_draws_into_pixels_without_a_window() {
+        let folder = target_dir().join("pill-looks");
+        std::fs::create_dir_all(&folder).unwrap();
+        let scene = |look, model: Option<Model>, hot, contrast, dpi| Scene {
+            look,
+            model,
+            hot,
+            pressed: None,
+            contrast,
+            work: rect([0, 0, 1920, 1040]),
+            dpi,
+        };
+        let looks = [
+            ("rest", scene(Look::Rest, None, None, false, 192)),
+            ("open", scene(Look::Open, None, None, false, 192)),
+            (
+                "open-record-hovered",
+                scene(Look::Open, None, Some(Command::Record), false, 192),
+            ),
+            (
+                "recording",
+                scene(Look::Recording, Some(at(false, 61_000)), None, false, 192),
+            ),
+            (
+                "recording-hours",
+                scene(
+                    Look::Recording,
+                    Some(at(false, 3_725_000)),
+                    None,
+                    false,
+                    192,
+                ),
+            ),
+            (
+                "paused-resume-hovered",
+                scene(
+                    Look::Recording,
+                    Some(at(true, 61_000)),
+                    Some(Command::Resume),
+                    false,
+                    192,
+                ),
+            ),
+            ("contrast-rest", scene(Look::Rest, None, None, true, 192)),
+            (
+                "contrast-open-hovered",
+                scene(Look::Open, None, Some(Command::Open), true, 192),
+            ),
+            (
+                "contrast-recording",
+                scene(Look::Recording, Some(at(false, 61_000)), None, true, 192),
+            ),
+            ("open-100", scene(Look::Open, None, None, false, 96)),
+        ];
+        for (file, scene) in &looks {
+            let (layout, pixels) = render(scene, size()).unwrap();
+            let bytes = pixels.bytes();
+            let width = pixels.width;
+            assert_eq!(
+                (width, pixels.height),
+                (
+                    layout.window.right - layout.window.left,
+                    layout.window.bottom - layout.window.top
+                ),
+                "{file}"
+            );
+            // The zone takes the pointer and shows nothing: alpha 1, no colour.
+            assert_eq!(pixel(bytes, width, 0.0, 0.0), [0, 0, 0, 1], "{file}: zone");
+            let (x, y) = centre(layout.capsule);
+            let inside = pixel(bytes, width, x, y);
+            if scene.contrast {
+                assert_eq!(inside[3], 255, "{file}: a contrast theme's pill is opaque");
+            } else if scene.look == Look::Rest {
+                let expected = (size().rest_alpha * 255.0).round() as i32;
+                assert!(
+                    (i32::from(inside[3]) - expected).abs() <= 1,
+                    "{file}: {inside:?}"
+                );
+            }
+            if let Some(model) = &scene.model {
+                // The dot's middle is the brand's dark recording or muted colour, or the theme's.
+                let (x, y) = centre(part(&layout, Part::Dot));
+                let [b, g, r, a] = pixel(bytes, width, x, y);
+                assert_eq!(a, 255, "{file}: dot");
+                if !scene.contrast {
+                    let rgb = (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b);
+                    assert_eq!(rgb, colour(dot(model.paused)), "{file}: dot");
+                }
+                // The clock lies inside its capsule.
+                let text = part(&layout, Part::Clock);
+                assert!(
+                    text.left >= layout.capsule.left && text.right <= layout.capsule.right,
+                    "{file}: clock"
+                );
+            }
+            // A button under the pointer shows a fill inside its disc, beside its icon.
+            for &(part, at) in &layout.parts {
+                if let Part::Button(command) = part
+                    && !scene.contrast
+                    && command != Command::Stop
+                {
+                    let (x, _) = centre(at);
+                    let [b, g, r, _] = pixel(bytes, width, x, at.top + (at.bottom - at.top) * 0.1);
+                    let lit = b > 0 || g > 0 || r > 0;
+                    assert_eq!(lit, scene.hot == Some(command), "{file}: {command:?}");
+                }
+            }
+            png(
+                &folder.join(format!("{file}.png")),
+                width,
+                pixels.height,
+                bytes,
+            );
+        }
+    }
+
+    /// Writes premultiplied B, G, R, A pixels as an uncompressed PNG, which needs no encoder, laid over a light top
+    /// half and a dark bottom half, as wallpapers would show the see-through pill.
+    fn png(path: &Path, width: i32, height: i32, bgra: &[u8]) {
+        let mut raw = Vec::new();
+        for (y, row) in bgra.chunks(width as usize * 4).enumerate() {
+            raw.push(0); // no filter
+            let back: u32 = if (y as i32) < height / 2 { 0xF0 } else { 0x30 };
+            for px in row.chunks(4) {
+                let over =
+                    |c: u8| (u32::from(c) + back * (255 - u32::from(px[3])) / 255).min(255) as u8;
+                raw.extend([over(px[2]), over(px[1]), over(px[0])]);
+            }
+        }
+        let mut zlib = vec![0x78, 0x01];
+        let mut blocks = raw.chunks(65_535).peekable();
+        while let Some(block) = blocks.next() {
+            zlib.push(u8::from(blocks.peek().is_none()));
+            let length = block.len() as u16;
+            zlib.extend(length.to_le_bytes());
+            zlib.extend((!length).to_le_bytes());
+            zlib.extend(block);
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for &byte in &raw {
+            a = (a + u32::from(byte)) % 65_521;
+            b = (b + a) % 65_521;
+        }
+        zlib.extend(((b << 16) | a).to_be_bytes());
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut chunk = |kind: &[u8], data: &[u8]| {
+            out.extend((data.len() as u32).to_be_bytes());
+            let mut body = kind.to_vec();
+            body.extend(data);
+            out.extend(&body);
+            out.extend(crc32(&body).to_be_bytes());
+        };
+        let mut header = (width as u32).to_be_bytes().to_vec();
+        header.extend((height as u32).to_be_bytes());
+        header.extend([8, 2, 0, 0, 0]); // 8-bit RGB
+        chunk(b"IHDR", &header);
+        chunk(b"IDAT", &zlib);
+        chunk(b"IEND", &[]);
+        std::fs::write(path, out).unwrap();
+    }
+
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &byte in data {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
     }
 }
