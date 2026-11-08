@@ -1,6 +1,6 @@
 import DeliaCore
 @testable import DeliaAudio
-import DeliaStore
+@testable import DeliaStore
 import Foundation
 import Synchronization
 import Testing
@@ -590,4 +590,56 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     _ = try await store.participate(enrolled, generation: "g4", source: .microphone)
     await #expect(throws: (any Error).self) { try await store.draftUnstarted(enrolled, title: "New note") }
     #expect(try await store.load(enrolled).header.status == .recording)
+}
+
+/// What reading a header line gave: the header, or the kind of its rejection.
+private enum HeaderOutcome: Equatable { case header(NoteHeader), newer, invalid, tooLarge, decoding, other }
+private func outcome(_ read: () throws -> NoteHeader) -> HeaderOutcome {
+    do { return .header(try read()) }
+    catch NoteFileError.newer { return .newer } catch NoteFileError.invalid { return .invalid }
+    catch NoteFileError.tooLarge { return .tooLarge } catch is DecodingError { return .decoding } catch { return .other }
+}
+/// A saved note's header line, as the listing reads it: every kind of field set.
+private func headerLine() throws -> String {
+    var note = StoredNote(header: NoteHeader(id: "1000", title: "Call", startMs: 1000, startLocal: "2026-11-06 10:00"))
+    note.header.endMs = 61_000; note.header.stopSamples = 960_000; note.header.status = .ready; note.header.recorded = [.microphone, .system]
+    note.header.sources[0].received = true; note.header.sources[0].devices = ["MacBook"]; note.header.sources[1].warnings = [.interrupted]
+    note.header.languageRevision = 1; note.header.runGeneration = "0F2B-run"; note.header.runSequence = 2; note.header.detectedLanguage = .ru
+    let data = try NoteCodec.encode(note, limit: 262144)
+    return String(decoding: data[..<data.firstIndex(of: 10)!], as: UTF8.self)
+}
+
+// spec: note R1 R3: a listed header's bytes are parsed once
+@Test func aListedHeaderIsParsedOnce() throws {
+    let line = Data(try headerLine().utf8)
+    let count = ParseCount()
+    let header = try NoteCodec.$parses.withValue(count) { try NoteCodec.header(line) }
+    let parses = count.value.withLock { $0 }
+    #expect(header.id == "1000" && parses == 1, "\(parses) parses")
+}
+
+// spec: note R1 R2 R3: the header reader rejects exactly what the full reader rejects in the same header, the same way
+@Test func theHeaderReaderRejectsWhatTheFullReaderRejects() throws {
+    let line = try headerLine()
+    let body = String(decoding: try JSONEncoder().encode(NoteBody()), as: UTF8.self)
+    func swap(_ old: String, _ new: String) -> String { precondition(line.contains(old), old); return line.replacingOccurrences(of: old, with: new) }
+    let variants = [line, swap(#""title":"Call""#, #""title":"Call","extra":1"#), swap(#""title":"Call""#, #""title":"Call","endMs":null"#),
+        swap(#""title":"Call""#, #""title":"Call","title":"Other""#), swap(#""startMs":1000"#, #""startMs":1000.5"#),
+        swap(#""startMs":1000"#, #""startMs":99999999999999999999"#), swap(#""schemaVersion":2"#, #""schemaVersion":3"#),
+        swap(#""schemaVersion":2"#, #""schemaVersion":3.0"#), swap(#""schemaVersion":2"#, #""schemaVersion":3,"x":1.5"#),
+        swap(#""title":"Call""#, #""title":"C\u0061ll\n\/""#), swap(#""title":"Call""#, "\"title\":\"C\u{1}ll\""),
+        swap(#""title":"Call""#, #""title":"C\xll""#), swap(#""title":"Call""#, #""title":"C\ud800ll""#),
+        swap(#""startLocal":"2026-11-06 10:00","#, ""), swap(#""title":"Call""#, #""title":5"#), swap(#""startMs":1000"#, #""startMs":true"#),
+        swap(#""status":"ready""#, #""status":"weird""#), swap(#""startMs":1000"#, #""startMs":-1"#),
+        swap(#""received":true"#, #""received":true,"more":[]"#), swap(#""warnings":["interrupted"]"#, #""warnings":null"#),
+        swap(#""recorded":["microphone","system"]"#, #""recorded":["microphone","microphone"]"#),
+        swap(#""title":"Call""#, #""title":"Сall""#), swap(#"{"header":"#, #"{"x":1,"header":"#), swap(#"{"header":"#, #"{ "header" :"#),
+        String(line.prefix(30)) + ",", "[1,2],", "{},", "\"header\","]
+    for text in variants {
+        let header = outcome { try NoteCodec.header(Data(text.utf8)) }
+        let full = outcome { try NoteCodec.decode(Data((text + "\n\"body\":" + body + "}\n").utf8)).header }
+        #expect(header == full, "\(text)")
+    }
+    var bad = Data(line.utf8); bad[bad.firstIndex(of: UInt8(ascii: "C"))!] = 0xFF
+    #expect(outcome { try NoteCodec.header(bad) } == outcome { try NoteCodec.decode(bad + Data(("\n\"body\":" + body + "}\n").utf8)).header })
 }
