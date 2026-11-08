@@ -99,12 +99,12 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
             guard current(expected,id:id) else {return};await restartLive()
         }
     }
-    /// Without speaker separation, runs skip the diarizer, and a note waiting for a missing one runs at once.
-    /// The returned task ends once the queue has taken the change.
+    /// Without speaker separation, runs skip the diarizer, and a note waiting for a missing one runs at once; with it
+    /// again, the queue waits for the diarizer again. The returned task ends once the queue has taken the change.
     @discardableResult public func separationEnabled(_ value:Bool)->Task<Void,Never> {
         parameters.needsDiarization=value
         let isDiarizer=loader.isDiarizer
-        return Task {if !value {await queue.stopWaiting(for:isDiarizer)}}
+        return Task {await queue.stopWaiting(for:value ? nil:isDiarizer)}
     }
     public func recovered(_ values:[ResumeCandidate]) {for value in values {captureFinished(value)}}
     public func captureRequested() {
@@ -163,6 +163,8 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     }
     private func modelChanged(_ set:String,generation:Int,state:ModelState) async {
         generations[set]=generation
+        // The diarizer is ready only when its steps ran, as on Run again after a Skip: separation is back.
+        if state == .ready,set==diarizerSet,!parameters.needsDiarization {await separationEnabled(true).value}
         // Observers hear of a ready set once the queue and live work have it, so nothing it starts comes after them.
         if state == .ready {ready.insert(set);await queue.modelReady(ModelReady(set:set,generation:generation));await restartLive()}
         else {ready.remove(set)}

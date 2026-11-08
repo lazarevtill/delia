@@ -277,6 +277,19 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         #expect(seen.started==1);#expect(decodes.withLock{$0}>warm)
     }
     // spec: setup R22 recording R33
+    @Test @MainActor func runningTheDiarizerAgainAfterASkipBringsSeparationBack() async throws {
+        let store=try store(),id=try await note(store),seen=Seen(),done=Door(),diarized=Mutex(0)
+        seen.ready=done
+        let c=coordinator(store,DecoderPool(plans:["engine":plan],factory:{_ in Words()}),seen,diarize:true,
+            diarizer:{diarized.withLock{$0+=1};return Turns(missing:{false})})
+        // The user skipped speaker separation, then ran its steps again, which made the diarizer ready.
+        await c.separationEnabled(false).value
+        try await ready(c,seen);try await ready(c,seen,"diarizer")
+        c.recovered([ResumeCandidate(id:id,endMs:3)]);await done.wait()
+        #expect(diarized.withLock{$0}==1)
+        #expect(try await store.load(id).body.speakers.contains{$0.name.hasPrefix("Person")})
+    }
+    // spec: setup R22 recording R33
     @Test @MainActor func skippingSeparationRunsANoteWaitingForTheDiarizerAtOnce() async throws {
         let store=try store(),id=try await note(store),seen=Seen(),done=Door(),held=Door()
         seen.ready=done

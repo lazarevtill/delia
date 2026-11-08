@@ -52,7 +52,9 @@ public actor TranscriptionQueue {
     /// Stops waiting for every set `skipped` names, as for the diarizer when speaker separation is skipped, and runs
     /// what can now run.
     /// A run already started without the change that then misses such a set runs again rather than waiting for it.
-    public func stopWaiting(for sets:@escaping @Sendable(String)->Bool) {
+    /// With nil, every set is waited for again, as when speaker separation comes back.
+    public func stopWaiting(for sets:(@Sendable(String)->Bool)?) {
+        guard let sets else {skipped={_ in false};return}
         let earlier=skipped;skipped={earlier($0) || sets($0)}
         waitingFor=waitingFor.mapValues{$0.filter{!sets($0)}};startNext()
     }
