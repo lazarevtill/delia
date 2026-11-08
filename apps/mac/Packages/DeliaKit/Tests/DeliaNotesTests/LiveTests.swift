@@ -228,3 +228,18 @@ private struct PublishFailed:Error {}
     try await runLive(pool:pool,key:"ultra",sources:[.microphone],config:lp,transcript:p,progress:LiveProgress(),inputs:inputs,clock:clock,catchUp:true)
     #expect(decoder.calls.withLock{$0}.map(\.count)==[32000]);#expect(decoder.calls.withLock{$0}.map(\.offset)==[0])
 }
+// spec: recording R34
+@Test(.timeLimit(.minutes(1))) func liveReportsEachClosedWindowBeforeDecodingIt() async throws {
+    let time=Mutex(0.0),decoder=Offsets(now:{time.withLock{$0}}),pool=DecoderPool(plans:["ultra":decoder.chunkPlan],factory:{_ in decoder})
+    let closed=Mutex([(start:Int,end:Int,silent:Bool,at:Double)]())
+    // Silence to 4.5 s, speech to 9.5 s, then a pause: one silent window, then one with speech.
+    @Sendable func level(_ i:Int)->Float {let s=seconds(i);return (4.5..<9.5).contains(s) ? 0.2:0}
+    let clock=LiveClock(now:{time.withLock{$0}},sleepUntil:{deadline in time.withLock{$0=deadline}})
+    let inputs=LiveInputs(read:{_ in TranscriptionSlice(start:0,samples:(0..<samples(time.withLock{$0})).map(level))},current:{time.withLock{$0}<10.1},
+        publish:{_,_ in},gap:{_,_ in},closed:{_,window in let at=time.withLock{$0};closed.withLock{$0.append((window.start,window.end,window.silent,at))}})
+    try await runLive(pool:pool,key:"ultra",sources:[.microphone],config:lp,transcript:p,progress:LiveProgress(),inputs:inputs,clock:clock)
+    let windows=closed.withLock{$0},calls=decoder.calls.withLock{$0}
+    #expect(windows.map(\.start)==[0,64000]);#expect(windows.map(\.end)==[64000,158400]);#expect(windows.map(\.silent)==[true,false])
+    // The window with speech is the one decoded, after it closed; the silent one is never decoded.
+    #expect(calls.map(\.offset)==[seconds(64000)]);#expect(calls.map(\.count)==[94400]);#expect(windows[1].at<=calls[0].at)
+}

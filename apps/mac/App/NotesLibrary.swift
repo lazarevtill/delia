@@ -178,7 +178,8 @@ func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.r
     transcription.noteSaved = publish
     saver.saved = publish
     transcription.availabilityChanged = { library.audioKeptChanged($0, $1) }
-    transcription.coordinator.liveWarning = { feed.liveWarning($0) }
+    let warned = transcription.coordinator.liveWarning
+    transcription.coordinator.liveWarning = { warned($0); feed.liveWarning($0) }
     let ended = recording.didBecomeIdle
     recording.didBecomeIdle = { ended?(); feed.ended(); live.recordingNoteID = nil }
 }

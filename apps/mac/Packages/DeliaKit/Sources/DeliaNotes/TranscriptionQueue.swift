@@ -15,6 +15,8 @@ public actor TranscriptionQueue {
     private var waitingFor:[String:Set<String>]=[:]
     private var pending:[PendingTranscription]=[],ready:[String:Int]=[:],blocked:[String:Int]=[:],completed=Set<String>(),liveActive=false
     private var active:(PendingTranscription,UUID,Task<Void,Never>)?
+    /// The sets no note waits for any more, as the diarizer once speaker separation is skipped.
+    private var skipped:@Sendable(String)->Bool = {_ in false}
     private let run:@Sendable(PendingTranscription)async throws->Void
     private let failed:@Sendable(PendingTranscription,String)async->Void
     private let unavailable:@Sendable(PendingTranscription,ModelAvailabilityError)async->Int
@@ -37,7 +39,19 @@ public actor TranscriptionQueue {
         guard event.generation>(blocked[event.set] ?? -1),event.generation>(ready[event.set] ?? -1) else {return}
         ready[event.set]=event.generation;startNext()
     }
-    public func modelUnavailable(_ set:String,generation:Int) {ready[set]=nil;blocked[set]=max(blocked[set] ?? -1,generation)}
+    /// Forgets readiness up to `generation`; a ready event of a newer one, as from a Retry while the loss was being
+    /// reported, stays.
+    public func modelUnavailable(_ set:String,generation:Int) {
+        if let current=ready[set],current<=generation {ready[set]=nil}
+        blocked[set]=max(blocked[set] ?? -1,generation)
+    }
+    /// Stops waiting for every set `skipped` names, as for the diarizer when speaker separation is skipped, and runs
+    /// what can now run.
+    /// A run already started without the change that then misses such a set runs again rather than waiting for it.
+    public func stopWaiting(for sets:@escaping @Sendable(String)->Bool) {
+        let earlier=skipped;skipped={earlier($0) || sets($0)}
+        waitingFor=waitingFor.mapValues{$0.filter{!sets($0)}};startNext()
+    }
     /// Recording stops the final run in progress, which goes back to the front of the queue, and holds the queue
     /// until it ends.
     public func recordingChanged(active:Bool) {liveActive=active;if active {self.active?.2.cancel()} else {startNext()}}
@@ -50,10 +64,14 @@ public actor TranscriptionQueue {
             var requeue=false,done=false
             do {try await self.run(item);done=true}
             catch let error as ModelAvailabilityError {
-                // Remove this cache *before* awaiting the second cache's invalidation.
-                await self.park(item,set:error.set)
-                let generation=await self.unavailable(item,error)
-                await self.modelUnavailable(error.set,generation:generation);requeue=true
+                // A skipped set parks nothing: the run goes again without it.
+                if await !self.isSkipped(error.set) {
+                    // Remove this cache *before* awaiting the second cache's invalidation.
+                    await self.park(item,set:error.set)
+                    let generation=await self.unavailable(item,error)
+                    await self.modelUnavailable(error.set,generation:generation)
+                }
+                requeue=true
             } catch {
                 if Task.isCancelled || error is CancellationError {requeue=true}
                 else {await self.failed(item,"transcription-failed")}
@@ -62,6 +80,7 @@ public actor TranscriptionQueue {
         }
         active=(item,ticket,task)
     }
+    private func isSkipped(_ set:String)->Bool {skipped(set)}
     private func park(_ item:PendingTranscription,set:String) {ready[set]=nil;waitingFor[key(item),default:[]].insert(set)}
     private func finished(_ item:PendingTranscription,ticket:UUID,requeue:Bool,done:Bool) {
         guard active?.1==ticket else {return};active=nil

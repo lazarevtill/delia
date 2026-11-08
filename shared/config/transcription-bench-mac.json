@@ -1,0 +1,23 @@
+{
+  "recordSeconds": 3600,
+  "blockSeconds": 0.02,
+  "hiddenSeconds": 60,
+  "catchUpPositions": [60, 120, 180, 240, 300, 360],
+  "timeoutSeconds": 30,
+  "checkMs": 10,
+  "maximumUncertaintyWhPerHour": 0.05,
+  "stopAfterSeconds": 0.2,
+  "stopLimitMs": 500,
+  "quietSeconds": 600,
+  "quietMaximumWakeups": 30,
+  "quietMaximumCpuSeconds": 0.05,
+  "scaleOpenRepeats": 5,
+  "scaleOpenTargetSeconds": 1,
+  "regressionAllowance": 0.2,
+  "denseLineMs": 500,
+  "denseWordsPerLine": 3,
+  "densePeople": 8,
+  "captureOnsetSeconds": 1,
+  "captureOnsetToleranceSeconds": 0.5,
+  "referenceMatchSeconds": 1
+}

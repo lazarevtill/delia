@@ -19,7 +19,8 @@ public struct LiveClock:Sendable {
     }
 }
 /// What the worker reads and tells: `current` is false once the recording, its language or the view changed; `gap`
-/// reports samples the buffer no longer held, `blank` a closed window that gave no words.
+/// reports samples the buffer no longer held, `blank` a closed window that gave no words, `closed` each window as it
+/// closes, before any decode of it.
 public struct LiveInputs:Sendable {
     public let read:@Sendable(CaptureSource)async throws->TranscriptionSlice
     public let current:@Sendable()async->Bool
@@ -27,10 +28,13 @@ public struct LiveInputs:Sendable {
     public let observed:@Sendable(CaptureSource,[LiveWord],Double)async->Void
     public let gap:@Sendable(CaptureSource,Int)async->Void
     public let blank:@Sendable(CaptureSource,Int)async->Void
+    public let closed:@Sendable(CaptureSource,LiveDecision)async->Void
     public init(read:@escaping @Sendable(CaptureSource)async throws->TranscriptionSlice,
         current:@escaping @Sendable()async->Bool,publish:@escaping @Sendable(CaptureSource,[NoteLine])async throws->Void,
         gap:@escaping @Sendable(CaptureSource,Int)async->Void,observed:@escaping @Sendable(CaptureSource,[LiveWord],Double)async->Void = {_,_,_ in},
-        blank:@escaping @Sendable(CaptureSource,Int)async->Void = {_,_ in}) {self.read=read;self.current=current;self.publish=publish;self.gap=gap;self.observed=observed;self.blank=blank}
+        blank:@escaping @Sendable(CaptureSource,Int)async->Void = {_,_ in},closed:@escaping @Sendable(CaptureSource,LiveDecision)async->Void = {_,_ in}) {
+        self.read=read;self.current=current;self.publish=publish;self.gap=gap;self.observed=observed;self.blank=blank;self.closed=closed
+    }
 }
 /// Each source's consumed position and live words, kept across Pause and Resume of one recording.
 public actor LiveProgress {
@@ -75,6 +79,7 @@ public actor LiveProgress {
                     decision=liveDecision(start:slice.start,audio:slice.samples,cursor:max(old,slice.start),config:config)
                 }
                 guard let window=decision else {continue}
+                await inputs.closed(source,window)
                 if !window.silent {
                     let from=window.start-slice.start,audio=Array(slice.samples[from..<(from+window.count)])
                     var words=try await pool.decode(lease,padded(audio,to:samples(config.minimumInputSeconds)),at:seconds(window.start),priority:.userInitiated)

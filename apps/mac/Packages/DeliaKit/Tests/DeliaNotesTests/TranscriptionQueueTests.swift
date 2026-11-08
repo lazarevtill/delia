@@ -147,6 +147,22 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         await q.recordingChanged(active:false);await done.wait()
         #expect(attempts.withLock{$0}==2)
     }
+    // spec: setup R21 R22
+    @Test func aFreshReadyDuringTheLossReportIsKept() async throws {
+        let reporting=Door(),proceed=Door(),runs=Mutex(0)
+        let q=TranscriptionQueue(run:{_ in
+            if runs.withLock({$0+=1;return $0})==1 {throw ModelAvailabilityError.unavailable("engine")}
+        },failed:{_,_ in Issue.record("a lost engine is not a failure")},unavailable:{_,_ in
+            await reporting.release();await proceed.wait();return 2
+        })
+        await q.modelReady(ModelReady(set:"engine",generation:1))
+        await q.enqueue(PendingTranscription(id:"1",revision:0,engineSet:"engine"));await reporting.wait()
+        // While the loss of generation 1 is reported as generation 2, a Retry's work reports generation 3 ready.
+        await q.modelReady(ModelReady(set:"engine",generation:3))
+        await proceed.release()
+        await q.waitForFinalRelease();await q.waitForFinalRelease()
+        #expect(runs.withLock{$0}==2)
+    }
     // spec: setup R15 R21 R22 recording R22
     @Test func parakeetDisappearingAfterReadyParksAndFreshReadyResumesExactlyOnce() async throws {
         let root=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -222,6 +238,34 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         // As a run cancelled after its ready save is queued again: nothing is admitted, failed or published.
         await c.queue.enqueue(PendingTranscription(id:id,revision:0,engineSet:"engine"));await c.queue.waitForFinalRelease()
         #expect(seen.saved.isEmpty && seen.started==0);#expect(try await store.load(id)==before)
+    }
+    // spec: setup R22 recording R33
+    @Test @MainActor func skippingSeparationRunsANoteWaitingForTheDiarizerAtOnce() async throws {
+        let store=try store(),id=try await note(store),seen=Seen(),done=Door(),held=Door()
+        seen.ready=done
+        let c=coordinator(store,DecoderPool(plans:["engine":plan],factory:{_ in Words()}),seen,diarize:true,
+            download:{set in if set=="diarizer" {await held.wait()}},diarizer:{Turns(missing:{true})})
+        try await ready(c,seen);await c.models.request("diarizer")
+        c.recovered([ResumeCandidate(id:id,endMs:3)])
+        try await until{seen.started==1};await c.queue.waitForFinalRelease()
+        #expect(try await store.load(id).header.status == .processing)
+        // Skip of speaker separation: the waiting note runs now, without the diarizer still downloading.
+        c.separationEnabled(false);await done.wait()
+        #expect(seen.started==2);#expect(try await store.load(id).header.status == .ready)
+        await held.release()
+    }
+    // spec: setup R22 recording R33
+    @Test @MainActor func skippingSeparationDuringARunStillFinishesTheNote() async throws {
+        let store=try store(),id=try await note(store),seen=Seen(),done=Door(),entered=Door(),held=Door(),hold=Mutex(false)
+        seen.ready=done
+        let pool=DecoderPool(plans:["engine":plan],factory:{_ in hold.withLock{$0} ? Words(entered:entered,held:held):Words()})
+        let c=coordinator(store,pool,seen,diarize:true,diarizer:{Turns(missing:{true})})
+        try await ready(c,seen);hold.withLock{$0=true}
+        c.recovered([ResumeCandidate(id:id,endMs:3)]);await entered.wait()
+        // Skip lands while the run, composed with speaker separation, is decoding; its diarizer then turns out missing.
+        await c.separationEnabled(false).value
+        await held.release();await done.wait()
+        #expect(seen.started==2);#expect(try await store.load(id).header.status == .ready)
     }
     // spec: setup R22 recording R33
     @Test @MainActor func aDiarizerStillOnItsWayIsWaitedForNotCancelled() async throws {

@@ -8,6 +8,8 @@ import DeliaAudio
 import DeliaSpeech
 import DeliaStore
 private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"live")
+/// The stamp each source's last window took when it closed, before its decode, for that window's publication.
+@MainActor private final class WindowStamps {var bySource:[CaptureSource:TranscriptStamp]=[:]}
 /// App-owned composition; callbacks do no model work on the Record/Stop stack.
 @MainActor public final class TranscriptionCoordinator {
     public let store:NoteStore,pool:DecoderPool
@@ -25,8 +27,11 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     private var reader:(@Sendable(CaptureSource)async throws->TranscriptionSlice)?
     public var runStarted:@MainActor (RunToken)->Void = {_ in}
     public var liveGap:@MainActor (CaptureSource,Int)->Void = {_,_ in}
-    /// A code when live work stops on a failure that is not the view, Pause, Stop or the language: `live-save-failed`.
+    /// A code when live work stops on a failure that is not the view, Pause, Stop or the language: `live-read-failed`,
+    /// `live-decode-failed`, `live-save-failed` or `live-failed`.
     public var liveWarning:@MainActor (String)->Void = {_ in}
+    /// Samples of a closed window that gave no words even after its recovery decode: speech the live view did not show.
+    public var liveBlank:@MainActor (CaptureSource,Int)->Void = {_,_ in}
     private var liveViewVisible=false,acceptsLive=false
     private var checkpoint=LiveProgress(),liveSequence=0,paused=false,ready=Set<String>()
     /// The latest generation each set's setup work reported.
@@ -51,6 +56,33 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         self.speakerNames=speakerNames;self.saved=saved;self.progress=progress;self.retained=retained;self.modelState=modelState
     }
     public var waiting:@MainActor (String,Bool)->Void = {_,_ in}
+    private var stamp:@MainActor (String)->TranscriptStamp? = {_ in nil}
+    private var observed:@MainActor (StoredNote,TranscriptStamp)->Bool = {_,_ in true}
+    private var selected:@MainActor ()->String? = {nil}
+    /// Shows every note this coordinator saves in `model`. `viewport` is the reader's place, read just before each update.
+    public func observe(_ model:TranscriptModel,viewport:@escaping @MainActor ()->(atBottom:Bool,anchor:ViewportAnchor?)) {
+        stamp={[weak model] in model?.stamp($0,count:3)}
+        observed={[weak model] note,stamp in let place=viewport();return model?.apply(note,stamp:stamp,wasAtBottom:place.atBottom,anchor:place.anchor) ?? true}
+        selected={[weak model] in model?.noteID}
+    }
+    /// Every publication takes its stamp before its work starts, so a result that arrives after the note was selected
+    /// again, or after a later publication, is not shown as it is. When that note is the selected one, it is read
+    /// again under a fresh stamp instead, so its latest saved state still shows; `reloads` bounds those reads.
+    private func deliver(_ note:StoredNote,_ stamp:TranscriptStamp?,reloads:Int=2) {
+        saved(note)
+        if let stamp,observed(note,stamp) {return}
+        if reloads>0,selected()==note.header.id {reload(note.header.id,reloads:reloads-1)}
+    }
+    /// Reads the selected note `id` again under a stamp taken before the read: for a selection made from a read that a
+    /// save may have overtaken, as of a recording or processing note.
+    public func refresh(_ id:String) {if selected()==id {reload(id,reloads:2)}}
+    private func reload(_ id:String,reloads:Int) {
+        let stamp=self.stamp(id)
+        Task {[weak self] in
+            guard let self,let note=try? await self.store.load(id) else {return}
+            self.deliver(note,stamp,reloads:reloads)
+        }
+    }
     /// Plan 4 sends the OR of recording-note inspector visibility and island hover-card visibility.
     /// Default false; opening a window or selecting a note alone is not live demand.
     public func setLiveViewVisible(_ visible:Bool) {
@@ -65,9 +97,13 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
             guard current(expected,id:id) else {return};await restartLive()
         }
     }
-    /// shortcut: a note already waiting for a missing diarizer keeps waiting for it after Skip, until the next launch
-    /// runs it again without speaker separation (R22); release it here if that wait matters.
-    public func separationEnabled(_ value:Bool){parameters.needsDiarization=value}
+    /// Without speaker separation, runs skip the diarizer, and a note waiting for a missing one runs at once.
+    /// The returned task ends once the queue has taken the change.
+    @discardableResult public func separationEnabled(_ value:Bool)->Task<Void,Never> {
+        parameters.needsDiarization=value
+        let isDiarizer=loader.isDiarizer
+        return Task {if !value {await queue.stopWaiting(for:isDiarizer)}}
+    }
     public func recovered(_ values:[ResumeCandidate]) {for value in values {captureFinished(value)}}
     public func captureRequested() {
         stopAccepting();changeRecording(true)
@@ -109,23 +145,26 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     /// Saves the note's language and its next revision first; a recording's live lines restart under it. The store
     /// refuses a change once Stop has saved its end (`invalidState`), and a failed save changes nothing.
     public func setLanguage(id:String,to language:MeetingLanguage) async throws {
-        let note=try await store.load(id)
+        let stamp=self.stamp(id),note=try await store.load(id)
         let updated=try await store.setLanguage(id,expectedRevision:note.header.languageRevision ?? 0,to:language)
-        saved(updated)
+        deliver(updated,stamp)
         if recordingID==id {revision=updated.header.languageRevision ?? 0;cancelLive();requestLive()}
     }
     /// Retry of a failed note or re-transcription of a ready one: refused while the engine is not ready, then admitted
     /// by the store, which saves processing, before it is queued.
     public func accept(id:String,purpose:RunPurpose) async throws {
         guard ready.contains(parameters.engineKey) else {throw ModelAvailabilityError.unavailable(parameters.engineKey)}
+        let stamp=self.stamp(id)
         let (_,note)=try await store.beginRun(id,generation:UUID().uuidString,purpose:purpose,length:{try recordedSampleCount($0)})
-        saved(note)
+        deliver(note,stamp)
         await queue.retry(PendingTranscription(id:id,revision:note.header.languageRevision ?? 0,engineSet:parameters.engineKey))
     }
     private func modelChanged(_ set:String,generation:Int,state:ModelState) async {
-        modelState(set,generation,state);generations[set]=generation
+        generations[set]=generation
+        // Observers hear of a ready set once the queue and live work have it, so nothing it starts comes after them.
         if state == .ready {ready.insert(set);await queue.modelReady(ModelReady(set:set,generation:generation));await restartLive()}
         else {ready.remove(set)}
+        modelState(set,generation,state)
     }
     /// A set that was ready and went missing or failed to load is forgotten until a Retry readies it again. A set
     /// still on its way, or failed and waiting for its Retry, keeps its work: its next ready wakes the note.
@@ -137,12 +176,14 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         return generation
     }
     private func noteFailed(_ request:PendingTranscription) async {
+        let stamp=self.stamp(request.id)
         guard let note=try? await store.load(request.id),(note.header.languageRevision ?? 0)==request.revision else{return}
         // NoteRunner persists actual pipeline failures. A stale/deleted request never damages another revision.
-        saved(note)
+        deliver(note,stamp)
     }
     private func process(_ request:PendingTranscription) async throws {
-        let note=try await store.load(request.id)
+        // The run's publication carries the stamp taken before any of its work.
+        let stamp=self.stamp(request.id),note=try await store.load(request.id)
         waiting(request.id,false)
         // A stale request is dropped, and a note already saved ready, as by a run cancelled after that save, never
         // runs again from the start.
@@ -151,13 +192,13 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
             let engine=try diarizer()
             return try await engine.diarize(total:total,read:{try readWav(url,offset:$0,count:$1)},progress:progress)
         },sweep:{[store,budget] in try await store.sweepAvailability(budget:budget)},publish:{[weak self] note in
-            await self?.publishCurrent(note)
+            await self?.publishCurrent(note,stamp:stamp)
         },started:{[weak self] token in await self?.runStarted(token)},progress:{[weak self] value in await self?.publishProgress(value)},retention:{[weak self] values in await self?.retained(values)})
         try await NoteRunner(store:store,pool:pool).run(id:request.id,purpose:.stopped,parameters:parameters,io:io,expected:RunExpectation(note.header))
     }
-    private func publishCurrent(_ note:StoredNote) async {
+    private func publishCurrent(_ note:StoredNote,stamp:TranscriptStamp?) async {
         guard let latest=try? await store.load(note.header.id),latest.header.runGeneration==note.header.runGeneration,
-              latest.header.languageRevision==note.header.languageRevision else{return};saved(latest)
+              latest.header.languageRevision==note.header.languageRevision else{return};deliver(latest,stamp)
     }
     private func publishProgress(_ event:RunProgress) async {
         guard (try? await store.runIsCurrent(event.token))==true else{return};progress(event)
@@ -168,33 +209,46 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         guard liveTask==nil,liveViewVisible,acceptsLive,!paused,ready.contains(parameters.engineKey),let id=recordingID,let reader else{return}
         let expected=epoch,capture=captureGeneration
         guard let note=try? await store.load(id),current(expected,id:id),liveTask==nil else{return}
-        revision=note.header.languageRevision ?? 0;let language=revision,checkpoint=checkpoint
-        let inputs=LiveInputs(read:reader,current:{[weak self] in await self?.current(expected,id:id) ?? false},publish:{[weak self] source,lines in
+        revision=note.header.languageRevision ?? 0;let language=revision,checkpoint=checkpoint,stamps=WindowStamps()
+        let inputs=LiveInputs(read:{source in
+            do {return try await reader(source)}
+            catch let error where error is CancellationError || Task.isCancelled {throw error}
+            catch {throw RunnerFailure("live-read-failed")}
+        },current:{[weak self] in await self?.current(expected,id:id) ?? false},publish:{[weak self] source,lines in
             guard let self else {throw CancellationError()}
-            try await self.publishLive(lines,source:source,expected:expected,id:id,capture:capture,language:language)
-        },gap:{[weak self] source,count in await self?.liveGap(source,count)})
+            try await self.publishLive(lines,source:source,expected:expected,id:id,capture:capture,language:language,stamps:stamps)
+        },gap:{[weak self] source,count in await self?.liveGap(source,count)},blank:{[weak self] source,count in await self?.blanked(source,count)},
+        closed:{[weak self] source,_ in await self?.windowClosed(source,id:id,stamps:stamps)})
         liveTask=Task(priority:.userInitiated) {
             await queue.waitForFinalRelease()
             guard current(expected,id:id) else{return}
             do {try await runLive(pool:pool,key:parameters.engineKey,sources:CaptureSource.allCases,config:liveConfig,
                 transcript:parameters.transcript,progress:checkpoint,inputs:inputs,clock:liveClock,catchUp:true)}
+            // Hiding the view, Pause, Stop or a language change ended it: nothing failed.
+            catch let error where error is CancellationError || Task.isCancelled {}
             catch let error as ModelAvailabilityError {_ = await invalidate(PendingTranscription(id:id,revision:language,engineSet:parameters.engineKey),error:error)}
-            // Capture and its WAVs go on; the view, Pause, Resume or the language starting live work again retries.
-            catch let failure as RunnerFailure {log.error("\(failure.code,privacy:.public)");liveWarning(failure.code)}
-            catch {} // Live lines are a preview: the final run after Stop transcribes the whole recording.
+            catch {
+                // Capture and its WAVs go on; the view, Pause, Resume or the language starting live work again retries.
+                let code=(error as? RunnerFailure)?.code ?? (error is SpeechError ? "live-decode-failed" : "live-failed")
+                log.error("\(code,privacy:.public)");liveWarning(code)
+            }
             if epoch==expected {liveTask=nil}
         }
     }
-    private func publishLive(_ lines:[NoteLine],source:CaptureSource,expected:UUID,id:String,capture:String,language:Int) async throws {
+    /// Its own diagnostic, apart from warnings and gaps: the window was consumed and the WAV keeps it for the final run.
+    private func blanked(_ source:CaptureSource,_ count:Int) {log.info("live-blank");liveBlank(source,count)}
+    /// A window's publication carries the stamp taken when it closed, before its decode.
+    private func windowClosed(_ source:CaptureSource,id:String,stamps:WindowStamps) {stamps.bySource[source]=stamp(id)}
+    private func publishLive(_ lines:[NoteLine],source:CaptureSource,expected:UUID,id:String,capture:String,language:Int,stamps:WindowStamps) async throws {
         guard current(expected,id:id),revision==language else {throw CancellationError()}
         // The sequence is taken before the save, so one that failed is never used again.
-        liveSequence+=1;let sequence=liveSequence
+        liveSequence+=1;let sequence=liveSequence,stamp=stamps.bySource[source]
         let note:StoredNote?
         do {note=try await store.replaceLive(id,captureGeneration:capture,languageRevision:language,sequence:sequence,
             source:source,lines:lines,speakers:speakerNames)}
         catch {throw RunnerFailure("live-save-failed")}
         // A refusal saved nothing: the recording, its Stop or its language moved on, so this worker is stale.
         guard let note else {throw CancellationError()}
-        guard current(expected,id:id),revision==language else{return};saved(note)
+        guard current(expected,id:id),revision==language else{return};deliver(note,stamp)
     }
 }

@@ -39,8 +39,9 @@ import DeliaStore
         #expect(bridge.start("model-parakeet"));bridge.changed("ultra",generation:1,state:.failed(code))
         #expect(reason==sentence && reason?.contains(code)==false)
         let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
-        try saveSetupState(dir,[("model-parakeet",.done)])
+        try saveSetupState(dir,["os-version","disk-space","mic-test","system-audio-test","model-parakeet"].map{($0,StepState.done)})
         let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")),modelSteps:steps)
+        setup.modelStart={_ in true};setup.start()
         setup.modelAvailability("ultra",state:.failed(code))
         #expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .failed(sentence))
     }
@@ -51,4 +52,42 @@ import DeliaStore
     try saveSetupState(dir,[("os-version",.done),("disk-space",.skipped)])
     let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")))
     #expect(setupSummaryText(setup)==S.setupSummary("2","4") && setupSummaryText(setup) != S.setupProgress("2","4"))
+}
+// spec: setup R4 R5 R8 R21
+@Test @MainActor func aFailedSetFailsItsDoneStepsInTheRunnerSoSkipCompletesSetup() throws {
+    let dir=try DataDir.at(FileManager.default.temporaryDirectory.appending(path:UUID().uuidString))
+    defer{try? FileManager.default.removeItem(at:dir.root)}
+    let steps=try JSONDecoder().decode([ModelStep].self,from:Data(#"[{"id":"model-parakeet","set":"ultra","load":false},{"id":"load-parakeet","set":"ultra","load":true}]"#.utf8))
+    try saveSetupState(dir,["os-version","disk-space","mic-test","system-audio-test","model-parakeet","load-parakeet"].map{($0,StepState.done)})
+    let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")),modelSteps:steps)
+    var started:[String]=[],skipped:[String]=[]
+    setup.modelStart={started.append($0);return true};setup.modelSkipped={skipped.append($0)}
+    setup.start()
+    // A set that was ready goes missing: its done steps fail in the runner itself, and no work starts without Retry.
+    setup.modelAvailability("ultra",state:.failed("model-unavailable"))
+    #expect(started.isEmpty);#expect(!setup.isComplete)
+    #expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .failed(S.setupFailModelMissing()))
+    setup.skip("model-parakeet")
+    #expect(setup.states.filter{$0.0.hasSuffix("-parakeet")}.allSatisfy{$0.1 == .skipped});#expect(setup.isComplete)
+    #expect(skipped==["model-parakeet"]);#expect(try loadSetupState(dir)["model-parakeet"] == .skipped)
+    // A skipped step stays skipped whatever its set reports later, and a refused Skip reports nothing.
+    setup.modelAvailability("ultra",state:.failed("model-load-failed"));#expect(setup.isComplete)
+    setup.skip("os-version");#expect(skipped==["model-parakeet"])
+}
+// spec: setup R5 R7 R21
+@Test @MainActor func aFailedSetKeepsItsSkippedStepsSkippedAndSaved() throws {
+    let dir=try DataDir.at(FileManager.default.temporaryDirectory.appending(path:UUID().uuidString))
+    defer{try? FileManager.default.removeItem(at:dir.root)}
+    let steps=try JSONDecoder().decode([ModelStep].self,from:Data(#"[{"id":"model-parakeet","set":"ultra","load":false},{"id":"load-parakeet","set":"ultra","load":true}]"#.utf8))
+    try saveSetupState(dir,["os-version","disk-space","mic-test","system-audio-test","model-parakeet"].map{($0,StepState.done)}+[("load-parakeet",.skipped)])
+    let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")),modelSteps:steps)
+    var started:[String]=[]
+    setup.modelStart={started.append($0);return true}
+    setup.start();#expect(setup.isComplete)
+    // The load the user skipped fails again, as at a launch's check: the skip stays, on screen and on disk.
+    setup.modelAvailability("ultra",state:.failed("model-load-failed"))
+    #expect(setup.states.first{$0.0=="load-parakeet"}?.1 == .skipped);#expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .done)
+    #expect(setup.isComplete);#expect(started.isEmpty)
+    let saved=try loadSetupState(dir)
+    #expect(saved["load-parakeet"] == .skipped);#expect(saved["model-parakeet"] == .done)
 }

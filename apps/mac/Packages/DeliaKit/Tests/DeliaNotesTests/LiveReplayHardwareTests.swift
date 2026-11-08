@@ -122,20 +122,24 @@ private final class Tail:Sendable {
         _=try await pool.decode(held,[Float](repeating:0.001,count:samples(live.minimumInputSeconds)),at:0,priority:.userInitiated)
         let warmed=log.now();log.list.withLock{$0.removeAll()}
         let firstSeen=Mutex([String:(source:CaptureSource,word:TimedWord,at:Double)]())
-        let fed=Mutex(0),blanks=Mutex([CaptureSource:Int]()),gaps=Mutex([CaptureSource:Int]()),cursors=Mutex([CaptureSource:[(at:Double,cursor:Int)]]())
+        let fed=Mutex(0),blanks=Mutex([CaptureSource:Int]()),gaps=Mutex([CaptureSource:Int]())
+        // Each window as the worker closed it, and each publication once its save returned, with their times.
+        let closed=Mutex([(source:CaptureSource,window:LiveDecision,at:Double)]()),published=Mutex([(source:CaptureSource,at:Double)]())
         let sequence=Mutex(0),progress=LiveProgress(),origin=log.origin
         let clock=LiveClock(now:{log.now()},sleepUntil:{try await ContinuousClock().sleep(until:origin.advanced(by:.seconds($0)))})
         let inputs=LiveInputs(read:{source in
-            let cursor=await progress.cursor(source),at=log.now()
-            cursors.withLock{$0[source,default:[]].append((at,cursor))};log.source.withLock{$0=source}
+            log.source.withLock{$0=source}
             return tails[source]!.slice
         },current:{fed.withLock{$0}<total},publish:{source,lines in
             let n=sequence.withLock{$0+=1;return $0}
             guard try await store.replaceLive(note.header.id,captureGeneration:"replay",languageRevision:0,sequence:n,source:source,lines:lines,
                 speakers:liveSpeakers(me:"Me",others:"Others")) != nil else {throw CancellationError()}
+            let at=log.now();published.withLock{$0.append((source,at))}
         },gap:{source,count in gaps.withLock{$0[source,default:0]+=count}},observed:{source,words,at in
             firstSeen.withLock {seen in for w in words where seen["\(source.rawValue)-\(w.id)"]==nil {seen["\(source.rawValue)-\(w.id)"]=(source,w.word,at)}}
-        },blank:{source,count in blanks.withLock{$0[source,default:0]+=count}})
+        },blank:{source,count in blanks.withLock{$0[source,default:0]+=count}},closed:{source,window in
+            let at=log.now();closed.withLock{$0.append((source,window,at))}
+        })
         // The feeder delivers `feed` samples per block, each block when its last sample is due.
         let start=log.now(),replayCPU=cpuSeconds()
         let feeder=Task.detached(priority:.userInitiated) {
@@ -156,7 +160,7 @@ private final class Tail:Sendable {
         let words=firstSeen.withLock{$0}.values.sorted{($0.source.rawValue,$0.word.start)<($1.source.rawValue,$1.word.start)}
         let reference=try String(contentsOf:setup.file.deletingPathExtension().appendingPathExtension("txt"),encoding:.utf8)
         var sources:[String:Any]=[:],windows:[[String:Any]]=[],overlaps=0,decodedSamples=0
-        let calls=log.list.withLock{$0},seen=cursors.withLock{$0}
+        let calls=log.list.withLock{$0},closures=closed.withLock{$0},publications=published.withLock{$0}
         for source in CaptureSource.allCases {
             let mine=words.filter{$0.source==source}
             let latency=mine.map{$0.at-(start+$0.word.end)}
@@ -183,24 +187,26 @@ private final class Tail:Sendable {
             sources[source.rawValue]=["latency":distribution(latency) as Any,"referenceMatched":matched,"errors":errors,"referenceWords":truth.count,"hypothesisWords":hypothesis.count,
                 "wer":Double(errors)/Double(max(1,truth.count)),"blankSeconds":seconds(blanks.withLock{$0[source] ?? 0}),
                 "gapSeconds":seconds(gaps.withLock{$0[source] ?? 0}),"largestBufferSeconds":seconds(tails[source]!.state.withLock{$0.largest})]
-            // A decode at the offset of the one before it is its blank recovery; a window ends where the next read finds the cursor.
-            var last:Calls.Call?,end=0
-            let finalCursor=await progress.cursor(source)
-            for call in calls where call.source==source {
-                let recovery=last.map{$0.offset==call.offset && $0.words==0} ?? false
-                let windowStart=samples(call.offset+0.000_01)
-                let windowEnd=seen[source]?.first{$0.at>call.end}?.cursor ?? finalCursor
-                if !recovery {if windowStart<end {overlaps+=1};end=windowEnd;decodedSamples+=windowEnd-windowStart}
-                windows.append(["source":source.rawValue,"offset":call.offset,"count":call.count,"decodeStart":call.start-start,"decodeEnd":call.end-start,
-                    "words":call.words,"recovery":recovery,"windowEnd":seconds(windowEnd)])
-                last=call
+            // Each closed window with its decodes (the first, then any blank recovery) between its closing and the next
+            // window's, and the source's first publication after its last decode.
+            let mineClosed=closures.filter{$0.source==source}
+            var end=0
+            for (n,item) in mineClosed.enumerated() {
+                let next=n+1<mineClosed.count ? mineClosed[n+1].at:Double.infinity
+                let decodes=calls.filter{$0.source==source && $0.start>=item.at && $0.start<next}
+                let publishedAt=decodes.last.flatMap{last in publications.first{$0.source==source && $0.at>=last.end && $0.at<=next}?.at}
+                if item.window.start<end {overlaps+=1};end=item.window.end
+                if !decodes.isEmpty {decodedSamples+=item.window.count}
+                windows.append(["source":source.rawValue,"start":seconds(item.window.start),"end":seconds(item.window.end),"silent":item.window.silent,
+                    "closed":item.at-start,"decodes":decodes.map{["start":$0.start-start,"end":$0.end-start,"count":$0.count,"words":$0.words]},
+                    "recoveries":max(0,decodes.count-1),"published":publishedAt.map{$0-start as Any} ?? NSNull()])
             }
         }
         let result:[String:Any]=["variant":setup.settings.variant,"set":key,"file":setup.file.lastPathComponent,"fileSHA256":try sha256(setup.file),
             "fileSeconds":seconds(setup.audio.count),"timelineSeconds":seconds(total),"shiftSeconds":seconds(setup.shift),"tailSeconds":seconds(setup.tail),
             "feedSeconds":seconds(setup.feed),"loadSeconds":loaded-loadStart,"warmSeconds":warmed-loaded,"replayWallSeconds":wall,"replayCPUSeconds":cpu,
             "processCPUSecondsFromLoad":cpuSeconds()-processStart,"decodes":calls.filter{$0.count>0}.count,
-            "recoveries":windows.filter{$0["recovery"] as? Bool==true}.count,"overlaps":overlaps,"decodedAudioRatio":Double(decodedSamples)/Double(2*total),
+            "recoveries":windows.map{$0["recoveries"] as? Int ?? 0}.reduce(0,+),"windowCount":windows.count,"overlaps":overlaps,"decodedAudioRatio":Double(decodedSamples)/Double(2*total),
             "apiInputRatio":Double(calls.map(\.count).reduce(0,+))/Double(2*total),"sources":sources,"windows":windows,
             "words":words.map{["source":$0.source.rawValue,"text":$0.word.text,"start":$0.word.start,"end":$0.word.end,"published":$0.at-start,"latency":$0.at-(start+$0.word.end)]}]
         try setup.write(result)
