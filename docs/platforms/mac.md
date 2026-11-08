@@ -213,6 +213,19 @@ Wait for this check to finish before reading its result. The required result is 
 
 The check exits after verifying the reopened window. Then run `python3 apps/mac/scripts/instance-check.py`. Both checks use isolated data and no generated keyboard or mouse input; they never remove the owner's setup state.
 
+`-DeliaTranscriptionCheck <report directory>` is the Debug app's transcription check, with the same report rules. It calls the controller's Record, and its Stop `stopAfterSeconds` (0.2 s) later, waits up to `readyTimeoutSeconds` (600 s) for the saved note to leave processing, and requires it ready, with its saved end the click's cutoff within `stopLimitMs` (500 ms) and every recorded WAV at its saved Stop length. It then measures the app itself for `quietSeconds` (600 s): its idle and interrupt wakeups from `proc_pid_rusage` and its CPU time from `getrusage`, within `quietMaximumWakeups` (30) and `quietMaximumCpuSeconds` (0.05 s). These values come from the bundled `transcription-bench-mac.json`. The result is `PASS transcription click-to-ready <s> note-end <ms> quiet <n> wakeups <s> cpu-s` or `FAIL transcription check`. A fresh check data folder has no models: clone them into its `models/` folder first, so the note's engine is verified and loaded instead of downloaded:
+
+```bash
+mkdir -p _prive/capture/run-check
+check_run=$(mktemp -d "$PWD/_prive/capture/run-check/transcription.XXXXXX")
+mkdir -p "$check_run/data" && cp -cR _prive/transcription/models-task10 "$check_run/data/models"
+app=apps/mac/DerivedData/Build/Products/Debug/Delia.app
+"$app/Contents/MacOS/Delia" -DeliaCheckData "$check_run/data" -DeliaTranscriptionCheck "$check_run/reports" -DeliaRunCheck "$check_run/window.txt"
+check_status=$?
+cat "$check_run"/reports/*/result.txt
+test "$check_status" -eq 0
+```
+
 ## Speech reference accuracy
 
 ### Retained engine acceptance

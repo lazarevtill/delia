@@ -8,6 +8,7 @@
   "maximumUncertaintyWhPerHour": 0.05,
   "stopAfterSeconds": 0.2,
   "stopLimitMs": 500,
+  "readyTimeoutSeconds": 600,
   "quietSeconds": 600,
   "quietMaximumWakeups": 30,
   "quietMaximumCpuSeconds": 0.05,

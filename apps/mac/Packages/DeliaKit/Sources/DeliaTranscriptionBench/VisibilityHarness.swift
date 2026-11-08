@@ -15,14 +15,14 @@ import DeliaNotes
 struct BenchSettings: Codable, Sendable {
     var recordSeconds: Int, blockSeconds: Double, hiddenSeconds: Int, catchUpPositions: [Int]
     var timeoutSeconds: Double, checkMs: Int, maximumUncertaintyWhPerHour: Double
-    var stopAfterSeconds: Double, stopLimitMs: Int, quietSeconds: Int, quietMaximumWakeups: Int, quietMaximumCpuSeconds: Double
+    var stopAfterSeconds: Double, stopLimitMs: Int, readyTimeoutSeconds: Double, quietSeconds: Int, quietMaximumWakeups: Int, quietMaximumCpuSeconds: Double
     var scaleOpenRepeats: Int, scaleOpenTargetSeconds: Double, regressionAllowance: Double
     var denseLineMs: Int, denseWordsPerLine: Int, densePeople: Int, captureOnsetSeconds: Double, captureOnsetToleranceSeconds: Double
     var referenceMatchSeconds: Double
     func validate() throws {
         func finite(_ values: Double...) -> Bool { values.allSatisfy { $0.isFinite && $0 > 0 } }
         guard recordSeconds >= 3600, finite(blockSeconds, timeoutSeconds, maximumUncertaintyWhPerHour, stopAfterSeconds,
-                  scaleOpenTargetSeconds, regressionAllowance, quietMaximumCpuSeconds, captureOnsetSeconds, captureOnsetToleranceSeconds, referenceMatchSeconds), blockSeconds <= 0.1,
+                  scaleOpenTargetSeconds, regressionAllowance, quietMaximumCpuSeconds, readyTimeoutSeconds, captureOnsetSeconds, captureOnsetToleranceSeconds, referenceMatchSeconds), blockSeconds <= 0.1,
               hiddenSeconds > 30, catchUpPositions.count >= 6, catchUpPositions.allSatisfy({ $0 >= hiddenSeconds }),
               checkMs > 0, maximumUncertaintyWhPerHour <= 0.05, stopLimitMs > 0, quietSeconds > 0, quietMaximumWakeups >= 0,
               scaleOpenRepeats > 1, denseLineMs > 0, denseWordsPerLine > 0, densePeople > 0 else { throw MetricError.invalid }
@@ -57,11 +57,6 @@ struct CatchUpReport: Codable {
     let trials: [CatchUpTrial], firstLine: Distribution, bothSources: Distribution
     let firstSuccessfulDecodePublishes: Bool, waitedForPause: Bool, coldOrReloaded: Bool, resident: Bool
     let cacheState: String // Reloaded keeps the existing compiled cache; no cold-compilation claim.
-}
-struct ShortStopReport: Codable {
-    let loadHeldAtStop: Bool, cutoffSamples: Int, stopSamples: Int, wavSamples: [String: Int], endMs: Int64
-    let stopSeconds: Double, liveLoads: Int, liveDecodes: Int, publications: Int, complete: Bool
-    let opened: Bool, finalization: String, cleanupPending: [String], cleanupFailures: Int
 }
 @MainActor private final class VisibilityObservation {
     var ready = false, failure = false, publications = 0, start: Double?, first: [String: Double] = [:], successful: [String: Int] = [:]
@@ -232,46 +227,6 @@ private struct ReplaySource {
         return CatchUpReport(trials: rows, firstLine: try Distribution(rows.map(\.firstLineSeconds)), bothSources: try Distribution(rows.map(\.bothSourcesSeconds)),
             firstSuccessfulDecodePublishes: immediate, waitedForPause: rows.contains { $0.wakesBeforePublication.values.contains { $0 > 0 } },
             coldOrReloaded: rows.contains { !$0.resident }, resident: rows.contains { $0.resident }, cacheState: "existing-compiled-cache")
-    }
-    /// Record with a visible live view whose model load is held, Stop `stopAfterSeconds` later, then let the load go:
-    /// Stop keeps its exact cutoff and the late load publishes nothing.
-    func shortStop(folder: URL, capture: CaptureConfig, name: String) async throws -> ShortStopReport {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let gate = DispatchSemaphore(value: 0), holding = Mutex(false), entered = Mutex(false)
-        let counters = VisibilityCounters(), observed = VisibilityObservation(), clock = LiveClock.continuous()
-        let (coordinator, _) = composition(counters, observed, clock, hold: {
-            guard holding.withLock({ $0 }) else { return }
-            entered.withLock { $0 = true }; gate.wait() // the load stays held until Stop has returned
-        })
-        try await prepared(coordinator, observed)
-        counters.reset(); holding.withLock { $0 = true }
-        let note = try await recording(0), origin = CaptureClock(), deadline = ContinuousClock.now + .seconds(settings.stopAfterSeconds)
-        let session = try CaptureSession(folder: folder, clock: origin, config: capture, name: name) { _ in }
-        coordinator.captureRequested(); coordinator.setLiveViewVisible(true)
-        let starting = Task { await session.start() }
-        coordinator.captureStarted(id: note.header.id, generation: "measurement", read: { source in
-            counters.value.withLock { $0.reads += 1 }; let slice = try await session.live(source)
-            return TranscriptionSlice(start: slice.start, samples: slice.samples)
-        })
-        try await Task.sleep(until: deadline)
-        let tick = mach_continuous_time(), stopStart = now()
-        coordinator.stopAccepting()
-        // As RecordingController does: the cutoff is the click's tick, taken first; the session stops at it once its
-        // start has returned, while the live load is still held.
-        let opened = await starting.value
-        let result: CaptureResult
-        do { result = try await session.stop(at: tick) } catch { holding.withLock { $0 = false }; gate.signal(); throw error }
-        let stopSeconds = now() - stopStart, heldAtStop = entered.withLock { $0 }
-        holding.withLock { $0 = false }; gate.signal()
-        coordinator.captureEnded(); await coordinator.drainLive()
-        var counts: [String: Int] = [:]
-        for source in CaptureSource.allCases { counts[source.rawValue] = try recordedSampleCount(folder.appending(path: source.file)) }
-        let use = counters.value.withLock { $0 }
-        return ShortStopReport(loadHeldAtStop: heldAtStop, cutoffSamples: origin.position(tick), stopSamples: result.samples, wavSamples: counts,
-            endMs: (Int64(result.samples) * 1000 + Int64(sampleRate) - 1) / Int64(sampleRate), stopSeconds: stopSeconds,
-            liveLoads: use.loads, liveDecodes: use.decodes, publications: observed.publications, complete: result.isComplete,
-            opened: opened, finalization: result.finalization == .complete ? "complete" : "incomplete",
-            cleanupPending: result.cleanupPendingSources.map(\.rawValue), cleanupFailures: result.cleanupFailures.count)
     }
 }
 func fileSHA256(_ url: URL, blockBytes: Int) throws -> String {
