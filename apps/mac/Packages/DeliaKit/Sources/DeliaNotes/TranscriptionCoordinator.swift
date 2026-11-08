@@ -8,6 +8,8 @@ import DeliaAudio
 import DeliaSpeech
 import DeliaStore
 private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"live")
+/// The stamp each source's last window took when it closed, before its decode, for that window's publication.
+@MainActor private final class WindowStamps {var bySource:[CaptureSource:TranscriptStamp]=[:]}
 /// App-owned composition; callbacks do no model work on the Record/Stop stack.
 @MainActor public final class TranscriptionCoordinator {
     public let store:NoteStore,pool:DecoderPool
@@ -180,7 +182,8 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         deliver(note,stamp)
     }
     private func process(_ request:PendingTranscription) async throws {
-        let note=try await store.load(request.id)
+        // The run's publication carries the stamp taken before any of its work.
+        let stamp=self.stamp(request.id),note=try await store.load(request.id)
         waiting(request.id,false)
         // A stale request is dropped, and a note already saved ready, as by a run cancelled after that save, never
         // runs again from the start.
@@ -189,12 +192,11 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
             let engine=try diarizer()
             return try await engine.diarize(total:total,read:{try readWav(url,offset:$0,count:$1)},progress:progress)
         },sweep:{[store,budget] in try await store.sweepAvailability(budget:budget)},publish:{[weak self] note in
-            await self?.publishCurrent(note)
+            await self?.publishCurrent(note,stamp:stamp)
         },started:{[weak self] token in await self?.runStarted(token)},progress:{[weak self] value in await self?.publishProgress(value)},retention:{[weak self] values in await self?.retained(values)})
         try await NoteRunner(store:store,pool:pool).run(id:request.id,purpose:.stopped,parameters:parameters,io:io,expected:RunExpectation(note.header))
     }
-    private func publishCurrent(_ note:StoredNote) async {
-        let stamp=self.stamp(note.header.id)
+    private func publishCurrent(_ note:StoredNote,stamp:TranscriptStamp?) async {
         guard let latest=try? await store.load(note.header.id),latest.header.runGeneration==note.header.runGeneration,
               latest.header.languageRevision==note.header.languageRevision else{return};deliver(latest,stamp)
     }
@@ -207,15 +209,16 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         guard liveTask==nil,liveViewVisible,acceptsLive,!paused,ready.contains(parameters.engineKey),let id=recordingID,let reader else{return}
         let expected=epoch,capture=captureGeneration
         guard let note=try? await store.load(id),current(expected,id:id),liveTask==nil else{return}
-        revision=note.header.languageRevision ?? 0;let language=revision,checkpoint=checkpoint
+        revision=note.header.languageRevision ?? 0;let language=revision,checkpoint=checkpoint,stamps=WindowStamps()
         let inputs=LiveInputs(read:{source in
             do {return try await reader(source)}
             catch let error where error is CancellationError || Task.isCancelled {throw error}
             catch {throw RunnerFailure("live-read-failed")}
         },current:{[weak self] in await self?.current(expected,id:id) ?? false},publish:{[weak self] source,lines in
             guard let self else {throw CancellationError()}
-            try await self.publishLive(lines,source:source,expected:expected,id:id,capture:capture,language:language)
-        },gap:{[weak self] source,count in await self?.liveGap(source,count)},blank:{[weak self] source,count in await self?.blanked(source,count)})
+            try await self.publishLive(lines,source:source,expected:expected,id:id,capture:capture,language:language,stamps:stamps)
+        },gap:{[weak self] source,count in await self?.liveGap(source,count)},blank:{[weak self] source,count in await self?.blanked(source,count)},
+        closed:{[weak self] source,_ in await self?.windowClosed(source,id:id,stamps:stamps)})
         liveTask=Task(priority:.userInitiated) {
             await queue.waitForFinalRelease()
             guard current(expected,id:id) else{return}
@@ -234,10 +237,12 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     }
     /// Its own diagnostic, apart from warnings and gaps: the window was consumed and the WAV keeps it for the final run.
     private func blanked(_ source:CaptureSource,_ count:Int) {log.info("live-blank");liveBlank(source,count)}
-    private func publishLive(_ lines:[NoteLine],source:CaptureSource,expected:UUID,id:String,capture:String,language:Int) async throws {
+    /// A window's publication carries the stamp taken when it closed, before its decode.
+    private func windowClosed(_ source:CaptureSource,id:String,stamps:WindowStamps) {stamps.bySource[source]=stamp(id)}
+    private func publishLive(_ lines:[NoteLine],source:CaptureSource,expected:UUID,id:String,capture:String,language:Int,stamps:WindowStamps) async throws {
         guard current(expected,id:id),revision==language else {throw CancellationError()}
         // The sequence is taken before the save, so one that failed is never used again.
-        liveSequence+=1;let sequence=liveSequence,stamp=self.stamp(id)
+        liveSequence+=1;let sequence=liveSequence,stamp=stamps.bySource[source]
         let note:StoredNote?
         do {note=try await store.replaceLive(id,captureGeneration:capture,languageRevision:language,sequence:sequence,
             source:source,lines:lines,speakers:speakerNames)}
