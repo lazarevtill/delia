@@ -22,7 +22,7 @@ def sample(*_):
         out.write("*** Sampled system activity (test) (500.00ms elapsed) ***\n")
         if mode != "missing-tasks":
             out.write("*** Running tasks ***\nName ID CPU ms/s samp ms/s User%\n")
-            name = "other-process" if mode == "missing-bench" else "delia-speech-bench"
+            name = "other-process" if mode == "missing-bench" else os.environ["TEST_PROCESS"]
             out.write(f"{name} 4242 100 100 95\n")
         out.write("**** Processor usage ****\nCPU Power: 100 mW\n")
         out.flush()
@@ -116,6 +116,9 @@ sample bench "$TEST_ROOT/capture.txt" "$TEST_PYTHON" "$TEST_ROOT/child.py" "$TES
 # on the Mac and on the Linux CI, not on Windows.
 @unittest.skipIf(os.name == "nt", "apps/mac/scripts/speech-energy.sh is a Mac script that needs POSIX process groups")
 class SpeechEnergyCapture(unittest.TestCase):
+    # The transcription bench's script sources this one and runs the same tests with its own script and process.
+    script, process = SCRIPT, "delia-speech-bench"
+
     def run_capture(self, mode, child_delay=0):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -125,11 +128,11 @@ class SpeechEnergyCapture(unittest.TestCase):
         sudo = root / "sudo"
         sudo.write_text(f"#!{sys.executable}\n" + SUDO)
         sudo.chmod(0o755)
-        env = dict(os.environ, TEST_ROOT=str(root), TEST_MODE=mode, TEST_PYTHON=sys.executable,
+        env = dict(os.environ, TEST_ROOT=str(root), TEST_MODE=mode, TEST_PYTHON=sys.executable, TEST_PROCESS=self.process,
                    TEST_CHILD_DELAY=str(child_delay), PATH=str(root) + os.pathsep + os.environ["PATH"])
         # A deliberately unterminated child must not keep communicate()'s pipes open after the script exits.
         with (root / "stdout.txt").open("w") as out, (root / "stderr.txt").open("w") as err:
-            process = subprocess.Popen(["bash", "-c", HARNESS, "test", str(SCRIPT)], cwd=ROOT,
+            process = subprocess.Popen(["bash", "-c", HARNESS, "test", str(self.script)], cwd=ROOT,
                                        env=env, stdout=out, stderr=err, start_new_session=True)
             try:
                 process.wait(timeout=15)
@@ -201,7 +204,7 @@ class SpeechEnergyCapture(unittest.TestCase):
         time.sleep((0.5 - time.time()) % 1)  # Start mid-second: bash's SECONDS counts whole seconds.
         start = time.monotonic()
         result = subprocess.run(["bash", "-c", 'source "$1"; timeout_seconds=1 poll_interval=0.02; sleep 5 & '
-            'status=0; await_exit $! || status=$?; kill $!; exit "$status"', "test", str(SCRIPT)],
+            'status=0; await_exit $! || status=$?; kill $!; exit "$status"', "test", str(self.script)],
             capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertGreaterEqual(time.monotonic() - start, 1)
@@ -217,7 +220,7 @@ class SpeechEnergyCapture(unittest.TestCase):
                 "pollIntervalSeconds": 0.03, "timeoutSeconds": 2}}))
             result = subprocess.run(["bash", "-c",
                 'source "$1"; load_settings "$2"; printf "%s\\n" "$identifier" "$runs" "$seconds_baseline" '
-                '"$sample_interval" "$poll_interval" "$timeout_seconds"', "test", str(SCRIPT), str(root)],
+                '"$sample_interval" "$poll_interval" "$timeout_seconds"', "test", str(self.script), str(root)],
                 capture_output=True, text=True, timeout=5)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.splitlines(), ["example.energy-test", "5", "7", "0.4", "0.03", "2"])

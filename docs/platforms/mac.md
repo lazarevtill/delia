@@ -180,6 +180,7 @@ Run these from the repository root. [Build](../operations/build.md) says how to 
 | `swift test --package-path apps/mac/Packages/DeliaCore` | Runs the pure rules' tests, the shared setup fixtures among them. |
 | `swift test --package-path apps/mac/Packages/DeliaKit` | Runs the store, audio, speech and model-download tests. |
 | `swift build --package-path apps/mac/Packages/DeliaKit -c release --product delia-speech-bench` | Builds the speech bench in Release ([Hardware tests](../development/hardware-tests.md)). |
+| `swift build --package-path apps/mac/Packages/DeliaKit -c release -Xswiftc -DDELIA_MEASUREMENTS --product delia-transcription-bench` | Builds the system transcription bench in Release ([Hardware tests](../development/hardware-tests.md#mac-transcription-bench)). |
 | `python3 apps/mac/scripts/check-capture-controller.py` | Tests the actual controllers with injected devices and isolated temporary storage, without launching AppKit. |
 | `python3 apps/mac/scripts/privacy-strings.py` | Generates localized InfoPlist.strings and usage descriptions in project.yml from the catalog; run after accessor generation and before XcodeGen. |
 | `xcodegen --spec apps/mac/project.yml` | Writes `Delia.xcodeproj` and its `Info.plist` next to `project.yml`; git ignores both. Run it after a change to `project.yml` and after adding or removing a source file. |

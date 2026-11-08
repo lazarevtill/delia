@@ -14,6 +14,8 @@ let package = Package(
         .library(name: "DeliaNotes", targets: ["DeliaNotes"]),
         // The engine stage's measurements; never linked by the app.
         .executable(name: "delia-speech-bench", targets: ["DeliaSpeechBench"]),
+        // The system stage's measurements over the production services; never linked by the app.
+        .executable(name: "delia-transcription-bench", targets: ["DeliaTranscriptionBench"]),
     ],
     dependencies: [
         .package(path: "../DeliaCore"),
@@ -40,6 +42,9 @@ let package = Package(
         // read a recording's WAVs. No module depends back on it.
         .target(name: "DeliaNotes", dependencies: ["DeliaCore", "DeliaStore", "DeliaSpeech", "DeliaAudio"]),
         .executableTarget(name: "DeliaSpeechBench", dependencies: ["DeliaSpeech", "DeliaAudio", "DeliaCore"]),
+        // The assembled capture, live, final and diarization path; its release build needs -DDELIA_MEASUREMENTS for
+        // capture's measurement-only replay.
+        .executableTarget(name: "DeliaTranscriptionBench", dependencies: ["DeliaNotes", "DeliaNet", "DeliaSpeech", "DeliaStore", "DeliaAudio", "DeliaCore"]),
         // The store tests write real WAVs with capture's writer and admit, recover and reconcile them with its WAV
         // functions, which the app passes to the store; the store itself never links audio.
         .testTarget(name: "DeliaStoreTests", dependencies: ["DeliaStore", "DeliaCore", "DeliaAudio"]),
@@ -49,6 +54,7 @@ let package = Package(
         // Windows crate's dev-dependencies do; the app never links speech to audio or store this way.
         .testTarget(name: "DeliaSpeechTests", dependencies: ["DeliaSpeech", "DeliaFluidDiarizer", "DeliaAudio", "DeliaStore", "DeliaCore"]),
         .testTarget(name: "DeliaSpeechBenchTests", dependencies: ["DeliaSpeechBench"]),
+        .testTarget(name: "DeliaTranscriptionBenchTests", dependencies: ["DeliaTranscriptionBench", "DeliaNotes", "DeliaNet", "DeliaSpeech", "DeliaStore", "DeliaAudio", "DeliaCore"]),
         // The queue tests write real WAVs with capture's writer, as a recording leaves them.
         .testTarget(name: "DeliaNotesTests", dependencies: ["DeliaNotes", "DeliaSpeech", "DeliaStore", "DeliaCore", "DeliaAudio"]),
         // loopback.py is the tests' local HTTP server, started with python3; it is not compiled.
