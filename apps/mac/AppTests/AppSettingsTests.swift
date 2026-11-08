@@ -70,6 +70,31 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     _ = holder
 }
 
+// recording R28: a new shortcut is reserved while its save runs, but does nothing until it is saved; a failed save
+// leaves only the old one working. Presses are handed to the dispatch directly: no keyboard event is sent.
+@MainActor @Test(.timeLimit(.minutes(1))) func anUnsavedShortcutIsReservedButOnlyTheSavedOneWorks() async throws {
+    _ = NSApplication.shared
+    var presses = 0
+    let registry = HotKey.Registry { presses += 1 }
+    let all = ["command", "shift", "option", "control"]
+    let old = Shortcut(keyCode: 3, modifiers: all, key: "F"), next = Shortcut(keyCode: 5, modifiers: all, key: "G")
+    #expect(registry.use(old) == nil)
+    let oldID = try #require(registry.current?.id)
+    let unhandled = OSStatus(eventNotHandledErr)
+    func press(_ id: UInt32?) -> OSStatus { HotKey.dispatch(EventHotKeyID(signature: HotKey.signature, id: id ?? 0)) }
+    var reserved = false, during: [OSStatus] = []
+    let refused = await registry.use(next, persist: {
+        reserved = registry.pending != nil; during = [press(registry.pending?.id), press(oldID)]; throw POSIXError(.EIO)
+    })
+    #expect(refused == .persist && reserved && during == [unhandled, noErr] && presses == 1)
+    #expect(registry.current?.id == oldID && registry.pending == nil)
+    reserved = false; during = []
+    #expect(await registry.use(next, persist: { reserved = registry.pending != nil; during = [press(registry.pending?.id), press(oldID)] }) == nil)
+    #expect(reserved && during == [unhandled, noErr] && presses == 2)
+    #expect(registry.current?.shortcut == next && press(registry.current?.id) == noErr && presses == 3)
+    #expect(press(oldID) == unhandled) // the old one is released once the new one is saved
+}
+
 // Mac design 12: a press runs the handler only for Delia's own signature and a registered id, and not while suspended.
 // The press is handed to the dispatch directly: no keyboard event is sent.
 @MainActor @Test func aPressRunsOnlyDeliasOwnRegisteredUnsuspendedHotKey() throws {

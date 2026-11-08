@@ -61,9 +61,12 @@ enum HotKeyError: Error, Equatable { case handler(OSStatus), taken(OSStatus), pe
     let id: UInt32
     private var reference: EventHotKeyRef?
     let shortcut: Shortcut
+    private let handler: () -> Void
 
-    init(_ shortcut: Shortcut, handler: @escaping () -> Void) throws(HotKeyError) {
-        self.shortcut = shortcut
+    /// `enabled: false` reserves the combination, so no other program takes it, while its presses do nothing until
+    /// `enable()`.
+    init(_ shortcut: Shortcut, enabled: Bool = true, handler: @escaping () -> Void) throws(HotKeyError) {
+        self.shortcut = shortcut; self.handler = handler
         id = Self.nextID; Self.nextID += 1
         let status = Self.installOnce()
         guard status == noErr else { throw .handler(status) }
@@ -72,8 +75,10 @@ enum HotKeyError: Error, Equatable { case handler(OSStatus), taken(OSStatus), pe
         let registered = RegisterEventHotKey(shortcut.keyCode, shortcut.carbonModifiers, hotKeyID, GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &reference)
         guard registered == noErr, let reference else { throw .taken(registered) }
         self.reference = reference
-        Self.handlers[id] = handler
+        if enabled { Self.handlers[id] = handler }
     }
+    /// A reserved registration's presses reach its handler from now on.
+    func enable() { Self.handlers[id] = handler }
     isolated deinit {
         if let reference { UnregisterEventHotKey(reference) }
         Self.handlers[id] = nil
@@ -104,18 +109,22 @@ enum HotKeyError: Error, Equatable { case handler(OSStatus), taken(OSStatus), pe
     /// One hot key and its replacement rule.
     @MainActor final class Registry {
         private(set) var current: HotKey?
+        /// The new key while its save runs: registered, so no other program takes it, but its presses do nothing yet.
+        private(set) var pending: HotKey?
         private(set) var failure: HotKeyError?
         private let handler: () -> Void
         init(handler: @escaping () -> Void) { self.handler = handler }
-        /// An unchanged combination is a no-op. Otherwise the new key is registered first, then `persist` runs while
-        /// both registrations exist; only then is the old one released. A registration or persistence failure
-        /// discards the candidate and keeps the old key and setting; the error is kept for Settings.
+        /// An unchanged combination is a no-op. Otherwise the new key is registered first, with its presses doing
+        /// nothing, then `persist` runs while both registrations exist; only once it is saved does the new key work and
+        /// the old one go. A registration or persistence failure discards the candidate and keeps the old key, which
+        /// alone works, and the setting; the error is kept for Settings.
         func use(_ shortcut: Shortcut, persist: () async throws -> Void) async -> HotKeyError? {
             if let current, current.shortcut.sameKeys(as: shortcut) { failure = nil; return nil }
             let next: HotKey
-            do { next = try HotKey(shortcut, handler: handler) } catch { failure = error; return error }
+            do { next = try HotKey(shortcut, enabled: false, handler: handler) } catch { failure = error; return error }
+            pending = next; defer { if pending === next { pending = nil } }
             do { try await persist() } catch { failure = .persist; return failure }
-            current = next; failure = nil; return nil
+            next.enable(); current = next; failure = nil; return nil
         }
         /// The same with nothing to save, as at launch.
         func use(_ shortcut: Shortcut) -> HotKeyError? {
