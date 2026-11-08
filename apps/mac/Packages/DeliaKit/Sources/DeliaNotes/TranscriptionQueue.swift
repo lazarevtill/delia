@@ -33,8 +33,12 @@ public actor TranscriptionQueue {
         guard !completed.contains(key(request)),active?.0 != request,!pending.contains(request) else {return}
         pending.removeAll{$0.id==request.id};pending.append(request);startNext()
     }
-    /// Queues an accepted Retry or re-transcription, which may repeat a revision already done.
-    public func retry(_ request:PendingTranscription) {completed.remove(key(request));enqueue(request)}
+    /// Queues an accepted Retry or re-transcription, which may repeat a revision already done or still ending: the store
+    /// has saved it processing, so it runs after the attempt in progress, never merged into it.
+    public func retry(_ request:PendingTranscription) {
+        completed.remove(key(request))
+        pending.removeAll{$0.id==request.id};pending.append(request);startNext()
+    }
     public func modelReady(_ event:ModelReady) {
         guard event.generation>(blocked[event.set] ?? -1),event.generation>(ready[event.set] ?? -1) else {return}
         ready[event.set]=event.generation;startNext()

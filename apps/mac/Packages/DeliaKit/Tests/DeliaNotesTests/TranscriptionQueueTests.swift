@@ -147,6 +147,20 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         await q.recordingChanged(active:false);await done.wait()
         #expect(attempts.withLock{$0}==2)
     }
+    // spec: recording R9 R30
+    @Test func aRetryAcceptedWhileItsFailedRunEndsIsKept() async throws {
+        let failedSaved=Door(),finish=Door(),runs=Mutex(0)
+        let q=TranscriptionQueue(run:{_ in
+            // The first run saves and publishes its failure, and its task has not ended yet.
+            if runs.withLock({$0+=1;return $0})==1 {await failedSaved.release();await finish.wait()}
+        },failed:{_,_ in},unavailable:{_,_ in 0})
+        let item=PendingTranscription(id:"1",revision:0,engineSet:"engine")
+        await q.modelReady(ModelReady(set:"engine",generation:1));await q.enqueue(item);await failedSaved.wait()
+        // Retry saves processing again under the same revision.
+        await q.retry(item);await finish.release()
+        await q.waitForFinalRelease();await q.waitForFinalRelease()
+        #expect(runs.withLock{$0}==2)
+    }
     // spec: setup R21 R22
     @Test func aFreshReadyDuringTheLossReportIsKept() async throws {
         let reporting=Door(),proceed=Door(),runs=Mutex(0)
