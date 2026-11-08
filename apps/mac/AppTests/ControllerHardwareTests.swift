@@ -21,6 +21,15 @@ private func git(_ checkout: URL, _ arguments: [String]) throws -> String {
     while process.isRunning { usleep(1000) }
     return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
 }
+/// The short Stop as a user's click: at `deadline`, whatever the loader is doing, never waiting for it; whether the
+/// live load was held at that moment comes back with the click's time.
+@MainActor func clickStop(at deadline: Double, now: () -> Double, sleep: (Double) async throws -> Void, held: () -> Bool,
+                          stop: () -> Void) async throws -> (click: Double, held: Bool) {
+    try await sleep(max(0, deadline - now()))
+    let click = now(), wasHeld = held()
+    stop()
+    return (click, wasHeld)
+}
 @MainActor private final class States { var ready = Set<String>(), failed = false }
 private struct ShortStopReport: Codable {
     let status: String, failure: String?, clickAfterRecordSeconds: Double, savedEndAfterStartMs: Int64, stopSamples: Int
@@ -80,10 +89,9 @@ private struct ShortStopReport: Codable {
         coordinator.setLiveViewVisible(true)
         holding.withLock { $0 = true }
         let recordAt = elapsed(); controller.record()
-        // The click comes `stopAfterSeconds` after Record and once the live load has started and is held.
-        try await wait(bench.readyTimeoutSeconds) { (entered.withLock { $0 } || controller.state == .idle) && elapsed() - recordAt >= bench.stopAfterSeconds }
-        let click = elapsed(), heldAtStop = entered.withLock { $0 }
-        controller.stop()
+        // The click comes `stopAfterSeconds` after Record, never later; the scenario needs the live load held by then.
+        let (click, heldAtStop) = try await clickStop(at: recordAt + bench.stopAfterSeconds, now: elapsed,
+            sleep: { try await Task.sleep(for: .seconds($0)) }, held: { entered.withLock { $0 } }, stop: { controller.stop() })
         try await wait(bench.readyTimeoutSeconds) { controller.state == .idle }
         let idle = elapsed()
         release()
@@ -98,10 +106,20 @@ private struct ShortStopReport: Codable {
         let output = (1...).lazy.map { dir.appending(path: "short-stop-\($0).json") }.first { !FileManager.default.fileExists(atPath: $0.path) }!
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(report).write(to: output, options: .withoutOverwriting)
-        #expect(heldAtStop, "the live load must be held when Stop is clicked")
+        #expect(heldAtStop, "the 0.2 s scenario needs the live load held when Stop is clicked; it was not")
         #expect(saved.header.status == .ready && ready != nil)
         #expect(abs(Double(end) - (click - recordAt) * 1000) <= Double(bench.stopLimitMs), "the saved end is the click's cutoff")
         #expect(!wavs.isEmpty && wavs.allSatisfy { $0 == saved.header.stopSamples }, "no WAV extends past the cutoff")
         #expect(saved.header.liveSequence == nil, "the late load published nothing")
     }
+}
+
+// spec: recording R13; the short Stop clicks at its own time, whatever the loader is doing, and says if the load was held.
+@MainActor @Test func theShortStopClicksAtItsTimeWhateverTheLoader() async throws {
+    var time = 0.0, stops: [Double] = []
+    let late = try await clickStop(at: 0.2, now: { time }, sleep: { time += $0 }, held: { time >= 1 }, stop: { stops.append(time) })
+    #expect(late.click == 0.2 && !late.held && stops == [0.2])
+    time = 0; stops = []
+    let early = try await clickStop(at: 0.2, now: { time }, sleep: { time += $0 }, held: { time >= 0.1 }, stop: { stops.append(time) })
+    #expect(early.click == 0.2 && early.held && stops == [0.2])
 }
