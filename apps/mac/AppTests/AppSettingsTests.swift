@@ -207,3 +207,39 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     runtime.choose { $0.recordCallSound = false }
     #expect(runtime.appSettings.value.recordCallSound && runtime.recording.notice == .choiceNotSaved)
 }
+
+// What the choice shows is only what a person would recognise: Automatic alone when the default input is a device
+// apps make; a chosen microphone beyond the list's limit is connected, not "not connected"; the line while the choice
+// is missing names the microphone actually recording, by its plain name, or none.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func theChoiceShowsOnlyNamesAPersonWouldRecognise() async throws {
+    let builtIn = AudioDevice(uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone", transport: "bltn", inputStreams: 1, aggregate: false)
+    let pods = AudioDevice(uid: "pods", name: "Anna's AirPods Pro", transport: "blea", inputStreams: 1, aggregate: false)
+    let aggregate = AudioDevice(uid: "agg", name: "Aggregate Device", transport: "grup", inputStreams: 2, aggregate: true)
+    let list = MicrophoneList(limit: 1, read: { AudioDevices(all: [builtIn, pods, aggregate], defaultInput: aggregate) })
+    await list.refresh()
+    #expect(list.automatic == nil)
+    #expect(list.options.map(\.uid) == ["BuiltInMicrophoneDevice"] && list.option("pods")?.name == "Anna's AirPods Pro")
+    #expect(list.option("agg") == nil && list.option("gone") == nil)
+    #expect(list.standIn("BuiltInMicrophoneDevice") == S.microphoneMacbook() && list.standIn("agg") == nil && list.standIn(nil) == nil)
+}
+
+// The headphones tip shows once per note: the first time that note's controls appear, until they go.
+// spec: recording R41
+@MainActor @Test func theHeadphonesTipShowsOncePerNote() {
+    let ui = UIState()
+    ui.tipAppeared("a"); #expect(ui.tipNote == "a")
+    ui.tipDisappeared("b"); #expect(ui.tipNote == "a")
+    ui.tipDisappeared("a"); #expect(ui.tipNote == nil)
+    ui.tipAppeared("a"); #expect(ui.tipNote == nil)
+    ui.tipAppeared("b"); #expect(ui.tipNote == "b")
+}
+
+// The controls' warnings and the muted microphone are plain and the Mac's own: no device, disk or Windows.
+// spec: recording R41
+@MainActor @Test func theControlsWarningsArePlainAndTheMacsOwn() {
+    let texts = CaptureWarning.allCases.map { warningText($0, name: S.recordSourceMicrophone()) } + [S.captureMicMuted()]
+    for text in texts {
+        #expect(["device", "disk", "Windows", "устройств", "диск"].allSatisfy { !text.localizedCaseInsensitiveContains($0) }, "\(text)")
+    }
+}

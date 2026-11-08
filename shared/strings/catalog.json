@@ -821,6 +821,55 @@
       "platforms": [
         "mac"
       ]
+    },
+    "microphone.fallback-other": {
+      "en": "“{0}” isn't connected, so Delia is using another microphone.",
+      "ru": "Нет связи с «{0}», поэтому Delia записывает через другой микрофон.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.interrupted": {
+      "en": "{0}: the sound was interrupted, so a little may be missing.",
+      "ru": "{0}: звук прерывался, часть могла пропасть.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.disconnected": {
+      "en": "{0}: it changed or was unplugged, so there may be a short gap.",
+      "ru": "{0}: подключение сменилось или пропало, в записи может быть короткий пропуск.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.unavailable": {
+      "en": "{0} couldn't be used, so it wasn't recorded.",
+      "ru": "{0}: не удалось включить, поэтому не записано.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.overrun": {
+      "en": "{0}: the Mac was too busy, so a little sound was lost.",
+      "ru": "{0}: Mac был слишком занят, поэтому немного звука потерялось.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.write-failed": {
+      "en": "{0}: Delia couldn't save some of the sound; check that the Mac has free space.",
+      "ru": "{0}: Delia не удалось сохранить часть звука; проверьте, есть ли на Mac свободное место.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.mic-muted": {
+      "en": "Your microphone sends only silence, so it may be muted; check its switch, or System Settings → Sound.",
+      "ru": "Микрофон передаёт только тишину, возможно, он выключен; проверьте его переключатель или «Системные настройки» → «Звук».",
+      "platforms": [
+        "mac"
+      ]
     }
   }
 }

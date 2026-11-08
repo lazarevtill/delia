@@ -1027,4 +1027,46 @@ enum S {
         let ru = "Delia не удалось сохранить ваш выбор, поэтому ничего не изменилось; попробуйте ещё раз."
         return pick(en, ru)
     }
+
+    static func microphoneFallbackOther(_ a0: String) -> String {
+        let en = "“{0}” isn't connected, so Delia is using another microphone."
+        let ru = "Нет связи с «{0}», поэтому Delia записывает через другой микрофон."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureWarningInterrupted(_ a0: String) -> String {
+        let en = "{0}: the sound was interrupted, so a little may be missing."
+        let ru = "{0}: звук прерывался, часть могла пропасть."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureWarningDisconnected(_ a0: String) -> String {
+        let en = "{0}: it changed or was unplugged, so there may be a short gap."
+        let ru = "{0}: подключение сменилось или пропало, в записи может быть короткий пропуск."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureWarningUnavailable(_ a0: String) -> String {
+        let en = "{0} couldn't be used, so it wasn't recorded."
+        let ru = "{0}: не удалось включить, поэтому не записано."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureWarningOverrun(_ a0: String) -> String {
+        let en = "{0}: the Mac was too busy, so a little sound was lost."
+        let ru = "{0}: Mac был слишком занят, поэтому немного звука потерялось."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureWarningWriteFailed(_ a0: String) -> String {
+        let en = "{0}: Delia couldn't save some of the sound; check that the Mac has free space."
+        let ru = "{0}: Delia не удалось сохранить часть звука; проверьте, есть ли на Mac свободное место."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureMicMuted() -> String {
+        let en = "Your microphone sends only silence, so it may be muted; check its switch, or System Settings → Sound."
+        let ru = "Микрофон передаёт только тишину, возможно, он выключен; проверьте его переключатель или «Системные настройки» → «Звук»."
+        return pick(en, ru)
+    }
 }

@@ -11,6 +11,7 @@ struct CaptureControls: View {
     let visible: Bool
     /// The menu has the microphone in its own submenu and no tip.
     var menu = false
+    private var shownNote: String? { if case .note(let id)? = library.selection { id } else { nil } }
     var body: some View {
         let recording = runtime.recording, permissions = runtime.permissions
         VStack(alignment: .leading) {
@@ -29,7 +30,8 @@ struct CaptureControls: View {
                     if !summary.newestLine.isEmpty { Text(summary.newestLine).lineLimit(2).font(.callout) }
                 }
             }
-            MicrophoneLines(runtime: runtime, tip: !menu)
+            // The tip belongs to the note shown, or on Home to the note being recorded.
+            MicrophoneLines(runtime: runtime, tipNote: menu ? nil : shownNote ?? runtime.feed.summary?.noteID)
             if !recording.message.isEmpty { Text(recording.message) }
             // The call's sound turned off has no line.
             ForEach(recording.snapshots.filter { $0.info.kind == .microphone || runtime.appSettings.value.recordCallSound }, id: \.info.kind) { source in
@@ -38,9 +40,9 @@ struct CaptureControls: View {
                 ProgressView(value: Double(source.level), total: 1).accessibilityLabel(name)
                 ForEach(source.info.warnings, id: \.self) { Text(warningText($0, name: name)) }
             }
-            if permissions.microphone == .unavailable { Text(S.notesWarningUnavailable(S.recordSourceMicrophone())) }
-            if permissions.system == .unavailable { Text(S.notesWarningUnavailable(S.recordSourceSystem())) }
-            if permissions.microphone == .muted { Text(S.setupFailMicMuted()) }
+            if permissions.microphone == .unavailable { Text(S.captureWarningUnavailable(S.recordSourceMicrophone())) }
+            if permissions.system == .unavailable { Text(S.captureWarningUnavailable(S.recordSourceSystem())) }
+            if permissions.microphone == .muted { Text(S.captureMicMuted()) }
             if permissions.microphoneAccess.needsSettings {
                 Text(S.captureMicDenied()); Button(S.captureOpenSettings()) { permissions.openSettings(.microphone) }.help(S.captureMicUsage())
             }

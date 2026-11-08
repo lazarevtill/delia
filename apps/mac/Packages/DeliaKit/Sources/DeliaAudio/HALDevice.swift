@@ -91,21 +91,23 @@ final class HALDevice: @unchecked Sendable {
     /// For the microphone: whether it follows the default input, is the preferred device, or the default because the
     /// preferred one is missing (recording R41).
     let binding: MicrophoneBinding
+    /// The capturing device's UID, so the window can name the microphone actually recording (recording R41).
+    let uid: String
     private var device: AudioObjectID { resources.device }
     private var tap: AudioObjectID { resources.tap }
     private var listeners: HALListeners { resources.listeners }
     private init(source: CaptureSource, format: AudioStreamBasicDescription,
-                 name: String, ring: PacketRing, resources: HALResources, binding: MicrophoneBinding) {
+                 name: String, ring: PacketRing, resources: HALResources, binding: MicrophoneBinding, uid: String) {
         self.source = source; self.format = format; self.name = name; self.ring = ring
-        self.resources = resources; self.binding = binding; resources.ring = ring
+        self.resources = resources; self.binding = binding; self.uid = uid; resources.ring = ring
     }
     convenience init(testSource: CaptureSource, format: AudioStreamBasicDescription, ring: PacketRing,
                      closing: @escaping @Sendable () -> Void = {}, calls: HALCalls = HALCalls(),
                      device: AudioObjectID = 0, tap: AudioObjectID = 0, proc: AudioDeviceIOProcID? = nil,
-                     binding: MicrophoneBinding = .followsDefault) {
+                     binding: MicrophoneBinding = .followsDefault, uid: String = "synthetic") {
         let resources = HALResources(source: testSource, calls: calls)
         resources.device = device; resources.tap = tap; resources.proc = proc; resources.closeAction = closing
-        self.init(source: testSource, format: format, name: "synthetic", ring: ring, resources: resources, binding: binding)
+        self.init(source: testSource, format: format, name: "synthetic", ring: ring, resources: resources, binding: binding, uid: uid)
     }
     func disable() { resources.lock.withLock { resources.startAllowed = false; ring.enable(false) } }
     func start() throws {
@@ -125,6 +127,7 @@ final class HALDevice: @unchecked Sendable {
             ? microphoneBinding(preferred: preferred, defaultDevice: defaultDevice, find: inputDevice(uid:)) : (defaultDevice, .followsDefault)
         guard current != 0 else { throw HALFailure(status: kAudioHardwareBadDeviceError) }
         let deviceName: CFString = try halRead(current, kAudioObjectPropertyName, initial: "" as CFString)
+        let deviceUID: CFString = try halRead(current, kAudioDevicePropertyDeviceUID, initial: "" as CFString)
         var tap: AudioObjectID = 0, device = current
         let resources = HALResources(source: source)
         var desc: CATapDescription?
@@ -132,7 +135,7 @@ final class HALDevice: @unchecked Sendable {
             let format: AudioStreamBasicDescription
             var stream: AudioStreamID = 0, firstChannel: UInt32 = 1
             if source == .system {
-                let uid: CFString = try halRead(current, kAudioDevicePropertyDeviceUID, initial: "" as CFString)
+                let uid = deviceUID
                 var pid = getpid(), own: AudioObjectID = 0, size = UInt32(MemoryLayout<AudioObjectID>.size)
                 var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslatePIDToProcessObject,
                     mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
@@ -173,7 +176,7 @@ final class HALDevice: @unchecked Sendable {
             let ring = try PacketRing(slots: config.writerQueue, frames: config.mac.ringFrames, format: format, number: number,
                 mapping: mapping, totalBuffers: layout.count)
             resources.device = device; resources.tap = tap
-            let handle = HALDevice(source: source, format: format, name: deviceName as String, ring: ring, resources: resources, binding: binding)
+            let handle = HALDevice(source: source, format: format, name: deviceName as String, ring: ring, resources: resources, binding: binding, uid: deviceUID as String)
             // Ownership has transferred: on a start failure the handle cleans itself up exactly once.
             device = 0; tap = 0
             // Device listeners are installed before the IOProc is registered or started. Their C callbacks only set flags.

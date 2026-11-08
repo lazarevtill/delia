@@ -44,12 +44,14 @@ func microphoneOption(_ device: AudioDevice, _ kind: MicrophoneKind) -> Micropho
         devices = await Task.detached(priority: .userInitiated) { read() }.value
     }
     var options: [MicrophoneOption] { microphoneChoices(devices.all, limit: limit).map { microphoneOption($0.device, $0.kind) } }
-    /// What Automatic uses now, by its plain name when it is one a person would recognise.
-    var automatic: MicrophoneOption? {
-        guard let input = devices.defaultInput else { return nil }
-        return microphoneKind(input).map { microphoneOption(input, $0) } ?? MicrophoneOption(uid: input.uid, name: input.name, symbol: "mic")
+    /// What Automatic uses now, when it is a microphone a person would recognise; otherwise Automatic shows alone.
+    var automatic: MicrophoneOption? { devices.defaultInput.flatMap { input in microphoneKind(input).map { microphoneOption(input, $0) } } }
+    /// A microphone a person would recognise, connected now, from every device, not only the ones the list shows.
+    func option(_ uid: String) -> MicrophoneOption? {
+        devices.all.first { $0.uid == uid }.flatMap { device in microphoneKind(device).map { microphoneOption(device, $0) } }
     }
-    func connected(_ uid: String) -> Bool { devices.all.contains { $0.uid == uid && $0.inputStreams > 0 } }
+    /// The plain name of the microphone recording now, by its capture UID, or nil for one a person would not recognise.
+    func standIn(_ uid: String?) -> String? { uid.flatMap { option($0)?.name } }
 }
 
 extension MicrophoneList {

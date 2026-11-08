@@ -17,8 +17,10 @@ struct MicrophonePicker: View {
             Label(list.automatic.map { S.microphoneAutomaticNow($0.name) } ?? S.microphoneAutomatic(), systemImage: "wand.and.stars")
                 .tag(String?.none)
             ForEach(list.options) { Label($0.name, systemImage: $0.symbol).tag(Optional($0.uid)) }
+            // A chosen microphone the list leaves out: connected but beyond its limit, or not connected at all.
             if let chosen, !list.options.contains(where: { $0.uid == chosen.uid }) {
-                Label(S.microphoneNotConnected(chosen.name), systemImage: "mic.slash").tag(Optional(chosen.uid))
+                if let connected = list.option(chosen.uid) { Label(connected.name, systemImage: connected.symbol).tag(Optional(chosen.uid)) }
+                else { Label(S.microphoneNotConnected(chosen.name), systemImage: "mic.slash").tag(Optional(chosen.uid)) }
             }
         }
         .task { await list.refresh() }
@@ -31,8 +33,7 @@ struct MicrophoneButton: View {
     @State private var open = false
     var body: some View {
         let list = runtime.microphones, chosen = runtime.appSettings.value.microphone
-        let current = chosen.map { c in list.options.first { $0.uid == c.uid } ?? MicrophoneOption(uid: c.uid, name: c.name, symbol: "mic.slash") }
-            ?? list.automatic
+        let current = chosen.map { c in list.option(c.uid) ?? MicrophoneOption(uid: c.uid, name: c.name, symbol: "mic.slash") } ?? list.automatic
         let label = S.captureSourceState(S.recordSourceMicrophone(), current?.name ?? S.microphoneAutomatic())
         Button { open = true } label: { Image(systemName: current?.symbol ?? "mic") }
             .accessibilityLabel(label)
@@ -42,24 +43,34 @@ struct MicrophoneButton: View {
     }
 }
 
-/// While the chosen microphone is missing, which one stands in; and the headphones tip until it is closed.
+/// While the chosen microphone is missing, the one actually recording instead; and the headphones tip, once per note,
+/// until it is closed for good.
 struct MicrophoneLines: View {
     let runtime: AppRuntime
-    /// The menu shows the stand-in line only.
-    let tip: Bool
+    /// The note whose controls these are; nil in the menu, which shows no tip.
+    let tipNote: String?
     var body: some View {
-        let settings = runtime.appSettings.value, list = runtime.microphones
-        if let chosen = settings.microphone, runtime.recording.state == .recording,
-           runtime.recording.snapshots.contains(where: { $0.info.kind == .microphone && $0.connected && $0.fallback }) {
-            Text(S.microphoneFallback(chosen.name, list.automatic?.name ?? S.microphoneAutomatic()))
-                .font(.caption).foregroundStyle(.secondary)
+        let settings = runtime.appSettings.value, list = runtime.microphones, ui = runtime.ui
+        let standIn = runtime.recording.state == .recording
+            ? runtime.recording.snapshots.first { $0.info.kind == .microphone && $0.connected && $0.fallback } : nil
+        if let chosen = settings.microphone, let standIn {
+            Group {
+                if let name = list.standIn(standIn.deviceUID) { Text(S.microphoneFallback(chosen.name, name)) }
+                else { Text(S.microphoneFallbackOther(chosen.name)) }
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            .task(id: standIn.deviceUID) { await list.refresh() } // the plain name of the device recording now
         }
-        if tip, !settings.tipHeadphonesDismissed, list.headphonesTip(chosen: settings.microphone?.uid) {
+        if let tipNote, ui.tipNote == tipNote, !settings.tipHeadphonesDismissed, list.headphonesTip(chosen: settings.microphone?.uid) {
             HStack {
                 Text(S.tipHeadphones()).font(.caption).foregroundStyle(.secondary)
                 Button { runtime.choose { $0.tipHeadphonesDismissed = true } } label: { Image(systemName: "xmark") }
                     .buttonStyle(.plain).accessibilityLabel(S.tipClose()).help(S.tipClose())
             }
         }
+        Color.clear.frame(width: 0, height: 0)
+            .onAppear { if let tipNote { ui.tipAppeared(tipNote) } }
+            .onChange(of: tipNote) { old, new in if let old { ui.tipDisappeared(old) }; if let new { ui.tipAppeared(new) } }
+            .onDisappear { if let tipNote { ui.tipDisappeared(tipNote) } }
     }
 }
