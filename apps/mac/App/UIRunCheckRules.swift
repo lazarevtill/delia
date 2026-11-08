@@ -32,6 +32,12 @@ enum UIRunCheckRules {
     static func shows(_ nodes: [AccessibilityNode], _ text: String) -> Bool {
         nodes.contains { $0.label.contains(text) || $0.value.contains(text) }
     }
+    /// Writes one of the check's diagnostic files. A write that fails is reported by its fixed code, and the check's
+    /// own result, pass or fail, stays as it is.
+    @discardableResult static func writeDiagnostic(_ data: Data, to url: URL,
+                                                   failed: (String) -> Void = { appLog.error("\($0, privacy: .public)") }) -> Bool {
+        do { try data.write(to: url); return true } catch { failed("ui-check-artifact-write"); return false }
+    }
     /// Why a visible text is not plain (docs/development/strings.md, Plain words on the Mac): a technical word or
     /// word start, a code, or a second sentence. Empty when it is plain.
     static func problems(_ text: String, _ plain: PlainWords) -> [String] {

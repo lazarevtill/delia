@@ -31,3 +31,16 @@ import Testing
         #expect(UIRunCheckRules.problems(text, plain).isEmpty, "\(text)")
     }
 }
+
+// spec: recording R34: a diagnostic file the UI check cannot write is reported by its fixed code and never thrown, so
+// the check's own result, pass or fail, stays as it is
+@MainActor @Test func aDiagnosticThatCannotBeWrittenIsReportedNotThrown() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var codes: [String] = []
+    #expect(UIRunCheckRules.writeDiagnostic(Data("FAIL at list\n".utf8), to: dir.appending(path: "failed.txt"), failed: { codes.append($0) }))
+    #expect(try String(contentsOf: dir.appending(path: "failed.txt"), encoding: .utf8) == "FAIL at list\n")
+    #expect(!UIRunCheckRules.writeDiagnostic(Data("x".utf8), to: dir.appending(path: "gone/failed.txt"), failed: { codes.append($0) }))
+    #expect(codes == ["ui-check-artifact-write"])
+}

@@ -27,11 +27,14 @@ struct UICheckConfig: Decodable {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window)
             do { try await run.all(scale: scale) }
             catch {
-                // The step that did not hold, for the owner; the check's own names only.
-                try? Data(("FAIL at " + run.step + "\n" + run.state + "\n").utf8).write(to: report.appending(path: "failed.txt"))
-                if let w = window() { try? accessibilityTree(w, descend: run.descend).write(to: report.appending(path: "failed-tree.txt"), atomically: true, encoding: .utf8) }
+                // The step that did not hold, for the owner; the check's own names only. These writes never change the
+                // failure the check reports.
+                UIRunCheckRules.writeDiagnostic(Data(("FAIL at " + run.step + "\n" + run.state + "\n").utf8), to: report.appending(path: "failed.txt"))
+                if let w = window() {
+                    UIRunCheckRules.writeDiagnostic(Data(accessibilityTree(w, descend: run.descend).utf8), to: report.appending(path: "failed-tree.txt"))
+                }
                 if let panel = NSApp.windows.first(where: { $0 is IslandPanel && $0.isVisible && $0.contentView != nil }) {
-                    try? accessibilityTree(panel).write(to: report.appending(path: "failed-island-tree.txt"), atomically: true, encoding: .utf8)
+                    UIRunCheckRules.writeDiagnostic(Data(accessibilityTree(panel).utf8), to: report.appending(path: "failed-island-tree.txt"))
                 }
                 throw error
             }
@@ -87,7 +90,7 @@ struct UICheckConfig: Decodable {
         try await island(String(count * 1000))
         try menu()
         if !unplain.isEmpty {
-            try (unplain.sorted().joined(separator: "\n") + "\n").write(to: report.appending(path: "plain.txt"), atomically: true, encoding: .utf8)
+            UIRunCheckRules.writeDiagnostic(Data((unplain.sorted().joined(separator: "\n") + "\n").utf8), to: report.appending(path: "plain.txt"))
         }
         try require(unplain.isEmpty, "plain")
         await runtime.saver.flush()
@@ -130,25 +133,25 @@ struct UICheckConfig: Decodable {
 
     // MARK: The list and the note, timed
 
-    /// The notes are listed first, as the app lists them once at launch (`readSeconds`); opening the window shows the
-    /// headers the library holds. The list counts from opening the window until the sidebar's accessibility tree holds
-    /// the newest row, measured at the start of the read that found it (the read itself is not counted); the note counts
+    /// The list counts from the start of the notes' listing, through opening the window and its drawing, until a read of
+    /// the sidebar's accessibility tree has found the newest row (`readSeconds` is the listing's share), after the
+    /// launch's own reads of the same files; the note counts
     /// once its first line has a laid-out frame and the window has drawn it, and the tree then shows it.
     private func listAndOpen(count: Int) async throws -> (read: Double, list: Double, open: Double) {
         let newest = "Synthetic \(count)", last = String(count * 1000)
-        let readStart = clock.now
-        await runtime.library.reload()
-        let readSeconds = seconds(readStart.duration(to: clock.now))
+        // The notes were written just now. The app reads every header at launch, in recovery and in the library's
+        // listing, before any window opens, so one untimed listing stands for the launch; the timed one still opens,
+        // reads and parses every header again.
+        _ = try await runtime.recording.store.list()
         let listStart = clock.now
+        await runtime.library.reload()
+        let readSeconds = seconds(listStart.duration(to: clock.now))
         show()
-        var shown = listStart
         try await until("list") {
-            let started = clock.now
-            guard let w = window(), UIRunCheckRules.shows(accessibilityNodes(w, stop: { n, _ in n.label.contains(newest) || n.value.contains(newest) }), newest)
-            else { return false }
-            shown = started; return true
+            guard let w = window() else { return false }
+            return UIRunCheckRules.shows(accessibilityNodes(w, stop: { n, _ in n.label.contains(newest) || n.value.contains(newest) }), newest)
         }
-        let listSeconds = seconds(listStart.duration(to: shown))
+        let listSeconds = seconds(listStart.duration(to: clock.now))
         let openStart = clock.now
         await runtime.library.select(last)
         try await until("open") { model.noteID == last && viewport.noteID == last && viewport.frames["l0"] != nil }

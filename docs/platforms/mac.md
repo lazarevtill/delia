@@ -132,7 +132,7 @@ Artifacts: `_prive/capture/power/quiet-1-top.txt`, `quiet-2-top.txt`, `quiet-3-t
 
 ## Setup on the Mac
 
-- Two automatic checks, `os-version` and `disk-space`, plus two external permission steps, `mic-test` and `system-audio-test`, all without dependencies, then four model steps from `shared/config/model-steps-mac.json`: `model-parakeet` and `model-diarizer` verify or download their set, showing the percent of its bytes, and `load-parakeet` and `load-diarizer` load it once ([Guided setup](../specs/setup.md) R21, R22). A failed model step says one plain sentence with Retry, such as “The model is no longer on this Mac; click Retry to download it again.”, never its code. The automatic checks start as soon as Delia does, whether the window is open or not, and run off the main thread. Permission steps use no automatic worker slot and become done only after their probe passes; Skip remains available. After every event, the main actor attempts to save the state synchronously. A save error is logged and does not roll back the runner.
+- Two automatic checks, `os-version` and `disk-space`, plus two external permission steps, `mic-test` and `system-audio-test`, all without dependencies, then four model steps from `shared/config/model-steps-mac.json`: `model-parakeet` and `model-diarizer` verify or download their set, showing the percent of its bytes, and `load-parakeet` and `load-diarizer` load it once ([Guided setup](../specs/setup.md) R21, R22). A failed model step says one plain sentence with Retry, such as “Some of what Delia needs is gone from this Mac; click Retry to download it again.”, never its code. The automatic checks start as soon as Delia does, whether the window is open or not, and run off the main thread. Permission steps use no automatic worker slot and become done only after their probe passes; Skip remains available. After every event, the main actor attempts to save the state synchronously. A save error is logged and does not roll back the runner.
 - `os-version` compares `ProcessInfo.operatingSystemVersion`, as `major.minor.patch`, with `minVersions.macos`.
 - `disk-space` reads the space available for important use on the data folder's volume, which counts what macOS frees on demand, and compares it with `minFreeDiskBytes`. A shortfall shows both sizes in gigabytes, rounded down to one decimal, in “Delia needs 2.0 GB free on your Mac and only 1.2 GB is free; make some space, then click Retry.”; a read that fails says “Delia couldn't check the space on your Mac; click Retry.” and logs only the error's code.
 - A saved state that cannot be read is not written at that launch, so its done and skipped steps are still there at the next one.
@@ -271,7 +271,7 @@ The script starts the app with `-DeliaCheckData <run>/data -DeliaUICheck <run>/r
 The check's runtime is synthetic. Its data folder must be new, absent or empty, or the launch stops as `check-data-invalid` before any controller exists (`requireFreshCheckData`), so a folder another run left, with notes to recover or model sets to check, is never touched. Recovery, the retention sweep and the launch's model check (`reconcileModels: false`) do not run, so nothing is downloaded. Setup does not start, and there is no permission probe, first-run note, login registration, global hot key, recheck on activation, or island fed by the recording feed. Nothing records. SwiftUI builds its accessibility nodes only once an assistive client asks for them, so the check asks Delia itself, through the client API on its own process, which needs no Accessibility permission. It reads the tree through the window's own accessibility calls (`apps/mac/App/WindowSnapshot.swift`), as VoiceOver reads it, a form control's title included. The steps, each of which fails the check:
 
 1. It saves `uiNotes` ready notes of `uiLines` lines (`shared/config/mac-capture-checks.json`), or `scaleNotes` with the newest at `scaleLines` lines in the scale mode, and four older ones for the page's messages: one with source warnings, a failed run, a run whose recording is gone, and a draft.
-2. It lists the notes and opens the window. The list counts once the sidebar's tree holds the newest row, measured at the start of the read that found it.
+2. It lists the notes and opens the window. The list counts from the start of the listing, through opening the window and its drawing, until a read of the sidebar's tree has found the newest row; `readSeconds` is the listing's share.
 3. It selects the newest note through `NotesLibrary.select`. The note counts once its first line has a laid-out frame and the window has drawn. The tree must hold that line, My notes, Export as Text…, Show Transcript and the sidebar's label. It writes `tree.txt` and `window.png`.
 4. It scrolls through `TranscriptViewport` and reads the view's real scroll geometry. Each time, the reader's line and offset must be kept, and the view must really be there:
    - It scrolls to line 2 plus 15 points, and Jump to live must show.
@@ -291,9 +291,9 @@ The check's runtime is synthetic. Its data folder must be new, absent or empty, 
 7. It shows a synthetic recording on the island. It gives the island its own visibility and hover inputs, as the island's tests do, because a locked screen occludes every window. It reads the card: the mascot's label, the line, Stop, Pause and Open note. No capture runs, so the card shows no source rows. Then it reads notes-ready. It writes `island-tree.txt` and `island.png`.
 8. It reads the app's menu: New note ⌘N, Record ⌘R, Export as Text… ⌘E, Show Transcript ⌥⌘T, Settings ⌘, and About Delia. It writes `menu.txt`.
 9. Every label and value it read, and those menu titles, must pass `shared/config/plain-language.json` ([Strings](../development/strings.md#plain-words-on-the-mac)). Any that does not is listed in `plain.txt`.
-10. It writes `timings.json`: `notes`, `listSeconds`, `openSeconds`, `scale` and `build`. In the scale mode, both must be at most `scaleSeconds` (1 s).
+10. It writes `timings.json` as soon as the two are measured: `notes`, `readSeconds`, `listSeconds`, `openSeconds`, `scale` and `build`. In the scale mode, `listSeconds` and `openSeconds` must each be at most `scaleSeconds` (1 s).
 
-The result is `<reports>/<uuid>/result.txt`, from the capture check's report writer (`CaptureRunCheck.execute`). A pass reads `PASS UI select line close reopen anchor`, and the process exits 0. A failure also writes three files:
+The result is `<reports>/<uuid>/result.txt`, from the capture check's report writer (`CaptureRunCheck.execute`). A pass reads `PASS UI select line close reopen anchor`, and the process exits 0. A failure also writes three files, and a file it cannot write is logged as `ui-check-artifact-write` without changing the result:
 
 - `failed.txt`: the step, and the transcript's and viewport's ids, counts and positions;
 - `failed-tree.txt`;
@@ -301,13 +301,30 @@ The result is `<reports>/<uuid>/result.txt`, from the capture check's report wri
 
 The window's own views draw `window.png`, so materials and vibrant text come out darker than on screen. Use the image for the layout, not the colours.
 
-Measured on the owner's Apple M3 Mac15,3, macOS 27.0.1 (26A434), on AC power with the screen locked, with the Release build `scale`, 10,004 notes and a 14,400-line note:
+Measured on the owner's Apple M3 Mac15,3, macOS 27.0.1 (26A434), on AC power with the screen locked and other builds running, with the Release build `scale`, 10,004 notes and a 14,400-line note, three runs:
 
-- The app's listing of the headers, as at launch, took 0.715 s.
-- Opening the window showed the newest row 0.311 s later.
-- The two-hour note opened in 0.411 s.
+- The list showed in 0.673 to 0.719 s, from the listing's start to the read that found the newest row. The listing's share was 0.364 to 0.414 s.
+- The two-hour note opened in 0.416 to 0.429 s.
 
-Opening the window lists nothing. It shows the `ListedNote` headers the library read once at launch and has kept current since, so the 1 s window target counts from the window's opening. A store benchmark of the listing alone took 0.77 to 0.99 s on this Mac, in the `_prive` folder and in a temporary folder alike. About 140 µs of each note's open, read and close is the file system's, and the listing reads each header in parallel. The same Debug check took 0.06 s to show the list and 0.14 to 0.28 s to open the note. Artifacts: `_prive/capture/ui-check/run.0cn2f0/reports`.
+Before the timed interval, the check lists the notes once, untimed: the notes were written just before, and the app reads every header at launch, in recovery and in the library's listing, before any window opens. The timed listing still opens, reads and parses every header again. Without that first listing, on files written moments before, the list took 0.930 to 1.045 s, with a listing of 0.610 to 0.743 s, and two runs of three missed 1 s.
+
+The listing is bound by the file system: opening and reading the 10,004 files takes about 0.25 s on this Mac. Parsing the 10,004 header lines takes 0.045 s in parallel, now that each is parsed once. A SwiftUI list of 10,000 rows takes about 0.25 to 0.35 s to show on its own. The Debug check showed its seven-note list in 0.07 to 0.19 s. Artifacts: `_prive/capture/ui-check/run.BgzGo8`, `run.EKXxrJ` and `run.auD4CU`.
+
+### Owner checks
+
+The app is accepted provisionally, as the transcription was: these owner checks are **PENDING**, and none of them is passed until the owner records its result. They need a person at the Mac, with the screen unlocked and real devices, and no agent runs them ([Hardware tests](../development/hardware-tests.md#mac-capture-checks) lists the commands and artifacts):
+
+| Check | Status |
+|---|---|
+| First launch: the window on a blank note with setup's progress, the menu-bar icon; Record with both permissions allowed | PENDING |
+| The island: its card on hover, the first click on Pause, Pause and Resume, Stop, then notes-ready opening the note | PENDING |
+| The microphone choice with AirPods or headphones, unplugged and plugged back while recording | PENDING |
+| The menu-bar menu and its microphone tick, and ⌃⌥⌘R from another app | PENDING |
+| Launch at login after setup, and turning it off | PENDING |
+| Export as Text… with My notes | PENDING |
+| Full-screen Zoom, Stage Manager, an external display and closing the lid while recording | PENDING |
+| VoiceOver through the sidebar, a note and its transcript, Settings and the island | PENDING |
+| Quiet with the window closed: three 10-minute measurements within 20 % of the quiet capture baseline | PENDING |
 
 ## Speech reference accuracy
 
