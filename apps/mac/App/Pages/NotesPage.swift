@@ -8,7 +8,7 @@ struct NotesPage: View {
         // One lookup per list change, so each row is found in constant time and each id gives exactly one row.
         let rows = Dictionary(library.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         List(selection: Binding<String?>(get: { nil }, set: { if let id = $0 { library.selection = .note(id) } })) {
-            // A failed listing is not an empty library, and 
+            // A failed listing is not an empty library.
             if library.listFailed {
                 Text(S.notesErrorList()).foregroundStyle(.secondary)
                 Button(S.notesActionRetry()) { Task { await library.reload() } }.accessibilityHint(S.notesErrorList())
