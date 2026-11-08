@@ -1,0 +1,155 @@
+@testable import DeliaAudio
+import AppKit
+import CoreAudio
+import DeliaAudioRT
+import DeliaCore
+import DeliaStore
+import Foundation
+import SwiftUI
+import Testing
+
+// The screens for a person to look at, opt-in: `DELIA_SCREENS=<folder>` renders the real views in windows of the test
+// process, placed off screen, at 1100×700 in light and dark, as PNGs (docs/platforms/mac.md, The screens). No input is
+// sent; without the variable nothing renders.
+
+/// The window server's image of the test's own window, frame and toolbar included; the views' own drawing when it has
+/// none. shortcut: CGWindowListCreateImage is obsolete in the SDK and looked up at run time, as it still captures this
+/// process's own windows with no permission; ScreenCaptureKit once it can do that without Screen Recording access.
+@MainActor private func image(_ window: NSWindow) throws -> Data {
+    typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+    if let symbol = dlsym(dlopen(nil, RTLD_NOW), "CGWindowListCreateImage"),
+       let image = unsafeBitCast(symbol, to: Capture.self)(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue(),
+       let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) { return png }
+    return try windowImage(window)
+}
+
+@MainActor private func settle(_ turns: Int = 40) async throws {
+    for _ in 0..<turns {
+        await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+        try await Task.sleep(for: .milliseconds(15))
+    }
+}
+
+/// The main window as the app makes it, or with `settings` a small window sized to Settings' content.
+@MainActor private func shoot(_ view: some View, _ name: String, to folder: URL, settings: Bool = false) async throws {
+    for (scheme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+        let host = NSHostingView(rootView: view)
+        let window = settings ? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 400), styleMask: [.titled, .closable],
+                                         backing: .buffered, defer: false) : makeMainWindow(host)
+        window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: appearance); window.title = S.appName()
+        window.contentView = host
+        if settings { window.setContentSize(NSSize(width: 480, height: max(200, host.fittingSize.height) + 24)) }
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0))
+        window.orderFrontRegardless() // a window of the test process, off screen; no input
+        try await settle()
+        if settings { window.setContentSize(NSSize(width: 480, height: max(200, host.fittingSize.height) + 24)); try await settle(10) }
+        let language = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "-ru" : ""
+        try image(window).write(to: folder.appending(path: "\(name)-\(scheme)\(language).png"))
+        window.close()
+    }
+}
+
+private func handle(_ source: CaptureSource) throws -> HALDevice {
+    let f = AudioStreamBasicDescription(mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
+        mFormatFlags: kAudioFormatFlagsNativeFloatPacked, mBytesPerPacket: 4, mFramesPerPacket: 1,
+        mBytesPerFrame: 4, mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
+    return HALDevice(testSource: source, format: f, ring: try PacketRing(slots: 64, frames: 16, format: f, number: 1))
+}
+
+/// A runtime over its own folder: Get started clicked, setup as saved, and a few notes over two days.
+@MainActor private func runtime(_ root: URL, _ name: String, welcomed: Bool = true, setup: [(String, StepState)]? = nil) async throws -> AppRuntime {
+    let dir = try DataDir.at(root.appending(path: name))
+    let all = ["os-version", "disk-space", "mic-test", "system-audio-test", "model-parakeet", "load-parakeet", "model-diarizer", "load-diarizer"]
+    try saveSetupState(dir, setup ?? all.map { ($0, .done) })
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false) // no model is checked or fetched
+    if welcomed { runtime.appSettings.keep { $0.welcomed = true } }
+    let store = runtime.recording.store
+    let me = NoteSpeaker(id: "me", name: S.notesSpeakerMe(), color: 0, isMe: true), anna = NoteSpeaker(id: "s1", name: "Anna", color: 1, isMe: false)
+    let lines = [("me", "Morning, Anna. Shall we start with the launch plan?"), ("s1", "Yes. The beta goes out on Thursday to the first forty people."),
+                 ("me", "Good. Who is writing the welcome email?"), ("s1", "I am, and I'll send you a draft tomorrow."),
+                 ("me", "Great. Then the only open question is the pricing page."), ("s1", "Let's keep it simple: one plan for now.")]
+    let notes: [(String, String, NoteStatus)] = [("Weekly planning with Anna", "2026-11-08 09:30", .ready), ("Design review", "2026-11-08 11:00", .ready),
+        ("Call with the bakery", "2026-11-07 16:15", .ready), ("Interview: product designer", "2026-11-07 10:00", .ready),
+        ("1:1 with Sam", "2026-11-06 14:00", .ready), ("Kickoff", "2026-11-06 09:00", .ready)]
+    for (index, (title, local, status)) in notes.enumerated() {
+        var note = try await store.create(startMs: Int64(10_000 - index * 1000), title: title, startLocal: local, status: status)
+        note.header.recorded = [.microphone, .system]; note.header.endMs = note.header.startMs + 1_860_000
+        note.body.speakers = [me, anna]
+        note.body.lines = lines.enumerated().map { i, line in
+            NoteLine(id: "l\(i)", speaker: line.0, startMs: Int64(i * 7000), endMs: Int64(i * 7000 + 6000), text: line.1)
+        }
+        if index == 0 { note.body.myNotes = "Beta on Thursday, forty people\nAnna drafts the welcome email\nPricing: one plan for now" }
+        try await store.save(note)
+    }
+    await runtime.library.reload()
+    try await settle(5)
+    return runtime
+}
+
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    // `DELIA_SCREENS_LANG=ru` renders the Russian strings.
+    // In the test process's own argument domain, which is never saved, so no later run inherits the language.
+    if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
+        UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain)
+    }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    func window(_ runtime: AppRuntime) -> MainWindow { MainWindow(runtime: runtime, library: runtime.library) }
+
+    let fresh = try await runtime(root, "welcome", welcomed: false, setup: [])
+    try await shoot(window(fresh), "01-welcome", to: folder)
+    fresh.ui.welcomeStep = .microphone
+    try await shoot(window(fresh), "02-welcome-asking", to: folder)
+
+    let rest = try await runtime(root, "rest")
+    try await shoot(window(rest), "03-home", to: folder)
+
+    let ready = try await runtime(root, "ready", setup: [("os-version", .done), ("disk-space", .done)])
+    ready.setup.modelStart = { _ in true } // the two checks are saved done and the model steps wait: no step runs or downloads
+    ready.setup.start() // the two checks, as they end
+    ready.setup.modelAvailability("parakeet-ultra-coreml", state: .downloading)
+    ready.setup.modelProgress("parakeet-ultra-coreml", done: 42, total: 100)
+    try await shoot(window(ready), "04-home-getting-ready", to: folder)
+
+    let problem = try await runtime(root, "problem")
+    problem.permissions.authorizationStatus = { .denied }
+    await problem.permissions.ask(.microphone)
+    try await shoot(window(problem), "05-home-microphone-off", to: folder)
+    let download = try await runtime(root, "download", setup: [("os-version", .done), ("disk-space", .done)])
+    download.setup.modelStart = { _ in true }
+    download.setup.start()
+    download.setup.modelEvent(.failed("model-parakeet", S.setupFailModelDownload()))
+    try await shoot(window(download), "06-home-download-failed", to: folder)
+
+    let recording = try await runtime(root, "recording")
+    let controller = recording.recording
+    controller.allowed = { [.microphone, .system] }
+    controller.configure = { session in await session.useOpening { source, _, _, _ in try handle(source) } }
+    controller.record()
+    for _ in 0..<200 where controller.state != .recording { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(controller.state == .recording)
+    try await settle(20)
+    try await shoot(window(recording), "07-home-recording", to: folder)
+    controller.pause()
+    try await settle(10)
+    try await shoot(window(recording), "08-home-paused", to: folder)
+    controller.stop()
+    for _ in 0..<200 where controller.state != .idle { try await Task.sleep(for: .milliseconds(10)) }
+    try await settle(10)
+    try await shoot(window(recording), "09-home-after-stop", to: folder)
+
+    rest.library.selection = .page(.notes)
+    try await shoot(window(rest), "10-notes", to: folder)
+    await rest.library.select(try #require(rest.library.rows.first).id)
+    try await settle(10)
+    try await shoot(window(rest), "11-note", to: folder)
+
+    try await shoot(SettingsPage(runtime: rest), "12-settings", to: folder, settings: true)
+    rest.setup.modelStart = { _ in true }
+    rest.setup.start()
+    rest.setup.modelAvailability("parakeet-ultra-coreml", state: .failed("model-load-or-download")) // a set lost after it was ready
+    try await shoot(SettingsPage(runtime: rest), "13-settings-troubleshooting", to: folder, settings: true)
+}

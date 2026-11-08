@@ -313,7 +313,7 @@ The result is `<reports>/<uuid>/result.txt`, from the capture check's report wri
 - `failed-tree.txt`, and `failed-window-<n>-tree.txt` for each other titled window open then, such as Settings;
 - `failed-island-tree.txt`.
 
-The window's own views draw `window.png`, `welcome.png`, `home.png` and `settings.png`, so materials and vibrant text come out darker than on screen. Use the images for the layout, not the colours.
+The window's own views draw `window.png`, `welcome.png`, `home.png` and `settings.png`, so materials and vibrant text come out darker than on screen. Use the images for the layout, not the colours; the screens below have them right.
 
 The check opens Troubleshooting only by failing a step: SwiftUI's disclosure triangle in Settings takes no press from Delia's own process, through its node or through the accessibility client on its own process, so VoiceOver's own press is an owner check.
 
@@ -325,6 +325,10 @@ Measured on the owner's Apple M3 Mac15,3, macOS 27.0.1 (26A434), on AC power wit
 Before the timed interval, the check lists the notes once, untimed: the notes were written just before, and the app reads every header at launch, in recovery and in the library's listing, before any window opens. The timed listing still opens, reads and parses every header again. Without that first listing, on files written moments before, the list took 0.930 to 1.045 s, with a listing of 0.610 to 0.743 s, and two runs of three missed 1 s.
 
 The listing is bound by the file system: opening and reading the 10,004 files takes about 0.25 s on this Mac. Parsing the 10,004 header lines takes 0.045 s in parallel, now that each is parsed once. A SwiftUI list of 10,000 rows takes about 0.25 to 0.35 s to show on its own. The Debug check showed its seven-note list in 0.07 to 0.19 s. Artifacts: `_prive/capture/ui-check/run.BgzGo8`, `run.EKXxrJ` and `run.auD4CU`.
+
+### The screens
+
+`DELIA_SCREENS=<folder> python3 apps/mac/scripts/check-capture-controller.py --filter renderTheScreens` renders the real views of every screen to PNGs in `<folder>`, in light and dark, in the main window as `makeMainWindow` makes it, 1100 by 700 points: the welcome screen and its asking line, Home at rest, getting ready, with the microphone turned off, with a failed download, recording, paused and after Stop, Notes, a note, and Settings with Troubleshooting closed and opened by a failed step. Add `DELIA_SCREENS_LANG=ru` for the Russian texts. `apps/mac/AppTests/ScreenRenders.swift` builds each screen on the test-only runtime with notes of its own, a recording over stand-in devices and setup's events given directly, so nothing records or downloads, and shows each window of the test process off screen, with no input. Each image is the window server's image of that window, frame, toolbar and materials included, which macOS gives a process for its own windows with no Screen Recording access. Without `DELIA_SCREENS` the test renders nothing.
 
 ### Owner checks
 

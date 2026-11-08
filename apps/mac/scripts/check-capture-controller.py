@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/CaptureControls.swift', 'apps/mac/App/Pages/Sidebar.swift', 'apps/mac/App/Pages/HomePage.swift',
                      'apps/mac/App/Pages/NotePage.swift', 'apps/mac/App/Pages/SettingsPage.swift', 'apps/mac/App/Pages/NotesPage.swift',
                      'apps/mac/App/Pages/WelcomePage.swift', 'apps/mac/App/HomeRules.swift',
-                     'apps/mac/App/Pages/StepList.swift', 'apps/mac/AppTests/HostRuntime.swift', 'apps/mac/AppTests/HomeTests.swift',
+                     'apps/mac/App/Pages/StepList.swift', 'apps/mac/AppTests/HostRuntime.swift', 'apps/mac/AppTests/HomeTests.swift', 'apps/mac/AppTests/ScreenRenders.swift',
                      'apps/mac/App/MicrophoneChoice.swift', 'apps/mac/App/MicrophonePicker.swift',
                      'apps/mac/AppTests/NotesLibraryTests.swift', 'apps/mac/AppTests/ObservedTests.swift',
                      # The note page: My notes, the transcript, export and the app commands.
