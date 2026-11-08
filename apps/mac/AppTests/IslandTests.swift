@@ -33,21 +33,39 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     #expect(chooseScreen(pointer: CGPoint(x: -100, y: 100), screens: [negative])?.id == 3)
 }
 
-// spec: recording R40: on the Mac, recording wins over notes-ready, a new recording chooses its screen again and each
-// hide is an owned task tied to its note
+// spec: recording R40: on the Mac, recording wins over notes-ready, a new recording chooses its screen again while the
+// same recording keeps its own until that display goes, and each hide is an owned task tied to its note. The screens,
+// the pointer and their changes are the island's own inputs.
 @MainActor @Test(.timeLimit(.minutes(1))) func recordingWinsOverReadyAndANewRecordingResetsItsScreen() async throws {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     var hover: [Bool] = []
     let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(Color.clear) })
+    let onNotched = CGPoint(x: 100, y: 100), onPlain = CGPoint(x: 2000, y: 100)
+    var screens = [notched, plain], pointer = onPlain
+    island.screens = { screens }; island.pointer = { pointer }
     island.hoverCardChanged = { hover.append($0) }
-    island.showReady(noteID: "a"); #expect(island.phase == .ready(noteID: "a") && island.hasPanel)
+    island.showReady(noteID: "a"); #expect(island.phase == .ready(noteID: "a") && island.hasPanel && island.screen?.id == 2)
+    pointer = onNotched
     island.showRecording(RecordingSummary(noteID: "r1", startMs: 0))
+    #expect(island.screen?.id == 1) // a new recording chooses again, also over notes-ready's panel
     try await Task.sleep(for: .milliseconds(80))
     #expect(island.recording?.noteID == "r1" && island.hasPanel) // a's hide did not fire into the recording
+    pointer = onPlain
     island.showRecording(RecordingSummary(noteID: "r1", startMs: 0, newestLine: "hi"))
-    #expect(island.recording?.newestLine == "hi")
+    #expect(island.recording?.newestLine == "hi" && island.screen?.id == 1) // the same recording stays put
+    island.screensChanged()
+    #expect(island.screen?.id == 1) // its display is still there
+    screens = [plain]
+    island.screensChanged()
+    #expect(island.screen?.id == 2) // its display went away: the pointer's
+    screens = [notched, plain]
+    island.screensChanged()
+    #expect(island.screen?.id == 2)
     island.showReady(noteID: "b"); #expect(island.recording?.noteID == "r1")
-    island.hide(); #expect(island.phase == .hidden && !island.hasPanel && !island.visible)
+    pointer = onNotched
+    island.showRecording(RecordingSummary(noteID: "r2", startMs: 0))
+    #expect(island.recording?.noteID == "r2" && island.screen?.id == 1) // a new recording chooses again
+    island.hide(); #expect(island.phase == .hidden && !island.hasPanel && !island.visible && island.screen == nil)
     island.showReady(noteID: "c")
     try await until { island.phase == .hidden }
     #expect(island.phase == .hidden && !island.hasPanel)

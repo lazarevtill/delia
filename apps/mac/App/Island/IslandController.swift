@@ -33,6 +33,9 @@ struct IslandActions {
     @ObservationIgnored var levels: @MainActor () async throws -> [SourceSnapshot] = { [] }
     /// Told when the hover card opens or closes; the app ORs it into the live view's demand (recording R34).
     @ObservationIgnored var hoverCardChanged: (Bool) -> Void = { _ in }
+    /// The screens and the pointer, read at each placement; tests pass their own.
+    @ObservationIgnored var screens: @MainActor () -> [ScreenInfo] = { NSScreen.screens.compactMap(ScreenInfo.init) }
+    @ObservationIgnored var pointer: @MainActor () -> CGPoint? = { NSEvent.mouseLocation }
     @ObservationIgnored private let makeView: (IslandController) -> AnyView
     @ObservationIgnored private var panel: IslandPanel?
     @ObservationIgnored private var levelTask: Task<Void, Never>?
@@ -93,6 +96,8 @@ struct IslandActions {
         hovering = inside
         cardChanged()
     }
+    /// The displays changed (their notification, or a test): the island stays on its display while it is there.
+    func screensChanged() { place(keepScreen: true) }
     /// The panel's occlusion state changed (its notification, or a test).
     func visibilityChanged(_ now: Bool) {
         guard panel != nil, now != visible else { return }
@@ -112,7 +117,7 @@ struct IslandActions {
             panel.contentView = host
             self.panel = panel
             observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { [weak self] in self?.place(keepScreen: true) }
+                MainActor.assumeIsolated { [weak self] in self?.screensChanged() }
             })
             observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: panel, queue: .main) { _ in
                 MainActor.assumeIsolated { [weak self] in self?.occlusionChanged() }
@@ -137,10 +142,10 @@ struct IslandActions {
     /// One screen per appearance, by display id; placed again when the screens change.
     private func place(keepScreen: Bool) {
         guard let panel else { return }
-        let screens = NSScreen.screens.compactMap(ScreenInfo.init)
+        let all = screens()
         var chosen: ScreenInfo?
-        if keepScreen, let id = screen?.id { chosen = screens.first { $0.id == id } }
-        if chosen == nil { chosen = chooseScreen(pointer: NSEvent.mouseLocation, screens: screens) }
+        if keepScreen, let id = screen?.id { chosen = all.first { $0.id == id } }
+        if chosen == nil { chosen = chooseScreen(pointer: pointer(), screens: all) }
         guard let chosen else { return }
         screen = chosen
         panel.setFrame(islandFrame(on: chosen, side: side, pillGap: pillGap, pillHeight: pillHeight, cardHeight: hoverCardVisible ? cardHeight : 0), display: true)
