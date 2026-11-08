@@ -9,7 +9,7 @@ import Testing
 private let notched = ScreenInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGRect(x: 656, y: 950, width: 200, height: 32), builtin: true)
 private let plain = ScreenInfo(id: 2, frame: CGRect(x: 1512, y: 0, width: 2560, height: 1440), notch: nil, builtin: false)
 private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMinMs: 5000, blinkMaxMs: 8000, blinkMs: 120, readySpinMs: 1,
-                                      readyCheckMs: 2, readyHideMs: 40, mascotPoints: 24)
+                                      readyCheckMs: 2, readyHideMs: 40, hoverCardTransitionMs: 150, mascotPoints: 24)
 
 /// Waits for `done`, up to 20 s, so a loaded host only waits longer; the expectation after it says what is missing.
 @MainActor private func until(_ done: () -> Bool) async throws {

@@ -26,7 +26,8 @@ private func bundle(without: String? = nil, editing file: String? = nil, _ old: 
 @Test func startupReadsTheMascotArtColoursAndTimingsFromTheBundle() throws {
     let loaded = try MascotResources.load(try bundle())
     #expect(loaded.art.base.circles.count == 2 && loaded.art.recording.groupTransform.scale == 0.9375 && loaded.art.ready.path(cls: "check") != nil)
-    #expect(loaded.colours.tokens.brand.eyes == "#252530" && loaded.presence.waveFps == 30 && loaded.presence.blinkMs == 120)
+    #expect(loaded.colours.tokens.brand.eyes == "#252530" && loaded.presence.waveFps == 30 && loaded.presence.blinkMs == 120
+           && loaded.presence.hoverCardTransitionMs == 150)
 }
 
 // docs/brand/identity.md, Mac: a missing, unreadable or invalid file stops startup with check-configuration
@@ -38,6 +39,8 @@ private func bundle(without: String? = nil, editing file: String? = nil, _ old: 
         try bundle(editing: "delia-colours.json", "\"eyes\": \"#252530\"", "\"eyes\": \"#25253\""),
         try bundle(editing: "presence.json", "\"blinkMs\": 120", "\"blinkMs\": 0"),
         try bundle(editing: "presence.json", "\"levelIntervalMs\": 100", "\"levelIntervalMs\": 33"),
+        try bundle(editing: "presence.json", "\"hoverCardTransitionMs\": 150", "\"hoverCardTransitionMs\": 0"),
+        try bundle(editing: "presence.json", "\"hoverCardTransitionMs\": 150", "\"hoverCardTransitionMs\": 1.5"),
     ]
     for fault in faults {
         #expect(throws: StartupFailure.checkConfiguration, "\(fault.bundleURL.lastPathComponent)") { try MascotResources.load(fault) }
