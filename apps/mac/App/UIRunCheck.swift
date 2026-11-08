@@ -23,7 +23,7 @@ struct UICheckConfig: Decodable {
 @MainActor enum UIRunCheck {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, label: "UI select line close reopen anchor") {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI select line close reopen anchor\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window)
             do { try await run.all(scale: scale) }
             catch {
