@@ -13,6 +13,8 @@ import test_speech_energy_capture as speech
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "apps/mac/scripts/transcription-energy.sh"
+sys.path.insert(0, str(ROOT / "tools"))
+from delialib.energy import hidden_arm_errors, hidden_verdict  # noqa: E402
 
 
 # spec: speech R1; hardware-tests.md: no failed, truncated or unattributed bench capture becomes energy evidence.
@@ -74,3 +76,33 @@ class TranscriptionEnergyRefusals(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ARM = dict(modelReady=True, realtime=True, recordSeconds=3600, completeWAVs=True, liveLoads=0, liveDecodes=0, liveReads=0,
+           liveTimerWakes=0, publications=0, samples={"microphone": 57600000, "system": 57600000},
+           wavSHA256={"microphone": "a" * 64, "system": "b" * 64})
+
+
+# spec: recording R34; the hidden hour matches recording alone only with valid pairs and a tight enough interval.
+class HiddenEnergyValidator(unittest.TestCase):
+    def test_valid_arms_have_no_errors_and_each_defect_is_named(self):
+        control, hidden = dict(ARM, arm="recording-alone"), dict(ARM, arm="hidden-recording")
+        self.assertEqual(hidden_arm_errors(control, hidden, 3600), [])
+        for arm, key, value in (("hidden", "liveDecodes", 1), ("hidden", "liveTimerWakes", 3), ("control", "liveReads", 2),
+                                ("hidden", "realtime", False), ("control", "recordSeconds", 60), ("hidden", "completeWAVs", False),
+                                ("hidden", "modelReady", False), ("hidden", "arm", "recording-alone"),
+                                ("hidden", "wavSHA256", {"microphone": "c" * 64, "system": "b" * 64})):
+            with self.subTest(arm=arm, key=key):
+                pair = {"control": dict(control), "hidden": dict(hidden)}
+                pair[arm][key] = value
+                self.assertTrue(hidden_arm_errors(pair["control"], pair["hidden"], 3600))
+
+    def test_the_verdict_needs_three_pairs_and_the_precision_budget(self):
+        self.assertEqual(hidden_verdict([0.01, -0.01, 0.0], 0.05)[0], "matches-recording-alone")
+        self.assertEqual(hidden_verdict([0.5, -0.5, 0.4], 0.05)[0], "inconclusive")
+        self.assertEqual(hidden_verdict([1.0, 1.01, 0.99], 0.05)[0], "differs")
+        self.assertEqual(hidden_verdict([0.0, 0.0], 0.05)[0], "invalid")
+        self.assertEqual(hidden_verdict([0.0, float("nan"), 0.0], 0.05)[0], "invalid")
+        verdict, mean, half = hidden_verdict([0.01, 0.02, 0.03], 0.05)
+        self.assertAlmostEqual(mean, 0.02)
+        self.assertAlmostEqual(half, 4.303 * 0.01 / 3 ** 0.5, places=6)

@@ -74,12 +74,27 @@ for arm, chosen in arms.items():
         raise SystemExit("transcription-energy-invalid")
     out += [f"arm {arm}:" if workload == "hidden" else "runs:"] + lines
 if workload == "hidden":
-    # Signed hidden-minus-control net joules per pair, never clipped: the evidence for "the same as recording alone".
+    # Each pair's arms checked, then the signed hidden-minus-alone net energy per recording hour, never clipped, and
+    # the verdict against the predeclared precision budget: a noisy interval is inconclusive, never a pass.
+    import json
+    from delialib.energy import hidden_arm_errors, hidden_verdict
+    bench = json.loads(Path("shared/config/transcription-bench-mac.json").read_text())
+    record_seconds, budget = bench["recordSeconds"], bench["maximumUncertaintyWhPerHour"]
     net = lambda path, base: float(re.search(r"net (-?\d+\.\d+) J$", report(path, base, "delia-transcription-bench")[0][-1]).group(1))
+    differences = []
     for run in sorted({re.search(r"run-(\d+)-", p[0]).group(1) for p in pairs}, key=int):
+        arms = {arm: json.loads((gate / f"result-{run}-{arm}.json").read_text())["result"] for arm in ("true", "false")}
+        errors = hidden_arm_errors(arms["true"], arms["false"], record_seconds)
+        if errors:
+            raise SystemExit("hidden-pair-invalid: pair " + run + ": " + "; ".join(errors))
         hidden = next(p for p in pairs if p[0].endswith(f"run-{run}-false.txt"))
         control = next(p for p in pairs if p[0].endswith(f"run-{run}-true.txt"))
-        out.append(f"pair {run}: hidden minus recording alone {net(*hidden) - net(*control):.1f} J")
+        differences.append((net(*hidden) - net(*control)) / record_seconds)
+        out.append(f"pair {run}: hidden minus recording alone {differences[-1]:.4f} Wh per recording hour")
+    verdict, mean, half = hidden_verdict(differences, budget)
+    if verdict == "invalid":
+        raise SystemExit("hidden-pairs-invalid")
+    out.append(f"verdict {verdict}: mean {mean:.4f} Wh/h, 95 % half-width {half:.4f} Wh/h, budget {budget} Wh/h")
 (gate / "energy.txt").write_text("\n".join(out) + "\n")
 print("\n".join(out))
 PY
