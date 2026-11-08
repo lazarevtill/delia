@@ -326,6 +326,12 @@ enum S {
         return fill(pick(en, ru), [a0])
     }
 
+    static func pillName() -> String {
+        let en = "Delia toolbar"
+        let ru = "Панель Delia"
+        return pick(en, ru)
+    }
+
     static func traySource(_ a0: String, _ a1: String) -> String {
         let en = "{0}: {1}"
         let ru = "{0}: {1}"
@@ -743,6 +749,12 @@ enum S {
     static func settingsLaunchAtLoginWindowsOff() -> String {
         let en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup."
         let ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка»."
+        return pick(en, ru)
+    }
+
+    static func settingsPill() -> String {
+        let en = "Show the floating toolbar at the right edge of the screen"
+        let ru = "Показывать плавающую панель у правого края экрана"
         return pick(en, ru)
     }
 

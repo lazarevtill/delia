@@ -1,8 +1,8 @@
 // Spec: docs/specs/recording.md
 // Spec: docs/specs/shortcuts.md
 //! The user's settings in `settings.json` (R28): the meeting language, whether launch at login was registered once
-//! (setup R18), and the global Record/Stop combination (shortcuts R2). A file that cannot be read is moved aside and
-//! the defaults apply.
+//! (setup R18), the global Record/Stop combination (shortcuts R2) and whether the floating pill shows (R40). A file
+//! that cannot be read is moved aside and the defaults apply.
 
 use crate::DataDir;
 use crate::json_file::{read_or_set_aside, write_json};
@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 const FILE: &str = "settings.json";
 
-/// The user's settings. Default: Auto, launch at login not registered yet, and the combination of
-/// `shared/config/shortcuts.json`.
+/// The user's settings. Default: Auto, launch at login not registered yet, the combination of
+/// `shared/config/shortcuts.json`, and the pill shown.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub meeting_language: Language,
@@ -21,6 +21,8 @@ pub struct Settings {
     pub launch_at_login_registered: bool,
     /// Shortcuts R2: the global combination for Record and Stop.
     pub record_shortcut: Shortcut,
+    /// Recording R40: the floating pill shows.
+    pub show_pill: bool,
 }
 
 impl Default for Settings {
@@ -29,6 +31,7 @@ impl Default for Settings {
             meeting_language: Language::Auto,
             launch_at_login_registered: false,
             record_shortcut: default_record_shortcut(),
+            show_pill: true,
         }
     }
 }
@@ -64,6 +67,13 @@ struct File {
     /// (shortcuts R2). Any JSON value is read, so a value of another shape leaves the rest of the file valid.
     #[serde(default)]
     record_shortcut: Option<serde_json::Value>,
+    /// Missing in a file written before the field: shown.
+    #[serde(default = "shown")]
+    show_pill: bool,
+}
+
+fn shown() -> bool {
+    true
 }
 
 /// The settings of `dir`. A missing file, or one another program holds, gives the defaults; a bad one is moved
@@ -89,6 +99,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             meeting_language,
             launch_at_login_registered: file.launch_at_login_registered,
             record_shortcut,
+            show_pill: file.show_pill,
         })
     })
     .unwrap_or_else(|e| {
@@ -106,6 +117,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         meeting_language: settings.meeting_language.as_str().to_string(),
         launch_at_login_registered: settings.launch_at_login_registered,
         record_shortcut: Some(settings.record_shortcut.text().into()),
+        show_pill: settings.show_pill,
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -155,7 +167,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"meetingLanguage\": \"ru\",\n  \"launchAtLoginRegistered\": false,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\"\n}\n"
+            "{\n  \"version\": 1,\n  \"meetingLanguage\": \"ru\",\n  \"launchAtLoginRegistered\": false,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(
@@ -264,6 +276,7 @@ mod tests {
                     meeting_language: Language::Russian,
                     launch_at_login_registered: true,
                     record_shortcut: default_record_shortcut(),
+                    show_pill: true,
                 },
                 "{value}"
             );
@@ -281,6 +294,39 @@ mod tests {
             assert_eq!(saved["launchAtLoginRegistered"], true);
             let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
         }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_pill_switch_is_saved_and_a_file_without_it_shows_the_pill() {
+        let dir = dir("pill");
+        // The file of every launch before the switch, as the run checks write it.
+        std::fs::write(
+            dir.root().join("settings.json"),
+            "{\"version\": 1, \"meetingLanguage\": \"ru\", \"launchAtLoginRegistered\": true}",
+        )
+        .unwrap();
+        let older = load_settings(&dir);
+        assert!(older.show_pill);
+        assert!(older.launch_at_login_registered);
+        save_settings(
+            &dir,
+            &Settings {
+                show_pill: false,
+                ..older.clone()
+            },
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
+        assert!(text.contains("\"showPill\": false"), "{text}");
+        assert_eq!(
+            load_settings(&dir),
+            Settings {
+                show_pill: false,
+                ..older
+            }
+        );
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 
     // spec: recording R28

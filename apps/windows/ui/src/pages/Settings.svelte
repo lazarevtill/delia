@@ -42,12 +42,35 @@
   let shortcutError = $state<string | null>(null);
   // Stops listening for the window losing the focus, which ends a recording (R5).
   let stopBlur = () => {};
+  // Whether the floating pill shows (recording R40); null until read.
+  let pill = $state<boolean | null>(null);
+  let pillError = $state<string | null>(null);
 
   async function load() {
     try {
       meetingLanguage = await invoke<string>("settings_get");
     } catch (e) {
       error = String(e);
+    }
+  }
+
+  async function loadPill() {
+    try {
+      pill = await invoke<boolean>("pill_get");
+    } catch (e) {
+      pillError = String(e);
+    }
+  }
+
+  // R40: the pill appears or goes at once; a choice that could not be saved is shown and the saved one read back.
+  async function switchPill(on: boolean) {
+    pillError = null;
+    pill = on;
+    try {
+      await invoke("pill_set", { on });
+    } catch (e) {
+      pillError = String(e);
+      await loadPill();
     }
   }
 
@@ -117,6 +140,7 @@
   // registers Delia while the page is open (`login-changed`).
   onMount(() => {
     void load();
+    void loadPill();
     void loadShortcut();
     let gone = false;
     const refresh = () => {
@@ -213,6 +237,21 @@
   {/if}
   {#if loginError}
     <p class="error" role="alert">{loginError}</p>
+  {/if}
+</section>
+<section>
+  <label>
+    <input
+      type="checkbox"
+      role="switch"
+      checked={pill === true}
+      disabled={pill === null}
+      onchange={(event) => switchPill(event.currentTarget.checked)}
+    />
+    {S.settingsPill()}
+  </label>
+  {#if pillError}
+    <p class="error" role="alert">{pillError}</p>
   {/if}
 </section>
 <section>
