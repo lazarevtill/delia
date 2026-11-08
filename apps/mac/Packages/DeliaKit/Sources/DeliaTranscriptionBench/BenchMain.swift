@@ -8,6 +8,7 @@
 //   progress-saves     --prepared <a run's work folder> --saves <n>: the whole-note save, n times, on a copy
 //   live-capture       --microphone <reference wav played through the speakers> --seconds <s> --permissions-already-granted true
 //                      [--reference <its words.json>]; live-file takes --reference too: every reference word is scored
+//   live-catch-up      also --reference <name.words.json>: <name>.wav is read in real time after a catch-up
 //   hidden-recording   --microphone <wav> --system <wav> --control <true|false>
 //   live-catch-up      --microphone <wav> --system <wav>
 //   launch             (the launch's verification and reload of every model set)
@@ -46,7 +47,8 @@ struct BenchArguments {
         if let value = values["--saves"] {
             guard first == "progress-saves", let count = Int(value), count > 0 else { throw MetricError.invalid }
         }
-        if values["--reference"] != nil { guard ["live-capture", "live-file"].contains(first) else { throw MetricError.invalid } }
+        if values["--reference"] != nil { guard ["live-capture", "live-file", "live-catch-up"].contains(first) else { throw MetricError.invalid } }
+        if first == "live-catch-up" { guard values["--reference"] != nil else { throw MetricError.invalid } }
         if values["--prepared"] != nil { guard ["open", "progress-saves"].contains(first) else { throw MetricError.invalid } }
         if let value = values["--seconds"] {
             guard first == "live-capture", let seconds = Double(value), seconds.isFinite, seconds > 0 else { throw MetricError.invalid }
@@ -379,10 +381,11 @@ func scored(_ report: LiveReport, reference: URL, lead: Double, _ c: BenchCompos
                       "onsetSeconds": start, "firstWordSeconds": firstWords, "captureSamples": captured.samples, "reference": scores ?? "not-available",
                       "final": try await summary(final, store: store)]
         case "hidden-recording":
-            let report = try await Self.visibility(c, store: store, input: [.microphone: a.url("--microphone"), .system: a.url("--system")], control: a.options["--control"] == "true")
+            let report = try await Self.visibility(c, store: store, input: [.microphone: a.url("--microphone"), .system: a.url("--system")], control: a.options["--control"] == "true", reference: nil)
             result = try JSONSerialization.jsonObject(with: report) as! [String: Any]
         case "live-catch-up":
-            let report = try await Self.visibility(c, store: store, input: [.microphone: a.url("--microphone"), .system: a.url("--system")], control: nil)
+            let report = try await Self.visibility(c, store: store, input: [.microphone: a.url("--microphone"), .system: a.url("--system")], control: nil,
+                reference: VisibleReference(words: a.url("--reference")))
             result = try JSONSerialization.jsonObject(with: report) as! [String: Any]
         case "launch":
             // R15 and R21 at launch: every file of each set hashed again, then its first load, as TranscriptionApp does.
@@ -413,14 +416,15 @@ func scored(_ report: LiveReport, reference: URL, lead: Double, _ c: BenchCompos
         try writeResult(JSONSerialization.data(withJSONObject: envelope, options: [.prettyPrinted, .sortedKeys]), to: output,
             ready: a.options["--energy-ready"].map { URL(fileURLWithPath: $0) })
     }
-    @MainActor static func visibility(_ c: BenchComposition, store: NoteStore, input: [CaptureSource: URL], control: Bool?) async throws -> Data {
+    @MainActor static func visibility(_ c: BenchComposition, store: NoteStore, input: [CaptureSource: URL], control: Bool?, reference: VisibleReference?) async throws -> Data {
         let config = c.config, manifest = c.manifest, models = c.models
         let harness = VisibilityHarness(store: store, parameters: c.parameters, live: c.settings.live, settings: c.bench,
             factory: { try ParakeetEngine.load(modelsDir: models, config: config, manifest: manifest) })
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         if let control { return try encoder.encode(try await harness.hidden(input: input, control: control)) }
         struct CatchUp: Encodable { let trials: CatchUpReport, cases: [CatchUpCase], pass: Bool }
-        let trials = try await harness.catchUp(input: input), cases = try await harness.cases(input: input)
+        guard let reference else { throw MetricError.invalid }
+        let trials = try await harness.catchUp(input: input), cases = try await harness.cases(input: input, reference: reference)
         return try encoder.encode(CatchUp(trials: trials, cases: cases, pass: cases.allSatisfy(\.pass)))
     }
 }

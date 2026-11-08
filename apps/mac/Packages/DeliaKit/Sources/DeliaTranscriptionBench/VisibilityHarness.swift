@@ -53,10 +53,41 @@ struct CatchUpTrial: Codable {
     let wakesBeforePublication: [String: Int]
     let loads: Int, decodes: Int, firstLineSeconds: Double, bothSourcesSeconds: Double, latePublications: Int
 }
+/// The reference a visible view reads after its catch-up: its WAV, how many seconds of it play, and its word times.
+struct VisibleReference: Sendable {
+    let wav: URL, seconds: Double, words: [ReferenceWord]
+    /// `<name>.words.json` and the `<name>.wav` beside it, played whole.
+    init(words url: URL) throws {
+        wav = url.deletingPathExtension().deletingPathExtension().appendingPathExtension("wav")
+        seconds = DeliaCore.seconds(try strictWavSamples(wav)); words = try JSONDecoder().decode(ReferenceWords.self, from: Data(contentsOf: url)).words
+        guard !words.isEmpty else { throw MetricError.invalid }
+    }
+    init(wav: URL, seconds: Double, words: [ReferenceWord]) { self.wav = wav; self.seconds = seconds; self.words = words }
+}
+/// Each reference word of `source`, on the recording from `offset` and fed in real time from `fed`: its first durable
+/// publication is the first saved note with a live line of that source spanning it, within `window`, whose words include
+/// its normalized text; its latency runs from its end being fed to that save. An omission counts as never published.
+func scoreVisible(_ truth: [ReferenceWord], published: [(at: Double, lines: [NoteLine])], source: CaptureSource, offset: Double, fed: Double,
+                  window: Double) -> ReferenceScore {
+    let prefix = "live-" + source.rawValue + "-"
+    let notes = published.sorted { $0.at < $1.at }.map { note in
+        (at: note.at, lines: note.lines.filter { $0.id.hasPrefix(prefix) }.map { (start: Double($0.startMs) / 1000, end: Double($0.endMs) / 1000, words: Set(normalizedWords($0.text))) })
+    }
+    let latencies: [Double] = truth.compactMap { word in
+        let text = normalizedWords(word.text).joined(), start = offset + Double(word.startMs) / 1000, end = offset + Double(word.endMs) / 1000
+        guard let first = notes.first(where: { $0.lines.contains { $0.start - window <= start && $0.end + window >= end && $0.words.contains(text) } }) else { return nil }
+        return max(0, first.at - (fed + Double(word.endMs) / 1000))
+    }
+    let values = latencies.sorted(), all = values + Array(repeating: Double.infinity, count: truth.count - values.count)
+    let rank = truth.isEmpty ? nil : all[Int(ceil(Double(all.count) * 0.95)) - 1]
+    return ReferenceScore(source: source.rawValue, referenceWords: truth.count, matched: values.count, unmatched: truth.count - values.count,
+        coverage: truth.isEmpty ? 0 : Double(values.count) / Double(truth.count), latency: try? Distribution(values),
+        p95WithOmissions: rank.flatMap { $0.isFinite ? $0 : nil })
+}
 /// One catch-up case: what the reopened view loaded, decoded and published, and whether it behaved as the case requires.
 struct CatchUpCase: Codable {
     let name: String, loads: Int, decodes: Int, reads: Int, publications: Int, blankSamples: Int
-    let firstLineSeconds: Double?, lineEndLatency: Distribution?, pass: Bool
+    let firstLineSeconds: Double?, perWord: [ReferenceScore]?, pass: Bool
 }
 struct CatchUpReport: Codable {
     let trials: [CatchUpTrial], firstLine: Distribution, bothSources: Distribution
@@ -66,14 +97,12 @@ struct CatchUpReport: Codable {
 @MainActor private final class VisibilityObservation {
     var ready = false, failure = false, publications = 0, start: Double?, first: [String: Double] = [:], successful: [String: Int] = [:]
     var wakes: [String: Int] = [:], blank = 0
-    /// Each live line that appeared or grew, with when: its last word's end against its publication.
-    var lineEvents: [(at: Double, endMs: Int64)] = [], texts: [String: String] = [:]
+    /// While `keeping`, each durable publication's live lines with when it was saved.
+    var keeping = false, kept: [(at: Double, lines: [NoteLine])] = []
     var onBoth: (() -> Void)?
     func receive(_ note: StoredNote, now: Double, counters: VisibilityCounters) {
         publications += 1
-        for line in note.body.lines where line.id.hasPrefix("live-") && texts[line.id] != line.text {
-            texts[line.id] = line.text; lineEvents.append((now, line.endMs))
-        }
+        if keeping { kept.append((now, note.body.lines.filter { $0.id.hasPrefix("live-") })) }
         guard let start else { return }
         for source in CaptureSource.allCases where first[source.rawValue] == nil {
             if note.body.lines.contains(where: { $0.id.hasPrefix("live-" + source.rawValue + "-") && !$0.text.isEmpty }) {
@@ -153,17 +182,17 @@ private struct ReplaySource {
     /// What a replay appends: the inputs, digital silence, or noise above the live quiet peak with no speech in it.
     enum Fill { case input([CaptureSource: URL]), silence, noise(Float) }
     private func feed(_ replay: CaptureReplay, input: [CaptureSource: URL], duration: Int, realtime: Bool) async throws {
-        try await feed(replay, fill: .input(input), from: 0, duration: duration, realtime: realtime)
+        try await feed(replay, fill: .input(input), from: 0, duration: Double(duration), realtime: realtime)
     }
     /// `duration` seconds of `fill` from input second `from`, in real time or as fast as the writer takes it.
-    private func feed(_ replay: CaptureReplay, fill: Fill, from: Int, duration: Int, realtime: Bool) async throws {
+    private func feed(_ replay: CaptureReplay, fill: Fill, from: Int, duration: Double, realtime: Bool) async throws {
         guard duration > 0 else { throw MetricError.invalid }
         var streams: [CaptureSource: ReplaySource] = [:], seed: UInt32 = 1
         if case .input(let input) = fill {
             guard Set(input.keys) == Set(CaptureSource.allCases) else { throw MetricError.invalid }
             for source in CaptureSource.allCases { streams[source] = try ReplaySource(url: input[source]!, capacity: samples(live.keepSeconds)) }
         }
-        let start = samples(Double(from)), total = samples(Double(duration)), block = max(1, samples(settings.blockSeconds)), clock = LiveClock.continuous()
+        let start = samples(Double(from)), total = samples(duration), block = max(1, samples(settings.blockSeconds)), clock = LiveClock.continuous()
         var cursor = 0
         while cursor < total {
             try Task.checkCancellation(); let n = min(block, total - cursor)
@@ -261,58 +290,60 @@ extension VisibilityHarness {
     /// The catch-up cases beside the trials: a silent, a missing, a blank and an already consumed tail, a view hidden
     /// and reopened at once, and a view that stays visible on new speech. Each runs on its own recording, its model
     /// ready and released as after setup.
-    func cases(input: [CaptureSource: URL]) async throws -> [CatchUpCase] {
+    func cases(input: [CaptureSource: URL], reference: VisibleReference) async throws -> [CatchUpCase] {
         let position = settings.hiddenSeconds, observe = settings.catchUpObserveSeconds, more = settings.catchUpContinueSeconds
         var out: [CatchUpCase] = []
-        func run(_ name: String, _ body: (TranscriptionCoordinator, CaptureReplay, VisibilityObservation, VisibilityCounters, LiveClock) async throws -> (Bool, Distribution?)) async throws {
+        func run(_ name: String, _ body: (TranscriptionCoordinator, CaptureReplay, VisibilityObservation, VisibilityCounters, LiveClock, TranscriptModel) async throws -> (Bool, [ReferenceScore]?)) async throws {
             let counters = VisibilityCounters(), observed = VisibilityObservation(), clock = LiveClock.continuous()
             let (coordinator, _) = composition(counters, observed, clock)
             coordinator.liveBlank = { _, n in observed.blank += n }
             try await prepared(coordinator, observed)
             let note = try await recording(out.count + 1_000)
             let replay = try CaptureReplay(folder: store.folder(note.header.id), capacity: samples(live.keepSeconds))
+            // The selected transcript, as the app shows it: each publication is delivered to it after its save.
+            let model = TranscriptModel(); model.select(note); coordinator.observe(model) { (atBottom: true, anchor: nil) }
             coordinator.captureRequested(); coordinator.captureStarted(id: note.header.id, generation: "measurement", read: { source in
                 counters.value.withLock { $0.reads += 1 }; let value = await replay.snapshot(source)
                 return TranscriptionSlice(start: value.start, samples: value.samples)
             })
             counters.reset()
-            let result: (Bool, Distribution?)
-            do { result = try await body(coordinator, replay, observed, counters, clock) }
+            let result: (Bool, [ReferenceScore]?)
+            do { result = try await body(coordinator, replay, observed, counters, clock, model) }
             catch { coordinator.captureEnded(); await coordinator.drainLive(); throw error }
             coordinator.stopAccepting(); coordinator.captureEnded(); await coordinator.drainLive(); try await replay.finish()
             let use = counters.value.withLock { $0 }
             out.append(CatchUpCase(name: name, loads: use.loads, decodes: use.decodes, reads: use.reads, publications: observed.publications,
                 blankSamples: observed.blank, firstLineSeconds: observed.first.isEmpty ? nil : observed.first.values.max(),
-                lineEndLatency: result.1, pass: result.0 && !observed.failure))
+                perWord: result.1, pass: result.0 && !observed.failure))
         }
         func reveal(_ coordinator: TranscriptionCoordinator, _ observed: VisibilityObservation, _ clock: LiveClock) {
             observed.start = clock.now(); coordinator.setLiveViewVisible(true)
         }
         func both(_ observed: VisibilityObservation) async throws { try await wait { observed.first.count == 2 || observed.failure } }
         // Silence decodes nothing and publishes nothing, but the view did read it.
-        try await run("silent-tail") { coordinator, replay, observed, counters, clock in
-            try await feed(replay, fill: .silence, from: 0, duration: position, realtime: false)
+        try await run("silent-tail") { coordinator, replay, observed, counters, clock, _ in
+            try await feed(replay, fill: .silence, from: 0, duration: Double(position), realtime: false)
             reveal(coordinator, observed, clock); try await Task.sleep(for: .seconds(observe))
             let use = counters.value.withLock { $0 }
             return (use.reads > 0 && use.decodes == 0 && observed.publications == 0, nil)
         }
         // No audio yet: the view waits for it, and the first speech after it publishes on both sources.
-        try await run("missing-tail") { coordinator, replay, observed, counters, clock in
+        try await run("missing-tail") { coordinator, replay, observed, counters, clock, _ in
             reveal(coordinator, observed, clock)
-            try await feed(replay, fill: .input(input), from: 0, duration: more, realtime: true)
+            try await feed(replay, fill: .input(input), from: 0, duration: Double(more), realtime: true)
             try await both(observed)
             return (observed.first.count == 2, nil)
         }
         // Sound with no speech: at most a decode and its one recovery per source, reported blank or published, never stuck.
-        try await run("blank-tail") { coordinator, replay, observed, counters, clock in
-            try await feed(replay, fill: .noise(Float(settings.catchUpNoiseAmplitude)), from: 0, duration: position, realtime: false)
+        try await run("blank-tail") { coordinator, replay, observed, counters, clock, _ in
+            try await feed(replay, fill: .noise(Float(settings.catchUpNoiseAmplitude)), from: 0, duration: Double(position), realtime: false)
             reveal(coordinator, observed, clock); try await Task.sleep(for: .seconds(observe))
             let use = counters.value.withLock { $0 }
             return ((observed.blank > 0 || observed.publications > 0) && use.decodes <= 2 * CaptureSource.allCases.count, nil)
         }
         // A tail the view already consumed: reopened with no new audio, it decodes and publishes nothing more.
-        try await run("consumed-tail") { coordinator, replay, observed, counters, clock in
-            try await feed(replay, fill: .input(input), from: 0, duration: position, realtime: false)
+        try await run("consumed-tail") { coordinator, replay, observed, counters, clock, _ in
+            try await feed(replay, fill: .input(input), from: 0, duration: Double(position), realtime: false)
             reveal(coordinator, observed, clock); try await both(observed)
             coordinator.setLiveViewVisible(false); await coordinator.drainLive()
             let published = observed.publications, decodes = counters.value.withLock { $0.decodes }
@@ -320,26 +351,32 @@ extension VisibilityHarness {
             return (counters.value.withLock { $0.decodes } == decodes && observed.publications == published, nil)
         }
         // Hidden and reopened at once: one load, both sources published by the reopened view, nothing after the last hide.
-        try await run("immediate-reopen") { coordinator, replay, observed, counters, clock in
-            try await feed(replay, fill: .input(input), from: 0, duration: position, realtime: false)
+        try await run("immediate-reopen") { coordinator, replay, observed, counters, clock, _ in
+            try await feed(replay, fill: .input(input), from: 0, duration: Double(position), realtime: false)
             reveal(coordinator, observed, clock); coordinator.setLiveViewVisible(false); coordinator.setLiveViewVisible(true)
             try await both(observed)
             let published = observed.publications
             coordinator.setLiveViewVisible(false); await coordinator.drainLive()
             return (counters.value.withLock { $0.loads } <= 1 && observed.publications == published, nil)
         }
-        // A view that stays open after its catch-up: new speech in real time, each new or grown line's last word from
-        // its end to its durable publication, within the live limit.
-        try await run("continued-visible") { coordinator, replay, observed, counters, clock in
-            try await feed(replay, fill: .input(input), from: 0, duration: position, realtime: false)
+        // A view that stays open after its catch-up: the reference read in real time, then silence closing its last
+        // window. Each reference word on each source is scored by its first durable publication that the selected
+        // transcript then shows; an omission counts as never published, and each source's p95 must be within the limit.
+        try await run("continued-visible") { coordinator, replay, observed, counters, clock, model in
+            try await feed(replay, fill: .input(input), from: 0, duration: Double(position), realtime: false)
             reveal(coordinator, observed, clock); try await both(observed)
-            let fed = clock.now()
-            try await feed(replay, fill: .input(input), from: position, duration: more, realtime: true)
+            observed.keeping = true
+            let fed = clock.now(), both: [CaptureSource: URL] = [.microphone: reference.wav, .system: reference.wav]
+            try await feed(replay, fill: .input(both), from: 0, duration: reference.seconds, realtime: true)
+            try await feed(replay, fill: .silence, from: 0, duration: live.maximumSeconds, realtime: true)
             try await Task.sleep(for: .seconds(observe))
-            let latency = observed.lineEvents.filter { Double($0.endMs) / 1000 > Double(position) }
-                .map { max(0, $0.at - (fed + Double($0.endMs) / 1000 - Double(position))) }
-            let distribution = try? Distribution(latency)
-            return ((distribution?.p95 ?? .infinity) <= live.maximumLatencySeconds, distribution)
+            let scores = CaptureSource.allCases.map {
+                scoreVisible(reference.words, published: observed.kept, source: $0, offset: Double(position), fed: fed, window: settings.referenceMatchSeconds)
+            }
+            // Observable: the selected transcript shows exactly the last saved live lines.
+            let shown = model.lines.filter { $0.id.hasPrefix("live-") }, saved = observed.kept.last?.lines ?? []
+            let observable = Set(shown.map(\.id)) == Set(saved.map(\.id)) && saved.allSatisfy { shown.contains($0) }
+            return (observable && scores.allSatisfy { ($0.p95WithOmissions ?? .infinity) <= live.maximumLatencySeconds }, scores)
         }
         return out
     }
