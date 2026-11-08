@@ -1215,8 +1215,8 @@ enum S {
     }
 
     static func captureRollbackFailed() -> String {
-        let en = "Nothing was recorded, but Delia couldn't remove the empty note."
-        let ru = "Ничего не записано, но Delia не удалось убрать пустую заметку."
+        let en = "Nothing was recorded, but this note couldn't be set back to “Not recorded yet”."
+        let ru = "Ничего не записано, но заметку не удалось вернуть в состояние «Ещё не записано»."
         return pick(en, ru)
     }
 
