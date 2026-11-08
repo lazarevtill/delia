@@ -4,6 +4,7 @@ pub mod cut;
 pub mod language;
 pub mod log;
 pub mod markdown;
+pub mod mascot;
 pub mod note;
 pub mod pipeline;
 pub mod retention;
