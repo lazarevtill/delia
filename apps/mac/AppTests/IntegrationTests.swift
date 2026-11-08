@@ -45,3 +45,10 @@ import DeliaStore
         #expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .failed(sentence))
     }
 }
+// spec: setup R13: the progress on Home and the note says what is being done, with the count, not the count alone
+@Test @MainActor func theSetupSummarySaysSettingUpDeliaWithTheCount() throws {
+    let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+    try saveSetupState(dir,[("os-version",.done),("disk-space",.skipped)])
+    let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")))
+    #expect(setupSummaryText(setup)==S.setupSummary("2","4") && setupSummaryText(setup) != S.setupProgress("2","4"))
+}

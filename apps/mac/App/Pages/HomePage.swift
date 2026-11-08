@@ -22,9 +22,12 @@ struct SetupSummary: View {
     let library: NotesLibrary
     var body: some View {
         if !setup.isComplete {
-            Button(S.setupSummary(String(setup.done), String(setup.states.count))) { library.selection = .page(.setup) }.buttonStyle(.link)
+            Button(setupSummaryText(setup)) { library.selection = .page(.setup) }.buttonStyle(.link)
         } else if !setup.completeAtLaunch {
             Text(S.setupReady())
         }
     }
 }
+
+/// Setup's progress, shown on Home and the note while setup is not complete.
+@MainActor func setupSummaryText(_ setup: SetupController) -> String { S.setupSummary(String(setup.done), String(setup.states.count)) }
