@@ -371,13 +371,16 @@ import Testing
 // spec: note R11 recording R34: what the note page shows for a code is one plain sentence with at most one action,
 // never the code or a technical word
 @MainActor @Test func notePageSaysEachCodeAsOnePlainSentence() {
-    for code in ["audio-unreadable", "model-missing", "decode-failed", "diarize-failed", "save-failed", "something-new"] {
+    for code in ["model-missing", "decode-failed", "diarize-failed", "save-failed", "something-new"] {
         let shown = failureText(code)
         #expect(shown.text == S.noteFailedRetry() && shown.retry, "\(code)")
     }
     let missing = failureText("audio-missing")
     #expect(missing.text == S.notesErrorAudioMissing() && !missing.retry)
-    let texts = [S.noteFailedRetry(), S.notesErrorAudioMissing(), S.noteLiveStopped(), S.noteWaitingSetup(), S.noteSetupFailed(),
+    // A recording that could not be finished or read whole is never called safe.
+    let unreadable = failureText("audio-unreadable")
+    #expect(unreadable.text == S.noteFailedUnreadable() && unreadable.retry && !unreadable.text.lowercased().contains("safe"))
+    let texts = [S.noteFailedRetry(), S.notesErrorAudioMissing(), S.noteFailedUnreadable(), S.noteLiveStopped(), S.noteWaitingSetup(), S.noteSetupFailed(),
                  S.noteExportUnsaved(), S.noteExportFailed(), S.noteActionFailed(), S.quitUnsavedTitle(), S.quitUnsavedBody(),
                  S.noteLanguageAuto(), S.noteLanguageRu(), S.noteRetranscribe(), S.noteSaveFailed(),
                  warningText(.disconnected, name: S.recordSourceMicrophone())]

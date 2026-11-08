@@ -1118,6 +1118,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func noteFailedUnreadable() -> String {
+        let en = "Delia couldn't read all of this call's recording; click Retry to transcribe what was saved."
+        let ru = "Delia не смогла прочитать запись звонка целиком; нажмите «Повторить», чтобы расшифровать то, что сохранилось."
+        return pick(en, ru)
+    }
+
     static func noteWaitingSetup() -> String {
         let en = "The transcript will appear once Delia finishes setting up."
         let ru = "Расшифровка появится, когда Delia закончит настройку."

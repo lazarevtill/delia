@@ -169,8 +169,13 @@ struct ProgressLine: View {
     }
 }
 
-/// A failed run's code as one plain sentence (the plain-language rule): the recording is gone, or Delia could not
-/// finish and Retry may help. The code itself is never shown.
+/// A failed run's code as one plain sentence (the plain-language rule): the recording is gone; it could not be read
+/// whole, as when its files were not finished, so nothing is promised about it; or Delia could not finish and Retry
+/// may help. The code itself is never shown.
 func failureText(_ code: String) -> (text: String, retry: Bool) {
-    code == "audio-missing" ? (S.notesErrorAudioMissing(), false) : (S.noteFailedRetry(), true)
+    switch code {
+    case "audio-missing": (S.notesErrorAudioMissing(), false)
+    case "audio-unreadable": (S.noteFailedUnreadable(), true)
+    default: (S.noteFailedRetry(), true)
+    }
 }

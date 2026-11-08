@@ -917,6 +917,13 @@
         "mac"
       ]
     },
+    "note.failed.unreadable": {
+      "en": "Delia couldn't read all of this call's recording; click Retry to transcribe what was saved.",
+      "ru": "Delia не смогла прочитать запись звонка целиком; нажмите «Повторить», чтобы расшифровать то, что сохранилось.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "note.waiting-setup": {
       "en": "The transcript will appear once Delia finishes setting up.",
       "ru": "Расшифровка появится, когда Delia закончит настройку.",
