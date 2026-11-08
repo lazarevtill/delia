@@ -15,7 +15,10 @@ struct Sidebar: View {
         List(selection: $library.selection) {
             Label(Page.home.title, systemImage: Page.home.symbol).tag(Selection.page(.home))
             // A failed listing is not an empty library, and a New note that could not be saved says so.
-            if library.listFailed { Text(S.notesErrorList()).font(.caption).foregroundStyle(.secondary) }
+            if library.listFailed {
+                Text(S.notesErrorList()).font(.caption).foregroundStyle(.secondary)
+                Button(S.notesActionRetry()) { Task { await library.reload() } }.accessibilityHint(S.notesErrorList())
+            }
             if library.newNoteFailed { Text(S.noteNewFailed()).font(.caption).foregroundStyle(.secondary) }
             // groupByDay joins every note of a day under one section, so a day never has two.
             ForEach(library.groups) { group in

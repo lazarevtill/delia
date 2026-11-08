@@ -94,3 +94,32 @@ import Testing
     while runtime.saver.hasPending { try await Task.sleep(for: .milliseconds(10)) }
     #expect(try await runtime.recording.store.load(draft.header.id).body.myNotes == "Agenda")
 }
+
+// spec: note R6: a failed listing offers one Retry, which lists the notes again. The button is pressed through its own
+// accessibility action in a window of the test process; no desktop input is sent.
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedListingOffersOneRetryThatListsAgain() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    var failing = true
+    let runtime = try AppRuntime(dir: dir, list: { store in if failing { throw CocoaError(.fileReadNoPermission) }; return try await store.list() })
+    _ = try await runtime.recording.store.create(startMs: 1, title: "kept", startLocal: "2026-11-08 09:00", status: .ready)
+    await runtime.library.reload()
+    #expect(runtime.library.listFailed && runtime.library.rows.isEmpty)
+    failing = false
+    let window = show(Sidebar(runtime: runtime, library: runtime.library), width: 320, height: 480)
+    defer { window.close() }
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    func retries() -> [AccessibilityNode] { accessibilityNodes(window).filter { $0.role == "AXButton" && $0.label == S.notesActionRetry() } }
+    try await until { !retries().isEmpty }
+    #expect(retries().count == 1)
+    var button: NSObject?
+    _ = accessibilityNodes(window, stop: { node, object in
+        guard node.role == "AXButton", node.label == S.notesActionRetry() else { return false }
+        button = object; return true
+    })
+    _ = try #require(button).perform(NSSelectorFromString("accessibilityPerformPress"))
+    try await until { !runtime.library.listFailed }
+    #expect(!runtime.library.listFailed && runtime.library.rows.map(\.header.title) == ["kept"])
+    try await until { retries().isEmpty }
+    #expect(retries().isEmpty)
+}
