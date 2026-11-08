@@ -91,7 +91,7 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     runtime.transcription.coordinator.waiting("5", true) // while no note is shown
     await runtime.library.select("5")
     #expect(runtime.transcription.transcript.noteID == "5" && runtime.transcription.transcript.transcriptionPending)
-    runtime.recording.noteRemoved("5")
+    runtime.library.noteRemoved("5")
     #expect(runtime.library.rows.isEmpty && runtime.library.selected == nil)
 }
 

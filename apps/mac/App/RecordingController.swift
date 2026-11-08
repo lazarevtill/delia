@@ -31,12 +31,9 @@ import os
     private var pauseTick: UInt64?
     /// The draft Record attached to, as it was, so a start with no source can make it that draft again (note R16).
     private var attached: NoteHeader?
-    /// Every durable change to the recording's note, so no view lists the folder to learn of it; a removed note
-    /// publishes its id.
+    /// Every durable change to the recording's note, so no view lists the folder to learn of it. The controller never
+    /// removes a note: a start that fails leaves a draft (note R16).
     var noteChanged: (StoredNote) -> Void = { _ in }
-    var noteRemoved: (String) -> Void = { _ in }
-    /// Whether My notes typed into a note are not saved yet, so a failed start keeps the note (the app's saver).
-    var myNotesPending: (String) -> Bool = { _ in false }
     var didBecomeIdle: (() -> Void)?
     var willStart: (() -> Void)?
     var didFinishStarting: (() -> Void)?
@@ -256,14 +253,13 @@ import os
             catch { if current(token), self.session === session { message = S.captureSaveFailed() } }
         }
     }
-    /// Undoes a start in which no source enrolled (recording R25): a draft Record attached to becomes that draft again;
-    /// a note Record made is removed, unless it holds My notes, saved or still pending (`myNotesPending`), when it
-    /// becomes a draft that keeps them (note R16); either is published. A failed rollback is logged and returns false.
+    /// Undoes a start in which no source enrolled (recording R25): a draft Record attached to becomes that draft again,
+    /// and a note Record made becomes a new draft (note R16), never removed, so My notes typed meanwhile always have a
+    /// note to save into; either is published. A failed rollback is logged and returns false.
     private func rollBack(_ id: String) async -> Bool {
         do {
             if let draft = attached, draft.id == id { noteChanged(try await store.revertUnstarted(id, to: draft)) }
-            else if let draft = try await store.undoUnstarted(id, keep: myNotesPending(id), draftTitle: S.noteNew()) { noteChanged(draft) }
-            else { noteRemoved(id) }
+            else { noteChanged(try await store.draftUnstarted(id, title: S.noteNew())) }
             return true
         } catch { log.error("rollback-failed"); return false }
     }

@@ -503,9 +503,8 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     let draft = try await store.create(startMs: 1, title: S.noteNew(), startLocal: "2026-11-06 09:00", status: .ready)
     _ = try await store.update(draft.header.id) { $0.body.myNotes = "typed before Record" }
     let controller = RecordingController(store: store, config: config, name: "test")
-    var published: [NoteStatus] = [], removed: [String] = [], boundaries = 0
+    var published: [NoteStatus] = [], boundaries = 0
     controller.noteChanged = { published.append($0.header.status); if $0.header.status == .recording && $0.header.endMs != nil { boundaries += 1 } }
-    controller.noteRemoved = { removed.append($0) }
     controller.allowed = { [] }
     controller.record(into: draft.header.id)
     try await waitFor { controller.state == .idle }
@@ -513,11 +512,12 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     let reverted = try await store.load(draft.header.id)
     #expect(reverted.header.status == .ready && reverted.header.recorded.isEmpty && reverted.body.myNotes == "typed before Record")
     #expect(reverted.header.title == S.noteNew() && reverted.header.startMs == 1 && reverted.header.startLocal == "2026-11-06 09:00")
-    #expect(published == [.recording, .ready] && removed.isEmpty && controller.lastID == nil)
-    // Record with no open note makes a new one, which goes when no source opens.
+    #expect(published == [.recording, .ready] && controller.lastID == nil)
+    // Record with no open note makes a new one, which becomes a draft, never removed, when no source opens.
     controller.record(); try await waitFor { controller.state == .idle }
-    #expect(removed.count == 1 && published.count == 3 && removed[0] != draft.header.id)
-    #expect(try await store.list().notes.map(\.id) == [draft.header.id])
+    #expect(published == [.recording, .ready, .recording, .ready])
+    let notes = try await store.list().notes
+    #expect(notes.count == 2 && notes.allSatisfy { isDraft($0.header) } && notes.contains { $0.id == draft.header.id })
     controller.allowed = { [.microphone] }
     controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
     // The retry goes into the same draft: the failed start left none of its WAVs behind.
@@ -755,7 +755,7 @@ func audioAfterThePauseClickNeverReachesTheWavOrTheLiveTail(stopFirst: Bool) asy
 }
 
 // spec: note R16 recording R25: a new note whose start fails keeps the My notes typed while its sources opened, saved
-// or still pending, as a draft; only a note with no My notes goes
+// or still pending, as a draft; a note with no My notes becomes a draft too, never removed
 @MainActor @Test(.timeLimit(.minutes(1)), arguments: [true, false])
 func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
@@ -764,9 +764,6 @@ func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async th
     controller.allowed = { [.microphone, .system] }
     // Both sources' opening is held, then fails.
     controller.configure = { session in await session.useOpening { _, _, _, _ in barrier.hold(); throw CaptureRuleError.invalid } }
-    var removed: [String] = []
-    let removedBefore = controller.noteRemoved
-    controller.noteRemoved = { removed.append($0); removedBefore($0) }
     controller.record()
     try await waitFor { barrier.entered }
     let id = try #require(controller.lastID)
@@ -780,13 +777,39 @@ func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async th
     barrier.release()
     try await waitFor { controller.state == .idle }
     let kept = try await runtime.recording.store.load(id)
-    #expect(isDraft(kept.header) && kept.header.title == S.noteNew() && removed.isEmpty && controller.message == S.captureNoSource())
+    #expect(isDraft(kept.header) && kept.header.title == S.noteNew() && controller.message == S.captureNoSource())
     #expect(runtime.library.rows.first { $0.id == id }.map { isDraft($0.header) } == true)
     await runtime.saver.flush() // a pending text is kept and saves into the draft
     #expect(try await runtime.recording.store.load(id).body.myNotes == "Agenda" && !runtime.saver.hasPending)
-    // A new note with no My notes still goes when no source opens.
+    // A new note with no My notes becomes a draft as well.
     controller.configure = { session in await session.useOpening { _, _, _, _ in throw CaptureRuleError.invalid } }
     controller.record(); try await waitFor { controller.state == .idle }
-    let left = try await runtime.recording.store.list().notes.map(\.id)
-    #expect(removed.count == 1 && removed[0] != id && left == [id])
+    let left = try await runtime.recording.store.list().notes
+    #expect(left.count == 2 && left.allSatisfy { isDraft($0.header) } && left.contains { $0.id == id })
+}
+
+// spec: note R16 recording R25: a new note whose start fails always becomes a draft, also when the user types while the
+// store is undoing the start, so what is typed then saves into it
+@MainActor @Test(.timeLimit(.minutes(1))) func typingWhileAFailedStartIsUndoneSavesIntoTheDraft() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let barrier = ControllerOpenBarrier()
+    // The store's removal of the unstarted capture's audio is held, so the undo of the start is in flight on the store.
+    let runtime = try AppRuntime(dir: dir, removeRetainedFile: { url in barrier.hold(); try FileManager.default.removeItem(at: url) })
+    let controller = runtime.recording
+    controller.allowed = { [.microphone, .system] }
+    controller.configure = { session in await session.useOpening { _, _, _, _ in throw CaptureRuleError.invalid } }
+    var made: String?
+    let publish = controller.noteChanged
+    controller.noteChanged = { made = made ?? $0.header.id; publish($0) }
+    controller.record()
+    try await waitFor { barrier.entered || controller.state == .idle }
+    let id = try #require(made)
+    runtime.saver.typed(id: id, text: "Typed meanwhile") // after every check the controller made, before the store is done
+    barrier.release()
+    try await waitFor { controller.state == .idle }
+    await runtime.saver.flush()
+    let kept = try await runtime.recording.store.load(id)
+    #expect(isDraft(kept.header) && kept.header.title == S.noteNew() && kept.body.myNotes == "Typed meanwhile")
+    #expect(!runtime.saver.hasPending && runtime.saver.failed.isEmpty && runtime.library.rows.contains { $0.id == id && isDraft($0.header) })
 }

@@ -238,11 +238,6 @@ public actor NoteStore {
         note.header.captureSequence = sequence; note.header.sources = sources
         try save(note); return note
     }
-    public func removeUnstarted(_ id: String) throws {
-        let note = try load(id)
-        guard note.header.recorded.isEmpty && note.header.status == .recording else { throw NoteFileError.invalid }
-        try FileManager.default.removeItem(at: folder(id))
-    }
     /// Record into a draft (note R16): it becomes the recording's note at the click's time, keeping its id and My notes.
     public func attachCapture(_ id: String, startMs: Int64, startLocal: String, title: String, generation: String) throws -> StoredNote {
         try update(id) { note in
@@ -254,7 +249,7 @@ public actor NoteStore {
             note.header.captureGeneration = generation; note.header.captureSequence = 0
         }
     }
-    /// The counterpart of `removeUnstarted` for a draft Record attached to: it is the draft it was, with the My notes
+    /// Undoes a start in which no source enrolled, for a draft Record attached to: it is the draft it was, with the My notes
     /// typed meanwhile (note R16). The unstarted capture's WAVs, which hold no audio as no source enrolled, go first,
     /// so the next Record can create them again; a failed removal throws and leaves the note as it was.
     public func revertUnstarted(_ id: String, to draft: NoteHeader) throws -> StoredNote {
@@ -270,15 +265,12 @@ public actor NoteStore {
             note.header.endMs = nil; note.header.stopSamples = nil
         }
     }
-    /// Undoes a note Record made when no source enrolled (note R16, recording R25): it goes, unless it holds My notes,
-    /// or `keep` says text for it is still being typed; then it becomes a draft with them, titled `draftTitle`, as a
-    /// draft Record attached to is reverted. Decided and done in one step on the store, so a My notes save cannot land
-    /// between the check and the removal. Returns the draft, or nil when the note went.
-    public func undoUnstarted(_ id: String, keep: Bool, draftTitle: String) throws -> StoredNote? {
-        let note = try load(id)
-        guard keep || !note.body.myNotes.isEmpty else { try removeUnstarted(id); return nil }
-        var draft = note.header
-        draft.title = draftTitle; draft.sources = CaptureSource.allCases.map(SourceInfo.init)
+    /// Undoes a start in which no source enrolled, for a note Record made (note R16, recording R25): it becomes a draft
+    /// titled `title`, with fresh sources, keeping its id and whatever My notes it holds, through `revertUnstarted`.
+    /// It is never removed, so text typed while the start was undone always has a note to save into.
+    public func draftUnstarted(_ id: String, title: String) throws -> StoredNote {
+        var draft = try load(id).header
+        draft.title = title; draft.sources = CaptureSource.allCases.map(SourceInfo.init)
         return try revertUnstarted(id, to: draft)
     }
     public func saveReadyThenSweep(_ note: StoredNote, budget: Int64) throws -> RetentionResult {

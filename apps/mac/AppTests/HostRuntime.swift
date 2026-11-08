@@ -21,8 +21,9 @@ import SwiftUI
     let liveVisibility: LiveVisibility
     let timings: AppTimings
     let island: IslandController
-    /// `list` stands in for the library's listing, so a test can hold it.
-    init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil) throws {
+    /// `list` stands in for the library's listing, and `removeRetainedFile` is the store's, so a test can hold either.
+    init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil,
+         removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
         func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
         func json<T: Decodable>(_ path: String) throws -> T { try JSONDecoder().decode(T.self, from: data(path)) }
@@ -36,7 +37,7 @@ import SwiftUI
         guard let resources = Bundle(url: bundle) else { throw CocoaError(.fileNoSuchFile) }
         mascot = try MascotResources.load(resources)
         let config: CaptureConfig = try json("config/recording.json")
-        let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+        let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, removeRetainedFile: removeRetainedFile)
         let steps: ModelStepConfig = try json("config/model-steps-mac.json")
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)
         permissions = PermissionController(config: config, name: "test")

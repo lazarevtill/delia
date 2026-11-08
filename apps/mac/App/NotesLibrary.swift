@@ -87,8 +87,8 @@ import Observation
         selected = note
         didSelect(note)
     }
-    /// A note the controller removed (a new recording no source opened for): its row goes too. Shown or still being
-    /// read, it is shown as gone, and its read is invalidated, so it never brings the note back.
+    /// A note that is gone: its row goes too. Shown or still being read, it is shown as gone, and its read is
+    /// invalidated, so it never brings the note back. Nothing in the app removes a note today; the list keeps the rule.
     func noteRemoved(_ id: String) { publish(.removed(id)) }
     /// One changed note, from the recording controller or the transcription: its row is replaced in place, so a level
     /// tick or a live line never lists the folder. A changed start time re-sorts; a new id goes to the front (note R7).
@@ -173,8 +173,6 @@ func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.r
     island.hoverCardChanged = { live.hoverCard($0) }
     library.didSelect = { transcription.select($0) }
     recording.noteChanged = publish
-    recording.noteRemoved = { library.noteRemoved($0) }
-    recording.myNotesPending = { saver.isPending($0) }
     transcription.noteSaved = publish
     saver.saved = publish
     transcription.availabilityChanged = { library.audioKeptChanged($0, $1) }

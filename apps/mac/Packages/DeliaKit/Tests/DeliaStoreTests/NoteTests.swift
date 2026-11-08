@@ -563,9 +563,9 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(typed.header.id == "3" && typed.header.status == .recording && typed.body.myNotes == "Мои заметки до записи")
 }
 
-// spec: note R16: a note Record made with no enrolled source goes, unless it holds My notes or the caller keeps it for
-// text still being typed; then it becomes a draft with its My notes, decided in one step
-@Test func anUnstartedNoteWithMyNotesBecomesADraftInsteadOfGoing() async throws {
+// spec: note R16: a note Record made with no enrolled source becomes a draft with whatever My notes it holds, never
+// removed; a note that has enrolled a source is refused
+@Test func anUnstartedNoteBecomesADraftWithItsMyNotes() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
     let store = try NoteStore(dir: dir, headerLimit: 262144)
@@ -575,20 +575,19 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
         try Data().write(to: store.folder(note.header.id).appending(path: CaptureSource.microphone.file))
         return note.header.id
     }
-    let empty = try await started(1), typed = try await started(2), pending = try await started(3)
+    let empty = try await started(1), typed = try await started(2)
     _ = try await store.update(typed) { $0.body.myNotes = "Agenda" }
-    #expect(try await store.undoUnstarted(empty, keep: false, draftTitle: "New note") == nil)
-    #expect(try await !store.list().notes.contains { $0.id == empty })
-    for (id, keep) in [(typed, false), (pending, true)] {
-        let draft = try #require(try await store.undoUnstarted(id, keep: keep, draftTitle: "New note"))
+    for id in [empty, typed] {
+        let draft = try await store.draftUnstarted(id, title: "New note")
         #expect(draft.header.status == .ready && draft.header.recorded.isEmpty && draft.header.endMs == nil && draft.header.title == "New note")
         #expect(draft.header.captureGeneration == nil && draft.header.sources == CaptureSource.allCases.map(SourceInfo.init))
         #expect(!FileManager.default.fileExists(atPath: try store.folder(id).appending(path: CaptureSource.microphone.file).path))
     }
-    #expect(try await store.load(typed).body.myNotes == "Agenda")
+    let listed = try await store.list().notes.count
+    #expect(try await store.load(typed).body.myNotes == "Agenda" && listed == 2)
     // A note that has enrolled a source is refused, and stays as it was.
     let enrolled = try await started(4)
     _ = try await store.participate(enrolled, generation: "g4", source: .microphone)
-    await #expect(throws: (any Error).self) { try await store.undoUnstarted(enrolled, keep: true, draftTitle: "New note") }
+    await #expect(throws: (any Error).self) { try await store.draftUnstarted(enrolled, title: "New note") }
     #expect(try await store.load(enrolled).header.status == .recording)
 }

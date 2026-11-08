@@ -31,7 +31,6 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
     /// What the editor shows for a note: the unsaved buffer wins over the stored body, so reopening never regresses.
     func text(for id: String, stored: String) -> String { buffers[id]?.text ?? stored }
     var hasPending: Bool { buffers.values.contains { $0.revision != $0.saved } }
-    func isPending(_ id: String) -> Bool { buffers[id].map { $0.revision != $0.saved } ?? false }
 
     /// A keystroke; hydrating the editor with the stored text is not typing and does not call this.
     func typed(id: String, text: String) {
