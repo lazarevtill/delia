@@ -18,6 +18,7 @@ import SwiftUI
     let library: NotesLibrary
     let feed = RecordingFeed()
     let ui = UIState()
+    let settingsWork = SettingsWork()
     let viewport = TranscriptViewport()
     let saver: NoteSaver
     let liveVisibility: LiveVisibility
@@ -33,7 +34,8 @@ import SwiftUI
     let synthetic = false
     /// `list` stands in for the library's listing, and `removeRetainedFile` is the store's, so a test can hold either.
     init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil, reconcileModels: Bool = true,
-         removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) throws {
+         removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
+         settingsWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
         func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
         func json<T: Decodable>(_ path: String) throws -> T { try JSONDecoder().decode(T.self, from: data(path)) }
@@ -52,7 +54,7 @@ import SwiftUI
         shortcuts = try json("config/shortcuts.json")
         let steps: ModelStepConfig = try json("config/model-steps-mac.json")
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)
-        appSettings = AppSettings(dir: dir)
+        appSettings = AppSettings(dir: dir, write: settingsWrite)
         login = LaunchAtLogin(settings: appSettings, setupComplete: { false }, register: {}, unregister: {}, readStatus: { .notRegistered })
         permissions = PermissionController(config: config, name: "test")
         recording = RecordingController(store: store, config: config, name: "test")

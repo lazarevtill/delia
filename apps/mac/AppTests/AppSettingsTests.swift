@@ -4,6 +4,7 @@ import DeliaAudio
 import DeliaCore
 import DeliaStore
 import Foundation
+import Synchronization
 import Testing
 
 /// A fresh data folder under the temporary directory; the caller removes it.
@@ -342,4 +343,26 @@ final class FlushGate: @unchecked Sendable {
     gate.fail(true)
     await #expect(throws: POSIXError.self) { try await settings.update { $0.launchAtLoginRegistered = true } }
     #expect(!settings.value.launchAtLoginRegistered && !AppSettings(dir: dir).value.launchAtLoginRegistered)
+}
+
+// recording R28: Quit waits for a settings change a click started to be saved and applied, then lets Delia go
+@MainActor @Test(.timeLimit(.minutes(1))) func quitWaitsForASettingsChangeToBeSavedAndApplied() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let held = Mutex(false), release = DispatchSemaphore(value: 0)
+    // The settings file's write is held on its worker, as a slow disk would hold it.
+    let runtime = try AppRuntime(dir: dir, settingsWrite: { data, url in
+        held.withLock { $0 = true }; release.wait(); try writeAtomic(data, to: url)
+    })
+    #expect(!quitMustWait(runtime))
+    runtime.settingsWork.run { await runtime.choose { $0.recordCallSound = false } } // the switch, as Settings starts it
+    #expect(quitMustWait(runtime))
+    var finished = false
+    let quitting = Task { let allowed = await settleBeforeQuit(runtime: runtime) { Issue.record("asked about My notes"); return .quitAnyway }; finished = true; return allowed }
+    while !held.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!finished) // Quit waits while the change is being saved
+    release.signal()
+    #expect(await quitting.value && finished)
+    let saved = try JSONDecoder().decode(MacSettings.self, from: Data(contentsOf: dir.root.appending(path: "settings.json")))
+    #expect(!saved.recordCallSound && !runtime.appSettings.value.recordCallSound && !runtime.recording.recordsCallSound() && !quitMustWait(runtime))
 }

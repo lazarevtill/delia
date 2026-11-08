@@ -24,6 +24,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let library: NotesLibrary
     let feed: RecordingFeed
     let ui = UIState()
+    let settingsWork = SettingsWork()
     /// The note page: where the reader is in the transcript, the My notes saver, and the live view's demand.
     let viewport = TranscriptViewport()
     let saver: NoteSaver
@@ -282,15 +283,12 @@ private struct TrayLabel: View {
     private func windowVisibilityChanged() {
         AppRuntime.shared.ui.windowOnScreen = window.map { $0.occlusionState.contains(.visible) && !$0.isMiniaturized } ?? false
     }
-    /// Quit stops a recording and waits for it, then saves My notes; a save that still fails asks Retry or Quit Anyway.
+    /// Quit waits for a recording to stop and the settings changes to be saved and applied, then saves My notes; a save
+    /// that still fails asks Retry or Quit Anyway.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let runtime = AppRuntime.shared, recording = runtime.recording
-        guard recording.state != .idle || runtime.saver.hasPending else { return .terminateNow }
-        if recording.state != .idle { recording.stop() }
-        Task {
-            while recording.state != .idle { try? await Task.sleep(for: .milliseconds(recording.config.mac.writerPollMs)) }
-            NSApp.reply(toApplicationShouldTerminate: await flushBeforeQuit(saver: runtime.saver, ask: askAboutUnsavedNotes))
-        }
+        let runtime = AppRuntime.shared
+        guard quitMustWait(runtime) else { return .terminateNow }
+        Task { NSApp.reply(toApplicationShouldTerminate: await settleBeforeQuit(runtime: runtime, ask: askAboutUnsavedNotes)) }
         return .terminateLater
     }
 }

@@ -12,7 +12,7 @@ struct MicrophonePicker: View {
         Picker(S.recordSourceMicrophone(), selection: Binding(get: { chosen?.uid }, set: { uid in
             guard uid != chosen?.uid else { return }
             let option = list.options.first { $0.uid == uid }
-            Task { await runtime.choose { $0.microphone = option.map { ChosenMicrophone(uid: $0.uid, name: $0.name) } } }
+            runtime.settingsWork.run { await runtime.choose { $0.microphone = option.map { ChosenMicrophone(uid: $0.uid, name: $0.name) } } }
         })) {
             Label(list.automatic.map { S.microphoneAutomaticNow($0.name) } ?? S.microphoneAutomatic(), systemImage: "wand.and.stars")
                 .tag(String?.none)
@@ -68,7 +68,7 @@ struct MicrophoneLines: View {
         if let tipNote, ui.tipNote == tipNote, tipDue {
             HStack {
                 Text(S.tipHeadphones()).font(.caption).foregroundStyle(.secondary)
-                Button { Task { await runtime.choose { $0.tipHeadphonesDismissed = true } } } label: { Image(systemName: "xmark") }
+                Button { runtime.settingsWork.run { await runtime.choose { $0.tipHeadphonesDismissed = true } } } label: { Image(systemName: "xmark") }
                     .buttonStyle(.plain).accessibilityLabel(S.tipClose()).help(S.tipClose())
             }
         }

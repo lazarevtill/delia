@@ -123,3 +123,17 @@ private actor SettingsDisk {
         try write(try encoder.encode(settings) + Data("\n".utf8), file)
     }
 }
+
+/// The settings changes a click started (the microphone, the call's sound, launch at login, the shortcut), from the
+/// click until they are saved and applied; Quit waits for them, so a change is never cut short (recording R28).
+@MainActor final class SettingsWork {
+    private var running: [UUID: Task<Void, Never>] = [:]
+    var isEmpty: Bool { running.isEmpty }
+    /// Starts `work` at once and keeps it until it ends.
+    func run(_ work: @escaping @MainActor () async -> Void) {
+        let id = UUID()
+        running[id] = Task { await work(); self.running[id] = nil }
+    }
+    /// Returns once every change started so far, and any started meanwhile, has ended.
+    func settle() async { while let next = running.values.first { await next.value } }
+}

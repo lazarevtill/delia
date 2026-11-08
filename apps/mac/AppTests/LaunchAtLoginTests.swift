@@ -181,7 +181,7 @@ import Testing
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 320), styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
-    window.contentView = NSHostingView(rootView: Form { LaunchAtLoginSection(login: login) }.formStyle(.grouped))
+    window.contentView = NSHostingView(rootView: Form { LaunchAtLoginSection(login: login, work: SettingsWork()) }.formStyle(.grouped))
     window.orderFrontRegardless(); defer { window.close() }
     /// Pumps the main queue until the one switch shows `enabled`, or 20 s pass.
     func shown(enabled: Bool) async -> NSSwitch? {
