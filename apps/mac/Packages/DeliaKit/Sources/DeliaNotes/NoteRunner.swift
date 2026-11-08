@@ -171,9 +171,6 @@ public struct NoteRunner: Sendable {
         // Chunks are planned as the engine cuts them, checked before admission so a refused run changes nothing.
         guard pool.plan(parameters.engineKey)==parameters.chunkPlan else {throw LiveRuleError.config}
         let (token,note)=try await store.beginRun(id,generation:UUID().uuidString,purpose:purpose,length:io.length,expected:expected)
-        // Once per run, after its last save, off the main thread: the allocator hands back what the run freed, mostly
-        // the diarizer's, which it would otherwise keep in the footprint until memory pressure.
-        defer {malloc_zone_pressure_relief(nil,0)}
         await io.started(token)
         let context=try RunContext(store:store,pool:pool,token:token,note:note,p:parameters,io:io)
         let operation:@Sendable()async throws->String? = {
