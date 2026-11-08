@@ -1,6 +1,6 @@
 {
   "rules": ["R40"],
-  "pill": {"restLengthDip": 44, "restThicknessDip": 8, "restAlpha": 0.28, "restOutlineDip": 1.2, "restOutlineAlpha": 0.42, "openThicknessDip": 34, "openAlpha": 0.94, "openOutlineDip": 1, "openOutlineAlpha": 0.16, "edgeDip": 2, "zoneDip": 14, "gapDip": 4, "buttonDip": 28, "hoverAlpha": 0.14, "pressedAlpha": 0.24, "iconDip": 15, "strokeDip": 2, "dotDip": 8, "clockDip": 10, "stopDip": 22, "stopAlpha": 0.16, "stopSquareDip": 8, "stopCornerDip": 2, "closeGraceMs": 250},
+  "pill": {"restLengthDip": 44, "restThicknessDip": 8, "restAlpha": 0.28, "restOutlineDip": 1.2, "restOutlineAlpha": 0.42, "openThicknessDip": 34, "openAlpha": 0.94, "openOutlineDip": 1, "openOutlineAlpha": 0.16, "edgeDip": 2, "zoneDip": 14, "gapDip": 4, "buttonDip": 28, "hoverAlpha": 0.14, "pressedAlpha": 0.24, "iconDip": 15, "strokeDip": 2, "dotDip": 8, "mascotDip": 22, "clockDip": 10, "stopDip": 22, "stopAlpha": 0.16, "stopSquareDip": 8, "stopCornerDip": 2, "closeGraceMs": 250},
   "looks": [
     {"name": "at rest, the pointer away: the bar", "recording": false, "open": false, "look": "rest"},
     {"name": "at rest, the pointer over it or Expand: open", "recording": false, "open": true, "look": "open"},
@@ -18,123 +18,32 @@
     {"name": "at rest, 125 %: every DIP is 1.25 px, and an odd leftover rounds toward the top", "look": "rest", "paused": false, "workArea": [0, 0, 1920, 1031], "dpi": 120, "word": 0, "textHeight": 0, "window": [1890, 470, 1920, 560], "capsule": [17.5, 17.5, 27.5, 72.5], "parts": []},
     {"name": "a taskbar on the right: the pill rests on what is left of the screen", "look": "rest", "paused": false, "workArea": [0, 0, 1872, 1080], "dpi": 96, "word": 0, "textHeight": 0, "window": [1848, 504, 1872, 576], "capsule": [14, 14, 22, 58], "parts": []},
     {"name": "a taskbar at the top: centred on the height below it", "look": "rest", "paused": false, "workArea": [0, 48, 1920, 1080], "dpi": 96, "word": 0, "textHeight": 0, "window": [1896, 528, 1920, 600], "capsule": [14, 14, 22, 58], "parts": []},
-    {
-      "name": "open, 100 %: 34 px thick, Record and Open Delia 4 px apart, each centred in a round end",
-      "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0,
-      "window": [1870, 473, 1920, 567], "capsule": [14, 14, 48, 80],
-      "parts": [{"part": "record", "rect": [17, 17, 45, 45]}, {"part": "open", "rect": [17, 49, 45, 77]}]
-    },
-    {
-      "name": "open, 150 %: everything 1.5 times",
-      "look": "open", "paused": false, "workArea": [0, 0, 2880, 1680], "dpi": 144, "word": 0, "textHeight": 0,
-      "window": [2805, 769, 2880, 910], "capsule": [21, 21, 72, 120],
-      "parts": [{"part": "record", "rect": [25.5, 25.5, 67.5, 67.5]}, {"part": "open", "rect": [25.5, 73.5, 67.5, 115.5]}]
-    },
-    {
-      "name": "recording, 100 %: the dot centred in the top end, the clock on one line, Pause, and Stop centred in the bottom end",
-      "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13,
-      "window": [1870, 455, 1920, 585], "capsule": [14, 14, 48, 116],
-      "parts": [
-        {"part": "dot", "rect": [27, 27, 35, 35]},
-        {"part": "clock", "rect": [17, 39, 45, 52]},
-        {"part": "pause", "rect": [17, 56, 45, 84]},
-        {"part": "stop", "rect": [20, 88, 42, 110]}
-      ]
-    },
-    {
-      "name": "recording past an hour: a word of 37 px widens the capsule to 43 px rather than being clipped",
-      "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 37, "textHeight": 13,
-      "window": [1861, 450, 1920, 589], "capsule": [14, 14, 57, 125],
-      "parts": [
-        {"part": "dot", "rect": [31.5, 31.5, 39.5, 39.5]},
-        {"part": "clock", "rect": [17, 43.5, 54, 56.5]},
-        {"part": "pause", "rect": [21.5, 60.5, 49.5, 88.5]},
-        {"part": "stop", "rect": [24.5, 92.5, 46.5, 114.5]}
-      ]
-    },
-    {
-      "name": "paused, 125 %: Paused and the time on two lines, the capsule widened for Paused, and Resume",
-      "look": "recording", "paused": true, "workArea": [0, 0, 2880, 1740], "dpi": 120, "word": 36, "textHeight": 34,
-      "window": [2816, 779, 2880, 960], "capsule": [18, 17.375, 61.5, 163.625],
-      "parts": [
-        {"part": "dot", "rect": [34.75, 34.125, 44.75, 44.125]},
-        {"part": "clock", "rect": [21.75, 49.125, 57.75, 83.125]},
-        {"part": "resume", "rect": [22.25, 88.125, 57.25, 123.125]},
-        {"part": "stop", "rect": [26, 128.125, 53.5, 155.625]}
-      ]
-    }
+    {"name": "open, 100 %: 34 px thick, the mascot centred in the top end, then Record and Open Delia 4 px apart, Open Delia centred in the bottom end", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "window": [1870, 458, 1920, 581], "capsule": [14, 14, 48, 109], "parts": [{"part": "mascot", "rect": [20, 20, 42, 42]}, {"part": "record", "rect": [17, 46, 45, 74]}, {"part": "open", "rect": [17, 78, 45, 106]}]},
+    {"name": "open, 150 %: everything 1.5 times", "look": "open", "paused": false, "workArea": [0, 0, 2880, 1680], "dpi": 144, "word": 0, "textHeight": 0, "window": [2805, 747, 2880, 932], "capsule": [21, 21.25, 72, 163.75], "parts": [{"part": "mascot", "rect": [30, 30.25, 63, 63.25]}, {"part": "record", "rect": [25.5, 69.25, 67.5, 111.25]}, {"part": "open", "rect": [25.5, 117.25, 67.5, 159.25]}]},
+    {"name": "recording, 100 %: the mascot centred in the top end, the dot, the clock on one line, Pause, and Stop centred in the bottom end", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "window": [1870, 445, 1920, 594], "capsule": [14, 14, 48, 135], "parts": [{"part": "mascot", "rect": [20, 20, 42, 42]}, {"part": "dot", "rect": [27, 46, 35, 54]}, {"part": "clock", "rect": [17, 58, 45, 71]}, {"part": "pause", "rect": [17, 75, 45, 103]}, {"part": "stop", "rect": [20, 107, 42, 129]}]},
+    {"name": "recording past an hour: a word of 37 px widens the capsule to 43 px rather than being clipped", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 37, "textHeight": 13, "window": [1861, 441, 1920, 599], "capsule": [14, 14, 57, 144], "parts": [{"part": "mascot", "rect": [24.5, 24.5, 46.5, 46.5]}, {"part": "dot", "rect": [31.5, 50.5, 39.5, 58.5]}, {"part": "clock", "rect": [17, 62.5, 54, 75.5]}, {"part": "pause", "rect": [21.5, 79.5, 49.5, 107.5]}, {"part": "stop", "rect": [24.5, 111.5, 46.5, 133.5]}]},
+    {"name": "paused, 125 %: Paused and the time on two lines, the capsule widened for Paused, and Resume", "look": "recording", "paused": true, "workArea": [0, 0, 2880, 1740], "dpi": 120, "word": 36, "textHeight": 34, "window": [2816, 767, 2880, 972], "capsule": [18, 17.5, 61.5, 187.5], "parts": [{"part": "mascot", "rect": [26, 25.5, 53.5, 53]}, {"part": "dot", "rect": [34.75, 58, 44.75, 68]}, {"part": "clock", "rect": [21.75, 73, 57.75, 107]}, {"part": "resume", "rect": [22.25, 112, 57.25, 147]}, {"part": "stop", "rect": [26, 152, 53.5, 179.5]}]}
   ],
   "hits": [
-    {"name": "open: on Record", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [31, 31], "button": "record"},
-    {"name": "open: on Open Delia", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [31, 60], "button": "open"},
-    {"name": "open: between the buttons", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [31, 47], "button": null},
-    {"name": "open: on Record's right edge, which is outside it", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [45, 31], "button": null},
+    {"name": "open: on the mascot, which is no button", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [31, 31], "button": null},
+    {"name": "open: on Record", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [31, 60], "button": "record"},
+    {"name": "open: on Open Delia", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [31, 92], "button": "open"},
+    {"name": "open: between the buttons", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [31, 76], "button": null},
+    {"name": "open: on Record's right edge, which is outside it", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [45, 60], "button": null},
     {"name": "open: in the zone around the capsule", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [5, 5], "button": null},
     {"name": "at rest: nothing", "look": "rest", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [18, 36], "button": null},
-    {"name": "recording: on Pause", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 70], "button": "pause"},
-    {"name": "recording: on Stop", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 100], "button": "stop"},
-    {"name": "recording: on the dot, which is no button", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 30], "button": null},
-    {"name": "recording: on the clock, which is no button", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 45], "button": null},
-    {"name": "paused, 125 %: on Resume", "look": "recording", "paused": true, "workArea": [0, 0, 2880, 1740], "dpi": 120, "word": 36, "textHeight": 34, "point": [39.75, 100], "button": "resume"}
+    {"name": "recording: on Pause", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 89], "button": "pause"},
+    {"name": "recording: on Stop", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 118], "button": "stop"},
+    {"name": "recording: on the dot, which is no button", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 50], "button": null},
+    {"name": "recording: on the clock, which is no button", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 64], "button": null},
+    {"name": "paused, 125 %: on Resume", "look": "recording", "paused": true, "workArea": [0, 0, 2880, 1740], "dpi": 120, "word": 36, "textHeight": 34, "point": [39.75, 130], "button": "resume"}
   ],
   "models": [
-    {
-      "name": "at rest: no recording, the pill's own name",
-      "status": {"recording": null, "elapsedMs": 0, "paused": false, "sources": []},
-      "pill": null
-    },
-    {
-      "name": "the recording's first report: the red dot at 0:00, and Pause",
-      "status": {
-        "recording": "1762070400000",
-        "elapsedMs": 0,
-        "paused": false,
-        "sources": [
-          {"kind": "microphone", "connected": true, "device": "Microphone Array"},
-          {"kind": "system", "connected": true, "device": "Speakers"}
-        ]
-      },
-      "pill": {"paused": false, "elapsedMs": 0, "clock": "0:00", "dot": "recording", "toggle": "pause"}
-    },
-    {
-      "name": "recording with the computer's sound not connected: the pill shows it all the same",
-      "status": {
-        "recording": "1762070400000",
-        "elapsedMs": 61000,
-        "paused": false,
-        "sources": [
-          {"kind": "microphone", "connected": true, "device": "Microphone Array"},
-          {"kind": "system", "connected": false, "device": "Speakers"}
-        ]
-      },
-      "pill": {"paused": false, "elapsedMs": 61000, "clock": "1:01", "dot": "recording", "toggle": "pause"}
-    },
-    {
-      "name": "recording with neither source connected: still recording, still shown",
-      "status": {
-        "recording": "1762070400000",
-        "elapsedMs": 125000,
-        "paused": false,
-        "sources": [
-          {"kind": "microphone", "connected": false, "device": "Microphone Array"},
-          {"kind": "system", "connected": false, "device": "Speakers"}
-        ]
-      },
-      "pill": {"paused": false, "elapsedMs": 125000, "clock": "2:05", "dot": "recording", "toggle": "pause"}
-    },
-    {
-      "name": "paused: the muted dot, Paused with the time, which keeps counting, and Resume",
-      "status": {
-        "recording": "1762070400000",
-        "elapsedMs": 3725000,
-        "paused": true,
-        "sources": [
-          {"kind": "microphone", "connected": false, "device": "Microphone Array"},
-          {"kind": "system", "connected": false, "device": "Speakers"}
-        ]
-      },
-      "pill": {"paused": true, "elapsedMs": 3725000, "clock": "1:02:05", "dot": "muted", "toggle": "resume"}
-    }
+    {"name": "at rest: no recording, the pill's own name", "status": {"recording": null, "elapsedMs": 0, "paused": false, "sources": []}, "pill": null},
+    {"name": "the recording's first report: the red dot at 0:00, and Pause", "status": {"recording": "1762070400000", "elapsedMs": 0, "paused": false, "sources": [{"kind": "microphone", "connected": true, "device": "Microphone Array"}, {"kind": "system", "connected": true, "device": "Speakers"}]}, "pill": {"paused": false, "elapsedMs": 0, "clock": "0:00", "dot": "recording", "toggle": "pause"}},
+    {"name": "recording with the computer's sound not connected: the pill shows it all the same", "status": {"recording": "1762070400000", "elapsedMs": 61000, "paused": false, "sources": [{"kind": "microphone", "connected": true, "device": "Microphone Array"}, {"kind": "system", "connected": false, "device": "Speakers"}]}, "pill": {"paused": false, "elapsedMs": 61000, "clock": "1:01", "dot": "recording", "toggle": "pause"}},
+    {"name": "recording with neither source connected: still recording, still shown", "status": {"recording": "1762070400000", "elapsedMs": 125000, "paused": false, "sources": [{"kind": "microphone", "connected": false, "device": "Microphone Array"}, {"kind": "system", "connected": false, "device": "Speakers"}]}, "pill": {"paused": false, "elapsedMs": 125000, "clock": "2:05", "dot": "recording", "toggle": "pause"}},
+    {"name": "paused: the muted dot, Paused with the time, which keeps counting, and Resume", "status": {"recording": "1762070400000", "elapsedMs": 3725000, "paused": true, "sources": [{"kind": "microphone", "connected": false, "device": "Microphone Array"}, {"kind": "system", "connected": false, "device": "Speakers"}]}, "pill": {"paused": true, "elapsedMs": 3725000, "clock": "1:02:05", "dot": "muted", "toggle": "resume"}}
   ],
   "contrasts": [
     {"name": "HCF_HIGHCONTRASTON with the flags Windows keeps beside it: a contrast theme is on", "flags": 127, "on": true},
