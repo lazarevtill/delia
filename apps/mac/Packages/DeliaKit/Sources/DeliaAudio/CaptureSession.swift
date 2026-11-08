@@ -57,6 +57,9 @@ public actor CaptureSession {
     /// changes nothing, so a slow change never undoes a newer one (recording R41).
     private var microphoneRevision = Int.min
     private var permittedRevision = Int.min
+    /// One presence lookup at a time: the changes that arrive while it runs are looked at once more after it returns.
+    private var lookingUp = false
+    private var lookAgain = false
     private var openGate = SourceOpenGate.shared
     private var closing: @Sendable (HALDevice) -> [HALCleanupFailure] = { $0.close() }
     func useClosing(_ value: @escaping @Sendable (HALDevice) -> [HALCleanupFailure]) { precondition(!started); closing = value }
@@ -259,7 +262,7 @@ public actor CaptureSession {
             phases[source] = .attached(number, handle)
             waiting.removeValue(forKey: source)?.resume(returning: true)
             // A device-list change while this stand-in opened was spent: look once now.
-            if source == .microphone, let standIn = standInForChoice() { Task { await self.recheckChoice(standIn) } }
+            if source == .microphone { recheckChoice() }
             return
         }
         phases[source] = .closing(number, handle)
@@ -390,27 +393,40 @@ public actor CaptureSession {
         }
         if let watching { throw watching }
     }
-    /// The chosen microphone and the default standing in for it, while one does.
-    private func standInForChoice() -> (preferred: String, handle: HALDevice)? {
+    /// The chosen microphone, while the default stands in for it.
+    private func standInForChoice() -> String? {
         guard let preferred = preferredMicrophone, case .attached(_, let handle) = phases[.microphone], handle.binding == .fallback else { return nil }
-        return (preferred, handle)
+        return preferred
     }
-    /// A chosen microphone that came back takes over from the default standing in for it. The HAL lookup runs outside
-    /// the transition gate and within the open deadline, so Pause and Stop never wait for it; afterwards the microphone
-    /// is reopened only while the same stand-in is attached and the choice is the same. Any other change of the device
-    /// list, Delia's own private devices included, reopens nothing.
-    private func recheckChoice(_ standIn: (preferred: String, handle: HALDevice)) async {
-        let present = present, deadline = config.deviceAnswerMs
-        let back = await withCheckedContinuation { continuation in
-            let answer = FirstAnswer(continuation)
-            Thread.detachNewThread { answer.give(present(standIn.preferred)) }
-            Task { try? await Task.sleep(for: .milliseconds(deadline)); answer.give(false) }
+    /// Looks whether a chosen microphone came back, to take over from the default standing in for it. Any other change
+    /// of the device list, Delia's own private devices included, reopens nothing. One worker looks at a time; a change
+    /// while it runs is looked at once more after it returns.
+    private func recheckChoice() {
+        guard standInForChoice() != nil else { return }
+        if lookingUp { lookAgain = true; return }
+        lookingUp = true
+        Task { await lookUp() }
+    }
+    /// The HAL lookup runs on its own thread, outside the transition gate, so Pause and Stop never wait for it; nothing
+    /// waits for it either, so an answer that comes late is still acted on. The microphone is reopened only while the
+    /// default still stands in for the same choice.
+    private func lookUp() async {
+        while let preferred = standInForChoice() {
+            lookAgain = false
+            let present = present
+            let back = await withCheckedContinuation { continuation in
+                Thread.detachNewThread { continuation.resume(returning: present(preferred)) }
+            }
+            if back {
+                await enter()
+                let takeOver = active && !suspended && standInForChoice() == preferred
+                if takeOver { await closeAttached(.microphone); schedule(.microphone) }
+                leave()
+                if takeOver { break }
+            }
+            if !lookAgain { break } // else the choice or the list changed meanwhile: look again
         }
-        guard back else { return }
-        await enter(); defer { leave() }
-        guard active, !suspended, preferredMicrophone == standIn.preferred,
-              case .attached(_, let still) = phases[.microphone], still === standIn.handle else { return }
-        await closeAttached(.microphone); schedule(.microphone)
+        lookingUp = false
     }
     public func willSleep() async {
         await enter(); defer { leave() }
@@ -510,7 +526,7 @@ public actor CaptureSession {
                 }
             }
         }
-        if listChanged, let standIn = standInForChoice() { Task { await self.recheckChoice(standIn) } }
+        if listChanged { recheckChoice() }
         guard let values = try? await writer.snapshot(now: mach_continuous_time()) else { leave(); return }
         sequence += 1
         let snapshot = CaptureSnapshot(recordingID: recordingID, generation: generation, sequence: sequence, sources: values)
@@ -519,13 +535,3 @@ public actor CaptureSession {
     }
 }
 
-/// Resumes once, with the first answer: a HAL lookup's or its deadline's; a late one is dropped.
-private final class FirstAnswer: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<Bool, Never>?
-    init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
-    func give(_ value: Bool) {
-        let waiting = lock.withLock { () -> CheckedContinuation<Bool, Never>? in defer { continuation = nil }; return continuation }
-        waiting?.resume(returning: value)
-    }
-}

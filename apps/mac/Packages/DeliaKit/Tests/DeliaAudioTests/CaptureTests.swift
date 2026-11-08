@@ -1140,4 +1140,51 @@ final class OpeningsForTest: @unchecked Sendable {
     stall.release()
     _ = try? await changed.value; await pause.value
 }
+
+// A lookup slower than the open deadline is still acted on when it answers: the chosen microphone takes over.
+// spec: recording R41
+@Test static func aSlowLookupOfTheChosenMicrophoneStillHandsOverWhenItAnswers() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let openings = OpeningsForTest(), slow = CloseBarrier()
+    defer { slow.release() }
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(), name: "test") { _ in }
+    await session.useMicrophoneOpening(present: { uid in slow.block(); return openings.present(uid) }) { source, _, _, _, preferred in
+        guard source == .microphone else { return try syntheticHandle(source) }
+        let binding: MicrophoneBinding = preferred.map { openings.present($0) } == true ? .preferred : .fallback
+        openings.record(preferred)
+        return try syntheticHandle(source, binding: binding, uid: binding == .preferred ? preferred! : "default")
+    }
+    func microphone() async throws -> SourceSnapshot { try #require(try await session.snapshot().first { $0.info.kind == .microphone }) }
+    try await session.setPreferredMicrophone(uid: "airpods")
+    #expect(await session.start()) // the stand-in opens, and its lookup is slow
+    try await until { slow.entered }
+    openings.connect("airpods")
+    try await Task.sleep(for: .milliseconds(100)) // well past the 20 ms open deadline
+    slow.release()
+    try await until { let mic = try await microphone(); return mic.connected && !mic.fallback && mic.deviceUID == "airpods" }
+    _ = try await session.stop(at: mach_continuous_time())
+}
+// One presence worker at a time: a burst of device-list changes while a lookup is stalled starts no other, and is
+// looked at once more after that lookup returns.
+// spec: recording R41
+@Test static func aBurstOfDeviceListChangesDuringAStalledLookupStartsOneWorker() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let lookups = CounterForTest(), stall = CloseBarrier()
+    defer { stall.release() }
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(), name: "test") { _ in }
+    await session.useMicrophoneOpening(present: { _ in lookups.increment(); stall.block(); return false }) { source, _, _, _, preferred in
+        try syntheticHandle(source, binding: source == .microphone && preferred != nil ? .fallback : .followsDefault)
+    }
+    try await session.setPreferredMicrophone(uid: "airpods")
+    #expect(await session.start())
+    try await until { lookups.value == 1 } // the stand-in's own lookup, stalled
+    for _ in 0..<5 { try await session.deviceListChangedForTest() }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(lookups.value == 1)
+    stall.release()
+    try await until { lookups.value == 2 }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(lookups.value == 2)
+    _ = try await session.stop(at: mach_continuous_time())
+}
 }
