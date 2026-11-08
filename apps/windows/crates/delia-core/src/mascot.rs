@@ -15,8 +15,15 @@ pub struct Point {
 pub enum PathCommand {
     Move(Point),
     Line(Point),
-    Quad { control: Point, to: Point },
-    Cubic { control1: Point, control2: Point, to: Point },
+    Quad {
+        control: Point,
+        to: Point,
+    },
+    Cubic {
+        control1: Point,
+        control2: Point,
+        to: Point,
+    },
     Close,
 }
 
@@ -85,7 +92,9 @@ impl MascotArt {
     }
 
     pub fn path_with_class(&self, class: &str) -> Option<&Path> {
-        self.paths.iter().find(|p| p.class.as_deref() == Some(class))
+        self.paths
+            .iter()
+            .find(|p| p.class.as_deref() == Some(class))
     }
 
     pub fn parse(svg: &str) -> Result<MascotArt, SvgError> {
@@ -165,7 +174,11 @@ fn attributes(text: &str) -> Result<HashMap<String, String>, SvgError> {
     let mut result = HashMap::new();
     let mut rest = text;
     while let Some(equals) = rest.find('=') {
-        let name = rest[..equals].split_whitespace().last().unwrap_or("").to_owned();
+        let name = rest[..equals]
+            .split_whitespace()
+            .last()
+            .unwrap_or("")
+            .to_owned();
         rest = &rest[equals + 1..];
         let Some(quoted) = rest.strip_prefix('"') else {
             return error(format!("attribute {name}"));
@@ -237,7 +250,10 @@ fn commands(d: &str) -> Result<Vec<PathCommand>, SvgError> {
             return Ok(());
         };
         let v = numbers(buffer)?;
-        let point = |i: usize| Point { x: v[i], y: v[i + 1] };
+        let point = |i: usize| Point {
+            x: v[i],
+            y: v[i + 1],
+        };
         let count = |n: usize| {
             if v.len() == n {
                 Ok(())
@@ -384,9 +400,356 @@ pub fn body_with_wave(body: &[PathCommand], wave: &[PathCommand], level: f64) ->
     out
 }
 
+/// The three brand files the mascot is drawn from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArtSet {
+    pub base: MascotArt,
+    pub recording: MascotArt,
+    pub ready: MascotArt,
+}
+
+/// What she shows (docs/brand/motion.md).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pose {
+    Idle,
+    /// Recording, with the wave at the sampled level, 0 to 1.
+    Listening(f64),
+    Paused,
+    /// Notes ready: `turn` of one whole turn done, 0 to 1, and whether the check shows.
+    Ready {
+        turn: f64,
+        check: bool,
+    },
+}
+
+/// A 2-D affine map: `x' = a x + c y + tx`, `y' = b x + d y + ty`, as Core Graphics and Direct2D write it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Affine {
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+    pub d: f64,
+    pub tx: f64,
+    pub ty: f64,
+}
+
+impl Affine {
+    pub fn apply(&self, p: Point) -> Point {
+        Point {
+            x: self.a * p.x + self.c * p.y + self.tx,
+            y: self.b * p.x + self.d * p.y + self.ty,
+        }
+    }
+
+    /// This map after a translation, as Core Graphics' `translatedBy`.
+    fn translated(self, x: f64, y: f64) -> Affine {
+        Affine {
+            tx: self.a * x + self.c * y + self.tx,
+            ty: self.b * x + self.d * y + self.ty,
+            ..self
+        }
+    }
+
+    fn scaled(self, s: f64) -> Affine {
+        Affine {
+            a: self.a * s,
+            b: self.b * s,
+            c: self.c * s,
+            d: self.d * s,
+            ..self
+        }
+    }
+
+    fn rotated(self, angle: f64) -> Affine {
+        let (sin, cos) = angle.sin_cos();
+        Affine {
+            a: self.a * cos + self.c * sin,
+            b: self.b * cos + self.d * sin,
+            c: self.c * cos - self.a * sin,
+            d: self.d * cos - self.b * sin,
+            ..self
+        }
+    }
+
+    /// Brand units to output units, under any turn.
+    fn unit(&self) -> f64 {
+        self.a.hypot(self.b)
+    }
+
+    fn commands(&self, commands: &[PathCommand]) -> Vec<PathCommand> {
+        commands
+            .iter()
+            .map(|command| match *command {
+                PathCommand::Move(p) => PathCommand::Move(self.apply(p)),
+                PathCommand::Line(p) => PathCommand::Line(self.apply(p)),
+                PathCommand::Quad { control, to } => PathCommand::Quad {
+                    control: self.apply(control),
+                    to: self.apply(to),
+                },
+                PathCommand::Cubic {
+                    control1,
+                    control2,
+                    to,
+                } => PathCommand::Cubic {
+                    control1: self.apply(control1),
+                    control2: self.apply(control2),
+                    to: self.apply(to),
+                },
+                PathCommand::Close => PathCommand::Close,
+            })
+            .collect()
+    }
+}
+
+/// An eye: a dot, or a short line while she blinks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Eye {
+    Open { center: Point, radius: f64 },
+    Closed { from: Point, to: Point, width: f64 },
+}
+
+/// A circle of the recording light, in the colour `Frame::light` names, at its own opacity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    pub center: Point,
+    pub radius: f64,
+    pub opacity: f64,
+}
+
+/// One still frame of her in output units, as the Mac's `MascotDrawing` draws it. Colours are named, not resolved:
+/// the body takes `stops` from `gradient.0` to `gradient.1`, the eyes the brand `eyes` token, the light the dark
+/// mode's `light` token and the check its `success` token, round-capped and round-joined.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Frame {
+    pub body: Vec<PathCommand>,
+    pub gradient: (Point, Point),
+    pub stops: Vec<Stop>,
+    pub eyes: Vec<Eye>,
+    pub lights: Vec<Light>,
+    /// `recording`, or `muted` while paused.
+    pub light: &'static str,
+    /// The check's path and its stroke width.
+    pub check: Option<(Vec<PathCommand>, f64)>,
+}
+
+/// Her frame fitted and centred in `width` by `height` output units.
+pub fn frame(art: &ArtSet, pose: Pose, blinking: bool, width: f64, height: f64) -> Frame {
+    let [min_x, min_y, box_width, box_height] = art.base.view_box;
+    let scale = (width / box_width).min(height / box_height);
+    // The brand space fitted and centred; the recording light and the check stay where their files place them.
+    let plain = Affine {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        tx: (width - box_width * scale) / 2.0,
+        ty: (height - box_height * scale) / 2.0,
+    }
+    .scaled(scale)
+    .translated(-min_x, -min_y);
+    let mut t = plain;
+    let mut body = art
+        .base
+        .path("body")
+        .map(|p| p.commands.clone())
+        .unwrap_or_default();
+    let mut lights = Vec::new();
+    let mut check = None;
+    let mut turn = 0.0;
+    match pose {
+        Pose::Listening(_) | Pose::Paused => {
+            if let Pose::Listening(level) = pose {
+                let wave = art
+                    .base
+                    .path("bottom-wave")
+                    .map(|p| p.commands.as_slice())
+                    .unwrap_or_default();
+                body = body_with_wave(&body, wave, level.clamp(0.0, 1.0));
+            }
+            let g = art.recording.group_transform;
+            t = t.translated(g.translate.x, g.translate.y).scaled(g.scale);
+            // The eyes take their fill from their group, so the circles with a fill of their own are the light.
+            lights = art
+                .recording
+                .circles
+                .iter()
+                .filter(|circle| circle.fill.is_some())
+                .map(|circle| Light {
+                    center: plain.apply(circle.center),
+                    radius: circle.radius * scale,
+                    opacity: circle.opacity,
+                })
+                .collect();
+        }
+        Pose::Ready {
+            turn: done,
+            check: shows,
+        } => {
+            turn = done.clamp(0.0, 1.0);
+            if shows {
+                check = art.ready.path_with_class("check").map(|p| {
+                    (
+                        plain.commands(&p.commands),
+                        p.stroke_width.unwrap_or(1.0) * scale,
+                    )
+                });
+            }
+        }
+        Pose::Idle => {}
+    }
+    let (low, high) = bounds(&body);
+    // The turn is about the body's own centre, once (docs/brand/motion.md).
+    if turn > 0.0 && turn < 1.0 {
+        let (mid_x, mid_y) = ((low.x + high.x) / 2.0, (low.y + high.y) / 2.0);
+        t = t
+            .translated(mid_x, mid_y)
+            .rotated(turn * std::f64::consts::TAU)
+            .translated(-mid_x, -mid_y);
+    }
+    let unit = t.unit();
+    let eyes = art
+        .base
+        .circles
+        .iter()
+        .map(|eye| {
+            let (center, radius) = (t.apply(eye.center), eye.radius * unit);
+            if blinking {
+                Eye::Closed {
+                    from: Point {
+                        x: center.x - radius,
+                        y: center.y,
+                    },
+                    to: Point {
+                        x: center.x + radius,
+                        y: center.y,
+                    },
+                    width: (radius / 2.0).max(1.0),
+                }
+            } else {
+                Eye::Open { center, radius }
+            }
+        })
+        .collect();
+    Frame {
+        body: t.commands(&body),
+        // Corner to corner of the body's box, as the SVG's objectBoundingBox, turning with her.
+        gradient: (t.apply(low), t.apply(high)),
+        stops: art.base.stops.clone(),
+        eyes,
+        lights,
+        light: if pose == Pose::Paused {
+            "muted"
+        } else {
+            "recording"
+        },
+        check,
+    }
+}
+
+/// The tight box of a path: its points and the extremes of its curves, as Core Graphics' `boundingBoxOfPath` gives.
+fn bounds(commands: &[PathCommand]) -> (Point, Point) {
+    let mut low = Point {
+        x: f64::INFINITY,
+        y: f64::INFINITY,
+    };
+    let mut high = Point {
+        x: f64::NEG_INFINITY,
+        y: f64::NEG_INFINITY,
+    };
+    let mut add = |p: Point| {
+        low = Point {
+            x: low.x.min(p.x),
+            y: low.y.min(p.y),
+        };
+        high = Point {
+            x: high.x.max(p.x),
+            y: high.y.max(p.y),
+        };
+    };
+    let mut current = Point::default();
+    for command in commands {
+        match *command {
+            PathCommand::Move(p) | PathCommand::Line(p) => {
+                add(p);
+                current = p;
+            }
+            PathCommand::Quad { control, to } => {
+                let at = |t: f64| {
+                    let u = 1.0 - t;
+                    Point {
+                        x: u * u * current.x + 2.0 * u * t * control.x + t * t * to.x,
+                        y: u * u * current.y + 2.0 * u * t * control.y + t * t * to.y,
+                    }
+                };
+                for t in quad_extremes(current, control, to) {
+                    add(at(t));
+                }
+                add(to);
+                current = to;
+            }
+            PathCommand::Cubic {
+                control1,
+                control2,
+                to,
+            } => {
+                let at = |t: f64| {
+                    let u = 1.0 - t;
+                    let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+                    Point {
+                        x: w0 * current.x + w1 * control1.x + w2 * control2.x + w3 * to.x,
+                        y: w0 * current.y + w1 * control1.y + w2 * control2.y + w3 * to.y,
+                    }
+                };
+                for t in cubic_extremes(current, control1, control2, to) {
+                    add(at(t));
+                }
+                add(to);
+                current = to;
+            }
+            PathCommand::Close => {}
+        }
+    }
+    (low, high)
+}
+
+/// Where a quadratic's x or y turns, inside the curve.
+fn quad_extremes(p0: Point, p1: Point, p2: Point) -> Vec<f64> {
+    [(p0.x, p1.x, p2.x), (p0.y, p1.y, p2.y)]
+        .into_iter()
+        .filter_map(|(a, b, c)| {
+            let denominator = a - 2.0 * b + c;
+            (denominator != 0.0).then(|| (a - b) / denominator)
+        })
+        .filter(|t| *t > 0.0 && *t < 1.0)
+        .collect()
+}
+
+/// Where a cubic's x or y turns, inside the curve: the roots of its derivative.
+fn cubic_extremes(p0: Point, p1: Point, p2: Point, p3: Point) -> Vec<f64> {
+    let mut roots = Vec::new();
+    for (a, b, c, d) in [(p0.x, p1.x, p2.x, p3.x), (p0.y, p1.y, p2.y, p3.y)] {
+        // The derivative over 3: qa t^2 + qb t + qc.
+        let (qa, qb, qc) = (-a + 3.0 * b - 3.0 * c + d, 2.0 * (a - 2.0 * b + c), b - a);
+        if qa.abs() < 1e-12 {
+            if qb != 0.0 {
+                roots.push(-qc / qb);
+            }
+        } else {
+            let discriminant = qb * qb - 4.0 * qa * qc;
+            if discriminant >= 0.0 {
+                let root = discriminant.sqrt();
+                roots.push((-qb + root) / (2.0 * qa));
+                roots.push((-qb - root) / (2.0 * qa));
+            }
+        }
+    }
+    roots.retain(|t| *t > 0.0 && *t < 1.0);
+    roots
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{MascotArt, PathCommand, Point, body_with_wave};
+    use super::{ArtSet, Eye, MascotArt, PathCommand, Point, Pose, body_with_wave, frame};
     use serde::Deserialize;
 
     #[derive(Deserialize)]
@@ -502,14 +865,21 @@ mod tests {
                 assert_eq!(art.view_box, view_box, "{name}: viewBox");
             }
             for path in case.paths {
-                let found = art.path(&path.id).unwrap_or_else(|| panic!("{name}: #{}", path.id));
+                let found = art
+                    .path(&path.id)
+                    .unwrap_or_else(|| panic!("{name}: #{}", path.id));
                 assert_eq!(found.commands.len(), path.commands, "{name}: #{}", path.id);
             }
             for path in case.classes {
                 let found = art
                     .path_with_class(&path.class)
                     .unwrap_or_else(|| panic!("{name}: .{}", path.class));
-                assert_eq!(found.commands.len(), path.commands, "{name}: .{}", path.class);
+                assert_eq!(
+                    found.commands.len(),
+                    path.commands,
+                    "{name}: .{}",
+                    path.class
+                );
             }
             if let Some(circles) = case.circles {
                 assert_eq!(art.circles.len(), circles.len(), "{name}: circles");
@@ -519,7 +889,11 @@ mod tests {
                 }
             }
             if let Some(stops) = case.stops {
-                let read: Vec<_> = art.stops.iter().map(|s| (s.offset, s.color.as_str())).collect();
+                let read: Vec<_> = art
+                    .stops
+                    .iter()
+                    .map(|s| (s.offset, s.color.as_str()))
+                    .collect();
                 let expected: Vec<_> = stops.iter().map(|s| (s.offset, s.color.as_str())).collect();
                 assert_eq!(read, expected, "{name}: stops");
             }
@@ -537,11 +911,17 @@ mod tests {
             assert!(MascotArt::parse(&case.svg).is_err(), "{}", case.name);
         }
         let svg = |transform: &str| {
-            format!("<svg viewBox=\"0 0 1 1\"><g transform=\"{transform}\"><path d=\"M0 0Z\"/></g></svg>")
+            format!(
+                "<svg viewBox=\"0 0 1 1\"><g transform=\"{transform}\"><path d=\"M0 0Z\"/></g></svg>"
+            )
         };
         for case in fixture.transforms {
             let art = MascotArt::parse(&svg(&case.transform)).unwrap();
-            assert_close(art.group_transform.translate, case.translate, &case.transform);
+            assert_close(
+                art.group_transform.translate,
+                case.translate,
+                &case.transform,
+            );
             assert_eq!(art.group_transform.scale, case.scale, "{}", case.transform);
         }
         for bad in fixture.bad_transforms {
@@ -568,5 +948,139 @@ mod tests {
                 assert_close(to, *end, &case.name);
             }
         }
+    }
+
+    fn art() -> ArtSet {
+        ArtSet {
+            base: brand("delia-base.svg"),
+            recording: brand("delia-recording.svg"),
+            ready: brand("delia-ready.svg"),
+        }
+    }
+
+    fn open_eyes(eyes: &[Eye]) -> Vec<(Point, f64)> {
+        eyes.iter()
+            .map(|eye| match *eye {
+                Eye::Open { center, radius } => (center, radius),
+                Eye::Closed { .. } => panic!("a closed eye"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn she_is_fitted_and_centred_with_the_gradient_over_her_body_box() {
+        // 128 brand units in 32: a quarter, 16 units in from each side of 64.
+        let idle = frame(&art(), Pose::Idle, false, 64.0, 32.0);
+        assert_eq!(
+            idle.body[0],
+            PathCommand::Move(Point {
+                x: 16.0 + 55.34 / 4.0,
+                y: 21.0 / 4.0
+            })
+        );
+        let eyes = open_eyes(&idle.eyes);
+        assert_close(eyes[0].0, [16.0 + 12.0, 18.0], "left eye");
+        assert_close(eyes[1].0, [16.0 + 20.0, 18.0], "right eye");
+        assert!((eyes[0].1 - 4.5 / 4.0).abs() < 1e-9);
+        // The body's tight box: the top corner's curve peaks at 13.5, not at its control point 6; the sides are
+        // symmetric about her centre.
+        let (low, high) = idle.gradient;
+        assert!(
+            (low.y - 13.5 / 4.0).abs() < 1e-9 && (high.y - 110.0 / 4.0).abs() < 1e-9,
+            "{low:?} {high:?}"
+        );
+        assert!(
+            ((low.x + high.x) / 2.0 - 32.0).abs() < 1e-9 && low.x > 16.0 + 9.0 / 4.0,
+            "{low:?} {high:?}"
+        );
+        assert!(idle.lights.is_empty() && idle.check.is_none());
+    }
+
+    #[test]
+    fn recording_moves_her_by_its_group_and_keeps_the_light_where_its_file_puts_it() {
+        let listening = frame(&art(), Pose::Listening(0.5), false, 128.0, 128.0);
+        assert_eq!(listening.body.len(), 9, "the wave at half the level");
+        assert_close(
+            match listening.body[0] {
+                PathCommand::Move(p) => p,
+                _ => panic!("no move"),
+            },
+            [4.0 + 55.34 * 0.9375, 10.0 + 21.0 * 0.9375],
+            "the body under the group transform",
+        );
+        let lights: Vec<_> = listening
+            .lights
+            .iter()
+            .map(|l| (l.center, l.radius, l.opacity))
+            .collect();
+        assert_eq!(lights.len(), 2, "the eyes are not the light");
+        assert_close(lights[0].0, [64.0, 9.0], "the halo");
+        assert_eq!((lights[0].1, lights[0].2), (7.0, 0.13));
+        assert_eq!((lights[1].1, lights[1].2), (3.2, 1.0));
+        assert_eq!(listening.light, "recording");
+        let paused = frame(&art(), Pose::Paused, false, 128.0, 128.0);
+        assert_eq!(
+            (paused.body.len(), paused.light, paused.lights.len()),
+            (7, "muted", 2)
+        );
+        assert_eq!(
+            frame(&art(), Pose::Listening(3.0), false, 128.0, 128.0).body,
+            frame(&art(), Pose::Listening(1.0), false, 128.0, 128.0).body
+        );
+    }
+
+    #[test]
+    fn a_blink_closes_the_eyes_to_short_lines() {
+        let small = frame(&art(), Pose::Idle, true, 64.0, 32.0);
+        let Eye::Closed { from, to, width } = small.eyes[0] else {
+            panic!("an open eye");
+        };
+        assert_close(from, [28.0 - 1.125, 18.0], "from");
+        assert_close(to, [28.0 + 1.125, 18.0], "to");
+        assert_eq!(width, 1.0, "never thinner than one unit");
+        let Eye::Closed { width, .. } = frame(&art(), Pose::Idle, true, 512.0, 512.0).eyes[0]
+        else {
+            panic!("an open eye");
+        };
+        assert_eq!(width, 4.5 * 4.0 / 2.0);
+    }
+
+    #[test]
+    fn notes_ready_turns_her_about_her_body_and_lands_the_check() {
+        // Half a turn about the body box's centre (64, 61.75) sends the left eye to (80, 51.5).
+        let half = frame(
+            &art(),
+            Pose::Ready {
+                turn: 0.5,
+                check: false,
+            },
+            false,
+            128.0,
+            128.0,
+        );
+        assert_close(
+            open_eyes(&half.eyes)[0].0,
+            [80.0, 51.5],
+            "left eye half way",
+        );
+        assert!(half.check.is_none());
+        let done = frame(
+            &art(),
+            Pose::Ready {
+                turn: 1.0,
+                check: true,
+            },
+            false,
+            128.0,
+            128.0,
+        );
+        assert_close(
+            open_eyes(&done.eyes)[0].0,
+            [48.0, 72.0],
+            "a whole turn is no turn",
+        );
+        let (check, width) = done.check.expect("the check");
+        assert_eq!((check.len(), width), (3, 4.0));
+        assert_eq!(done.light, "recording");
     }
 }
