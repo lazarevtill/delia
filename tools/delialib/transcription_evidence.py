@@ -261,7 +261,8 @@ def _artifact(root, a):
     digest(a["sha256"])
     require(type(a["path"]) is str and a["path"], "path")
     relative = Path(a["path"])
-    require(not relative.is_absolute() and ".." not in relative.parts, "path")
+    # The anchor, not is_absolute: on Windows "/etc/hosts" and "C:x" are not absolute, yet leave the root.
+    require(not relative.anchor and ".." not in relative.parts, "path")
     path = root / relative
     require(not path.is_symlink(), "path")
     try:
