@@ -103,10 +103,10 @@ private func harness(_ store:NoteStore,_ decoder:Decoder,activity:ActivityHooks?
     #expect(result.progressEvents>0);#expect(result.decodes>0)
     #expect(result.priorities.allSatisfy{$0==Priority(qos:"utility",task:"utility")})
     #expect(result.markers["ready-save"]! <= result.markers["sweep-end"]!)
-    #expect(try await runner.scale(result.note,minimumSeconds:50).count==1)
     #expect(await runner.pool.admission.occupancy().isEmpty)
-    // The two-hour command refuses a shorter note.
-    do {_ = try await runner.scale(result.note,minimumSeconds:7200);Issue.record("a short note was scaled")}catch MetricError.invalid{}
+    // The two-hour open finds no note that long.
+    do {_ = try await openPrepared(prepared:work,headerLimit:262144,minimumSeconds:7200,repeats:2);Issue.record("a short note was opened as two hours")}
+    catch MetricError.invalid{}
 }
 // spec: recording R12 R35
 @Test(.timeLimit(.minutes(1))) func aFailedDecodeOrReadySaveWritesNoResult() async throws {
@@ -196,4 +196,42 @@ private func harness(_ store:NoteStore,_ decoder:Decoder,activity:ActivityHooks?
     #expect(try silentSources(folder)==[.microphone])
     try FileManager.default.removeItem(at:folder.appending(path:CaptureSource.microphone.file))
     #expect(try silentSources(folder)==[.microphone]) // a missing file is silent too
+}
+// spec: recording R35; a malformed network or storage file is a configuration error, never zeros.
+@Test func malformedTransferSettingsAreRefused() throws {
+    let folder=try scratch();defer{try? FileManager.default.removeItem(at:folder)}
+    let config=folder.appending(path:"shared/config")
+    try FileManager.default.createDirectory(at:config,withIntermediateDirectories:true)
+    for name in ["speech.json","models-mac.json","recording.json","app.json","transcription-bench-mac.json","transcription-mac.json","net.json","storage.json"] {
+        try FileManager.default.copyItem(at:root.appending(path:"shared/config/"+name),to:config.appending(path:name))
+    }
+    _=try BenchComposition(checkout:folder,models:folder)
+    for name in ["net.json","storage.json"] {
+        let url=config.appending(path:name),good=try Data(contentsOf:url)
+        try Data("{}".utf8).write(to:url)
+        #expect(throws:(any Error).self){try BenchComposition(checkout:folder,models:folder)}
+        try FileManager.default.removeItem(at:url)
+        #expect(throws:(any Error).self){try BenchComposition(checkout:folder,models:folder)}
+        try good.write(to:url)
+    }
+}
+// spec: recording R35; diagnostics run in their own process on a copy of a prepared note, never inside a measured run.
+@Test(.timeLimit(.minutes(1))) @MainActor func progressSavesAndOpensUseAPreparedNoteInTheirOwnStore() async throws {
+    let common=["--checkout","/c","--models","/m","--work","/w","--output","/o"]
+    #expect(try BenchArguments(["progress-saves"]+common+["--prepared","/p","--saves","3"]).mode=="progress-saves")
+    #expect(try BenchArguments(["open"]+common+["--prepared","/p"]).mode=="open")
+    for bad in [["progress-saves","--prepared","/p"],["progress-saves","--prepared","/p","--saves","0"],["progress-saves","--saves","3"],
+                ["open"],["open","--prepared","relative"],["file-run","--microphone","/a","--system","/b","--prepared","/p"],
+                ["file-run","--microphone","/a","--system","/b","--saves","3"]] {
+        #expect(throws:MetricError.self){try BenchArguments([bad[0]]+common+Array(bad.dropFirst()))}
+    }
+    let prepared=try scratch(),work=try scratch();defer{try? FileManager.default.removeItem(at:prepared);try? FileManager.default.removeItem(at:work)}
+    let store=try NoteStore(dir:DataDir.at(prepared),headerLimit:262144)
+    let run=try await harness(store,Decoder()).fileRun(microphone:twoVoices,system:twoVoices)
+    try FileManager.default.removeItem(at:work)
+    let cost=try await progressSaveCost(prepared:prepared,work:work,headerLimit:262144,count:5)
+    #expect(cost["saves"]==5 && (cost["wallSeconds"] ?? -1)>=0)
+    #expect(try await store.load(run.note.header.id).header.status == .ready) // the prepared note is untouched
+    let opens=try await openPrepared(prepared:prepared,headerLimit:262144,minimumSeconds:50,repeats:3)
+    #expect(opens.count==1 && opens[0].warmSeconds.count==2 && opens[0].lines==run.note.body.lines.count)
 }

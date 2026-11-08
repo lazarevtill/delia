@@ -4,6 +4,8 @@
 //
 // delia-transcription-bench <mode> --checkout <repo> --models <folder> --work <new folder> --output <new.json> [mode options]
 //   file-run, quiet, scale, live-file  --microphone <wav> --system <wav>
+//   open               --prepared <a scale run's work folder>: each long note opened first in this fresh process
+//   progress-saves     --prepared <a run's work folder> --saves <n>: the whole-note save, n times, on a copy
 //   live-capture       --microphone <reference wav played through the speakers> --seconds <s> --permissions-already-granted true
 //   hidden-recording   --microphone <wav> --system <wav> --control <true|false>
 //   live-catch-up      --microphone <wav> --system <wav>
@@ -24,22 +26,27 @@ import DeliaNotes
 import DeliaNet
 
 struct BenchArguments {
-    static let modes = ["file-run", "live-file", "live-capture", "hidden-recording", "live-catch-up", "scale", "quiet", "launch"]
+    static let modes = ["file-run", "live-file", "live-capture", "hidden-recording", "live-catch-up", "scale", "quiet", "launch", "open", "progress-saves"]
     let mode: String, options: [String: String]
     init(_ args: [String]) throws {
         guard let first = args.first, Self.modes.contains(first), (args.count - 1) % 2 == 0 else { throw MetricError.invalid }
         var values: [String: String] = [:]
         let allowed = Set(["--checkout", "--models", "--work", "--output", "--microphone", "--system", "--seconds", "--energy-ready",
-                           "--permissions-already-granted", "--control"])
+                           "--permissions-already-granted", "--control", "--prepared", "--saves", "--reference"])
         for i in stride(from: 1, to: args.count, by: 2) {
             guard allowed.contains(args[i]), values[args[i]] == nil else { throw MetricError.invalid }; values[args[i]] = args[i + 1]
         }
         for key in ["--checkout", "--models", "--work", "--output"] { guard values[key]?.hasPrefix("/") == true else { throw MetricError.invalid } }
-        for key in ["--microphone", "--system", "--energy-ready"] { if let v = values[key], !v.hasPrefix("/") { throw MetricError.invalid } }
+        for key in ["--microphone", "--system", "--energy-ready", "--prepared", "--reference"] { if let v = values[key], !v.hasPrefix("/") { throw MetricError.invalid } }
         let outputs = ["--work", "--output", "--energy-ready"].compactMap { values[$0] }
         guard Set(outputs).count == outputs.count else { throw MetricError.invalid }
         if let control = values["--control"] { guard first == "hidden-recording", ["true", "false"].contains(control) else { throw MetricError.invalid } }
         if let granted = values["--permissions-already-granted"] { guard first == "live-capture", granted == "true" else { throw MetricError.invalid } }
+        if let value = values["--saves"] {
+            guard first == "progress-saves", let count = Int(value), count > 0 else { throw MetricError.invalid }
+        }
+        if values["--reference"] != nil { guard ["live-capture", "live-file"].contains(first) else { throw MetricError.invalid } }
+        if values["--prepared"] != nil { guard ["open", "progress-saves"].contains(first) else { throw MetricError.invalid } }
         if let value = values["--seconds"] {
             guard first == "live-capture", let seconds = Double(value), seconds.isFinite, seconds > 0 else { throw MetricError.invalid }
         }
@@ -47,6 +54,9 @@ struct BenchArguments {
         case "live-capture": guard values["--microphone"] != nil, values["--seconds"] != nil, values["--system"] == nil else { throw MetricError.invalid }
         case "hidden-recording": guard values["--microphone"] != nil, values["--system"] != nil, values["--control"] != nil else { throw MetricError.invalid }
         case "launch": guard values["--microphone"] == nil, values["--system"] == nil else { throw MetricError.invalid }
+        case "open", "progress-saves":
+            guard values["--microphone"] == nil, values["--system"] == nil, values["--prepared"] != nil,
+                  first == "open" || values["--saves"] != nil else { throw MetricError.invalid }
         default: guard values["--microphone"] != nil, values["--system"] != nil else { throw MetricError.invalid }
         }
         mode = first; options = values
@@ -137,9 +147,12 @@ struct BenchComposition {
         capture = try decoder.decode(CaptureConfig.self, from: read("recording.json")); try capture.validate()
         displayName = try decoder.decode(Identity.self, from: read("app.json")).displayName
         bench = try decoder.decode(BenchSettings.self, from: read("transcription-bench-mac.json")); try bench.validate()
-        let net = (try? decoder.decode(Net.self, from: read("net.json"))), storage = (try? decoder.decode(Storage.self, from: read("storage.json")))
-        download = DownloadConfig(connectSeconds: net?.connectTimeoutSeconds ?? 0, readSeconds: net?.readTimeoutSeconds ?? 0, redirects: net?.maxRedirects ?? 0,
-            bufferBytes: net?.mac.writeBufferBytes ?? 0, renameAttempts: storage?.heldAttempts ?? 0, renameRetryMs: storage?.heldRetryMs ?? 0, userAgent: net?.userAgent ?? "")
+        // As the app decodes them: a missing or malformed file fails the run, never a zero.
+        let net = try decoder.decode(Net.self, from: read("net.json")), storage = try decoder.decode(Storage.self, from: read("storage.json"))
+        guard net.connectTimeoutSeconds > 0, net.readTimeoutSeconds > 0, net.maxRedirects >= 0, net.mac.writeBufferBytes > 0, !net.userAgent.isEmpty,
+              storage.heldAttempts > 0, storage.heldRetryMs >= 0 else { throw MetricError.invalid }
+        download = DownloadConfig(connectSeconds: net.connectTimeoutSeconds, readSeconds: net.readTimeoutSeconds, redirects: net.maxRedirects,
+            bufferBytes: net.mac.writeBufferBytes, renameAttempts: storage.heldAttempts, renameRetryMs: storage.heldRetryMs, userAgent: net.userAgent)
         self.models = models; configSHA256 = hashes
     }
     func engine() throws -> any SpeechEngine { try ParakeetEngine.load(modelsDir: models, config: config, manifest: manifest) }
@@ -193,7 +206,8 @@ func summary(_ r: FileRunResult, store: NoteStore) async throws -> [String: Any]
         guard count == note.header.stopSamples else { throw MetricError.invalid } // the complete set outlives the ready save
         durations[source.rawValue] = seconds(count)
     }
-    return ["status": note.header.status.rawValue, "stopToReadySeconds": r.markers["ready-save"]! - start,
+    // A file-run has no capture: this is admission to the durable ready save. Click to ready is the controller's.
+    return ["status": note.header.status.rawValue, "admissionToReadySeconds": r.markers["ready-save"]! - start,
             "sweepSeconds": r.markers["sweep-end"]! - r.markers["ready-save"]!, "stages": r.markers.mapValues { $0 - start },
             "decodes": r.decodes, "progressEvents": r.progressEvents, "priorities": Set(r.priorities.map { $0.qos + "/" + $0.task }).sorted(),
             "words": note.body.lines.reduce(0) { $0 + normalizedWords($1.text).count }, "lines": note.body.lines.count,
@@ -204,7 +218,7 @@ func summary(_ r: FileRunResult, store: NoteStore) async throws -> [String: Any]
 /// A ready note `seconds` long with a line every `denseLineMs`, `denseWordsPerLine` words each, spread over
 /// `densePeople` people with prints: the largest body a two-hour note could have.
 func denseNote(_ store: NoteStore, seconds total: Int, settings: BenchSettings, fingerprint: String) async throws -> StoredNote {
-    var note = try await store.create(startMs: nowMs(), title: "", startLocal: "")
+    var note = try await store.create(startMs: nowMs(), title: denseTitle, startLocal: "")
     note.header.recorded = CaptureSource.allCases; note.header.stopSamples = total * sampleRate
     note.header.endMs = note.header.startMs + Int64(total) * 1000; note.header.status = .ready
     note.body.speakers = [NoteSpeaker(id: "me", name: "me", color: 0, isMe: true)] + (0..<settings.densePeople).map {
@@ -268,16 +282,9 @@ func denseNote(_ store: NoteStore, seconds total: Int, settings: BenchSettings, 
             let run = try await harness.fileRun(microphone: mic, system: system)
             result = try await summary(run, store: store)
             if a.mode == "scale" {
-                let minimum = Double(c.settings.measurement.scaleSeconds), repeats = c.bench.scaleOpenRepeats
-                let opened = try await harness.scale(run.note, minimumSeconds: minimum, repeats: repeats)
+                // Prepares the two notes `open` reads in a fresh process: this one and the dense synthetic one.
                 let dense = try await denseNote(store, seconds: c.settings.measurement.scaleSeconds, settings: c.bench, fingerprint: c.settings.fingerprint)
-                let denseOpened = try await harness.scale(dense, minimumSeconds: minimum, repeats: repeats)
-                let bytes = { (id: String) in (try? FileManager.default.attributesOfItem(atPath: store.folder(id).appending(path: "note.json").path)[.size] as? Int) ?? 0 }
-                result["open"] = ["targetSeconds": c.bench.scaleOpenTargetSeconds, "transcribedColdSeconds": opened[0], "transcribedWarmSeconds": Array(opened.dropFirst()),
-                    "transcribedLines": run.note.body.lines.count, "transcribedNoteBytes": bytes(run.note.header.id),
-                    "denseColdSeconds": denseOpened[0], "denseWarmSeconds": Array(denseOpened.dropFirst()),
-                    "denseLines": dense.body.lines.count, "denseNoteBytes": bytes(dense.header.id),
-                    "pass": opened[0] <= c.bench.scaleOpenTargetSeconds && denseOpened[0] <= c.bench.scaleOpenTargetSeconds]
+                result["prepared"] = ["transcribedLines": run.note.body.lines.count, "denseLines": dense.body.lines.count]
             }
             if a.mode == "quiet" {
                 guard await harness.pool.admission.occupancy().isEmpty else { throw MetricError.invalid }
@@ -289,8 +296,15 @@ func denseNote(_ store: NoteStore, seconds total: Int, settings: BenchSettings, 
                     "modelsHeld": held, "maximumWakeups": c.bench.quietMaximumWakeups, "maximumCpuSeconds": c.bench.quietMaximumCpuSeconds,
                     "pass": wakeups <= c.bench.quietMaximumWakeups && used <= c.bench.quietMaximumCpuSeconds && held == 0]
             }
-            // Task 6's whole-note progress save, as often as this run made one, on the note as saved ready.
-            result["progressSaves"] = try await harness.progressSaves(run.note, count: run.progressEvents)
+        case "open":
+            let opens = try await openPrepared(prepared: a.url("--prepared"), headerLimit: c.capture.mac.headerLimitBytes,
+                minimumSeconds: Double(c.settings.measurement.scaleSeconds), repeats: c.bench.scaleOpenRepeats)
+            result = ["targetSeconds": c.bench.scaleOpenTargetSeconds, "process": "fresh; OS file cache not purged",
+                      "notes": try JSONSerialization.jsonObject(with: JSONEncoder().encode(opens)),
+                      "pass": opens.allSatisfy { $0.coldSeconds <= c.bench.scaleOpenTargetSeconds }]
+        case "progress-saves":
+            result = try await progressSaveCost(prepared: a.url("--prepared"), work: work.appending(path: "copy"),
+                headerLimit: c.capture.mac.headerLimitBytes, count: Int(a.options["--saves"]!)!)
         case "live-file":
             let report = try await harness.liveFile(microphone: a.url("--microphone"), system: a.url("--system"), config: c.settings.live)
             result = try JSONSerialization.jsonObject(with: JSONEncoder().encode(report)) as! [String: Any]

@@ -172,18 +172,6 @@ public struct SystemHarness: Sendable {
         return FileRunResult(note: result, markers: markers, decodes: decodes.count, priorities: decodes.map(\.priority),
             progressEvents: await trace.count, sweepFailure: sweepFailure)
     }
-    /// The cost of `count` progress saves on a note as large as `note`, through a re-transcription run's token: the
-    /// whole-note save each one makes. The note is left processing in its isolated folder.
-    func progressSaves(_ note: StoredNote, count: Int) async throws -> [String: Double] {
-        guard count > 0 else { throw MetricError.invalid }
-        let (token, _) = try await store.beginRun(note.header.id, generation: UUID().uuidString, purpose: .retranscribe(note.header.language),
-            length: { try recordedSampleCount($0) })
-        let before = try footprint(), cpu = try cpuSeconds(), start = now()
-        for sequence in 1...count { guard try await store.recordProgress(token, sequence: sequence) else { throw MetricError.invalid } }
-        let after = try footprint(), bytes = try Data(contentsOf: store.folder(note.header.id).appending(path: "note.json")).count
-        return ["saves": Double(count), "wallSeconds": now() - start, "cpuSeconds": try cpuSeconds() - cpu,
-                "bytesWritten": Double(after.written - before.written), "noteBytes": Double(bytes)]
-    }
     /// A file fed in real time as capture's live tail would hold it, through the production live worker.
     func liveFile(microphone: URL, system: URL, config: LiveParameters) async throws -> LiveReport {
         let total = try strictWavSamples(microphone)
@@ -232,16 +220,54 @@ public struct SystemHarness: Sendable {
             return (result, report, try timeline.milestones(["record-request", "first-sample", "asr-release", "stop-cutoff", "capture-close"]))
         } catch { _ = try? await session.stop(at: mach_continuous_time()); throw error }
     }
-    /// Data-to-model opens of a note at least `minimumSeconds` long: the body read and decoded, the selection made
-    /// observable and the first time anchor found. The first is cold for this process; the rest are warm.
-    @MainActor func scale(_ note: StoredNote, minimumSeconds: Double, repeats: Int = 1) async throws -> [Double] {
-        guard repeats > 0, let samples = note.header.stopSamples, seconds(samples) >= minimumSeconds else { throw MetricError.invalid }
-        var out: [Double] = []
-        for _ in 0..<repeats {
-            let start = now(), read = try await store.load(note.header.id), model = TranscriptModel(); model.select(read)
-            _ = followAction(wasAtBottom: false, anchor: ViewportAnchor(timeMs: Int64(minimumSeconds * 500), offset: 0), lines: model.lines)
-            out.append(now() - start)
-        }
-        return out
-    }
 }
+/// Task 6's whole-note progress save, `count` times, on a copy of the largest ready note in `prepared`: through a
+/// re-transcription run's token, each save loads and writes the whole note. A diagnostic in its own process; the
+/// prepared note is untouched.
+func progressSaveCost(prepared: URL, work: URL, headerLimit: Int, count: Int) async throws -> [String: Double] {
+    guard count > 0 else { throw MetricError.invalid }
+    try requireNew(work)
+    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: prepared.appending(path: "notes"), to: work.appending(path: "notes"))
+    let store = try NoteStore(dir: DataDir.at(work), headerLimit: headerLimit)
+    var largest: StoredNote?
+    for item in try await store.list().notes where item.header.status == .ready {
+        let note = try await store.load(item.id)
+        if note.body.lines.count > (largest?.body.lines.count ?? -1) { largest = note }
+    }
+    guard let note = largest else { throw MetricError.invalid }
+    let (token, _) = try await store.beginRun(note.header.id, generation: UUID().uuidString, purpose: .retranscribe(note.header.language),
+        length: { try recordedSampleCount($0) })
+    let before = try footprint(), cpu = try cpuSeconds(), start = now()
+    for sequence in 1...count { guard try await store.recordProgress(token, sequence: sequence) else { throw MetricError.invalid } }
+    let after = try footprint(), bytes = try Data(contentsOf: store.folder(note.header.id).appending(path: "note.json")).count
+    return ["saves": Double(count), "wallSeconds": now() - start, "cpuSeconds": try cpuSeconds() - cpu,
+            "bytesWritten": Double(after.written - before.written), "noteBytes": Double(bytes), "lines": Double(note.body.lines.count)]
+}
+struct OpenResult: Codable, Sendable {
+    let kind: String, lines: Int, noteBytes: Int, coldSeconds: Double, warmSeconds: [Double]
+}
+/// Data-to-model opens of every ready note in `prepared` at least `minimumSeconds` long, in this process: the body read
+/// and decoded, the selection made observable and the first time anchor found. The first open of each note is the
+/// process's first (cold for the process; the OS file cache is not purged), the rest warm.
+@MainActor func openPrepared(prepared: URL, headerLimit: Int, minimumSeconds: Double, repeats: Int) async throws -> [OpenResult] {
+    guard repeats > 1 else { throw MetricError.invalid }
+    let store = try NoteStore(dir: DataDir.at(prepared), headerLimit: headerLimit)
+    var out: [OpenResult] = []
+    for item in try await store.list().notes.sorted(by: { $0.id < $1.id })
+    where item.header.status == .ready && seconds(item.header.stopSamples ?? 0) >= minimumSeconds {
+        var times: [Double] = [], lines = 0
+        for _ in 0..<repeats {
+            let start = now(), read = try await store.load(item.id), model = TranscriptModel(); model.select(read)
+            _ = followAction(wasAtBottom: false, anchor: ViewportAnchor(timeMs: Int64(minimumSeconds * 500), offset: 0), lines: model.lines)
+            times.append(now() - start); lines = model.lines.count
+        }
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: store.folder(item.id).appending(path: "note.json").path)[.size] as? Int) ?? 0
+        out.append(OpenResult(kind: item.header.title == denseTitle ? "dense-synthetic" : "transcribed", lines: lines, noteBytes: bytes,
+            coldSeconds: times[0], warmSeconds: Array(times.dropFirst())))
+    }
+    guard !out.isEmpty else { throw MetricError.invalid }
+    return out
+}
+/// The title of the dense synthetic note, so an open can tell it from a transcribed one.
+let denseTitle = "dense-synthetic"

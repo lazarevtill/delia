@@ -34,8 +34,8 @@ private func write(_ value: some Encodable, _ name: String) throws {
     let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     try encoder.encode(value).write(to: try fresh(name), options: .withoutOverwriting)
 }
-/// One bench process; it must exit 0 and its JSON is returned.
-private func bench(_ mode: String, _ name: String, _ extra: [String]) async throws -> [String: Any] {
+/// One bench process; it must exit 0. Its JSON's result is returned with its work folder.
+@discardableResult private func benchRun(_ mode: String, _ name: String, _ extra: [String]) async throws -> (result: [String: Any], work: URL) {
     let binary = try path("DELIA_TRANSCRIPTION_BENCH"), models = try path("DELIA_MODELS_DIR"), output = try fresh(name)
     let work = output.deletingLastPathComponent().appending(path: "work-" + output.deletingPathExtension().lastPathComponent)
     let process = Process(), errors = Pipe()
@@ -47,7 +47,10 @@ private func bench(_ mode: String, _ name: String, _ extra: [String]) async thro
     let code = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     try #require(process.terminationStatus == 0, "bench \(mode) exited \(process.terminationStatus): \(code)")
     let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: output)) as? [String: Any])
-    return try #require(json["result"] as? [String: Any])
+    return (try #require(json["result"] as? [String: Any]), work)
+}
+@discardableResult private func bench(_ mode: String, _ name: String, _ extra: [String]) async throws -> [String: Any] {
+    try await benchRun(mode, name, extra).result
 }
 private func composition() throws -> BenchComposition { try BenchComposition(checkout: root, models: path("DELIA_MODELS_DIR")) }
 /// Capture needs both permissions granted beforehand: the owner attests it, and the microphone's status is read without a prompt.
@@ -103,19 +106,23 @@ private struct HiddenPair: Codable { let kind: String, qualifiesEnergy: Bool, co
         #expect(report.wavSamples.values.allSatisfy { $0 == report.stopSamples } && report.wavSamples.count == 2)
         #expect(report.publications == 0 && report.liveDecodes == 0)
     }
-    // spec: recording R2 R12 R33 R35 note R2; the hour runs, then the two-hour note's data-to-model open.
+    // spec: recording R2 R12 R33 R35 note R2; the hour runs, then the two-hour note's data-to-model open in a fresh process.
     @Test(.timeLimit(.minutes(120))) func stopToReadyAndTwoHourTranscript() async throws {
         let hour = try path("DELIA_HOUR_DIR"), c = try composition()
         for language in ["english", "russian"] {
             let wav = hour.appending(path: "\(language)-hour.wav").path
-            let result = try await bench("file-run", language, ["--microphone", wav, "--system", wav])
+            let (result, work) = try await benchRun("file-run", language, ["--microphone", wav, "--system", wav])
             #expect(result["status"] as? String == "ready" && (result["audioKept"] as? Bool) == true)
             #expect(((result["sourceSeconds"] as? [String: Double]) ?? [:]).values.allSatisfy { $0 >= 3600 })
+            // Task 6's diagnostic, in its own process on a copy: as many whole-note saves as this run made.
+            let saves = try #require(result["progressEvents"] as? Int)
+            try await bench("progress-saves", "progress-saves-\(language)", ["--prepared", work.path, "--saves", String(saves)])
         }
         let english = hour.appending(path: "english-hour.wav").path
-        let scale = try await bench("scale", "scale-2h", ["--microphone", english, "--system", english])
+        let (scale, work) = try await benchRun("scale", "scale-2h", ["--microphone", english, "--system", english])
         #expect(((scale["sourceSeconds"] as? [String: Double]) ?? [:]).values.allSatisfy { $0 == Double(c.settings.measurement.scaleSeconds) })
-        #expect(((scale["open"] as? [String: Any])?["pass"] as? Bool) == true)
+        let open = try await bench("open", "open-2h", ["--prepared", work.path])
+        #expect((open["pass"] as? Bool) == true && (open["notes"] as? [Any])?.count == 2)
     }
     // spec: recording R30 R35; ten quiet minutes after every job ended.
     @Test(.timeLimit(.minutes(20))) func transcriptionQuietAfterCompletion() async throws {
