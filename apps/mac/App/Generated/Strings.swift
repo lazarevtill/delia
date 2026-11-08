@@ -200,6 +200,24 @@ enum S {
         return fill(pick(en, ru), [a0])
     }
 
+    static func setupFailModelDownload() -> String {
+        let en = "Delia couldn't download or open the model; click Retry when you're online."
+        let ru = "Delia не удалось скачать или открыть модель; нажмите «Повторить», когда будет интернет."
+        return pick(en, ru)
+    }
+
+    static func setupFailModelMissing() -> String {
+        let en = "The model is no longer on this Mac; click Retry to download it again."
+        let ru = "Модели больше нет на этом Mac; нажмите «Повторить», чтобы скачать её снова."
+        return pick(en, ru)
+    }
+
+    static func setupFailModelOpen() -> String {
+        let en = "Delia couldn't open the model; click Retry to set it up again."
+        let ru = "Delia не удалось открыть модель; нажмите «Повторить», чтобы подготовить её снова."
+        return pick(en, ru)
+    }
+
     static func setupFailChecksum(_ a0: String) -> String {
         let en = "{0} did not match its checksum and was deleted."
         let ru = "{0} не совпал с контрольной суммой и удалён."

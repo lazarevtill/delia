@@ -4,6 +4,14 @@ import Foundation
 import DeliaCore
 import DeliaNotes
 
+/// What a failed model step says for its set's fixed failure code: one plain sentence with one action, never the code.
+func modelFailure(_ code:String)->String {
+    switch code {
+    case "model-unavailable":S.setupFailModelMissing()
+    case "model-load-failed":S.setupFailModelOpen()
+    default:S.setupFailModelDownload() // model-load-or-download, and any code added later
+    }
+}
 /// One model step: its id, its set, and whether it is the set's first load (else its verified download).
 struct ModelStep:Decodable,Sendable {let id:String,set:String,load:Bool}
 @MainActor final class SetupModelBridge {
@@ -31,7 +39,7 @@ struct ModelStep:Decodable,Sendable {let id:String,set:String,load:Bool}
             switch state {
             case .ready:result = .finished(step.id)
             case .loading where !step.load:result = .finished(step.id)
-            case .failed(let code):result = .failed(step.id,S.setupFailDownload(code))
+            case .failed(let code):result = .failed(step.id,modelFailure(code))
             default:result=nil
             }
             if let result {running.remove(step.id);event(result)}

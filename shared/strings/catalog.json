@@ -126,6 +126,27 @@
       "en": "Download failed: {0}",
       "ru": "Загрузка не удалась: {0}"
     },
+    "setup.fail.model-download": {
+      "en": "Delia couldn't download or open the model; click Retry when you're online.",
+      "ru": "Delia не удалось скачать или открыть модель; нажмите «Повторить», когда будет интернет.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "setup.fail.model-missing": {
+      "en": "The model is no longer on this Mac; click Retry to download it again.",
+      "ru": "Модели больше нет на этом Mac; нажмите «Повторить», чтобы скачать её снова.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "setup.fail.model-open": {
+      "en": "Delia couldn't open the model; click Retry to set it up again.",
+      "ru": "Delia не удалось открыть модель; нажмите «Повторить», чтобы подготовить её снова.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "setup.fail.checksum": {
       "en": "{0} did not match its checksum and was deleted.",
       "ru": "{0} не совпал с контрольной суммой и удалён."

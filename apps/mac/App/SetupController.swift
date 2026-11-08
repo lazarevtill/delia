@@ -78,7 +78,7 @@ final class SetupController {
         runner.states.map { id, state in
             guard let set = modelSteps.first(where: { $0.id == id })?.set, let health = modelHealth[set] else { return (id, state) }
             switch health {
-            case .failed(let code): return (id, .failed(S.setupFailDownload(code)))
+            case .failed(let code): return (id, .failed(modelFailure(code)))
             case .downloading, .loading, .queued: return (id, state == .done ? .running : state)
             case .ready: return (id, state)
             }

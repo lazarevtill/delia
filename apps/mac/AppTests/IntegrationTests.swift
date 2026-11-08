@@ -28,3 +28,20 @@ import DeliaStore
     // A later download, as after a Retry, shows nothing until its own first report.
     setup.modelAvailability("ultra",state:.downloading);#expect(setup.percent("model-parakeet")==nil)
 }
+// spec: setup R21: a failed model step says one plain sentence, never its code, from the bridge and on a done step
+@Test @MainActor func aFailedModelStepSaysOnePlainSentenceAndNotItsCode() throws {
+    let steps=try JSONDecoder().decode([ModelStep].self,from:Data(#"[{"id":"model-parakeet","set":"ultra","load":false}]"#.utf8))
+    let sentences=["model-load-or-download":S.setupFailModelDownload(),"model-unavailable":S.setupFailModelMissing(),
+                   "model-load-failed":S.setupFailModelOpen(),"a-new-code":S.setupFailModelDownload()]
+    for (code,sentence) in sentences {
+        var reason:String?
+        let bridge=SetupModelBridge(steps:steps,request:{_ in},event:{if case .failed(_,let text)=$0{reason=text}})
+        #expect(bridge.start("model-parakeet"));bridge.changed("ultra",generation:1,state:.failed(code))
+        #expect(reason==sentence && reason?.contains(code)==false)
+        let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+        try saveSetupState(dir,[("model-parakeet",.done)])
+        let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")),modelSteps:steps)
+        setup.modelAvailability("ultra",state:.failed(code))
+        #expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .failed(sentence))
+    }
+}
