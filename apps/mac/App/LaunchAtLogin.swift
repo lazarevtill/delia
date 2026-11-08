@@ -28,29 +28,31 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category
         self.settings = settings; self.setupComplete = setupComplete
         self.register = register; self.unregister = unregister; self.readStatus = readStatus
         status = readStatus()
+        keepDecision()
     }
-    func refresh() { status = readStatus() }
+    func refresh() { status = readStatus(); keepDecision() }
     var isOn: Bool { status == .enabled }
     var requiresApproval: Bool { status == .requiresApproval }
 
-    /// `.enabled` or `.requiresApproval` seen before the flag could be saved: kept until a save succeeds, so a later
+    /// `.enabled` or `.requiresApproval` seen before the flag was saved: kept until a save succeeds, so a later
     /// `.notRegistered` never registers.
     private var observedDecision = false
+    /// Each read of the status, during setup too, records `.enabled` or `.requiresApproval` (the user's switch turned
+    /// off in Login Items) as the decision, so removing Delia from Login Items before setup completes stays the user's.
+    private func keepDecision() {
+        guard !settings.value.launchAtLoginRegistered, observedDecision || status == .requiresApproval || status == .enabled else { return }
+        observedDecision = true
+        do { try settings.update { $0.launchAtLoginRegistered = true }; registrationFailed = false }
+        catch { registrationFailed = true; log.error("launch-at-login-save \((error as NSError).code, privacy: .public)") }
+    }
 
     /// The one automatic registration, safe to call at any time and done only while setup is complete: the actual
-    /// status is read first; `.requiresApproval` is the user's revocation and counts as done, as does `.enabled`;
-    /// a saved flag means it happened. The flag is saved before the registration, so it is never tried twice.
+    /// status is read first, which records a decision it finds; a saved flag means it happened. The flag is saved before
+    /// the registration, so it is never tried twice.
     func registerOnceWhenSetupComplete() {
         guard setupComplete() else { return }
         refresh()
-        guard !settings.value.launchAtLoginRegistered else { return }
-        if observedDecision || status == .requiresApproval || status == .enabled {
-            observedDecision = true
-            do { try settings.update { $0.launchAtLoginRegistered = true }; registrationFailed = false }
-            catch { registrationFailed = true; log.error("launch-at-login-save \((error as NSError).code, privacy: .public)") }
-            return
-        }
-        guard status == .notRegistered || status == .notFound else { return }
+        guard !settings.value.launchAtLoginRegistered, !observedDecision, status == .notRegistered || status == .notFound else { return }
         do {
             try settings.update { $0.launchAtLoginRegistered = true }
             try register()

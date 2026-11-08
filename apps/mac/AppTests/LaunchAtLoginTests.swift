@@ -64,15 +64,38 @@ import Testing
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         var status = seen
         let settings = AppSettings(dir: dir)
-        let login = LaunchAtLogin(settings: settings, setupComplete: { true }, register: { Issue.record("registered after the user's decision") },
-                                  unregister: { Issue.record("unregistered") }, readStatus: { status })
-        // A folder that refuses new files makes the save fail.
+        // A folder that refuses new files makes the save fail, from the first read of the status on.
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.root.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.root.path) }
+        let login = LaunchAtLogin(settings: settings, setupComplete: { true }, register: { Issue.record("registered after the user's decision") },
+                                  unregister: { Issue.record("unregistered") }, readStatus: { status })
         login.registerOnceWhenSetupComplete(); #expect(login.registrationFailed && !settings.value.launchAtLoginRegistered)
         status = .notRegistered; login.registerOnceWhenSetupComplete(); #expect(login.registrationFailed && !settings.value.launchAtLoginRegistered)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.root.path)
         login.registerOnceWhenSetupComplete(); #expect(!login.registrationFailed && settings.value.launchAtLoginRegistered)
+    }
+}
+
+// spec: setup R18: `.enabled` or `.requiresApproval` read while setup is still running, at creation or when Delia becomes
+// active, is the user's decision; removing Delia from Login Items before setup completes never makes it register
+@MainActor @Test func aDecisionSeenBeforeSetupCompletesIsKeptWhenTheUserThenRemovesTheLoginItem() throws {
+    for seen in [SMAppService.Status.requiresApproval, .enabled] {
+        for atCreation in [true, false] {
+            let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+            var status = atCreation ? seen : .notRegistered, complete = false
+            let settings = AppSettings(dir: dir)
+            let login = LaunchAtLogin(settings: settings, setupComplete: { complete }, register: { Issue.record("registered after the user's decision") },
+                                      unregister: { Issue.record("unregistered") }, readStatus: { status })
+            if !atCreation { status = seen; login.refresh() }
+            status = .notRegistered; login.refresh() // the user removed Delia from Login Items
+            complete = true; login.registerOnceWhenSetupComplete()
+            #expect(!login.isOn && settings.value.launchAtLoginRegistered, "\(seen) \(atCreation)")
+            // The next launch remembers it too.
+            let next = LaunchAtLogin(settings: AppSettings(dir: dir), setupComplete: { true },
+                                     register: { Issue.record("registered at the next launch") }, unregister: { Issue.record("unregistered") },
+                                     readStatus: { .notRegistered })
+            next.registerOnceWhenSetupComplete()
+        }
     }
 }
 
@@ -85,8 +108,9 @@ import Testing
                               register: { if failing { throw POSIXError(.EPERM) }; status = .enabled },
                               unregister: { if failing { throw POSIXError(.EPERM) }; status = .notRegistered }, readStatus: { status })
     // Only the user changes the system's record of their choice, in Login Items: neither direction changes anything here.
+    // Seeing it already recorded it as the user's decision (R18).
     login.set(true); login.set(false)
-    #expect(login.requiresApproval && !login.isOn && !settings.value.launchAtLoginRegistered && !login.registrationFailed)
+    #expect(login.requiresApproval && !login.isOn && settings.value.launchAtLoginRegistered && !login.registrationFailed)
     // Approved there, the switch reads it at its next change and works again; a change that fails is reported.
     status = .enabled; failing = true
     login.set(false); #expect(login.registrationFailed && login.isOn && settings.value.launchAtLoginRegistered)
