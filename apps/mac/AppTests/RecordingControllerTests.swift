@@ -1036,3 +1036,25 @@ func aFailedStartKeepsTheMyNotesTypedMeanwhileAsADraft(autosaved: Bool) async th
     #expect(isDraft(kept.header) && kept.header.title == S.noteNew() && kept.body.myNotes == "Typed meanwhile")
     #expect(!runtime.saver.hasPending && runtime.saver.failed.isEmpty && runtime.library.rows.contains { $0.id == id && isDraft($0.header) })
 }
+
+// spec: recording R30: "the transcript comes next" is about the note just recorded, and goes once that note is ready or
+// failed; another note settling leaves it
+@MainActor @Test(.timeLimit(.minutes(1))) func theTranscriptComesNextNoticeGoesWhenItsNoteSettles() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), controller = runtime.recording, gate = SourceOpenGate()
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening(gate: gate) { source, _, _, _ in try controllerHandle(source) } }
+    controller.record(); try await waitFor { controller.state == .recording }
+    controller.stop(); try await waitFor { controller.state == .idle }
+    let id = try #require(controller.lastID)
+    #expect(controller.notice == .pending)
+    let other = try await controller.store.create(startMs: 1, title: "other", startLocal: "2026-11-08 09:00", status: .ready)
+    runtime.transcription.noteSaved(other) // another note's publication, as composed
+    #expect(controller.notice == .pending)
+    var settled = try await controller.store.load(id)
+    #expect(settled.header.status == .processing)
+    settled.header.status = .ready
+    runtime.transcription.noteSaved(settled) // its transcript arrived
+    #expect(controller.notice == nil)
+}

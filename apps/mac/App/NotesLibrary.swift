@@ -174,6 +174,7 @@ func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.r
         let previous = statuses.updateValue(note.header.status, forKey: id)
             ?? (recording.pending.contains { $0.id == id } ? .processing : nil)
         library.noteChanged(note); feed.noteChanged(note)
+        if note.header.status == .ready || note.header.status == .failed { recording.transcriptSettled(id) }
         if live.recordingNoteID != feed.summary?.noteID { live.recordingNoteID = feed.summary?.noteID }
         if previous == .processing, note.header.status == .ready { island.showReady(noteID: id) }
     }

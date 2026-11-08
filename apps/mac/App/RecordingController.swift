@@ -308,6 +308,9 @@ import os
         else if notice == .microphoneWatchFailed { notice = nil }
     }
     /// A microphone or call-sound choice that could not be saved (recording R41).
+    /// "The transcript comes next" is about the note just recorded: it goes once that note is ready or failed, where the
+    /// note says the rest.
+    func transcriptSettled(_ id: String) { if notice == .pending, lastID == id, state == .idle { notice = nil } }
     func choiceNotSaved() { notice = .choiceNotSaved }
     func choiceSaved() { if notice == .choiceNotSaved { notice = nil } }
     func willSleep() { transcription?.capturePaused(true); if let session { Task { await session.willSleep() } } }
