@@ -10,7 +10,8 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category
 
 @MainActor @Observable final class LaunchAtLogin {
     private(set) var status: SMAppService.Status
-    /// Shown in Settings when the one-time registration failed; a later successful switch clears it.
+    /// Shown in Settings when the one-time registration, its record or a change of the switch failed; a later success
+    /// clears it.
     private(set) var registrationFailed = false
     private let settings: AppSettings
     private let setupComplete: () -> Bool
@@ -57,12 +58,17 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category
         } catch { registrationFailed = true; log.error("launch-at-login-register \((error as NSError).code, privacy: .public)") }
         refresh()
     }
-    /// The user's own switch; both directions count as the user's decision, saved before it is taken.
-    func set(_ on: Bool) throws {
-        defer { refresh() }
-        try settings.update { $0.launchAtLoginRegistered = true }
-        if on { try register() } else { try unregister() }
-        registrationFailed = false
+    /// The user's own switch; both directions count as the user's decision, saved before it is taken. While macOS waits
+    /// for the user's approval in Login Items, it changes nothing: only the user changes that record, there.
+    func set(_ on: Bool) {
+        refresh()
+        guard !requiresApproval else { return }
+        do {
+            try settings.update { $0.launchAtLoginRegistered = true }
+            if on { try register() } else { try unregister() }
+            registrationFailed = false
+        } catch { registrationFailed = true; log.error("launch-at-login-switch \((error as NSError).code, privacy: .public)") }
+        refresh()
     }
     func openLoginItems() { SMAppService.openSystemSettingsLoginItems() }
 }

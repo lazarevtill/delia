@@ -39,8 +39,8 @@ import Testing
                               register: { if failing { throw POSIXError(.EPERM) }; registered += 1; status = .enabled },
                               unregister: { status = .notRegistered }, readStatus: { status })
     failing = true; login.registerOnceWhenSetupComplete(); #expect(login.registrationFailed)
-    failing = false; try login.set(true); #expect(login.isOn && !login.registrationFailed && registered == 1)
-    try login.set(false); #expect(!login.isOn && settings.value.launchAtLoginRegistered)
+    failing = false; login.set(true); #expect(login.isOn && !login.registrationFailed && registered == 1)
+    login.set(false); #expect(!login.isOn && settings.value.launchAtLoginRegistered)
     login.registerOnceWhenSetupComplete(); #expect(registered == 1 && !login.isOn)
 
     // A choice that cannot be saved changes nothing.
@@ -51,7 +51,7 @@ import Testing
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
     let held = LaunchAtLogin(settings: AppSettings(dir: heldDir), setupComplete: { true }, register: { Issue.record("registered unsaved") },
                              unregister: { Issue.record("unregistered unsaved") }, readStatus: { .notRegistered })
-    #expect(throws: CocoaError.self) { try held.set(true) }
+    held.set(true); #expect(held.registrationFailed && !held.isOn)
     held.registerOnceWhenSetupComplete(); #expect(held.registrationFailed && !held.isOn)
 }
 
@@ -71,4 +71,22 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.root.path)
         login.registerOnceWhenSetupComplete(); #expect(!login.registrationFailed && settings.value.launchAtLoginRegistered)
     }
+}
+
+// spec: setup R19
+@MainActor @Test func theSwitchIsRefusedWhileMacOSWaitsForApprovalAndAFailedChangeIsReported() throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    var status = SMAppService.Status.requiresApproval, failing = false
+    let settings = AppSettings(dir: dir)
+    let login = LaunchAtLogin(settings: settings, setupComplete: { true },
+                              register: { if failing { throw POSIXError(.EPERM) }; status = .enabled },
+                              unregister: { if failing { throw POSIXError(.EPERM) }; status = .notRegistered }, readStatus: { status })
+    // Only the user changes the system's record of their choice, in Login Items: neither direction changes anything here.
+    login.set(true); login.set(false)
+    #expect(login.requiresApproval && !login.isOn && !settings.value.launchAtLoginRegistered && !login.registrationFailed)
+    // Approved there, the switch reads it at its next change and works again; a change that fails is reported.
+    status = .enabled; failing = true
+    login.set(false); #expect(login.registrationFailed && login.isOn && settings.value.launchAtLoginRegistered)
+    failing = false
+    login.set(false); #expect(!login.registrationFailed && !login.isOn)
 }
