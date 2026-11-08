@@ -169,7 +169,7 @@ private struct ReadyLineView: View {
                     .task {
                         // shortcut: the island's notes-ready hide time; a timing of its own when the two need to differ.
                         do { try await Task.sleep(for: .milliseconds(runtime.mascot.presence.readyHideMs)) } catch { return }
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.6)) { runtime.ui.readyFaded = true }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: Double(runtime.mascot.presence.readyFadeMs) / 1000)) { runtime.ui.readyFaded = true }
                     }
             default:
                 EmptyView()
