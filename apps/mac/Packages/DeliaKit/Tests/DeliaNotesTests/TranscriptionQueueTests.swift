@@ -163,6 +163,20 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         await q.waitForFinalRelease();await q.waitForFinalRelease()
         #expect(runs.withLock{$0}==2)
     }
+    // spec: setup R22 recording R33
+    @Test func aSetReadyWhileItsWaitIsHandledRunsTheNoteAtOnce() async throws {
+        let inRun=Door(),proceed=Door(),runs=Mutex(0)
+        let q=TranscriptionQueue(run:{_ in
+            // The first run finds the diarizer not ready; its ready event lands before the queue takes the refusal.
+            if runs.withLock({$0+=1;return $0})==1 {await inRun.release();await proceed.wait();throw ModelNotReady("diarizer")}
+        },failed:{_,_ in Issue.record("waiting for a set is no failure")},unavailable:{_,_ in Issue.record("nothing was lost");return 0})
+        await q.modelReady(ModelReady(set:"engine",generation:1))
+        await q.enqueue(PendingTranscription(id:"1",revision:0,engineSet:"engine"));await inRun.wait()
+        await q.modelReady(ModelReady(set:"diarizer",generation:1))
+        await proceed.release()
+        await q.waitForFinalRelease();await q.waitForFinalRelease()
+        #expect(runs.withLock{$0}==2)
+    }
     // spec: setup R21 R22
     @Test func aFreshReadyDuringTheLossReportIsKept() async throws {
         let reporting=Door(),proceed=Door(),runs=Mutex(0)
@@ -276,6 +290,7 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         #expect(decodes.withLock{$0}==warm);#expect(seen.started==0)
         await held.release();await done.wait()
         #expect(seen.started==1);#expect(decodes.withLock{$0}>warm)
+        #expect(seen.failed.isEmpty) // waiting for the diarizer reported no model failure and invalidated nothing
     }
     // spec: setup R22 recording R33
     @Test @MainActor func runningTheDiarizerAgainAfterASkipBringsSeparationBack() async throws {

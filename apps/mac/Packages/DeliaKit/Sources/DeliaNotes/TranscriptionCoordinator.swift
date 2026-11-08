@@ -194,8 +194,9 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
         // A stale request is dropped, and a note already saved ready, as by a run cancelled after that save, never
         // runs again from the start.
         guard (note.header.languageRevision ?? 0)==request.revision,note.header.status == .processing else{return}
-        // A note that needs the diarizer waits for it before its first chunk, so it is never decoded twice.
-        if parameters.needsDiarization,!ready.contains(diarizerSet) {throw ModelAvailabilityError.unavailable(diarizerSet)}
+        // A note that needs the diarizer waits for it before its first chunk, so it is never decoded twice. A set not
+        // ready yet is no loss: nothing is invalidated.
+        if parameters.needsDiarization,!ready.contains(diarizerSet) {waiting(request.id,true);throw ModelNotReady(diarizerSet)}
         let io=RunIO(length:{try recordedSampleCount($0)},read:{try readWav($0,offset:$1,count:$2)},diarize:{[diarizer] url,total,progress in
             let engine=try diarizer()
             return try await engine.diarize(total:total,read:{try readWav(url,offset:$0,count:$1)},progress:progress)
