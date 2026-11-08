@@ -102,18 +102,26 @@ private actor Gate {
  #expect(decoder.calls.withLock{$0.isEmpty});#expect(await progress.cursor(.microphone)==samples(60))
 }
 
+/// Permits a held decode waits for, one each; it waits through a cancel, as a native decode already running does.
+private actor Permits {
+    var count=0,waiters:[CheckedContinuation<Void,Never>]=[]
+    func pass() async {if count>0 {count-=1;return};await withCheckedContinuation{waiters.append($0)}}
+    func allow(_ n:Int=1) {for _ in 0..<n {if waiters.isEmpty {count+=1} else {waiters.removeFirst().resume()}}}
+}
 /// What the coordinator rig counts, shared with its fakes: buffer reads, engine loads and decodes, and switches that
-/// fail note writes or hold the next engine load until the test signals it.
+/// fail note writes or hold the next engine load, note write, ready save or decode until the test lets it go.
 private final class Flags:Sendable {
     let reads=Mutex(0),loads=Mutex(0),decodes=Mutex(0),failWrites=Mutex(false),holdLoad=Mutex(false),loading=Mutex(false)
     let failReads=Mutex(false),failDecodes=Mutex(false),holdWrites=Mutex(false),heldWrites=Mutex(0),blankDecodes=Mutex(false),sliceStart=Mutex(0)
-    let loadGate=DispatchSemaphore(value:0),writeGate=DispatchSemaphore(value:0)
+    let holdReady=Mutex(false),heldReady=Mutex(0),holdDecodes=Mutex(false),heldDecodes=Mutex(0)
+    let loadGate=DispatchSemaphore(value:0),writeGate=DispatchSemaphore(value:0),decodeGate=Permits()
 }
 private final class Words:SpeechEngine,Sendable {
     let chunkPlan=ChunkPlan(maxSamples:240000,quietWindow:1600,search:4000),flags:Flags
     init(_ flags:Flags){self.flags=flags}
     func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {
         flags.decodes.withLock{$0+=1}
+        if flags.holdDecodes.withLock({$0}) {flags.heldDecodes.withLock{$0+=1};await flags.decodeGate.pass()}
         if flags.blankDecodes.withLock({$0}) {return []}
         return flags.failDecodes.withLock{$0} ? nil : [TimedWord(text:"words",start:offset+0.1,end:offset+0.4)]
     }
@@ -130,6 +138,7 @@ private final class Words:SpeechEngine,Sendable {
     let store=try NoteStore(dir:DataDir.at(root),headerLimit:65536,atomicWrite:{data,url in
         if flags.failWrites.withLock({$0}) {throw CocoaError(.fileWriteUnknown)}
         if flags.holdWrites.withLock({$0}) {flags.heldWrites.withLock{$0+=1};flags.writeGate.wait()}
+        if flags.holdReady.withLock({$0}),String(decoding:data,as:UTF8.self).contains(#""status":"ready""#) {flags.heldReady.withLock{$0+=1};flags.writeGate.wait()}
         try writeAtomic(data,to:url)
     })
     let note=try await store.create(startMs:1,title:"test",startLocal:"test");_=try await store.beginCapture(note.header.id,generation:"capture")
@@ -160,6 +169,19 @@ private final class Words:SpeechEngine,Sendable {
 @MainActor private func ready(_ c:TranscriptionCoordinator,_ seen:Seen) async throws {
     await c.models.request("test");try await until{seen.ready}
 }
+/// The rig's note as Stop leaves it: processing, both sources recorded with sound, and live lines of both.
+private func stopped(_ store:NoteStore,_ id:String) async throws {
+    _=try await store.update(id) {n in
+        n.header.status = .processing;n.header.endMs=3;n.header.stopSamples=32000;n.header.recorded=CaptureSource.allCases
+        n.body.speakers=liveSpeakers(me:"Me",others:"Others")
+        n.body.lines=[NoteLine(id:"live-microphone-0",speaker:"me",startMs:100,endMs:400,text:"words"),
+            NoteLine(id:"live-system-0",speaker:"others",startMs:1500,endMs:1800,text:"other")]
+    }
+    for source in CaptureSource.allCases {
+        let wav=try WavWriter(store.folder(id).appending(path:source.file))
+        try wav.append([Float](repeating:0.2,count:32000));try wav.end(at:32000)
+    }
+}
 /// Waits until no lease or admission is held.
 private func idle(_ pool:DecoderPool) async throws {
     try await until{let free=await pool.admission.occupancy().isEmpty,leases=await pool.leaseCount;return free && leases==0}
@@ -167,40 +189,31 @@ private func idle(_ pool:DecoderPool) async throws {
 
 @Suite(.timeLimit(.minutes(1))) @MainActor struct VisibilityTests {
     // spec: recording R34 R35
-    @Test func aPublicationStartedBeforeAReselectionChangesNothing() async throws {
+    @Test func aPublicationWhoseSaveSpansAReselectionIsReadAgainNotBlessed() async throws {
         let (c,store,pool,flags,seen,id,root)=try await rig();defer{try? FileManager.default.removeItem(at:root)}
         try await ready(c,seen);start(c,id,flags)
         let model=TranscriptModel(),note=try await store.load(id)
         c.observe(model){(atBottom:true,anchor:nil)};model.select(note)
-        // The microphone's publication is being saved when the same note is selected again.
-        flags.holdWrites.withLock{$0=true}
-        c.setLiveViewVisible(true);try await until{flags.heldWrites.withLock{$0}==1}
+        // The microphone's decode passes and its save is held; the system's decode waits, so nothing else is saved.
+        flags.holdDecodes.withLock{$0=true};flags.holdWrites.withLock{$0=true}
+        c.setLiveViewVisible(true);try await until{flags.heldDecodes.withLock{$0}==1}
+        await flags.decodeGate.allow();try await until{flags.heldWrites.withLock{$0}==1}
+        // The note is selected again while that save runs.
         model.select(note)
-        flags.writeGate.signal()
-        // Its result arrives once the next publication, the system's, is being saved: it changes nothing.
-        try await until{flags.heldWrites.withLock{$0}==2}
-        #expect(seen.saved.count==1);#expect(model.lines.isEmpty);#expect(model.followRevision==0)
         flags.holdWrites.withLock{$0=false};flags.writeGate.signal()
-        try await until{model.lines.count==2}
-        #expect(model.lines.map(\.id)==["live-microphone-0","live-system-0"]);#expect(model.follow == .bottom)
-        c.setLiveViewVisible(false);try await idle(pool)
+        // The result's stamp is obsolete: it is not shown as it is, the note is read again under a fresh stamp instead.
+        try await until{!model.lines.isEmpty}
+        #expect(seen.saved.count==2,"the publication, then the reload");#expect(seen.saved.map{$0.header.liveSequence}==[1,1])
+        #expect(model.lines.map(\.id)==["live-microphone-0"])
+        // The system's window closes after the microphone's line, and its decode waits.
+        try await until{flags.heldDecodes.withLock{$0}==2}
+        await flags.decodeGate.allow(8);c.setLiveViewVisible(false);try await idle(pool)
         c.captureEnded()
     }
     // spec: recording R35
     @Test func theFinalTranscriptReachesTheModelThroughThePublisherAndKeepsThePlace() async throws {
         let (c,store,pool,_,seen,id,root)=try await rig();defer{try? FileManager.default.removeItem(at:root)}
-        try await ready(c,seen)
-        // The note as Stop leaves it: processing, both sources recorded with sound, and live lines of both.
-        _=try await store.update(id) {n in
-            n.header.status = .processing;n.header.endMs=3;n.header.stopSamples=32000;n.header.recorded=CaptureSource.allCases
-            n.body.speakers=liveSpeakers(me:"Me",others:"Others")
-            n.body.lines=[NoteLine(id:"live-microphone-0",speaker:"me",startMs:100,endMs:400,text:"words"),
-                NoteLine(id:"live-system-0",speaker:"others",startMs:1500,endMs:1800,text:"other")]
-        }
-        for source in CaptureSource.allCases {
-            let wav=try WavWriter(store.folder(id).appending(path:source.file))
-            try wav.append([Float](repeating:0.2,count:32000));try wav.end(at:32000)
-        }
+        try await ready(c,seen);try await stopped(store,id)
         let model=TranscriptModel()
         c.observe(model){(atBottom:false,anchor:ViewportAnchor(timeMs:200,offset:12))};model.select(try await store.load(id))
         c.captureFinished(ResumeCandidate(id:id,endMs:3))
@@ -208,6 +221,57 @@ private func idle(_ pool:DecoderPool) async throws {
         #expect(model.lines.map(\.id)==["l1"]);#expect(!model.speakers.contains{$0.id=="others"})
         #expect(model.follow == .anchor(lineID:"l1",offset:12));#expect(try await store.load(id).header.status == .ready)
         try await idle(pool)
+    }
+    // spec: recording R34 R35
+    @Test func aWindowWhoseDecodeSpansAReselectionIsReadAgainNotBlessed() async throws {
+        let (c,store,pool,flags,seen,id,root)=try await rig();defer{try? FileManager.default.removeItem(at:root)}
+        try await ready(c,seen);start(c,id,flags)
+        let model=TranscriptModel(),note=try await store.load(id)
+        c.observe(model){(atBottom:true,anchor:nil)};model.select(note)
+        flags.holdDecodes.withLock{$0=true}
+        c.setLiveViewVisible(true);try await until{flags.heldDecodes.withLock{$0}==1}
+        // The note is selected again while the microphone's window is being decoded: its stamp, taken when the window
+        // closed, is obsolete by the time the line is saved.
+        model.select(note)
+        await flags.decodeGate.allow()
+        try await until{!model.lines.isEmpty}
+        #expect(seen.saved.count==2,"the publication, then the reload");#expect(seen.saved.map{$0.header.liveSequence}==[1,1])
+        #expect(model.lines.map(\.id)==["live-microphone-0"])
+        try await until{flags.heldDecodes.withLock{$0}==2}
+        await flags.decodeGate.allow(8);c.setLiveViewVisible(false);try await idle(pool)
+        c.captureEnded()
+    }
+    // spec: recording R35
+    @Test func aFinalTranscriptRacingAReselectionStillShows() async throws {
+        let (c,store,pool,flags,seen,id,root)=try await rig();defer{try? FileManager.default.removeItem(at:root)}
+        try await ready(c,seen);try await stopped(store,id)
+        let model=TranscriptModel();c.observe(model){(atBottom:true,anchor:nil)}
+        let read=try await store.load(id);model.select(read)
+        flags.holdReady.withLock{$0=true};c.captureFinished(ResumeCandidate(id:id,endMs:3))
+        try await until{flags.heldReady.withLock{$0}==1}
+        // A selection made from a read of the still-processing note lands while the final save runs; the run took its
+        // stamp before it started, so its publication is refused and the note is read again.
+        model.select(read)
+        flags.holdReady.withLock{$0=false};flags.writeGate.signal()
+        try await until{model.lines.map(\.id)==["l1"]}
+        #expect(seen.saved.filter{$0.header.status == .ready}.count==2,"the final publication, refused, then its read again")
+        try await idle(pool)
+    }
+    // spec: recording R35
+    @Test func aFinalTranscriptSavedBeforeItsNoteIsSelectedFromAnOlderReadStillShows() async throws {
+        let (c,store,pool,flags,seen,id,root)=try await rig();defer{try? FileManager.default.removeItem(at:root)}
+        try await ready(c,seen);try await stopped(store,id)
+        let model=TranscriptModel();c.observe(model){(atBottom:true,anchor:nil)}
+        // A selection's read of the note, while it is still processing, finishes before the final save does; the
+        // final result is published while the note is not selected yet, and the selection then shows the older read.
+        let read=try await store.load(id)
+        flags.holdReady.withLock{$0=true};c.captureFinished(ResumeCandidate(id:id,endMs:3))
+        try await until{flags.heldReady.withLock{$0}==1}
+        flags.holdReady.withLock{$0=false};flags.writeGate.signal()
+        try await until{seen.saved.contains{$0.header.status == .ready}}
+        model.select(read);c.refresh(id)
+        try await until{model.lines.map(\.id)==["l1"]}
+        #expect(!model.speakers.contains{$0.id=="others"});try await idle(pool)
     }
     // spec: recording R34
     @Test func speechThatStaysBlankAfterItsRecoveryIsReportedApartEachTime() async throws {

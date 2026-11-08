@@ -65,16 +65,18 @@ public enum TranscriptDelta:Sendable {case append([NoteLine],[NoteSpeaker]),live
     }
     /// A saved note as the updates of one `stamp(_:count:3)`: a ready note's final transcript, else each source's live
     /// lines and the failure code. `wasAtBottom` and `anchor` are the reader's place just before.
-    public func apply(_ note:StoredNote,stamp:TranscriptStamp,wasAtBottom:Bool,anchor:ViewportAnchor?) {
+    /// False when the stamp is not this selection's or is older than an update already shown: nothing changes then.
+    @discardableResult public func apply(_ note:StoredNote,stamp:TranscriptStamp,wasAtBottom:Bool,anchor:ViewportAnchor?)->Bool {
         func next(_ n:Int)->TranscriptStamp {TranscriptStamp(noteID:stamp.noteID,epoch:stamp.epoch,sequence:stamp.sequence+n)}
-        guard note.header.id==stamp.noteID else {return}
+        guard note.header.id==stamp.noteID,valid(stamp) else {return false}
         if note.header.status == .ready {
-            apply(.replace(BuiltTranscript(speakers:note.body.speakers,lines:note.body.lines)),stamp:stamp,wasAtBottom:wasAtBottom,anchor:anchor);return
+            apply(.replace(BuiltTranscript(speakers:note.body.speakers,lines:note.body.lines)),stamp:stamp,wasAtBottom:wasAtBottom,anchor:anchor);return true
         }
         for (n,source) in CaptureSource.allCases.enumerated() {
             apply(.live(source,note.body.lines.filter{$0.id.hasPrefix("live-"+source.rawValue+"-")},note.body.speakers),stamp:next(n),wasAtBottom:wasAtBottom,anchor:anchor)
         }
         failure(note.body.error?.code,stamp:next(CaptureSource.allCases.count))
+        return true
     }
     private func valid(_ stamp:TranscriptStamp)->Bool {noteID==stamp.noteID && epoch==stamp.epoch && stamp.sequence>sequence}
 }

@@ -93,7 +93,11 @@ struct TransferSettings:Decodable {
     }
     // Plan 4 aggregates the two visible surfaces and calls this on visibility transitions.
     func setLiveViewVisible(_ visible:Bool){if visible {liveWarning=nil};coordinator.setLiveViewVisible(visible)}
-    func select(_ note:StoredNote){transcript.select(note);refreshAvailability(note)}
+    func select(_ note:StoredNote){
+        transcript.select(note);refreshAvailability(note)
+        // A recording or processing note can be saved again between its read and this selection: read it once more.
+        if note.header.status == .recording || note.header.status == .processing {coordinator.refresh(note.header.id)}
+    }
     private func refreshAvailability(_ note:StoredNote) {
         Task {let kept=(try? await coordinator.store.audioKept(note.header)) ?? false;availability[note.header.id]=kept}
     }
