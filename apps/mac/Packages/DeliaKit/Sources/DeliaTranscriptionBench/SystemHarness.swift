@@ -183,6 +183,14 @@ func unescalated<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) 
 struct FileRunResult: Sendable {
     let note: StoredNote, markers: [String: Double], decodes: Int, priorities: [Priority], progressEvents: Int, sweepFailure: String?
 }
+/// A capture measurement's Stop or cleanup that failed, with the failure it followed: never discarded.
+struct CaptureCleanupFailure: Error { let code: String; let original: (any Error)? }
+/// The error a failed capture measurement ends with, once `stop` has run: the original when the capture closed
+/// completely, else a cleanup failure carrying it.
+func cleanupCapture(after original: any Error, stop: () async throws -> CaptureResult) async -> any Error {
+    do { return try await stop().isComplete ? original : CaptureCleanupFailure(code: "capture-incomplete", original: original) }
+    catch { return CaptureCleanupFailure(code: "capture-stop-failed", original: original) }
+}
 /// A file-run's stages, in order; Stop-to-ready ends at `ready-save` and the sweep is reported apart.
 let fileRunMilestones = ["admitted", "asr-release", "diarizer-start", "diarizer-end", "ready-save", "sweep-end"]
 public struct SystemHarness: Sendable {
@@ -257,28 +265,35 @@ public struct SystemHarness: Sendable {
         let clock = LiveClock(now: elapsed, sleepUntil: { try await Task.sleep(for: .seconds(max(0, $0 - elapsed()))) })
         let firstSample = Mutex(false), delivery = await LiveDelivery(store: store, note: try await recordingNote(store, generation: "live-capture"), generation: "live-capture")
         timeline.reset(); timeline.mark("record-request")
-        guard await session.start() else { throw MetricError.invalid }
         let inputs = LiveInputs(read: { source in
             let v = try await session.live(source)
             if v.samples.contains(where: { $0 != 0 }), firstSample.withLock({ let was = $0; $0 = true; return !was }) { timeline.mark("first-sample") }
             return TranscriptionSlice(start: v.start, samples: v.samples)
         }, current: { clock.now() < duration }, publish: { try await delivery.publish($0, $1) }, gap: { _, n in await trace.gap(n) },
             observed: { s, w, t in await trace.observe(s, w, at: t) }, blank: { _, n in await trace.blank(n) })
-        let pool = pool, parameters = parameters
+        let pool = pool, parameters = parameters, live = Mutex<Task<Void, any Error>?>(nil)
+        // Every exit stops the session, a failed start included, after the live work has been cancelled and drained.
         do {
-            // As the coordinator runs live work: a userInitiated task.
-            try await Task(priority: .userInitiated) {
+            guard await session.start() else { throw MetricError.invalid }
+            // As the coordinator runs live work: a userInitiated task, cancelled with its caller.
+            let task = Task(priority: .userInitiated) {
                 try await runLive(pool: pool, key: parameters.engineKey, sources: CaptureSource.allCases, config: config,
                     transcript: parameters.transcript, progress: progress, inputs: inputs, clock: clock)
-            }.value
+            }
+            live.withLock { $0 = task }
+            try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             let cutoff = mach_continuous_time(); timeline.mark("stop-cutoff")
             let result = try await session.stop(at: cutoff); timeline.mark("capture-close")
+            guard result.isComplete else { throw CaptureCleanupFailure(code: "capture-incomplete", original: nil) }
             let report = try await trace.report()
             try requireLiveLatency(report, maximumSeconds: config.maximumLatencySeconds)
             guard result.samples == origin.position(cutoff) else { throw MetricError.invalid }
             try requirePriority(timeline.decodes.map(\.priority), .userInitiated)
             return (result, report, try timeline.milestones(["record-request", "first-sample", "asr-release", "stop-cutoff", "capture-close"]))
-        } catch { _ = try? await session.stop(at: mach_continuous_time()); throw error }
+        } catch {
+            if let task = live.withLock({ $0 }) { task.cancel(); _ = await task.result }
+            throw await cleanupCapture(after: error) { try await session.stop(at: mach_continuous_time()) }
+        }
     }
 }
 /// Task 6's whole-note progress save, `count` times, on a copy of the largest ready note in `prepared`: through a

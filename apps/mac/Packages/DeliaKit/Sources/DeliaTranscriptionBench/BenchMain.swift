@@ -260,6 +260,7 @@ func scored(_ report: LiveReport, reference: URL, lead: Double, _ c: BenchCompos
         case let error as ModelAvailabilityError: error == .unavailable(error.set) ? "model-unavailable" : "model-load-failed"
         case is SpeechError: "speech"
         case let error as RunnerFailure: error.code
+        case let error as CaptureCleanupFailure: error.code
         case is CancellationError: "cancelled"
         default: "other"
         }
@@ -336,7 +337,9 @@ func scored(_ report: LiveReport, reference: URL, lead: Double, _ c: BenchCompos
             let (captured, report, markers): (CaptureResult, LiveReport, [String: Double])
             do { (captured, report, markers) = try await harness.liveCapture(session: session, seconds: duration, config: c.settings.live) }
             catch {
-                playback.cancel(); player.withLock { $0?.terminate() }
+                // The reference stops and its task is drained before anything else is reported.
+                playback.cancel(); _ = await playback.result
+                if let process = player.withLock({ $0 }), process.isRunning { process.terminate(); while process.isRunning { usleep(10_000) } }
                 // A source the OS kept silent is the owner's prerequisite, not a failed measurement.
                 if let source = try silentSources(folder).first {
                     let reason = source.rawValue + "-silent"
