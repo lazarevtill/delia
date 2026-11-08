@@ -135,9 +135,7 @@ public actor ModelDownloader {
     private func verified(_ d:Destination,_ name:String,_ row:DownloadRow) throws -> Bool {
         guard let file=try d.openFile(name) else {return false};defer{try? file.close()}
         guard try file.seekToEnd()==UInt64(row.size) else {return false}
-        try file.seek(toOffset:0);var hash=SHA256()
-        while let data=try file.read(upToCount:config.bufferBytes),!data.isEmpty {hash.update(data:data)}
-        return hash.finalize().map{String(format:"%02x",$0)}.joined()==row.sha256
+        try file.seek(toOffset:0);return try sha256Hex(file,bufferBytes:config.bufferBytes)==row.sha256
     }
     private func promote(_ d:Destination) async throws {
         for attempt in 0..<config.renameAttempts {
@@ -219,4 +217,14 @@ public actor ModelDownloader {
             try await promote(d);await progress(row.size);return
         }
     }
+}
+/// The SHA-256 of the rest of `file`, read `bufferBytes` at a time. Each block is autoreleased: its own pool frees it
+/// once hashed, as a Swift concurrency thread drains only when it runs out of work.
+func sha256Hex(_ file:FileHandle,bufferBytes:Int) throws->String {
+    var hash=SHA256()
+    while try autoreleasepool(invoking:{
+        guard let data=try file.read(upToCount:bufferBytes),!data.isEmpty else {return false}
+        hash.update(data:data);return true
+    }) {}
+    return hash.finalize().map{String(format:"%02x",$0)}.joined()
 }
