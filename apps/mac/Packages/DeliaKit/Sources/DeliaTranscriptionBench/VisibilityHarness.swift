@@ -60,6 +60,7 @@ struct CatchUpReport: Codable {
 struct ShortStopReport: Codable {
     let loadHeldAtStop: Bool, cutoffSamples: Int, stopSamples: Int, wavSamples: [String: Int], endMs: Int64
     let stopSeconds: Double, liveLoads: Int, liveDecodes: Int, publications: Int, complete: Bool
+    let opened: Bool, finalization: String, cleanupPending: [String], cleanupFailures: Int
 }
 @MainActor private final class VisibilityObservation {
     var ready = false, failure = false, publications = 0, start: Double?, first: [String: Double] = [:], successful: [String: Int] = [:]
@@ -254,18 +255,22 @@ private struct ReplaySource {
         try await Task.sleep(until: deadline)
         let tick = mach_continuous_time(), stopStart = now()
         coordinator.stopAccepting()
+        // As RecordingController does: the cutoff is the click's tick, taken first; the session stops at it once its
+        // start has returned, while the live load is still held.
+        let opened = await starting.value
         let result: CaptureResult
         do { result = try await session.stop(at: tick) } catch { holding.withLock { $0 = false }; gate.signal(); throw error }
         let stopSeconds = now() - stopStart, heldAtStop = entered.withLock { $0 }
         holding.withLock { $0 = false }; gate.signal()
-        _ = await starting.value
         coordinator.captureEnded(); await coordinator.drainLive()
         var counts: [String: Int] = [:]
         for source in CaptureSource.allCases { counts[source.rawValue] = try recordedSampleCount(folder.appending(path: source.file)) }
         let use = counters.value.withLock { $0 }
         return ShortStopReport(loadHeldAtStop: heldAtStop, cutoffSamples: origin.position(tick), stopSamples: result.samples, wavSamples: counts,
             endMs: (Int64(result.samples) * 1000 + Int64(sampleRate) - 1) / Int64(sampleRate), stopSeconds: stopSeconds,
-            liveLoads: use.loads, liveDecodes: use.decodes, publications: observed.publications, complete: result.isComplete)
+            liveLoads: use.loads, liveDecodes: use.decodes, publications: observed.publications, complete: result.isComplete,
+            opened: opened, finalization: result.finalization == .complete ? "complete" : "incomplete",
+            cleanupPending: result.cleanupPendingSources.map(\.rawValue), cleanupFailures: result.cleanupFailures.count)
     }
 }
 func fileSHA256(_ url: URL, blockBytes: Int) throws -> String {
