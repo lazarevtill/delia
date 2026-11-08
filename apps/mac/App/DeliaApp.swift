@@ -179,6 +179,14 @@ private struct TrayLabel: View {
     private var observers: [NSObjectProtocol] = []
     func applicationDidFinishLaunching(_ notification: Notification) {
         let runtime = AppRuntime.shared
+        // Settings is the system's window, so its close is seen here; the main window's own close goes through its delegate.
+        observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] note in
+            nonisolated(unsafe) let note = note // delivered on the main queue (`queue: .main`)
+            MainActor.assumeIsolated {
+                guard let self, let closing = note.object as? NSWindow, closing.delegate !== self, closing.styleMask.contains(.titled) else { return }
+                self.leaveDockIfNoWindowIsOpen(closing: closing)
+            }
+        })
         runtime.gate.install { [weak self] in self?.showWindow() }
         let synthetic = runtime.synthetic
         if !synthetic { runtime.setup.start() }
@@ -297,7 +305,14 @@ private struct TrayLabel: View {
         AppRuntime.shared.ui.windowOnScreen = false
         AppRuntime.shared.viewport.close() // the views' teardown is not where the reader is
         Task { await AppRuntime.shared.saver.flush() } // the note page's text goes to disk with the window
-        window?.contentView = nil; window = nil; NSApp.hide(nil); NSApp.setActivationPolicy(.accessory)
+        window?.contentView = nil; window = nil
+        leaveDockIfNoWindowIsOpen(closing: notification.object as? NSWindow)
+    }
+    /// The one place Delia goes back to its menu-bar icon: when the main window and Settings are both closed. Hiding
+    /// first activates the app in line before Delia, so leaving the Dock takes no focus away.
+    private func leaveDockIfNoWindowIsOpen(closing: NSWindow?) {
+        guard !windowKeepsDock(NSApp.windows, closing: closing) else { return }
+        NSApp.hide(nil); NSApp.setActivationPolicy(.accessory)
     }
     // The window is on screen while it is visible and not miniaturized; the elapsed time ticks only then.
     func windowDidChangeOcclusionState(_ notification: Notification) { windowVisibilityChanged() }

@@ -35,20 +35,25 @@ struct MainWindow: View {
             }
         }
         .tint(hexColor(mode.accent))
+        // ⌘N works on every page, so a New note that could not be saved says so whichever screen started it.
+        .alert(S.appName(), isPresented: $library.newNoteFailed) {} message: { Text(S.noteNewFailed()) }
         .onAppear {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate()
         }
         .onDisappear {
-            // Hiding activates the app in line before Delia, so leaving the Dock takes no focus away.
-            NSApp.hide(nil)
-            NSApp.setActivationPolicy(.accessory)
             RunCheckReport.shared.write("closed")
         }
         // With the launch argument `-DeliaRunCheck <file>`, what the window shows goes to `<file>` (docs/platforms/mac.md,
         // The run check).
         .onChange(of: windowReport(welcomed: welcomed, selection: library.selection), initial: true) { RunCheckReport.shared.write($1) }
     }
+}
+
+/// Whether a window other than `closing` still keeps Delia in the Dock: any visible or minimized titled window that is
+/// not a panel, which is the main window or Settings (the island and the menu-bar item are not).
+@MainActor func windowKeepsDock(_ windows: [NSWindow], closing: NSWindow?) -> Bool {
+    windows.contains { $0 !== closing && !($0 is NSPanel) && $0.styleMask.contains(.titled) && ($0.isVisible || $0.isMiniaturized) }
 }
 
 /// The main window as Delia makes it (Mac design 6): 1100 by 700 points, wide enough for the transcript inspector beside

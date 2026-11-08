@@ -18,8 +18,8 @@ import Observation
     private(set) var loadFailed: String?
     /// The last listing failed, so the list is unknown, which is not an empty library.
     private(set) var listFailed = false
-    /// The last New note could not be saved.
-    private(set) var newNoteFailed = false
+    /// The last New note could not be saved; the main window says so and the alert clears it.
+    var newNoteFailed = false
     /// The note whose My notes take the cursor when its page shows it: a new draft (note R16). The editor clears
     /// it once focused; any other selection clears it too.
     var focusMyNotes: String?

@@ -1,3 +1,4 @@
+import AppKit
 import DeliaCore
 import Foundation
 import Testing
@@ -73,4 +74,20 @@ private func steps(_ states: [String: StepState]) -> [(String, StepState)] {
     #expect(readyLine(steps: done, percent: { _ in nil }, readyAtLaunch: true) == .hidden)
     let failed = steps(["model-parakeet": .failed(S.setupFailModelDownload()), "load-parakeet": .pending])
     #expect(readyLine(steps: failed, percent: { _ in nil }, readyAtLaunch: false) == .hidden)
+}
+
+// spec: setup R13: closing the main window while Settings is open keeps Delia in the Dock, and closing the last one leaves it
+@MainActor @Test func theDockStaysWhileTheMainWindowOrSettingsIsOpen() {
+    func titled() -> NSWindow {
+        let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.orderFront(nil); return w
+    }
+    let main = titled(), settings = titled()
+    defer { main.close(); settings.close() }
+    #expect(windowKeepsDock([main, settings], closing: main))
+    #expect(windowKeepsDock([main, settings], closing: settings))
+    #expect(!windowKeepsDock([main], closing: main))
+    let panel = NSPanel(contentRect: .init(x: 0, y: 0, width: 100, height: 30), styleMask: [.titled], backing: .buffered, defer: false)
+    panel.orderFront(nil); defer { panel.close() }
+    #expect(!windowKeepsDock([main, panel], closing: main))
 }
