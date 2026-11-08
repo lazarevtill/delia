@@ -21,7 +21,8 @@ import SwiftUI
     let liveVisibility: LiveVisibility
     let timings: AppTimings
     let island: IslandController
-    init(dir: DataDir) throws {
+    /// `list` stands in for the library's listing, so a test can hold it.
+    init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
         func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
         func json<T: Decodable>(_ path: String) throws -> T { try JSONDecoder().decode(T.self, from: data(path)) }
@@ -47,7 +48,7 @@ import SwiftUI
             transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup)
         self.transcription = transcription
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
-        library = NotesLibrary(store: store, load: { try await store.load($0) })
+        library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
         let art = mascot.art, colours = mascot.colours
         island = IslandController(presence: mascot.presence, actions: IslandActions(),
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours)) })

@@ -1,5 +1,5 @@
 import AppKit
-import DeliaAudio
+@testable import DeliaAudio
 import DeliaCore
 import DeliaStore
 import Foundation
@@ -98,18 +98,17 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
 }
 
 // spec: recording R34 R40: on the Mac, notes-ready follows only a publication that moves a note from processing to
-// ready, also for a note the launch listing found processing, and never over a recording; the composition hands the
-// hover card to the live view's demand
+// ready, never over a recording; the composition hands the hover card to the live view's demand
 @MainActor @Test(.timeLimit(.minutes(1))) func notesReadyFollowsOnlyAProcessingToReadyPublication() async throws {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let runtime = try AppRuntime(dir: dir), island = runtime.island, store = runtime.recording.store
     defer { island.hide() }
-    let recovered = try await store.create(startMs: 1000, title: "a", startLocal: "2026-11-06 10:00", status: .processing)
-    await runtime.library.reload()
-    var ready = recovered; ready.header.status = .ready
+    let retried = try await store.create(startMs: 1000, title: "a", startLocal: "2026-11-06 10:00", status: .processing)
+    runtime.transcription.noteSaved(retried) // a Retry's processing save is published
+    var ready = retried; ready.header.status = .ready
     runtime.transcription.noteSaved(ready)
-    #expect(island.phase == .ready(noteID: recovered.header.id))
+    #expect(island.phase == .ready(noteID: retried.header.id))
     island.hide()
     runtime.saver.saved(ready) // ready again, as a My notes save publishes it
     #expect(island.phase == .hidden)
@@ -132,6 +131,31 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     island.hide()
     recording.header.status = .ready; runtime.transcription.noteSaved(recording)
     #expect(island.phase == .ready(noteID: "r"))
+}
+
+// spec: recording R22 R40: on the Mac, a note launch recovery queues is processing for notes-ready from before its run
+// is scheduled, so its run's ready publication shows notes-ready while the first listing has not filled the list yet
+@MainActor @Test(.timeLimit(.minutes(1))) func notesReadyFollowsARecoveredNoteBeforeTheFirstListing() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let gate = AsyncGate()
+    var listing = false
+    let runtime = try AppRuntime(dir: dir, list: { store in listing = true; await gate.wait(); return try await store.list() })
+    let island = runtime.island, store = runtime.recording.store
+    defer { island.hide() }
+    var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00") // interrupted while recording
+    note.header.recorded = [.microphone]; try await store.save(note)
+    let writer = try WavWriter(store.folder(note.header.id).appending(path: "mic.wav"))
+    try writer.append([0.25]); try writer.end(at: 1)
+    try await runtime.recording.launch() // recovery saves it processing and queues its run
+    #expect(runtime.recording.pending.map(\.id) == [note.header.id])
+    let reload = Task { await runtime.library.reload() }
+    while !listing { await Task.yield() }
+    #expect(runtime.library.rows.isEmpty) // the first listing is still out
+    var ready = try await store.load(note.header.id); ready.header.status = .ready
+    runtime.transcription.noteSaved(ready) // its run's ready publication
+    #expect(island.phase == .ready(noteID: note.header.id))
+    await gate.open(); await reload.value
 }
 
 /// One pixel's RGBA, `y` from the top.
