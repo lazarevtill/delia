@@ -78,7 +78,7 @@ private struct Hello:SpeechEngine {
     let parameters=RunParameters(engineKey:"engine",chunkPlan:Hello().chunkPlan,transcript:transcript,autoSeconds:20,cyrillicShare:0.6,callWords:1,roomWords:20,
         fingerprint:String(repeating:"a",count:64),meName:"Me",activityReason:"test",personName:{"Person \($0)"},needsDiarization:false)
     return TranscriptionCoordinator(store:store,pool:pool,parameters:parameters,live:live,budget:Int64.max/2,download:download,cancelDownload:{_ in},
-        loader:ModelLoader(pool:pool,minimum:{_ in 4800},isDiarizer:{_ in false},firstDiarizerLoad:{_ in}),diarizer:{throw CancellationError()},
+        loader:ModelLoader(pool:pool,minimum:{_ in 4800},isDiarizer:{_ in false},firstDiarizerLoad:{_ in}),diarizerSet:"diarizer",diarizer:{throw CancellationError()},
         speakerNames:liveSpeakers(me:"Me",others:"Others"),saved:{note in if note.header.status == .ready {Task{await transcribed.release()}}},
         progress:{_ in},retained:{_ in},modelState:{_,_,_ in})
 }

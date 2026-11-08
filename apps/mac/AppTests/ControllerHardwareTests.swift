@@ -68,7 +68,7 @@ private struct ShortStopReport: Codable {
         let coordinator = TranscriptionCoordinator(store: store, pool: pool, parameters: parameters, live: settings.live, budget: settings.retentionBytes,
             download: { _ in }, cancelDownload: { _ in },
             loader: ModelLoader(pool: pool, minimum: { _ in samples(settings.live.minimumInputSeconds) }, isDiarizer: { $0 == settings.diarizerSet },
-                firstDiarizerLoad: { _ in try await diarizer.prepare() }),
+                firstDiarizerLoad: { _ in try await diarizer.prepare() }), diarizerSet: settings.diarizerSet,
             diarizer: { diarizer }, speakerNames: liveSpeakers(me: "me", others: "others"),
             saved: { note in if note.header.status == .ready { readyAt.withLock { $0 = $0 ?? elapsed() } } }, progress: { _ in }, retained: { _ in },
             modelState: { set, _, state in if state == .ready { states.ready.insert(set) }; if case .failed = state { states.failed = true } })

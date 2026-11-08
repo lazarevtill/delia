@@ -16,6 +16,8 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     private var parameters:RunParameters
     private let liveConfig:LiveParameters,budget:Int64
     private let download:ModelWorkQueue.Action,cancelDownload:@Sendable(String)async->Void,loader:ModelLoader
+    /// The diarizer's model set: a run that needs it waits for it before decoding anything.
+    private let diarizerSet:String
     private let diarizer:@Sendable()throws->any DiarizationEngine
     private let speakerNames:[NoteSpeaker]
     private let saved:@MainActor (StoredNote)->Void,progress:@MainActor (RunProgress)->Void
@@ -46,13 +48,13 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     public lazy var models=ModelWorkQueue(download:download,load:{[loader] in try await loader.load($0)},cancelDownload:cancelDownload,
         changed:{[weak self] set,generation,state in await self?.modelChanged(set,generation:generation,state:state)})
     public init(store:NoteStore,pool:DecoderPool,parameters:RunParameters,live:LiveParameters,budget:Int64,
-        download:@escaping ModelWorkQueue.Action,cancelDownload:@escaping @Sendable(String)async->Void,loader:ModelLoader,
+        download:@escaping ModelWorkQueue.Action,cancelDownload:@escaping @Sendable(String)async->Void,loader:ModelLoader,diarizerSet:String,
         diarizer:@escaping @Sendable()throws->any DiarizationEngine,speakerNames:[NoteSpeaker],
         saved:@escaping @MainActor (StoredNote)->Void,progress:@escaping @MainActor (RunProgress)->Void,
         retained:@escaping @MainActor (RetentionUpdate)->Void,modelState:@escaping @MainActor (String,Int,ModelState)->Void,liveClock:LiveClock = .continuous()) {
         self.liveClock=liveClock
         self.store=store;self.pool=pool;self.parameters=parameters;liveConfig=live;self.budget=budget
-        self.download=download;self.cancelDownload=cancelDownload;self.loader=loader;self.diarizer=diarizer
+        self.download=download;self.cancelDownload=cancelDownload;self.loader=loader;self.diarizerSet=diarizerSet;self.diarizer=diarizer
         self.speakerNames=speakerNames;self.saved=saved;self.progress=progress;self.retained=retained;self.modelState=modelState
     }
     public var waiting:@MainActor (String,Bool)->Void = {_,_ in}
@@ -188,6 +190,8 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
         // A stale request is dropped, and a note already saved ready, as by a run cancelled after that save, never
         // runs again from the start.
         guard (note.header.languageRevision ?? 0)==request.revision,note.header.status == .processing else{return}
+        // A note that needs the diarizer waits for it before its first chunk, so it is never decoded twice.
+        if parameters.needsDiarization,!ready.contains(diarizerSet) {throw ModelAvailabilityError.unavailable(diarizerSet)}
         let io=RunIO(length:{try recordedSampleCount($0)},read:{try readWav($0,offset:$1,count:$2)},diarize:{[diarizer] url,total,progress in
             let engine=try diarizer()
             return try await engine.diarize(total:total,read:{try readWav(url,offset:$0,count:$1)},progress:progress)

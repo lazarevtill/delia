@@ -159,6 +159,7 @@ private struct ReplaySource {
         let coordinator = TranscriptionCoordinator(store: store, pool: pool, parameters: parameters, live: live, budget: 0,
             download: { _ in }, cancelDownload: { _ in },
             loader: ModelLoader(pool: pool, minimum: { _ in samples(live.minimumInputSeconds) }, isDiarizer: { _ in false }, firstDiarizerLoad: { _ in }),
+            diarizerSet: "diarizer", // live work only: no final run here needs it
             diarizer: { throw MetricError.invalid }, speakerNames: liveSpeakers(me: "me", others: "others"),
             saved: { observed.receive($0, now: clock.now(), counters: counters) }, progress: { _ in }, retained: { _ in },
             modelState: { _, _, state in

@@ -55,7 +55,7 @@ struct TransferSettings:Decodable {
         coordinator=TranscriptionCoordinator(store:store,pool:pool,parameters:parameters,live:settings.live,budget:settings.retentionBytes,
             download:{set in try await catalog.verifyAndInstall(set:set,progress:{done,total in await setup.modelProgress(set,done:done,total:total)})},
             cancelDownload:{await catalog.cancel(set:$0)},
-            loader:loader,diarizer:{engine},speakerNames:liveSpeakers(me:me,others:others),
+            loader:loader,diarizerSet:settings.diarizerSet,diarizer:{engine},speakerNames:liveSpeakers(me:me,others:others),
             saved:{relay.owner?.receive($0)},progress:{relay.owner?.receive($0)},retained:{relay.owner?.retention($0.availability);relay.owner?.retentionFailures=$0.failures.map(\.code)},
             modelState:{set,generation,state in relay.owner?.bridge?.changed(set,generation:generation,state:state)})
         relay.owner=self
