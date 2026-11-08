@@ -63,6 +63,8 @@ public actor LiveProgress {
             guard await inputs.current() else {break}
             for source in sources {
                 try Task.checkCancellation();let slice=try await inputs.read(source)
+                // Capture keeps its own tail: one longer than these rules' keep would never close a window.
+                guard slice.samples.count<=samples(config.keepSeconds) else {throw LiveRuleError.config}
                 guard await inputs.current() else {throw CancellationError()}
                 let old=await progress.cursor(source)
                 let decision:LiveDecision?

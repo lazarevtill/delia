@@ -89,6 +89,22 @@ private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWith
     #expect(calls[1].0-calls[0].0==4800);#expect(calls[2].1>=Double(calls[0].0)/16000)
     #expect(published.withLock{$0}==1);#expect(gaps.withLock{$0}>0);#expect(await progress.cursor(.microphone)>samples(11))
 }
+// spec: recording R34
+@Test(.timeLimit(.minutes(1))) func aBufferLongerThanTheLiveRulesKeepIsAConfigurationError() async throws {
+    final class Mute:SpeechEngine,Sendable {
+        let chunkPlan=ChunkPlan(maxSamples:240000,quietWindow:1600,search:4000)
+        func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {[]}
+    }
+    // Capture's tail and the live rules each have a keep; a longer tail than the rules allow is refused, not ignored.
+    let pool=DecoderPool(plans:["test":Mute().chunkPlan],factory:{_ in Mute()})
+    let inputs=LiveInputs(read:{_ in .init(start:0,samples:[Float](repeating:0.2,count:samples(lp.keepSeconds+1)))},current:{true},
+        publish:{_,_ in Issue.record("no publication")},gap:{_,_ in})
+    await #expect(throws:LiveRuleError.config) {
+        try await runLive(pool:pool,key:"test",sources:[.microphone],config:lp,transcript:p,progress:LiveProgress(),inputs:inputs,
+            clock:LiveClock(now:{0},sleepUntil:{_ in throw CancellationError()}))
+    }
+    #expect(await pool.admission.occupancy().isEmpty)
+}
 // spec: recording R34 R35
 @Test(.timeLimit(.minutes(1))) func hiddenWorkerLoadsNoModel() async throws {
     let loads=Mutex(0)
