@@ -65,12 +65,13 @@ struct IslandView: View {
         let line = r?.liveWarning != nil ? S.noteLiveStopped() : r?.newestLine ?? ""
         return VStack(alignment: .leading, spacing: 6) {
             Text(line.isEmpty ? " " : line).font(.callout).lineLimit(2).accessibilityHidden(line.isEmpty)
+            if island.levelsUnavailable { Text(S.islandLevelsUnavailable()).font(.caption) }
             ForEach(island.sources, id: \.info.kind) { source in
                 let name = source.info.kind == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem()
                 let state = r?.paused == true ? S.recordPaused() : source.connected ? S.notesStatusRecording() : S.recordSourceOff()
                 HStack {
                     Text(S.captureSourceState(name, state)).font(.caption)
-                    ProgressView(value: Double(source.level), total: 1).frame(width: 60).accessibilityLabel(name)
+                    ProgressView(value: r?.paused == true ? 0 : Double(source.level), total: 1).frame(width: 60).accessibilityLabel(name)
                     ForEach(source.info.warnings, id: \.self) { Text(warningText($0, name: name)).font(.caption2) }
                 }
             }

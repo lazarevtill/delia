@@ -97,6 +97,45 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     island.hide()
 }
 
+// spec: recording R40: on the Mac, a failed level read shows no source state or level, only that they are unavailable,
+// until a read succeeds again; a cancelled read changes nothing
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedLevelReadShowsUnavailableUntilAReadSucceeds() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    enum Read { case works, fails, cancelled }
+    var read = Read.works, reads = 0
+    let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(Color.clear) })
+    island.levels = {
+        reads += 1
+        switch read {
+        case .works: return [SourceSnapshot(info: SourceInfo(.microphone), connected: true, level: 0.5)]
+        case .fails: throw CaptureRuleError.invalid
+        case .cancelled: throw CancellationError()
+        }
+    }
+    island.showRecording(RecordingSummary(noteID: "r", startMs: 0))
+    defer { island.hide() }
+    island.visibilityChanged(true)
+    try await until { island.sources.count == 1 }
+    #expect(island.sources.first?.level == 0.5 && !island.levelsUnavailable)
+    read = .cancelled
+    var before = reads
+    try await until { reads >= before + 3 }
+    #expect(island.sources.count == 1 && !island.levelsUnavailable)
+    read = .fails
+    try await until { island.levelsUnavailable }
+    #expect(island.levelsUnavailable && island.sources.isEmpty)
+    before = reads
+    try await until { reads >= before + 3 }
+    #expect(island.levelsUnavailable && island.sources.isEmpty)
+    read = .works
+    try await until { !island.levelsUnavailable }
+    #expect(!island.levelsUnavailable && island.sources.first?.level == 0.5)
+    read = .fails
+    try await until { island.levelsUnavailable }
+    island.hide()
+    #expect(!island.levelsUnavailable && island.sources.isEmpty)
+}
+
 // spec: recording R34 R40: on the Mac, notes-ready follows only a publication that moves a note from processing to
 // ready, never over a recording; the composition hands the hover card to the live view's demand
 @MainActor @Test(.timeLimit(.minutes(1))) func notesReadyFollowsOnlyAProcessingToReadyPublication() async throws {

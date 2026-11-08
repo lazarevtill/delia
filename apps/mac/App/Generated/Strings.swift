@@ -1069,4 +1069,10 @@ enum S {
         let ru = "Delia подготовила заметки"
         return pick(en, ru)
     }
+
+    static func islandLevelsUnavailable() -> String {
+        let en = "Delia can't show the sound levels right now."
+        let ru = "Delia сейчас не может показать уровни звука."
+        return pick(en, ru)
+    }
 }

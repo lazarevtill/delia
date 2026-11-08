@@ -24,10 +24,12 @@ struct IslandActions {
     private(set) var screen: ScreenInfo?
     /// Each source's state and level, read every `levelIntervalMs` only while the island is visible and recording.
     private(set) var sources: [SourceSnapshot] = []
+    /// The last level read failed: no source state or level shows, only that they are unavailable, until a read works.
+    private(set) var levelsUnavailable = false
     private(set) var readySince = Date()
     let presence: PresenceConfig
     @ObservationIgnored var actions: IslandActions
-    /// The recording's levels; a failed read keeps the last ones.
+    /// The recording's levels; a failed read clears them and is logged once, until a read works again.
     @ObservationIgnored var levels: @MainActor () async throws -> [SourceSnapshot] = { [] }
     /// Told when the hover card opens or closes; the app ORs it into the live view's demand (recording R34).
     @ObservationIgnored var hoverCardChanged: (Bool) -> Void = { _ in }
@@ -55,7 +57,7 @@ struct IslandActions {
             if current != summary { phase = .recording(summary) }
             return
         }
-        sources = []; hovering = false // a new appearance, maybe on another screen
+        sources = []; levelsUnavailable = false; hovering = false // a new appearance, maybe on another screen
         phase = .recording(summary)
         screen = nil
         present()
@@ -128,7 +130,7 @@ struct IslandActions {
         observers.removeAll()
         panel?.orderOut(nil)
         panel?.contentView = nil
-        panel = nil; screen = nil; sources = []
+        panel = nil; screen = nil; sources = []; levelsUnavailable = false
         hovering = false; visible = false
         cardChanged()
     }
@@ -157,9 +159,21 @@ struct IslandActions {
         let interval = presence.levelIntervalMs
         levelTask = Task { [weak self] in
             while !Task.isCancelled {
-                if self?.recording?.paused == false, let read = try? await self?.levels(), !Task.isCancelled { self?.sources = read }
+                if self?.recording?.paused == false { await self?.readLevels() }
                 guard (try? await Task.sleep(for: .milliseconds(interval))) != nil else { return }
             }
+        }
+    }
+    /// One read. A cancelled read changes nothing; a failed one shows no stale state or level.
+    private func readLevels() async {
+        do {
+            let read = try await levels()
+            guard !Task.isCancelled else { return }
+            sources = read; levelsUnavailable = false
+        } catch {
+            guard !(error is CancellationError), !Task.isCancelled else { return }
+            if !levelsUnavailable { appLog.error("island-levels-failed") }
+            sources = []; levelsUnavailable = true
         }
     }
 }

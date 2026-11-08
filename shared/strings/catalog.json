@@ -860,6 +860,13 @@
       "platforms": [
         "mac"
       ]
+    },
+    "island.levels.unavailable": {
+      "en": "Delia can't show the sound levels right now.",
+      "ru": "Delia сейчас не может показать уровни звука.",
+      "platforms": [
+        "mac"
+      ]
     }
   }
 }
