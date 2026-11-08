@@ -86,7 +86,7 @@ struct TransferSettings:Decodable {
                 else {self.coordinator.retryModels(step.set)}
             }
         }
-        coordinator.runStarted={[weak self] token in guard let self,self.transcript.noteID==token.id else{return};self.progress.expect(token)}
+        coordinator.runStarted={[weak self] token in guard let self else{return};self.progress.runStarted(token,selected:self.transcript.noteID==token.id)}
         coordinator.liveGap={[weak self] source,count in self?.gaps[source,default:0]+=count}
         coordinator.liveBlank={[weak self] source,count in self?.blanks[source,default:0]+=count}
         coordinator.liveWarning={[weak self] in self?.liveWarning=$0}
@@ -96,8 +96,8 @@ struct TransferSettings:Decodable {
     func select(_ note:StoredNote){
         transcript.select(note);refreshAvailability(note)
         // A run already in progress on the note shows its progress from its next event.
-        if note.header.status == .processing,let generation=note.header.runGeneration {
-            progress.expect(RunToken(id:note.header.id,generation:generation,languageRevision:note.header.languageRevision ?? 0))
+        if note.header.status == .processing {
+            progress.select(note.header.id,snapshot:note.header.runGeneration.map{RunToken(id:note.header.id,generation:$0,languageRevision:note.header.languageRevision ?? 0)})
         }
         // A recording or processing note can be saved again between its read and this selection: read it once more.
         if note.header.status == .recording || note.header.status == .processing {coordinator.refresh(note.header.id)}

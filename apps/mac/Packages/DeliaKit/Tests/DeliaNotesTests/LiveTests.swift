@@ -12,6 +12,18 @@ private let lp=LiveParameters(intervalMs:250,maximumSeconds:6,minimumWindowSecon
     cutSearchSeconds:0.25,cutWindowSeconds:0.1,quietPeak:0.01,minimumInputSeconds:0.3,keepSeconds:30,blankRecoverySeconds:0.3)
 private let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWithinSeconds:2,echoMarginSeconds:1.5,echoMarginOneWordSeconds:0.8,echoShare:0.6)
 
+// spec: recording R12 R35
+@Test(.timeLimit(.minutes(1))) @MainActor func selectingAnOlderSnapshotKeepsTheRunThatStarted() {
+    let model=ProgressModel(),old=RunToken(id:"1",generation:"old",languageRevision:0),new=RunToken(id:"1",generation:"new",languageRevision:0)
+    // A run restarted while another note was selected; then a snapshot read before the restart is selected.
+    model.runStarted(new,selected:false);model.select("1",snapshot:old)
+    model.receive(RunProgress(token:new,sequence:1,stage:.preparing,completed:0,total:0))
+    #expect(model.value?.token==new)
+    // A note with no run started in this session expects the run its snapshot names.
+    model.select("2",snapshot:RunToken(id:"2",generation:"g",languageRevision:0))
+    model.receive(RunProgress(token:RunToken(id:"2",generation:"g",languageRevision:0),sequence:1,stage:.preparing,completed:0,total:0))
+    #expect(model.value?.token.id=="2")
+}
 // spec: recording R12 R29 R35
 @Test(.timeLimit(.minutes(1))) @MainActor func progressRejectsStaleGenerationAndSequence() {
     let model=ProgressModel(),a=RunToken(id:"1",generation:"old",languageRevision:0),b=RunToken(id:"1",generation:"new",languageRevision:1)
