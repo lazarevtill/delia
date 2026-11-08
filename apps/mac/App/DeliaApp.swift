@@ -31,13 +31,18 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let timings: AppTimings
     /// The notch island: the recording while it runs, then notes-ready (Mac design 6).
     let island: IslandController
+    /// `settings.json`, and launch at login, which records its registration there (setup R18, R19).
+    let appSettings: AppSettings
+    let login: LaunchAtLogin
     private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
-                 saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController) {
+                 saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
+                 appSettings: AppSettings, login: LaunchAtLogin) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
+        self.appSettings = appSettings; self.login = login
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -56,9 +61,11 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             if let candidate { dir = try DataDir.at(candidate) }
             else { dir = try DataDir.system(identifier: app.identifier) }
             let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+            let appSettings = AppSettings(dir: dir)
             let permissions = PermissionController(config: config, name: app.displayName)
             let modelSteps: ModelStepConfig = try bundled("model-steps-mac")
             let setup = try SetupController(dir: dir, config: bundled("setup"), modelSteps: modelSteps.steps)
+            let login = LaunchAtLogin(settings: appSettings, setupComplete: { setup.isComplete })
             let recording = RecordingController(store: store, config: config, name: app.displayName)
             recording.allowed = { permissions.allowed }
             recording.willStart = { permissions.recordingWillStart() }
@@ -89,7 +96,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                          island: island)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
-                              island: island)
+                              island: island, appSettings: appSettings, login: login)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -125,6 +132,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         let runtime = AppRuntime.shared
         runtime.gate.install { [weak self] in self?.showWindow() }
         runtime.setup.start()
+        // Launch at login is registered once setup is complete: at this launch, or when its last step ends (setup R18).
+        // A check launch over its own data folder never registers the build it tests.
+        if UserDefaults.standard.string(forKey: "DeliaCheckData") == nil { runtime.install(runtime.login.followSetup()) }
         if !runtime.setup.completeAtLaunch { showWindow() }
         runtime.install(Observed { runtime.feed.pauseStateChanged(runtime.recording.pauseState) })
         runtime.install(Observed { runtime.liveVisibility.window(onScreen: runtime.ui.windowOnScreen) })
@@ -144,7 +154,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         }
         #endif
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in await runtime.permissions.becameActive() }
+            Task { @MainActor in runtime.login.refresh(); await runtime.permissions.becameActive() }
         })
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in

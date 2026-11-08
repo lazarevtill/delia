@@ -1,6 +1,9 @@
+import AppKit
+import DeliaCore
 import DeliaStore
 import Foundation
 import ServiceManagement
+import SwiftUI
 import Testing
 
 // Every LaunchAtLogin here gets fakes for register, unregister and readStatus, so no test reaches SMAppService.
@@ -89,4 +92,79 @@ import Testing
     login.set(false); #expect(login.registrationFailed && login.isOn && settings.value.launchAtLoginRegistered)
     failing = false
     login.set(false); #expect(!login.registrationFailed && !login.isOn)
+}
+
+/// Main-actor turns until `done` holds, at most about a second; a check that nothing happens waits the whole time.
+@MainActor private func turns(until done: () -> Bool = { false }) async {
+    for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
+}
+
+// spec: setup R18
+@MainActor @Test(.timeLimit(.minutes(1))) func launchAtLoginFollowsSetupAtLaunchAndWhenItsLastStepEnds() async throws {
+    let base = ["os-version", "disk-space", "mic-test", "system-audio-test"]
+    let config = SetupConfig(maxParallel: 2, minFreeDiskBytes: 0, minVersions: .init(macos: "26.0.0"))
+    // Complete at launch: registered at once.
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    try saveSetupState(dir, base.map { ($0, StepState.done) })
+    var registered = 0, status = SMAppService.Status.notRegistered
+    let setup = try SetupController(dir: dir, config: config)
+    let login = LaunchAtLogin(settings: AppSettings(dir: dir), setupComplete: { setup.isComplete },
+                              register: { registered += 1; status = .enabled }, unregister: { status = .notRegistered }, readStatus: { status })
+    let follow = login.followSetup(); defer { follow.cancel() }
+    await turns { registered == 1 }
+    #expect(registered == 1 && login.isOn)
+
+    // Not complete at launch: nothing until its last step ends, then once; reading the status again registers nothing,
+    // and a user who turned it off stays off when setup completes again.
+    let laterDir = try tempDir(); defer { try? FileManager.default.removeItem(at: laterDir.root) }
+    try saveSetupState(laterDir, base.dropLast().map { ($0, StepState.done) })
+    var count = 0, state = SMAppService.Status.notRegistered
+    let later = try SetupController(dir: laterDir, config: config); later.start()
+    let laterLogin = LaunchAtLogin(settings: AppSettings(dir: laterDir), setupComplete: { later.isComplete },
+                                   register: { count += 1; state = .enabled }, unregister: { state = .notRegistered }, readStatus: { state })
+    let laterFollow = laterLogin.followSetup(); defer { laterFollow.cancel() }
+    await turns()
+    #expect(count == 0 && !later.isComplete)
+    later.permissionChanged(.system, state: .available)
+    await turns { count == 1 }
+    #expect(count == 1 && laterLogin.isOn)
+    laterLogin.refresh(); laterLogin.set(false)
+    later.permissionChanged(.system, state: .denied); #expect(!later.isComplete)
+    later.permissionChanged(.system, state: .available); #expect(later.isComplete)
+    await turns()
+    #expect(count == 1 && !laterLogin.isOn)
+}
+
+/// The switches a view shows, found in its views.
+@MainActor private func switches(in view: NSView) -> [NSSwitch] { (view as? NSSwitch).map { [$0] } ?? view.subviews.flatMap(switches) }
+
+// spec: setup R19: the switch as Settings shows it is disabled while macOS waits for approval, in a window of the test
+// process shown briefly with no input. In a test process SwiftUI gives its texts no accessibility elements, so the card,
+// the sentence and the VoiceOver labels are the UI check's.
+@MainActor @Test(.timeLimit(.minutes(1))) func theSwitchIsDisabledWhileMacOSWaitsForApproval() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    var status = SMAppService.Status.requiresApproval
+    let login = LaunchAtLogin(settings: AppSettings(dir: dir), setupComplete: { true }, register: { status = .enabled },
+                              unregister: { Issue.record("unregistered") }, readStatus: { status })
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 320), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(rootView: Form { LaunchAtLoginSection(login: login) }.formStyle(.grouped))
+    window.orderFrontRegardless(); defer { window.close() }
+    /// Pumps the main queue until the one switch shows `enabled`, or 20 s pass.
+    func shown(enabled: Bool) async -> NSSwitch? {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while ContinuousClock.now < deadline {
+            await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+            window.contentView?.layoutSubtreeIfNeeded(); window.displayIfNeeded()
+            if let only = switches(in: window.contentView!).first, only.isEnabled == enabled { return only }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return switches(in: window.contentView!).first
+    }
+    let waiting = await shown(enabled: false)
+    #expect(waiting?.isEnabled == false && waiting?.state == .off)
+    // Approved in Login Items, the switch works again.
+    status = .notRegistered; login.refresh()
+    #expect(await shown(enabled: true)?.isEnabled == true)
 }

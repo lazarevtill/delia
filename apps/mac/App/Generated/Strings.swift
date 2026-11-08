@@ -698,6 +698,24 @@ enum S {
         return pick(en, ru)
     }
 
+    static func settingsLaunchAtLoginMacOff() -> String {
+        let en = "Delia is turned off in Login Items; turn it on there to start Delia when you sign in."
+        let ru = "Delia отключена в объектах входа; включите её там, чтобы Delia запускалась при входе в систему."
+        return pick(en, ru)
+    }
+
+    static func settingsLaunchAtLoginOpenLoginItems() -> String {
+        let en = "Open Login Items"
+        let ru = "Открыть объекты входа"
+        return pick(en, ru)
+    }
+
+    static func settingsLaunchAtLoginFailed() -> String {
+        let en = "Delia couldn't change whether it starts when you sign in; try the switch again."
+        let ru = "Delia не удалось изменить запуск при входе в систему; попробуйте переключатель ещё раз."
+        return pick(en, ru)
+    }
+
     static func settingsShortcut() -> String {
         let en = "Shortcut for Record and Stop"
         let ru = "Сочетание клавиш для записи и остановки"

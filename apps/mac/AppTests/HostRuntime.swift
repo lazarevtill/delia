@@ -5,6 +5,7 @@ import DeliaCore
 import DeliaNotes
 import DeliaStore
 import Foundation
+import ServiceManagement
 import SwiftUI
 
 @MainActor final class AppRuntime {
@@ -21,6 +22,9 @@ import SwiftUI
     let liveVisibility: LiveVisibility
     let timings: AppTimings
     let island: IslandController
+    let appSettings: AppSettings
+    /// Launch at login over stand-ins, so the host never registers with macOS.
+    let login: LaunchAtLogin
     /// `list` stands in for the library's listing, and `removeRetainedFile` is the store's, so a test can hold either.
     init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil,
          removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) throws {
@@ -40,6 +44,8 @@ import SwiftUI
         let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, removeRetainedFile: removeRetainedFile)
         let steps: ModelStepConfig = try json("config/model-steps-mac.json")
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)
+        appSettings = AppSettings(dir: dir)
+        login = LaunchAtLogin(settings: appSettings, setupComplete: { false }, register: {}, unregister: {}, readStatus: { .notRegistered })
         permissions = PermissionController(config: config, name: "test")
         recording = RecordingController(store: store, config: config, name: "test")
         timings = try json("config/mac-capture-checks.json")

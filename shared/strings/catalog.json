@@ -504,6 +504,27 @@
       "en": "Open Startup apps",
       "ru": "Открыть автозагрузку"
     },
+    "settings.launch-at-login.mac-off": {
+      "en": "Delia is turned off in Login Items; turn it on there to start Delia when you sign in.",
+      "ru": "Delia отключена в объектах входа; включите её там, чтобы Delia запускалась при входе в систему.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.launch-at-login.open-login-items": {
+      "en": "Open Login Items",
+      "ru": "Открыть объекты входа",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.launch-at-login.failed": {
+      "en": "Delia couldn't change whether it starts when you sign in; try the switch again.",
+      "ru": "Delia не удалось изменить запуск при входе в систему; попробуйте переключатель ещё раз.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.shortcut": {
       "en": "Shortcut for Record and Stop",
       "ru": "Сочетание клавиш для записи и остановки"

@@ -71,4 +71,13 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category
         refresh()
     }
     func openLoginItems() { SMAppService.openSystemSettingsLoginItems() }
+    /// Follows setup (R18): calls `registerOnceWhenSetupComplete()` at once when setup is complete, and after each
+    /// change of setup's state while it is complete. Only the setup-complete check is observed: the call runs on the next
+    /// main-actor turn, so its own reads of the status and the record are not.
+    func followSetup() -> Observed {
+        Observed { [weak self] in
+            guard let self, setupComplete() else { return }
+            Task { self.registerOnceWhenSetupComplete() }
+        }
+    }
 }
