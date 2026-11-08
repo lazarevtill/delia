@@ -232,14 +232,20 @@ import Testing
     #expect(runtime.library.selected?.body.myNotes == "typed") // published, so the list and the page are never stale
     var recording = draft
     recording.header.status = .recording
+    recording.header.liveSequence = 1
     recording.body.lines = [NoteLine(id: "live-microphone-0", speaker: "me", startMs: 0, endMs: 1, text: "hello")]
     runtime.recording.noteChanged(recording) // the controller's publication, as composed
     #expect(runtime.liveVisibility.recordingNoteID == draft.header.id && runtime.feed.summary?.liveWarning == nil)
     runtime.transcription.coordinator.liveWarning("live-save-failed")
     #expect(runtime.feed.summary?.liveWarning == "live-save-failed")
-    recording.body.lines.append(NoteLine(id: "live-microphone-1", speaker: "me", startMs: 2, endMs: 3, text: "again"))
-    runtime.recording.noteChanged(recording) // live lines are saved again: the warning is over
-    #expect(runtime.feed.summary?.liveWarning == nil)
+    recording.body.myNotes = "more"
+    runtime.recording.noteChanged(recording) // a save that is not a live publication: the warning stays
+    #expect(runtime.feed.summary?.liveWarning == "live-save-failed")
+    // A newer live publication repeating the same words: live lines are saved again, so the warning is over.
+    recording.header.liveSequence = 3
+    recording.body.lines = [NoteLine(id: "live-microphone-1", speaker: "me", startMs: 2, endMs: 3, text: "hello")]
+    runtime.recording.noteChanged(recording)
+    #expect(runtime.feed.summary?.liveWarning == nil && runtime.feed.summary?.newestLine == "hello")
     runtime.recording.didBecomeIdle?()
     #expect(runtime.liveVisibility.recordingNoteID == nil && runtime.feed.summary == nil)
 }
