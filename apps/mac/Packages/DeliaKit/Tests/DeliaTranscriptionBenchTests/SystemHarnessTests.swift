@@ -187,3 +187,13 @@ private func harness(_ store:NoteStore,_ decoder:Decoder,activity:ActivityHooks?
     #expect(captureNotRun(granted:nil,microphoneAuthorized:true)=="permissions-not-attested")
     #expect(captureNotRun(granted:"true",microphoneAuthorized:false)=="microphone-not-authorized")
 }
+// spec: recording R14 R25; a source the OS gave only zeros is a prerequisite not met, not a measurement.
+@Test func aSourceRecordedAsDigitalSilenceIsNamed() throws {
+    let folder=try scratch();defer{try? FileManager.default.removeItem(at:folder)}
+    try FileManager.default.copyItem(at:twoVoices,to:folder.appending(path:CaptureSource.system.file))
+    var silent=try Data(contentsOf:twoVoices);silent.replaceSubrange(44..<silent.count,with:Data(count:silent.count-44))
+    try silent.write(to:folder.appending(path:CaptureSource.microphone.file))
+    #expect(try silentSources(folder)==[.microphone])
+    try FileManager.default.removeItem(at:folder.appending(path:CaptureSource.microphone.file))
+    #expect(try silentSources(folder)==[.microphone]) // a missing file is silent too
+}

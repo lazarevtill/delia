@@ -234,6 +234,7 @@ private struct ReplaySource {
     /// Record with a visible live view whose model load is held, Stop `stopAfterSeconds` later, then let the load go:
     /// Stop keeps its exact cutoff and the late load publishes nothing.
     func shortStop(folder: URL, capture: CaptureConfig, name: String) async throws -> ShortStopReport {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let gate = DispatchSemaphore(value: 0), holding = Mutex(false), entered = Mutex(false)
         let counters = VisibilityCounters(), observed = VisibilityObservation(), clock = LiveClock.continuous()
         let (coordinator, _) = composition(counters, observed, clock, hold: {

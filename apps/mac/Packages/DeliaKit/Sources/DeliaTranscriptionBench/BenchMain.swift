@@ -10,7 +10,7 @@
 //   launch             (the launch's verification and reload of every model set)
 // Every path is absolute; work and output must not exist; the checkout must be clean. `--energy-ready <path>` holds the
 // result for the energy script's terminal sample. A run that fails writes no JSON and exits 1; a prerequisite the owner
-// must provide (a permission) writes a not-run JSON and exits 2.
+// must provide (a permission, or a source the OS keeps silent) writes a not-run JSON and exits 2.
 import Foundation
 import AVFoundation
 import Darwin
@@ -101,6 +101,19 @@ func captureNotRun(granted: String?, microphoneAuthorized: Bool) -> String? {
     return microphoneAuthorized ? nil : "microphone-not-authorized"
 }
 private struct NotRun: Error { let reason: String }
+/// The sources whose WAV in `folder` is missing or holds only zero samples: the OS gave this process silence, as it does
+/// to a process whose microphone access is not in effect. Read a second at a time.
+func silentSources(_ folder: URL) throws -> [CaptureSource] {
+    try CaptureSource.allCases.filter { source in
+        let url = folder.appending(path: source.file)
+        guard FileManager.default.fileExists(atPath: url.path) else { return true }
+        let total = try recordedSampleCount(url)
+        for offset in stride(from: 0, to: total, by: sampleRate) where try readWav(url, offset: offset, count: min(sampleRate, total - offset)).contains(where: { $0 != 0 }) {
+            return false
+        }
+        return true
+    }
+}
 /// The bundled-equivalent settings read from the measured checkout's `shared/config`, composed as the app composes them.
 struct BenchComposition {
     struct Identity: Decodable { let displayName: String }
@@ -296,7 +309,16 @@ func denseNote(_ store: NoteStore, seconds total: Int, settings: BenchSettings, 
             }
             let (captured, report, markers): (CaptureResult, LiveReport, [String: Double])
             do { (captured, report, markers) = try await harness.liveCapture(session: session, seconds: duration, config: c.settings.live) }
-            catch { playback.cancel(); player.withLock { $0?.terminate() }; throw error }
+            catch {
+                playback.cancel(); player.withLock { $0?.terminate() }
+                // A source the OS kept silent is the owner's prerequisite, not a failed measurement.
+                if let source = try silentSources(folder).first {
+                    let reason = source.rawValue + "-silent"
+                    try writeResult(try JSONSerialization.data(withJSONObject: ["status": "not-run", "reason": reason, "testedSHA": sha], options: .sortedKeys), to: output, ready: nil)
+                    throw NotRun(reason: reason)
+                }
+                throw error
+            }
             try await playback.value
             guard let process = player.withLock({ $0 }), let start = onset.withLock({ $0 }) else { throw MetricError.invalid }
             // A reference longer than the recording is stopped with it; one that ended by itself must have played whole.
