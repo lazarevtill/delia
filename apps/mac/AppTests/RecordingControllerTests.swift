@@ -7,13 +7,15 @@ import Foundation
 import Testing
 
 private func controllerConfig(retentionBudget: Int64? = nil, deviceAnswerMs: Int? = nil, probeSeconds: Double = 0.01,
-                              reopenAfterMs: Int? = nil) throws -> CaptureConfig {
+                              reopenAfterMs: Int? = nil, lookupWatchdogMs: Int? = nil, monitorIntervalMs: Int? = nil) throws -> CaptureConfig {
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/config/recording.json"))) as? [String: Any])
     json["probeSeconds"] = probeSeconds
     if let retentionBudget { json["audioRetentionBytes"] = retentionBudget }
     if let deviceAnswerMs { json["deviceAnswerMs"] = deviceAnswerMs }
     if let reopenAfterMs { json["reopenAfterMs"] = reopenAfterMs }
+    if let monitorIntervalMs { json["monitorIntervalMs"] = monitorIntervalMs }
+    if let lookupWatchdogMs, var mac = json["mac"] as? [String: Any] { mac["lookupWatchdogMs"] = lookupWatchdogMs; json["mac"] = mac }
     return try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
 }
 private func controllerHandle(_ source: CaptureSource, binding: MicrophoneBinding = .followsDefault) throws -> HALDevice {
@@ -939,5 +941,35 @@ private final class ControllerFlag: @unchecked Sendable {
     try await waitFor { bound.value == 1 }
     try await Task.sleep(for: .milliseconds(50))
     #expect(controller.notice == nil)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// A lookup of the chosen microphone that hangs past its watchdog says "Delia can't check your microphone right now."
+// with one Retry, whose fresh lookup hands over to the reconnected microphone and clears the notice.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func aHangingLookupSaysSoAndRetryRecovers() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(reopenAfterMs: 10, lookupWatchdogMs: 30, monitorIntervalMs: 10)
+    let stall = ControllerOpenBarrier(), lookups = ControllerCounter(), bound = ControllerCounter(), present = ControllerFlag(false)
+    defer { stall.release() }
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    var microphone: String?
+    controller.allowed = { [.microphone] }
+    controller.preferredMicrophone = { microphone }
+    controller.configure = { session in
+        await session.useMicrophoneOpening(present: { _ in if lookups.increment() == 1 { stall.hold() }; return present.value }) { source, _, _, _, preferred in
+            let binding: MicrophoneBinding = preferred == nil ? .followsDefault : present.value ? .preferred : .fallback
+            if binding == .preferred { _ = bound.increment() }
+            return try controllerHandle(source, binding: binding)
+        }
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    microphone = "usb"; controller.choicesChanged()
+    try await waitFor { controller.notice == .lookupStalled }
+    #expect(RecordingController.Notice.lookupStalled.text == S.captureLookupStalled())
+    present.value = true
+    controller.retryMicrophoneWatch()
+    try await waitFor { bound.value == 1 && controller.notice == nil }
     controller.stop(); try await waitFor { controller.state == .idle }
 }

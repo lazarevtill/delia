@@ -41,7 +41,7 @@ import os
     var didFinishStarting: (() -> Void)?
     /// What the controls say about recording: one plain sentence each, from the catalog; codes go only to the log.
     enum Notice: CaseIterable {
-        case pending, noSource, noSourceAtResume, saveFailed, rollbackFailed, recoveryFailed, microphoneWatchFailed, choiceNotSaved
+        case pending, noSource, noSourceAtResume, saveFailed, rollbackFailed, recoveryFailed, microphoneWatchFailed, choiceNotSaved, lookupStalled
         var text: String {
             switch self {
             case .pending: S.capturePending()
@@ -52,6 +52,7 @@ import os
             case .recoveryFailed: S.captureRecoveryFailed()
             case .microphoneWatchFailed: S.captureMicrophoneWatchFailed()
             case .choiceNotSaved: S.captureChoiceNotSaved()
+            case .lookupStalled: S.captureLookupStalled()
             }
         }
     }
@@ -211,6 +212,7 @@ import os
             guard current(value.generation, id: value.recordingID), value.sequence == sequence,
                   state == .starting || state == .recording, let updated else { return }
             note = updated; snapshots = value.sources; noteChanged(updated)
+            if value.lookupStalled { notice = .lookupStalled } else if notice == .lookupStalled { notice = nil }
         } catch {
             guard current(value.generation, id: value.recordingID), value.sequence == sequence,
                   state == .starting || state == .recording else { return }

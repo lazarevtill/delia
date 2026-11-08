@@ -1069,4 +1069,16 @@ enum S {
         let ru = "Микрофон передаёт только тишину, возможно, он выключен; проверьте его переключатель или «Системные настройки» → «Звук»."
         return pick(en, ru)
     }
+
+    static func captureLookupStalled() -> String {
+        let en = "Delia can't check your microphone right now."
+        let ru = "Delia сейчас не может проверить ваш микрофон."
+        return pick(en, ru)
+    }
+
+    static func microphoneUsing(_ a0: String) -> String {
+        let en = "Delia is using “{0}” for now."
+        let ru = "Пока Delia записывает через «{0}»."
+        return fill(pick(en, ru), [a0])
+    }
 }

@@ -18,7 +18,7 @@ struct SettingsPage: View {
                 MicrophonePicker(runtime: runtime)
                 Toggle(S.settingsCallSound(), isOn: Binding(get: { runtime.appSettings.value.recordCallSound },
                                                             set: { on in runtime.choose { $0.recordCallSound = on } }))
-                if runtime.recording.notice == .choiceNotSaved || runtime.recording.notice == .microphoneWatchFailed {
+                if [.choiceNotSaved, .microphoneWatchFailed, .lookupStalled].contains(runtime.recording.notice) {
                     RecordingNotice(recording: runtime.recording).font(.caption)
                 }
             }

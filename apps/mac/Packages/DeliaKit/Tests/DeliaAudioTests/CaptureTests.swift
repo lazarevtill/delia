@@ -347,9 +347,11 @@ final class CloseBarrier: @unchecked Sendable {
     }
     func release() { condition.lock(); released = true; condition.broadcast(); condition.unlock() }
 }
-static func fastConfig(deviceAnswerMs: Int = 20) throws -> CaptureConfig {
+static func fastConfig(deviceAnswerMs: Int = 20, lookupWatchdogMs: Int? = nil, monitorIntervalMs: Int? = nil) throws -> CaptureConfig {
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: checkout.appending(path: "shared/config/recording.json"))) as? [String: Any])
     json["deviceAnswerMs"] = deviceAnswerMs; json["reopenAfterMs"] = 10; json["probeSeconds"] = 0.01
+    if let monitorIntervalMs { json["monitorIntervalMs"] = monitorIntervalMs }
+    if let lookupWatchdogMs, var mac = json["mac"] as? [String: Any] { mac["lookupWatchdogMs"] = lookupWatchdogMs; json["mac"] = mac }
     return try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json))
 }
 static func syntheticHandle(_ source: CaptureSource, closing: @escaping @Sendable () -> Void = {},
@@ -1185,6 +1187,47 @@ final class OpeningsForTest: @unchecked Sendable {
     try await until { lookups.value == 2 }
     try await Task.sleep(for: .milliseconds(50))
     #expect(lookups.value == 2)
+    _ = try await session.stop(at: mach_continuous_time())
+}
+
+final class StalledReportsForTest: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Bool?
+    var last: Bool? { lock.withLock { stored } }
+    func record(_ value: Bool) { lock.withLock { stored = value } }
+}
+// A lookup past `mac.lookupWatchdogMs` is reported in the status (the window says Delia can't check the microphone);
+// its worker stays reserved. Either a Retry's fresh lookup or the stalled lookup's own late answer hands over, and the
+// report clears.
+// spec: recording R41
+@Test(arguments: [false, true]) static func aLookupPastItsWatchdogIsReportedAndRecoversByRetryOrItsLateAnswer(retry: Bool) async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let openings = OpeningsForTest(), stall = CloseBarrier(), lookups = CounterForTest(), reported = StalledReportsForTest()
+    defer { stall.release() }
+    let config = try fastConfig(lookupWatchdogMs: 30, monitorIntervalMs: 10)
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: config, name: "test") { reported.record($0.lookupStalled) }
+    await session.useMicrophoneOpening(present: { uid in
+        let first = lookups.value == 0
+        lookups.increment()
+        if first { stall.block() } // the first lookup hangs
+        return openings.present(uid)
+    }) { source, _, _, _, preferred in
+        guard source == .microphone else { return try syntheticHandle(source) }
+        let binding: MicrophoneBinding = preferred.map { openings.present($0) } == true ? .preferred : .fallback
+        openings.record(preferred)
+        return try syntheticHandle(source, binding: binding, uid: binding == .preferred ? preferred! : "default")
+    }
+    func microphone() async throws -> SourceSnapshot { try #require(try await session.snapshot().first { $0.info.kind == .microphone }) }
+    try await session.setPreferredMicrophone(uid: "airpods")
+    #expect(await session.start())
+    try await until { stall.entered }
+    try await until { reported.last == true } // past the watchdog
+    openings.connect("airpods")
+    if retry { try await session.rewatchMicrophone() } else { stall.release() }
+    try await until { let mic = try await microphone(); return mic.connected && !mic.fallback && mic.deviceUID == "airpods" }
+    try await until { reported.last == false }
+    #expect(lookups.value == (retry ? 2 : 1))
+    stall.release()
     _ = try await session.stop(at: mach_continuous_time())
 }
 }

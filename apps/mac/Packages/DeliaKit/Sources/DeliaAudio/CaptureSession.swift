@@ -9,8 +9,11 @@ public struct CaptureSnapshot: Sendable {
     public let generation: String
     public let sequence: Int
     public let sources: [SourceSnapshot]
-    public init(recordingID: String, generation: String, sequence: Int, sources: [SourceSnapshot]) {
+    /// A lookup of a returning chosen microphone is past `mac.lookupWatchdogMs` without an answer (recording R41).
+    public let lookupStalled: Bool
+    public init(recordingID: String, generation: String, sequence: Int, sources: [SourceSnapshot], lookupStalled: Bool = false) {
         self.recordingID = recordingID; self.generation = generation; self.sequence = sequence; self.sources = sources
+        self.lookupStalled = lookupStalled
     }
 }
 public enum CaptureFinalization: Sendable, Equatable {
@@ -60,6 +63,9 @@ public actor CaptureSession {
     /// One presence lookup at a time: the changes that arrive while it runs are looked at once more after it returns.
     private var lookingUp = false
     private var lookAgain = false
+    /// The newest lookup's number, and whether it is past its watchdog without an answer.
+    private var lookupNumber = 0
+    private var lookupStalled = false
     private var openGate = SourceOpenGate.shared
     private var closing: @Sendable (HALDevice) -> [HALCleanupFailure] = { $0.close() }
     func useClosing(_ value: @escaping @Sendable (HALDevice) -> [HALCleanupFailure]) { precondition(!started); closing = value }
@@ -404,7 +410,8 @@ public actor CaptureSession {
         await enter(); defer { leave() }
         guard active, started, !suspended, preferredMicrophone != nil else { return }
         try installDefaults()
-        recheckChoice()
+        // A lookup past its watchdog stays reserved and its answer still counts; Retry starts a fresh one beside it.
+        if lookupStalled { lookupStalled = false; lookingUp = true; Task { await lookUp() } } else { recheckChoice() }
     }
     /// The chosen microphone, while the default stands in for it.
     private func standInForChoice() -> String? {
@@ -424,12 +431,21 @@ public actor CaptureSession {
     /// waits for it either, so an answer that comes late is still acted on. The microphone is reopened only while the
     /// default still stands in for the same choice.
     private func lookUp() async {
+        var mine = 0
         while let preferred = standInForChoice() {
             lookAgain = false
-            let present = present
+            lookupNumber += 1; mine = lookupNumber
+            let present = present, number = mine, watchdog = config.mac.lookupWatchdogMs
+            // The watchdog runs on its own task, outside the transition gate; it only reports, the worker stays reserved.
+            let watch = Task {
+                do { try await Task.sleep(for: .milliseconds(watchdog)) } catch { return }
+                await self.lookupOverdue(number)
+            }
             let back = await withCheckedContinuation { continuation in
                 Thread.detachNewThread { continuation.resume(returning: present(preferred)) }
             }
+            watch.cancel()
+            if mine == lookupNumber { lookupStalled = false }
             if back {
                 await enter()
                 let takeOver = active && !suspended && standInForChoice() == preferred
@@ -437,10 +453,13 @@ public actor CaptureSession {
                 leave()
                 if takeOver { break }
             }
+            // A Retry started a newer lookup while this one hung: its late answer was used above, and the newer one goes on.
+            guard mine == lookupNumber else { return }
             if !lookAgain { break } // else the choice or the list changed meanwhile: look again
         }
-        lookingUp = false
+        if mine == 0 || mine == lookupNumber { lookingUp = false }
     }
+    private func lookupOverdue(_ number: Int) { if number == lookupNumber, lookingUp { lookupStalled = true } }
     public func willSleep() async {
         await enter(); defer { leave() }
         if active && !suspended { await suspendLocked() }
@@ -542,7 +561,8 @@ public actor CaptureSession {
         if listChanged { recheckChoice() }
         guard let values = try? await writer.snapshot(now: mach_continuous_time()) else { leave(); return }
         sequence += 1
-        let snapshot = CaptureSnapshot(recordingID: recordingID, generation: generation, sequence: sequence, sources: values)
+        let snapshot = CaptureSnapshot(recordingID: recordingID, generation: generation, sequence: sequence, sources: values,
+                                       lookupStalled: lookupStalled)
         leave() // Never call application code with the transition gate held.
         await changed(snapshot)
     }

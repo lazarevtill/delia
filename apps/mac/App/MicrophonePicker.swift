@@ -55,7 +55,10 @@ struct MicrophoneLines: View {
             ? runtime.recording.snapshots.first { $0.info.kind == .microphone && $0.connected && $0.fallback } : nil
         if let chosen = settings.microphone, let standIn {
             Group {
-                if let name = list.standIn(standIn.deviceUID) { Text(S.microphoneFallback(chosen.name, name)) }
+                let name = list.standIn(standIn.deviceUID)
+                // While the lookup hangs, Delia does not know whether the chosen microphone is connected.
+                if runtime.recording.notice == .lookupStalled { if let name { Text(S.microphoneUsing(name)) } }
+                else if let name { Text(S.microphoneFallback(chosen.name, name)) }
                 else { Text(S.microphoneFallbackOther(chosen.name)) }
             }
             .font(.caption).foregroundStyle(.secondary)
@@ -87,7 +90,7 @@ struct RecordingNotice: View {
     var body: some View {
         if let notice = recording.notice {
             Text(notice.text)
-            if notice == .microphoneWatchFailed {
+            if notice == .microphoneWatchFailed || notice == .lookupStalled {
                 Button(S.setupActionRetry()) { recording.retryMicrophoneWatch() }.accessibilityHint(notice.text)
             }
         }

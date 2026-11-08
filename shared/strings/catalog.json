@@ -870,6 +870,20 @@
       "platforms": [
         "mac"
       ]
+    },
+    "capture.lookup-stalled": {
+      "en": "Delia can't check your microphone right now.",
+      "ru": "Delia сейчас не может проверить ваш микрофон.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.using": {
+      "en": "Delia is using “{0}” for now.",
+      "ru": "Пока Delia записывает через «{0}».",
+      "platforms": [
+        "mac"
+      ]
     }
   }
 }
