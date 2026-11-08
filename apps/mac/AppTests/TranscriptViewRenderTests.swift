@@ -123,3 +123,12 @@ import Testing
     try await until { retries().isEmpty }
     #expect(retries().isEmpty)
 }
+
+// Mac design 6: the main window's content is full size under a clear title bar, so the split view's toolbar is the only
+// band above a page and every page starts right under it, never under an empty band
+@MainActor @Test func theMainWindowStartsItsPagesRightUnderTheToolbar() {
+    let window = makeMainWindow(NSView())
+    #expect(window.styleMask.contains(.fullSizeContentView) && window.titlebarAppearsTransparent)
+    #expect(window.contentView?.frame.height == window.frame.height) // the content reaches the window's top edge
+    #expect(window.frame.size == NSSize(width: 1100, height: 700) && window.title == S.appName())
+}

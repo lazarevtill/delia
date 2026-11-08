@@ -26,6 +26,7 @@ struct MainWindow: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .scrollContentBackground(.hidden) // the pages' forms sit on the brand background too
             .background(hexColor(scheme == .dark ? runtime.mascot.colours.tokens.dark.bg : runtime.mascot.colours.tokens.light.bg))
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar) // the page's own background, up to the top
         }
         .onAppear {
             NSApp.setActivationPolicy(.regular)
@@ -51,4 +52,14 @@ struct MainWindow: View {
         }
         RunCheckReport.shared.write(name)
     }
+}
+
+/// The main window as Delia makes it (Mac design 6): 1100 by 700 points, wide enough for the transcript inspector beside
+/// a note; full-size content under a clear title bar, so every page starts right under the toolbar the split view owns.
+@MainActor func makeMainWindow(_ content: NSView) -> NSWindow {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+    window.title = S.appName(); window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
+    window.contentView = content
+    return window
 }

@@ -53,7 +53,8 @@ struct NotePage: View {
                 }
                 .padding(24)
                 .frame(maxWidth: 720, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background { hexColor(tokens.bg).ignoresSafeArea() } // up under the toolbar, beside the inspector
                 .inspector(isPresented: Binding(get: { !narrow && runtime.ui.showTranscript }, set: { if !narrow { runtime.ui.showTranscript = $0 } })) {
                     TranscriptView(runtime: runtime, noteID: note.header.id).inspectorColumnWidth(min: 260, ideal: 340)
                 }

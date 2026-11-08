@@ -271,12 +271,8 @@ private struct TrayLabel: View {
 
     func showWindow() {
         if window == nil {
-            // Wide enough for the transcript inspector beside My notes; a narrower window shows it inline.
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-            w.title = S.appName(); w.isReleasedWhenClosed = false; w.delegate = self
-            w.contentView = NSHostingView(rootView: MainWindow(runtime: AppRuntime.shared, library: AppRuntime.shared.library))
-            w.center(); window = w
+            let w = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: AppRuntime.shared, library: AppRuntime.shared.library)))
+            w.delegate = self; w.center(); window = w
         }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
