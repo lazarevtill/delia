@@ -1,6 +1,7 @@
 // The test-only runtime: the fields of `DeliaApp.swift`'s `AppRuntime` that the views and tests read, built with the
 // real controllers and transcription over a temporary data folder and the shared files the host copies (the host never
 // compiles `DeliaApp.swift`). The composition is the app's own `connectNotes`.
+import DeliaAudio
 import DeliaCore
 import DeliaNotes
 import DeliaStore
@@ -23,6 +24,9 @@ import SwiftUI
     let timings: AppTimings
     let island: IslandController
     let appSettings: AppSettings
+    let shortcuts: ShortcutsConfig
+    let microphones: MicrophoneList
+    private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
     let login: LaunchAtLogin
     /// `list` stands in for the library's listing, and `removeRetainedFile` is the store's, so a test can hold either.
@@ -33,6 +37,7 @@ import SwiftUI
         func json<T: Decodable>(_ path: String) throws -> T { try JSONDecoder().decode(T.self, from: data(path)) }
         // MascotResources reads one bundle folder, as the app's resources are.
         let bundle = dir.root.appending(path: "bundle", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: bundle) // a second runtime over the same folder stands for a relaunch
         try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
         for path in ["brand/mascot/delia-base.svg", "brand/mascot/delia-recording.svg", "brand/mascot/delia-ready.svg",
                      "brand/tokens/delia-colours.json", "config/presence.json"] {
@@ -42,6 +47,7 @@ import SwiftUI
         mascot = try MascotResources.load(resources)
         let config: CaptureConfig = try json("config/recording.json")
         let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, removeRetainedFile: removeRetainedFile)
+        shortcuts = try json("config/shortcuts.json")
         let steps: ModelStepConfig = try json("config/model-steps-mac.json")
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)
         appSettings = AppSettings(dir: dir)
@@ -61,5 +67,7 @@ import SwiftUI
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours)) })
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                      island: island)
+        microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
+        connectMicrophone(settings: appSettings, recording: recording, permissions: permissions)
     }
 }

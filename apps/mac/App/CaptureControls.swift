@@ -9,11 +9,17 @@ struct CaptureControls: View {
     /// The surface's own visibility: the menu passes true (its content exists only while open); a page passes the
     /// window's on-screen state.
     let visible: Bool
+    /// The menu has the microphone in its own submenu and no tip.
+    var menu = false
+    private var shownNote: String? { if case .note(let id)? = library.selection { id } else { nil } }
     var body: some View {
         let recording = runtime.recording, permissions = runtime.permissions
         VStack(alignment: .leading) {
-            Button(recording.state == .idle ? S.recordStart() : S.recordStop()) { toggleRecording(runtime, library) }
-                .disabled(recording.state == .stopping)
+            HStack {
+                Button(recording.state == .idle ? S.recordStart() : S.recordStop()) { toggleRecording(runtime, library) }
+                    .disabled(recording.state == .stopping)
+                if !menu { MicrophoneButton(runtime: runtime) }
+            }
             if recording.state == .recording {
                 // Pause while running or resuming (a Pause wins over a Resume still reopening), Resume only while paused.
                 Button(recording.pauseState == .paused ? S.recordResume() : S.recordPause()) {
@@ -24,16 +30,19 @@ struct CaptureControls: View {
                     if !summary.newestLine.isEmpty { Text(summary.newestLine).lineLimit(2).font(.callout) }
                 }
             }
-            if !recording.message.isEmpty { Text(recording.message) }
-            ForEach(recording.snapshots, id: \.info.kind) { source in
+            // The tip belongs to the note shown, or on Home to the note being recorded.
+            MicrophoneLines(runtime: runtime, tipNote: menu ? nil : shownNote ?? runtime.feed.summary?.noteID)
+            RecordingNotice(recording: recording)
+            // The call's sound turned off has no line.
+            ForEach(recording.snapshots.filter { $0.info.kind == .microphone || runtime.appSettings.value.recordCallSound }, id: \.info.kind) { source in
                 let name = source.info.kind == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem()
                 Text(S.captureSourceState(name, source.connected ? S.notesStatusRecording() : S.recordSourceOff()))
                 ProgressView(value: Double(source.level), total: 1).accessibilityLabel(name)
                 ForEach(source.info.warnings, id: \.self) { Text(warningText($0, name: name)) }
             }
-            if permissions.microphone == .unavailable { Text(S.notesWarningUnavailable(S.recordSourceMicrophone())) }
-            if permissions.system == .unavailable { Text(S.notesWarningUnavailable(S.recordSourceSystem())) }
-            if permissions.microphone == .muted { Text(S.setupFailMicMuted()) }
+            if permissions.microphone == .unavailable { Text(S.captureWarningUnavailable(S.recordSourceMicrophone())) }
+            if permissions.system == .unavailable { Text(S.captureWarningUnavailable(S.recordSourceSystem())) }
+            if permissions.microphone == .muted { Text(S.captureMicMuted()) }
             if permissions.microphoneAccess.needsSettings {
                 Text(S.captureMicDenied()); Button(S.captureOpenSettings()) { permissions.openSettings(.microphone) }.help(S.captureMicUsage())
             }

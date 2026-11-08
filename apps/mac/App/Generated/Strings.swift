@@ -927,14 +927,14 @@ enum S {
     }
 
     static func captureNoSource() -> String {
-        let en = "Neither audio source could be opened. Check audio permissions in Settings."
-        let ru = "Не удалось открыть ни один источник звука. Проверьте разрешения в Настройках."
+        let en = "Delia couldn't hear the microphone or the call, so nothing was recorded; try Record again."
+        let ru = "Delia не слышит ни микрофон, ни звонок, поэтому ничего не записано; попробуйте записать ещё раз."
         return pick(en, ru)
     }
 
     static func captureSaveFailed() -> String {
-        let en = "The recording could not be saved completely. Its audio has been kept."
-        let ru = "Запись не удалось сохранить полностью. Аудиофайлы сохранены."
+        let en = "Delia couldn't finish saving this recording, but its audio is kept."
+        let ru = "Delia не удалось до конца сохранить эту запись, но её звук сохранён."
         return pick(en, ru)
     }
 
@@ -1100,12 +1100,6 @@ enum S {
         return pick(en, ru)
     }
 
-    static func noteWarningDisconnected(_ a0: String) -> String {
-        let en = "{0}: the sound source changed during the call, so some sound may be missing."
-        let ru = "{0}: во время звонка источник звука сменился, часть звука могла пропасть."
-        return fill(pick(en, ru), [a0])
-    }
-
     static func islandOpen() -> String {
         let en = "Open note"
         let ru = "Открыть заметку"
@@ -1140,5 +1134,161 @@ enum S {
         let en = "Delia can't show the sound levels right now."
         let ru = "Delia сейчас не может показать уровни звука."
         return pick(en, ru)
+    }
+
+    static func trayLabelRecording() -> String {
+        let en = "Delia is recording"
+        let ru = "Delia ведёт запись"
+        return pick(en, ru)
+    }
+
+    static func microphoneAutomatic() -> String {
+        let en = "Automatic"
+        let ru = "Автоматически"
+        return pick(en, ru)
+    }
+
+    static func microphoneAutomaticNow(_ a0: String) -> String {
+        let en = "Automatic · {0}"
+        let ru = "Автоматически · {0}"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func microphoneMacbook() -> String {
+        let en = "MacBook microphone"
+        let ru = "Микрофон MacBook"
+        return pick(en, ru)
+    }
+
+    static func microphoneIphone() -> String {
+        let en = "iPhone microphone"
+        let ru = "Микрофон iPhone"
+        return pick(en, ru)
+    }
+
+    static func microphoneHeadphones() -> String {
+        let en = "Headphones"
+        let ru = "Наушники"
+        return pick(en, ru)
+    }
+
+    static func microphoneNotConnected(_ a0: String) -> String {
+        let en = "{0} · not connected"
+        let ru = "{0} · нет связи"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func microphoneFallback(_ a0: String, _ a1: String) -> String {
+        let en = "“{0}” isn't connected, so Delia is using “{1}”."
+        let ru = "Нет связи с «{0}», поэтому Delia записывает через «{1}»."
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func settingsRecording() -> String {
+        let en = "Recording"
+        let ru = "Запись"
+        return pick(en, ru)
+    }
+
+    static func settingsCallSound() -> String {
+        let en = "Also record the call's sound"
+        let ru = "Записывать и звук звонка"
+        return pick(en, ru)
+    }
+
+    static func tipHeadphones() -> String {
+        let en = "Tip: headphones give a cleaner transcript."
+        let ru = "Совет: в наушниках расшифровка получается чище."
+        return pick(en, ru)
+    }
+
+    static func tipClose() -> String {
+        let en = "Hide this tip"
+        let ru = "Скрыть совет"
+        return pick(en, ru)
+    }
+
+    static func captureNoSourceResume() -> String {
+        let en = "Delia couldn't hear the microphone or the call, so the recording stays paused; try Resume again."
+        let ru = "Delia не слышит ни микрофон, ни звонок, поэтому запись остаётся на паузе; попробуйте продолжить ещё раз."
+        return pick(en, ru)
+    }
+
+    static func captureRollbackFailed() -> String {
+        let en = "Nothing was recorded, but Delia couldn't remove the empty note."
+        let ru = "Ничего не записано, но Delia не удалось убрать пустую заметку."
+        return pick(en, ru)
+    }
+
+    static func captureRecoveryFailed() -> String {
+        let en = "Delia couldn't open or tidy up some earlier recordings; their files are kept."
+        let ru = "Delia не удалось открыть или прибрать некоторые прошлые записи; их файлы сохранены."
+        return pick(en, ru)
+    }
+
+    static func captureMicrophoneWatchFailed() -> String {
+        let en = "Delia can't tell when your chosen microphone reconnects, so it won't switch to it by itself."
+        let ru = "Delia не может заметить, когда выбранный микрофон снова подключится, поэтому сама на него не переключится."
+        return pick(en, ru)
+    }
+
+    static func captureChoiceNotSaved() -> String {
+        let en = "Delia couldn't save your choice, so nothing changed; try again."
+        let ru = "Delia не удалось сохранить ваш выбор, поэтому ничего не изменилось; попробуйте ещё раз."
+        return pick(en, ru)
+    }
+
+    static func microphoneFallbackOther(_ a0: String) -> String {
+        let en = "“{0}” isn't connected, so Delia is using another microphone."
+        let ru = "Нет связи с «{0}», поэтому Delia записывает через другой микрофон."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureWarningInterrupted(_ a0: String) -> String {
+        let en = "{0}: the sound was interrupted, so a little may be missing."
+        let ru = "{0}: звук прерывался, часть могла пропасть."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureWarningDisconnected(_ a0: String) -> String {
+        let en = "{0}: it changed or was unplugged, so there may be a short gap."
+        let ru = "{0}: подключение сменилось или пропало, в записи может быть короткий пропуск."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureWarningUnavailable(_ a0: String) -> String {
+        let en = "{0} couldn't be used, so it wasn't recorded."
+        let ru = "{0}: не удалось включить, поэтому не записано."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureWarningOverrun(_ a0: String) -> String {
+        let en = "{0}: the Mac was too busy, so a little sound was lost."
+        let ru = "{0}: Mac был слишком занят, поэтому немного звука потерялось."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureWarningWriteFailed(_ a0: String) -> String {
+        let en = "{0}: Delia couldn't save some of the sound; check that the Mac has free space."
+        let ru = "{0}: Delia не удалось сохранить часть звука; проверьте, есть ли на Mac свободное место."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func captureMicMuted() -> String {
+        let en = "Your microphone sends only silence, so it may be muted; check its switch, or System Settings → Sound."
+        let ru = "Микрофон передаёт только тишину, возможно, он выключен; проверьте его переключатель или «Системные настройки» → «Звук»."
+        return pick(en, ru)
+    }
+
+    static func captureLookupStalled() -> String {
+        let en = "Delia can't check your microphone right now."
+        let ru = "Delia сейчас не может проверить ваш микрофон."
+        return pick(en, ru)
+    }
+
+    static func microphoneUsing(_ a0: String) -> String {
+        let en = "Delia is using “{0}” for now."
+        let ru = "Пока Delia записывает через «{0}»."
+        return fill(pick(en, ru), [a0])
     }
 }

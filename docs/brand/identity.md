@@ -33,12 +33,12 @@ Delia is a quiet rounded delta: an equilateral triangle softened at its three co
 
 - **Files:** `delia-tray-<variant>.svg` is the 22 px master (viewBox 0 0 128 128). `delia-tray-<variant>-<size>.svg` and `.png` are tuned for 16, 18, 20, 22, 24, 32, 40, 48 and 64 px. The 16 to 22 px sizes also have an `@2x.png`, named by logical size.
 - **Recording:** the body is scaled to 88 % and lowered, leaving a detached dot at the top. Shape and position carry the state, not colour.
-- **Mac:** load the image as an `NSImage`, set its size to the logical point size and `isTemplate = true`, with both 1x and 2x representations. macOS tints it for the menu bar; never bake in a background or force a colour.
+- **Mac:** load the image as an `NSImage`, set its size to the logical point size and `isTemplate = true`, with both 1x and 2x representations. macOS tints it for the menu bar; never bake in a background or force a colour. The app shows `solid` at rest and `recording` from Record to Stop, both at 18 points (`apps/mac/App/DeliaApp.swift`).
 - **Windows:** pick the asset for the monitor's DPI. The nominal 16 px is 20, 24, 32, 40, 48 and 64 px at 125, 150, 200, 250, 300 and 400 %. The app reads the primary monitor's scale and the taskbar theme at startup and again when either changes, and inverts the black art for a dark taskbar. Tray art never includes the app icon's plate.
 
 ![Tray icons on a light and a dark background](previews/tray-preview.png)
 
-Windows shows the recording variant while recording and the solid one otherwise ([Recording and transcription](../specs/recording.md) R37). The Mac loads only the solid variant. Neither app selects the outline or the mascot-state assets.
+Both apps show the recording variant from Record to Stop and the solid one otherwise ([Recording and transcription](../specs/recording.md) R37). Neither app selects the outline or the mascot-state assets.
 
 ## Wordmarks
 

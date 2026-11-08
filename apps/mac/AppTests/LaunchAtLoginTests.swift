@@ -9,42 +9,42 @@ import Testing
 // Every LaunchAtLogin here gets fakes for register, unregister and readStatus, so no test reaches SMAppService.
 
 // spec: setup R18
-@MainActor @Test func launchAtLoginRegistersOnceReconcilesStatusAndNeverAfterRevocation() throws {
+@MainActor @Test func launchAtLoginRegistersOnceReconcilesStatusAndNeverAfterRevocation() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     var registered = 0, status = SMAppService.Status.notRegistered, complete = false
     let settings = AppSettings(dir: dir)
     let login = LaunchAtLogin(settings: settings, setupComplete: { complete },
                               register: { registered += 1; status = .enabled }, unregister: { status = .notRegistered }, readStatus: { status })
-    login.registerOnceWhenSetupComplete(); #expect(registered == 0 && !settings.value.launchAtLoginRegistered)
+    await login.registerOnceWhenSetupComplete(); #expect(registered == 0 && !settings.value.launchAtLoginRegistered)
     complete = true
-    login.registerOnceWhenSetupComplete(); #expect(registered == 1 && login.isOn && settings.value.launchAtLoginRegistered)
-    status = .requiresApproval; login.registerOnceWhenSetupComplete(); #expect(registered == 1 && login.requiresApproval)
-    status = .notRegistered; login.registerOnceWhenSetupComplete(); #expect(registered == 1 && !login.isOn)
+    await login.registerOnceWhenSetupComplete(); #expect(registered == 1 && login.isOn && settings.value.launchAtLoginRegistered)
+    status = .requiresApproval; await login.registerOnceWhenSetupComplete(); #expect(registered == 1 && login.requiresApproval)
+    status = .notRegistered; await login.registerOnceWhenSetupComplete(); #expect(registered == 1 && !login.isOn)
 
     let otherDir = try tempDir(); defer { try? FileManager.default.removeItem(at: otherDir.root) }
     let other = AppSettings(dir: otherDir)
     let second = LaunchAtLogin(settings: other, setupComplete: { true }, register: { Issue.record("registered twice") },
                                unregister: { Issue.record("unregistered") }, readStatus: { .enabled })
-    second.registerOnceWhenSetupComplete(); #expect(other.value.launchAtLoginRegistered && second.isOn)
+    await second.registerOnceWhenSetupComplete(); #expect(other.value.launchAtLoginRegistered && second.isOn)
 
     let thirdDir = try tempDir(); defer { try? FileManager.default.removeItem(at: thirdDir.root) }
     let third = LaunchAtLogin(settings: AppSettings(dir: thirdDir), setupComplete: { true }, register: { throw POSIXError(.EPERM) },
                               unregister: { Issue.record("unregistered") }, readStatus: { .notRegistered })
-    third.registerOnceWhenSetupComplete(); #expect(third.registrationFailed)
+    await third.registerOnceWhenSetupComplete(); #expect(third.registrationFailed)
 }
 
 // spec: setup R19
-@MainActor @Test func theSwitchIsTheUsersDecisionAndIsSavedBeforeItIsTaken() throws {
+@MainActor @Test func theSwitchIsTheUsersDecisionAndIsSavedBeforeItIsTaken() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     var status = SMAppService.Status.notRegistered, registered = 0, failing = false
     let settings = AppSettings(dir: dir)
     let login = LaunchAtLogin(settings: settings, setupComplete: { true },
                               register: { if failing { throw POSIXError(.EPERM) }; registered += 1; status = .enabled },
                               unregister: { status = .notRegistered }, readStatus: { status })
-    failing = true; login.registerOnceWhenSetupComplete(); #expect(login.registrationFailed)
-    failing = false; login.set(true); #expect(login.isOn && !login.registrationFailed && registered == 1)
-    login.set(false); #expect(!login.isOn && settings.value.launchAtLoginRegistered)
-    login.registerOnceWhenSetupComplete(); #expect(registered == 1 && !login.isOn)
+    failing = true; await login.registerOnceWhenSetupComplete(); #expect(login.registrationFailed)
+    failing = false; await login.set(true); #expect(login.isOn && !login.registrationFailed && registered == 1)
+    await login.set(false); #expect(!login.isOn && settings.value.launchAtLoginRegistered)
+    await login.registerOnceWhenSetupComplete(); #expect(registered == 1 && !login.isOn)
 
     // A choice that cannot be saved changes nothing.
     let heldDir = try tempDir(); defer { try? FileManager.default.removeItem(at: heldDir.root) }
@@ -54,12 +54,12 @@ import Testing
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
     let held = LaunchAtLogin(settings: AppSettings(dir: heldDir), setupComplete: { true }, register: { Issue.record("registered unsaved") },
                              unregister: { Issue.record("unregistered unsaved") }, readStatus: { .notRegistered })
-    held.set(true); #expect(held.registrationFailed && !held.isOn)
-    held.registerOnceWhenSetupComplete(); #expect(held.registrationFailed && !held.isOn)
+    await held.set(true); #expect(held.registrationFailed && !held.isOn)
+    await held.registerOnceWhenSetupComplete(); #expect(held.registrationFailed && !held.isOn)
 }
 
 // spec: setup R18
-@MainActor @Test func anObservedDecisionThatCannotBeSavedIsKeptAndNeverRegistersLater() throws {
+@MainActor @Test func anObservedDecisionThatCannotBeSavedIsKeptAndNeverRegistersLater() async throws {
     for seen in [SMAppService.Status.enabled, .requiresApproval] {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         var status = seen
@@ -69,16 +69,16 @@ import Testing
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.root.path) }
         let login = LaunchAtLogin(settings: settings, setupComplete: { true }, register: { Issue.record("registered after the user's decision") },
                                   unregister: { Issue.record("unregistered") }, readStatus: { status })
-        login.registerOnceWhenSetupComplete(); #expect(login.registrationFailed && !settings.value.launchAtLoginRegistered)
-        status = .notRegistered; login.registerOnceWhenSetupComplete(); #expect(login.registrationFailed && !settings.value.launchAtLoginRegistered)
+        await login.registerOnceWhenSetupComplete(); #expect(login.registrationFailed && !settings.value.launchAtLoginRegistered)
+        status = .notRegistered; await login.registerOnceWhenSetupComplete(); #expect(login.registrationFailed && !settings.value.launchAtLoginRegistered)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.root.path)
-        login.registerOnceWhenSetupComplete(); #expect(!login.registrationFailed && settings.value.launchAtLoginRegistered)
+        await login.registerOnceWhenSetupComplete(); #expect(!login.registrationFailed && settings.value.launchAtLoginRegistered)
     }
 }
 
 // spec: setup R18: `.enabled` or `.requiresApproval` read while setup is still running, at creation or when Delia becomes
 // active, is the user's decision; removing Delia from Login Items before setup completes never makes it register
-@MainActor @Test func aDecisionSeenBeforeSetupCompletesIsKeptWhenTheUserThenRemovesTheLoginItem() throws {
+@MainActor @Test func aDecisionSeenBeforeSetupCompletesIsKeptWhenTheUserThenRemovesTheLoginItem() async throws {
     for seen in [SMAppService.Status.requiresApproval, .enabled] {
         for atCreation in [true, false] {
             let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -88,19 +88,19 @@ import Testing
                                       unregister: { Issue.record("unregistered") }, readStatus: { status })
             if !atCreation { status = seen; login.refresh() }
             status = .notRegistered; login.refresh() // the user removed Delia from Login Items
-            complete = true; login.registerOnceWhenSetupComplete()
+            complete = true; await login.registerOnceWhenSetupComplete()
             #expect(!login.isOn && settings.value.launchAtLoginRegistered, "\(seen) \(atCreation)")
             // The next launch remembers it too.
             let next = LaunchAtLogin(settings: AppSettings(dir: dir), setupComplete: { true },
                                      register: { Issue.record("registered at the next launch") }, unregister: { Issue.record("unregistered") },
                                      readStatus: { .notRegistered })
-            next.registerOnceWhenSetupComplete()
+            await next.registerOnceWhenSetupComplete()
         }
     }
 }
 
 // spec: setup R19
-@MainActor @Test func theSwitchIsRefusedWhileMacOSWaitsForApprovalAndAFailedChangeIsReported() throws {
+@MainActor @Test func theSwitchIsRefusedWhileMacOSWaitsForApprovalAndAFailedChangeIsReported() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     var status = SMAppService.Status.requiresApproval, failing = false
     let settings = AppSettings(dir: dir)
@@ -109,13 +109,13 @@ import Testing
                               unregister: { if failing { throw POSIXError(.EPERM) }; status = .notRegistered }, readStatus: { status })
     // Only the user changes the system's record of their choice, in Login Items: neither direction changes anything here.
     // Seeing it already recorded it as the user's decision (R18).
-    login.set(true); login.set(false)
+    await login.set(true); await login.set(false)
     #expect(login.requiresApproval && !login.isOn && settings.value.launchAtLoginRegistered && !login.registrationFailed)
     // Approved there, the switch reads it at its next change and works again; a change that fails is reported.
     status = .enabled; failing = true
-    login.set(false); #expect(login.registrationFailed && login.isOn && settings.value.launchAtLoginRegistered)
+    await login.set(false); #expect(login.registrationFailed && login.isOn && settings.value.launchAtLoginRegistered)
     failing = false
-    login.set(false); #expect(!login.registrationFailed && !login.isOn)
+    await login.set(false); #expect(!login.registrationFailed && !login.isOn)
 }
 
 // spec: setup R19: the switch's status line names each state macOS has in plain words, `.notFound` apart from Off
@@ -160,7 +160,7 @@ import Testing
     later.permissionChanged(.system, state: .available)
     await turns { count == 1 }
     #expect(count == 1 && laterLogin.isOn)
-    laterLogin.refresh(); laterLogin.set(false)
+    laterLogin.refresh(); await laterLogin.set(false)
     later.permissionChanged(.system, state: .denied); #expect(!later.isComplete)
     later.permissionChanged(.system, state: .available); #expect(later.isComplete)
     await turns()

@@ -1,0 +1,182 @@
+{
+  "rules": [
+    "R41"
+  ],
+  "limit": 6,
+  "devices": [
+    {
+      "uid": "~:AMS2_Aggregate:0",
+      "name": "Aggregate Device",
+      "transport": "grup",
+      "inputStreams": 2,
+      "aggregate": true
+    },
+    {
+      "uid": "BlackHole2ch_UID",
+      "name": "BlackHole 2ch",
+      "transport": "virt",
+      "inputStreams": 1,
+      "aggregate": false
+    },
+    {
+      "uid": "zoom.us.zoomaudiodevice.001",
+      "name": "ZoomAudioDevice",
+      "transport": "virt",
+      "inputStreams": 1,
+      "aggregate": false
+    },
+    {
+      "uid": "MSTeamsAudioDevice_UID",
+      "name": "Microsoft Teams Audio",
+      "transport": "virt",
+      "inputStreams": 1,
+      "aggregate": false
+    },
+    {
+      "uid": "com.rogueamoeba.Loopback:4C6F6F70",
+      "name": "Loopback Audio",
+      "transport": "virt",
+      "inputStreams": 1,
+      "aggregate": false
+    },
+    {
+      "uid": "2B4E7A10-6C3D-4F1A-9E0B-5D8C7F1A2B3C",
+      "name": "Delia",
+      "transport": "grup",
+      "inputStreams": 2,
+      "aggregate": true
+    },
+    {
+      "uid": "~:AMS2_StackedOutput:0",
+      "name": "Multi-Output Device",
+      "transport": "grup",
+      "inputStreams": 0,
+      "aggregate": true
+    },
+    {
+      "uid": "Living-Room-AirPlay",
+      "name": "Living Room",
+      "transport": "airp",
+      "inputStreams": 0,
+      "aggregate": false
+    },
+    {
+      "uid": "Unknown-Transport-Mic",
+      "name": "Mystery Input",
+      "transport": "\u0000\u0000\u0000\u0000",
+      "inputStreams": 1,
+      "aggregate": false
+    },
+    {
+      "uid": "BuiltInSpeakerDevice",
+      "name": "MacBook Pro Speakers",
+      "transport": "bltn",
+      "inputStreams": 0,
+      "aggregate": false
+    },
+    {
+      "uid": "BuiltInHeadphoneOutputDevice",
+      "name": "External Headphones",
+      "transport": "bltn",
+      "inputStreams": 0,
+      "aggregate": false
+    },
+    {
+      "uid": "BuiltInHeadphoneInputDevice",
+      "name": "External Microphone",
+      "transport": "bltn",
+      "inputStreams": 1,
+      "aggregate": false
+    },
+    {
+      "uid": "AppleUSBAudioEngine:Blue Microphones:Yeti Stereo Microphone:REV8:1",
+      "name": "Yeti Stereo Microphone",
+      "transport": "usb ",
+      "inputStreams": 1,
+      "aggregate": false
+    },
+    {
+      "uid": "60-3E-5F-11-22-33:input",
+      "name": "Anna's iPhone Microphone",
+      "transport": "ccwl",
+      "inputStreams": 1,
+      "aggregate": false
+    },
+    {
+      "uid": "98-01-A7-44-55-66:input",
+      "name": "Jabra Evolve2 65",
+      "transport": "blue",
+      "inputStreams": 1,
+      "aggregate": false
+    },
+    {
+      "uid": "BuiltInMicrophoneDevice",
+      "name": "MacBook Pro Microphone",
+      "transport": "bltn",
+      "inputStreams": 1,
+      "aggregate": false
+    },
+    {
+      "uid": "F0-B3-EC-77-88-99:input",
+      "name": "Anna's AirPods Pro",
+      "transport": "blea",
+      "inputStreams": 1,
+      "aggregate": false
+    },
+    {
+      "uid": "AppleUSBAudioEngine:Apple Inc.:Studio Display:0001:6",
+      "name": "Studio Display Microphone",
+      "transport": "usb ",
+      "inputStreams": 1,
+      "aggregate": false
+    }
+  ],
+  "choices": [
+    {
+      "uid": "BuiltInMicrophoneDevice",
+      "kind": "builtIn"
+    },
+    {
+      "uid": "F0-B3-EC-77-88-99:input",
+      "kind": "airpods"
+    },
+    {
+      "uid": "98-01-A7-44-55-66:input",
+      "kind": "bluetooth"
+    },
+    {
+      "uid": "AppleUSBAudioEngine:Blue Microphones:Yeti Stereo Microphone:REV8:1",
+      "kind": "wired"
+    },
+    {
+      "uid": "AppleUSBAudioEngine:Apple Inc.:Studio Display:0001:6",
+      "kind": "wired"
+    },
+    {
+      "uid": "60-3E-5F-11-22-33:input",
+      "kind": "iphone"
+    }
+  ],
+  "tip": [
+    {
+      "microphone": "BuiltInMicrophoneDevice",
+      "output": "BuiltInSpeakerDevice",
+      "shown": true
+    },
+    {
+      "microphone": "BuiltInHeadphoneInputDevice",
+      "output": "BuiltInSpeakerDevice",
+      "shown": false
+    },
+    {
+      "microphone": "F0-B3-EC-77-88-99:input",
+      "output": "BuiltInSpeakerDevice",
+      "shown": false
+    },
+    {
+      "microphone": "BuiltInMicrophoneDevice",
+      "output": "BuiltInHeadphoneOutputDevice",
+      "shown": false
+    }
+  ]
+}

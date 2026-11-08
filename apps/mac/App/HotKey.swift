@@ -40,6 +40,12 @@ struct Shortcut: Codable, Equatable, Sendable {
     }
 }
 
+/// `shared/config/shortcuts.json`: the Mac reads only `recordStop.mac`.
+struct ShortcutsConfig: Decodable, Sendable {
+    struct RecordStop: Decodable, Sendable { let mac: Shortcut }
+    let recordStop: RecordStop
+}
+
 enum HotKeyError: Error, Equatable { case handler(OSStatus), taken(OSStatus), persist }
 
 /// One registered global hot key, exclusive (`kEventHotKeyExclusive`): a combination another program holds fails
@@ -104,12 +110,31 @@ enum HotKeyError: Error, Equatable { case handler(OSStatus), taken(OSStatus), pe
         /// An unchanged combination is a no-op. Otherwise the new key is registered first, then `persist` runs while
         /// both registrations exist; only then is the old one released. A registration or persistence failure
         /// discards the candidate and keeps the old key and setting; the error is kept for Settings.
-        func use(_ shortcut: Shortcut, persist: () throws -> Void = {}) -> HotKeyError? {
+        func use(_ shortcut: Shortcut, persist: () async throws -> Void) async -> HotKeyError? {
             if let current, current.shortcut.sameKeys(as: shortcut) { failure = nil; return nil }
             let next: HotKey
             do { next = try HotKey(shortcut, handler: handler) } catch { failure = error; return error }
-            do { try persist() } catch { failure = .persist; return failure }
+            do { try await persist() } catch { failure = .persist; return failure }
             current = next; failure = nil; return nil
+        }
+        /// The same with nothing to save, as at launch.
+        func use(_ shortcut: Shortcut) -> HotKeyError? {
+            if let current, current.shortcut.sameKeys(as: shortcut) { failure = nil; return nil }
+            do { current = try HotKey(shortcut, handler: handler) } catch { failure = error; return error }
+            failure = nil; return nil
+        }
+    }
+}
+
+/// The app's Record/Stop hot key; `DeliaApp.swift`'s runtime and the controller host's both have these fields.
+extension AppRuntime {
+    /// The saved shortcut, else the shared default.
+    var recordShortcut: Shortcut { appSettings.value.recordShortcut ?? shortcuts.recordStop.mac }
+    /// Registers it, at launch and when Settings shows it unregistered. A taken one registers nothing and keeps the
+    /// setting; Settings says so.
+    func installHotKey() {
+        if let error = hotKeys.use(recordShortcut) {
+            if case .taken = error { appLog.error("hot-key-taken") } else { appLog.error("hot-key-failed") }
         }
     }
 }
@@ -168,6 +193,12 @@ struct ShortcutRecorder: NSViewRepresentable {
         }
         @objc private func endCapture() {
             if let window, window.firstResponder === self { window.makeFirstResponder(nil) }
+        }
+        // AppKit offers a menu's key equivalent, as ⌘Q, to the key window's views before the menu, so the focused field
+        // records it instead of the menu running it.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            guard window?.firstResponder === self, event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
+            keyDown(with: event); return true
         }
         override func keyDown(with event: NSEvent) {
             // Escape leaves the field unchanged and Tab moves on, so the keyboard is never trapped in it.

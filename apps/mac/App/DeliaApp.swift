@@ -31,18 +31,22 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let timings: AppTimings
     /// The notch island: the recording while it runs, then notes-ready (Mac design 6).
     let island: IslandController
-    /// `settings.json`, and launch at login, which records its registration there (setup R18, R19).
+    /// `settings.json`, the Record/Stop shortcut's default and registration, and launch at login, which records its
+    /// registration there (setup R18, R19).
     let appSettings: AppSettings
+    let shortcuts: ShortcutsConfig
+    let microphones: MicrophoneList
     let login: LaunchAtLogin
+    private(set) lazy var hotKeys = HotKey.Registry { [unowned self] in toggleRecording(self, library) }
     private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
-                 appSettings: AppSettings, login: LaunchAtLogin) {
+                 appSettings: AppSettings, shortcuts: ShortcutsConfig, microphones: MicrophoneList, login: LaunchAtLogin) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
-        self.appSettings = appSettings; self.login = login
+        self.appSettings = appSettings; self.shortcuts = shortcuts; self.microphones = microphones; self.login = login
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -54,6 +58,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let config: CaptureConfig
             do { config = try bundled("recording"); try config.validate() }
             catch { throw StartupFailure.checkConfiguration }
+            let shortcuts: ShortcutsConfig
+            do { shortcuts = try bundled("shortcuts") } catch { throw StartupFailure.checkConfiguration }
             let mascot = try MascotResources.load(.main)
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
             // Application data is opened or created only after path validation and the instance lease.
@@ -94,9 +100,11 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             island.levels = { try await recording.readLevels() }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                          island: island)
+            connectMicrophone(settings: appSettings, recording: recording, permissions: permissions)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
-                              island: island, appSettings: appSettings, login: login)
+                              island: island, appSettings: appSettings, shortcuts: shortcuts,
+                              microphones: MicrophoneList(limit: config.mac.microphoneChoices), login: login)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -116,12 +124,32 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     var body: some Scene {
         MenuBarExtra {
             // The menu's content exists only while the menu is open.
-            CaptureControls(runtime: AppRuntime.shared, library: AppRuntime.shared.library, visible: true)
+            CaptureControls(runtime: AppRuntime.shared, library: AppRuntime.shared.library, visible: true, menu: true)
+            MicrophonePicker(runtime: AppRuntime.shared)
             Divider()
             Button(S.trayOpen()) { delegate.showWindow() }
+            TrayItems(delegate: delegate, library: AppRuntime.shared.library)
             Button(S.trayQuit()) { NSApp.terminate(nil) }
-        } label: { Image(nsImage: trayIcon) }
+        } label: { TrayLabel(recording: AppRuntime.shared.recording) }
         .commands { AppCommands(runtime: AppRuntime.shared, show: { delegate.showWindow() }) }
+    }
+}
+/// Open last note and Settings (recording R37).
+private struct TrayItems: View {
+    let delegate: AppDelegate
+    let library: NotesLibrary
+    var body: some View {
+        let last = library.lastCallID
+        Button(S.trayLastNote()) { if let last { delegate.openNote(last) } }.disabled(last == nil)
+        Button(S.pageSettings()) { delegate.showWindow(); library.selection = .page(.settings) }
+    }
+}
+/// The solid art at rest and the recording art from Record to Stop, paused or not, as templates (recording R37).
+private struct TrayLabel: View {
+    let recording: RecordingController
+    var body: some View {
+        let idle = recording.state == .idle
+        Image(nsImage: idle ? trayIcon : trayRecordingIcon).accessibilityLabel(idle ? S.appName() : S.trayLabelRecording())
     }
 }
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -132,6 +160,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         let runtime = AppRuntime.shared
         runtime.gate.install { [weak self] in self?.showWindow() }
         runtime.setup.start()
+        runtime.installHotKey()
         // Launch at login is registered once setup is complete: at this launch, or when its last step ends (setup R18).
         // A check launch over its own data folder never registers the build it tests.
         if UserDefaults.standard.string(forKey: "DeliaCheckData") == nil { runtime.install(runtime.login.followSetup()) }
@@ -205,7 +234,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
-    /// Shows the window on note `id`; a missing note ends in the page's error state.
+    /// Shows the window on note `id`, for the island and the menu's Open last note; a missing note ends in the page's
+    /// error state.
     func openNote(_ id: String?) {
         showWindow()
         guard let id else { return }
@@ -235,7 +265,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         return .terminateLater
     }
 }
-@MainActor private let trayIcon: NSImage = {
-    guard let image = NSImage(named: "delia-tray-solid-18") else { preconditionFailure("tray resource missing") }
+@MainActor private let trayIcon = trayImage("delia-tray-solid-18")
+@MainActor private let trayRecordingIcon = trayImage("delia-tray-recording-18")
+private func trayImage(_ name: String) -> NSImage {
+    guard let image = NSImage(named: name) else { preconditionFailure("tray resource missing") }
     image.size = NSSize(width: 18, height: 18); image.isTemplate = true; return image
-}()
+}

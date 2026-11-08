@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/CaptureControls.swift', 'apps/mac/App/Pages/Sidebar.swift', 'apps/mac/App/Pages/HomePage.swift',
                      'apps/mac/App/Pages/NotePage.swift', 'apps/mac/App/Pages/SettingsPage.swift', 'apps/mac/App/Pages/SetupPage.swift',
                      'apps/mac/App/Pages/StepList.swift', 'apps/mac/AppTests/HostRuntime.swift',
+                     'apps/mac/App/MicrophoneChoice.swift', 'apps/mac/App/MicrophonePicker.swift',
                      'apps/mac/AppTests/NotesLibraryTests.swift', 'apps/mac/AppTests/ObservedTests.swift',
                      # The note page: My notes, the transcript, export and the app commands.
                      'apps/mac/App/NoteSaver.swift', 'apps/mac/App/LiveVisibility.swift', 'apps/mac/App/Export.swift',
@@ -43,7 +44,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
     for relative in ['shared/config/recording.json', 'shared/config/presence.json', 'shared/brand/tokens/delia-colours.json',
                      'shared/config/setup.json', 'shared/config/model-steps-mac.json', 'shared/config/transcription-mac.json',
                      'shared/config/speech.json', 'shared/config/models-mac.json', 'shared/config/net.json', 'shared/config/storage.json',
-                     'shared/config/mac-capture-checks.json',
+                     'shared/config/mac-capture-checks.json', 'shared/config/shortcuts.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:
         (package / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / relative, package / relative)

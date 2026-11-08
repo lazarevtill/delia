@@ -12,7 +12,7 @@ import os
     private(set) var state: State = .idle {
         didSet {
             guard state == .idle && oldValue != .idle else { return }
-            pauseState = .running; explicitlyPaused = false; pauseTick = nil
+            pauseState = .running; explicitlyPaused = false; pendingPauses = []
             didBecomeIdle?(); transcription?.captureEnded()
         }
     }
@@ -26,9 +26,10 @@ import os
     /// The last Pause or Resume asked for. Each waits for the one before it, so they reach the session in the order
     /// they were asked for: separate tasks calling an actor have no order.
     private var commands: Task<Void, Never>?
-    /// The instant of the latest Pause click, until a Resume succeeds: the WAVs end there however late the devices
-    /// close, and Stop passes it on when it overtakes the queued Pause (R36).
-    private var pauseTick: UInt64?
+    /// The click instants of the Pauses whose command has not yet run against the session, oldest first. Stop that
+    /// overtakes them ends the audio at the earliest, as they would have; a Pause the session has run binds it no more,
+    /// so what a source reopened since recorded stays (R36, R25).
+    private var pendingPauses: [UInt64] = []
     /// The draft Record attached to, as it was, so a start with no source can make it that draft again (note R16).
     private var attached: NoteHeader?
     /// Every durable change to the recording's note, so no view lists the folder to learn of it. The controller never
@@ -37,7 +38,25 @@ import os
     var didBecomeIdle: (() -> Void)?
     var willStart: (() -> Void)?
     var didFinishStarting: (() -> Void)?
-    private(set) var message = ""
+    /// What the controls say about recording: one plain sentence each, from the catalog; codes go only to the log.
+    enum Notice: CaseIterable {
+        case pending, noSource, noSourceAtResume, saveFailed, rollbackFailed, recoveryFailed, microphoneWatchFailed, choiceNotSaved, lookupStalled
+        var text: String {
+            switch self {
+            case .pending: S.capturePending()
+            case .noSource: S.captureNoSource()
+            case .noSourceAtResume: S.captureNoSourceResume()
+            case .saveFailed: S.captureSaveFailed()
+            case .rollbackFailed: S.captureRollbackFailed()
+            case .recoveryFailed: S.captureRecoveryFailed()
+            case .microphoneWatchFailed: S.captureMicrophoneWatchFailed()
+            case .choiceNotSaved: S.captureChoiceNotSaved()
+            case .lookupStalled: S.captureLookupStalled()
+            }
+        }
+    }
+    private(set) var notice: Notice?
+    var message: String { notice?.text ?? "" }
     private(set) var snapshots: [SourceSnapshot] = []
     private(set) var lastID: String?
     private(set) var pending: [ResumeCandidate] = []
@@ -58,11 +77,22 @@ import os
     /// Which notes keep their audio after the launch sweep.
     var retentionChanged: ([AudioAvailability]) -> Void = { _ in }
     var allowed: () -> Set<CaptureSource> = { [] }
+    /// The chosen microphone and whether the call's sound is recorded (recording R41), read at each Record and handed to
+    /// the running recording by `choicesChanged()`.
+    var preferredMicrophone: () -> String? = { nil }
+    var recordsCallSound: () -> Bool = { true }
+    private func recorded(_ sources: Set<CaptureSource>) -> Set<CaptureSource> { recordsCallSound() ? sources : sources.subtracting([.system]) }
+    /// Each change of what the recording may open is numbered: the session drops one older than one it already
+    /// applied, so a slow change never brings back a source turned off meanwhile.
+    private var sourcesRevision = 0
+    private func nextRevision() -> Int { sourcesRevision += 1; return sourcesRevision }
+    /// The newest request to watch a chosen microphone: only its answer sets or clears the watching notice.
+    private var watchRequest = 0
     // Injectable boundaries let tests hold a successful close or a store reply, without desktop input.
     var configure: @Sendable (CaptureSession) async -> Void = { _ in }
     var persistStatus: @Sendable (CaptureSnapshot) async throws -> StoredNote?
     // The device side of Pause and Resume, which tests hold to put a command's arrival at the session out of order.
-    var pauseSession: @Sendable (CaptureSession, UInt64) async -> Void = { await $0.pause(at: $1) }
+    var pauseSession: @Sendable (CaptureSession, UInt64) async throws -> Void = { try await $0.pause(at: $1) }
     var resumeSession: @Sendable (CaptureSession) async throws -> Bool = { try await $0.resume() }
     var snapshotSession: @Sendable (CaptureSession) async throws -> [SourceSnapshot] = { try await $0.snapshot() }
     init(store: NoteStore, config: CaptureConfig, name: String) {
@@ -78,7 +108,7 @@ import os
         let retention = await store.availability(after: try await store.sweep(budget: config.audioRetentionBytes))
         let codes = Set((recovery.failures + retention.failures).map(\.code)).sorted()
         for code in codes { log.error("\(code, privacy: .public)") }
-        if !codes.isEmpty { message = S.errorUnexpected(codes.joined(separator: ", ")) }
+        if !codes.isEmpty { notice = .recoveryFailed }
         retentionChanged(retention.availability)
         transcription?.recovered(pending)
     }
@@ -86,8 +116,8 @@ import os
     func record(into draft: String? = nil) {
         guard state == .idle else { return }
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
-        generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pauseTick = nil
-        state = .starting; message = ""; stopTick = nil; explicitlyPaused = false
+        generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []
+        state = .starting; notice = nil; stopTick = nil; explicitlyPaused = false
         willStart?()
         transcription?.captureRequested()
         Task { await begin(clock: clock, startMs: startMs, token: token, draft: draft) }
@@ -120,7 +150,7 @@ import os
             }
             guard current(token) else { return }
             note = saved; lastID = saved.header.id; noteChanged(saved)
-            let id = saved.header.id, folder = try store.folder(id), config = config, name = name, permitted = allowed(), store = store
+            let id = saved.header.id, folder = try store.folder(id), config = config, name = name, permitted = recorded(allowed()), store = store
             let capture = try await Task.detached(priority: .userInitiated) {
                 try CaptureSession(folder: folder, clock: clock, config: config, name: name,
                     recordingID: id, generation: token, permitted: permitted,
@@ -134,8 +164,10 @@ import os
             session = capture
             if let tick = stopTick { await finish(at: tick); return }
             // A permission update while session was nil reached no session; later ones reach this one.
-            let latest = allowed()
-            if latest != permitted { await capture.setPermissions(latest) }
+            let latest = recorded(allowed())
+            if latest != permitted { await capture.setPermissions(latest, revision: nextRevision()) }
+            // Not started yet: the device list is watched from the start, whose failure fails it as any listener's does.
+            try await capture.setPreferredMicrophone(uid: preferredMicrophone(), revision: nextRevision())
             let opened = await capture.start()
             guard current(token, id: id), session === capture, state != .stopping else { return }
             guard opened else {
@@ -147,7 +179,7 @@ import os
                 if failed.header.recorded.isEmpty { undone = await rollBack(id) }
                 else { noteChanged(try await store.update(id) { $0.header.status = .failed; $0.body.error = NoteFailure(code: "audio-unreadable") }) }
                 guard current(token, id: id), state != .stopping else { return }
-                session = nil; note = nil; lastID = nil; state = .idle; message = undone ? S.captureNoSource() : S.errorUnexpected("rollback-failed"); return
+                session = nil; note = nil; lastID = nil; state = .idle; notice = undone ? .noSource : .rollbackFailed; return
             }
             if let tick = stopTick { await finish(at: tick) } else {
                 state = .recording
@@ -160,13 +192,13 @@ import os
             guard current(token) else { return }
             if let session { _ = try? await stopCapture(session, at: stopTick ?? mach_continuous_time()) }
             guard current(token) else { return }
-            var text = S.captureSaveFailed()
+            var text = Notice.saveFailed
             // A start that failed before any source enrolled is undone, as when no source opens (R25).
             if let id = note?.header.id, (try? await store.load(id))?.header.recorded.isEmpty == true, current(token) {
-                if await rollBack(id) { note = nil; lastID = nil } else { text = S.errorUnexpected("rollback-failed") }
+                if await rollBack(id) { note = nil; lastID = nil } else { text = .rollbackFailed }
                 guard current(token) else { return }
             }
-            session = nil; state = .idle; message = text
+            session = nil; state = .idle; notice = text
         }
     }
     func statusChanged(_ value: CaptureSnapshot) async {
@@ -179,10 +211,11 @@ import os
             guard current(value.generation, id: value.recordingID), value.sequence == sequence,
                   state == .starting || state == .recording, let updated else { return }
             note = updated; snapshots = value.sources; noteChanged(updated)
+            if value.lookupStalled { notice = .lookupStalled } else if notice == .lookupStalled { notice = nil }
         } catch {
             guard current(value.generation, id: value.recordingID), value.sequence == sequence,
                   state == .starting || state == .recording else { return }
-            message = S.captureSaveFailed()
+            notice = .saveFailed
         }
     }
     func stop() {
@@ -206,10 +239,10 @@ import os
         let samples = max(0, capture.clock.position(tick))
         let end = existing.header.startMs + (Int64(samples) * 1000 + Int64(sampleRate) - 1) / Int64(sampleRate)
         do { noteChanged(try await store.update(id) { $0.header.stopSamples = samples; $0.header.endMs = end }) }
-        catch { if current(token, id: id) { message = S.captureSaveFailed() } }
+        catch { if current(token, id: id) { notice = .saveFailed } }
         guard current(token, id: id) else { return }
         do {
-            let result = try await stopCapture(capture, at: tick, pausedAt: pauseTick)
+            let result = try await stopCapture(capture, at: tick, pausedAt: pendingPauses.first)
             guard current(token, id: id) else { return }
             snapshots = result.sources
             let persisted = try await store.load(id)
@@ -219,7 +252,7 @@ import os
                 let undone = await rollBack(id)
                 guard current(token, id: id) else { return }
                 note = nil; lastID = nil; session = nil; state = .idle
-                message = undone ? S.captureNoSource() : S.errorUnexpected("rollback-failed"); return
+                notice = undone ? .noSource : .rollbackFailed; return
             }
             let folder = try store.folder(id)
             let complete = result.isComplete && recorded.allSatisfy { (try? recordedSampleCount(folder.appending(path: $0.file))) == result.samples }
@@ -235,12 +268,48 @@ import os
                 let candidate = ResumeCandidate(id: id, endMs: end)
                 pending.append(candidate); transcription?.captureFinished(candidate)
             }
-            message = complete ? S.capturePending() : S.captureSaveFailed()
-        } catch { if current(token, id: id) { message = S.captureSaveFailed() } }
+            notice = complete ? .pending : .saveFailed
+        } catch { if current(token, id: id) { notice = .saveFailed } }
         guard current(token, id: id) else { return }
         session = nil; state = .idle
     }
-    func permissionsChanged(_ sources: Set<CaptureSource>) { if let session { Task { await session.setPermissions(sources) } } }
+    func permissionsChanged(_ sources: Set<CaptureSource>) {
+        guard let session else { return }
+        let sources = recorded(sources), revision = nextRevision()
+        Task { await session.setPermissions(sources, revision: revision) }
+    }
+    /// A new choice of microphone or of the call's sound reaches the running recording at once (recording R41).
+    func choicesChanged() {
+        guard let session else { return }
+        let uid = preferredMicrophone(), sources = recorded(allowed()), revision = nextRevision(), token = generation
+        watchRequest += 1
+        let request = watchRequest
+        Task {
+            var watched = true
+            do { try await session.setPreferredMicrophone(uid: uid, revision: revision) } catch { watched = false }
+            await session.setPermissions(sources, revision: revision)
+            watchAnswered(watched, request: request, token: token, session: session)
+        }
+    }
+    /// The notice's Retry: the chosen microphone's watching is installed again and the microphone looked for at once.
+    func retryMicrophoneWatch() {
+        guard let session else { return }
+        watchRequest += 1
+        let request = watchRequest, token = generation
+        Task {
+            var watched = true
+            do { try await session.rewatchMicrophone() } catch { watched = false }
+            watchAnswered(watched, request: request, token: token, session: session)
+        }
+    }
+    private func watchAnswered(_ watched: Bool, request: Int, token: String, session capture: CaptureSession) {
+        guard current(token), session === capture, request == watchRequest else { return }
+        if !watched { log.error("microphone-watch-failed"); notice = .microphoneWatchFailed }
+        else if notice == .microphoneWatchFailed { notice = nil }
+    }
+    /// A microphone or call-sound choice that could not be saved (recording R41).
+    func choiceNotSaved() { notice = .choiceNotSaved }
+    func choiceSaved() { if notice == .choiceNotSaved { notice = nil } }
     func willSleep() { transcription?.capturePaused(true); if let session { Task { await session.willSleep() } } }
     func didWake() {
         guard let session else { return }
@@ -250,7 +319,7 @@ import os
                 try await session.didWake()
                 if current(token), self.session === session, !explicitlyPaused { transcription?.capturePaused(false) }
             }
-            catch { if current(token), self.session === session { message = S.captureSaveFailed() } }
+            catch { if current(token), self.session === session { notice = .saveFailed } }
         }
     }
     /// Undoes a start in which no source enrolled (recording R25): a draft Record attached to becomes that draft again,
@@ -272,12 +341,15 @@ import os
     func pause() {
         let tick = mach_continuous_time() // spec: recording R36: the Pause's instant, before any wait
         guard state == .recording, pauseState != .paused, let capture = session else { return }
-        pauseState = .paused; explicitlyPaused = true; transcription?.capturePaused(true); pauseTick = tick
+        pauseState = .paused; explicitlyPaused = true; transcription?.capturePaused(true); pendingPauses.append(tick)
         pauseOperation += 1
         let token = generation, pauseSession = pauseSession
         command { [self] in
             guard current(token), session === capture, state == .recording else { return }
-            await pauseSession(capture, tick)
+            // A failed cut is the session's to retry before any reopen and at Stop; the window says it failed.
+            do { try await pauseSession(capture, tick) }
+            catch { if current(token), session === capture { notice = .saveFailed } }
+            pendingPauses.removeAll { $0 == tick }
         }
     }
     func resume() {
@@ -292,8 +364,8 @@ import os
             do { reopened = try await resumeSession(capture) } catch { failed = true }
             // An overtaken Resume (a later Pause or Resume) changes nothing, not even the message.
             guard current(token), session === capture, state == .recording, operation == pauseOperation, pauseState == .resuming else { return }
-            if failed { message = S.captureSaveFailed() } else if !reopened { message = S.captureNoSource() }
-            if reopened { pauseState = .running; explicitlyPaused = false; pauseTick = nil; transcription?.capturePaused(false) } else { pauseState = .paused }
+            if failed { notice = .saveFailed } else if !reopened { notice = .noSourceAtResume }
+            if reopened { pauseState = .running; explicitlyPaused = false; transcription?.capturePaused(false) } else { pauseState = .paused }
         }
     }
     /// Each source's level and state, read only when asked (the island while it shows); nothing is cached here. A

@@ -147,6 +147,8 @@ import Observation
         guard let id = lastNoteID, let row = rows.first(where: { $0.id == id }), isDraft(row.header) else { return nil }
         return id
     }
+    /// Open last note (recording R37): the newest note that is not a draft, which while recording is the recording.
+    var lastCallID: String? { rows.first { !isDraft($0.header) }?.id }
 }
 
 /// A draft: ready, never recorded (note R16).

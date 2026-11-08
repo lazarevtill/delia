@@ -48,7 +48,7 @@ The buffer/converter/WAV consumers in `apps/mac/Packages/DeliaKit/Sources/DeliaA
 
 | System dependency | Current consumer |
 |---|---|
-| CoreAudio | Audio formats, buffer lists and timestamps. `HALDevice.swift` opens the default input and a private output-bound process tap/aggregate, registers the C IOProc through `AudioDeviceCreateIOProcID` and the C property listeners through `AudioObjectAddPropertyListener`, and owns their checked cleanup. |
+| CoreAudio | Audio formats, buffer lists and timestamps. `HALDevice.swift` opens the chosen microphone or the default input and a private output-bound process tap/aggregate, registers the C IOProc through `AudioDeviceCreateIOProcID` and the C property listeners through `AudioObjectAddPropertyListener`, and owns their checked cleanup. |
 | AVFoundation | Per-generation AVAudioConverter after explicit equal-weight mono mixing in `SourceConverter.swift`. |
 | Accelerate | RMS and peak levels on the writer side. |
 | Foundation and Darwin | FileHandle/Data WAV I/O, exclusive nonsymlink file creation, durable flushing and absolute/continuous Mach clocks. |

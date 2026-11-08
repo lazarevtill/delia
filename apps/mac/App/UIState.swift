@@ -8,4 +8,8 @@ import Observation
     var showTranscript = true
     /// What the last note action said (an export, a failed Retry); cleared when another note shows.
     var noteMessage = ""
+    /// The note whose controls show the headphones tip now (recording R41; `AppRuntime.tipAppeared`).
+    var tipNote: String?
+    /// The notes that showed it during this launch, at once; `settings.json` keeps them for the next, in its turn.
+    var tipSeen: Set<String> = []
 }

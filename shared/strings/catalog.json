@@ -694,15 +694,15 @@
       ]
     },
     "capture.no-source": {
-      "en": "Neither audio source could be opened. Check audio permissions in Settings.",
-      "ru": "Не удалось открыть ни один источник звука. Проверьте разрешения в Настройках.",
+      "en": "Delia couldn't hear the microphone or the call, so nothing was recorded; try Record again.",
+      "ru": "Delia не слышит ни микрофон, ни звонок, поэтому ничего не записано; попробуйте записать ещё раз.",
       "platforms": [
         "mac"
       ]
     },
     "capture.save-failed": {
-      "en": "The recording could not be saved completely. Its audio has been kept.",
-      "ru": "Запись не удалось сохранить полностью. Аудиофайлы сохранены.",
+      "en": "Delia couldn't finish saving this recording, but its audio is kept.",
+      "ru": "Delia не удалось до конца сохранить эту запись, но её звук сохранён.",
       "platforms": [
         "mac"
       ]
@@ -896,13 +896,6 @@
         "mac"
       ]
     },
-    "note.warning.disconnected": {
-      "en": "{0}: the sound source changed during the call, so some sound may be missing.",
-      "ru": "{0}: во время звонка источник звука сменился, часть звука могла пропасть.",
-      "platforms": [
-        "mac"
-      ]
-    },
     "island.open": {
       "en": "Open note",
       "ru": "Открыть заметку",
@@ -941,6 +934,188 @@
     "island.levels.unavailable": {
       "en": "Delia can't show the sound levels right now.",
       "ru": "Delia сейчас не может показать уровни звука.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "tray.label.recording": {
+      "en": "Delia is recording",
+      "ru": "Delia ведёт запись",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.automatic": {
+      "en": "Automatic",
+      "ru": "Автоматически",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.automatic-now": {
+      "en": "Automatic · {0}",
+      "ru": "Автоматически · {0}",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.macbook": {
+      "en": "MacBook microphone",
+      "ru": "Микрофон MacBook",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.iphone": {
+      "en": "iPhone microphone",
+      "ru": "Микрофон iPhone",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.headphones": {
+      "en": "Headphones",
+      "ru": "Наушники",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.not-connected": {
+      "en": "{0} · not connected",
+      "ru": "{0} · нет связи",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.fallback": {
+      "en": "“{0}” isn't connected, so Delia is using “{1}”.",
+      "ru": "Нет связи с «{0}», поэтому Delia записывает через «{1}».",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.recording": {
+      "en": "Recording",
+      "ru": "Запись",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.call-sound": {
+      "en": "Also record the call's sound",
+      "ru": "Записывать и звук звонка",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "tip.headphones": {
+      "en": "Tip: headphones give a cleaner transcript.",
+      "ru": "Совет: в наушниках расшифровка получается чище.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "tip.close": {
+      "en": "Hide this tip",
+      "ru": "Скрыть совет",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.no-source-resume": {
+      "en": "Delia couldn't hear the microphone or the call, so the recording stays paused; try Resume again.",
+      "ru": "Delia не слышит ни микрофон, ни звонок, поэтому запись остаётся на паузе; попробуйте продолжить ещё раз.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.rollback-failed": {
+      "en": "Nothing was recorded, but Delia couldn't remove the empty note.",
+      "ru": "Ничего не записано, но Delia не удалось убрать пустую заметку.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.recovery-failed": {
+      "en": "Delia couldn't open or tidy up some earlier recordings; their files are kept.",
+      "ru": "Delia не удалось открыть или прибрать некоторые прошлые записи; их файлы сохранены.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.microphone-watch-failed": {
+      "en": "Delia can't tell when your chosen microphone reconnects, so it won't switch to it by itself.",
+      "ru": "Delia не может заметить, когда выбранный микрофон снова подключится, поэтому сама на него не переключится.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.choice-not-saved": {
+      "en": "Delia couldn't save your choice, so nothing changed; try again.",
+      "ru": "Delia не удалось сохранить ваш выбор, поэтому ничего не изменилось; попробуйте ещё раз.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.fallback-other": {
+      "en": "“{0}” isn't connected, so Delia is using another microphone.",
+      "ru": "Нет связи с «{0}», поэтому Delia записывает через другой микрофон.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.interrupted": {
+      "en": "{0}: the sound was interrupted, so a little may be missing.",
+      "ru": "{0}: звук прерывался, часть могла пропасть.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.disconnected": {
+      "en": "{0}: it changed or was unplugged, so there may be a short gap.",
+      "ru": "{0}: подключение сменилось или пропало, в записи может быть короткий пропуск.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.unavailable": {
+      "en": "{0} couldn't be used, so it wasn't recorded.",
+      "ru": "{0}: не удалось включить, поэтому не записано.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.overrun": {
+      "en": "{0}: the Mac was too busy, so a little sound was lost.",
+      "ru": "{0}: Mac был слишком занят, поэтому немного звука потерялось.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.warning.write-failed": {
+      "en": "{0}: Delia couldn't save some of the sound; check that the Mac has free space.",
+      "ru": "{0}: Delia не удалось сохранить часть звука; проверьте, есть ли на Mac свободное место.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.mic-muted": {
+      "en": "Your microphone sends only silence, so it may be muted; check its switch, or System Settings → Sound.",
+      "ru": "Микрофон передаёт только тишину, возможно, он выключен; проверьте его переключатель или «Системные настройки» → «Звук».",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "capture.lookup-stalled": {
+      "en": "Delia can't check your microphone right now.",
+      "ru": "Delia сейчас не может проверить ваш микрофон.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "microphone.using": {
+      "en": "Delia is using “{0}” for now.",
+      "ru": "Пока Delia записывает через «{0}».",
       "platforms": [
         "mac"
       ]

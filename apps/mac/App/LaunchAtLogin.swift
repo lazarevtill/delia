@@ -37,36 +37,49 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category
     /// `.enabled` or `.requiresApproval` seen before the flag was saved: kept until a save succeeds, so a later
     /// `.notRegistered` never registers.
     private var observedDecision = false
+    /// The decision's save in progress, on the settings worker; one at a time, awaited by the registration and the switch.
+    private var decisionSave: Task<Void, Never>?
+    /// The one registration in progress: its save is awaited, and a second call meanwhile must not register again.
+    private var registering = false
     /// Each read of the status, during setup too, records `.enabled` or `.requiresApproval` (the user's switch turned
-    /// off in Login Items) as the decision, so removing Delia from Login Items before setup completes stays the user's.
+    /// off in Login Items) as the decision at once, so removing Delia from Login Items before setup completes stays the
+    /// user's; the record is saved in its turn, and a failed save is tried again at the next read.
     private func keepDecision() {
         guard !settings.value.launchAtLoginRegistered, observedDecision || status == .requiresApproval || status == .enabled else { return }
         observedDecision = true
-        do { try settings.update { $0.launchAtLoginRegistered = true }; registrationFailed = false }
-        catch { registrationFailed = true; log.error("launch-at-login-save \((error as NSError).code, privacy: .public)") }
+        guard decisionSave == nil else { return }
+        decisionSave = Task {
+            do { try await settings.update { $0.launchAtLoginRegistered = true }; registrationFailed = false }
+            catch { registrationFailed = true; log.error("launch-at-login-save \((error as NSError).code, privacy: .public)") }
+            decisionSave = nil
+        }
     }
+    /// Reads the status and waits for the decision it records to be saved.
+    private func read() async { refresh(); await decisionSave?.value }
 
     /// The one automatic registration, safe to call at any time and done only while setup is complete: the actual
     /// status is read first, which records a decision it finds; a saved flag means it happened. The flag is saved before
     /// the registration, so it is never tried twice.
-    func registerOnceWhenSetupComplete() {
-        guard setupComplete() else { return }
-        refresh()
+    func registerOnceWhenSetupComplete() async {
+        guard setupComplete(), !registering else { return }
+        registering = true; defer { registering = false }
+        await read()
         guard !settings.value.launchAtLoginRegistered, !observedDecision, status == .notRegistered || status == .notFound else { return }
         do {
-            try settings.update { $0.launchAtLoginRegistered = true }
-            try register()
+            try await settings.update { $0.launchAtLoginRegistered = true }
+            // A decision read while the record was being saved is the user's, and stays.
+            if !observedDecision { try register() }
             registrationFailed = false
         } catch { registrationFailed = true; log.error("launch-at-login-register \((error as NSError).code, privacy: .public)") }
         refresh()
     }
     /// The user's own switch; both directions count as the user's decision, saved before it is taken. While macOS waits
     /// for the user's approval in Login Items, it changes nothing: only the user changes that record, there.
-    func set(_ on: Bool) {
-        refresh()
+    func set(_ on: Bool) async {
+        await read()
         guard !requiresApproval else { return }
         do {
-            try settings.update { $0.launchAtLoginRegistered = true }
+            try await settings.update { $0.launchAtLoginRegistered = true }
             if on { try register() } else { try unregister() }
             registrationFailed = false
         } catch { registrationFailed = true; log.error("launch-at-login-switch \((error as NSError).code, privacy: .public)") }
@@ -79,7 +92,7 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category
     func followSetup() -> Observed {
         Observed { [weak self] in
             guard let self, setupComplete() else { return }
-            Task { self.registerOnceWhenSetupComplete() }
+            Task { await self.registerOnceWhenSetupComplete() }
         }
     }
 }

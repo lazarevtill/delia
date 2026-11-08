@@ -179,3 +179,21 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     diskFull.withLock { $0 = false }
     #expect(await refused.newNote() != nil && !refused.newNoteFailed && refused.rows.count == 1)
 }
+
+// Open last note: the newest note that is not a draft, which while recording is the note being recorded.
+// spec: recording R37
+@MainActor @Test(.timeLimit(.minutes(1))) func openLastNoteIsTheNewestNoteThatIsNotADraft() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    await library.reload()
+    #expect(library.lastCallID == nil)
+    var call = try await store.create(startMs: 1, title: "call", startLocal: "2026-11-06 09:00", status: .ready)
+    call.header.recorded = [.microphone]; call.header.endMs = 2; try await store.save(call)
+    _ = try await store.create(startMs: 3, title: S.noteNew(), startLocal: "2026-11-06 10:00", status: .ready)
+    await library.reload()
+    #expect(library.rows.map(\.id) == ["3", "1"] && library.lastCallID == "1")
+    let recording = try await store.create(startMs: 4, title: "now", startLocal: "2026-11-06 11:00")
+    library.noteChanged(recording)
+    #expect(library.lastCallID == recording.header.id)
+}

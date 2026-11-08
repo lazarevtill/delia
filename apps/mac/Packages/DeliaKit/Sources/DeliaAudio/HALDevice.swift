@@ -88,20 +88,26 @@ final class HALDevice: @unchecked Sendable {
     let name: String
     let ring: PacketRing
     let resources: HALResources
+    /// For the microphone: whether it follows the default input, is the preferred device, or the default because the
+    /// preferred one is missing (recording R41).
+    let binding: MicrophoneBinding
+    /// The capturing device's UID, so the window can name the microphone actually recording (recording R41).
+    let uid: String
     private var device: AudioObjectID { resources.device }
     private var tap: AudioObjectID { resources.tap }
     private var listeners: HALListeners { resources.listeners }
     private init(source: CaptureSource, format: AudioStreamBasicDescription,
-                 name: String, ring: PacketRing, resources: HALResources) {
+                 name: String, ring: PacketRing, resources: HALResources, binding: MicrophoneBinding, uid: String) {
         self.source = source; self.format = format; self.name = name; self.ring = ring
-        self.resources = resources; resources.ring = ring
+        self.resources = resources; self.binding = binding; self.uid = uid; resources.ring = ring
     }
     convenience init(testSource: CaptureSource, format: AudioStreamBasicDescription, ring: PacketRing,
                      closing: @escaping @Sendable () -> Void = {}, calls: HALCalls = HALCalls(),
-                     device: AudioObjectID = 0, tap: AudioObjectID = 0, proc: AudioDeviceIOProcID? = nil) {
+                     device: AudioObjectID = 0, tap: AudioObjectID = 0, proc: AudioDeviceIOProcID? = nil,
+                     binding: MicrophoneBinding = .followsDefault, uid: String = "synthetic") {
         let resources = HALResources(source: testSource, calls: calls)
         resources.device = device; resources.tap = tap; resources.proc = proc; resources.closeAction = closing
-        self.init(source: testSource, format: format, name: "synthetic", ring: ring, resources: resources)
+        self.init(source: testSource, format: format, name: "synthetic", ring: ring, resources: resources, binding: binding, uid: uid)
     }
     func disable() { resources.lock.withLock { resources.startAllowed = false; ring.enable(false) } }
     func start() throws {
@@ -110,14 +116,18 @@ final class HALDevice: @unchecked Sendable {
         }
         if device != 0 { try halCheck(AudioDeviceStart(device, resources.proc)) }
     }
-    static func open(_ source: CaptureSource, config: CaptureConfig, number: Int, name: String) throws -> HALDevice {
+    /// `preferred` is the UID of the microphone the user chose; the default input stands in while it is missing.
+    static func open(_ source: CaptureSource, config: CaptureConfig, number: Int, name: String, preferred: String? = nil) throws -> HALDevice {
         if source == .microphone && AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
             throw HALFailure(status: kAudioDevicePermissionsError)
         }
         let selector = source == .microphone ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice
-        let current: AudioObjectID = try halRead(AudioObjectID(kAudioObjectSystemObject), selector, initial: UInt32(0))
+        let defaultDevice: AudioObjectID = try halRead(AudioObjectID(kAudioObjectSystemObject), selector, initial: UInt32(0))
+        let (current, binding) = source == .microphone
+            ? microphoneBinding(preferred: preferred, defaultDevice: defaultDevice, find: inputDevice(uid:)) : (defaultDevice, .followsDefault)
         guard current != 0 else { throw HALFailure(status: kAudioHardwareBadDeviceError) }
         let deviceName: CFString = try halRead(current, kAudioObjectPropertyName, initial: "" as CFString)
+        let deviceUID: CFString = try halRead(current, kAudioDevicePropertyDeviceUID, initial: "" as CFString)
         var tap: AudioObjectID = 0, device = current
         let resources = HALResources(source: source)
         var desc: CATapDescription?
@@ -125,7 +135,7 @@ final class HALDevice: @unchecked Sendable {
             let format: AudioStreamBasicDescription
             var stream: AudioStreamID = 0, firstChannel: UInt32 = 1
             if source == .system {
-                let uid: CFString = try halRead(current, kAudioDevicePropertyDeviceUID, initial: "" as CFString)
+                let uid = deviceUID
                 var pid = getpid(), own: AudioObjectID = 0, size = UInt32(MemoryLayout<AudioObjectID>.size)
                 var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslatePIDToProcessObject,
                     mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
@@ -166,7 +176,7 @@ final class HALDevice: @unchecked Sendable {
             let ring = try PacketRing(slots: config.writerQueue, frames: config.mac.ringFrames, format: format, number: number,
                 mapping: mapping, totalBuffers: layout.count)
             resources.device = device; resources.tap = tap
-            let handle = HALDevice(source: source, format: format, name: deviceName as String, ring: ring, resources: resources)
+            let handle = HALDevice(source: source, format: format, name: deviceName as String, ring: ring, resources: resources, binding: binding, uid: deviceUID as String)
             // Ownership has transferred: on a start failure the handle cleans itself up exactly once.
             device = 0; tap = 0
             // Device listeners are installed before the IOProc is registered or started. Their C callbacks only set flags.
@@ -175,8 +185,9 @@ final class HALDevice: @unchecked Sendable {
                     flags: DeliaRTRingFlags(ring.raw))
             }
             try halCheck(AudioDeviceCreateIOProcID(handle.device, DeliaAudioRTIOProc, UnsafeMutableRawPointer(ring.raw), &resources.proc))
-            // Close both the default-change and format-change races across registration.
-            let latest: AudioObjectID = try halRead(AudioObjectID(kAudioObjectSystemObject), selector, initial: UInt32(0))
+            // Close both the default-change (or the preferred device's removal) and format-change races across registration.
+            let latest: AudioObjectID = binding == .preferred ? preferred.flatMap(inputDevice(uid:)) ?? 0
+                : try halRead(AudioObjectID(kAudioObjectSystemObject), selector, initial: UInt32(0))
             let latestFormat: AudioStreamBasicDescription = try source == .system
                 ? halRead(handle.tap, kAudioTapPropertyFormat, initial: AudioStreamBasicDescription())
                 : halRead(stream, kAudioStreamPropertyVirtualFormat, initial: AudioStreamBasicDescription())

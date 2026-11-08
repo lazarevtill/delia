@@ -1,8 +1,8 @@
 # Shortcuts
 
-The global Record/Stop shortcut and the window's shortcuts: the combination rules in `apps/windows/crates/delia-core/src/shortcut.rs`, the saved combination in `apps/windows/crates/delia-store/src/settings.rs`, the default in `shared/config/shortcuts.json`, the registration in `apps/windows/shell/src/shortcuts.rs`, the key handling in `apps/windows/ui/src/lib/shortcuts.ts` and the fixtures in `shared/fixtures/shortcuts/`.
+The global Record/Stop shortcut and the window's shortcuts: the combination rules in `apps/windows/crates/delia-core/src/shortcut.rs`, the saved combination in `apps/windows/crates/delia-store/src/settings.rs`, the default in `shared/config/shortcuts.json`, the registration in `apps/windows/shell/src/shortcuts.rs`, the key handling in `apps/windows/ui/src/lib/shortcuts.ts` and the fixtures in `shared/fixtures/shortcuts/`; the Mac's global shortcut in `apps/mac/App/HotKey.swift` and `apps/mac/App/Pages/SettingsPage.swift`.
 
-The Mac has no shortcuts yet. Only Windows implements R1 to R8 yet.
+The sections below describe Windows, except the Mac's lines under Settings and defaults and Code. The Mac has one global Record/Stop shortcut, ⌃⌥⌘R by default (`recordStop.mac`), which Settings changes; [Mac](../platforms/mac.md#keyboard) describes it. The Mac has no window shortcuts yet.
 
 ## What the user sees
 
@@ -28,7 +28,8 @@ The Mac has no shortcuts yet. Only Windows implements R1 to R8 yet.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `recordStop.windows` | `Ctrl+Alt+Shift+R` | The global combination of a `settings.json` without one (R2). R stands for Record, as in Ctrl+R. It takes three modifiers because the shorter ones are in use: Win+Alt+R records with the Xbox Game Bar and Win+Shift+R with the Snipping Tool, and Windows keeps Win combinations for itself (R1); Ctrl+Alt+R types ® in Word and is AltGr+R on layouts where AltGr types characters; Ctrl+Shift+R reloads a page in browsers; Alt+R records in Zoom. The Mac does not read this file. |
+| `recordStop.windows` | `Ctrl+Alt+Shift+R` | The global combination of a `settings.json` without one (R2). R stands for Record, as in Ctrl+R. It takes three modifiers because the shorter ones are in use: Win+Alt+R records with the Xbox Game Bar and Win+Shift+R with the Snipping Tool, and Windows keeps Win combinations for itself (R1); Ctrl+Alt+R types ® in Word and is AltGr+R on layouts where AltGr types characters; Ctrl+Shift+R reloads a page in browsers; Alt+R records in Zoom. The Mac does not read it. |
+| `recordStop.mac` | ⌃⌥⌘R (`keyCode` 15, `control`, `option`, `command`) | The Mac's global shortcut of a `settings.json` without one. It takes three modifiers because the shorter ones are in use: ⇧⌘R is Safari's Reader and reloads pages in browsers, and ⌘R records or refreshes in many apps. Windows does not read it. |
 
 The combination the user chose is `recordShortcut` in `settings.json` ([Storage](../architecture/storage.md)).
 
@@ -48,5 +49,5 @@ The combination the user chose is `recordShortcut` in `settings.json` ([Storage]
 
 ## Code
 
-- Mac: none.
+- Mac: `Shortcut`, `ShortcutsConfig`, the exclusive registration, its replacement order and the Settings field in `apps/mac/App/HotKey.swift`; the change and its messages in `apps/mac/App/Pages/SettingsPage.swift`; tests in `apps/mac/AppTests/AppSettingsTests.swift`.
 - Windows: the combination (R1) in `apps/windows/crates/delia-core/src/shortcut.rs`; the saved combination and its default (R2) in `apps/windows/crates/delia-store/src/settings.rs`; the registration on the tray's window behind a registrar the tests replace, the Settings commands, Stop or Record and the window's note (R3 to R6) in `apps/windows/shell/src/shortcuts.rs`, its `WM_HOTKEY` and the menu's shortcut column (R8) in `apps/windows/shell/src/tray.rs`; the key handling (R1, R5, R7, R8) in `apps/windows/ui/src/lib/shortcuts.ts`, used by `apps/windows/ui/src/App.svelte`, `apps/windows/ui/src/components/RecordControl.svelte`, `apps/windows/ui/src/pages/Notes.svelte` and `apps/windows/ui/src/pages/Settings.svelte`, with Export's condition in `apps/windows/ui/src/lib/notes.ts`; the commands are listed in [Windows](../platforms/windows.md).
