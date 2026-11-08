@@ -66,3 +66,18 @@ import DeliaStore
     let saved=try loadSetupState(dir)
     #expect(saved["load-parakeet"] == .skipped);#expect(saved["model-parakeet"] == .done)
 }
+// spec: setup R4 R5 R6 R21
+@Test @MainActor func runAgainAfterAFailureAndASkipAsksForTheSetAgain() throws {
+    let dir=try DataDir.at(FileManager.default.temporaryDirectory.appending(path:UUID().uuidString))
+    defer{try? FileManager.default.removeItem(at:dir.root)}
+    let steps=try JSONDecoder().decode([ModelStep].self,from:Data(#"[{"id":"model-parakeet","set":"ultra","load":false},{"id":"load-parakeet","set":"ultra","load":true}]"#.utf8))
+    try saveSetupState(dir,["os-version","disk-space","mic-test","system-audio-test","model-parakeet","load-parakeet"].map{($0,StepState.done)})
+    let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")),modelSteps:steps)
+    var started:[String]=[]
+    setup.modelStart={started.append($0);return true}
+    setup.start()
+    setup.modelAvailability("ultra",state:.failed("model-unavailable"));setup.skip("model-parakeet")
+    // Run again, in the same session: the step asks for its set's work instead of failing on the old result.
+    setup.rerun("model-parakeet")
+    #expect(started==["model-parakeet"]);#expect(setup.states.first{$0.0=="model-parakeet"}?.1 == .running)
+}

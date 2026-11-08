@@ -137,15 +137,23 @@ final class SetupController {
         apply(.userSkipped(id))
         if runner.states.first(where: { $0.0 == id })?.1 == .skipped { modelSkipped?(id) }
     }
+    /// Run again. The model sets whose steps it resets are queued again, as on Retry, so a failure kept from before does
+    /// not answer their start; a set's own failure report still fails them (`modelAvailability`).
     func rerun(_ id: String) {
-        apply(.rerun(id))
+        let before = runner.states
+        apply(.rerun(id)) { [self] in
+            for step in modelSteps where before.first(where: { $0.0 == step.id })?.1 != runner.states.first(where: { $0.0 == step.id })?.1 {
+                if case .failed = modelHealth[step.set] { modelHealth[step.set] = .queued }
+            }
+        }
         if id == "mic-test" || id == "system-audio-test" { permissionCheck?() }
     }
 
     /// Applies one event, saves the state, and runs each step the runner starts off the main actor; the step reports
-    /// back with `finished` or `failed`.
-    private func apply(_ event: SetupEvent) {
+    /// back with `finished` or `failed`. `handled` runs after the runner and before any step starts.
+    private func apply(_ event: SetupEvent, handled: () -> Void = {}) {
         let effects = runner.handle(event)
+        handled()
         if writable {
             do {
                 try saveSetupState(dir, runner.states)
