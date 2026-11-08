@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, setup steps, note-store, audio capture and transcription modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, capture acceptance with store-scale and quiet-CPU evidence, the selected sherpa-onnx diarizer and its acceptance state, the measured rejection of FluidAudio's diarizer, and the live transcript's latency, WER, CPU and energy estimates on meeting files. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/speech-energy.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, setup steps, note-store, audio capture and transcription modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, capture acceptance with store-scale and quiet-CPU evidence, the selected sherpa-onnx diarizer and its acceptance state, the measured rejection of FluidAudio's diarizer, the live transcript's latency, WER, CPU and energy estimates on meeting files, and the memory a long run holds. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/speech-energy.sh`.
 
 ## Identity
 
@@ -545,3 +545,21 @@ Energy was sampled outside the process with the unprivileged IOReport/AppleCLPC 
 | EN2004a, after Stop | AC | 5.05 | 0.136 | 0.136 | 0.253 |
 | Spanish set, after Stop | AC | 0.90 | 0.112 | 0.112 | 0.129 |
 | Russian set, after Stop | AC | 8.88 | 0.129 | 0.129 | 0.360 |
+
+## Memory of a long run
+
+The WAV reader (`apps/mac/Packages/DeliaKit/Sources/DeliaAudio/Wav.swift`), the note codec (`apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteCodec.swift`) and the model hash (`apps/mac/Packages/DeliaKit/Sources/DeliaNet/ModelDownloader.swift`) free each block they read and each JSON object they parse in their own autorelease pool. A Swift concurrency thread drains its pool only when it runs out of queued work, so without that pool a loop of Foundation reads keeps every block until the task ends: planning a run reads the whole recording, and the launch hashes every model file. A run therefore holds the part it is reading and the diarizer's working memory: sherpa-onnx's pyannote and CAM++ state for one part of at most `diarization.partSeconds`, and, at the end of each part, its clustering's pairwise distances, which grow with the square of the part's length ([Recording and transcription](../specs/recording.md) R33). The peak is that of one part, whatever the recording's length. The decoder pool lets the engine go before diarization and the diarizer destroys its native handles after each part, so no model stays loaded after a run. What the footprint can still show after a run is memory already freed that the allocator keeps, in its large-allocation cache and empty small regions; it returns it by itself or under memory pressure.
+
+Measured with `delia-transcription-bench file-run`, `scale` and `launch` built in Release with `-DDELIA_MEASUREMENTS` at `801b756ad2404ab14da9e02435c451cad792b3c8`, on the English hour (`english-hour.wav`, SHA-256 `56ee4802…afd6`, as both sources) and its 7,200 s `scale` copy, on an Apple M3, 16 GiB, macOS 27.0.1, on AC power, with the host loaded by other builds (1-minute load average 13 to 34). `phys_footprint` was sampled every 2 s from outside the process, and each run was held at its end for `vmmap --summary`, `heap` and `leaks`. Wall times are upper bounds.
+
+| Point | English hour | 2 h copy |
+|---|---:|---:|
+| Transcribing, engine loaded | 30 to 47 MB | 44 to 51 MB |
+| Diarizing | 304 to 539 MB | 237 to 584 MB |
+| Peak, at the end of a part (its clustering) | 569 MB | 594 MB |
+| Right after the ready save | 569 MB | 58 MB |
+| Still allocated at the end (`vmmap`, `heap`) | 16.0 MB in 72,634 blocks | 21.6 MB in 74,463 blocks |
+| After 60 s idle | 420 to 440 MB, mostly compressed | 76 to 79 MB |
+| After `memory_pressure -l warn` reached the warn level | 51 MB | not run |
+
+After the English hour the allocator kept about 550 MB of freed memory until the warn level; after the 2 h copy it returned it within 2 s of the ready save. The English hour took 899.5 s from Stop to ready (130.5 s transcribing, 768.7 s diarizing) and 2,031 CPU s, with 704 decodes, 9,707 words, 95 lines and 9 people; the 2 h copy 1,452.1 s and 3,773 CPU s, with 1,406 decodes and 19,397 words: the counts measured at `4f53494`. The launch check (`launch`: both sets hashed again, then loaded) peaked at 146 MB.
