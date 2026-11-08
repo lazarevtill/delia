@@ -6,7 +6,7 @@ The Setup page and the step runner behind it: the steps, the rules both apps imp
 
 - On Windows, a launch before setup is complete opens the main window on a draft with the cursor in My notes, so the user can type at once ([Note file](note.md) R13, R14); a launch at login opens no window (R18). On the Mac, the first launch opens the main window on a blank note, a draft, with setup's progress above its Record control ([Note file](note.md) R16); a later launch before setup is complete opens on Home.
 - Every page stays usable; setup is never a modal and never a form: it asks nothing.
-- Home shows how many steps are done until setup is complete, with a link to Setup: "{done} of {total} done" on the Mac, "Setting up Delia: {done} of {total} done" on Windows. The note page shows it too, above the note on Windows and below the note's title and status on the Mac. Once setup completes, both say "Ready" until the next launch.
+- Home shows how many steps are done until setup is complete, with a link to Setup: "Setting up Delia: {done} of {total} done". The note page shows it too, above the note on Windows and below the note's title and status on the Mac. Once setup completes, both say "Ready" until the next launch.
 - Setup is in the sidebar only when setup was not complete at launch.
 - Settings has a Setup section.
 - Once setup is complete, Delia starts by itself when the user signs in, set up once (R18). Settings has the switch "Start Delia when you sign in", which shows what the system has (R19). On the Mac, when the user turned Delia off in Login Items, the switch is off and cannot be changed, and Settings says so, with a button that opens Login Items; a change that fails says so in one sentence.
