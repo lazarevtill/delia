@@ -75,8 +75,8 @@ extension MicrophoneList {
 extension AppRuntime {
     /// Saves a choice before it is taken, then hands it to the running recording; one that cannot be saved changes
     /// nothing, the pickers show the setting as it stays, and the controls and Settings say so.
-    func choose(_ change: (inout MacSettings) -> Void) {
-        do { try appSettings.update(change); recording.choiceSaved(); recording.choicesChanged() }
+    func choose(_ change: (inout MacSettings) -> Void) async {
+        do { try await appSettings.update(change); recording.choiceSaved(); recording.choicesChanged() }
         catch { appLog.error("settings-save-failed"); recording.choiceNotSaved() }
     }
 }
@@ -86,9 +86,9 @@ extension AppRuntime {
     /// due, until they go. The notes that saw it are kept in `settings.json`, only while they can still show controls
     /// (a draft or the recording), so the list stays short; the save runs off the main thread.
     func tipAppeared(_ id: String) {
-        guard !appSettings.value.tipHeadphonesNotes.contains(id) else { return }
+        guard !appSettings.value.tipHeadphonesNotes.contains(id), ui.tipSeen.insert(id).inserted else { return }
         let open = Set(library.rows.filter { isDraft($0.header) || $0.header.status == .recording }.map(\.id))
-        appSettings.keep { $0.tipHeadphonesNotes = $0.tipHeadphonesNotes.filter(open.contains) + [id] }
+        appSettings.keep { $0.tipHeadphonesNotes = $0.tipHeadphonesNotes.filter { open.contains($0) && $0 != id } + [id] }
         ui.tipNote = id
     }
     func tipDisappeared(_ id: String) { if ui.tipNote == id { ui.tipNote = nil } }

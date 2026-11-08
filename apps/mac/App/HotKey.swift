@@ -110,12 +110,18 @@ enum HotKeyError: Error, Equatable { case handler(OSStatus), taken(OSStatus), pe
         /// An unchanged combination is a no-op. Otherwise the new key is registered first, then `persist` runs while
         /// both registrations exist; only then is the old one released. A registration or persistence failure
         /// discards the candidate and keeps the old key and setting; the error is kept for Settings.
-        func use(_ shortcut: Shortcut, persist: () throws -> Void = {}) -> HotKeyError? {
+        func use(_ shortcut: Shortcut, persist: () async throws -> Void) async -> HotKeyError? {
             if let current, current.shortcut.sameKeys(as: shortcut) { failure = nil; return nil }
             let next: HotKey
             do { next = try HotKey(shortcut, handler: handler) } catch { failure = error; return error }
-            do { try persist() } catch { failure = .persist; return failure }
+            do { try await persist() } catch { failure = .persist; return failure }
             current = next; failure = nil; return nil
+        }
+        /// The same with nothing to save, as at launch.
+        func use(_ shortcut: Shortcut) -> HotKeyError? {
+            if let current, current.shortcut.sameKeys(as: shortcut) { failure = nil; return nil }
+            do { current = try HotKey(shortcut, handler: handler) } catch { failure = error; return error }
+            failure = nil; return nil
         }
     }
 }

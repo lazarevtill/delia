@@ -10,12 +10,12 @@ import Testing
 func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)) }
 
 // spec: recording R28
-@MainActor @Test func settingsAreSavedBeforeTakenAndABadFileIsQuarantined() throws {
+@MainActor @Test func settingsAreSavedBeforeTakenAndABadFileIsQuarantined() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let fresh = AppSettings(dir: dir)
     #expect(fresh.value == MacSettings())
     let shortcut = Shortcut(keyCode: 15, modifiers: ["command", "shift"], key: "R")
-    try fresh.update { $0.recordShortcut = shortcut }
+    try await fresh.update { $0.recordShortcut = shortcut }
     #expect(AppSettings(dir: dir).value.recordShortcut == shortcut)
     #expect(shortcut.display == "⇧⌘R" && shortcut.carbonModifiers == 768 && shortcut.isGlobal)
     #expect(!Shortcut(keyCode: 15, modifiers: ["shift"], key: "R").isGlobal)
@@ -27,34 +27,34 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
 }
 
 // spec: recording R28
-@MainActor @Test func anUnreadableSettingsFileIsLeftAloneAndRefusesSaves() throws {
+@MainActor @Test func anUnreadableSettingsFileIsLeftAloneAndRefusesSaves() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    try AppSettings(dir: dir).update { $0.launchAtLoginRegistered = true }
+    try await AppSettings(dir: dir).update { $0.launchAtLoginRegistered = true }
     let file = dir.root.appending(path: "settings.json")
     try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
     let held = AppSettings(dir: dir)
     #expect(held.value == MacSettings())
-    #expect(throws: CocoaError.self) { try held.update { $0.launchAtLoginRegistered = true } }
+    await #expect(throws: CocoaError.self) { try await held.update { $0.launchAtLoginRegistered = true } }
     #expect(!FileManager.default.fileExists(atPath: dir.root.appending(path: "settings.json.bad").path))
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     #expect(AppSettings(dir: dir).value.launchAtLoginRegistered)
 }
 
 // spec: recording R28
-@MainActor @Test func aBadFileThatCannotBeQuarantinedIsKeptAndRefusesSaves() throws {
+@MainActor @Test func aBadFileThatCannotBeQuarantinedIsKeptAndRefusesSaves() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let file = dir.root.appending(path: "settings.json")
     try Data("{".utf8).write(to: file)
     try FileManager.default.createDirectory(at: dir.root.appending(path: "settings.json.bad"), withIntermediateDirectories: false)
     let settings = AppSettings(dir: dir)
     #expect(settings.value == MacSettings())
-    #expect(throws: CocoaError.self) { try settings.update { $0.launchAtLoginRegistered = true } }
+    await #expect(throws: CocoaError.self) { try await settings.update { $0.launchAtLoginRegistered = true } }
     #expect(try Data(contentsOf: file) == Data("{".utf8))
 }
 
 // Mac design 12: a hot key is exclusive, an unchanged setting is a no-op, replacement is rollback-safe
-@MainActor @Test func hotKeyReplacementRegistersBeforeReleasingAndKeepsTheOldOneOnFailure() throws {
+@MainActor @Test func hotKeyReplacementRegistersBeforeReleasingAndKeepsTheOldOneOnFailure() async throws {
     _ = NSApplication.shared
     let registry = HotKey.Registry { }
     let a = Shortcut(keyCode: 15, modifiers: ["command", "shift", "option", "control"], key: "R")
@@ -64,7 +64,8 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     let error = registry.use(holder.shortcut)
     #expect(error != nil && registry.current?.shortcut == a && registry.failure == error)
     let b = Shortcut(keyCode: 11, modifiers: ["command", "shift", "option", "control"], key: "B")
-    #expect(registry.use(b, persist: { throw POSIXError(.EIO) }) == .persist && registry.current?.shortcut == a)
+    #expect(await registry.use(b, persist: { throw POSIXError(.EIO) }) == .persist)
+    #expect(registry.current?.shortcut == a)
     #expect(registry.use(b) == nil && registry.current?.shortcut == b)
     _ = holder
 }
@@ -116,13 +117,13 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     #expect(runtime.recordShortcut == runtime.shortcuts.recordStop.mac)
     var holder: HotKey? = try HotKey(Shortcut(keyCode: 16, modifiers: ["command", "shift", "option", "control"], key: "Y")) { }
     let taken = try #require(holder?.shortcut)
-    try runtime.appSettings.update { $0.recordShortcut = taken }
+    try await runtime.appSettings.update { $0.recordShortcut = taken }
     runtime.installHotKey()
     #expect(runtime.hotKeys.current == nil && runtime.appSettings.value.recordShortcut == taken)
     if case .taken? = runtime.hotKeys.failure {} else { Issue.record("expected .taken, got \(String(describing: runtime.hotKeys.failure))") }
     holder = nil
     let saved = Shortcut(keyCode: 17, modifiers: ["command", "shift", "option", "control"], key: "T")
-    try runtime.appSettings.update { $0.recordShortcut = saved }
+    try await runtime.appSettings.update { $0.recordShortcut = saved }
     #expect(runtime.recordShortcut == saved)
     runtime.installHotKey()
     let key = try #require(runtime.hotKeys.current)
@@ -137,18 +138,18 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
 // A settings file from before the microphone choice keeps its values and reads as Automatic, with the call's sound on;
 // Automatic is saved as `"microphone": null`.
 // spec: recording R28 R41
-@MainActor @Test func anOlderSettingsFileReadsAsAutomaticAndTheChoiceRoundTrips() throws {
+@MainActor @Test func anOlderSettingsFileReadsAsAutomaticAndTheChoiceRoundTrips() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let file = dir.root.appending(path: "settings.json")
     try Data(#"{"launchAtLoginRegistered": true, "version": 1}"#.utf8).write(to: file)
     let older = AppSettings(dir: dir)
     #expect(older.value.launchAtLoginRegistered && older.value.microphone == nil && older.value.recordCallSound && !older.value.tipHeadphonesDismissed)
     #expect(!FileManager.default.fileExists(atPath: file.path + ".bad"))
-    try older.update { $0.recordCallSound = false }
+    try await older.update { $0.recordCallSound = false }
     let saved = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
     #expect(saved["microphone"] is NSNull && saved["recordCallSound"] as? Bool == false)
     let chosen = ChosenMicrophone(uid: "F0-B3-EC-77-88-99:input", name: "Anna's AirPods Pro")
-    try older.update { $0.microphone = chosen; $0.tipHeadphonesDismissed = true }
+    try await older.update { $0.microphone = chosen; $0.tipHeadphonesDismissed = true }
     let again = AppSettings(dir: dir).value
     #expect(again.microphone == chosen && again.tipHeadphonesDismissed && !again.recordCallSound && again.launchAtLoginRegistered)
 }
@@ -171,7 +172,7 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let runtime = try AppRuntime(dir: dir)
     #expect(runtime.recording.preferredMicrophone() == nil && runtime.recording.recordsCallSound())
-    runtime.choose { $0.microphone = ChosenMicrophone(uid: "pods", name: "Anna's AirPods Pro"); $0.recordCallSound = false }
+    await runtime.choose { $0.microphone = ChosenMicrophone(uid: "pods", name: "Anna's AirPods Pro"); $0.recordCallSound = false }
     #expect(runtime.recording.preferredMicrophone() == "pods" && !runtime.recording.recordsCallSound())
     #expect(AppSettings(dir: dir).value.microphone?.uid == "pods")
 }
@@ -197,14 +198,14 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
 
 // A choice that cannot be saved changes nothing, and the controls and Settings say so in one plain sentence.
 // spec: recording R28 R41
-@MainActor @Test func aChoiceThatCannotBeSavedChangesNothingAndSaysSo() throws {
+@MainActor @Test func aChoiceThatCannotBeSavedChangesNothingAndSaysSo() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let file = dir.root.appending(path: "settings.json")
-    try AppSettings(dir: dir).update { $0.launchAtLoginRegistered = true }
+    try await AppSettings(dir: dir).update { $0.launchAtLoginRegistered = true }
     try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
     let runtime = try AppRuntime(dir: dir)
-    runtime.choose { $0.recordCallSound = false }
+    await runtime.choose { $0.recordCallSound = false }
     #expect(runtime.appSettings.value.recordCallSound && runtime.recording.notice == .choiceNotSaved)
 }
 
@@ -257,14 +258,61 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
 
 // A choice saved after a failed one clears the failure's notice.
 // spec: recording R28 R41
-@MainActor @Test func aChoiceSavedAfterAFailedOneClearsItsNotice() throws {
+@MainActor @Test func aChoiceSavedAfterAFailedOneClearsItsNotice() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let runtime = try AppRuntime(dir: dir)
     try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.root.path)
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.root.path) }
-    runtime.choose { $0.recordCallSound = false }
+    await runtime.choose { $0.recordCallSound = false }
     #expect(runtime.recording.notice == .choiceNotSaved && runtime.appSettings.value.recordCallSound)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.root.path)
-    runtime.choose { $0.recordCallSound = false }
+    await runtime.choose { $0.recordCallSound = false }
     #expect(runtime.recording.notice == nil && !runtime.appSettings.value.recordCallSound)
+}
+
+/// Holds the first settings write until released (or for two seconds, so a blocked main thread fails the test rather
+/// than hangs it), and fails the writes asked to fail.
+final class FlushGate: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var released = false, holding = false, held = false, failing = false
+    var isHolding: Bool { condition.withLock { holding } }
+    func write(_ data: Data, _ url: URL) throws {
+        condition.lock()
+        if !held {
+            held = true; holding = true
+            let deadline = Date(timeIntervalSinceNow: 2)
+            while !released && condition.wait(until: deadline) {}
+            holding = false
+        }
+        let fail = failing
+        condition.unlock()
+        if fail { throw POSIXError(.EIO) }
+        try writeAtomic(data, to: url)
+    }
+    func release() { condition.lock(); released = true; condition.broadcast(); condition.unlock() }
+    func fail(_ on: Bool) { condition.withLock { failing = on } }
+}
+
+// Every settings save runs on one worker off the main actor, in order: while a background save is held in its flush,
+// the main actor runs on, and a change of the user's waits its turn and is not taken before it is saved; then both are
+// saved, in order; a save that fails changes nothing.
+// spec: recording R28
+@MainActor @Test(.timeLimit(.minutes(1))) func settingsSavesRunOffTheMainActorInOrder() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let gate = FlushGate(); defer { gate.release() }
+    let settings = AppSettings(dir: dir, write: { try gate.write($0, $1) })
+    settings.keep { $0.tipHeadphonesNotes = ["a"] }
+    while !gate.isHolding { try await Task.sleep(for: .milliseconds(2)) }
+    let started = ContinuousClock.now
+    let user = Task { try await settings.update { $0.recordCallSound = false } }
+    try await Task.sleep(for: .milliseconds(50)) // the main actor runs while the flush is held
+    #expect(started.duration(to: .now) < .milliseconds(1000))
+    #expect(settings.value.recordCallSound) // not taken before it is saved
+    gate.release()
+    try await user.value
+    let saved = AppSettings(dir: dir).value
+    #expect(saved.tipHeadphonesNotes == ["a"] && !saved.recordCallSound && !settings.value.recordCallSound)
+    gate.fail(true)
+    await #expect(throws: POSIXError.self) { try await settings.update { $0.launchAtLoginRegistered = true } }
+    #expect(!settings.value.launchAtLoginRegistered && !AppSettings(dir: dir).value.launchAtLoginRegistered)
 }

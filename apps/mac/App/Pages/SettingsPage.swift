@@ -17,7 +17,7 @@ struct SettingsPage: View {
             Section(S.settingsRecording()) {
                 MicrophonePicker(runtime: runtime)
                 Toggle(S.settingsCallSound(), isOn: Binding(get: { runtime.appSettings.value.recordCallSound },
-                                                            set: { on in runtime.choose { $0.recordCallSound = on } }))
+                                                            set: { on in Task { await runtime.choose { $0.recordCallSound = on } } }))
                 if [.choiceNotSaved, .microphoneWatchFailed, .lookupStalled].contains(runtime.recording.notice) {
                     RecordingNotice(recording: runtime.recording).font(.caption)
                 }
@@ -35,10 +35,12 @@ struct SettingsPage: View {
     }
     /// Registered first, saved while both registrations exist, then the old one is released (recording R28).
     private func change(_ shortcut: Shortcut) {
-        switch runtime.hotKeys.use(shortcut, persist: { try runtime.appSettings.update { $0.recordShortcut = shortcut } }) {
-        case nil: problem = nil
-        case .persist?: problem = S.settingsErrorSave(S.settingsShortcut())
-        case .taken?, .handler?: problem = S.settingsShortcutTaken(shortcut.display)
+        Task {
+            switch await runtime.hotKeys.use(shortcut, persist: { try await runtime.appSettings.update { $0.recordShortcut = shortcut } }) {
+            case nil: problem = nil
+            case .persist?: problem = S.settingsErrorSave(S.settingsShortcut())
+            case .taken?, .handler?: problem = S.settingsShortcutTaken(shortcut.display)
+            }
         }
     }
 }

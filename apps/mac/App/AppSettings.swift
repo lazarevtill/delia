@@ -49,14 +49,18 @@ struct MacSettings: Codable, Equatable, Sendable {
     private(set) var value: MacSettings
     private let file: URL
     private let writable: Bool
-    private let disk = SettingsDisk()
-    private var sequence = 0
+    /// Every save runs on this one worker, off the main actor; the main actor never waits on the file.
+    private let disk: SettingsDisk
+    /// Saves take turns, in the order they were asked for, each starting from the setting the one before left.
+    private var saving = false
+    private var turns: [CheckedContinuation<Void, Never>] = []
 
     /// A missing file is the defaults. An invalid one is renamed `.bad` and the defaults apply. One that cannot be
     /// read, or an invalid one that cannot be renamed, is left alone; the defaults apply and saves are refused for
-    /// this launch (R28).
-    init(dir: DataDir) {
+    /// this launch (R28). `write` is `writeAtomic` unless a test holds it.
+    init(dir: DataDir, write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) {
         file = dir.root.appending(path: "settings.json")
+        disk = SettingsDisk(write: write)
         var loaded = MacSettings(), writable = true
         if FileManager.default.fileExists(atPath: file.path) {
             do {
@@ -81,41 +85,41 @@ struct MacSettings: Codable, Equatable, Sendable {
         }
         value = loaded; self.writable = writable
     }
-    /// Saved before it is taken; a failed save leaves the setting as it was.
-    func update(_ change: (inout MacSettings) -> Void) throws {
+    private func turn() async {
+        if !saving { saving = true; return }
+        await withCheckedContinuation { turns.append($0) }
+    }
+    private func done() { if turns.isEmpty { saving = false } else { turns.removeFirst().resume() } }
+    /// Saved before it is taken, in its turn, on the settings worker: the caller awaits it, and a failed save leaves the
+    /// setting as it was.
+    func update(_ change: (inout MacSettings) -> Void) async throws {
+        await turn(); defer { done() }
         var next = value; change(&next)
         guard next != value else { return }
         guard writable else { throw CocoaError(.fileWriteNoPermission) }
-        sequence += 1
-        try disk.write(next, sequence: sequence, to: file)
+        try await disk.write(next, to: file)
         value = next
     }
-    /// Delia's own bookkeeping, not the user's choice: taken at once and saved off the main thread; a save that fails is
-    /// logged, and the next save writes it.
-    func keep(_ change: (inout MacSettings) -> Void) {
-        var next = value; change(&next)
-        guard next != value else { return }
-        value = next
-        guard writable else { return }
-        sequence += 1
-        let disk = disk, file = file, sequence = sequence
-        Task.detached(priority: .utility) {
-            do { try disk.write(next, sequence: sequence, to: file) } catch { log.error("settings-keep-failed") }
+    /// Delia's own bookkeeping, not the user's choice: taken and saved in its turn, with nobody waiting; a save that
+    /// fails is logged, and the next save writes it.
+    func keep(_ change: @escaping (inout MacSettings) -> Void) {
+        Task {
+            await turn(); defer { done() }
+            var next = value; change(&next)
+            guard next != value else { return }
+            value = next
+            guard writable else { return }
+            do { try await disk.write(next, to: file) } catch { log.error("settings-keep-failed") }
         }
     }
 }
 
-/// The file's writes, one at a time and never older than the last one written, so a save off the main thread never
-/// puts back a value a later save replaced.
-private final class SettingsDisk: @unchecked Sendable {
-    private let lock = NSLock()
-    private var written = 0
-    func write(_ settings: MacSettings, sequence: Int, to file: URL) throws {
-        try lock.withLock {
-            guard sequence > written else { return }
-            let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-            try writeAtomic(try encoder.encode(settings) + Data("\n".utf8), to: file)
-            written = sequence
-        }
+/// The settings file's one writer, off the main actor.
+private actor SettingsDisk {
+    private let write: @Sendable (Data, URL) throws -> Void
+    init(write: @escaping @Sendable (Data, URL) throws -> Void) { self.write = write }
+    func write(_ settings: MacSettings, to file: URL) throws {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        try write(try encoder.encode(settings) + Data("\n".utf8), file)
     }
 }
