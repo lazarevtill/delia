@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, setup steps, note-store, audio capture and transcription modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, capture acceptance with store-scale and quiet-CPU evidence, the selected sherpa-onnx diarizer and its acceptance state, the measured rejection of FluidAudio's diarizer, the live transcript's latency, WER, CPU and energy estimates on meeting files, the system transcription bench's measurements and the memory a long run holds. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/speech-energy.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, setup steps, note-store, audio capture and transcription modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, capture acceptance with store-scale and quiet-CPU evidence, the selected sherpa-onnx diarizer and its acceptance state, the measured rejection of FluidAudio's diarizer, the live transcript's latency, WER, CPU and energy estimates on meeting files, the system transcription bench's measurements, the memory a long run holds and the system-stage decision with its evidence check. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/speech-energy.sh`, `tools/delialib/transcription_evidence.py`.
 
 ## Identity
 
@@ -571,9 +571,9 @@ The assembled path measured by `delia-transcription-bench` and the opt-in tests 
 | `live-file`, `librispeech-6930-75918.wav` as both sources, in real time | Pass. Every one of the 126 reference words matched on each source; their 95th percentile with omissions counted: 5.616 s (microphone) and 5.687 s (system), within 6 s. No sample dropped, no blank left. Each word counted once saved by the store and shown by the transcript model. |
 | `liveHiddenRecordingHour`, an accelerated 3,600 s pair | Pass, call counts only. Both arms loaded and warmed once in setup. The hidden arm made no live load, decode, read, timer wake or publication. Both arms wrote identical WAVs of 57,600,000 samples per source, with a 30 s tail. |
 | `transcriptionQuietAfterCompletion` | Pass: in the 600 s after its run, the bench made 2 wakeups and used 0.0008 CPU s, with no model held (limits 30 and 0.05 s). |
-| English hour, `file-run` | Ready, both complete sources kept. Admission to the durable ready save 1,237.8 s: ASR 144.0 s, then the diarizer 1,093.2 s; sweep 2 ms. 3,179 CPU s, peak footprint 0.82 GB, still held at the end. 704 decodes, all utility. 9 people with prints. |
-| Russian hour, `file-run` | Ready, both sources kept. Admission to ready 1,085.1 s: ASR 152.6 s, diarizer 932.1 s. 2,488 CPU s, peak footprint 0.90 GB, still held at the end. 656 decodes, all utility. |
-| Two-hour `scale` | Ready, both 7,200 s sources kept. Admission to ready 981.6 s: ASR 117.6 s, diarizer 862.6 s. 3,060 CPU s, peak footprint 1.07 GB, still held at the end. |
+| English hour, `file-run` | Ready, both complete sources kept. Admission to the durable ready save 1,237.8 s: ASR 144.0 s, then the diarizer 1,093.2 s; sweep 2 ms. 3,179 CPU s, peak footprint 0.82 GB before the memory fix. 704 decodes, all utility. 9 people with prints. |
+| Russian hour, `file-run` | Ready, both sources kept. Admission to ready 1,085.1 s: ASR 152.6 s, diarizer 932.1 s. 2,488 CPU s, peak footprint 0.90 GB before the memory fix. 656 decodes, all utility. |
+| Two-hour `scale` | Ready, both 7,200 s sources kept. Admission to ready 981.6 s: ASR 117.6 s, diarizer 862.6 s. 3,060 CPU s, peak footprint 1.07 GB before the memory fix. |
 | Two-hour data-to-model open, a fresh process | Pass (target 1 s). The transcribed note (190 lines, 130 KB): first open 0.0084 s, then 0.006 to 0.007 s. The dense note (14,400 lines, 1.40 MB): first open 0.218 s, then 0.169 to 0.182 s. The OS file cache was not purged. |
 | `progress-saves` (a diagnostic, its own process) | The English hour's 711 whole-note saves: 20.95 s, 9.54 CPU s, 52.4 MB written to a 70 KB note. The Russian hour's 663: 14.72 s, 11.38 CPU s, 73.3 MB to a 108 KB note. |
 | `launch`, 3 runs | 16.85, 9.42 and 1.78 s; 1.19 to 1.33 CPU s; peak footprint 674 to 676 MB. Re-hashing Parakeet's 632 MB took 9.46, 6.55 and 0.78 s, as the file cache refilled under the other work; its load 6.08, 0.88 and 0.44 s. The diarizer's 29.8 MB took 0.02 to 0.13 s, and its load 0.53 to 1.86 s. |
@@ -583,7 +583,7 @@ Not run here, each the owner's ([Hardware tests](../development/hardware-tests.m
 
 The two-hour opens of 0.0099 s (transcribed) and 0.234 s (dense) recorded at `4f53494ae11b39fc54c3d78b4cba6d9809a2d463` were measured in the process that had just run and saved those notes, so they were warm; the fresh-process opens above supersede them. Its "Stop-to-ready" times began at admission: they are the admission-to-ready times of a file-run, and click to ready is the controller's measurement.
 
-The peak footprints in this table, and their "still held at the end", were measured at that SHA, before the WAV reader, the note codec and the model hash freed each block at once; [Memory of a long run](#memory-of-a-long-run) has the current figures.
+The peak footprints in this table were measured at that SHA, where each long run still held its peak at the end, before the WAV reader, the note codec and the model hash freed each block at once; [Memory of a long run](#memory-of-a-long-run) has the current figures.
 
 ## Memory of a long run
 
@@ -603,4 +603,43 @@ Measured with `delia-transcription-bench file-run`, `scale` and `launch` built i
 | About 60 s after the ready save | 420 to 440 MB | 209 MB | 496 MB | 76 to 79 MB |
 | After `memory_pressure -l warn` reached the warn level | 51 MB | not run | not run | not run |
 
-The English hour took 899.5 s from Stop to ready (130.5 s transcribing, 768.7 s diarizing) and 2,031 CPU s, with 704 decodes, 9,707 words, 95 lines and 9 people; the Russian hour 1,380.0 s and 3,544 CPU s, with 656 decodes, 5,849 words, 9 people and 8 prints; the 2 h copy 1,452.1 s and 3,773 CPU s, with 1,406 decodes and 19,397 words: the counts measured at `4f53494`. The launch check (`launch`: both sets hashed again, then loaded) peaked at 146 MB.
+The English hour took 899.5 s from admission to the ready save (130.5 s transcribing, 768.7 s diarizing) and 2,031 CPU s, with 704 decodes, 9,707 words, 95 lines and 9 people; the Russian hour 1,380.0 s and 3,544 CPU s, with 656 decodes, 5,849 words, 9 people and 8 prints; the 2 h copy 1,452.1 s and 3,773 CPU s, with 1,406 decodes and 19,397 words: the counts measured at `4f53494`. The launch check (`launch`: both sets hashed again, then loaded) peaked at 146 MB.
+
+## System-stage decision
+
+The Mac transcription system stage is **provisionally accepted**. Every gate an agent can run passed. The gates that need the owner's hands, devices, `sudo` or another Mac were not run; they are owner-pending, never passes, and their results will update this decision: when they all pass it becomes accepted, and a failure rejects it. No UI acceptance and no Windows acceptance is claimed here, and capture's own hardware acceptance stays the owner's gate ([Capture acceptance](#capture-acceptance)).
+
+The decision covers the implementation at `d46185270c6b99aad1159eb0a0eac54c139a617f`: Parakeet Ultra (`parakeet-ultra-coreml`) for every language, Russian included, and the accepted sherpa-onnx 2.0.0 pyannote and CAM++ diarizer with the print fingerprint `64f52456…28ae`. Its index is `_prive/transcription/evidence.json` (SHA-256 `2eab2f0e325b2bd0c20f41adad90a46b25b57b5f4ef73e48e7e302d6e15cf584`), checked by `python3 tools/delia.py evidence _prive/transcription/evidence.json` ([The delia.py tool](../development/tools.md)), which prints `provisional`, the accepted limitation `real-boundary speaker-count` and the nine owner-pending workloads, and exits 1 until they pass. Every row has the model fingerprint `3fb04360…4ba7`, the one the bench records, and every artifact's SHA-256. The model releases were checked on 2026-11-08: the Parakeet Ultra revision was published 2026-09-24, the pyannote segmentation revision 2024-10-08, the CAM++ revision 2024-10-14 and sherpa-onnx 2.0.0 2026-10-23, all stable and at least 14 days old; FluidAudio 0.18.2 (2026-11-01) is the owner's authorized exception. A row measured at an older commit counts only through its written reason:
+
+| Measured at | Workloads | Why it holds for `d461852` |
+|---|---|---|
+| `fb8476e` | two-voices, ES2004a, EN2005a held out, TS3003b boundary, cross-part composite | The sherpa adapter, its gate test, `sherpa-diarizer-mac.json`, the model rows and the diarization settings are unchanged; the diarizer interface moved file unchanged, and `transcription-mac.json` changed only `diarizerAccepted`, by the acceptance, and the live measurement keys. |
+| `4f5e8a1` | HTTPS, `live-file`, hidden hour, catch-up, quiet, English and Russian hours, the 2 h run and open, the 10,000-note listing | Since then only the per-block autorelease pools of the WAV reader, the note codec, the model hash and the bench's own loops changed: memory is freed sooner, and the English hour and 2 h copy rerun with them gave the same decodes, words, lines, people and prints. `shared/config` is identical. |
+| `801b756` | Memory of a long run | Since then only the bench, its tests and scripts, the energy tool, the controller hardware test and the Debug-only app check changed; the relief call added after it was removed again. |
+| `d461852` | Overlapping turns kept untrimmed, a nonfinite print kept for temporal fallback, an empty part, a fatal inference failure | Measured there. |
+
+| Workload | Scope | Input | State | Result |
+|---|---|---|---|---|
+| Engine accuracy and energy ([Speech baseline](#speech-baseline)) | Engine only | Files | Measured | Ultra selected; 195.8 J median net per English hour on battery |
+| Diarizer gates ([Diarizer qualification](#diarizer-qualification)) | Diarizer only | Files | Measured | Pass; TS3003b's count of 7 for 4 people is an accepted limitation |
+| Live replay on meeting files ([Live transcript measurements](#live-transcript-measurements)) | Live path with the store | Files in real time, view visible | Measured | Word p95 5.33 to 5.70 s, at most 6 s |
+| `live-file` | Live path with the store and the transcript model | One file as both sources, in real time | Measured | Every reference word scored: p95 5.616 / 5.687 s |
+| `liveBothSourcesLatency` | Full system | Real microphone and process tap | **Not run (owner)** | None |
+| Catch-up after a view opens | Coordinator | Recorded tail; model reloaded (compiled Core ML cache already present, so no cold compile) or resident | Measured | First line p95 0.305 s, both sources p95 0.491 s |
+| Hidden hour, call counts | Coordinator | Accelerated 3,600 s replay | Measured | No live load, decode, read, timer wake or publication |
+| English and Russian hours, 2 h copy | Whole run after Stop, with the diarizer, from admission to the durable ready save | Files as both sources | Measured, loaded host | 1,237.8 s, 1,085.1 s and 981.6 s, upper bounds |
+| `stopWhileLiveLoadsKeepsCutoff` | Controller to durable ready | Real devices | **Not run (owner)** | None |
+| `-DeliaTranscriptionCheck` | The app: click to ready, then its quiet | Real devices | **Not run (owner)** | None |
+| Quiet after a run | The bench process | Files | Measured | 2 wakeups, 0.0008 CPU s in 600 s |
+| 2 h data-to-model open | Store and transcript model, no view | A fresh process: first open with the OS file cache not purged, then warm | Measured | 0.218 s first, 0.169 to 0.182 s warm |
+| 2 h note shown in a view | UI | None | **Not measured**: no view shows a transcript | None |
+| 10,000-note listing | Store | Debug | Measured | 0.916 s |
+| Memory ([Memory of a long run](#memory-of-a-long-run)) | Whole run | 16 GB Mac | Measured | Peak 569 MB for the English hour and 594 MB for the 2 h copy, 662 MB for the Russian hour at `817306e`; swap unchanged |
+| 8 GB Mac, macOS 26 | Whole system | None | **Not run (owner)** | None |
+| Energy: `english`, `russian`, `capture`, `hidden` | Whole run on battery | Files, real devices, paired hidden hour | **Not run (owner)** | None |
+
+Current limitations:
+- On the 2,210 s TS3003b the diarizer finds 7 persons for 4 people; the 3 extra persons hold 5 to 11 s each. Attribution passes at 92.79 %. A long meeting can show a few extra persons holding seconds each.
+- Only EN2005a has reference word times, so EN2004a, the Spanish set and the Russian set have no reference-matched live latency, only the latency of every published word.
+- No controlled energy comparison exists: the live and after-Stop energy estimates were taken while the Mac was in use and moved between AC and battery, so live against after-Stop energy is unverified.
+- The system hours ran on a host loaded by other work, so their wall times are upper bounds; a launch re-hash with a cold file cache was not measured.
