@@ -23,7 +23,7 @@ struct Sidebar: View {
                     ForEach(group.ids.compactMap { rows[$0] }) { row in NoteRow(row: row).tag(Selection.note(row.id)) }
                 }
             }
-            if library.unreadable > 0 { Text(S.notesUnreadable(String(library.unreadable))).font(.caption).foregroundStyle(.secondary) }
+            if library.unreadable > 0 { Text(S.noteUnreadable(String(library.unreadable))).font(.caption).foregroundStyle(.secondary) }
             Section {
                 ForEach(pages) { page in Label(page.title, systemImage: page.symbol).tag(Selection.page(page)) }
             }

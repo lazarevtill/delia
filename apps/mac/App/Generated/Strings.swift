@@ -98,15 +98,27 @@ enum S {
         return pick(en, ru)
     }
 
+    static func setupStepFreeSpace() -> String {
+        let en = "Checking for space on your Mac"
+        let ru = "Проверка свободного места на Mac"
+        return pick(en, ru)
+    }
+
     static func setupStepModelParakeet() -> String {
         let en = "Downloading the speech model"
         let ru = "Загрузка модели распознавания речи"
         return pick(en, ru)
     }
 
+    static func setupStepDownloadSpeech() -> String {
+        let en = "Downloading what Delia needs to transcribe"
+        let ru = "Загрузка того, что нужно Delia для расшифровки"
+        return pick(en, ru)
+    }
+
     static func setupStepLoadParakeet() -> String {
-        let en = "Loading the speech model"
-        let ru = "Загрузка модели речи в память"
+        let en = "Getting Delia ready to transcribe"
+        let ru = "Подготовка Delia к расшифровке"
         return pick(en, ru)
     }
 
@@ -194,6 +206,18 @@ enum S {
         return fill(pick(en, ru), [a0, a1])
     }
 
+    static func setupFailSpace(_ a0: String, _ a1: String) -> String {
+        let en = "Delia needs {0} free on your Mac and only {1} is free; make some space, then click Retry."
+        let ru = "Delia нужно {0} свободного места на Mac, а свободно только {1}; освободите место и нажмите «Повторить»."
+        return fill(pick(en, ru), [a0, a1])
+    }
+
+    static func setupFailSpaceUnknown() -> String {
+        let en = "Delia couldn't check the space on your Mac; click Retry."
+        let ru = "Delia не удалось проверить свободное место на Mac; нажмите «Повторить»."
+        return pick(en, ru)
+    }
+
     static func setupFailDownload(_ a0: String) -> String {
         let en = "Download failed: {0}"
         let ru = "Загрузка не удалась: {0}"
@@ -201,20 +225,20 @@ enum S {
     }
 
     static func setupFailModelDownload() -> String {
-        let en = "Delia couldn't download or open the model; click Retry when you're online."
-        let ru = "Delia не удалось скачать или открыть модель; нажмите «Повторить», когда будет интернет."
+        let en = "Delia couldn't download what it needs; click Retry when you're online."
+        let ru = "Delia не удалось скачать то, что ей нужно; нажмите «Повторить», когда будет интернет."
         return pick(en, ru)
     }
 
     static func setupFailModelMissing() -> String {
-        let en = "The model is no longer on this Mac; click Retry to download it again."
-        let ru = "Модели больше нет на этом Mac; нажмите «Повторить», чтобы скачать её снова."
+        let en = "Some of what Delia needs is gone from this Mac; click Retry to download it again."
+        let ru = "Части того, что нужно Delia, больше нет на этом Mac; нажмите «Повторить», чтобы скачать её снова."
         return pick(en, ru)
     }
 
     static func setupFailModelOpen() -> String {
-        let en = "Delia couldn't open the model; click Retry to set it up again."
-        let ru = "Delia не удалось открыть модель; нажмите «Повторить», чтобы подготовить её снова."
+        let en = "Delia couldn't finish getting ready; click Retry to try again."
+        let ru = "Delia не удалось закончить подготовку; нажмите «Повторить», чтобы попробовать снова."
         return pick(en, ru)
     }
 
@@ -506,6 +530,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func noteExport() -> String {
+        let en = "Export as Text…"
+        let ru = "Экспорт в текстовый файл…"
+        return pick(en, ru)
+    }
+
     static func notesExported(_ a0: String) -> String {
         let en = "Saved to {0}"
         let ru = "Сохранено: {0}"
@@ -533,6 +563,12 @@ enum S {
     static func notesUnreadable(_ a0: String) -> String {
         let en = "{0} notes could not be opened. Their files were left untouched."
         let ru = "Не удалось открыть заметок: {0}. Их файлы не тронуты."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func noteUnreadable(_ a0: String) -> String {
+        let en = "Delia couldn't open {0} notes, so it left their files as they are."
+        let ru = "Delia не удалось открыть заметки ({0}), поэтому их файлы остались как есть."
         return fill(pick(en, ru), [a0])
     }
 
@@ -570,6 +606,12 @@ enum S {
         let en = "The note could not be saved. {0}"
         let ru = "Не удалось сохранить заметку. {0}"
         return fill(pick(en, ru), [a0])
+    }
+
+    static func noteSaveFailed() -> String {
+        let en = "Delia couldn't save My notes, but your text stays here and is saved with your next change."
+        let ru = "Delia не удалось сохранить «Мои заметки», но текст остаётся здесь и сохранится при следующем изменении."
+        return pick(en, ru)
     }
 
     static func notesWarningInterrupted(_ a0: String) -> String {
@@ -650,9 +692,15 @@ enum S {
         return pick(en, ru)
     }
 
+    static func setupStepDownloadVoices() -> String {
+        let en = "Downloading what Delia needs to tell voices apart"
+        let ru = "Загрузка того, что нужно Delia, чтобы различать голоса"
+        return pick(en, ru)
+    }
+
     static func setupStepLoadDiarizer() -> String {
-        let en = "Loading speaker separation"
-        let ru = "Загрузка разделения голосов в память"
+        let en = "Getting Delia ready to tell voices apart"
+        let ru = "Подготовка Delia к различению голосов"
         return pick(en, ru)
     }
 
@@ -782,6 +830,18 @@ enum S {
         return fill(pick(en, ru), [a0])
     }
 
+    static func settingsShortcutInUse(_ a0: String) -> String {
+        let en = "Another app already uses {0}, so choose another shortcut."
+        let ru = "Сочетание {0} уже занято другой программой, поэтому выберите другое."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func settingsShortcutNotSaved() -> String {
+        let en = "Delia couldn't save the shortcut; try again."
+        let ru = "Delia не удалось сохранить сочетание клавиш; попробуйте ещё раз."
+        return pick(en, ru)
+    }
+
     static func notesLanguage() -> String {
         let en = "Language"
         let ru = "Язык"
@@ -846,6 +906,12 @@ enum S {
         let en = "Something went wrong: {0}"
         let ru = "Что-то пошло не так: {0}"
         return fill(pick(en, ru), [a0])
+    }
+
+    static func errorStartFailed() -> String {
+        let en = "Delia couldn't start; open it again to try once more."
+        let ru = "Delia не удалось запуститься; откройте её снова, чтобы попробовать ещё раз."
+        return pick(en, ru)
     }
 
     static func notesMeta(_ a0: String, _ a1: String) -> String {
@@ -921,8 +987,8 @@ enum S {
     }
 
     static func capturePending() -> String {
-        let en = "Transcription pending"
-        let ru = "Ожидает расшифровки"
+        let en = "Recording saved; the transcript comes next."
+        let ru = "Запись сохранена; дальше будет расшифровка."
         return pick(en, ru)
     }
 
@@ -957,14 +1023,14 @@ enum S {
     }
 
     static func captureMicDenied() -> String {
-        let en = "Microphone access is off. System Settings → Privacy & Security → Microphone."
-        let ru = "Доступ к микрофону выключен. Системные настройки → Конфиденциальность и безопасность → Микрофон."
+        let en = "Delia can't use the microphone until you allow it in System Settings."
+        let ru = "Delia не может использовать микрофон, пока вы не разрешите это в Системных настройках."
         return pick(en, ru)
     }
 
     static func captureSystemDenied() -> String {
-        let en = "System audio is unavailable. System Settings → Privacy & Security → Screen & System Audio Recording."
-        let ru = "Звук компьютера недоступен. Системные настройки → Конфиденциальность и безопасность → Запись экрана и системного аудио."
+        let en = "Delia can't record the call's sound until you allow it in System Settings."
+        let ru = "Delia не может записывать звук звонка, пока вы не разрешите это в Системных настройках."
         return pick(en, ru)
     }
 
@@ -993,8 +1059,8 @@ enum S {
     }
 
     static func notesErrorList() -> String {
-        let en = "Your notes could not be listed. Their files were left untouched."
-        let ru = "Не удалось показать список заметок. Их файлы не тронуты."
+        let en = "Delia couldn't show your notes, but their files are safe."
+        let ru = "Delia не удалось показать заметки, но их файлы в сохранности."
         return pick(en, ru)
     }
 
@@ -1017,8 +1083,8 @@ enum S {
     }
 
     static func noteLiveStopped() -> String {
-        let en = "Delia couldn't save the live transcript. The recording is safe."
-        let ru = "Delia не смогла сохранить живую расшифровку. Запись в сохранности."
+        let en = "The live transcript stopped, but the recording is safe."
+        let ru = "Живая расшифровка остановилась, но запись в сохранности."
         return pick(en, ru)
     }
 
@@ -1035,8 +1101,8 @@ enum S {
     }
 
     static func quitUnsavedBody() -> String {
-        let en = "Delia couldn't save your latest text in My notes. Try again, or quit and lose that text."
-        let ru = "Delia не смогла сохранить последний текст в «Моих заметках». Попробуйте ещё раз или выйдите, и этот текст пропадёт."
+        let en = "Your latest text in My notes isn't saved, so quitting now loses it."
+        let ru = "Последний текст в «Моих заметках» не сохранён, и при выходе сейчас он пропадёт."
         return pick(en, ru)
     }
 
@@ -1047,8 +1113,8 @@ enum S {
     }
 
     static func noteFailedRetry() -> String {
-        let en = "Delia couldn't finish this transcript. The recording is safe, so you can try again."
-        let ru = "Delia не смогла закончить расшифровку. Запись в сохранности, можно попробовать ещё раз."
+        let en = "Delia couldn't finish this transcript, but the recording is safe; click Retry."
+        let ru = "Delia не смогла закончить расшифровку, но запись в сохранности; нажмите «Повторить»."
         return pick(en, ru)
     }
 
@@ -1059,26 +1125,26 @@ enum S {
     }
 
     static func noteSetupFailed() -> String {
-        let en = "Delia couldn't finish setting up, so the transcript is waiting. Try again."
-        let ru = "Delia не смогла закончить настройку, поэтому расшифровка ждёт. Попробуйте ещё раз."
+        let en = "Delia couldn't finish getting ready, so the transcript is waiting; click Retry."
+        let ru = "Delia не смогла закончить подготовку, поэтому расшифровка ждёт; нажмите «Повторить»."
         return pick(en, ru)
     }
 
     static func noteExportUnsaved() -> String {
-        let en = "Delia couldn't save My notes, so nothing was exported. Try again in a moment."
-        let ru = "Delia не смогла сохранить «Мои заметки», поэтому ничего не экспортировано. Попробуйте ещё раз чуть позже."
+        let en = "Delia couldn't save My notes, so nothing was exported; try again in a moment."
+        let ru = "Delia не смогла сохранить «Мои заметки», поэтому ничего не экспортировано; попробуйте ещё раз чуть позже."
         return pick(en, ru)
     }
 
     static func noteExportFailed() -> String {
-        let en = "Delia couldn't save the file there. Try another folder."
-        let ru = "Delia не смогла сохранить файл туда. Выберите другую папку."
+        let en = "Delia couldn't save the file there; try another folder."
+        let ru = "Delia не смогла сохранить файл туда; выберите другую папку."
         return pick(en, ru)
     }
 
     static func noteActionFailed() -> String {
-        let en = "Delia couldn't do that just now. Try again in a moment."
-        let ru = "Delia не смогла сделать это сейчас. Попробуйте ещё раз чуть позже."
+        let en = "Delia couldn't do that just now; try again in a moment."
+        let ru = "Delia не смогла сделать это сейчас; попробуйте ещё раз чуть позже."
         return pick(en, ru)
     }
 

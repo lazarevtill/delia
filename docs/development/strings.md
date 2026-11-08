@@ -54,10 +54,14 @@ Accessors choose a language at each call: Russian when it starts with `ru`, othe
 4. Use the accessor in the source.
 5. Run `python tools/delia.py check`. [The delia.py tool](tools.md) lists what the strings check reports.
 
+## Plain words on the Mac
+
+Every string the Mac shows, in English and in Russian, is at most one plain sentence with at most one action, with no technical word and no code, so a user who is not technical reads what happened and what to do. `tools/tests/test_mac_plain_language.py` checks each catalog entry the Mac shows, one scoped to the Mac and called as `S.<name>` from `apps/mac/App`, against `shared/config/plain-language.json`: `words` are whole words in any case (model, device, input, WAV, diarizer, ASR, chunk, codec, disk, Markdown and their plurals), `stems` are Russian word starts (модел, устройств, диариз, чанк, кодек, диск), and `code` is the pattern of a fixed code such as `model-unavailable`; a second sentence fails too. The same test fails when a Mac source reads `localizedDescription`, so no system error text reaches the screen; the log keeps only codes. Where a shared text does not pass, the Mac has its own Mac-only key and the Windows text stays as it is: `setup.step.free-space`, `setup.step.download-speech`, `setup.step.download-voices`, `setup.fail.space`, `setup.fail.space-unknown`, `note.unreadable`, `note.save-failed`, `note.export`, `settings.shortcut.in-use`, `settings.shortcut.not-saved` and `error.start-failed`.
+
 ## Never build keys at run time
 
 Keys are literal. Write the accessor out where the text is shown, as in `S.trayOpen()`. Never look a text up by a computed name such as `S[name]` or `"setup.state." + state`. To choose a text by state, `switch` over the states and call a different accessor in each branch.
 
 The check scans literal accessor names across apps, including comments and tests; it does not scope use scanning by platform, prove runtime use or reject hardcoded text. A key that is only built at run time looks unused, and the check reports it.
 
-User text, model output, device names and OS errors do not come from the catalog. The export filename fallback `Delia notes` is also hardcoded in `apps/windows/shell/src/notes.rs`; the catalog-only rule is not fully enforced.
+User text, model output and device names do not come from the catalog, nor do the OS errors Windows shows; the Mac shows none. The export filename fallback `Delia notes` is also hardcoded in `apps/windows/shell/src/notes.rs`; the catalog-only rule is not fully enforced.

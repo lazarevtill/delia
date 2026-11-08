@@ -47,7 +47,7 @@ struct NotePage: View {
                         }
                         .focused($editing)
                         .accessibilityLabel(S.notesMyNotes())
-                    if runtime.saver.failed.contains(note.header.id) { Text(S.notesErrorSaveFailed(S.notesMyNotesKept())).font(.caption) }
+                    if runtime.saver.failed.contains(note.header.id) { Text(S.noteSaveFailed()).font(.caption) }
                     if !runtime.ui.noteMessage.isEmpty { Text(runtime.ui.noteMessage).font(.caption) }
                     if narrow && runtime.ui.showTranscript { TranscriptView(runtime: runtime, noteID: note.header.id).frame(minHeight: 200) }
                 }
@@ -60,7 +60,7 @@ struct NotePage: View {
             }
             .toolbar {
                 Toggle(S.noteTranscriptShow(), systemImage: "text.quote", isOn: Binding(get: { runtime.ui.showTranscript }, set: { runtime.ui.showTranscript = $0 }))
-                Button(S.notesActionExport(), systemImage: "square.and.arrow.up") {
+                Button(S.noteExport(), systemImage: "square.and.arrow.up") {
                     Task { runtime.ui.noteMessage = await exportNote(note, runtime: runtime, window: NSApp.keyWindow) ?? "" }
                 }
                 .disabled(!canExport(note.header))

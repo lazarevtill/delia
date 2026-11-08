@@ -178,14 +178,16 @@ final class SetupController {
             case nil: .failed(id, S.setupFailOsUnknown(actual))
             }
         case "disk-space":
-            // R12: the free bytes on the data folder's volume against the minimum, or what macOS said.
+            // R12: the free bytes on the data folder's volume against the minimum; a read that fails says one plain
+            // sentence, and only its code goes to the log.
             do {
                 let free = try freeBytes(dir.root)
                 return enoughDisk(free, config.minFreeDiskBytes)
                     ? .finished(id)
-                    : .failed(id, S.setupFailDisk(gigabytesText(config.minFreeDiskBytes), gigabytesText(free)))
+                    : .failed(id, S.setupFailSpace(gigabytesText(config.minFreeDiskBytes), gigabytesText(free)))
             } catch {
-                return .failed(id, error.localizedDescription)
+                log.error("free-space-read \((error as NSError).code, privacy: .public)")
+                return .failed(id, S.setupFailSpaceUnknown())
             }
         default:
             preconditionFailure("every step in steps has a case in run")

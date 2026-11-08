@@ -114,7 +114,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 || UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") { exit(1) }
             NSApp.activate()
             let alert = NSAlert(); alert.messageText = S.appName()
-            alert.informativeText = S.errorUnexpected(error.localizedDescription); alert.runModal(); exit(1)
+            alert.informativeText = S.errorStartFailed(); alert.runModal(); exit(1)
         }
     }
 }
@@ -195,8 +195,9 @@ private struct TrayLabel: View {
         Task {
             do { try await runtime.recording.launch() }
             catch {
+                appLog.error("launch-failed \((error as NSError).code, privacy: .public)")
                 showWindow()
-                let alert = NSAlert(); alert.messageText = S.appName(); alert.informativeText = S.errorUnexpected(error.localizedDescription)
+                let alert = NSAlert(); alert.messageText = S.appName(); alert.informativeText = S.errorStartFailed()
                 alert.runModal(); NSApp.terminate(nil); return
             }
             // One listing, after recovery saved its notes; while setup was not complete at launch and there is no

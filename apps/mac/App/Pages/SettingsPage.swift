@@ -33,7 +33,7 @@ struct SettingsPage: View {
             // A shortcut that could not be registered is tried again each time Settings shows.
             guard runtime.hotKeys.current == nil else { return }
             runtime.installHotKey()
-            problem = runtime.hotKeys.current == nil ? S.settingsShortcutTaken(runtime.recordShortcut.display) : nil
+            problem = runtime.hotKeys.current == nil ? S.settingsShortcutInUse(runtime.recordShortcut.display) : nil
         }
     }
     /// Registered first, saved while both registrations exist, then the old one is released (recording R28).
@@ -41,8 +41,8 @@ struct SettingsPage: View {
         Task {
             switch await runtime.hotKeys.use(shortcut, persist: { try await runtime.appSettings.update { $0.recordShortcut = shortcut } }) {
             case nil: problem = nil
-            case .persist?: problem = S.settingsErrorSave(S.settingsShortcut())
-            case .taken?, .handler?: problem = S.settingsShortcutTaken(shortcut.display)
+            case .persist?: problem = S.settingsShortcutNotSaved()
+            case .taken?, .handler?: problem = S.settingsShortcutInUse(shortcut.display)
             }
         }
     }

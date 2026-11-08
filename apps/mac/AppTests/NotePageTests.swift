@@ -272,7 +272,7 @@ import Testing
     #expect(missing.text == S.notesErrorAudioMissing() && !missing.retry)
     let texts = [S.noteFailedRetry(), S.notesErrorAudioMissing(), S.noteLiveStopped(), S.noteWaitingSetup(), S.noteSetupFailed(),
                  S.noteExportUnsaved(), S.noteExportFailed(), S.noteActionFailed(), S.quitUnsavedTitle(), S.quitUnsavedBody(),
-                 S.noteLanguageAuto(), S.noteLanguageRu(), S.noteRetranscribe(), S.notesErrorSaveFailed(S.notesMyNotesKept()),
+                 S.noteLanguageAuto(), S.noteLanguageRu(), S.noteRetranscribe(), S.noteSaveFailed(),
                  warningText(.disconnected, name: S.recordSourceMicrophone())]
     let technical = ["device", "input", "wav", "diariz", "asr", "model", "chunk", "parakeet", "gigaam", "disk", "-failed", "устройств", "модел", "диск"]
     for text in texts { #expect(!technical.contains { text.lowercased().contains($0) }, "\(text)") }

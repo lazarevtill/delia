@@ -91,3 +91,14 @@ import DeliaStore
     let saved=try loadSetupState(dir)
     #expect(saved["load-parakeet"] == .skipped);#expect(saved["model-parakeet"] == .done)
 }
+// spec: setup R12: on the Mac, a free-space read that fails says one plain sentence, never macOS's own error text
+@Test @MainActor func aFreeSpaceReadThatFailsSaysOnePlainSentence() async throws {
+    let dir=try tempDir();defer{try? FileManager.default.removeItem(at:dir.root)}
+    try saveSetupState(dir,["os-version","mic-test","system-audio-test"].map{($0,StepState.done)})
+    let setup=try SetupController(dir:dir,config:SetupConfig(maxParallel:2,minFreeDiskBytes:0,minVersions:.init(macos:"26.0.0")))
+    try FileManager.default.removeItem(at:dir.root) // the data folder's volume can no longer be read
+    setup.start()
+    let limit=ContinuousClock.now + .seconds(10)
+    while case .running? = setup.states.first(where:{$0.0=="disk-space"})?.1, ContinuousClock.now<limit {try await Task.sleep(for:.milliseconds(10))}
+    #expect(setup.states.first{$0.0=="disk-space"}?.1 == .failed(S.setupFailSpaceUnknown()))
+}

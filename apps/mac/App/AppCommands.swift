@@ -14,7 +14,7 @@ struct AppCommands: Commands {
             Button(runtime.recording.state == .idle ? S.recordStart() : S.recordStop()) { toggleRecording(runtime, runtime.library) }
                 .keyboardShortcut("r")
                 .disabled(runtime.recording.state == .stopping)
-            Button(S.notesActionExport()) {
+            Button(S.noteExport()) {
                 guard let note = runtime.library.selected else { return }
                 Task { runtime.ui.noteMessage = await exportNote(note, runtime: runtime, window: NSApp.keyWindow) ?? "" }
             }

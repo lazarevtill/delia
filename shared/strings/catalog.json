@@ -55,13 +55,27 @@
       "en": "Checking free disk space",
       "ru": "Проверка свободного места"
     },
+    "setup.step.free-space": {
+      "en": "Checking for space on your Mac",
+      "ru": "Проверка свободного места на Mac",
+      "platforms": [
+        "mac"
+      ]
+    },
     "setup.step.model-parakeet": {
       "en": "Downloading the speech model",
       "ru": "Загрузка модели распознавания речи"
     },
+    "setup.step.download-speech": {
+      "en": "Downloading what Delia needs to transcribe",
+      "ru": "Загрузка того, что нужно Delia для расшифровки",
+      "platforms": [
+        "mac"
+      ]
+    },
     "setup.step.load-parakeet": {
-      "en": "Loading the speech model",
-      "ru": "Загрузка модели речи в память",
+      "en": "Getting Delia ready to transcribe",
+      "ru": "Подготовка Delia к расшифровке",
       "platforms": [
         "mac"
       ]
@@ -122,27 +136,41 @@
       "en": "Needs {0} free on the data folder's disk; {1} is free.",
       "ru": "Нужно {0} свободного места на диске с папкой данных; свободно {1}."
     },
+    "setup.fail.space": {
+      "en": "Delia needs {0} free on your Mac and only {1} is free; make some space, then click Retry.",
+      "ru": "Delia нужно {0} свободного места на Mac, а свободно только {1}; освободите место и нажмите «Повторить».",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "setup.fail.space-unknown": {
+      "en": "Delia couldn't check the space on your Mac; click Retry.",
+      "ru": "Delia не удалось проверить свободное место на Mac; нажмите «Повторить».",
+      "platforms": [
+        "mac"
+      ]
+    },
     "setup.fail.download": {
       "en": "Download failed: {0}",
       "ru": "Загрузка не удалась: {0}"
     },
     "setup.fail.model-download": {
-      "en": "Delia couldn't download or open the model; click Retry when you're online.",
-      "ru": "Delia не удалось скачать или открыть модель; нажмите «Повторить», когда будет интернет.",
+      "en": "Delia couldn't download what it needs; click Retry when you're online.",
+      "ru": "Delia не удалось скачать то, что ей нужно; нажмите «Повторить», когда будет интернет.",
       "platforms": [
         "mac"
       ]
     },
     "setup.fail.model-missing": {
-      "en": "The model is no longer on this Mac; click Retry to download it again.",
-      "ru": "Модели больше нет на этом Mac; нажмите «Повторить», чтобы скачать её снова.",
+      "en": "Some of what Delia needs is gone from this Mac; click Retry to download it again.",
+      "ru": "Части того, что нужно Delia, больше нет на этом Mac; нажмите «Повторить», чтобы скачать её снова.",
       "platforms": [
         "mac"
       ]
     },
     "setup.fail.model-open": {
-      "en": "Delia couldn't open the model; click Retry to set it up again.",
-      "ru": "Delia не удалось открыть модель; нажмите «Повторить», чтобы подготовить её снова.",
+      "en": "Delia couldn't finish getting ready; click Retry to try again.",
+      "ru": "Delia не удалось закончить подготовку; нажмите «Повторить», чтобы попробовать снова.",
       "platforms": [
         "mac"
       ]
@@ -373,6 +401,13 @@
       "en": "Export as Markdown",
       "ru": "Экспорт в Markdown"
     },
+    "note.export": {
+      "en": "Export as Text…",
+      "ru": "Экспорт в текстовый файл…",
+      "platforms": [
+        "mac"
+      ]
+    },
     "notes.exported": {
       "en": "Saved to {0}",
       "ru": "Сохранено: {0}"
@@ -392,6 +427,13 @@
     "notes.unreadable": {
       "en": "{0} notes could not be opened. Their files were left untouched.",
       "ru": "Не удалось открыть заметок: {0}. Их файлы не тронуты."
+    },
+    "note.unreadable": {
+      "en": "Delia couldn't open {0} notes, so it left their files as they are.",
+      "ru": "Delia не удалось открыть заметки ({0}), поэтому их файлы остались как есть.",
+      "platforms": [
+        "mac"
+      ]
     },
     "notes.error.audio-missing": {
       "en": "The recording of this call is gone.",
@@ -416,6 +458,13 @@
     "notes.error.save-failed": {
       "en": "The note could not be saved. {0}",
       "ru": "Не удалось сохранить заметку. {0}"
+    },
+    "note.save-failed": {
+      "en": "Delia couldn't save My notes, but your text stays here and is saved with your next change.",
+      "ru": "Delia не удалось сохранить «Мои заметки», но текст остаётся здесь и сохранится при следующем изменении.",
+      "platforms": [
+        "mac"
+      ]
     },
     "notes.warning.interrupted": {
       "en": "{0}: the audio was interrupted; some may be missing.",
@@ -469,9 +518,16 @@
       "en": "Downloading the voice separation model",
       "ru": "Загрузка модели разделения голосов"
     },
+    "setup.step.download-voices": {
+      "en": "Downloading what Delia needs to tell voices apart",
+      "ru": "Загрузка того, что нужно Delia, чтобы различать голоса",
+      "platforms": [
+        "mac"
+      ]
+    },
     "setup.step.load-diarizer": {
-      "en": "Loading speaker separation",
-      "ru": "Загрузка разделения голосов в память",
+      "en": "Getting Delia ready to tell voices apart",
+      "ru": "Подготовка Delia к различению голосов",
       "platforms": [
         "mac"
       ]
@@ -584,6 +640,20 @@
       "en": "Another program uses {0}, so it does nothing in Delia. Choose another shortcut.",
       "ru": "Сочетание {0} занято другой программой, поэтому в Delia оно не работает. Выберите другое."
     },
+    "settings.shortcut.in-use": {
+      "en": "Another app already uses {0}, so choose another shortcut.",
+      "ru": "Сочетание {0} уже занято другой программой, поэтому выберите другое.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.shortcut.not-saved": {
+      "en": "Delia couldn't save the shortcut; try again.",
+      "ru": "Delia не удалось сохранить сочетание клавиш; попробуйте ещё раз.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "notes.language": {
       "en": "Language",
       "ru": "Язык"
@@ -634,6 +704,13 @@
     "error.unexpected": {
       "en": "Something went wrong: {0}",
       "ru": "Что-то пошло не так: {0}"
+    },
+    "error.start-failed": {
+      "en": "Delia couldn't start; open it again to try once more.",
+      "ru": "Delia не удалось запуститься; откройте её снова, чтобы попробовать ещё раз.",
+      "platforms": [
+        "mac"
+      ]
     },
     "notes.meta": {
       "en": "{0} · {1} min",
@@ -687,8 +764,8 @@
       ]
     },
     "capture.pending": {
-      "en": "Transcription pending",
-      "ru": "Ожидает расшифровки",
+      "en": "Recording saved; the transcript comes next.",
+      "ru": "Запись сохранена; дальше будет расшифровка.",
       "platforms": [
         "mac"
       ]
@@ -729,15 +806,15 @@
       ]
     },
     "capture.mic-denied": {
-      "en": "Microphone access is off. System Settings → Privacy & Security → Microphone.",
-      "ru": "Доступ к микрофону выключен. Системные настройки → Конфиденциальность и безопасность → Микрофон.",
+      "en": "Delia can't use the microphone until you allow it in System Settings.",
+      "ru": "Delia не может использовать микрофон, пока вы не разрешите это в Системных настройках.",
       "platforms": [
         "mac"
       ]
     },
     "capture.system-denied": {
-      "en": "System audio is unavailable. System Settings → Privacy & Security → Screen & System Audio Recording.",
-      "ru": "Звук компьютера недоступен. Системные настройки → Конфиденциальность и безопасность → Запись экрана и системного аудио.",
+      "en": "Delia can't record the call's sound until you allow it in System Settings.",
+      "ru": "Delia не может записывать звук звонка, пока вы не разрешите это в Системных настройках.",
       "platforms": [
         "mac"
       ]
@@ -771,8 +848,8 @@
       ]
     },
     "notes.error.list": {
-      "en": "Your notes could not be listed. Their files were left untouched.",
-      "ru": "Не удалось показать список заметок. Их файлы не тронуты.",
+      "en": "Delia couldn't show your notes, but their files are safe.",
+      "ru": "Delia не удалось показать заметки, но их файлы в сохранности.",
       "platforms": [
         "mac"
       ]
@@ -799,8 +876,8 @@
       ]
     },
     "note.live.stopped": {
-      "en": "Delia couldn't save the live transcript. The recording is safe.",
-      "ru": "Delia не смогла сохранить живую расшифровку. Запись в сохранности.",
+      "en": "The live transcript stopped, but the recording is safe.",
+      "ru": "Живая расшифровка остановилась, но запись в сохранности.",
       "platforms": [
         "mac"
       ]
@@ -820,8 +897,8 @@
       ]
     },
     "quit.unsaved.body": {
-      "en": "Delia couldn't save your latest text in My notes. Try again, or quit and lose that text.",
-      "ru": "Delia не смогла сохранить последний текст в «Моих заметках». Попробуйте ещё раз или выйдите, и этот текст пропадёт.",
+      "en": "Your latest text in My notes isn't saved, so quitting now loses it.",
+      "ru": "Последний текст в «Моих заметках» не сохранён, и при выходе сейчас он пропадёт.",
       "platforms": [
         "mac"
       ]
@@ -834,8 +911,8 @@
       ]
     },
     "note.failed.retry": {
-      "en": "Delia couldn't finish this transcript. The recording is safe, so you can try again.",
-      "ru": "Delia не смогла закончить расшифровку. Запись в сохранности, можно попробовать ещё раз.",
+      "en": "Delia couldn't finish this transcript, but the recording is safe; click Retry.",
+      "ru": "Delia не смогла закончить расшифровку, но запись в сохранности; нажмите «Повторить».",
       "platforms": [
         "mac"
       ]
@@ -848,29 +925,29 @@
       ]
     },
     "note.setup-failed": {
-      "en": "Delia couldn't finish setting up, so the transcript is waiting. Try again.",
-      "ru": "Delia не смогла закончить настройку, поэтому расшифровка ждёт. Попробуйте ещё раз.",
+      "en": "Delia couldn't finish getting ready, so the transcript is waiting; click Retry.",
+      "ru": "Delia не смогла закончить подготовку, поэтому расшифровка ждёт; нажмите «Повторить».",
       "platforms": [
         "mac"
       ]
     },
     "note.export.unsaved": {
-      "en": "Delia couldn't save My notes, so nothing was exported. Try again in a moment.",
-      "ru": "Delia не смогла сохранить «Мои заметки», поэтому ничего не экспортировано. Попробуйте ещё раз чуть позже.",
+      "en": "Delia couldn't save My notes, so nothing was exported; try again in a moment.",
+      "ru": "Delia не смогла сохранить «Мои заметки», поэтому ничего не экспортировано; попробуйте ещё раз чуть позже.",
       "platforms": [
         "mac"
       ]
     },
     "note.export.failed": {
-      "en": "Delia couldn't save the file there. Try another folder.",
-      "ru": "Delia не смогла сохранить файл туда. Выберите другую папку.",
+      "en": "Delia couldn't save the file there; try another folder.",
+      "ru": "Delia не смогла сохранить файл туда; выберите другую папку.",
       "platforms": [
         "mac"
       ]
     },
     "note.action.failed": {
-      "en": "Delia couldn't do that just now. Try again in a moment.",
-      "ru": "Delia не смогла сделать это сейчас. Попробуйте ещё раз чуть позже.",
+      "en": "Delia couldn't do that just now; try again in a moment.",
+      "ru": "Delia не смогла сделать это сейчас; попробуйте ещё раз чуть позже.",
       "platforms": [
         "mac"
       ]
