@@ -103,6 +103,11 @@ import Observation
         switch change {
         case .changed(let note):
             if selected?.header.id == note.header.id { selected = note }
+            else if selected == nil, selection == .note(note.header.id) {
+                // The note's read is still running and may have taken it before this save: the save wins and the read
+                // is dropped, so reopening a note never brings back My notes saved over (note R12).
+                loadToken = UUID(); selected = note; loadFailed = nil; didSelect(note)
+            }
             guard let index = rows.firstIndex(where: { $0.id == note.header.id }) else {
                 rows.insert(ListedNote(header: note.header, audioKept: false), at: 0); return true
             }

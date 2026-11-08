@@ -197,3 +197,25 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     library.noteChanged(recording)
     #expect(library.lastCallID == recording.header.id)
 }
+
+// spec: note R12: a My notes save published while the note's read is held wins over that older read, so reopening a
+// note never brings back text that was saved over
+@MainActor @Test(.timeLimit(.minutes(1))) func aSavePublishedWhileTheReadIsHeldWinsOverTheOlderRead() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var note = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-08 09:00", status: .ready)
+    note.body.myNotes = "old"; try await store.save(note)
+    let read = AsyncGate(), gate = AsyncGate()
+    // The read takes the note as it is, then waits.
+    let library = NotesLibrary(store: store, load: { id in let note = try await store.load(id); await read.open(); await gate.wait(); return note })
+    let saver = NoteSaver(store: store, delayMs: 60_000)
+    saver.saved = { library.noteChanged($0) }
+    saver.typed(id: "1", text: "new") // typed before the note is opened again
+    let opening = Task { await library.select("1") }
+    await read.wait() // the read holds the old text
+    await saver.flush() // the save lands and is published while the page has no note yet
+    #expect(!saver.hasPending && library.selected?.body.myNotes == "new")
+    await gate.open(); await opening.value
+    #expect(library.selected?.body.myNotes == "new" && library.loadFailed == nil)
+    #expect(saver.text(for: "1", stored: library.selected?.body.myNotes ?? "") == "new")
+}
