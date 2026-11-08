@@ -61,7 +61,8 @@ struct MicrophoneLines: View {
             .font(.caption).foregroundStyle(.secondary)
             .task(id: standIn.deviceUID) { await list.refresh() } // the plain name of the device recording now
         }
-        if let tipNote, ui.tipNote == tipNote, !settings.tipHeadphonesDismissed, list.headphonesTip(chosen: settings.microphone?.uid) {
+        let tipDue = !settings.tipHeadphonesDismissed && list.headphonesTip(chosen: settings.microphone?.uid)
+        if let tipNote, ui.tipNote == tipNote, tipDue {
             HStack {
                 Text(S.tipHeadphones()).font(.caption).foregroundStyle(.secondary)
                 Button { runtime.choose { $0.tipHeadphonesDismissed = true } } label: { Image(systemName: "xmark") }
@@ -69,9 +70,14 @@ struct MicrophoneLines: View {
             }
         }
         Color.clear.frame(width: 0, height: 0)
-            .onAppear { if let tipNote { ui.tipAppeared(tipNote) } }
-            .onChange(of: tipNote) { old, new in if let old { ui.tipDisappeared(old) }; if let new { ui.tipAppeared(new) } }
-            .onDisappear { if let tipNote { ui.tipDisappeared(tipNote) } }
+            // A note counts as having seen the tip only once it was shown there.
+            .onAppear { if let tipNote, tipDue { runtime.tipAppeared(tipNote) } }
+            .onChange(of: tipNote) { old, new in
+                if let old { runtime.tipDisappeared(old) }
+                if let new, tipDue { runtime.tipAppeared(new) }
+            }
+            .onChange(of: tipDue) { _, due in if due, let tipNote { runtime.tipAppeared(tipNote) } }
+            .onDisappear { if let tipNote { runtime.tipDisappeared(tipNote) } }
     }
 }
 

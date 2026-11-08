@@ -80,3 +80,16 @@ extension AppRuntime {
         catch { appLog.error("settings-save-failed"); recording.choiceNotSaved() }
     }
 }
+
+extension AppRuntime {
+    /// The headphones tip shows once per note (recording R41): the first time that note's controls appear with the tip
+    /// due, until they go. The notes that saw it are kept in `settings.json`, only while they can still show controls
+    /// (a draft or the recording), so the list stays short; the save runs off the main thread.
+    func tipAppeared(_ id: String) {
+        guard !appSettings.value.tipHeadphonesNotes.contains(id) else { return }
+        let open = Set(library.rows.filter { isDraft($0.header) || $0.header.status == .recording }.map(\.id))
+        appSettings.keep { $0.tipHeadphonesNotes = $0.tipHeadphonesNotes.filter(open.contains) + [id] }
+        ui.tipNote = id
+    }
+    func tipDisappeared(_ id: String) { if ui.tipNote == id { ui.tipNote = nil } }
+}

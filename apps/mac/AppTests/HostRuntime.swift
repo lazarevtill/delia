@@ -26,6 +26,7 @@ import Foundation
         func json<T: Decodable>(_ path: String) throws -> T { try JSONDecoder().decode(T.self, from: data(path)) }
         // MascotResources reads one bundle folder, as the app's resources are.
         let bundle = dir.root.appending(path: "bundle", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: bundle) // a second runtime over the same folder stands for a relaunch
         try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
         for path in ["brand/mascot/delia-base.svg", "brand/mascot/delia-recording.svg", "brand/mascot/delia-ready.svg",
                      "brand/tokens/delia-colours.json", "config/presence.json"] {

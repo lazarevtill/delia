@@ -15,9 +15,11 @@ struct MacSettings: Codable, Equatable, Sendable {
     var microphone: ChosenMicrophone?
     var recordCallSound = true
     var tipHeadphonesDismissed = false
+    /// The notes that have shown the headphones tip, kept only while they are drafts or being recorded (recording R41).
+    var tipHeadphonesNotes: [String] = []
     init() {}
     private enum CodingKeys: String, CodingKey {
-        case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed
+        case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -28,6 +30,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         microphone = try c.decodeIfPresent(ChosenMicrophone.self, forKey: .microphone)
         recordCallSound = try c.decodeIfPresent(Bool.self, forKey: .recordCallSound) ?? true
         tipHeadphonesDismissed = try c.decodeIfPresent(Bool.self, forKey: .tipHeadphonesDismissed) ?? false
+        tipHeadphonesNotes = try c.decodeIfPresent([String].self, forKey: .tipHeadphonesNotes) ?? []
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -38,6 +41,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(microphone, forKey: .microphone)
         try c.encode(recordCallSound, forKey: .recordCallSound)
         try c.encode(tipHeadphonesDismissed, forKey: .tipHeadphonesDismissed)
+        try c.encode(tipHeadphonesNotes, forKey: .tipHeadphonesNotes)
     }
 }
 
@@ -45,6 +49,8 @@ struct MacSettings: Codable, Equatable, Sendable {
     private(set) var value: MacSettings
     private let file: URL
     private let writable: Bool
+    private let disk = SettingsDisk()
+    private var sequence = 0
 
     /// A missing file is the defaults. An invalid one is renamed `.bad` and the defaults apply. One that cannot be
     /// read, or an invalid one that cannot be renamed, is left alone; the defaults apply and saves are refused for
@@ -80,8 +86,36 @@ struct MacSettings: Codable, Equatable, Sendable {
         var next = value; change(&next)
         guard next != value else { return }
         guard writable else { throw CocoaError(.fileWriteNoPermission) }
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        try writeAtomic(try encoder.encode(next) + Data("\n".utf8), to: file)
+        sequence += 1
+        try disk.write(next, sequence: sequence, to: file)
         value = next
+    }
+    /// Delia's own bookkeeping, not the user's choice: taken at once and saved off the main thread; a save that fails is
+    /// logged, and the next save writes it.
+    func keep(_ change: (inout MacSettings) -> Void) {
+        var next = value; change(&next)
+        guard next != value else { return }
+        value = next
+        guard writable else { return }
+        sequence += 1
+        let disk = disk, file = file, sequence = sequence
+        Task.detached(priority: .utility) {
+            do { try disk.write(next, sequence: sequence, to: file) } catch { log.error("settings-keep-failed") }
+        }
+    }
+}
+
+/// The file's writes, one at a time and never older than the last one written, so a save off the main thread never
+/// puts back a value a later save replaced.
+private final class SettingsDisk: @unchecked Sendable {
+    private let lock = NSLock()
+    private var written = 0
+    func write(_ settings: MacSettings, sequence: Int, to file: URL) throws {
+        try lock.withLock {
+            guard sequence > written else { return }
+            let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+            try writeAtomic(try encoder.encode(settings) + Data("\n".utf8), to: file)
+            written = sequence
+        }
     }
 }

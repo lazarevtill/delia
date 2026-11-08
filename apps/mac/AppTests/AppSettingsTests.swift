@@ -224,15 +224,26 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     #expect(list.standIn("BuiltInMicrophoneDevice") == S.microphoneMacbook() && list.standIn("agg") == nil && list.standIn(nil) == nil)
 }
 
-// The headphones tip shows once per note: the first time that note's controls appear, until they go.
+// The headphones tip shows once per note, also across launches: the notes that saw it are kept in settings.json, saved
+// off the main thread, and only while they can still show controls (a draft or the recording).
 // spec: recording R41
-@MainActor @Test func theHeadphonesTipShowsOncePerNote() {
-    let ui = UIState()
-    ui.tipAppeared("a"); #expect(ui.tipNote == "a")
-    ui.tipDisappeared("b"); #expect(ui.tipNote == "a")
-    ui.tipDisappeared("a"); #expect(ui.tipNote == nil)
-    ui.tipAppeared("a"); #expect(ui.tipNote == nil)
-    ui.tipAppeared("b"); #expect(ui.tipNote == "b")
+@MainActor @Test(.timeLimit(.minutes(1))) func theHeadphonesTipShowsOncePerNoteAcrossLaunches() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir)
+    let draft = try await runtime.recording.store.create(startMs: 1, title: "d", startLocal: "2026-11-06 09:00", status: .ready)
+    await runtime.library.reload()
+    let id = draft.header.id
+    runtime.tipAppeared("gone"); #expect(runtime.ui.tipNote == "gone")
+    runtime.tipDisappeared("gone"); #expect(runtime.ui.tipNote == nil)
+    runtime.tipAppeared(id); #expect(runtime.ui.tipNote == id)
+    runtime.tipDisappeared("other"); #expect(runtime.ui.tipNote == id)
+    runtime.tipDisappeared(id)
+    runtime.tipAppeared(id); #expect(runtime.ui.tipNote == nil) // once per note
+    var saved: [String] = []
+    for _ in 0..<1000 { saved = AppSettings(dir: dir).value.tipHeadphonesNotes; if saved == [id] { break }; try await Task.sleep(for: .milliseconds(2)) }
+    #expect(saved == [id]) // "gone" is no draft, so it was dropped when the draft saw the tip
+    let relaunched = try AppRuntime(dir: dir)
+    relaunched.tipAppeared(id); #expect(relaunched.ui.tipNote == nil)
 }
 
 // The controls' warnings and the muted microphone are plain and the Mac's own: no device, disk or Windows.
