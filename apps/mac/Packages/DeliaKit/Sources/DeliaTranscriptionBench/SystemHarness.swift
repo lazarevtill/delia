@@ -20,7 +20,11 @@ public struct Distribution: Codable, Equatable, Sendable {
         p95 = s[Int(ceil(Double(count) * 0.95)) - 1]; maximum = s.last!
     }
 }
-public struct WordPublication: Codable, Sendable { public let source: String, id: Int, start: Double, end: Double, published: Double }
+/// A live word's first publication. Its text is kept for scoring against a reference and never encoded.
+public struct WordPublication: Encodable, Sendable {
+    public let source: String, id: Int, text: String, start: Double, end: Double, published: Double
+    enum CodingKeys: String, CodingKey { case source, id, start, end, published }
+}
 /// Each live word's first publication; a word's latency runs from its end on the recording to that publication.
 public actor LiveTrace {
     private var seen: [CaptureSource: Set<Int>] = [:], rows: [WordPublication] = []
@@ -29,12 +33,13 @@ public actor LiveTrace {
     public func observe(_ source: CaptureSource, _ words: [LiveWord], at: Double) {
         for item in words where !(seen[source] ?? []).contains(item.id) {
             seen[source, default: []].insert(item.id)
-            rows.append(WordPublication(source: source.rawValue, id: item.id, start: item.word.start, end: item.word.end, published: at))
+            rows.append(WordPublication(source: source.rawValue, id: item.id, text: item.word.text, start: item.word.start, end: item.word.end, published: at))
         }
     }
     public func gap(_ samples: Int) { gaps += samples }
     public func blank(_ samples: Int) { blankSamples += samples }
     /// Both sources' latencies; a dropped sample or a source without words is no measurement.
+    var words: [WordPublication] { rows }
     public func report() throws -> LiveReport {
         guard gaps == 0 else { throw MetricError.invalid }
         let summaries = try CaptureSource.allCases.map { source in
@@ -45,7 +50,7 @@ public actor LiveTrace {
     }
 }
 public struct SourceLatency: Codable, Sendable { public let source: String, latency: Distribution }
-public struct LiveReport: Codable, Sendable {
+public struct LiveReport: Encodable, Sendable {
     public let words: [WordPublication], sources: [SourceLatency], droppedSamples: Int, unrecoveredBlankSamples: Int
     public init(words: [WordPublication], sources: [SourceLatency], droppedSamples: Int, unrecoveredBlankSamples: Int = 0) {
         self.words = words; self.sources = sources; self.droppedSamples = droppedSamples; self.unrecoveredBlankSamples = unrecoveredBlankSamples
@@ -56,6 +61,61 @@ public func requireLiveLatency(_ report: LiveReport, maximumSeconds: Double) thr
     guard maximumSeconds.isFinite, maximumSeconds > 0, report.sources.count == 2,
           Set(report.sources.map(\.source)) == Set(CaptureSource.allCases.map(\.rawValue)),
           report.sources.allSatisfy({ $0.latency.p95 <= maximumSeconds }) else { throw MetricError.invalid }
+}
+/// A reference word on its own file's timeline, as `shared/fixtures/speech/*.words.json` holds them.
+struct ReferenceWord: Codable, Sendable { let text: String, startMs: Int, endMs: Int }
+struct ReferenceWords: Decodable { let words: [ReferenceWord] }
+/// One source's reference words: how many a publication matched, and the 95th percentile of their latencies with
+/// every unmatched word counted as never published, nil when that percentile falls on an omission.
+struct ReferenceScore: Codable, Sendable {
+    let source: String, referenceWords: Int, matched: Int, unmatched: Int, coverage: Double
+    let latency: Distribution?, p95WithOmissions: Double?
+}
+/// Each reference word, moved onto the recording by `lead`, takes the first unmatched publication of the same
+/// normalized text starting within `window` seconds of it; its latency runs from its end to that publication.
+func scoreReference(_ truth: [ReferenceWord], published: [WordPublication], source: CaptureSource, lead: Double, window: Double) -> ReferenceScore {
+    var latency: [Int: Double] = [:]
+    for word in published.filter({ $0.source == source.rawValue }).sorted(by: { $0.published < $1.published }) {
+        let text = normalizedWords(word.text).joined()
+        let candidates = truth.indices.filter {
+            latency[$0] == nil && normalizedWords(truth[$0].text).joined() == text && abs(Double(truth[$0].startMs) / 1000 + lead - word.start) <= window
+        }
+        if let best = candidates.min(by: { abs(Double(truth[$0].startMs) / 1000 + lead - word.start) < abs(Double(truth[$1].startMs) / 1000 + lead - word.start) }) {
+            latency[best] = max(0, word.published - (Double(truth[best].endMs) / 1000 + lead))
+        }
+    }
+    let values = latency.values.sorted(), all = values + Array(repeating: Double.infinity, count: truth.count - values.count)
+    let rank = truth.isEmpty ? nil : all[Int(ceil(Double(all.count) * 0.95)) - 1]
+    return ReferenceScore(source: source.rawValue, referenceWords: truth.count, matched: values.count, unmatched: truth.count - values.count,
+        coverage: truth.isEmpty ? 0 : Double(values.count) / Double(truth.count), latency: try? Distribution(values),
+        p95WithOmissions: rank.flatMap { $0.isFinite ? $0 : nil })
+}
+/// Both sources scored, each with its 95th percentile, omissions included, at most `maximumSeconds`.
+func requireReferenceLatency(_ scores: [ReferenceScore], maximumSeconds: Double) throws {
+    guard Set(scores.map(\.source)) == Set(CaptureSource.allCases.map(\.rawValue)), scores.count == 2,
+          scores.allSatisfy({ ($0.p95WithOmissions ?? .infinity) <= maximumSeconds }) else { throw MetricError.invalid }
+}
+/// Live lines saved through the store as the coordinator saves them, then shown by the selected transcript model; a
+/// refused save or an update the model does not show is no publication.
+@MainActor final class LiveDelivery {
+    let store: NoteStore, id: String, generation: String, model = TranscriptModel()
+    private var sequence = 0
+    init(store: NoteStore, note: StoredNote, generation: String) {
+        self.store = store; id = note.header.id; self.generation = generation; model.select(note)
+    }
+    func publish(_ source: CaptureSource, _ lines: [NoteLine]) async throws {
+        sequence += 1
+        guard let stamp = model.stamp(id, count: 3),
+              let note = try await store.replaceLive(id, captureGeneration: generation, languageRevision: 0, sequence: sequence, source: source,
+                  lines: lines, speakers: liveSpeakers(me: "me", others: "others")),
+              model.apply(note, stamp: stamp, wasAtBottom: true, anchor: nil), lines.allSatisfy({ model.lines.contains($0) })
+        else { throw MetricError.invalid }
+    }
+}
+/// A note recording under `generation`, for live publications.
+func recordingNote(_ store: NoteStore, generation: String) async throws -> StoredNote {
+    let note = try await store.create(startMs: nowMs(), title: "", startLocal: "")
+    return try await store.beginCapture(note.header.id, generation: generation)
 }
 /// One run's progress, each event newer than the last, and its ready save.
 public actor RunTrace {
@@ -173,14 +233,14 @@ public struct SystemHarness: Sendable {
             progressEvents: await trace.count, sweepFailure: sweepFailure)
     }
     /// A file fed in real time as capture's live tail would hold it, through the production live worker.
-    func liveFile(microphone: URL, system: URL, config: LiveParameters) async throws -> LiveReport {
+    func liveFile(microphone: URL, system: URL, config: LiveParameters, clock: LiveClock = .continuous(), trace: LiveTrace = LiveTrace()) async throws -> LiveReport {
         let total = try strictWavSamples(microphone)
         guard try strictWavSamples(system) == total else { throw MetricError.invalid }
-        let clock = LiveClock.continuous(), trace = LiveTrace(), progress = LiveProgress()
+        let progress = LiveProgress(), delivery = await LiveDelivery(store: store, note: try await recordingNote(store, generation: "live-file"), generation: "live-file")
         let inputs = LiveInputs(read: { source in
             let end = min(total, samples(clock.now())), start = max(0, end - samples(config.keepSeconds))
             return TranscriptionSlice(start: start, samples: try readWav(source == .microphone ? microphone : system, offset: start, count: end - start))
-        }, current: { clock.now() < seconds(total) }, publish: { _, _ in }, gap: { _, n in await trace.gap(n) },
+        }, current: { clock.now() < seconds(total) }, publish: { try await delivery.publish($0, $1) }, gap: { _, n in await trace.gap(n) },
             observed: { source, words, time in await trace.observe(source, words, at: time) }, blank: { _, n in await trace.blank(n) })
         try await runLive(pool: pool, key: parameters.engineKey, sources: CaptureSource.allCases, config: config,
             transcript: parameters.transcript, progress: progress, inputs: inputs, clock: clock)
@@ -195,14 +255,14 @@ public struct SystemHarness: Sendable {
         let origin = session.clock, trace = LiveTrace(), progress = LiveProgress(), timeline = timeline
         let elapsed: @Sendable () -> Double = { seconds(origin.position(mach_continuous_time())) }
         let clock = LiveClock(now: elapsed, sleepUntil: { try await Task.sleep(for: .seconds(max(0, $0 - elapsed()))) })
-        let firstSample = Mutex(false)
+        let firstSample = Mutex(false), delivery = await LiveDelivery(store: store, note: try await recordingNote(store, generation: "live-capture"), generation: "live-capture")
         timeline.reset(); timeline.mark("record-request")
         guard await session.start() else { throw MetricError.invalid }
         let inputs = LiveInputs(read: { source in
             let v = try await session.live(source)
             if v.samples.contains(where: { $0 != 0 }), firstSample.withLock({ let was = $0; $0 = true; return !was }) { timeline.mark("first-sample") }
             return TranscriptionSlice(start: v.start, samples: v.samples)
-        }, current: { clock.now() < duration }, publish: { _, _ in }, gap: { _, n in await trace.gap(n) },
+        }, current: { clock.now() < duration }, publish: { try await delivery.publish($0, $1) }, gap: { _, n in await trace.gap(n) },
             observed: { s, w, t in await trace.observe(s, w, at: t) }, blank: { _, n in await trace.blank(n) })
         let pool = pool, parameters = parameters
         do {

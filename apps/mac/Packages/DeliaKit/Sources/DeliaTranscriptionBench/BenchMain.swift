@@ -7,6 +7,7 @@
 //   open               --prepared <a scale run's work folder>: each long note opened first in this fresh process
 //   progress-saves     --prepared <a run's work folder> --saves <n>: the whole-note save, n times, on a copy
 //   live-capture       --microphone <reference wav played through the speakers> --seconds <s> --permissions-already-granted true
+//                      [--reference <its words.json>]; live-file takes --reference too: every reference word is scored
 //   hidden-recording   --microphone <wav> --system <wav> --control <true|false>
 //   live-catch-up      --microphone <wav> --system <wav>
 //   launch             (the launch's verification and reload of every model set)
@@ -232,6 +233,14 @@ func denseNote(_ store: NoteStore, seconds total: Int, settings: BenchSettings, 
     }
     try await store.save(note); return note
 }
+/// Every reference word of `reference` scored on both sources, the gate applied: a word published late or never fails it.
+func scored(_ report: LiveReport, reference: URL, lead: Double, _ c: BenchComposition) throws -> Any {
+    let truth = try JSONDecoder().decode(ReferenceWords.self, from: Data(contentsOf: reference)).words
+    guard !truth.isEmpty else { throw MetricError.invalid }
+    let scores = CaptureSource.allCases.map { scoreReference(truth, published: report.words, source: $0, lead: lead, window: c.bench.referenceMatchSeconds) }
+    try requireReferenceLatency(scores, maximumSeconds: c.settings.live.maximumLatencySeconds)
+    return try JSONSerialization.jsonObject(with: JSONEncoder().encode(scores))
+}
 @main struct TranscriptionBench {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
@@ -308,6 +317,9 @@ func denseNote(_ store: NoteStore, seconds total: Int, settings: BenchSettings, 
         case "live-file":
             let report = try await harness.liveFile(microphone: a.url("--microphone"), system: a.url("--system"), config: c.settings.live)
             result = try JSONSerialization.jsonObject(with: JSONEncoder().encode(report)) as! [String: Any]
+            if let reference = a.options["--reference"] {
+                result["reference"] = try scored(report, reference: URL(fileURLWithPath: reference), lead: 0, c)
+            }
         case "live-capture":
             let duration = Double(a.options["--seconds"]!)!, reference = try a.url("--microphone"), folder = work.appending(path: "capture")
             _ = try strictWavSamples(reference)
@@ -348,9 +360,11 @@ func denseNote(_ store: NoteStore, seconds total: Int, settings: BenchSettings, 
                       first >= start - c.bench.captureOnsetToleranceSeconds else { throw MetricError.invalid }
                 firstWords[source.rawValue] = first
             }
+            // Every reference word, on the recording's timeline from the onset, scored on both sources.
+            let scores = try a.options["--reference"].map { try scored(report, reference: URL(fileURLWithPath: $0), lead: start, c) }
             let final = try await harness.fileRun(microphone: folder.appending(path: CaptureSource.microphone.file), system: folder.appending(path: CaptureSource.system.file))
             result = ["live": try JSONSerialization.jsonObject(with: JSONEncoder().encode(report)), "liveStages": markers.mapValues { $0 - markers["record-request"]! },
-                      "onsetSeconds": start, "firstWordSeconds": firstWords, "captureSamples": captured.samples,
+                      "onsetSeconds": start, "firstWordSeconds": firstWords, "captureSamples": captured.samples, "reference": scores ?? "not-available",
                       "final": try await summary(final, store: store)]
         case "hidden-recording":
             let report = try await Self.visibility(c, store: store, input: [.microphone: a.url("--microphone"), .system: a.url("--system")], control: a.options["--control"] == "true")

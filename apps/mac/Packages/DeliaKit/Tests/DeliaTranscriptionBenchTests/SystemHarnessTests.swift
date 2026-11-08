@@ -27,7 +27,9 @@ private final class Decoder:SpeechEngine,Sendable {
     init(fail:Bool=false,hold:Bool=false){self.fail=fail;self.hold=Mutex(hold)}
     func decode(_ audio:[Float],at offset:Double) async->[TimedWord]? {
         while hold.withLock({$0}) {try? await Task.sleep(for:.milliseconds(5))}
-        return fail ? nil:[TimedWord(text:"hello",start:offset,end:offset+0.2)]
+        // One word ending with the audio, as speech at the end of a window would.
+        let end=offset+Double(audio.count)/16000
+        return fail ? nil:[TimedWord(text:"hello",start:end-0.2,end:end)]
     }
 }
 private func harness(_ store:NoteStore,_ decoder:Decoder,activity:ActivityHooks?=nil)->SystemHarness {
@@ -234,4 +236,46 @@ private func harness(_ store:NoteStore,_ decoder:Decoder,activity:ActivityHooks?
     #expect(try await store.load(run.note.header.id).header.status == .ready) // the prepared note is untouched
     let opens=try await openPrepared(prepared:prepared,headerLimit:262144,minimumSeconds:50,repeats:3)
     #expect(opens.count==1 && opens[0].warmSeconds.count==2 && opens[0].lines==run.note.body.lines.count)
+}
+// spec: recording R34; every reference word is scored, an omission counts against the p95, so missing words fail the gate.
+@Test func everyReferenceWordIsScoredAndOmissionsFailTheGate() throws {
+    let truth=(0..<20).map{ReferenceWord(text:"w\($0)",startMs:$0*500,endMs:$0*500+400)}
+    func heard(_ ids:[Int],source:String="system",shift:Double=0,text:(Int)->String={"w\($0)"})->[WordPublication] {
+        ids.map{WordPublication(source:source,id:$0,text:text($0),start:Double($0)*0.5+shift,end:Double($0)*0.5+0.4+shift,published:Double($0)*0.5+1.4+shift)}
+    }
+    let one=scoreReference(truth,published:heard(Array(0..<19)),source:.system,lead:0,window:1)
+    #expect(one.matched==19 && one.unmatched==1 && one.coverage==0.95)
+    #expect(one.p95WithOmissions.map{abs($0-1.0)<1e-9}==true)
+    let two=scoreReference(truth,published:heard(Array(0..<18)),source:.system,lead:0,window:1)
+    #expect(two.unmatched==2 && two.p95WithOmissions==nil)
+    // Wrong text, a word too far from its reference time and another source never match.
+    #expect(scoreReference(truth,published:heard([0],text:{_ in "other"}),source:.system,lead:0,window:1).matched==0)
+    #expect(scoreReference(truth,published:heard([0],shift:1.5),source:.system,lead:0,window:1).matched==0)
+    #expect(scoreReference(truth,published:heard([0],source:"microphone"),source:.system,lead:0,window:1).matched==0)
+    // The lead moves the reference onto the recording's timeline.
+    #expect(scoreReference(truth,published:heard([3],shift:2),source:.system,lead:2,window:1).matched==1)
+    let mic=scoreReference(truth,published:heard(Array(0..<19),source:"microphone"),source:.microphone,lead:0,window:1)
+    try requireReferenceLatency([one,mic],maximumSeconds:6)
+    #expect(throws:MetricError.self){try requireReferenceLatency([one,two],maximumSeconds:6)}
+    #expect(throws:MetricError.self){try requireReferenceLatency([one],maximumSeconds:6)}
+    #expect(throws:MetricError.self){try requireReferenceLatency([one,mic],maximumSeconds:0.5)}
+}
+// spec: recording R34; a live publication counts once it is saved by the store and shown by the transcript model.
+@Test(.timeLimit(.minutes(1))) @MainActor func livePublicationIsDurableAndObservable() async throws {
+    let work=try scratch();defer{try? FileManager.default.removeItem(at:work)}
+    let store=try NoteStore(dir:DataDir.at(work),headerLimit:262144),decoder=Decoder(),runner=harness(store,decoder)
+    let settings=try JSONDecoder().decode(TranscriptionSettings.self,from:Data(contentsOf:root.appending(path:"shared/config/transcription-mac.json")))
+    let time=Mutex(0.0)
+    let clock=LiveClock(now:{time.withLock{$0}},sleepUntil:{deadline in time.withLock{$0=max($0,deadline)};await Task.yield()})
+    let report=try await runner.liveFile(microphone:twoVoices,system:twoVoices,config:settings.live,clock:clock)
+    #expect(report.sources.count==2)
+    let notes=try await store.list().notes
+    let live=try await store.load(try #require(notes.first).header.id)
+    #expect(CaptureSource.allCases.allSatisfy{source in live.body.lines.contains{$0.id.hasPrefix("live-"+source.rawValue+"-")}})
+    // A save the store refuses is no publication.
+    let note=try await store.create(startMs:9,title:"",startLocal:"")
+    _=try await store.beginCapture(note.header.id,generation:"g")
+    let delivery=LiveDelivery(store:store,note:note,generation:"another recording")
+    do {try await delivery.publish(.microphone,[NoteLine(id:"live-microphone-0",speaker:"me",startMs:0,endMs:1,text:"x")]);Issue.record("a refused save was published")}
+    catch MetricError.invalid {}
 }

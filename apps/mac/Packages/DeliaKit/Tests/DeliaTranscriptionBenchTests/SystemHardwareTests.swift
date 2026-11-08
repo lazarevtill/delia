@@ -83,9 +83,13 @@ private struct HiddenPair: Codable { let kind: String, qualifiesEnergy: Bool, co
         try capturePermitted()
         let c = try composition(), reference = environment["DELIA_LIVE_REFERENCE"].map { URL(filePath: $0) }
             ?? root.appending(path: "shared/fixtures/speech/librispeech-6930-75918.wav")
+        // Its word times, `<name>.words.json` beside it: every reference word is scored on both sources.
+        let words = reference.deletingPathExtension().appendingPathExtension("words.json")
         let seconds = c.bench.captureOnsetSeconds + DeliaCore.seconds(try strictWavSamples(reference)) + c.settings.live.maximumSeconds + 2
         for _ in 1...3 {
-            let result = try await bench("live-capture", "live-both", ["--microphone", reference.path, "--seconds", String(seconds), "--permissions-already-granted", "true"])
+            let result = try await bench("live-capture", "live-both", ["--microphone", reference.path, "--seconds", String(seconds),
+                "--permissions-already-granted", "true", "--reference", words.path])
+            #expect((result["reference"] as? [[String: Any]])?.count == 2)
             let live = try #require(result["live"] as? [String: Any]), sources = try #require(live["sources"] as? [[String: Any]])
             #expect(sources.count == 2 && (live["droppedSamples"] as? Int) == 0)
             #expect(((result["final"] as? [String: Any])?["status"] as? String) == "ready")

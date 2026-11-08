@@ -18,5 +18,6 @@
   "denseWordsPerLine": 3,
   "densePeople": 8,
   "captureOnsetSeconds": 1,
-  "captureOnsetToleranceSeconds": 0.5
+  "captureOnsetToleranceSeconds": 0.5,
+  "referenceMatchSeconds": 1
 }

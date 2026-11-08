@@ -18,10 +18,11 @@ struct BenchSettings: Codable, Sendable {
     var stopAfterSeconds: Double, stopLimitMs: Int, quietSeconds: Int, quietMaximumWakeups: Int, quietMaximumCpuSeconds: Double
     var scaleOpenRepeats: Int, scaleOpenTargetSeconds: Double, regressionAllowance: Double
     var denseLineMs: Int, denseWordsPerLine: Int, densePeople: Int, captureOnsetSeconds: Double, captureOnsetToleranceSeconds: Double
+    var referenceMatchSeconds: Double
     func validate() throws {
         func finite(_ values: Double...) -> Bool { values.allSatisfy { $0.isFinite && $0 > 0 } }
         guard recordSeconds >= 3600, finite(blockSeconds, timeoutSeconds, maximumUncertaintyWhPerHour, stopAfterSeconds,
-                  scaleOpenTargetSeconds, regressionAllowance, quietMaximumCpuSeconds, captureOnsetSeconds, captureOnsetToleranceSeconds), blockSeconds <= 0.1,
+                  scaleOpenTargetSeconds, regressionAllowance, quietMaximumCpuSeconds, captureOnsetSeconds, captureOnsetToleranceSeconds, referenceMatchSeconds), blockSeconds <= 0.1,
               hiddenSeconds > 30, catchUpPositions.count >= 6, catchUpPositions.allSatisfy({ $0 >= hiddenSeconds }),
               checkMs > 0, maximumUncertaintyWhPerHour <= 0.05, stopLimitMs > 0, quietSeconds > 0, quietMaximumWakeups >= 0,
               scaleOpenRepeats > 1, denseLineMs > 0, denseWordsPerLine > 0, densePeople > 0 else { throw MetricError.invalid }
