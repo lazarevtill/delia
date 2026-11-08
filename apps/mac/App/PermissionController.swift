@@ -11,6 +11,8 @@ import Observation
     private(set) var system: State = .pending
     private(set) var microphoneAccess = SourceAccess()
     private(set) var systemAccess = SourceAccess()
+    /// The latest check found the Mac's sound system refusing to run a source; the controls say so once, for both.
+    private(set) var soundSystemStopped = false
     private let config: CaptureConfig
     private let name: String
     private var running = false
@@ -109,6 +111,7 @@ import Observation
             }
             return // Capture owns this source; do not change health, warnings or completed setup steps.
         }
+        soundSystemStopped = result.soundSystemStopped
         if source == .microphone { microphoneAccess.apply(result); microphone = state }
         else { systemAccess.apply(result); system = state }
         update?(source, state)

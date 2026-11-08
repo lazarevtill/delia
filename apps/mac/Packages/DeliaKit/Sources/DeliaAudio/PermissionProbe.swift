@@ -10,6 +10,8 @@ public struct PermissionProbeResult: Sendable {
     public let received: Bool
     public let peak: Float
     public let cleanupFailures: [HALCleanupFailure]
+    /// The Mac's sound system refused to run the source (`kAudioHardwareNotRunningError`, 'stop').
+    public var soundSystemStopped = false
     public init(state: State, received: Bool, peak: Float, cleanupFailures: [HALCleanupFailure] = []) {
         self.state = state; self.received = received; self.peak = peak; self.cleanupFailures = cleanupFailures
     }
@@ -161,6 +163,10 @@ actor PermissionProbes {
             answer = Self.failedCleanup(failure.failures)
         } else if case .failure(let error as HALFailure) = result, error.status == kAudioDevicePermissionsError {
             answer = PermissionProbeResult(state: .denied, received: false, peak: 0)
+        }
+        if case .failure(let error) = result, halStatus(error) == kAudioHardwareNotRunningError {
+            log.error("source-open-failed \(kAudioHardwareNotRunningError, privacy: .public)")
+            answer.soundSystemStopped = true
         }
         guard attempts[source]?.id == id else { return }
         attempts.removeValue(forKey: source)?.waiter?.resume(returning: answer)

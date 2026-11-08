@@ -34,6 +34,8 @@ struct CaptureControls: View {
             // The tip belongs to the note shown, or on Home to the note being recorded.
             MicrophoneLines(runtime: runtime, tipNote: menu ? nil : shownNote ?? runtime.feed.summary?.noteID)
             RecordingNotice(recording: recording)
+            // The sound system's own failure is one sentence for both sources, said once with Record's.
+            if permissions.soundSystemStopped && recording.notice != .soundSystemStopped { Text(S.captureSoundSystem()) }
             // Each source's lines stay together, so none sits under the other source's row: its state and meter while
             // recording, then its warnings. The call's sound turned off has no lines.
             ForEach(CaptureSource.allCases.filter { $0 == .microphone || runtime.appSettings.value.recordCallSound }, id: \.self) { kind in
@@ -43,7 +45,8 @@ struct CaptureControls: View {
                     Text(S.captureSourceState(name, snapshot.connected ? S.notesStatusRecording() : S.recordSourceOff()))
                     ProgressView(value: Double(snapshot.level), total: 1).accessibilityLabel(name)
                 }
-                let checkFailed = (kind == .microphone ? permissions.microphone : permissions.system) == .unavailable
+                let checkFailed = !permissions.soundSystemStopped
+                    && (kind == .microphone ? permissions.microphone : permissions.system) == .unavailable
                 ForEach(sourceWarnings(kind, snapshot: snapshot, checkFailed: checkFailed), id: \.self) { Text($0) }
             }
             if permissions.microphone == .muted { Text(S.captureMicMuted()) }

@@ -7,6 +7,8 @@ import Foundation
 
 struct HALFailure: Error { let status: OSStatus }
 func halCheck(_ status: OSStatus) throws { if status != noErr { throw HALFailure(status: status) } }
+/// The HAL status an open or a start failed with, also when the cleanup after it failed too.
+func halStatus(_ error: Error) -> OSStatus? { (((error as? HALOpenFailure)?.underlying ?? error) as? HALFailure)?.status }
 func halRead<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
                 scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal, initial: T) throws -> T {
     var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
@@ -21,6 +23,8 @@ public struct HALCleanupFailure: Sendable, Equatable {
     public let status: OSStatus
 }
 struct HALCalls: Sendable {
+    /// A test's handle has no device: its own `start` stands in for the driver's.
+    var start: @Sendable (AudioObjectID, AudioDeviceIOProcID?) -> OSStatus = { $0 == 0 ? noErr : AudioDeviceStart($0, $1) }
     var stop: @Sendable (AudioObjectID, AudioDeviceIOProcID) -> OSStatus = { AudioDeviceStop($0, $1) }
     var destroyIOProc: @Sendable (AudioObjectID, AudioDeviceIOProcID) -> OSStatus = { AudioDeviceDestroyIOProcID($0, $1) }
     var destroyAggregate: @Sendable (AudioObjectID) -> OSStatus = { AudioHardwareDestroyAggregateDevice($0) }
@@ -114,7 +118,7 @@ final class HALDevice: @unchecked Sendable {
         try resources.lock.withLock {
             guard resources.startAllowed, !resources.closed else { throw CaptureRuleError.invalid }; ring.enable(true)
         }
-        if device != 0 { try halCheck(AudioDeviceStart(device, resources.proc)) }
+        try halCheck(resources.calls.start(device, resources.proc))
     }
     /// `preferred` is the UID of the microphone the user chose; the default input stands in while it is missing.
     static func open(_ source: CaptureSource, config: CaptureConfig, number: Int, name: String, preferred: String? = nil) throws -> HALDevice {

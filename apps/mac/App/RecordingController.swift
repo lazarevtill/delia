@@ -1,3 +1,4 @@
+import CoreAudio
 import DeliaAudio
 import DeliaCore
 import DeliaNotes
@@ -40,11 +41,13 @@ import os
     var didFinishStarting: (() -> Void)?
     /// What the controls say about recording: one plain sentence each, from the catalog; codes go only to the log.
     enum Notice: CaseIterable {
-        case pending, noSource, noSourceAtResume, saveFailed, rollbackFailed, recoveryFailed, microphoneWatchFailed, choiceNotSaved, lookupStalled
+        case pending, noSource, soundSystemStopped, noSourceAtResume, saveFailed, rollbackFailed, recoveryFailed, microphoneWatchFailed
+        case choiceNotSaved, lookupStalled
         var text: String {
             switch self {
             case .pending: S.capturePending()
             case .noSource: S.captureNoSource()
+            case .soundSystemStopped: S.captureSoundSystem()
             case .noSourceAtResume: S.captureNoSourceResume()
             case .saveFailed: S.captureSaveFailed()
             case .rollbackFailed: S.captureRollbackFailed()
@@ -171,15 +174,16 @@ import os
             let opened = await capture.start()
             guard current(token, id: id), session === capture, state != .stopping else { return }
             guard opened else {
-                _ = try await stopCapture(capture, at: stopTick ?? mach_continuous_time())
+                let result = try await stopCapture(capture, at: stopTick ?? mach_continuous_time())
                 guard current(token, id: id), state != .stopping else { return }
-                let failed = try await store.load(id)
-                guard current(token, id: id), state != .stopping else { return }
+                // No source delivered sound, though one may have enrolled and then failed to start: Record failed (R25).
                 var undone = true
-                if failed.header.recorded.isEmpty { undone = await rollBack(id) }
-                else { noteChanged(try await store.update(id) { $0.header.status = .failed; $0.body.error = NoteFailure(code: "audio-unreadable") }) }
+                if result.sources.contains(where: \.info.received) {
+                    noteChanged(try await store.update(id) { $0.header.status = .failed; $0.body.error = NoteFailure(code: "audio-unreadable") })
+                } else { undone = await rollBack(id) }
+                let reason = await noSourceNotice(capture)
                 guard current(token, id: id), state != .stopping else { return }
-                session = nil; note = nil; lastID = nil; state = .idle; notice = undone ? .noSource : .rollbackFailed; return
+                session = nil; note = nil; lastID = nil; state = .idle; notice = undone ? reason : .rollbackFailed; return
             }
             if let tick = stopTick { await finish(at: tick) } else {
                 state = .recording
@@ -248,11 +252,14 @@ import os
             let persisted = try await store.load(id)
             guard current(token, id: id) else { return }
             let recorded = persisted.header.recorded
-            if recorded.isEmpty {
+            // No source delivered sound, though each may have enrolled and attached: nothing was recorded, so Record
+            // failed (R25) and the note is a draft again, never a failed recording whose audio is "kept".
+            if !result.sources.contains(where: \.info.received) {
                 let undone = await rollBack(id)
+                let reason = await noSourceNotice(capture)
                 guard current(token, id: id) else { return }
                 note = nil; lastID = nil; session = nil; state = .idle
-                notice = undone ? .noSource : .rollbackFailed; return
+                notice = undone ? reason : .rollbackFailed; return
             }
             let folder = try store.folder(id)
             let complete = result.isComplete && recorded.allSatisfy { (try? recordedSampleCount(folder.appending(path: $0.file))) == result.samples }
@@ -325,9 +332,16 @@ import os
             catch { if current(token), self.session === session { notice = .saveFailed } }
         }
     }
-    /// Undoes a start in which no source enrolled (recording R25): a draft Record attached to becomes that draft again,
-    /// and a note Record made becomes a new draft (note R16), never removed, so My notes typed meanwhile always have a
-    /// note to save into; either is published. A failed rollback is logged and returns false.
+    /// Why no source opened, in one plain sentence (R25): the Mac's sound system refusing to run
+    /// (`kAudioHardwareNotRunningError`, 'stop'), or simply none. The status goes only to the log.
+    private func noSourceNotice(_ capture: CaptureSession) async -> Notice {
+        guard let status = await capture.openFailure else { return .noSource }
+        log.error("source-open-failed \(status, privacy: .public)")
+        return status == kAudioHardwareNotRunningError ? .soundSystemStopped : .noSource
+    }
+    /// Undoes a start in which no source delivered sound (recording R25): a draft Record attached to becomes that draft
+    /// again, and a note Record made becomes a new draft (note R16), never removed, so My notes typed meanwhile always have
+    /// a note to save into; either is published. A failed rollback is logged and returns false.
     private func rollBack(_ id: String) async -> Bool {
         do {
             if let draft = attached, draft.id == id { noteChanged(try await store.revertUnstarted(id, to: draft)) }

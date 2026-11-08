@@ -67,6 +67,8 @@ public actor CaptureSession {
     private var lookupNumber = 0
     private var lookupStalled = false
     private var openGate = SourceOpenGate.shared
+    /// The HAL status the latest failed open or start of a source returned, so the controls can name the cause (R25).
+    public private(set) var openFailure: OSStatus?
     private var closing: @Sendable (HALDevice) -> [HALCleanupFailure] = { $0.close() }
     func useClosing(_ value: @escaping @Sendable (HALDevice) -> [HALCleanupFailure]) { precondition(!started); closing = value }
     private var pendingCleanup: [CaptureSource: HALResources] = [:]
@@ -246,6 +248,7 @@ public actor CaptureSession {
         case .success(let handle):
             phases[source] = .closing(number, handle); await closeOffThread(handle)
         case .failure(let error):
+            if let status = halStatus(error) { openFailure = status }
             if let failure = error as? HALOpenFailure {
                 pendingCleanup[source] = failure.resources
                 cleanupErrors[source] = failure.failures
@@ -271,6 +274,7 @@ public actor CaptureSession {
             if source == .microphone { recheckChoice() }
             return
         }
+        if case .failure(let error) = result, let status = halStatus(error) { openFailure = status }
         phases[source] = .closing(number, handle)
         await closeOffThread(handle)
         if stopped == nil { try? await writer.detach(handle) }

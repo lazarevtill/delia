@@ -249,23 +249,26 @@ public actor NoteStore {
             note.header.captureGeneration = generation; note.header.captureSequence = 0
         }
     }
-    /// Undoes a start in which no source enrolled, for a draft Record attached to: it is the draft it was, with the My notes
-    /// typed meanwhile (note R16). The unstarted capture's WAVs, which hold no audio as no source enrolled, go first,
-    /// so the next Record can create them again; a failed removal throws and leaves the note as it was.
+    /// Undoes a start in which no source delivered sound, for a draft Record attached to: it is the draft it was, with the
+    /// My notes typed meanwhile (note R16). A source that enrolled and then never started delivered none. The unstarted
+    /// capture's WAVs, which hold no audio, go first, so the next Record can create them again; a failed removal throws and
+    /// leaves the note as it was.
     public func revertUnstarted(_ id: String, to draft: NoteHeader) throws -> StoredNote {
         let dir = try folder(id), remove = removeRetainedFile
         return try update(id) { note in
-            guard draft.id == id, note.header.recorded.isEmpty, note.header.status == .recording else { throw NoteFileError.invalid }
+            guard draft.id == id, !note.header.sources.contains(where: \.received), note.header.status == .recording else {
+                throw NoteFileError.invalid
+            }
             for source in CaptureSource.allCases where FileManager.default.fileExists(atPath: dir.appending(path: source.file).path) {
                 try remove(dir.appending(path: source.file))
             }
             note.header.title = draft.title; note.header.startMs = draft.startMs; note.header.startLocal = draft.startLocal
-            note.header.sources = draft.sources; note.header.status = .ready
+            note.header.sources = draft.sources; note.header.recorded = []; note.header.status = .ready
             note.header.captureGeneration = nil; note.header.captureSequence = nil
             note.header.endMs = nil; note.header.stopSamples = nil
         }
     }
-    /// Undoes a start in which no source enrolled, for a note Record made (note R16, recording R25): it becomes a draft
+    /// Undoes a start in which no source delivered sound, for a note Record made (note R16, recording R25): it becomes a draft
     /// titled `title`, with fresh sources, keeping its id and whatever My notes it holds, through `revertUnstarted`.
     /// It is never removed, so text typed while the start was undone always has a note to save into.
     public func draftUnstarted(_ id: String, title: String) throws -> StoredNote {

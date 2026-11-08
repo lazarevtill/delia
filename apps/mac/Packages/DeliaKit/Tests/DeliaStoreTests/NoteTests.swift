@@ -539,12 +539,15 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     // The unstarted capture's WAVs go with a revert, so the next Record can create them again; a refused revert keeps them.
     let wavs = try CaptureSource.allCases.map { try store.folder(draft.header.id).appending(path: $0.file) }
     for wav in wavs { try Data(repeating: 0, count: 44).write(to: wav) }
+    // A source that delivered sound refuses the revert; one that only enrolled and never started does not.
     try await store.participate(draft.header.id, generation: "g1", source: .microphone)
+    var heard = SourceInfo(.microphone); heard.received = true
+    _ = try await store.captureStatus(draft.header.id, generation: "g1", sequence: 1, sources: [heard, SourceInfo(.system)])
     await #expect(throws: NoteFileError.self) { try await store.revertUnstarted(draft.header.id, to: draft.header) }
     #expect(wavs.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
-    var again = try await store.load(draft.header.id); again.header.recorded = []; try await store.save(again)
+    var again = try await store.load(draft.header.id); again.header.sources = CaptureSource.allCases.map(SourceInfo.init); try await store.save(again)
     let reverted = try await store.revertUnstarted(draft.header.id, to: draft.header)
-    #expect(!wavs.contains { FileManager.default.fileExists(atPath: $0.path) })
+    #expect(!wavs.contains { FileManager.default.fileExists(atPath: $0.path) } && reverted.header.recorded.isEmpty)
     #expect(reverted.header.status == .ready && reverted.header.captureGeneration == nil && reverted.header.endMs == nil)
     #expect(reverted.header.title == "draft" && reverted.header.startMs == 10 && reverted.header.startLocal == "2026-11-06 09:00")
     _ = try await store.attachCapture(draft.header.id, startMs: 30, startLocal: "2026-11-06 09:02", title: "Again", generation: "g2")
@@ -563,8 +566,8 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(typed.header.id == "3" && typed.header.status == .recording && typed.body.myNotes == "Мои заметки до записи")
 }
 
-// spec: note R16: a note Record made with no enrolled source becomes a draft with whatever My notes it holds, never
-// removed; a note that has enrolled a source is refused
+// spec: note R16 recording R25: a note Record made that no source delivered sound into, enrolled or not, becomes a draft
+// with whatever My notes it holds, never removed; a note a source delivered sound into is refused
 @Test func anUnstartedNoteBecomesADraftWithItsMyNotes() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -585,11 +588,18 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     }
     let listed = try await store.list().notes.count
     #expect(try await store.load(typed).body.myNotes == "Agenda" && listed == 2)
-    // A note that has enrolled a source is refused, and stays as it was.
+    // A source that enrolled and never started delivered nothing: the note is a draft again, without it.
     let enrolled = try await started(4)
     _ = try await store.participate(enrolled, generation: "g4", source: .microphone)
-    await #expect(throws: (any Error).self) { try await store.draftUnstarted(enrolled, title: "New note") }
-    #expect(try await store.load(enrolled).header.status == .recording)
+    let silent = try await store.draftUnstarted(enrolled, title: "New note")
+    #expect(silent.header.status == .ready && silent.header.recorded.isEmpty)
+    // A note a source delivered sound into is refused, and stays as it was.
+    let heard = try await started(5)
+    _ = try await store.participate(heard, generation: "g5", source: .microphone)
+    var received = SourceInfo(.microphone); received.received = true
+    _ = try await store.captureStatus(heard, generation: "g5", sequence: 1, sources: [received, SourceInfo(.system)])
+    await #expect(throws: (any Error).self) { try await store.draftUnstarted(heard, title: "New note") }
+    #expect(try await store.load(heard).header.status == .recording)
 }
 
 /// What reading a header line gave: the header, or the kind of its rejection.
