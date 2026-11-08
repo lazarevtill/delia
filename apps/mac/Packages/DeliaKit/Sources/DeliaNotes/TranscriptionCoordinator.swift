@@ -8,6 +8,7 @@ import DeliaAudio
 import DeliaSpeech
 import DeliaStore
 private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"live")
+private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"transcription")
 /// The stamp each source's last window took when it closed, before its decode, for that window's publication.
 @MainActor private final class WindowStamps {var bySource:[CaptureSource:TranscriptStamp]=[:]}
 /// App-owned composition; callbacks do no model work on the Record/Stop stack.
@@ -40,7 +41,8 @@ private let log=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:"li
     private var generations:[String:Int]=[:]
     public lazy var queue=TranscriptionQueue(run:{[weak self] request in
         guard let self else {throw CancellationError()};try await self.process(request)
-    },failed:{[weak self] request,_ in
+    },failed:{[weak self] request,code in
+        runLog.error("\(code,privacy:.public)") // a run that ended on an error no step recorded, as a failed admission save
         guard let self else{return};await self.noteFailed(request)
     },unavailable:{[weak self] request,error in
         guard let self else{return 0};return await self.invalidate(request,error:error)
