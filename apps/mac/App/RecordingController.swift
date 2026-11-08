@@ -86,6 +86,8 @@ import os
     /// applied, so a slow change never brings back a source turned off meanwhile.
     private var sourcesRevision = 0
     private func nextRevision() -> Int { sourcesRevision += 1; return sourcesRevision }
+    /// The newest request to watch a chosen microphone: only its answer sets or clears the watching notice.
+    private var watchRequest = 0
     // Injectable boundaries let tests hold a successful close or a store reply, without desktop input.
     var configure: @Sendable (CaptureSession) async -> Void = { _ in }
     var persistStatus: @Sendable (CaptureSnapshot) async throws -> StoredNote?
@@ -279,14 +281,34 @@ import os
     func choicesChanged() {
         guard let session else { return }
         let uid = preferredMicrophone(), sources = recorded(allowed()), revision = nextRevision(), token = generation
+        watchRequest += 1
+        let request = watchRequest
         Task {
-            do { try await session.setPreferredMicrophone(uid: uid, revision: revision) }
-            catch { if current(token), self.session === session { log.error("microphone-watch-failed"); notice = .microphoneWatchFailed } }
+            var watched = true
+            do { try await session.setPreferredMicrophone(uid: uid, revision: revision) } catch { watched = false }
             await session.setPermissions(sources, revision: revision)
+            watchAnswered(watched, request: request, token: token, session: session)
         }
+    }
+    /// The notice's Retry: the chosen microphone's watching is installed again and the microphone looked for at once.
+    func retryMicrophoneWatch() {
+        guard let session else { return }
+        watchRequest += 1
+        let request = watchRequest, token = generation
+        Task {
+            var watched = true
+            do { try await session.rewatchMicrophone() } catch { watched = false }
+            watchAnswered(watched, request: request, token: token, session: session)
+        }
+    }
+    private func watchAnswered(_ watched: Bool, request: Int, token: String, session capture: CaptureSession) {
+        guard current(token), session === capture, request == watchRequest else { return }
+        if !watched { log.error("microphone-watch-failed"); notice = .microphoneWatchFailed }
+        else if notice == .microphoneWatchFailed { notice = nil }
     }
     /// A microphone or call-sound choice that could not be saved (recording R41).
     func choiceNotSaved() { notice = .choiceNotSaved }
+    func choiceSaved() { if notice == .choiceNotSaved { notice = nil } }
     func willSleep() { transcription?.capturePaused(true); if let session { Task { await session.willSleep() } } }
     func didWake() {
         guard let session else { return }

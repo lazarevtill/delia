@@ -74,3 +74,16 @@ struct MicrophoneLines: View {
             .onDisappear { if let tipNote { ui.tipDisappeared(tipNote) } }
     }
 }
+
+/// What the controls say about recording, with one Retry for a chosen microphone whose return cannot be watched for.
+struct RecordingNotice: View {
+    let recording: RecordingController
+    var body: some View {
+        if let notice = recording.notice {
+            Text(notice.text)
+            if notice == .microphoneWatchFailed {
+                Button(S.setupActionRetry()) { recording.retryMicrophoneWatch() }.accessibilityHint(notice.text)
+            }
+        }
+    }
+}

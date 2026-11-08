@@ -875,3 +875,69 @@ func audioAfterThePauseClickNeverReachesTheWavOrTheLiveTail(stopFirst: Bool) asy
     #expect(opened.value == 1)
     controller.stop(); try await waitFor { controller.state == .idle }
 }
+
+private final class ControllerFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Bool
+    init(_ value: Bool) { stored = value }
+    var value: Bool { get { lock.withLock { stored } } set { lock.withLock { stored = newValue } } }
+}
+@MainActor private func watchingController(_ dir: DataDir, failing: ControllerFlag, present: ControllerFlag, slow: ControllerOpenBarrier? = nil,
+                                bound: ControllerCounter) throws -> (RecordingController, (String?) -> Void) {
+    let config = try controllerConfig(reopenAfterMs: 10)
+    let controller = RecordingController(store: try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes), config: config, name: "test")
+    var microphone: String?
+    controller.allowed = { [.microphone] }
+    controller.preferredMicrophone = { microphone }
+    var calls = HALCalls()
+    calls.addListener = { _, address, _, _ in address.pointee.mSelector == kAudioHardwarePropertyDevices && failing.value ? -778 : noErr }
+    calls.removeListener = { _, _, _, _ in noErr }
+    let listeners = calls
+    controller.configure = { session in
+        await session.useMicrophoneOpening(present: { _ in present.value }) { source, _, _, _, preferred in
+            if preferred != nil { slow?.hold() }
+            let binding: MicrophoneBinding = preferred == nil ? .followsDefault : present.value ? .preferred : .fallback
+            if binding == .preferred { _ = bound.increment() }
+            return try controllerHandle(source, binding: binding)
+        }
+        await session.useDefaultListeners(listeners)
+    }
+    return (controller, { microphone = $0 })
+}
+
+// A chosen microphone whose return cannot be watched for says so with one Retry, which installs the watching again
+// and looks for the microphone at once, though the choice is unchanged; a success clears the notice.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func retryWatchesTheChosenMicrophoneAgainAndClearsTheNotice() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = ControllerFlag(true), present = ControllerFlag(false), bound = ControllerCounter()
+    let (controller, choose) = try watchingController(dir, failing: failing, present: present, bound: bound)
+    controller.record(); try await waitFor { controller.state == .recording }
+    choose("usb"); controller.choicesChanged()
+    try await waitFor { controller.notice == .microphoneWatchFailed }
+    failing.value = false; present.value = true
+    controller.retryMicrophoneWatch()
+    try await waitFor { controller.notice == nil && bound.value == 1 }
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// Only the newest change's answer sets or clears the watching notice: an older failure arriving late changes nothing.
+// spec: recording R41
+@MainActor @Test(.timeLimit(.minutes(1))) func anOlderWatchFailureArrivingLateLeavesNoNotice() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = ControllerFlag(true), present = ControllerFlag(true), bound = ControllerCounter(), slow = ControllerOpenBarrier()
+    defer { slow.release() }
+    let (controller, choose) = try watchingController(dir, failing: failing, present: present, slow: slow, bound: bound)
+    controller.record(); try await waitFor { controller.state == .recording }
+    choose("usb"); controller.choicesChanged() // its watching fails, and its open is slow
+    try await waitFor { slow.entered }
+    failing.value = false; controller.choicesChanged() // the same choice, now watched
+    try await Task.sleep(for: .milliseconds(50))
+    slow.release()
+    try await waitFor { bound.value == 1 }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(controller.notice == nil)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}

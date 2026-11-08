@@ -32,7 +32,7 @@ struct CaptureControls: View {
             }
             // The tip belongs to the note shown, or on Home to the note being recorded.
             MicrophoneLines(runtime: runtime, tipNote: menu ? nil : shownNote ?? runtime.feed.summary?.noteID)
-            if !recording.message.isEmpty { Text(recording.message) }
+            RecordingNotice(recording: recording)
             // The call's sound turned off has no line.
             ForEach(recording.snapshots.filter { $0.info.kind == .microphone || runtime.appSettings.value.recordCallSound }, id: \.info.kind) { source in
                 let name = source.info.kind == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem()

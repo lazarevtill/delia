@@ -1017,8 +1017,8 @@ enum S {
     }
 
     static func captureMicrophoneWatchFailed() -> String {
-        let en = "If your chosen microphone reconnects, Delia won't switch to it by itself; choose it again then."
-        let ru = "Если выбранный микрофон снова подключится, Delia сама на него не переключится; тогда выберите его ещё раз."
+        let en = "Delia can't tell when your chosen microphone reconnects, so it won't switch to it by itself."
+        let ru = "Delia не может заметить, когда выбранный микрофон снова подключится, поэтому сама на него не переключится."
         return pick(en, ru)
     }
 

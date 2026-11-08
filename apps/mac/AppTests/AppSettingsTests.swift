@@ -243,3 +243,17 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
         #expect(["device", "disk", "Windows", "устройств", "диск"].allSatisfy { !text.localizedCaseInsensitiveContains($0) }, "\(text)")
     }
 }
+
+// A choice saved after a failed one clears the failure's notice.
+// spec: recording R28 R41
+@MainActor @Test func aChoiceSavedAfterAFailedOneClearsItsNotice() throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir)
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.root.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.root.path) }
+    runtime.choose { $0.recordCallSound = false }
+    #expect(runtime.recording.notice == .choiceNotSaved && runtime.appSettings.value.recordCallSound)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.root.path)
+    runtime.choose { $0.recordCallSound = false }
+    #expect(runtime.recording.notice == nil && !runtime.appSettings.value.recordCallSound)
+}

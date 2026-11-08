@@ -376,7 +376,12 @@ public actor CaptureSession {
     public func setPreferredMicrophone(uid: String?, revision: Int? = nil) async throws {
         await enter()
         if let revision { guard revision > microphoneRevision else { leave(); return }; microphoneRevision = revision }
-        guard uid != preferredMicrophone else { leave(); return }
+        guard uid != preferredMicrophone else {
+            // Unchanged: a watching that is missing is installed again, so a success means the choice is watched.
+            defer { leave() }
+            if uid != nil, active, started, !suspended { try installDefaults() }
+            return
+        }
         preferredMicrophone = uid
         guard active, started, !suspended else { leave(); return }
         var watching: Error?
@@ -392,6 +397,14 @@ public actor CaptureSession {
         default: leave()
         }
         if let watching { throw watching }
+    }
+    /// Retry after the watching of a chosen microphone failed (recording R41): it is installed again, and the microphone
+    /// is looked for at once, though the choice is unchanged. A failure is thrown again.
+    public func rewatchMicrophone() async throws {
+        await enter(); defer { leave() }
+        guard active, started, !suspended, preferredMicrophone != nil else { return }
+        try installDefaults()
+        recheckChoice()
     }
     /// The chosen microphone, while the default stands in for it.
     private func standInForChoice() -> String? {
