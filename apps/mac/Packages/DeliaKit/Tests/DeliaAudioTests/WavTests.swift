@@ -92,3 +92,33 @@ private func tempFile(_ name: String, _ data: Data) throws -> URL {
     #expect(try readWav(url).count == 2)
     #expect(try wavSampleCount(url) == 2)
 }
+
+@_silgen_name("objc_autoreleasePoolPush") private func poolPush() -> UnsafeMutableRawPointer
+@_silgen_name("objc_autoreleasePoolPop") private func poolPop(_ token: UnsafeMutableRawPointer)
+
+/// How many objects `body` leaves in this thread's autorelease pool: the slots between two pool boundaries on one of
+/// the runtime's 16 KB pages, measured again when they fall on two pages.
+private func leftAutoreleased(_ body: () throws -> Void) rethrows -> Int {
+    for _ in 0..<3 {
+        let start = poolPush()
+        defer { poolPop(start) }
+        try body()
+        let end = poolPush()
+        poolPop(end)
+        if UInt(bitPattern: start) >> 14 == UInt(bitPattern: end) >> 14 { return (Int(bitPattern: end) - Int(bitPattern: start)) / 8 - 1 }
+    }
+    return .max
+}
+
+/// A long read leaves none of the file's blocks behind it: Swift concurrency drains a thread's autorelease pool only
+/// once that thread runs out of queued work, so a block left there would keep a long part's bytes beside its samples.
+@Test func aLongWavReadLeavesNoBlockOfTheFileBehind() throws {
+    let block = 1 << 19 // samples in one read of the file
+    let url = try tempFile("long.wav", wav(claimed: UInt32(8 * block), samples: [], extra: [UInt8](repeating: 0, count: 16 * block)))
+    defer { try? FileManager.default.removeItem(at: url) }
+    let one = try leftAutoreleased { _ = try readWav(url, offset: 0, count: block) }
+    var count = 0
+    let eight = try leftAutoreleased { count = try readWav(url).count }
+    #expect(count == 8 * block)
+    #expect(eight <= one)
+}

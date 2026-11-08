@@ -1,0 +1,33 @@
+{
+  "version": "2.0.0",
+  "published": "2026-10-23",
+  "eligible": "2026-11-06",
+  "folder": "sherpa-onnx-v2.0.0-osx-arm64-static-no-tts-lib",
+  "archive": {
+    "name": "sherpa-onnx-v2.0.0-osx-arm64-static-no-tts-lib.tar.bz2",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.0/sherpa-onnx-v2.0.0-osx-arm64-static-no-tts-lib.tar.bz2",
+    "size": 20000932,
+    "sha256": "4ebcb7cbb1ade49b0ce17866f71b89512312c29d677f1cebaf1f08e8df8427c5"
+  },
+  "header": {
+    "name": "c-api-v2.0.0.h",
+    "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.0/sherpa-onnx/c-api/c-api.h",
+    "size": 172420,
+    "sha256": "9764470f09d219d6e7a80c6950059502c900ef82691ed6bea260d8ce9518f78a"
+  },
+  "libraries": [
+    "libkaldi-decoder-core.a",
+    "libkaldi-native-fbank-core.a",
+    "libkissfft-float.a",
+    "libonnxruntime.a",
+    "libsherpa-onnx-c-api.a",
+    "libsherpa-onnx-core.a",
+    "libsherpa-onnx-cxx-api.a",
+    "libsherpa-onnx-fst.a",
+    "libsherpa-onnx-fstfar.a",
+    "libsherpa-onnx-kaldifst-core.a",
+    "libsherpa-onnx-portaudio_static.a",
+    "libssentencepiece_core.a",
+    "libutf8proc.a"
+  ]
+}

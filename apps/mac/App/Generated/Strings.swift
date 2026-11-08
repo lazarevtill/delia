@@ -110,6 +110,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func setupStepLoadParakeet() -> String {
+        let en = "Loading the speech model"
+        let ru = "Загрузка модели речи в память"
+        return pick(en, ru)
+    }
+
     static func setupStepMicTest() -> String {
         let en = "Testing the microphone"
         let ru = "Проверка микрофона"
@@ -617,6 +623,12 @@ enum S {
     static func setupStepModelDiarizer() -> String {
         let en = "Downloading the voice separation model"
         let ru = "Загрузка модели разделения голосов"
+        return pick(en, ru)
+    }
+
+    static func setupStepLoadDiarizer() -> String {
+        let en = "Loading speaker separation"
+        let ru = "Загрузка разделения голосов в память"
         return pick(en, ru)
     }
 

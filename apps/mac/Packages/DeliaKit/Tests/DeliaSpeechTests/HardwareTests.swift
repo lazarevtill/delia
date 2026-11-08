@@ -9,12 +9,12 @@ import DeliaStore
 import Foundation
 import Testing
 @testable import DeliaSpeech
+@testable import DeliaFluidDiarizer
 
 private let environment = ProcessInfo.processInfo.environment
 private let hardware = environment["DELIA_HW_TESTS"] == "1"
-/// The speech fixtures. The path is joined, not written whole, because the family stays pending for the Mac until
-/// plan 3 replays its diarization fixtures too; the fixtures check reads the whole name from a test only then.
-private let fixtures = checkout.appending(path: "shared/fixtures").appending(path: "speech")
+/// The speech fixtures.
+private let fixtures = checkout.appending(path: "shared/fixtures/speech")
 
 /// `DELIA_MODELS_DIR`, else `models/` in the data folder, whose identifier is the one in `shared/config/app.json`.
 private func modelsDir() throws -> URL {
@@ -259,6 +259,13 @@ struct AccuracyValidationTests {
     }
 }
 
+/// Configuration 25 of the bounded FluidAudio search (docs/platforms/mac.md, Diarizer qualification).
+private let fluidCandidate = DiarizationParameters(
+    partSeconds: 1800, minSeconds: 2, minPrintSeconds: 1.5, printMaxSeconds: 10, fragmentLongestSeconds: 3,
+    fragmentTotalSeconds: 20, fragmentShare: 0.1, linkSimilarity: 0.5, segmentationBatch: 8, embeddingBatch: 8,
+    clusteringThreshold: 0.15, warmStartFa: 0.12, warmStartFb: 0.3, embeddingMinimum: 0.4, segmentationStepRatio: 0.1,
+    reembedZeroVotes: false, quietWindowSeconds: 0.1, cutSearchSeconds: 8)
+
 /// One at a time: two Core ML loads at once would share the machine.
 @Suite(.serialized)
 struct HardwareTests {
@@ -320,5 +327,29 @@ struct HardwareTests {
         print("Parakeet \(version): \(matched) of \(reference.count) reference words matched, \(within) within 0.5 s, worst \(String(format: "%.2f", worst)) s")
         #expect(matched * 10 >= reference.count * 9, "at least 90 % of the reference words are found in order")
         #expect(within == matched, "every matched word starts within 0.5 s of the reference")
+    }
+
+    // The rejected diagnostic FluidAudio adapter, from a models folder that holds its snapshot by hand: no manifest
+    // row installs it.
+    // spec: recording R6 R33 voice-prints R1
+    @Test(.enabled(if: hardware, "loads the diagnostic FluidAudio diarizer and diarizes the two short references; DELIA_HW_TESTS=1"))
+    func fluidDiagnosticDiarizerTellsTheShortReferencesApart() async throws {
+        let set = "diarizer-fluid-coreml"
+        let dir = try modelsDir().appending(path: set, directoryHint: .isDirectory)
+        _ = try loadOfflineModels(dir)
+        struct Injected: Error {}
+        #expect(throws: Injected.self, "a failing warm-up prediction fails the load") {
+            try loadOfflineModels(dir, predict: { _, _ in throw Injected() })
+        }
+        for (name, people) in [("two-voices", 2), ("ami-es2004a", 4)] {
+            let file = fixtures.appending(path: name + ".wav")
+            let turns = try await diarizeWithFluid(
+                total: try wavSampleCount(file), read: { try readWav(file, offset: $0, count: $1) }, offlineDirectory: dir,
+                set: set, parameters: fluidCandidate, progress: { _, _ in })
+            let prints = turns.compactMap(\.print)
+            print("FluidAudio \(name): \(Set(turns.map(\.speaker)).count) people, \(turns.count) turns, \(prints.count) prints")
+            #expect(Set(turns.map(\.speaker)).count == people, "\(name): \(people) people")
+            #expect(!prints.isEmpty && prints.allSatisfy { $0.count == 256 && $0.allSatisfy(\.isFinite) }, "\(name): finite 256-dimensional prints")
+        }
     }
 }

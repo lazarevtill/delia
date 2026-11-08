@@ -16,7 +16,10 @@ public enum NoteCodec {
         try JSONGuard.check(data)
         return data
     }
-    public static func decode(_ data: Data) throws -> StoredNote {
+    /// Its JSONSerialization objects are autoreleased: its own pool frees them before it returns, as a Swift
+    /// concurrency thread drains only when it runs out of work.
+    public static func decode(_ data: Data) throws -> StoredNote { try autoreleasepool { try decoded(data) } }
+    private static func decoded(_ data: Data) throws -> StoredNote {
         try checkVersion(data)
         try JSONGuard.check(data)
         let note = try JSONDecoder().decode(StoredNote.self, from: data)
@@ -28,7 +31,8 @@ public enum NoteCodec {
         guard sameKeys(actual, expected) else { throw NoteFileError.invalid }
         return note
     }
-    public static func header(_ data: Data) throws -> NoteHeader {
+    public static func header(_ data: Data) throws -> NoteHeader { try autoreleasepool { try headerOf(data) } }
+    private static func headerOf(_ data: Data) throws -> NoteHeader {
         guard data.last == 44 else { throw NoteFileError.invalid }
         let wrapped = data.dropLast() + Data("}".utf8)
         try checkVersion(wrapped)
@@ -43,14 +47,18 @@ public enum NoteCodec {
     }
     private static func checkVersion(_ data: Data) throws {
         if let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let header = root["header"] as? [String: Any], let version = header["schemaVersion"] as? Int, version > 1 {
+           let header = root["header"] as? [String: Any], let version = header["schemaVersion"] as? Int, version > 2 {
             throw NoteFileError.newer
         }
     }
     public static func validate(_ n: StoredNote) throws {
         let h = n.header
-        if h.schemaVersion > 1 { throw NoteFileError.newer }
-        guard h.schemaVersion == 1, validID(h.id), h.startMs >= 0,
+        if h.schemaVersion > 2 { throw NoteFileError.newer }
+        let runFieldsAbsent = h.languageRevision == nil && h.runGeneration == nil && h.runSequence == nil
+            && h.liveSequence == nil && h.detectedLanguage == nil
+        guard (1...2).contains(h.schemaVersion), h.schemaVersion == 2 || runFieldsAbsent,
+              [h.languageRevision, h.runSequence, h.liveSequence].allSatisfy({ $0.map { $0 >= 0 } ?? true }),
+              h.runGeneration.map(validGeneration) ?? true, validID(h.id), h.startMs >= 0,
               h.endMs.map({ $0 >= h.startMs }) ?? true,
               h.stopSamples.map({ $0 >= 0 }) ?? true,
               h.captureSequence.map({ $0 >= 0 }) ?? true,
@@ -63,6 +71,10 @@ public enum NoteCodec {
                   line.startMs >= 0 && line.endMs >= line.startMs && n.body.speakers.contains { $0.id == line.speaker }
               }), n.body.error.map({ ["audio-missing", "audio-unreadable", "model-missing", "decode-failed", "diarize-failed", "save-failed"].contains($0.code) }) ?? true
         else { throw NoteFileError.invalid }
+    }
+    static func validGeneration(_ generation: String) -> Bool {
+        (1...64).contains(generation.utf8.count)
+            && generation.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 }
     }
     public static func validID(_ id: String) -> Bool {
         (1...64).contains(id.utf8.count) && id.utf8.allSatisfy { (48...57).contains($0) || (97...122).contains($0) || $0 == 45 }

@@ -40,6 +40,12 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - License: Apache-2.0
 - Linked statically into Delia's binaries
 
+### sherpa-onnx 2.0.0
+
+- URL: https://github.com/k2-fsa/sherpa-onnx
+- License: Apache-2.0
+- Linked statically into Delia's binaries
+
 ### onnxruntime 1.28.2
 
 - URL: https://github.com/microsoft/onnxruntime
@@ -306,4 +312,22 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - Size: 151122 bytes
 - License: CC-BY-4.0
 - Original model: Parakeet Ultra by moondream, https://huggingface.co/moondream/parakeet-ultra, a full-precision post-training of parakeet-tdt-0.6b-v3 by NVIDIA, converted to Core ML by FluidInference, https://huggingface.co/FluidInference/parakeet-ultra-coreml, the encoder quantized to int8
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### diarizer-pyannote3-campplus/segmentation.int8.onnx
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.int8.onnx
+- SHA-256: d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d
+- Size: 1540506 bytes
+- License: MIT
+- Original model: segmentation-3.0 by pyannote, Copyright (c) 2022 CNRS, https://huggingface.co/pyannote/segmentation-3.0, converted to ONNX and quantized to int8 for sherpa-onnx
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### diarizer-pyannote3-campplus/embedding.onnx
+
+- URL: https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/0743f301363dec56491a490f6d6cbc9d67f9a3bf/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx
+- SHA-256: aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2
+- Size: 28281164 bytes
+- License: Apache-2.0
+- Original model: CAM++ speech_campplus_sv_zh_en_16k-common_advanced by the 3D-Speaker project of Alibaba, https://www.modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced, converted to ONNX for sherpa-onnx
 - Allowed redirect hosts: huggingface.co, *.hf.co

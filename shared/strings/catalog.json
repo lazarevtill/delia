@@ -56,6 +56,13 @@
       "en": "Downloading the speech model",
       "ru": "Загрузка модели распознавания речи"
     },
+    "setup.step.load-parakeet": {
+      "en": "Loading the speech model",
+      "ru": "Загрузка модели речи в память",
+      "platforms": [
+        "mac"
+      ]
+    },
     "setup.step.mic-test": {
       "en": "Testing the microphone",
       "ru": "Проверка микрофона"
@@ -423,6 +430,13 @@
     "setup.step.model-diarizer": {
       "en": "Downloading the voice separation model",
       "ru": "Загрузка модели разделения голосов"
+    },
+    "setup.step.load-diarizer": {
+      "en": "Loading speaker separation",
+      "ru": "Загрузка разделения голосов в память",
+      "platforms": [
+        "mac"
+      ]
     },
     "settings.meeting-language": {
       "en": "Meeting language",

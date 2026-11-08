@@ -1,6 +1,7 @@
 """The energy command: joules per subsystem from a powermetrics capture of one delia-speech-bench run, with the quiet
 baseline captured for that run subtracted, and the median over the runs (Mac design 7,
 docs/development/hardware-tests.md)."""
+import math
 import re
 from pathlib import Path
 
@@ -103,3 +104,43 @@ def medians(pairs, process="delia-speech-bench"):
         nets.append(float(re.search(r"net (-?\d+\.\d+) J$", run_lines[-1]).group(1)))
     lines.append(f"median of {len(nets)} net totals: {median(nets):.1f} J")
     return lines, []
+
+
+# Student's t at 97.5 % for 1 to 30 degrees of freedom; more than 30 uses 1.96.
+T975 = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+        2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042)
+HIDDEN_COUNTERS = ("liveLoads", "liveDecodes", "liveReads", "liveTimerWakes", "publications")
+
+
+def hidden_arm_errors(control, hidden, record_seconds):
+    """Why one hidden-hour pair of delia-transcription-bench results is no measurement: each arm must be its own kind, a
+    real-time recording of record_seconds that reached ready with complete WAVs and made no live load, decode, read,
+    timer wake or publication, and both arms must have written the same WAVs."""
+    errors = []
+    for name, arm, kind in (("control", control, "recording-alone"), ("hidden", hidden, "hidden-recording")):
+        if arm.get("arm") != kind:
+            errors.append(f"{name}: arm {arm.get('arm')!r}, not {kind}")
+        if arm.get("realtime") is not True or arm.get("recordSeconds") != record_seconds:
+            errors.append(f"{name}: not a real-time {record_seconds} s recording")
+        if arm.get("modelReady") is not True or arm.get("completeWAVs") is not True:
+            errors.append(f"{name}: model not ready or WAVs incomplete")
+        errors += [f"{name}: {key} {arm.get(key)!r}" for key in HIDDEN_COUNTERS if arm.get(key) != 0]
+    if not control.get("wavSHA256") or control.get("wavSHA256") != hidden.get("wavSHA256") or control.get("samples") != hidden.get("samples"):
+        errors.append("the arms wrote different WAVs")
+    return errors
+
+
+def hidden_verdict(differences, maximum_uncertainty):
+    """(verdict, mean, half-width) of the hidden-minus-recording-alone net energy of each pair, in Wh per recording
+    hour: the mean and its 95 % confidence half-width from Student's t. Fewer than three pairs or a nonfinite value is
+    invalid; a half-width over maximum_uncertainty is inconclusive, never a pass; otherwise the hidden hour matches
+    recording alone when the interval holds zero, and differs when it does not."""
+    n = len(differences)
+    if n < 3 or not all(math.isfinite(d) for d in differences):
+        return "invalid", None, None
+    mean = sum(differences) / n
+    sd = math.sqrt(sum((d - mean) ** 2 for d in differences) / (n - 1))
+    half = (T975[n - 2] if n - 1 <= len(T975) else 1.96) * sd / math.sqrt(n)
+    if half > maximum_uncertainty:
+        return "inconclusive", mean, half
+    return ("matches-recording-alone" if abs(mean) <= half else "differs"), mean, half

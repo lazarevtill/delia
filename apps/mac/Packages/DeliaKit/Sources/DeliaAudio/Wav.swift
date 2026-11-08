@@ -29,9 +29,11 @@ public func readWav(_ url: URL, offset: Int, count: Int) throws -> [Float] {
     try file.seek(toOffset: UInt64(headerBytes + 2 * start))
     var samples: [Float] = []
     samples.reserveCapacity(wanted)
-    while samples.count < wanted {
-        guard let data = try file.read(upToCount: min(2 * (wanted - samples.count), 1 << 20)), !data.isEmpty else {
-            break
+    // Each block is autoreleased: its own pool frees it once decoded, as a Swift concurrency thread drains only when
+    // it runs out of work.
+    while try autoreleasepool(invoking: {
+        guard samples.count < wanted, let data = try file.read(upToCount: min(2 * (wanted - samples.count), 1 << 20)), !data.isEmpty else {
+            return false
         }
         data.withUnsafeBytes { raw in
             var i = 0
@@ -41,7 +43,8 @@ public func readWav(_ url: URL, offset: Int, count: Int) throws -> [Float] {
                 i += 2
             }
         }
-    }
+        return true
+    }) {}
     return samples
 }
 

@@ -95,7 +95,15 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
     struct Row: Decodable { let name: String }
     let rows = try JSONDecoder().decode([Row].self, from: Data(contentsOf: checkout.appending(path: "shared/config/models-mac.json")))
     #expect(!rows.isEmpty)
-    #expect(rows.allSatisfy { $0.name.hasPrefix(retained.set + "/") }, "the discarded variant has no manifest rows")
+    #expect(rows.allSatisfy { $0.name.hasPrefix(retained.set + "/") || $0.name.hasPrefix("diarizer-pyannote3-campplus/") }, "only the retained ASR and selected diarizer have manifest rows")
+    #expect(manifest.files(of: "diarizer-pyannote3-campplus").count == 2)
+    // The Windows diarizer's two files, copied from shared/config/models.json.
+    struct Pinned: Decodable, Equatable { let name: String, sha256: String, size: Int }
+    let pinned = try JSONDecoder().decode([Pinned].self, from: Data(contentsOf: checkout.appending(path: "shared/config/models-mac.json")))
+    #expect(pinned.filter { $0.name.hasPrefix("diarizer-pyannote3-campplus/") } == [
+        Pinned(name: "diarizer-pyannote3-campplus/segmentation.int8.onnx", sha256: "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d", size: 1_540_506),
+        Pinned(name: "diarizer-pyannote3-campplus/embedding.onnx", sha256: "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2", size: 28_281_164),
+    ])
     for (version, variant) in config.engines.mac.parakeetVariants {
         let parakeet = manifest.files(of: variant.set).map(\.path)
         #expect(parakeet.count == (version == "v3" ? 21 : 18), "\(version) has \(parakeet.count) rows")

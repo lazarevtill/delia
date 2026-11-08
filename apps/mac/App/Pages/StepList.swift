@@ -13,6 +13,10 @@ struct StepList: View {
                     Spacer()
                     Text(Self.label(state))
                         .foregroundStyle(.secondary)
+                    if let percent = setup.percent(id) {
+                        Text(S.unitPercent(String(percent)))
+                            .foregroundStyle(.secondary)
+                    }
                     switch state {
                     case .failed:
                         Button(S.setupActionRetry()) { setup.retry(id) }
@@ -38,6 +42,10 @@ struct StepList: View {
         switch id {
         case "os-version": S.setupStepOsVersion()
         case "disk-space": S.setupStepDiskSpace()
+        case "model-parakeet": S.setupStepModelParakeet()
+        case "load-parakeet": S.setupStepLoadParakeet()
+        case "model-diarizer": S.setupStepModelDiarizer()
+        case "load-diarizer": S.setupStepLoadDiarizer()
         case "mic-test": S.setupStepMicTest()
         case "system-audio-test": S.setupStepSystemAudioTest()
         default: id

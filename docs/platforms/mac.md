@@ -1,6 +1,6 @@
 # Mac
 
-The Mac app's identity, data folder, menu-bar icon, main window, setup steps, note-store and audio capture modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, and capture acceptance with store-scale and quiet-CPU evidence. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/speech-energy.sh`.
+The Mac app's identity, data folder, menu-bar icon, main window, setup steps, note-store, audio capture and transcription modules and signing, how to build, run and check it, and the measured speech reference accuracy, meeting WER, bench observations the battery energy baseline with its validation limits, capture acceptance with store-scale and quiet-CPU evidence, the selected sherpa-onnx diarizer and its acceptance state, the measured rejection of FluidAudio's diarizer, the live transcript's latency, WER, CPU and energy estimates on meeting files, the system transcription bench's measurements, the memory a long run holds and the system-stage decision with its evidence check. Code: `apps/mac/project.yml`, `apps/mac/App`, `apps/mac/App/SingleInstance.swift`, `apps/mac/App/StartupChecks.swift`, `apps/mac/Tests/StartupTests.swift`, `apps/mac/scripts/instance-check.py`, `apps/mac/Packages/DeliaCore`, `apps/mac/Packages/DeliaKit`, `apps/mac/scripts/check-all.sh`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/speech-energy.sh`, `tools/delialib/transcription_evidence.py`.
 
 ## Identity
 
@@ -14,7 +14,7 @@ The Mac app's identity, data folder, menu-bar icon, main window, setup steps, no
 - The data folder is `~/Library/Application Support/cloud.lazarev.delia/`, created after acquiring the instance lease, with the identifier from the bundled `app.json`.
 - Ordinary startup failures show a generic localized unexpected-error alert with the error description, then Delia exits with code 1. Test-launch failures, invalid test-data paths, Release test-data arguments and unacknowledged secondary launches log a public error code and exit 1 without an alert. A requested run-check file receives `error <code>`.
 - Debug test launches may use `-DeliaCheckData <folder>` only for an absolute path strictly inside `_prive/` of the checkout that built the executable. Before opening or creating application data, Delia rejects a symlinked `_prive` anchor and symlinks in the original path, including every ancestor between the anchor and the requested folder, resolves the path and checks component-wise containment. Someone with write access to the developer's checkout could still replace a folder between validation and opening during startup; this limit is accepted for the Debug-only option. Release rejects the argument before acquiring a lease or opening application data; it never falls back to Application Support.
-- The app writes `setup-state.json` and instantiates NoteStore after the instance lease for `notes/<id>/note.json` and per-source WAV paths. Launch recovery reconciles interrupted recordings, exposes processing ids for a future transcription consumer, and sweeps only ready-note audio ([Storage](../architecture/storage.md)).
+- The app writes `setup-state.json` and instantiates NoteStore after the instance lease for `notes/<id>/note.json` and per-source WAV paths. Launch recovery reconciles interrupted recordings, queues each processing note for transcription, and sweeps only ready-note audio ([Storage](../architecture/storage.md)). The model steps install their sets in `models/<set>/`.
 - Errors go to the unified log as error codes only, with the bundle identifier as the subsystem: `/usr/bin/log show --last 1h --predicate 'subsystem == "cloud.lazarev.delia"'`. Delia writes no log file of its own.
 
 ## Single instance
@@ -41,15 +41,19 @@ The isolated check is `python3 apps/mac/scripts/instance-check.py`, after Debug 
   - Settings has a Setup section with the same step list as the Setup page: each step's state and reason, Retry and Skip on a failed step, and Run again on a done or skipped one.
 - Fonts and colours are the system's, light or dark as the system is. Texts are in the system UI language ([Strings](../development/strings.md)).
 
-Every existing page has the same Record/Stop controls as the menu, with source status, levels, warnings and “Transcription pending” after a successful Stop. Record saves the note before opening WAVs or devices. Stop captures its continuous-clock tick synchronously, including during opening, and persists the exact sample boundary before teardown; a save error still closes devices. Notes remains its placeholder page. There is no Pause/Resume UI, note editor, transcript runner, island, model download or export.
+Every existing page has the same Record/Stop controls as the menu, with source status, levels, warnings and “Transcription pending” after a successful Stop. Record saves the note before opening WAVs or devices. Stop captures its continuous-clock tick synchronously, including during opening, and persists the exact sample boundary before teardown; a save error still closes devices. A note saved processing is transcribed once its engine is ready, whether or not it was ready at Stop; Record never waits for a model ([Transcription module](#transcription-module)). Notes remains its placeholder page, so no view shows a transcript yet. There is no Pause/Resume UI, note editor, island or export.
 
 ## Note store module
 
-`apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteCodec.swift` validates a strict, independent Mac header/body envelope with required plain-text `myNotes` and omitted nil fields. `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteStore.swift` serializes note mutations. `create` persists a recording before returning, `update` applies a change to the latest saved note, `beginCapture` sets its generation, `participate` durably enrolls a prepared source, and `captureStatus` rejects stale generations and sequences. `removeUnstarted` only removes a recording with no enrolled sources.
+`apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteCodec.swift` validates a strict, independent Mac header/body envelope with required plain-text `myNotes` and omitted nil fields. `apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteStore.swift` serializes note mutations. `create` persists a recording before returning, `update` applies a change to the latest saved note, `beginCapture` sets its generation, `participate` durably enrolls a prepared source, and `captureStatus` rejects stale generations and sequences. `removeUnstarted` only removes a recording with no enrolled sources. Its run operations (`beginRun`, `finishRun`, `failRun`, `recordProgress`, `setLanguage`, `replaceLive` and `sweepAvailability`) check the run generation, language revision or sequence before they save; DeliaNotes' `NoteRunner` calls them, and no app code does yet.
 
 `list` returns headers and audio availability without decoding the body. `load` validates the full note and quarantines malformed current-version files only after reading them successfully; newer versions and I/O failures preserve the original. `recover(length:reconcile:)` preserves the enrolled sources, persists an exact stop target, reconciles all expected WAVs through caller-supplied functions, saves processing and returns resume candidates. Save failures propagate unchanged; checked time arithmetic throws on overflow before saving the boundary or changing audio. It starts no decoder. `audioKept` requires every enrolled source's regular, nonsymlink WAV of at least 44 bytes. `saveReadyThenSweep` saves before retention, and `sweep` counts partial ready-note WAV leftovers and validates each selected note completely before deleting audio. Both return changed ids and per-note failure codes; failed validation preserves audio, and failed deletions are reported without stopping the sweep. [Storage](../architecture/storage.md#mac-notes) defines the result fields and codes.
 
 AppRuntime initializes the store after the instance lease because initialization cleans per-note stale temp files. RecordingController uses it for launch recovery, save-before-open Record, status persistence and Stop. Status updates are checked for matching recording id, generation and sequence before persistence and again after suspension. Package tests in `apps/mac/Packages/DeliaKit/Tests/DeliaStoreTests/NoteTests.swift` exercise these APIs and the Mac fixtures. [Note file](../specs/note.md#mac-envelope) and [Storage](../architecture/storage.md#mac-notes) describe the contracts.
+
+## Transcription module
+
+`apps/mac/Packages/DeliaKit/Sources/DeliaNotes` turns a recorded note into its transcript, and `apps/mac/App/TranscriptionApp.swift` composes it in the app: one `DecoderPool` for the selected Parakeet set, with the chunk plan of the same `speech.json` settings its engine loads with, DeliaNet's `ModelCatalog` over `models/` in the data folder, the accepted sherpa-onnx diarizer and `TranscriptionCoordinator`. `TranscriptionSettings` composes a run only while `diarizerAccepted` is true, as it is ([Diarizer qualification](#diarizer-qualification)). `ModelWorkQueue` installs and then loads one model set at a time, the recording or waiting note's engine first, for the model steps ([Guided setup](../specs/setup.md) R21, R22). `TranscriptionQueue` runs one note at a time after Stop, launch recovery, Retry or re-transcription, once its engine is ready and, unless speaker separation is skipped, the diarizer too, before any decode, woken by the set's ready event; while a recording runs it runs none, and Record stops the one in progress after its current decode or diarization part ([Recording and transcription](../specs/recording.md) R30). `RecordingController` only tells the coordinator of capture's transitions, so Record and Stop never wait for a model. `NoteRunner` admits a run with the store's `beginRun`, then carries out the pipeline's effects in order on the recorded WAVs, the shared `DecoderPool` of `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/DecoderPool.swift` and an injected diarizer, inside a `ProcessInfo` activity that allows idle sleep and ends on every exit. It refuses a run whose chunk plan differs from the plan the pool holds for its engine before admission, so the note is unchanged; it loads the engine at the first chunk with sound, once per run, releases it before diarization and on every exit, and checks that the run is still current before and after every suspension, so a cancelled or stale run never saves over a newer one ([Recording and transcription](../specs/recording.md) R1 to R12, R33, R35). `runLive` decodes the live windows of `apps/mac/Packages/DeliaCore/Sources/DeliaCore/LiveRules.swift` on the same decoder while its inputs are current (R34). The coordinator runs it only while `setLiveViewVisible(true)` holds during an unpaused recording whose engine is ready; the input defaults to false and no view sets it yet, so a hidden recording reads, loads and decodes nothing for live lines. Showing a live view decodes each source's newest unconsumed tail of at most 6 s at once, then the pause-cut windows; hiding it, Pause, sleep and Stop cancel the worker and drop late results, and a failed live save, buffer read or decode stops it with the logged code `live-save-failed`, `live-read-failed` or `live-decode-failed` (`live-failed` for any other error), which `TranscriptionApp.liveWarning` shows, while capture goes on. `ProgressModel` and `TranscriptModel` are the observable progress and selected transcript, and `TranscriptionCoordinator.observe` feeds the transcript each saved note with the stamp its work took before it started; the transcript model keeps the reader's place by time when the final transcript replaces the live lines and drops an update older than the last one it applied. `TranscriptionSettings` decodes and checks `shared/config/transcription-mac.json` with `speech.json` and `models-mac.json` ([Shared configuration](../architecture/configuration.md#mac-transcription-defaults)). `apps/mac/Packages/DeliaKit/Tests/DeliaNotesTests` runs them with fake engines and no models.
 
 ## Audio capture module
 
@@ -85,7 +89,7 @@ Artifacts: `_prive/capture/power/quiet-1-top.txt`, `quiet-2-top.txt`, `quiet-3-t
 
 ## Setup on the Mac
 
-- Two automatic checks, `os-version` and `disk-space`, plus two external permission steps, `mic-test` and `system-audio-test`, all without dependencies ([Guided setup](../specs/setup.md)). The automatic checks start as soon as Delia does, whether the window is open or not, and run off the main thread. Permission steps use no automatic worker slot and become done only after their probe passes; Skip remains available. After every event, the main actor attempts to save the state synchronously. A save error is logged and does not roll back the runner.
+- Two automatic checks, `os-version` and `disk-space`, plus two external permission steps, `mic-test` and `system-audio-test`, all without dependencies, then four model steps from `shared/config/model-steps-mac.json`: `model-parakeet` and `model-diarizer` verify or download their set, showing the percent of its bytes, and `load-parakeet` and `load-diarizer` load it once ([Guided setup](../specs/setup.md) R21, R22). The automatic checks start as soon as Delia does, whether the window is open or not, and run off the main thread. Permission steps use no automatic worker slot and become done only after their probe passes; Skip remains available. After every event, the main actor attempts to save the state synchronously. A save error is logged and does not roll back the runner.
 - `os-version` compares `ProcessInfo.operatingSystemVersion`, as `major.minor.patch`, with `minVersions.macos`.
 - `disk-space` reads the space available for important use on the data folder's volume, which counts what macOS frees on demand, and compares it with `minFreeDiskBytes`. A shortfall shows both sizes in gigabytes, rounded down to one decimal; a read that fails shows what macOS said.
 - A saved state that cannot be read is not written at that launch, so its done and skipped steps are still there at the next one.
@@ -174,8 +178,9 @@ Run these from the repository root. [Build](../operations/build.md) says how to 
 |---|---|
 | `apps/mac/scripts/check-all.sh` | Runs shared checks, both package suites, the real-time C checker, isolated controller checks, generated privacy resources, the Debug and Release startup regression suites and both app builds; stops at the first that fails, or when a package passed no test ([Build](../operations/build.md)). Run it before every pull request: there is no macOS CI ([CI](../operations/ci.md)). |
 | `swift test --package-path apps/mac/Packages/DeliaCore` | Runs the pure rules' tests, the shared setup fixtures among them. |
-| `swift test --package-path apps/mac/Packages/DeliaKit` | Runs the store, audio and speech tests. |
+| `swift test --package-path apps/mac/Packages/DeliaKit` | Runs the store, audio, speech and model-download tests. |
 | `swift build --package-path apps/mac/Packages/DeliaKit -c release --product delia-speech-bench` | Builds the speech bench in Release ([Hardware tests](../development/hardware-tests.md)). |
+| `swift build --package-path apps/mac/Packages/DeliaKit -c release -Xswiftc -DDELIA_MEASUREMENTS --product delia-transcription-bench` | Builds the system transcription bench in Release ([Hardware tests](../development/hardware-tests.md#mac-transcription-bench)). |
 | `python3 apps/mac/scripts/check-capture-controller.py` | Tests the actual controllers with injected devices and isolated temporary storage, without launching AppKit. |
 | `python3 apps/mac/scripts/privacy-strings.py` | Generates localized InfoPlist.strings and usage descriptions in project.yml from the catalog; run after accessor generation and before XcodeGen. |
 | `xcodegen --spec apps/mac/project.yml` | Writes `Delia.xcodeproj` and its `Info.plist` next to `project.yml`; git ignores both. Run it after a change to `project.yml` and after adding or removing a source file. |
@@ -207,6 +212,19 @@ test "$capture_status" -eq 0
 Wait for this check to finish before reading its result. The required result is `PASS Record Stop note WAV close reopen`; any FAIL is a failure. CaptureRunCheck calls the same Record/Stop functions as the buttons, checks the actual persisted processing note and every enrolled WAV, and closes/reopens the app's own window with AppKit actions. The stop delay is 0.2 s and the maximum note duration 500 ms, from bundled mac-capture-checks.json. Every WAV must match stopSamples and fit within rounded endMs. No final transcript is expected.
 
 The check exits after verifying the reopened window. Then run `python3 apps/mac/scripts/instance-check.py`. Both checks use isolated data and no generated keyboard or mouse input; they never remove the owner's setup state.
+
+`-DeliaTranscriptionCheck <report directory>` is the Debug app's transcription check, with the same report rules. It calls the controller's Record, and its Stop `stopAfterSeconds` (0.2 s) later, waits up to `readyTimeoutSeconds` (600 s) for the saved note to leave processing, and requires it ready, with its saved end the click's cutoff within `stopLimitMs` (500 ms) and every recorded WAV at its saved Stop length. It then measures the app itself for `quietSeconds` (600 s): its idle and interrupt wakeups from `proc_pid_rusage` and its CPU time from `getrusage`, within `quietMaximumWakeups` (30) and `quietMaximumCpuSeconds` (0.05 s). These values come from the bundled `transcription-bench-mac.json`. The result is `PASS transcription click-to-ready <s> note-end <ms> quiet <n> wakeups <s> cpu-s` or `FAIL transcription check`. A fresh check data folder has no models: clone them into its `models/` folder first, so the note's engine is verified and loaded instead of downloaded:
+
+```bash
+mkdir -p _prive/capture/run-check
+check_run=$(mktemp -d "$PWD/_prive/capture/run-check/transcription.XXXXXX")
+mkdir -p "$check_run/data" && cp -cR _prive/transcription/models-task10 "$check_run/data/models"
+app=apps/mac/DerivedData/Build/Products/Debug/Delia.app
+"$app/Contents/MacOS/Delia" -DeliaCheckData "$check_run/data" -DeliaTranscriptionCheck "$check_run/reports" -DeliaRunCheck "$check_run/window.txt"
+check_status=$?
+cat "$check_run"/reports/*/result.txt
+test "$check_status" -eq 0
+```
 
 ## Speech reference accuracy
 
@@ -425,3 +443,204 @@ The source/configuration and environment artifacts below share that folder and t
 | `shared/config/gigaam-reference-requirements.txt` | `e3816160add0a358db67d72516ff1c06c0970048cfbecacbe93cccb5d35fac5e` |
 
 The informational rnnt pin comes from [the sherpa-onnx conversion](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-giga-am-v3-russian-2025-12-16/tree/0424d62637b37d8b7b1eb0f75a04d78dec55fdcc), revision `0424d62637b37d8b7b1eb0f75a04d78dec55fdcc`. Its URLs, sizes and hashes are preserved in the private manifest and the reproducible hardware recipe; the Windows manifest is unchanged.
+
+## Diarizer qualification
+
+The Mac diarizer is accepted, and the app's runs use it. It is `SherpaDiarizationEngine` in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/SherpaDiarization.swift`: sherpa-onnx 2.0.0's offline diarizer, pyannote segmentation 3.0 (int8) with the CAM++ embedding, the two files of the Windows diarizer (`diarizer-pyannote3-campplus` in `shared/config/models-mac.json`), on the CPU through the C API of the statically linked `SherpaDiarizationC` ([Build](../operations/build.md)). It runs with 4 threads, cluster distance 0.9 and no speaker count, takes a 192-dimensional CAM++ print of each turn of at least 1.5 s with a second extractor, and joins parts at link similarity 0.5, all from `shared/config/transcription-mac.json` ([Shared configuration](../architecture/configuration.md#mac-transcription-defaults)), whose print fingerprint is derived from the model hashes, the sherpa-onnx version and the print settings ([Voice prints](../specs/voice-prints.md)). sherpa-onnx ends the process on a model file it cannot parse, with an uncaught onnxruntime exception, so the adapter checks both files' sizes and SHA-256 against the manifest before any sherpa-onnx call; with the files in place it writes nothing to standard output or error.
+
+Its acceptance gates are the opt-in hardware tests `sherpaDiarizerKeepsThePeopleOfMeetingsApart` and `sherpaDiarizerJoinsTheSameVoiceAcrossParts` ([Hardware tests](../development/hardware-tests.md)): `two-voices.wav` exactly 2 persons and 90 % right; `ami-es2004a.wav`, the held-out AMI EN2005a excerpt and the real boundary meeting AMI TS3003b, 4 or 5 persons and 80 % right; the 60 s cross-part composite 85 % of the English speech right, each English reader one person and not a moment of Russian speech in an English person; and the test process's peak footprint and swap growth with only the diarizer loaded.
+
+Measured with sherpa-onnx 2.0.0 on 2026-11-07 at the tested commit `fb8476e2d8fef78858a3ff6a81d8b1f4992dc884`, on an Apple M3 (4 performance and 4 efficiency cores), 16 GiB, macOS 27.0.1, on AC power, the diarizer is **accepted**, and `diarizerAccepted` in `shared/config/transcription-mac.json` is true: every attribution gate passes, the boundary meeting's at 92.79 %, and every person-count gate but one. On the 2,210 s TS3003b it finds 7 persons for 4 people, 3 extra persons holding 5 to 11 s each; that miss is accepted as a known limitation, not a pass. Link similarity 0.5 and the fingerprint `64f52456…28ae` were fixed in that commit before any run; the boundary meeting ran last, in the `boundary` qualification mode, and EN2005a in the `held-out` mode. sherpa-onnx 1.13.8, measured the same way at `ab14c7acbe32d240bfddaa13c439bc14de888a41`, gave the same turns and scores on every recording and link similarity. Each recording is scored on the 10 ms grid, raw (no fragment merge) and merged (as the runner diarizes); the gates hold for the merged, and the overlap columns are the merged ones:
+
+| Recording | Raw persons / right | Merged persons / right | Mixed persons | Missed / false speech | Overlap found / true; false overlap | Gate |
+|---|---:|---:|---:|---:|---:|---|
+| `two-voices.wav` (2 speakers, 53 s) | 2 / 94.987 % | 2 / 94.987 % | 0 | 2.60 / 0.00 s | 0 / 0 s; 0 s | pass |
+| `ami-es2004a.wav` (4 speakers, 150 s) | 6 / 83.517 % | 4 / 82.581 % | 1 | 12.00 / 1.84 s | 11.85 / 18.40 s; 11.50 s | pass |
+| AMI EN2005a, held out (4 speakers, 789.36 s) | 7 / 97.841 % | 5 / 97.841 % | 2 | 9.22 / 0.09 s | 49.66 / 65.10 s; 8.38 s | pass |
+| AMI TS3003b, boundary (4 speakers, 2,210.304 s, two parts) | 21 / 92.296 % | 7 / 92.790 % | 0 | 101.00 / 75.38 s | 34.80 / 150.79 s; 5.92 s | attribution passes; count missed, 7 persons, an accepted limitation |
+
+On the cross-part composite (197.24 s in 60 s parts), every link similarity from .20 to .70 gave the same result: readers 6930 and 1320 one person each, 86.611 % of the 151.00 s of English speech on its reader's person, no Russian speech in an English person, and five persons, the other three the Russian readers'. It passes. In TS3003b, four persons hold 774.77, 606.34, 285.46 and 170.35 s, each mostly one speaker. The three others hold 10.73 s (four turns) and 6.63 s (four turns) in the first part and 5.26 s (one turn) in the second, over a stretch with no annotated speech; each has a turn of at least 3 s, so the fragment merge keeps it as a voice of its own ([Voice prints](../specs/voice-prints.md) R2). Every other voice of the second part joined a person of the first. The 80 % attribution holds; the count of four or five does not, and the meeting gate test still fails on it, since the gate itself is unchanged. The acceptance covers this miss as a known limitation: a long meeting can show a few extra persons holding seconds each.
+
+| Run | Peak footprint | Maximum resident set | Wall / user CPU |
+|---|---:|---:|---:|
+| Smoke (`two-voices.wav`, `ami-es2004a.wav`) | 300,385,360 bytes | 360,841,216 bytes | 15.50 / 48.52 s |
+| Composite, six link similarities | 367,690,832 bytes | 420,495,360 bytes | 87.08 / 307.73 s |
+| Meeting gates with EN2005a | 498,386,048 bytes | 512,376,832 bytes | 132.35 / 511.01 s |
+| Meeting gates with TS3003b (an 1,800 s part) | 893,617,616 bytes | 774,914,048 bytes | 414.34 / 1,478.19 s |
+
+Each run is its own test process under `/usr/bin/time -l` ([Hardware tests](../development/hardware-tests.md#mac-diarizer-gate-recordings)); only the diarizer loads in it, as `ModelAdmission` admits the diarizer only alone. The footprints include the test's own copy of the whole recording, 141,459,456 bytes for TS3003b, which a runner reading parts does not hold. Swap in use stayed at 2,594.06 MiB before and after every run. No 8 GB Mac has been measured, so an 8 GB Mac is not qualified.
+
+The ignored folder `_prive/transcription/fb8476e2d8fef78858a3ff6a81d8b1f4992dc884/` holds each run's output and scores, the turns, the runner script and `index.json` (SHA-256 `c9de1e673eb31e62328d375cc537f2b0df1b5d168cb71da1b3734009fdad362e`), which lists the hash of every file, the models, the inputs and the config blobs; `_prive/transcription/ab14c7acbe32d240bfddaa13c439bc14de888a41/` holds the 1.13.8 runs the same way:
+
+| Artifact | SHA-256 |
+|---|---|
+| `held-out.json` (two-voices, ES2004a, EN2005a) | `e74f95a8efe710b9d941b5935ccfdbfefb1ba1fb104ac59ecb877811d75a3754` |
+| `boundary.json` (two-voices, ES2004a, TS3003b) | `ee3c588f919ebd50a05642c9625c24c93a445b06d75707ca2fdffa567b4bb42f` |
+| `composite.json` | `7d8bc460e650ca1c8480fcba02e248ce9d4eb68a73571c25365ce471b07c2edc` |
+| `smoke.json` | `d6f354814a62c5611cf1027e7dfd37459dfda2fd65ab6299add22f2b1fe1bf66` |
+| `boundary-run.txt` | `461751b1346e18ee43af61271406fac8c0d988c89777c278849cd2fe49878e0c` |
+
+### The rejected FluidAudio diarizer
+
+FluidAudio 0.18.2's offline diarizer (pyannote segmentation, a 256-dimensional WeSpeaker embedding, PLDA and VBx clustering on Core ML) was measured once, with a bounded settings search, and is **rejected**. `apps/mac/Packages/DeliaKit/Sources/DeliaFluidDiarizer/FluidDiarization.swift` keeps its adapter for diagnosis only, in its own target that only the speech tests link: no manifest row installs its models, nothing in the app or a pipeline calls it, the app's Xcode build, which enables no trait of a remote package, never compiles FluidAudio's diarizer, and it loads the files with `MLModel` directly, never through FluidAudio's downloader. Delia distributes none of these model files, so `NOTICE.md` lists none of them. FluidAudio's offline diarizer writes timing lines (`[Profiling] …`, counts and milliseconds only) to standard error, which its logger setting does not silence. Its warm-up ignores FBank and embedding failures, so the adapter's load runs one prediction of each itself and fails on an error or an empty or nonfinite output.
+
+The models are the snapshot of `FluidInference/speaker-diarization-coreml` at revision `7eab74f3463c736418d0eb10296261ae581146c9` (2026-10-12): 21 files, 21,599,417 bytes, the `Segmentation`, `FBank` (CPU only), `Embedding` and `PldaRho` Core ML models and `plda-parameters.json`. The search ran FluidAudio's defaults (threshold .60, Fa .07, Fb .80, segmentation step .20, embedding minimum 1.00 s) and every combination of threshold .30/.15, Fa .04/.12, Fb .30/.80, step .10/.20 and embedding minimum .40/1.00 s: 33 configurations, batch sizes 8, overlapping turns kept and no speaker count given. Each ran on `two-voices.wav`, `ami-es2004a.wav` and the held-out AMI EN2005a excerpt (789.36 s, four speakers, the AMI annotations moved by 68.33 s), scored on the Windows 10 ms grid with the best one-to-one mapping on single-speaker speech, before and after the fragment merge ([Voice prints](../specs/voice-prints.md) R2). The prints are the WeSpeaker `embedSpans` output of each turn's first 10 s.
+
+Configuration 25 (threshold .15, Fa .12, Fb .30, step .10, embedding minimum .40 s) was the best for short meetings:
+
+| Reference | Raw people / correct | Merged people / correct | Mixed people | Overlap kept / true |
+|---|---:|---:|---:|---:|
+| `two-voices.wav` (2 speakers) | 2 / 95.277 % | 2 / 95.277 % | 0 | 0 / 0 s |
+| `ami-es2004a.wav` (4 speakers) | 4 / 81.914 % | 4 / 81.914 % | 2 | 9.17 / 18.40 s |
+| EN2005a, held out (4 speakers) | 6 / 80.320 % | 5 / 80.335 % | 0 | 41.01 / 65.10 s merged; 42.48 s raw |
+
+Across parts ([Voice prints](../specs/voice-prints.md) R6), the Windows cross-part recording cut into 60 s parts (197.24 s, four parts) put 95.409 % of the English speech on the right person, with one person per English reader at every link similarity from .20 to .70; the peak footprint was 471,597,800 bytes. The rejection comes from a real long meeting: AMI TS3003b, 2,210.304 s in two parts of at most 1,800 s, with four speakers, gave six people at link similarity .20 and .30 and seven from .40 to .70, with 82.859 % correct and 33.77 of 150.79 s of overlap kept. No link similarity gives four. Its peak footprint, 740,738,008 bytes on a 16 GiB Mac, does not show that an 8 GB Mac can run it.
+
+These are drafting measurements from 2026-11-05 on an Apple M3, 16 GiB, macOS 27.0.1, made with a probe over the same calls from a scratch copy of the repository that was not a git checkout, so no tested SHA exists and they are not an acceptance. The opt-in hardware test `fluidDiagnosticDiarizerTellsTheShortReferencesApart` ([Hardware tests](../development/hardware-tests.md)) runs the committed adapter with configuration 25 and finds the same 2 and 4 people on `two-voices.wav` and `ami-es2004a.wav`, with finite 256-dimensional prints. The ignored folder `_prive/transcription/drafting-fluid-diarizer/` holds every configuration's turns and scores, the held-out annotations, the cross-part and TS3003b outputs and truths, the scoring scripts and probe sources, the local model hashes and that adapter run; its `index.json` (SHA-256 `ecf1f28421ab1cf9b84352ac54993cf6233199d9cc5c936a6231f09026642ee0`) lists the hash of each file.
+
+| Artifact | SHA-256 |
+|---|---|
+| `sweep/sweep-grid-scores.json` | `1a79931779844d4cbe79eefcd93fde819bfa398e5e6fbd3ed2848cd3fa3b0d59` |
+| `sweep/sweep-scores.json` (exact-interval diagnostics) | `e2ad1b50fa22437fccd17e620eff84548740f20f2ffab51ace46538c656f5192` |
+| `held-out/en-ami-en2005a.json` | `75b62d1077a64b8be7b92f90eaf538cdfbf57fd4526c18c909d35bd1242b203f` |
+| `held-out/en-ami-en2005a.wav` | `e083b86cfb82a856f602f09b051aedbcbf1d97e15ca5a8b4dc56a2937ea8499e` |
+| `composite/composite-scores.json` | `238e61729af0e2f2be563ef7716a627c01af26729b328e030dafa75a65d6b133` |
+| `composite/composite-memory.json` | `6f5c862c0ec767a3648aef233ba3b81ac02675913754980c0e5b6ce5dc7550e3` |
+| `boundary/boundary-scores.json` | `63740dcaf7a8a6c799b1381d0c209cdffea911efa00a21c5436b99a9a95beaf1` |
+| `boundary/boundary-memory.json` | `e267d360aad22b31adb26b580174b7b59d3e585cd3042429c93e879fc0322210` |
+| `boundary/boundary-truth.json` | `2e72eb3a1dfd7938ce318bcb31e2b9f83805e2628ece49356ba0d47bc35e6177` |
+| `boundary/ts3003b-full.wav` | `0c94f3a09ab747caa7714efe8852f5ff37d36cf272b75709344991df1aa266ca` |
+| `model-snapshot.sha256` | `b8f96ae1dcf2fa1f5cfd690eee9f95d2f4c760df2ec2b90add7214d1383218af` |
+
+## Live transcript measurements
+
+The live path on meeting files, measured by `liveFileReplayLatency` and its pair `afterStopFileDecodeOfTheLiveReplay` ([Hardware tests](../development/hardware-tests.md)) at `e44d8f15d719f09499ac049c680b9310350fb525` from a release test build (`-c release -Xswiftc -enable-testing`). The machine was an Apple M3 with 16 GB on macOS 27.0.1, with the installed `parakeet-ultra-coreml` set and the checked-in live settings. A live view is held visible throughout, so these are steady-state figures, not catch-up after a view opens. The computer's sound is the same file 0.5 s later, and every publication is saved with `NoteStore.replaceLive`. A word's latency runs from the moment its last audio was fed to its first publication. Percentiles are nearest-rank over every published word. Live WER counts every insertion, deletion and substitution against the file's reference, after Delia's normalization. The inputs are the meeting set's EN2005a, EN2004a and the Spanish and Russian items, each language's items joined in one file ([Hardware tests](../development/hardware-tests.md#mac-live-replay-inputs)). Load and warm-up together, timed apart, took 0.21 to 0.51 s with the compiled model already cached.
+
+| Input | Recording s | Word p50, mic / system s | Word p95 | Maximum | Words | Live WER, mic / system | Decodes (blank recoveries) | Unrecovered blank s | Replay CPU s (per recording hour) |
+|---|---:|---|---|---|---|---|---|---|---|
+| EN2005a, run 1 | 791.9 | 2.622 / 2.630 | 5.352 / 5.367 | 6.207 / 6.175 | 1764 / 1762 | 18.27 / 18.32 % (368 / 369 of 2014) | 306 (2) | 4.02 / 4.13 | 42.65 (193.9) |
+| EN2005a, run 2 | 791.9 | 2.624 / 2.632 | 5.333 / 5.334 | 6.090 / 6.184 | 1764 / 1762 | 18.27 / 18.32 % (368 / 369 of 2014) | 306 (2) | 4.02 / 4.13 | 36.47 (165.8) |
+| EN2005a, run 4 | 791.9 | 2.649 / 2.646 | 5.382 / 5.397 | 6.135 / 6.159 | 1764 / 1762 | 18.27 / 18.32 % (368 / 369 of 2014) | 306 (2) | 4.02 / 4.13 | 39.68 (180.4) |
+| EN2004a | 723.8 | 2.627 / 2.604 | 5.463 / 5.403 | 6.387 / 6.283 | 1900 / 1900 | 19.41 / 19.15 % (452 / 446 of 2329) | 277 (0) | 0.00 / 0.00 | 28.57 (142.1) |
+| Spanish set | 1265.9 | 2.918 / 2.926 | 5.697 / 5.700 | 6.369 / 6.355 | 3454 / 3457 | 8.67 / 8.67 % (297 / 297 of 3426) | 448 (0) | 0.00 / 0.00 | 77.25 (219.7) |
+| Russian set | 2103.6 | 2.959 / 2.951 | 5.702 / 5.691 | 6.285 / 6.325 | 4046 / 4049 | 19.60 / 19.63 % (761 / 762 of 3882) | 722 (0) | 0.00 / 0.00 | 131.11 (224.4) |
+
+Every source's p95 is at or under the 6 s gate (`live.maximumLatencySeconds`). Every run held at most the 30 s buffer and reported no gap, and no successful window overlapped another. API input, including padding and recovery silence, is 0.962 to 1.003 of the two timelines; silence skipped without a decode explains values below 1. EN2005a's reference-matched diagnostics, against 1,921 AMI word times: run 1: coverage 81.73 / 81.68 %, 351 / 352 unmatched, matched p95 5.353 / 5.352 s; run 2: coverage 81.73 / 81.68 %, 351 / 352 unmatched, matched p95 5.323 / 5.328 s; run 4: coverage 81.73 / 81.68 %, 351 / 352 unmatched, matched p95 5.360 / 5.381 s. Live WER is not offline WER: the meeting set's offline Ultra WERs are 18.28 % (both English meetings), 5.58 % and 15.92 % ([Meeting accuracy](#meeting-accuracy-and-engine-decision)).
+
+EN2005a run 3 is excluded. The Mac slept with its lid closed during it, so it took 984.9 s of wall time for 791.9 s of audio. Its buffer overran by 556.2 / 586.0 s, reported as gaps, and its latencies say nothing about the live path. Its after-Stop pair ran during the wake and is excluded too. Run 4 replaced it, with `caffeinate -i` holding off idle sleep.
+
+The after-Stop pair decodes both timelines of the same file with the speech settings' chunk plan at `.utility`, after one load and warm-up:
+
+| Input | Chunks with sound | Decode wall s | Decode CPU s (per recording hour) |
+|---|---|---|---|
+| EN2005a, run 1 | 146 | 17.92 | 13.27 (60.3) |
+| EN2005a, run 2 | 146 | 9.10 | 9.87 (44.9) |
+| EN2005a, run 4 | 146 | 28.41 | 15.93 (72.4) |
+| EN2004a | 128 | 10.69 | 11.42 (56.8) |
+| Spanish set | 236 | 16.34 | 19.65 (55.9) |
+| Russian set | 374 | 47.08 | 41.22 (70.5) |
+
+Live decoding costs 2.5 to 3.9 times the after-Stop decode's CPU per recording hour of the same input. Each short window is a full fixed-shape encoder pass, and every publication saves the note.
+
+Energy was sampled outside the process with the unprivileged IOReport/AppleCLPC CPU, GPU and Neural Engine aggregate. Each run's 60 s baseline, taken just before it, was subtracted, and the result was divided by the recording time: Wh per recording hour, numerically the average added watts. The whole process is included, launch, load and warm-up too. The Mac was in use by its owner while these ran and moved between AC and battery, so the baselines ranged widely. Negative values mean the baseline was busier than the run. These estimates are not process-attributed, not a power pass and not the owner's powermetrics or battery qualification.
+
+| Run | Power at start | Baseline CPU W | Net Wh per recording hour | CPU + ANE | Raw |
+|---|---|---|---|---|---|
+| EN2005a, run 1, live | AC | 3.16 | 0.588 | 0.587 | 3.814 |
+| EN2005a, run 2, live | Battery | 3.81 | 0.972 | 0.980 | 4.853 |
+| EN2005a, run 4, live | AC | 8.69 | -2.982 | -3.029 | 5.863 |
+| EN2004a, live | AC | 10.29 | -0.576 | -0.650 | 9.801 |
+| Spanish set, live | AC | 11.86 | -9.851 | -9.727 | 2.247 |
+| Russian set, live | AC | 1.45 | 1.838 | 1.782 | 3.330 |
+| EN2005a, run 1, after Stop | Battery | 10.77 | 0.166 | 0.166 | 0.495 |
+| EN2005a, run 2, after Stop | AC | 5.66 | 0.007 | 0.015 | 0.138 |
+| EN2005a, run 4, after Stop | AC | 9.23 | 0.329 | 0.325 | 0.736 |
+| EN2004a, after Stop | AC | 5.05 | 0.136 | 0.136 | 0.253 |
+| Spanish set, after Stop | AC | 0.90 | 0.112 | 0.112 | 0.129 |
+| Russian set, after Stop | AC | 8.88 | 0.129 | 0.129 | 0.360 |
+
+## System transcription measurements
+
+The assembled path measured by `delia-transcription-bench` and the opt-in tests of [Hardware tests](../development/hardware-tests.md#mac-transcription-bench) at `4f5e8a146d1ca34cc4322bc06bf3b6e06d815584`, on 2026-11-08. The machine was an Apple M3 (Mac15,3) with 16 GB on macOS 27.0.1 (26A434), on AC power with the battery full, the lid open and the display on. It was not quiet: other measurement and build work ran beside it, with a 1-minute load average of 9.2 to 92.6, mean 38.4 (`_prive/transcription/<SHA>/logs/host-load.log`), so wall times are upper bounds and CPU seconds are this process's own. The models were Parakeet Ultra (`parakeet-ultra-coreml`) with its compiled Core ML cache present, and the accepted sherpa-onnx 2.0.0 pyannote and CAM++ diarizer. The hour inputs are `english-hour.wav` and `russian-hour.wav` ([Rebuild the hour inputs](../development/hardware-tests.md#rebuild-the-hour-inputs)), each given as both sources: a reproducible workload, not an echo-free meeting. No energy figure comes from these runs.
+
+| Measurement | Result |
+|---|---|
+| `modelHostHTTPSThroughDeliaNet` | Pass: one 243-byte pinned file through DeliaNet, its SHA-256 verified, in 0.54 s. |
+| `liveViewCatchUpFirstLine`, 12 trials, measured at `03681ef357943b7f6eaf89f6099c15980505d36b` (1-minute load average 10.5 to 11.6) | Pass. Visibility to the first durable line: p50 0.169 s, p95 0.261 s; to both sources' first lines: p50 0.233 s, p95 0.404 s. Each source published after its first successful decode, with no timer wake before it and nothing after the view hid. |
+| Catch-up cases, measured at `03681ef` | All pass. Silent tail: 16 reads, no decode, no publication. Missing tail: both sources' first lines 6.42 s after the view opened on no audio, with speech starting then. Blank tail: 4 decodes, 192,000 samples reported blank, no publication. Consumed tail: no decode or publication on reopening. Immediate reopen: 1 load, both sources published. Visible view after its catch-up, reading `librispeech-6930-75918.wav` in real time: all 126 reference words published on each source, each scored by its first durable publication that the transcript model then showed; 95th percentile with omissions 5.519 s (microphone) and 5.584 s (system), maximum 5.974 and 6.039 s. |
+| `live-file`, `librispeech-6930-75918.wav` as both sources, in real time | Pass. Every one of the 126 reference words matched on each source; their 95th percentile with omissions counted: 5.616 s (microphone) and 5.687 s (system), within 6 s. No sample dropped, no blank left. Each word counted once saved by the store and shown by the transcript model. |
+| `liveHiddenRecordingHour`, an accelerated 3,600 s pair | Pass, call counts only. Both arms loaded and warmed once in setup. The hidden arm made no live load, decode, read, timer wake or publication. Both arms wrote identical WAVs of 57,600,000 samples per source, with a 30 s tail. |
+| `transcriptionQuietAfterCompletion` | Pass: in the 600 s after its run, the bench made 2 wakeups and used 0.0008 CPU s, with no model held (limits 30 and 0.05 s). |
+| English hour, `file-run` | Ready, both complete sources kept. Admission to the durable ready save 1,237.8 s: ASR 144.0 s, then the diarizer 1,093.2 s; sweep 2 ms. 3,179 CPU s, peak footprint 0.82 GB before the memory fix. 704 decodes, all utility. 9 people with prints. |
+| Russian hour, `file-run` | Ready, both sources kept. Admission to ready 1,085.1 s: ASR 152.6 s, diarizer 932.1 s. 2,488 CPU s, peak footprint 0.90 GB before the memory fix. 656 decodes, all utility. |
+| Two-hour `scale` | Ready, both 7,200 s sources kept. Admission to ready 981.6 s: ASR 117.6 s, diarizer 862.6 s. 3,060 CPU s, peak footprint 1.07 GB before the memory fix. |
+| Two-hour data-to-model open, a fresh process | Pass (target 1 s). The transcribed note (190 lines, 130 KB): first open 0.0084 s, then 0.006 to 0.007 s. The dense note (14,400 lines, 1.40 MB): first open 0.218 s, then 0.169 to 0.182 s. The OS file cache was not purged. |
+| `progress-saves` (a diagnostic, its own process) | The English hour's 711 whole-note saves: 20.95 s, 9.54 CPU s, 52.4 MB written to a 70 KB note. The Russian hour's 663: 14.72 s, 11.38 CPU s, 73.3 MB to a 108 KB note. |
+| `launch`, 3 runs | 16.85, 9.42 and 1.78 s; 1.19 to 1.33 CPU s; peak footprint 674 to 676 MB. Re-hashing Parakeet's 632 MB took 9.46, 6.55 and 0.78 s, as the file cache refilled under the other work; its load 6.08, 0.88 and 0.44 s. The diarizer's 29.8 MB took 0.02 to 0.13 s, and its load 0.53 to 1.86 s. |
+| capture's `tenThousandHeadersAndOneTwoHourNote` (Debug) | Pass: 10,000 headers listed in 0.916 s, the two-hour note read in 0.584 s. |
+
+Not run here, each the owner's ([Hardware tests](../development/hardware-tests.md)): `liveBothSourcesLatency` and `stopWhileLiveLoadsKeepsCutoff`, because the microphone gives the processes of the measuring session only digital silence (a live capture there writes `not-run`, `microphone-silent`); the app's `-DeliaTranscriptionCheck`, which needs the Debug app's own permissions; and the battery energy of `transcription-energy.sh` (`english`, `russian`, `capture`, `hidden`), which needs the owner's `sudo` on battery. Two-source live latency on the real devices, Stop through the controller to durable ready, the app's quiet and every energy figure are therefore not measured. 8 GB residency and macOS 26 are not measured either.
+
+The two-hour opens of 0.0099 s (transcribed) and 0.234 s (dense) recorded at `4f53494ae11b39fc54c3d78b4cba6d9809a2d463` were measured in the process that had just run and saved those notes, so they were warm; the fresh-process opens above supersede them. Its "Stop-to-ready" times began at admission: they are the admission-to-ready times of a file-run, and click to ready is the controller's measurement.
+
+The peak footprints in this table were measured at that SHA, where each long run still held its peak at the end, before the WAV reader, the note codec and the model hash freed each block at once; [Memory of a long run](#memory-of-a-long-run) has the current figures.
+
+## Memory of a long run
+
+The WAV reader (`apps/mac/Packages/DeliaKit/Sources/DeliaAudio/Wav.swift`), the note codec (`apps/mac/Packages/DeliaKit/Sources/DeliaStore/NoteCodec.swift`) and the model hash (`apps/mac/Packages/DeliaKit/Sources/DeliaNet/ModelDownloader.swift`) free each block they read and each JSON object they parse in their own autorelease pool. A Swift concurrency thread drains its pool only when it runs out of queued work, so without that pool a loop of Foundation reads keeps every block until the task ends: planning a run reads the whole recording, and the launch hashes every model file. A run therefore holds the part it is reading and the diarizer's working memory: sherpa-onnx's pyannote and CAM++ state for one part of at most `diarization.partSeconds`, and, at the end of each part, its clustering's pairwise distances, which grow with the square of the part's length ([Recording and transcription](../specs/recording.md) R33). The peak is that of one part, whatever the recording's length. The decoder pool lets the engine go before diarization and the diarizer destroys its native handles after each part, so no model stays loaded after a run.
+
+What the footprint can still show after a run is memory already freed that libmalloc keeps, in its large-allocation cache and empty small regions. The system takes it back by itself, within seconds to minutes, or at once under memory pressure. On macOS 27.0.1 `malloc_zone_pressure_relief(nil, 0)` does not get it back sooner: called after a run's last save it left the English hour at 516 MB, and in a test program it returns 0 bytes for freed large blocks, so the app does not call it. The `MallocLargeCache=0` environment setting, read at launch, stops libmalloc from keeping freed large blocks in that test program; the app does not set it.
+
+Measured with `delia-transcription-bench file-run`, `scale` and `launch` built in Release with `-DDELIA_MEASUREMENTS`, on the English hour (`english-hour.wav`, SHA-256 `56ee4802…afd6`), its 7,200 s `scale` copy and the Russian hour (`russian-hour.wav`, `8291907b…`), each as both sources, on an Apple M3, 16 GiB, macOS 27.0.1, on AC power, with the host loaded by other builds (1-minute load average 10 to 83). The English hour and the 2 h copy ran at `801b756ad2404ab14da9e02435c451cad792b3c8`; the Russian hour and the English hour's second run at `817306e819eb5d2241c422214b23c472b0e6f213`, which differs only by that relief call. `phys_footprint` was sampled every 2 s from outside the process, and each run was held at its end for `vmmap --summary`, `heap` and `leaks`. Wall times are upper bounds.
+
+| Point | English hour | English hour, with the relief call | Russian hour, with the relief call | 2 h copy |
+|---|---:|---:|---:|---:|
+| Transcribing, engine loaded | 30 to 47 MB | 48 to 69 MB | 40 to 50 MB | 44 to 51 MB |
+| Diarizing | 304 to 539 MB | 305 to 551 MB | 237 to 652 MB | 237 to 584 MB |
+| Peak, at the end of a part (its clustering) | 569 MB | 551 MB | 662 MB | 594 MB |
+| Right after the ready save | 569 MB | 516 MB | 657 MB | 58 MB |
+| Still allocated at the end (`vmmap`, `heap`) | 16.0 MB | 16.8 MB | 16.4 MB | 21.6 MB |
+| About 60 s after the ready save | 420 to 440 MB | 209 MB | 496 MB | 76 to 79 MB |
+| After `memory_pressure -l warn` reached the warn level | 51 MB | not run | not run | not run |
+
+The English hour took 899.5 s from admission to the ready save (130.5 s transcribing, 768.7 s diarizing) and 2,031 CPU s, with 704 decodes, 9,707 words, 95 lines and 9 people; the Russian hour 1,380.0 s and 3,544 CPU s, with 656 decodes, 5,849 words, 9 people and 8 prints; the 2 h copy 1,452.1 s and 3,773 CPU s, with 1,406 decodes and 19,397 words: the counts measured at `4f53494`. The launch check (`launch`: both sets hashed again, then loaded) peaked at 146 MB.
+
+## System-stage decision
+
+The Mac transcription system stage is **provisionally accepted**. Every gate an agent can run passed. The gates that need the owner's hands, devices, `sudo` or another Mac were not run; they are owner-pending, never passes, and their results will update this decision: when they all pass it becomes accepted, and a failure rejects it. No UI acceptance and no Windows acceptance is claimed here, and capture's own hardware acceptance stays the owner's gate ([Capture acceptance](#capture-acceptance)).
+
+The decision covers the implementation at `03681ef357943b7f6eaf89f6099c15980505d36b`: Parakeet Ultra (`parakeet-ultra-coreml`) for every language, Russian included, and the accepted sherpa-onnx 2.0.0 pyannote and CAM++ diarizer with the print fingerprint `64f52456…28ae`. Its index is `_prive/transcription/evidence.json` (SHA-256 `7983a6a4639d7319b93c17367131e71ddffc239af3ce790a388c2654b0f34556`), checked by `python3 tools/delia.py evidence _prive/transcription/evidence.json` ([The delia.py tool](../development/tools.md)), which prints `provisional`, the accepted limitation `real-boundary speaker-count` and the nine owner-pending workloads, and exits 1 until they pass. Every row has the model fingerprint `3fb04360…4ba7`, the one the bench records, and every artifact's SHA-256. The model releases were checked on 2026-11-08: the Parakeet Ultra revision was published 2026-09-24, the pyannote segmentation revision 2024-10-08, the CAM++ revision 2024-10-14 and sherpa-onnx 2.0.0 2026-10-23, all stable and at least 14 days old; FluidAudio 0.18.2 (2026-11-01) is the owner's authorized exception. A row measured at an older commit counts only through its written reason:
+
+| Measured at | Workloads | Why it holds for `03681ef` |
+|---|---|---|
+| `fb8476e` | two-voices, ES2004a, EN2005a held out, TS3003b boundary, cross-part composite | The sherpa adapter, its gate test, `sherpa-diarizer-mac.json`, the model rows and the diarization settings are unchanged; the diarizer interface moved file unchanged, and `transcription-mac.json` changed only `diarizerAccepted`, by the acceptance, and the live measurement keys. |
+| `4f5e8a1` | HTTPS, `live-file`, hidden hour, quiet, English and Russian hours, the 2 h run and open, the 10,000-note listing | Since then, outside the docs and the evidence tool, only the per-block autorelease pools of the WAV reader, the note codec and the model hash changed in the product, and in the bench its own loops, a cleanup failure never reported as a silent source and the visible catch-up case scored per word, with the controller hardware test's Stop timing: memory is freed sooner, and the English hour and 2 h copy rerun with the pools gave the same decodes, words, lines, people and prints. `shared/config` is identical. |
+| `801b756` | Memory of a long run | Since then only the bench, its tests and scripts, the energy tool, the controller hardware test and the Debug-only app check changed; the relief call added after it was removed again. |
+| `d461852` | Overlapping turns kept untrimmed, a nonfinite print kept for temporal fallback, an empty part, a fatal inference failure | Since then only the bench, its tests and the controller hardware test changed; the product modules and `shared/config` are identical. |
+| `03681ef` | Catch-up after a view opens, its cases and the visible view's per-word latency | Measured there. |
+
+| Workload | Scope | Input | State | Result |
+|---|---|---|---|---|
+| Engine accuracy and energy ([Speech baseline](#speech-baseline)) | Engine only | Files | Measured | Ultra selected; 195.8 J median net per English hour on battery |
+| Diarizer gates ([Diarizer qualification](#diarizer-qualification)) | Diarizer only | Files | Measured | Pass; TS3003b's count of 7 for 4 people is an accepted limitation |
+| Live replay on meeting files ([Live transcript measurements](#live-transcript-measurements)) | Live path with the store | Files in real time, view visible | Measured | Word p95 5.33 to 5.70 s, at most 6 s |
+| `live-file` | Live path with the store and the transcript model | One file as both sources, in real time | Measured | Every reference word scored: p95 5.616 / 5.687 s |
+| `liveBothSourcesLatency` | Full system | Real microphone and process tap | **Not run (owner)** | None |
+| Catch-up after a view opens | Coordinator | Recorded tail; model reloaded (compiled Core ML cache already present, so no cold compile) or resident | Measured | First line p95 0.261 s, both sources p95 0.404 s; then every reference word on each source, p95 with omissions 5.519 / 5.584 s |
+| Hidden hour, call counts | Coordinator | Accelerated 3,600 s replay | Measured | No live load, decode, read, timer wake or publication |
+| English and Russian hours, 2 h copy | Whole run after Stop, with the diarizer, from admission to the durable ready save | Files as both sources | Measured, loaded host | 1,237.8 s, 1,085.1 s and 981.6 s, upper bounds |
+| `stopWhileLiveLoadsKeepsCutoff` | Controller to durable ready | Real devices | **Not run (owner)** | None |
+| `-DeliaTranscriptionCheck` | The app: click to ready, then its quiet | Real devices | **Not run (owner)** | None |
+| Quiet after a run | The bench process | Files | Measured | 2 wakeups, 0.0008 CPU s in 600 s |
+| 2 h data-to-model open | Store and transcript model, no view | A fresh process: first open with the OS file cache not purged, then warm | Measured | 0.218 s first, 0.169 to 0.182 s warm |
+| 2 h note shown in a view | UI | None | **Not measured**: no view shows a transcript | None |
+| 10,000-note listing | Store | Debug | Measured | 0.916 s |
+| Memory ([Memory of a long run](#memory-of-a-long-run)) | Whole run | 16 GB Mac | Measured | Peak 569 MB for the English hour and 594 MB for the 2 h copy, 662 MB for the Russian hour at `817306e`; swap unchanged |
+| 8 GB Mac, macOS 26 | Whole system | None | **Not run (owner)** | None |
+| Energy: `english`, `russian`, `capture`, `hidden` | Whole run on battery | Files, real devices, paired hidden hour | **Not run (owner)** | None |
+
+Current limitations:
+- On the 2,210 s TS3003b the diarizer finds 7 persons for 4 people; the 3 extra persons hold 5 to 11 s each. Attribution passes at 92.79 %. A long meeting can show a few extra persons holding seconds each.
+- Only EN2005a has reference word times, so EN2004a, the Spanish set and the Russian set have no reference-matched live latency, only the latency of every published word.
+- No controlled energy comparison exists: the live and after-Stop energy estimates were taken while the Mac was in use and moved between AC and battery, so live against after-Stop energy is unverified.
+- The system hours ran on a host loaded by other work, so their wall times are upper bounds; a launch re-hash with a cold file cache was not measured.

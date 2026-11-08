@@ -1,1 +1,20 @@
-{"recording": ["mac"], "note": ["mac"], "speech": ["mac"], "models": ["mac"], "voice-prints": ["mac"], "mac-capture": ["windows"], "mac-note": ["windows"], "shortcuts": ["mac"]}
+{
+  "note": [
+    "mac"
+  ],
+  "mac-capture": [
+    "windows"
+  ],
+  "mac-live": [
+    "windows"
+  ],
+  "mac-note": [
+    "windows"
+  ],
+  "mac-transcript": [
+    "windows"
+  ],
+  "shortcuts": [
+    "mac"
+  ]
+}

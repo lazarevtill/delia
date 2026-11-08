@@ -22,7 +22,13 @@ public struct SourceInfo: Codable, Sendable, Equatable {
 public enum NoteStatus: String, Codable, Sendable { case recording, processing, ready, failed }
 public enum MeetingLanguage: String, Codable, Sendable { case auto, ru }
 public struct NoteHeader: Codable, Sendable, Equatable, Identifiable {
-    public var schemaVersion = 1
+    public var schemaVersion = 2
+    // Schema 2 only; a missing revision or sequence counts as zero in comparisons.
+    public var languageRevision: Int?
+    public var runGeneration: String?
+    public var runSequence: Int?
+    public var liveSequence: Int?
+    public var detectedLanguage: DetectedLanguage?
     public var id: String
     public var title: String
     public var startMs: Int64
