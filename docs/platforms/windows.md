@@ -318,6 +318,7 @@ Run these from `apps/windows/`. Node comes from `apps/windows/.nvmrc` and Rust f
 | `npm run build` | Builds the front end into `dist` in `apps/windows/`. |
 | `cargo test --workspace --locked` | Runs the Rust tests of every crate and the shell. |
 | `npm run tauri build -- --debug --no-bundle` | Builds the front end and `target\debug\delia.exe` with the front end inside. |
+| `npm run tauri build` | Builds the release `target\release\delia.exe` and its unsigned installer, `target\release\bundle\nsis\Delia_<version>_x64-setup.exe` ([Build](../operations/build.md#the-installer)). |
 | `npm run tauri dev` | Runs Delia against the Vite dev server on port 5173. |
 
 A plain `cargo build` makes a `delia.exe` that loads the dev server instead of its own front end; build with `npm run tauri build` to run it on its own.
@@ -340,4 +341,4 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 8. Two Opens while the window is made, when the change touches the window: with setup complete and Delia in the tray, start `delia.exe` twice 100 ms apart. The window shows, both launches hand over and exit, a third launch hands over too, and Delia still answers.
 9. Stop the first copy by its process id. `delia.log` is in the data folder, empty when nothing failed.
 
-The UI shows the recording state in Record/Stop, Pause/Resume and its source meters, the tray in its art and its menu, and the island while recording. There is no release packaging or signing command in the repository workflows; the documented build uses `--no-bundle`.
+The UI shows the recording state in Record/Stop, Pause/Resume and its source meters, the tray in its art and its menu, and the island while recording. `npm run tauri build` makes an unsigned per-user installer ([Build](../operations/build.md#the-installer)); no workflow builds, signs or publishes a release.
