@@ -69,7 +69,7 @@ The buffer/converter/WAV consumers in `apps/mac/Packages/DeliaKit/Sources/DeliaA
 
 ## GigaAM reference environment
 
-The isolated Python environment uses [sherpa-onnx 1.13.8](https://pypi.org/project/sherpa-onnx/1.13.8/) and its only declared dependency, [sherpa-onnx-core 1.13.8](https://pypi.org/project/sherpa-onnx-core/1.13.8/). Their macOS arm64 wheels were uploaded on 2026-09-10 at 15:19:02 UTC (CPython 3.14) and 14:20:49 UTC (core). PyPI release metadata and downloaded hashes were checked on 2026-11-05: these are the newest stable wheels at least 14 days old. The 2.0.0 and 2.0.1 arm64 wheels were uploaded on October 23 and 27 and are not yet eligible. FluidAudio 0.18.2 is the only owner-authorized age exception.
+The isolated Python environment uses [sherpa-onnx 1.13.8](https://pypi.org/project/sherpa-onnx/1.13.8/) and its only declared dependency, [sherpa-onnx-core 1.13.8](https://pypi.org/project/sherpa-onnx-core/1.13.8/). Their macOS arm64 wheels were uploaded on 2026-09-10 at 15:19:02 UTC (CPython 3.14) and 14:20:49 UTC (core). PyPI release metadata and downloaded hashes were checked on 2026-11-05: these are the newest stable wheels at least 14 days old. The 2.0.0 and 2.0.1 arm64 wheels were uploaded on October 23 and 27; they are eligible since 2026-11-09 but are not adopted here: the environment only produces the Russian reference hypotheses, which 1.13.8 reproduced exactly, and nothing ties it to the Mac diarizer's library. FluidAudio 0.18.2 is the only owner-authorized age exception.
 
 | Name | Pinned version | Why | Checked |
 |---|---|---|---|
