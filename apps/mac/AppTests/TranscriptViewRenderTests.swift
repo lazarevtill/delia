@@ -75,51 +75,6 @@ import Testing
     #expect(viewport.frames["l0"] != nil && viewport.contentHeight > 240)
 }
 
-// spec: note R12 R16: the note page takes the new draft's cursor mark when it shows that note, hydrating the editor is
-// not typing, and what is typed is saved, also when the page goes away
-@MainActor @Test(.timeLimit(.minutes(1))) func notePageTakesTheCursorMarkAndRecordsOnlyTyping() async throws {
-    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let runtime = try AppRuntime(dir: dir)
-    let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
-    defer { window.close() }
-    guard let draft = await runtime.library.newNote() else { Issue.record("no draft"); return }
-    #expect(runtime.library.focusMyNotes == draft.header.id)
-    try await until { runtime.library.focusMyNotes == nil && window.firstResponder is NSTextView }
-    #expect(runtime.library.focusMyNotes == nil) // the editor took it
-    guard let editor = window.firstResponder as? NSTextView else { Issue.record("the cursor is not in My notes"); return }
-    #expect(!runtime.saver.hasPending) // showing the stored text is not typing
-    editor.insertText("Agenda", replacementRange: NSRange(location: NSNotFound, length: 0)) // the test's own view, no desktop input
-    try await until { runtime.saver.hasPending }
-    #expect(runtime.saver.text(for: draft.header.id, stored: "") == "Agenda")
-    runtime.library.selection = .page(.home) // leaving the note saves it
-    while runtime.saver.hasPending { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(try await runtime.recording.store.load(draft.header.id).body.myNotes == "Agenda")
-}
-
-// spec: note R18: Rename opens the note with its title being edited; clicking away saves what was typed, into the note
-// it was typed in, and a blank title goes back to the one before. Typed through the field's own editor in a window of the
-// test process; no desktop input is sent.
-@MainActor @Test(.timeLimit(.minutes(1))) func theTitleIsEditedInPlaceAndSavedOnlyWhenItChanged() async throws {
-    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
-    let note = try await store.create(startMs: 1000, title: "Old", startLocal: "2026-11-06 10:00", status: .ready)
-    await runtime.library.reload()
-    let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
-    defer { window.close() }
-    func type(_ text: String) throws {
-        let editor = try #require(window.firstResponder as? NSTextView)
-        editor.selectAll(nil); editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
-    }
-    runtime.library.rename(note.header.id)
-    try await until { window.firstResponder is NSTextView }
-    #expect(runtime.library.focusTitle == nil) // the field took the mark
-    try type("  New title ")
-    window.makeFirstResponder(nil) // clicking away saves
-    try await until { runtime.library.rows.first?.header.title == "New title" }
-    #expect(try await store.load(note.header.id).header.title == "New title")
-    #expect(runtime.library.selected?.header.title == "New title" && !runtime.saver.hasPending)
-}
-
 // spec: note R6: a failed listing offers one Retry, which lists the notes again. The button is pressed through its own
 // accessibility action in a window of the test process; no desktop input is sent.
 @MainActor @Test(.timeLimit(.minutes(1))) func aFailedListingOffersOneRetryThatListsAgain() async throws {
@@ -158,63 +113,146 @@ import Testing
     #expect(window.frame.size == NSSize(width: 1100, height: 700) && window.title == S.appName())
 }
 
-// spec: note R20 recording R34: a wrapping line in the middle of a two-hour note, reached by the app's own scroll, edited
-// through its own Edit text action while the reader is there: the note is saved once, the reader's line and offset stay,
-// and only rows in view lay out again. The save and the layout after it are timed. No input is sent.
-@MainActor @Test(.timeLimit(.minutes(3))) func editingALineOfATwoHourNoteKeepsTheReaderAndSavesOnce() async throws {
-    let writes = Mutex(0)
-    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let runtime = try AppRuntime(dir: dir, noteWrite: { data, url in writes.withLock { $0 += 1 }; try writeAtomic(data, to: url) })
-    let store = runtime.recording.store, count = 14_400, middle = count / 2
-    var note = try await store.create(startMs: 1000, title: "Two hours", startLocal: "2026-11-06 10:00", status: .ready)
-    note.header.recorded = [.microphone]; note.header.endMs = 1000 + Int64(count * 500)
-    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
-    let long = String(repeating: "a wrapping line of words ", count: 8) + "end"
-    note.body.lines = (0..<count).map {
-        NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 500), endMs: Int64($0 * 500 + 400), text: $0 == middle ? long : "Line \($0)")
+/// The tests that put the cursor in a field of a note page, one at a time: the test process has no key window, and SwiftUI
+/// places a cursor asked for in only one of its windows at once, as the app has one main window.
+@MainActor @Suite(.serialized) struct FocusedPageTests {
+    // spec: note R12 R16: the note page takes the new draft's cursor mark when it shows that note, hydrating the editor is
+    // not typing, and what is typed is saved, also when the page goes away
+    @Test(.timeLimit(.minutes(1))) func notePageTakesTheCursorMarkAndRecordsOnlyTyping() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
+        defer { window.close() }
+        guard let draft = await runtime.library.newNote() else { Issue.record("no draft"); return }
+        #expect(runtime.library.focusMyNotes == draft.header.id)
+        try await until { runtime.library.focusMyNotes == nil && window.firstResponder is NSTextView }
+        #expect(runtime.library.focusMyNotes == nil) // the editor took it
+        guard let editor = window.firstResponder as? NSTextView else { Issue.record("the cursor is not in My notes"); return }
+        #expect(!runtime.saver.hasPending) // showing the stored text is not typing
+        editor.insertText("Agenda", replacementRange: NSRange(location: NSNotFound, length: 0)) // the test's own view, no desktop input
+        try await until { runtime.saver.hasPending }
+        #expect(runtime.saver.text(for: draft.header.id, stored: "") == "Agenda")
+        runtime.library.selection = .page(.home) // leaving the note saves it
+        while runtime.saver.hasPending { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(try await runtime.recording.store.load(draft.header.id).body.myNotes == "Agenda")
     }
-    try await store.save(note)
-    await runtime.library.select(note.header.id)
-    let model = runtime.transcription.transcript, viewport = runtime.viewport, target = "l\(middle)"
-    // The note page as the app shows it, with the transcript in its inspector.
-    let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
-    defer { window.close() }
-    NSApp.finishLaunching(); askOwnAccessibility()
-    try await until { viewport.frames["l0"] != nil }
-    viewport.restore(.anchor(lineID: target, offset: 0), lines: model.lines)
-    try await until { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == target && viewport.anchor != nil }
-    // The rows around the reader replace their estimated heights for a few layouts; the place holds once they have.
-    var still = 0, last = viewport.visible.minY
-    while still < 5 {
-        try await Task.sleep(for: .milliseconds(40))
-        still = abs(viewport.visible.minY - last) < 0.5 && viewport.pending == nil ? still + 1 : 0; last = viewport.visible.minY
+
+    // spec: note R18: Rename opens the note with its title being edited; clicking away saves what was typed, into the note
+    // it was typed in, and a blank title goes back to the one before. Typed through the field's own editor in a window of the
+    // test process; no desktop input is sent.
+    @Test(.timeLimit(.minutes(1))) func theTitleIsEditedInPlaceAndSavedOnlyWhenItChanged() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        let note = try await store.create(startMs: 1000, title: "Old", startLocal: "2026-11-06 10:00", status: .ready)
+        await runtime.library.reload()
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
+        defer { window.close() }
+        func type(_ text: String) throws {
+            let editor = try #require(window.firstResponder as? NSTextView)
+            editor.selectAll(nil); editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        runtime.library.rename(note.header.id)
+        try await until { window.firstResponder is NSTextView }
+        #expect(runtime.library.focusTitle == nil) // the field took the mark
+        try type("  New title ")
+        window.makeFirstResponder(nil) // clicking away saves
+        try await until { runtime.library.rows.first?.header.title == "New title" }
+        #expect(try await store.load(note.header.id).header.title == "New title")
+        #expect(runtime.library.selected?.header.title == "New title" && !runtime.saver.hasPending)
     }
-    try #require(viewport.firstVisibleID == target)
-    let before = viewport.anchor, generation = viewport.restoreGeneration, framesBefore = viewport.frames
-    let row = try #require(viewport.frames[target])
-    #expect(row.height > 40, "the line wraps")
-    writes.withLock { $0 = 0 }
-    #expect(performAccessibilityAction(window, label: clockText(Int64(middle * 500)) + ", Me, " + long, action: S.noteLineEdit()))
-    // The line's own field takes the cursor: a field editor holding its words, not My notes' editor.
-    try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == long } ?? false }
-    let editor = try #require(window.firstResponder as? NSTextView), fixed = "One short line now"
-    #expect(editor.isFieldEditor && editor.string == long)
-    editor.selectAll(nil); editor.insertText(fixed, replacementRange: NSRange(location: NSNotFound, length: 0))
-    let start = ContinuousClock.now
-    window.makeFirstResponder(nil) // clicking away saves
-    try await until { model.lines[middle].text == fixed }
-    let saved = start.duration(to: .now)
-    try await until { viewport.frames[target].map { $0.height < row.height - 10 } ?? false }
-    for _ in 0..<5 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
-    let laidOut = start.duration(to: .now)
-    #expect(writes.withLock { $0 } == 1, "one save of the note")
-    #expect(try await store.load(note.header.id).body.lines[middle].text == fixed)
-    #expect(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && viewport.firstVisibleID == target, "the reader stays")
-    let restores = viewport.restoreGeneration - generation
-    #expect(restores <= 3, "the place is restored as the field opens, closes and the words change, no more")
-    let moved = viewport.frames.filter { id, frame in framesBefore[id].map { $0 != frame } ?? true }.count
-    #expect(moved < 200, "only the rows the lazy stack holds lay out again, never the note's \(count)")
-    print("EDIT-TIMING lines \(count) saveAndShowSeconds \(saved) layoutSeconds \(laidOut) rowsInView \(framesBefore.count) rowsMoved \(moved) restores \(restores)")
+
+    // spec: note R20 recording R34: a wrapping line in the middle of a two-hour note, reached by the app's own scroll, edited
+    // through its own Edit text action while the reader is there: the note is saved once, the reader's line and offset stay,
+    // and only rows in view lay out again. The save and the layout after it are timed. No input is sent.
+    @Test(.timeLimit(.minutes(3))) func editingALineOfATwoHourNoteKeepsTheReaderAndSavesOnce() async throws {
+        let writes = Mutex(0)
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, noteWrite: { data, url in writes.withLock { $0 += 1 }; try writeAtomic(data, to: url) })
+        let store = runtime.recording.store, count = 14_400, middle = count / 2
+        var note = try await store.create(startMs: 1000, title: "Two hours", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 1000 + Int64(count * 500)
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        let long = String(repeating: "a wrapping line of words ", count: 8) + "end"
+        note.body.lines = (0..<count).map {
+            NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 500), endMs: Int64($0 * 500 + 400), text: $0 == middle ? long : "Line \($0)")
+        }
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let model = runtime.transcription.transcript, viewport = runtime.viewport, target = "l\(middle)"
+        // The note page as the app shows it, with the transcript in its inspector.
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        try await until { viewport.frames["l0"] != nil }
+        viewport.restore(.anchor(lineID: target, offset: 0), lines: model.lines)
+        try await until { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == target && viewport.anchor != nil }
+        // The rows around the reader replace their estimated heights for a few layouts; the place holds once they have.
+        var still = 0, last = viewport.visible.minY
+        while still < 5 {
+            try await Task.sleep(for: .milliseconds(40))
+            still = abs(viewport.visible.minY - last) < 0.5 && viewport.pending == nil ? still + 1 : 0; last = viewport.visible.minY
+        }
+        try #require(viewport.firstVisibleID == target)
+        let before = viewport.anchor, generation = viewport.restoreGeneration, framesBefore = viewport.frames
+        let row = try #require(viewport.frames[target])
+        #expect(row.height > 40, "the line wraps")
+        writes.withLock { $0 = 0 }
+        #expect(performAccessibilityAction(window, label: clockText(Int64(middle * 500)) + ", Me, " + long, action: S.noteLineEdit()))
+        // The line's own field takes the cursor: a field editor holding its words, not My notes' editor.
+        try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == long } ?? false }
+        let editor = try #require(window.firstResponder as? NSTextView), fixed = "One short line now"
+        #expect(editor.isFieldEditor && editor.string == long)
+        editor.selectAll(nil); editor.insertText(fixed, replacementRange: NSRange(location: NSNotFound, length: 0))
+        let start = ContinuousClock.now
+        window.makeFirstResponder(nil) // clicking away saves
+        try await until { model.lines[middle].text == fixed }
+        let saved = start.duration(to: .now)
+        try await until { viewport.frames[target].map { $0.height < row.height - 10 } ?? false }
+        for _ in 0..<5 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+        let laidOut = start.duration(to: .now)
+        #expect(writes.withLock { $0 } == 1, "one save of the note")
+        #expect(try await store.load(note.header.id).body.lines[middle].text == fixed)
+        #expect(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && viewport.firstVisibleID == target, "the reader stays")
+        let restores = viewport.restoreGeneration - generation
+        #expect(restores <= 3, "the place is restored as the field opens, closes and the words change, no more")
+        let moved = viewport.frames.filter { id, frame in framesBefore[id].map { $0 != frame } ?? true }.count
+        #expect(moved < 200, "only the rows the lazy stack holds lay out again, never the note's \(count)")
+        print("EDIT-TIMING lines \(count) saveAndShowSeconds \(saved) layoutSeconds \(laidOut) rowsInView \(framesBefore.count) rowsMoved \(moved) restores \(restores)")
+    }
+
+    // spec: note R20: a correction still open when Transcribe Again is chosen is saved first, as Return would save it, so Cancel or
+    // a refused run never loses it. Typed through the line field's own editor in a window of the test process; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func transcribeAgainSavesTheCorrectionStillOpenFirst() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 9000; note.body.edited = true
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = (0..<6).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 400), text: "Line \($0)") }
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let id = note.header.id, model = runtime.transcription.transcript
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func type(_ text: String, into line: Int) async throws {
+            try await until { accessibilityNodes(window).contains { $0.label.hasPrefix("0:0\(line),") } }
+            #expect(performAccessibilityAction(window, label: "0:0\(line)", action: S.noteLineEdit()))
+            try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == "Line \(line)" } ?? false }
+            let editor = try #require(window.firstResponder as? NSTextView)
+            editor.selectAll(nil); editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        // Cancel: the words typed are saved and shown, and the run never starts.
+        try await type("Line two, fixed", into: 2)
+        var started = 0
+        try await transcribeAgain(id, saver: runtime.saver, store: store, ui: runtime.ui, ask: { false }, start: { started += 1 })
+        #expect(try await store.load(id).body.lines[2].text == "Line two, fixed" && started == 0)
+        try await until { model.lines[2].text == "Line two, fixed" }
+        // A refused run: the words typed are saved all the same.
+        try await type("Line three, fixed", into: 3)
+        await #expect(throws: CocoaError.self) {
+            try await transcribeAgain(id, saver: runtime.saver, store: store, ui: runtime.ui, ask: { true }, start: { throw CocoaError(.featureUnsupported) })
+        }
+        #expect(try await store.load(id).body.lines[3].text == "Line three, fixed")
+    }
 }
-
-

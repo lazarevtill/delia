@@ -12,6 +12,9 @@ import Observation
     var textFocused = false
     /// The notes whose transcript takes no change of the user's while Transcribe Again decides and is admitted (note R20).
     var transcriptClosed: Set<String> = []
+    /// Per note, ends the line edit open in its transcript, saving what was typed as Return would; the transcript view sets
+    /// it while an edit is open, and Transcribe Again calls it first (note R20).
+    @ObservationIgnored var finishEdit: [String: @MainActor () -> Void] = [:]
     /// The note whose controls show the headphones tip now (recording R41; `AppRuntime.tipAppeared`).
     var tipNote: String?
     /// The notes that showed it during this launch, at once; `settings.json` keeps them for the next, in its turn.

@@ -17,6 +17,10 @@ struct TranscriptView: View {
     /// whether it is that line, so a change lays out that row alone and the reader's place stays.
     @State private var naming: String?
     @State private var editingLine: String?
+    /// The words typed in the open edit, kept as they are typed without laying anything out, so it can be finished from
+    /// outside the row (`UIState.finishEdit`).
+    @State private var typed = Typed()
+    final class Typed { var text = "" }
     /// The AppKit scroll view the transcript is hosted in; restores scroll it directly.
     @State private var scroller = Scroller()
     /// Between this view's appearance and its disappearance: a window can briefly hold both the inline and the
@@ -35,7 +39,9 @@ struct TranscriptView: View {
         let names = Dictionary(model.speakers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let mode = scheme == .dark ? runtime.mascot.colours.tokens.dark : runtime.mascot.colours.tokens.light
         let field = hexColor(mode.surface), outline = hexColor(contrast == .increased ? mode.text : mode.accent)
-        let actions = LineActions(edit: { id in keepingPlace { editingLine = id } }, end: endEdit, name: { naming = $0 }, rename: renameSpeaker)
+        let box = typed
+        let actions = LineActions(edit: { id in keepingPlace { editingLine = id } }, end: endEdit, typed: { (text: String) in box.text = text },
+                                  name: { naming = $0 }, rename: renameSpeaker)
         // Read here, so a restore re-renders the rows and every one measures again with the new generation.
         let generation = viewport.restoreGeneration, openGeneration = viewport.openGeneration
         ScrollView {
@@ -76,8 +82,12 @@ struct TranscriptView: View {
             }
         }
         .onAppear { shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: model.lines) }
-        .onDisappear { shown = false }
-        .onChange(of: noteID) { naming = nil; editingLine = nil; viewport.open(noteID, lines: model.lines) }
+        .onDisappear { shown = false; runtime.ui.finishEdit[noteID] = nil }
+        .onChange(of: noteID) { old, _ in runtime.ui.finishEdit[old] = nil; naming = nil; editingLine = nil; viewport.open(noteID, lines: model.lines) }
+        // While an edit is open, Transcribe Again can finish it first.
+        .onChange(of: editingLine, initial: true) {
+            if editingLine == nil { runtime.ui.finishEdit[noteID] = nil } else { runtime.ui.finishEdit[noteID] = { finishOpenEdit() } }
+        }
         // Transcribe Again or a new run takes the transcript: an edit still open goes unsaved, as the store would refuse it.
         .onChange(of: editable) { if !editable { naming = nil; editingLine = nil } }
     }
@@ -89,6 +99,11 @@ struct TranscriptView: View {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines), note = noteID, store = runtime.recording.store
         guard !text.isEmpty, text != line.text else { return }
         change { try await store.editLine(note, line: line.id, text: text) }
+    }
+    /// The open edit ends as Return would end it, with the words typed so far.
+    private func finishOpenEdit() {
+        guard let id = editingLine, let line = model.lines.first(where: { $0.id == id }) else { return }
+        endEdit(line, typed.text)
     }
     /// The name saved in Rename speaker's field (note R19).
     private func renameSpeaker(_ speaker: NoteSpeaker, _ name: String) {
@@ -172,12 +187,14 @@ struct TranscriptView: View {
 /// What a row asks of its transcript: to edit a line's words or end that edit with the text typed, to show or close a
 /// line's name field, and to save a speaker's name. Rebuilt with the view; rows compare without it.
 @MainActor final class LineActions {
-    let edit: (String) -> Void, end: (NoteLine, String) -> Void, name: (String?) -> Void, rename: (NoteSpeaker, String) -> Void
-    init(edit: @escaping (String) -> Void, end: @escaping (NoteLine, String) -> Void, name: @escaping (String?) -> Void,
-         rename: @escaping (NoteSpeaker, String) -> Void) {
-        self.edit = edit; self.end = end; self.name = name; self.rename = rename
+    let edit: (String) -> Void, end: (NoteLine, String) -> Void, typed: (String) -> Void, name: (String?) -> Void
+    let rename: (NoteSpeaker, String) -> Void
+    init(edit: @escaping (String) -> Void, end: @escaping (NoteLine, String) -> Void, typed: @escaping (String) -> Void,
+         name: @escaping (String?) -> Void, rename: @escaping (NoteSpeaker, String) -> Void) {
+        self.edit = edit; self.end = end; self.typed = typed; self.name = name; self.rename = rename
     }
 }
+
 
 /// One line: its time, its speaker in the note's colour, and its words, selectable and copyable. In a ready note (note
 /// R19, R20) a click on the speaker opens Rename speaker, and Edit text in the right-click menu, the pencil shown at the
@@ -228,7 +245,7 @@ private struct LineRow: View, Equatable {
                 Button(S.noteLineEdit()) { actions.edit(line.id) }
             }
         }
-        .onChange(of: editing, initial: true) { if editing { text = line.text; hadFocus = false } }
+        .onChange(of: editing, initial: true) { if editing { text = line.text; hadFocus = false; actions.typed(line.text) } }
         // Leaving a field that had the cursor saves it; one that has not had it yet stays open.
         .onChange(of: focused) { if focused { hadFocus = true } else if hadFocus, editing { hadFocus = false; actions.end(line, text) } }
     }
@@ -245,7 +262,8 @@ private struct LineRow: View, Equatable {
     @ViewBuilder private var words: some View {
         if editing {
             // A field on the editor's own surface, as My notes is, so it shows the words are being edited.
-            TextField(S.noteLineEdit(), text: $text, axis: .vertical)
+            // The binding's setter records each change as it is typed, so the open edit can be finished at any moment.
+            TextField(S.noteLineEdit(), text: Binding(get: { text }, set: { text = $0; actions.typed($0) }), axis: .vertical)
                 .textFieldStyle(.plain).focused($focused)
                 .padding(4).background(field, in: RoundedRectangle(cornerRadius: 6))
                 .overlay { RoundedRectangle(cornerRadius: 6).stroke(outline) }

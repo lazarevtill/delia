@@ -143,6 +143,7 @@ struct NotePage: View {
                     }
                 }
                 .fixedSize()
+                .disabled(runtime.ui.transcriptClosed.contains(note.header.id)) // one request at a time (note R20)
             }
             if note.header.status == .recording || note.header.status == .failed {
                 Picker(S.notesLanguage(), selection: Binding(get: { note.header.language }, set: { language in
@@ -223,11 +224,14 @@ func transcriptEditable(_ header: NoteHeader, closed: Set<String> = []) -> Bool 
     header.status == .ready && !isDraft(header) && !closed.contains(header.id)
 }
 
-/// Transcribe Again (note R20): the note's transcript is closed to changes until the run is admitted or refused, the
-/// changes already asked for are saved first, and the note as saved, not the page's copy, decides whether to ask.
+/// Transcribe Again (note R20): one request per note at a time; the note's transcript is closed to changes until the run is
+/// admitted or refused; a correction still open is saved first, as Return would, so Cancel or a refusal never loses it;
+/// the changes already asked for are saved; and the note as saved, not the page's copy, decides whether to ask.
 @MainActor func transcribeAgain(_ id: String, saver: NoteSaver, store: NoteStore, ui: UIState, ask: @MainActor () async -> Bool,
                                 start: @MainActor () async throws -> Void) async throws {
-    ui.transcriptClosed.insert(id); defer { ui.transcriptClosed.remove(id) }
+    guard ui.transcriptClosed.insert(id).inserted else { return } // a request for this note is still deciding
+    defer { ui.transcriptClosed.remove(id) }
+    ui.finishEdit[id]?()
     await saver.flush()
     if try await store.load(id).body.edited == true, !(await ask()) { return }
     try await start()

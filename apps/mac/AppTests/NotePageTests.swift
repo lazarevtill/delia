@@ -147,6 +147,29 @@ import Testing
     #expect(asked == 2 && started == 2)
 }
 
+// spec: note R20: a second Transcribe Again for a note whose first one is still deciding adds nothing, and the first one's
+// Cancel opens the transcript again only once that first request is over
+@MainActor @Test(.timeLimit(.minutes(1))) func aSecondTranscribeAgainWhileTheFirstDecidesIsRefused() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var note = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-06 09:00", status: .ready)
+    note.header.recorded = [.microphone]; note.header.endMs = 2; note.body.edited = true
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1, text: "fixed")]
+    try await store.save(note)
+    let id = note.header.id, ui = runtime.ui, answer = AsyncGate()
+    var asked = 0, started = 0
+    let first = Task {
+        try await transcribeAgain(id, saver: runtime.saver, store: store, ui: ui, ask: { asked += 1; await answer.wait(); return false }, start: { started += 1 })
+    }
+    for _ in 0..<1000 where asked == 0 { try await Task.sleep(for: .milliseconds(5)) } // the first one asks and waits
+    #expect(asked == 1 && ui.transcriptClosed.contains(id))
+    try await transcribeAgain(id, saver: runtime.saver, store: store, ui: ui, ask: { asked += 1; return true }, start: { started += 1 })
+    #expect(asked == 1 && started == 0 && ui.transcriptClosed.contains(id), "the second request is refused and opens nothing")
+    await answer.open(); try await first.value
+    #expect(started == 0 && !ui.transcriptClosed.contains(id), "Cancel starts nothing; the transcript opens once the first request ends")
+}
+
 // spec: note R17: while text has the cursor the menu's Move to Trash is off and has no ⌘⌫, so the key goes to the text;
 // the menu item itself asks about the Trash and never edits text. In a window of the test process; no input is sent.
 @MainActor @Test(.timeLimit(.minutes(1))) func moveToTrashInTheMenuNeverEditsText() async throws {
