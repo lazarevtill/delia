@@ -13,11 +13,10 @@ struct TranscriptView: View {
     let noteID: String
     /// A ready note's transcript takes the user's changes; while it records or is written, the transcription builds it.
     var editable = false
-    /// The line whose speaker label shows the name field, and the line whose words are being edited, with their text.
+    /// The line whose speaker label shows the name field, and the line whose words are being edited. Each row takes only
+    /// whether it is that line, so a change lays out that row alone and the reader's place stays.
     @State private var naming: String?
     @State private var editingLine: String?
-    @State private var lineText = ""
-    @FocusState private var lineFocused: Bool
     /// The AppKit scroll view the transcript is hosted in; restores scroll it directly.
     @State private var scroller = Scroller()
     /// Between this view's appearance and its disappearance: a window can briefly hold both the inline and the
@@ -34,6 +33,9 @@ struct TranscriptView: View {
 
     var body: some View {
         let names = Dictionary(model.speakers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let mode = scheme == .dark ? runtime.mascot.colours.tokens.dark : runtime.mascot.colours.tokens.light
+        let field = hexColor(mode.surface), outline = hexColor(contrast == .increased ? mode.text : mode.accent)
+        let actions = LineActions(edit: { id in keepingPlace { editingLine = id } }, end: endEdit, name: { naming = $0 }, rename: renameSpeaker)
         // Read here, so a restore re-renders the rows and every one measures again with the new generation.
         let generation = viewport.restoreGeneration, openGeneration = viewport.openGeneration
         ScrollView {
@@ -41,28 +43,13 @@ struct TranscriptView: View {
             LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(model.lines, id: \.id) { line in
                     let speaker = names[line.speaker]
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(clockText(line.startMs)).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            speakerLabel(line, speaker)
-                            words(line, speaker)
+                    LineRow(line: line, speaker: speaker, colour: speakerColour(speaker?.color ?? 0), editable: editable,
+                            editing: editingLine == line.id, naming: naming == line.id, field: field, outline: outline, actions: actions)
+                        .equatable()
+                        .id(line.id)
+                        .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
+                            viewport.rowFrame(line.id, $0.frame)
                         }
-                    }
-                    // One element: VoiceOver reads the time, the speaker and the words, which a selectable text would
-                    // otherwise leave out of a combined row; its actions name the speaker or edit the words. The field
-                    // being edited is its own element.
-                    .accessibilityElement(children: editingLine == line.id ? .contain : .ignore)
-                    .accessibilityLabel(clockText(line.startMs) + ", " + (speaker?.name ?? line.speaker) + ", " + line.text)
-                    .accessibilityActions {
-                        if editable {
-                            Button(S.noteSpeakerRename()) { naming = line.id }
-                            Button(S.noteLineEdit()) { beginEdit(line) }
-                        }
-                    }
-                    .id(line.id)
-                    .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
-                        viewport.rowFrame(line.id, $0.frame)
-                    }
                 }
                 if model.lines.isEmpty { Text(S.notesNoSpeech()).foregroundStyle(.secondary) }
             }
@@ -91,66 +78,40 @@ struct TranscriptView: View {
         .onAppear { shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: model.lines) }
         .onDisappear { shown = false }
         .onChange(of: noteID) { naming = nil; editingLine = nil; viewport.open(noteID, lines: model.lines) }
-        .onChange(of: lineFocused) { if !lineFocused { commitLine() } }
         // Transcribe Again or a new run takes the transcript: an edit still open goes unsaved, as the store would refuse it.
         .onChange(of: editable) { if !editable { naming = nil; editingLine = nil } }
     }
-    /// The speaker's name in the note's colour; in a ready note a click offers Rename speaker, a small field that Return
-    /// saves, for this note only. Cleared, it goes back to the name Delia gives by itself (note R19).
-    @ViewBuilder private func speakerLabel(_ line: NoteLine, _ speaker: NoteSpeaker?) -> some View {
-        let label = Text(speaker?.name ?? line.speaker).font(.caption).bold().foregroundStyle(speakerColour(speaker?.color ?? 0))
-        if editable, let speaker {
-            Button { naming = line.id } label: { label }
-                .buttonStyle(.plain).help(S.noteSpeakerRename())
-                .popover(isPresented: Binding(get: { naming == line.id }, set: { if !$0 { naming = nil } }), arrowEdge: .bottom) {
-                    SpeakerNameField(speaker: speaker) { name in
-                        naming = nil
-                        let id = noteID, store = runtime.recording.store
-                        if name != speaker.name { change { try await store.renameSpeaker(id, speaker: speaker.id, to: name) } }
-                    }
-                }
-        } else { label }
+    /// The edit of `line` ended with `typed` (note R20): saved when it holds words that changed; a blank result keeps the
+    /// old words.
+    private func endEdit(_ line: NoteLine, _ typed: String) {
+        guard editingLine == line.id else { return }
+        keepingPlace { editingLine = nil }
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines), note = noteID, store = runtime.recording.store
+        guard !text.isEmpty, text != line.text else { return }
+        change { try await store.editLine(note, line: line.id, text: text) }
     }
-    /// The words: in a ready note, a double-click or Edit text in the right-click menu edits them in place; Return or
-    /// clicking away saves, Esc cancels, and a blank result keeps the old words (note R20). Elsewhere they are selectable.
-    @ViewBuilder private func words(_ line: NoteLine, _ speaker: NoteSpeaker?) -> some View {
-        if editingLine == line.id {
-            let mode = scheme == .dark ? runtime.mascot.colours.tokens.dark : runtime.mascot.colours.tokens.light
-            // A field on the editor's own surface, as My notes is, so it shows the words are being edited.
-            TextField(S.noteLineEdit(), text: $lineText, axis: .vertical)
-                .textFieldStyle(.plain).focused($lineFocused)
-                .padding(4).background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 6))
-                .overlay { RoundedRectangle(cornerRadius: 6).stroke(hexColor(contrast == .increased ? mode.text : mode.accent)) }
-                .onSubmit { lineFocused = false }
-                .onExitCommand { editingLine = nil }
-                .onAppear { lineFocused = true }
-        } else if editable {
-            Text(line.text)
-                .onTapGesture(count: 2) { beginEdit(line) }
-                .contextMenu {
-                    Button(S.noteLineEdit()) { beginEdit(line) }
-                    if speaker != nil { Button(S.noteSpeakerRename()) { naming = line.id } }
-                }
-        } else {
-            Text(line.text).textSelection(.enabled)
-        }
-    }
-    private func beginEdit(_ line: NoteLine) { lineText = line.text; editingLine = line.id }
-    private func commitLine() {
-        guard let id = editingLine else { return }
-        editingLine = nil
-        let text = lineText.trimmingCharacters(in: .whitespacesAndNewlines), note = noteID, store = runtime.recording.store
-        guard !text.isEmpty, model.lines.first(where: { $0.id == id })?.text != text else { return }
-        change { try await store.editLine(note, line: id, text: text) }
+    /// The name saved in Rename speaker's field (note R19).
+    private func renameSpeaker(_ speaker: NoteSpeaker, _ name: String) {
+        naming = nil
+        let note = noteID, store = runtime.recording.store
+        if name != speaker.name { change { try await store.renameSpeaker(note, speaker: speaker.id, to: name) } }
     }
     /// One change of the user's, saved in the note saver's chain and shown in place, with the stamp taken before its save,
     /// so the reader stays where they are; a failure says so on the page.
     private func change(_ write: @escaping @MainActor () async throws -> StoredNote) {
         guard let stamp = model.stamp(noteID) else { return }
-        let saver = runtime.saver, ui = runtime.ui, model = model
+        let saving = runtime.saver.change(write), ui = runtime.ui, model = model
         Task {
-            if let saved = await saver.change(write).value { model.edited(saved, stamp: stamp) } else { ui.noteMessage = S.noteChangeFailed() }
+            if let saved = await saving.value { keepingPlace { model.edited(saved, stamp: stamp) } } else { ui.noteMessage = S.noteChangeFailed() }
         }
+    }
+    /// A row's height changes in place, as an edit opens or closes or its words or name change: the lazy stack can place the
+    /// rows above again from estimates, so the reader's line and offset, taken before the change, are restored after it,
+    /// as a live line's are (recording R34). Only the rows in view measure again.
+    private func keepingPlace(_ change: () -> Void) {
+        let anchor = viewport.anchor, atBottom = viewport.atBottom
+        change()
+        if current { viewport.restore(followAction(wasAtBottom: atBottom, anchor: anchor, lines: model.lines), lines: model.lines) }
     }
     /// The AppKit scroll view SwiftUI hosts the transcript in. A restore scrolls it directly: a SwiftUI scroll position
     /// asked for while the rows move can be dropped, and its own write-back can move the view.
@@ -205,6 +166,111 @@ struct TranscriptView: View {
         guard contrast != .increased else { return hexColor(mode.text) }
         let palette = [mode.accent, mode.success, mode.recording, mode.muted, mode.text]
         return hexColor(palette[((index % palette.count) + palette.count) % palette.count])
+    }
+}
+
+/// What a row asks of its transcript: to edit a line's words or end that edit with the text typed, to show or close a
+/// line's name field, and to save a speaker's name. Rebuilt with the view; rows compare without it.
+@MainActor final class LineActions {
+    let edit: (String) -> Void, end: (NoteLine, String) -> Void, name: (String?) -> Void, rename: (NoteSpeaker, String) -> Void
+    init(edit: @escaping (String) -> Void, end: @escaping (NoteLine, String) -> Void, name: @escaping (String?) -> Void,
+         rename: @escaping (NoteSpeaker, String) -> Void) {
+        self.edit = edit; self.end = end; self.name = name; self.rename = rename
+    }
+}
+
+/// One line: its time, its speaker in the note's colour, and its words, selectable and copyable. In a ready note (note
+/// R19, R20) a click on the speaker opens Rename speaker, and Edit text in the right-click menu, the pencil shown at the
+/// line's end while the pointer is on it, or VoiceOver's action edits the words in place: Return or clicking away saves,
+/// Esc cancels. Rows are equal when what they show is, so a change of one line, the one edited or named, or the pointer's
+/// row lays out that row alone and the lazy stack keeps every other row's measured height.
+private struct LineRow: View, Equatable {
+    let line: NoteLine
+    let speaker: NoteSpeaker?
+    let colour: Color
+    let editable: Bool, editing: Bool, naming: Bool
+    /// The field's surface and outline, as My notes has.
+    let field: Color, outline: Color
+    let actions: LineActions
+    @State private var hovered = false
+    @State private var text = ""
+    @State private var hadFocus = false
+    @FocusState private var focused: Bool
+    nonisolated static func == (a: LineRow, b: LineRow) -> Bool {
+        a.line == b.line && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable && a.editing == b.editing
+            && a.naming == b.naming && a.field == b.field && a.outline == b.outline
+    }
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(clockText(line.startMs)).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                speakerLabel
+                words
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        // An overlay, so the pencil moves no row.
+        .overlay(alignment: .topTrailing) {
+            if editable, hovered, !editing {
+                Button { actions.edit(line.id) } label: { Image(systemName: "pencil") }
+                    .buttonStyle(.borderless).help(S.noteLineEdit()).accessibilityLabel(S.noteLineEdit())
+            }
+        }
+        .onHover { hovered = editable && $0 }
+        .modifier(LineMenu(editable: editable, edit: { actions.edit(line.id) }, rename: speaker.map { _ in { actions.name(line.id) } }))
+        // One element: VoiceOver reads the time, the speaker and the words, which a selectable text would otherwise leave
+        // out of a combined row; its actions name the speaker or edit the words. The field being edited is its own element.
+        .accessibilityElement(children: editing ? .contain : .ignore)
+        .accessibilityLabel(clockText(line.startMs) + ", " + (speaker?.name ?? line.speaker) + ", " + line.text)
+        .accessibilityActions {
+            if editable {
+                Button(S.noteSpeakerRename()) { actions.name(line.id) }
+                Button(S.noteLineEdit()) { actions.edit(line.id) }
+            }
+        }
+        .onChange(of: editing, initial: true) { if editing { text = line.text; hadFocus = false } }
+        // Leaving a field that had the cursor saves it; one that has not had it yet stays open.
+        .onChange(of: focused) { if focused { hadFocus = true } else if hadFocus, editing { hadFocus = false; actions.end(line, text) } }
+    }
+    @ViewBuilder private var speakerLabel: some View {
+        let label = Text(speaker?.name ?? line.speaker).font(.caption).bold().foregroundStyle(colour)
+        if editable, let speaker {
+            Button { actions.name(line.id) } label: { label }
+                .buttonStyle(.plain).help(S.noteSpeakerRename())
+                .popover(isPresented: Binding(get: { naming }, set: { if !$0 { actions.name(nil) } }), arrowEdge: .bottom) {
+                    SpeakerNameField(speaker: speaker) { actions.rename(speaker, $0) }
+                }
+        } else { label }
+    }
+    @ViewBuilder private var words: some View {
+        if editing {
+            // A field on the editor's own surface, as My notes is, so it shows the words are being edited.
+            TextField(S.noteLineEdit(), text: $text, axis: .vertical)
+                .textFieldStyle(.plain).focused($focused)
+                .padding(4).background(field, in: RoundedRectangle(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).stroke(outline) }
+                .onSubmit { focused = false }
+                .onExitCommand { hadFocus = false; actions.end(line, line.text) }
+                .onAppear { focused = true }
+        } else {
+            Text(line.text).textSelection(.enabled)
+        }
+    }
+}
+
+/// A ready note's line menu: Edit text, and Rename speaker when the line has one. Elsewhere the row has no menu of its
+/// own, so the words keep the text's own.
+private struct LineMenu: ViewModifier {
+    let editable: Bool
+    let edit: () -> Void
+    let rename: (() -> Void)?
+    func body(content: Content) -> some View {
+        if editable {
+            content.contextMenu {
+                Button(S.noteLineEdit(), action: edit)
+                if let rename { Button(S.noteSpeakerRename(), action: rename) }
+            }
+        } else { content }
     }
 }
 

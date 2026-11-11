@@ -3,6 +3,7 @@ import DeliaCore
 import DeliaStore
 import Foundation
 import SwiftUI
+import Synchronization
 import Testing
 
 /// A window of the test process, shown briefly while `check-all.sh` runs; no desktop input. Pumps the main queue so
@@ -156,3 +157,64 @@ import Testing
     #expect(window.contentView?.frame.height == window.frame.height) // the content reaches the window's top edge
     #expect(window.frame.size == NSSize(width: 1100, height: 700) && window.title == S.appName())
 }
+
+// spec: note R20 recording R34: a wrapping line in the middle of a two-hour note, reached by the app's own scroll, edited
+// through its own Edit text action while the reader is there: the note is saved once, the reader's line and offset stay,
+// and only rows in view lay out again. The save and the layout after it are timed. No input is sent.
+@MainActor @Test(.timeLimit(.minutes(3))) func editingALineOfATwoHourNoteKeepsTheReaderAndSavesOnce() async throws {
+    let writes = Mutex(0)
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, noteWrite: { data, url in writes.withLock { $0 += 1 }; try writeAtomic(data, to: url) })
+    let store = runtime.recording.store, count = 14_400, middle = count / 2
+    var note = try await store.create(startMs: 1000, title: "Two hours", startLocal: "2026-11-06 10:00", status: .ready)
+    note.header.recorded = [.microphone]; note.header.endMs = 1000 + Int64(count * 500)
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    let long = String(repeating: "a wrapping line of words ", count: 8) + "end"
+    note.body.lines = (0..<count).map {
+        NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 500), endMs: Int64($0 * 500 + 400), text: $0 == middle ? long : "Line \($0)")
+    }
+    try await store.save(note)
+    await runtime.library.select(note.header.id)
+    let model = runtime.transcription.transcript, viewport = runtime.viewport, target = "l\(middle)"
+    // The note page as the app shows it, with the transcript in its inspector.
+    let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+    defer { window.close() }
+    NSApp.finishLaunching(); askOwnAccessibility()
+    try await until { viewport.frames["l0"] != nil }
+    viewport.restore(.anchor(lineID: target, offset: 0), lines: model.lines)
+    try await until { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == target && viewport.anchor != nil }
+    // The rows around the reader replace their estimated heights for a few layouts; the place holds once they have.
+    var still = 0, last = viewport.visible.minY
+    while still < 5 {
+        try await Task.sleep(for: .milliseconds(40))
+        still = abs(viewport.visible.minY - last) < 0.5 && viewport.pending == nil ? still + 1 : 0; last = viewport.visible.minY
+    }
+    try #require(viewport.firstVisibleID == target)
+    let before = viewport.anchor, generation = viewport.restoreGeneration, framesBefore = viewport.frames
+    let row = try #require(viewport.frames[target])
+    #expect(row.height > 40, "the line wraps")
+    writes.withLock { $0 = 0 }
+    #expect(performAccessibilityAction(window, label: clockText(Int64(middle * 500)) + ", Me, " + long, action: S.noteLineEdit()))
+    // The line's own field takes the cursor: a field editor holding its words, not My notes' editor.
+    try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == long } ?? false }
+    let editor = try #require(window.firstResponder as? NSTextView), fixed = "One short line now"
+    #expect(editor.isFieldEditor && editor.string == long)
+    editor.selectAll(nil); editor.insertText(fixed, replacementRange: NSRange(location: NSNotFound, length: 0))
+    let start = ContinuousClock.now
+    window.makeFirstResponder(nil) // clicking away saves
+    try await until { model.lines[middle].text == fixed }
+    let saved = start.duration(to: .now)
+    try await until { viewport.frames[target].map { $0.height < row.height - 10 } ?? false }
+    for _ in 0..<5 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+    let laidOut = start.duration(to: .now)
+    #expect(writes.withLock { $0 } == 1, "one save of the note")
+    #expect(try await store.load(note.header.id).body.lines[middle].text == fixed)
+    #expect(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && viewport.firstVisibleID == target, "the reader stays")
+    let restores = viewport.restoreGeneration - generation
+    #expect(restores <= 3, "the place is restored as the field opens, closes and the words change, no more")
+    let moved = viewport.frames.filter { id, frame in framesBefore[id].map { $0 != frame } ?? true }.count
+    #expect(moved < 200, "only the rows the lazy stack holds lay out again, never the note's \(count)")
+    print("EDIT-TIMING lines \(count) saveAndShowSeconds \(saved) layoutSeconds \(laidOut) rowsInView \(framesBefore.count) rowsMoved \(moved) restores \(restores)")
+}
+
+
