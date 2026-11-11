@@ -284,6 +284,36 @@ import Testing
         #expect(try await store.load(id).body.lines[3].text == "Line three, fixed")
     }
 
+    // spec: note R20: Edit text on another line while a correction is still open, through its VoiceOver action so the cursor
+    // never leaves the first field, saves the first correction as Return would before the second line opens. Typed through the
+    // line field's own editor in a window of the test process; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func editingAnotherLineSavesTheCorrectionStillOpen() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 9000
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = (0..<6).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 400), text: "Line \($0)") }
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let id = note.header.id, model = runtime.transcription.transcript
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func open(_ line: Int) async throws {
+            try await until { accessibilityNodes(window).contains { $0.label.hasPrefix("0:0\(line),") } }
+            #expect(performAccessibilityAction(window, label: "0:0\(line)", action: S.noteLineEdit()))
+            try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == "Line \(line)" } ?? false }
+        }
+        try await open(2)
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Line two, fixed", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await open(4) // the first field still has the cursor when the second line's action runs
+        try await until { model.lines[2].text == "Line two, fixed" }
+        while runtime.saver.hasPending { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(try await store.load(id).body.lines[2].text == "Line two, fixed")
+    }
+
     // spec: note R12 R18 R19 R20: Quit ends a title, a line's words and a speaker's name still being typed, as Return would,
     // and waits for their saves, with no My notes text pending. Typed through the fields' own editors and asked through
     // Quit's own steps (`quitMustWait`, `settleBeforeQuit`); no input is sent.

@@ -40,7 +40,7 @@ struct TranscriptView: View {
         let mode = scheme == .dark ? runtime.mascot.colours.tokens.dark : runtime.mascot.colours.tokens.light
         let field = hexColor(mode.surface), outline = hexColor(contrast == .increased ? mode.text : mode.accent)
         let box = typed
-        let actions = LineActions(edit: { id in keepingPlace { editingLine = id } }, end: endEdit, typed: { (text: String) in box.text = text },
+        let actions = LineActions(edit: { id in if editingLine != id { finishOpenEdit() }; keepingPlace { editingLine = id } }, end: endEdit, typed: { (text: String) in box.text = text },
                                   name: { naming = $0 }, rename: renameSpeaker,
                                   register: { [ui = runtime.ui, noteID] kind, finish in ui.openEdits[kind + " " + noteID] = finish })
         // Read here, so a restore re-renders the rows and every one measures again with the new generation.
