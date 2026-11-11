@@ -79,13 +79,21 @@ func chooseScreen(pointer: CGPoint?, screens: [ScreenInfo]) -> ScreenInfo? {
 
 /// The island's frame: out of the notch sideways by `side` on each side, or a pill of the same width and
 /// `pillHeight` hanging from the top centre of a screen without one (whatever the menu bar's inset is);
-/// `cardHeight` grows it downward while the hover card is open. Screens with a negative origin work the same.
-func islandFrame(on screen: ScreenInfo, side: CGFloat, pillGap: CGFloat, pillHeight: CGFloat, cardHeight: CGFloat) -> CGRect {
+/// `cardHeight` grows it downward while the hover card is open, and at least `cardWidth` wide about the same centre.
+/// Screens with a negative origin work the same.
+func islandFrame(on screen: ScreenInfo, side: CGFloat, pillGap: CGFloat, pillHeight: CGFloat, cardHeight: CGFloat, cardWidth: CGFloat = 0) -> CGRect {
     let top: CGRect
     if let notch = screen.notch, notch.height > 0 {
         top = CGRect(x: notch.minX - side, y: notch.minY, width: notch.width + 2 * side, height: notch.height)
     } else {
         top = CGRect(x: screen.frame.midX - side - pillGap / 2, y: screen.frame.maxY - pillHeight, width: 2 * side + pillGap, height: pillHeight)
     }
-    return CGRect(x: top.minX, y: top.minY - cardHeight, width: top.width, height: top.height + cardHeight)
+    let width = cardHeight > 0 ? max(top.width, cardWidth) : top.width
+    return CGRect(x: top.midX - width / 2, y: top.minY - cardHeight, width: width, height: top.height + cardHeight)
+}
+
+/// The resting island's hover zone (recording R42): the notch itself, or the pill's place on a screen without one.
+func restZone(on screen: ScreenInfo, side: CGFloat, pillGap: CGFloat, pillHeight: CGFloat) -> CGRect {
+    if let notch = screen.notch, notch.height > 0 { return notch }
+    return islandFrame(on: screen, side: side, pillGap: pillGap, pillHeight: pillHeight, cardHeight: 0)
 }

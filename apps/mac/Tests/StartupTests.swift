@@ -21,6 +21,15 @@ import Testing
         return url
     }
 
+    // spec: recording R42: a check launch, one with any `-Delia…` argument, has no resting island (and opens no real
+    // audio); the program's own path is not an argument
+    @Test func aCheckLaunchIsOneWithADeliaArgument() {
+        for check in ["-DeliaCheckData", "-DeliaRunCheck", "-DeliaUICheck", "-DeliaTranscriptionCheck", "-DeliaCaptureCheck", "-DeliaInstanceCheck"] {
+            #expect(isCheckLaunch(["/Delia.app/Contents/MacOS/Delia", check, "x"]), "\(check)")
+        }
+        #expect(!isCheckLaunch(["/Delia.app/Contents/MacOS/Delia"]) && !isCheckLaunch(["-DeliaRunCheck"]))
+    }
+
     #if DEBUG
     @Test func checkDataRejectsSymlinkedCheckoutAnchor() throws {
         let base = try folder()

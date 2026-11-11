@@ -387,6 +387,24 @@ struct UICheckConfig: Decodable {
             return UIRunCheckRules.shows(all, S.islandNotesReady()) && UIRunCheckRules.shows(all, S.islandMascotReady())
         }
         island.hide()
+        // At rest (recording R42), as the app keeps it once Get started was clicked: nothing runs until the pointer is
+        // over it, then the resting card shows Record, the microphone and Open Delia, never Settings. Record is not pressed.
+        island.keepAtRest(true)
+        defer { island.keepAtRest(false) }
+        try require(island.phase == .rest && !island.scheduled && !island.hoverCardVisible, "island-rest")
+        try await until("island-rest-card") { island.visibilityChanged(true); island.pointerInside(true); return island.hoverCardVisible }
+        guard let rest = islandPanel() else { throw UICheckFailure.step("island-rest-panel") }
+        await frame(rest)
+        let restTexts = [S.recordStart(), S.captureSourceState(S.recordSourceMicrophone(), ""), S.trayOpen()]
+        try await until("island-rest-texts") {
+            let all = read(accessibilityNodes(rest))
+            return restTexts.allSatisfy { UIRunCheckRules.shows(all, $0) } && all.contains { $0.role == "AXImage" && $0.label == S.appName() }
+        }
+        try require(!UIRunCheckRules.shows(read(accessibilityNodes(rest)), S.pageSettings()), "island-rest-no-settings")
+        try accessibilityTree(rest).write(to: report.appending(path: "island-rest-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(rest).write(to: report.appending(path: "island-rest.png"))
+        island.pointerInside(false)
+        try require(!island.hoverCardVisible && !island.scheduled, "island-rest-idle")
     }
 
     /// The island's panel on screen; a dismissed one stays in the app's windows, empty, until it is released.

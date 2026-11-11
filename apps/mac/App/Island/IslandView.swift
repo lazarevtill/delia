@@ -1,5 +1,6 @@
 // The island's content (Mac design 6): the mascot with her light left of the notch, the time or "Notes ready" right
-// of it, the hover card below. Its controls are real buttons outside the mascot's Canvas.
+// of it, the hover card below; at rest nothing until the pointer is over it, then the resting card (recording R42). Its
+// controls are real buttons outside the mascot's Canvas.
 
 import DeliaCore
 import SwiftUI
@@ -8,6 +9,8 @@ struct IslandView: View {
     let island: IslandController
     let art: MascotArtSet
     let colours: BrandColours
+    /// The chosen microphone's line on the resting card.
+    var microphone: MicrophoneLine? = nil
     /// Tests render the opaque fallback through this; the app reads the accessibility settings.
     var forceOpaque: Bool? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -16,27 +19,32 @@ struct IslandView: View {
 
     private var mascotState: MascotState {
         switch island.phase {
-        case .hidden: .idle
+        case .hidden, .rest: .idle
         case .recording(let r): r.paused ? .paused : .listening(level: island.sources.map(\.level).max() ?? 0)
         case .ready: .ready(since: island.readySince)
         }
     }
     private var mascotLabel: String {
         switch island.phase {
-        case .hidden: S.appName()
+        case .hidden, .rest: S.appName()
         case .recording(let r): r.paused ? S.islandMascotPaused() : S.islandMascotRecording()
         case .ready: S.islandMascotReady()
         }
     }
 
     var body: some View {
+        // At rest the notch is its own shape: nothing is drawn or scheduled until the card opens.
+        if island.phase == .rest && !island.hoverCardVisible { Color.clear } else { content }
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                MascotView(art: art, colours: colours, presence: island.presence, state: mascotState, visible: island.visible, label: mascotLabel)
+                MascotView(art: art, colours: colours, presence: island.presence, state: mascotState, visible: island.mascotVisible, label: mascotLabel)
                     .frame(width: island.presence.mascotPoints, height: island.presence.mascotPoints)
                     .padding(.trailing, 6)
                     .frame(width: island.side, alignment: .trailing)
-                Spacer(minLength: island.screen?.notch?.width ?? island.pillGap)
+                Color.clear.frame(width: island.screen?.notch?.width ?? island.pillGap)
                 Group {
                     if let r = island.recording {
                         ElapsedText(startMs: r.startMs, paused: r.paused, visible: island.visible, compact: true)
@@ -51,8 +59,11 @@ struct IslandView: View {
                 .frame(width: island.side, alignment: .leading)
             }
             .frame(height: island.screen?.notch?.height ?? island.pillHeight)
+            .frame(maxWidth: .infinity) // centred where the open card is wider than the notch
             .background(Color.black) // the notch is black, so the island is too
-            if island.hoverCardVisible { card.frame(height: island.cardHeight) }
+            if island.hoverCardVisible {
+                Group { if island.recording != nil { card } else { restCard } }.frame(height: island.cardHeight)
+            }
         }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12))
         .environment(\.colorScheme, .dark) // always dark, whatever the system appearance
@@ -86,8 +97,24 @@ struct IslandView: View {
         .foregroundStyle(.primary)
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background {
-            if forceOpaque ?? (reduceTransparency || contrast == .increased) { Color.black } else { Rectangle().fill(.ultraThinMaterial) }
+        .background { cardBackground }
+    }
+
+    /// At rest: one large Record, the chosen microphone, and Open Delia; no Settings (recording R42).
+    private var restCard: some View {
+        let dark = colours.tokens.dark
+        return VStack(spacing: 8) {
+            Button { island.record() } label: { Label(S.recordStart(), systemImage: "circle.fill") }
+                .buttonStyle(PillButtonStyle(fill: hexColor(dark.accent), ink: hexColor(dark.bg)))
+            microphone.font(.caption).foregroundStyle(.secondary)
+            Button(S.trayOpen()) { island.actions.open(nil) }.controlSize(.small)
         }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { cardBackground }
+    }
+
+    @ViewBuilder private var cardBackground: some View {
+        if forceOpaque ?? (reduceTransparency || contrast == .increased) { Color.black } else { Rectangle().fill(.ultraThinMaterial) }
     }
 }

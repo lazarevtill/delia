@@ -30,7 +30,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let saver: NoteSaver
     let liveVisibility: LiveVisibility
     let timings: AppTimings
-    /// The notch island: the recording while it runs, then notes-ready (Mac design 6).
+    /// The notch island: the recording while it runs, then notes-ready, then at rest (Mac design 6, recording R42).
     let island: IslandController
     /// `settings.json`, the Record/Stop shortcut's default and registration, and launch at login, which records its
     /// registration there (setup R18, R19).
@@ -107,10 +107,13 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
             let liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
-            // Open is set by the app delegate, which shows the window.
+            // Open is set by the app delegate, which shows the window. Record is Home's own (recording R25).
+            let microphones = MicrophoneList(limit: config.mac.microphoneChoices)
             let island = IslandController(presence: mascot.presence,
-                actions: IslandActions(stop: { recording.stop() }, pause: { recording.pause() }, resume: { recording.resume() }),
-                makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours)) })
+                actions: IslandActions(stop: { recording.stop() }, pause: { recording.pause() }, resume: { recording.resume() },
+                                       record: { recording.record(into: library.recordTarget) }),
+                makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours,
+                                               microphone: MicrophoneLine(list: microphones, settings: appSettings))) })
             island.levels = { try await recording.readLevels() }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                          island: island)
@@ -121,7 +124,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts,
-                              microphones: MicrophoneList(limit: config.mac.microphoneChoices), login: login, synthetic: synthetic)
+                              microphones: microphones, login: login, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -205,6 +208,9 @@ private struct TrayLabel: View {
                 if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }
                 else if runtime.island.recording != nil { runtime.island.hide() }
             })
+            // At rest at the notch once Get started was clicked; a check launch has none (recording R42).
+            let checkLaunch = isCheckLaunch(ProcessInfo.processInfo.arguments)
+            runtime.install(Observed { runtime.island.keepAtRest(!checkLaunch && runtime.appSettings.value.welcomed) })
         }
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {

@@ -1,5 +1,6 @@
-// What the island shows and when (Mac design 6): recording, then notes-ready, then hidden with the view tree removed.
-// The app feeds it state; it never starts anything by itself (recording R26).
+// What the island shows and when (Mac design 6): recording, then notes-ready, then at rest at the notch (recording R42),
+// or hidden with the view tree removed while rest is off. The app feeds it state; it never starts anything by itself
+// (recording R26).
 
 import AppKit
 import DeliaAudio
@@ -11,13 +12,17 @@ struct IslandActions {
     var stop: () -> Void = {}
     var pause: () -> Void = {}
     var resume: () -> Void = {}
-    /// Opens the note with this id in the window.
+    /// Opens the note with this id in the window; nil opens the window as it is.
     var open: (String?) -> Void = { _ in }
+    /// The resting card's Record: the app's own Record, as Home's (recording R25, R26).
+    var record: () -> Void = {}
 }
 
 @MainActor @Observable final class IslandController {
-    enum Phase: Equatable { case hidden, recording(RecordingSummary), ready(noteID: String) }
+    enum Phase: Equatable { case hidden, rest, recording(RecordingSummary), ready(noteID: String) }
     private(set) var phase: Phase = .hidden
+    /// Whether the island stays at the notch between recordings (recording R42); the app turns it on.
+    private(set) var keepsRest = false
     private(set) var hovering = false
     /// The panel's occlusion state: on screen and not covered.
     private(set) var visible = false
@@ -50,7 +55,11 @@ struct IslandActions {
     }
     var hasPanel: Bool { panel != nil }
     var recording: RecordingSummary? { if case .recording(let s) = phase { s } else { nil } }
-    var hoverCardVisible: Bool { hovering && recording != nil && visible }
+    var hoverCardVisible: Bool { hovering && visible && (recording != nil || phase == .rest) }
+    /// The mascot may move only while she shows: at rest only in the open card (recording R42).
+    var mascotVisible: Bool { visible && (phase != .rest || hoverCardVisible) }
+    /// A level read or a hide is pending; never at rest.
+    var scheduled: Bool { levelTask != nil || hideTask != nil }
 
     /// Recording wins over everything else; a pending hide is cancelled. A new recording chooses its screen again;
     /// the same recording only updates its summary.
@@ -71,19 +80,34 @@ struct IslandActions {
     func showReady(noteID: String) {
         guard recording == nil else { return }
         hideTask?.cancel()
+        if phase == .rest { screen = nil; hovering = false } // a new appearance, as from hidden
         phase = .ready(noteID: noteID); readySince = Date()
         present()
+        cardChanged()
         let wait = presence.readyHideMs
         hideTask = Task { [weak self] in
             guard (try? await Task.sleep(for: .milliseconds(wait))) != nil, let self, phase == .ready(noteID: noteID) else { return }
             hide()
         }
     }
+    /// Back to rest while rest is on, otherwise gone.
     func hide() {
         hideTask?.cancel(); hideTask = nil
-        phase = .hidden
-        dismiss()
+        guard keepsRest else { phase = .hidden; dismiss(); return }
+        levelTask?.cancel(); levelTask = nil
+        sources = []; levelsUnavailable = false; hovering = false
+        phase = .rest
+        present()
+        cardChanged()
     }
+    /// Turns rest on or off (recording R42): on, an island with nothing to show rests at the notch; off, it goes.
+    func keepAtRest(_ on: Bool) {
+        guard on != keepsRest else { return }
+        keepsRest = on
+        if phase == (on ? .hidden : .rest) { hide() }
+    }
+    /// The resting card's Record; hovering alone never calls it (recording R26).
+    func record() { if phase == .rest { actions.record() } }
     /// Pause while running or resuming (a Pause wins over a Resume still reopening), Resume only while paused.
     func togglePause() {
         guard let recording else { return }
@@ -139,16 +163,20 @@ struct IslandActions {
         hovering = false; visible = false
         cardChanged()
     }
-    /// One screen per appearance, by display id; placed again when the screens change.
+    /// One screen per appearance, by display id; placed again when the screens change. At rest, the built-in display
+    /// while it is there, else the menu-bar display, whatever the pointer.
     private func place(keepScreen: Bool) {
         guard let panel else { return }
         let all = screens()
         var chosen: ScreenInfo?
-        if keepScreen, let id = screen?.id { chosen = all.first { $0.id == id } }
-        if chosen == nil { chosen = chooseScreen(pointer: pointer(), screens: all) }
+        if keepScreen, phase != .rest, let id = screen?.id { chosen = all.first { $0.id == id } }
+        if chosen == nil { chosen = chooseScreen(pointer: phase == .rest ? nil : pointer(), screens: all) }
         guard let chosen else { return }
         screen = chosen
-        panel.setFrame(islandFrame(on: chosen, side: side, pillGap: pillGap, pillHeight: pillHeight, cardHeight: hoverCardVisible ? cardHeight : 0), display: true)
+        let frame = phase == .rest && !hoverCardVisible ? restZone(on: chosen, side: side, pillGap: pillGap, pillHeight: pillHeight)
+            : islandFrame(on: chosen, side: side, pillGap: pillGap, pillHeight: pillHeight, cardHeight: hoverCardVisible ? cardHeight : 0,
+                          cardWidth: presence.hoverCardMinWidthPoints)
+        panel.setFrame(frame, display: true)
     }
     /// The card opens or closes: the panel grows or shrinks with it, and the app hears of each change once.
     private func cardChanged() {

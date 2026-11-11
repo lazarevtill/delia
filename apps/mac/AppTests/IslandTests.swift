@@ -9,7 +9,8 @@ import Testing
 private let notched = ScreenInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGRect(x: 656, y: 950, width: 200, height: 32), builtin: true)
 private let plain = ScreenInfo(id: 2, frame: CGRect(x: 1512, y: 0, width: 2560, height: 1440), notch: nil, builtin: false)
 private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMinMs: 5000, blinkMaxMs: 8000, blinkMs: 120, readySpinMs: 1,
-                                      readyCheckMs: 2, readyHideMs: 40, hoverCardTransitionMs: 150, readyFadeMs: 600, mascotPoints: 24)
+                                      readyCheckMs: 2, readyHideMs: 40, hoverCardTransitionMs: 150, readyFadeMs: 600, mascotPoints: 24,
+                                      hoverCardMinWidthPoints: 280)
 
 /// Waits for `done`, up to 20 s, so a loaded host only waits longer; the expectation after it says what is missing.
 @MainActor private func until(_ done: () -> Bool) async throws {
@@ -22,6 +23,10 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     #expect(islandFrame(on: notched, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 0) == CGRect(x: 580, y: 950, width: 352, height: 32))
     #expect(islandFrame(on: notched, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 132) == CGRect(x: 580, y: 818, width: 352, height: 164))
     #expect(islandFrame(on: plain, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 0) == CGRect(x: 2712, y: 1416, width: 160, height: 24))
+    // The open card is at least `hoverCardMinWidthPoints` wide, about the same centre; the notch's is wider already.
+    #expect(islandFrame(on: plain, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 132, cardWidth: 280) == CGRect(x: 2652, y: 1284, width: 280, height: 156))
+    #expect(islandFrame(on: plain, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 0, cardWidth: 280).width == 160)
+    #expect(islandFrame(on: notched, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 132, cardWidth: 280) == CGRect(x: 580, y: 818, width: 352, height: 164))
     #expect(chooseScreen(pointer: CGPoint(x: 2000, y: 100), screens: [notched, plain])?.id == 2)
     #expect(chooseScreen(pointer: nil, screens: [plain, notched])?.id == 1)
     #expect(chooseScreen(pointer: nil, screens: [plain])?.id == 2)
@@ -213,6 +218,84 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     runtime.transcription.noteSaved(ready) // its run's ready publication
     #expect(island.phase == .ready(noteID: note.header.id))
     await gate.open(); await reload.value
+}
+
+// spec: recording R42: on the Mac, the island at rest is the notch itself, or the pill's place on a screen without one,
+// on the built-in display while it is there, else the menu-bar display, whatever the pointer
+@Test func theRestingIslandIsTheNotchOnTheBuiltinDisplay() {
+    #expect(restZone(on: notched, side: 76, pillGap: 8, pillHeight: 24) == CGRect(x: 656, y: 950, width: 200, height: 32))
+    #expect(restZone(on: plain, side: 76, pillGap: 8, pillHeight: 24) == CGRect(x: 2712, y: 1416, width: 160, height: 24))
+}
+
+// spec: recording R26 R42: on the Mac, the resting island runs nothing and draws nothing until the pointer is over it;
+// hover opens its card with the mascot awake, and only a click on Record starts anything, once. Hover, visibility and
+// the screens come through the island's own inputs, never pointer events.
+@MainActor @Test(.timeLimit(.minutes(1))) func theRestingIslandOpensOnHoverAndRecordsOnlyOnAClick() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    var calls: [String] = [], hover: [Bool] = []
+    let island = IslandController(presence: presence, actions: IslandActions(open: { calls.append("open \($0 ?? "-")") }, record: { calls.append("record") }),
+                                  makeView: { _ in AnyView(Color.clear) })
+    var screens = [plain, notched]
+    island.screens = { screens }; island.pointer = { CGPoint(x: 2000, y: 100) } // on the plain screen
+    island.hoverCardChanged = { hover.append($0) }
+    island.record() // no island yet
+    island.keepAtRest(true)
+    defer { island.keepAtRest(false) }
+    #expect(island.phase == .rest && island.hasPanel && island.screen?.id == 1) // the built-in, not the pointer's
+    island.visibilityChanged(true)
+    #expect(!island.hoverCardVisible && !island.scheduled && !island.mascotVisible)
+    let motion = MascotMotion()
+    motion.update(.idle, visible: island.mascotVisible, reduceMotion: false, presence: presence)
+    #expect(!motion.scheduled) // she does not blink at rest
+    try await Task.sleep(for: .milliseconds(40))
+    #expect(!island.scheduled && calls.isEmpty)
+    island.pointerInside(true)
+    #expect(island.hoverCardVisible && island.mascotVisible && hover == [true] && calls.isEmpty) // hover starts nothing
+    motion.update(.idle, visible: island.mascotVisible, reduceMotion: false, presence: presence)
+    #expect(motion.scheduled)
+    motion.stop()
+    island.record()
+    #expect(calls == ["record"])
+    island.pointerInside(false)
+    #expect(!island.hoverCardVisible && !island.mascotVisible && hover == [true, false] && !island.scheduled)
+    screens = [plain] // the lid closes: the menu-bar display
+    island.screensChanged()
+    #expect(island.screen?.id == 2 && island.phase == .rest)
+    screens = [plain, notched]
+    island.screensChanged()
+    #expect(island.screen?.id == 1)
+    island.keepAtRest(false)
+    #expect(island.phase == .hidden && !island.hasPanel)
+    #expect(calls == ["record"])
+}
+
+// spec: recording R40 R42: on the Mac, a recording ends back at rest instead of removing the island, and notes-ready
+// returns to rest when its time is up; at rest no level read or hide is pending. Without rest, hiding removes it.
+@MainActor @Test(.timeLimit(.minutes(1))) func recordingAndNotesReadyGoBackToRest() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    var reads = 0
+    let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(Color.clear) })
+    island.screens = { [notched, plain] }; island.pointer = { CGPoint(x: 2000, y: 100) }
+    island.levels = { reads += 1; return [] }
+    island.keepAtRest(true)
+    defer { island.keepAtRest(false) }
+    island.showRecording(RecordingSummary(noteID: "r", startMs: 0))
+    #expect(island.recording?.noteID == "r" && island.screen?.id == 2) // a recording keeps the pointer's screen
+    island.visibilityChanged(true); island.pointerInside(true)
+    try await until { reads >= 2 }
+    #expect(island.hoverCardVisible && island.scheduled)
+    island.hide() // the recording ended
+    #expect(island.phase == .rest && island.hasPanel && island.screen?.id == 1 && !island.scheduled && !island.hoverCardVisible)
+    let rest = reads
+    try await Task.sleep(for: .milliseconds(40))
+    #expect(reads == rest)
+    island.showReady(noteID: "n")
+    #expect(island.phase == .ready(noteID: "n") && island.scheduled)
+    try await until { island.phase == .rest }
+    #expect(island.phase == .rest && island.hasPanel && !island.scheduled)
+    island.keepAtRest(false)
+    island.showReady(noteID: "m"); island.hide()
+    #expect(island.phase == .hidden && !island.hasPanel)
 }
 
 /// One pixel's RGBA, `y` from the top.
