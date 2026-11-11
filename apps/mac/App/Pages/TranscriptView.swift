@@ -121,12 +121,16 @@ struct TranscriptView: View {
         }
     }
     /// A row's height changes in place, as an edit opens or closes or its words or name change: the lazy stack can place the
-    /// rows above again from estimates, so the reader's line and offset, taken before the change, are restored after it,
-    /// as a live line's are (recording R34). Only the rows in view measure again.
+    /// rows above again from estimates, so the reader's first visible line and offset, taken before the change, are restored
+    /// after it. By the line's id, not its time: these changes keep every id, and two lines can start at the same time.
+    /// Only the rows in view measure again.
     private func keepingPlace(_ change: () -> Void) {
-        let anchor = viewport.anchor, atBottom = viewport.atBottom
+        let atBottom = viewport.atBottom, first = viewport.firstVisibleID
+        let offset = first.flatMap { viewport.frames[$0] }.map { Double(viewport.visible.minY - $0.minY) }
         change()
-        if current { viewport.restore(followAction(wasAtBottom: atBottom, anchor: anchor, lines: model.lines), lines: model.lines) }
+        guard current else { return }
+        if atBottom { viewport.restore(.bottom, lines: model.lines) }
+        else if let first, let offset { viewport.restore(.anchor(lineID: first, offset: offset), lines: model.lines) }
     }
     /// The AppKit scroll view SwiftUI hosts the transcript in. A restore scrolls it directly: a SwiftUI scroll position
     /// asked for while the rows move can be dropped, and its own write-back can move the view.
@@ -195,6 +199,10 @@ struct TranscriptView: View {
     }
 }
 
+#if DEBUG
+/// Called with a line's id each time its row's body is evaluated, for the layout tests; nil outside them.
+@MainActor var lineRowEvaluated: ((String) -> Void)?
+#endif
 
 /// One line: its time, its speaker in the note's colour, and its words, selectable and copyable. In a ready note (note
 /// R19, R20) a click on the speaker opens Rename speaker, and Edit text in the right-click menu, the pencil shown at the
@@ -218,6 +226,9 @@ private struct LineRow: View, Equatable {
             && a.naming == b.naming && a.field == b.field && a.outline == b.outline
     }
     var body: some View {
+        #if DEBUG
+        let _ = lineRowEvaluated?(line.id)
+        #endif
         HStack(alignment: .top, spacing: 8) {
             Text(clockText(line.startMs)).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {

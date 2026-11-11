@@ -161,9 +161,10 @@ import Testing
         #expect(runtime.library.selected?.header.title == "New title" && !runtime.saver.hasPending)
     }
 
-    // spec: note R20 recording R34: a wrapping line in the middle of a two-hour note, reached by the app's own scroll, edited
-    // through its own Edit text action while the reader is there: the note is saved once, the reader's line and offset stay,
-    // and only rows in view lay out again. The save and the layout after it are timed. No input is sent.
+    // spec: note R20 recording R34: a wrapping line in the middle of a two-hour note, which starts at the same time as the line
+    // after it, reached by the app's own scroll and edited through its own Edit text action at once, before the rows around
+    // it have settled: the note is saved once, the reader stays on that line at the same offset, and only a few rows' bodies
+    // are evaluated again. The save and the layout after it are timed. No input is sent.
     @Test(.timeLimit(.minutes(3))) func editingALineOfATwoHourNoteKeepsTheReaderAndSavesOnce() async throws {
         let writes = Mutex(0)
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -174,7 +175,9 @@ import Testing
         note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
         let long = String(repeating: "a wrapping line of words ", count: 8) + "end"
         note.body.lines = (0..<count).map {
-            NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 500), endMs: Int64($0 * 500 + 400), text: $0 == middle ? long : "Line \($0)")
+            // The line after the edited one starts at the same time, as a microphone and a call line can.
+            NoteLine(id: "l\($0)", speaker: "me", startMs: Int64(($0 == middle + 1 ? middle : $0) * 500), endMs: Int64($0 * 500 + 400),
+                     text: $0 == middle ? long : "Line \($0)")
         }
         try await store.save(note)
         await runtime.library.select(note.header.id)
@@ -186,17 +189,16 @@ import Testing
         try await until { viewport.frames["l0"] != nil }
         viewport.restore(.anchor(lineID: target, offset: 0), lines: model.lines)
         try await until { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == target && viewport.anchor != nil }
-        // The rows around the reader replace their estimated heights for a few layouts; the place holds once they have.
-        var still = 0, last = viewport.visible.minY
-        while still < 5 {
-            try await Task.sleep(for: .milliseconds(40))
-            still = abs(viewport.visible.minY - last) < 0.5 && viewport.pending == nil ? still + 1 : 0; last = viewport.visible.minY
-        }
+        // No waiting for the rows around the reader to settle: the edit starts at once after the app's own scroll.
         try #require(viewport.firstVisibleID == target)
         let before = viewport.anchor, generation = viewport.restoreGeneration, framesBefore = viewport.frames
         let row = try #require(viewport.frames[target])
         #expect(row.height > 40, "the line wraps")
         writes.withLock { $0 = 0 }
+        // This note's rows only: other tests' windows, running alongside, show short notes whose ids stay under l1000.
+        var evaluated: [String] = []
+        lineRowEvaluated = { id in if (Int(id.dropFirst()) ?? 0) >= 1000 { evaluated.append(id) } }
+        defer { lineRowEvaluated = nil }
         #expect(performAccessibilityAction(window, label: clockText(Int64(middle * 500)) + ", Me, " + long, action: S.noteLineEdit()))
         // The line's own field takes the cursor: a field editor holding its words, not My notes' editor.
         try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == long } ?? false }
@@ -212,12 +214,20 @@ import Testing
         let laidOut = start.duration(to: .now)
         #expect(writes.withLock { $0 } == 1, "one save of the note")
         #expect(try await store.load(note.header.id).body.lines[middle].text == fixed)
-        #expect(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && viewport.firstVisibleID == target, "the reader stays")
+        #expect(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && viewport.firstVisibleID == target, "the reader stays on the line")
         let restores = viewport.restoreGeneration - generation
         #expect(restores <= 3, "the place is restored as the field opens, closes and the words change, no more")
         let moved = viewport.frames.filter { id, frame in framesBefore[id].map { $0 != frame } ?? true }.count
         #expect(moved < 200, "only the rows the lazy stack holds lay out again, never the note's \(count)")
-        print("EDIT-TIMING lines \(count) saveAndShowSeconds \(saved) layoutSeconds \(laidOut) rowsInView \(framesBefore.count) rowsMoved \(moved) restores \(restores)")
+        // Every row body evaluation during the edit: of the rows the lazy list held, only the edited one is evaluated again; a row
+        // it creates as the line shrinks is evaluated once.
+        let rows = Set(evaluated), held = Set(framesBefore.keys)
+        let again = rows.intersection(held).subtracting([target])
+        let twice = Dictionary(grouping: evaluated.filter { $0 != target }, by: { $0 }).filter { $0.value.count > 1 }
+        #expect(rows.contains(target) && again.isEmpty && twice.isEmpty, "only the edited row of the \(held.count) held is evaluated again")
+        #expect(rows.count < 100, "the rows created are bounded by the lazy list's window, never the note's \(count)")
+        print("EDIT-TIMING lines \(count) saveAndShowSeconds \(saved) layoutSeconds \(laidOut) rowsHeld \(held.count) rowsMoved \(moved) restores \(restores)",
+              "editedRowEvaluations \(evaluated.filter { $0 == target }.count) heldRowsEvaluatedAgain \(again.count) rowsCreated \(rows.subtracting(held).count)")
     }
 
     // spec: note R20: a correction still open when Transcribe Again is chosen is saved first, as Return would save it, so Cancel or
