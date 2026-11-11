@@ -421,14 +421,17 @@ private final class SlowReads: @unchecked Sendable {
     #expect(list.devices.all == [builtIn] && reads.counts.most == 1)
 }
 
-// spec: recording R42: on the Mac, a Record from the resting card that fails shows the window once, where Home says
-// why; a later notice does not show it again. The host's Record has no source allowed, so it fails without audio.
+// spec: recording R42: on the Mac, a Record from the resting card that fails shows the window once, on Home, where Home
+// says why, whichever page the window last showed; a later notice does not show it again. The host's Record has no
+// source allowed, so it fails without audio.
 @MainActor @Test(.timeLimit(.minutes(1))) func aFailedRecordFromTheRestingCardShowsTheWindowOnce() async throws {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let recording = try AppRuntime(dir: dir).recording
+    let runtime = try AppRuntime(dir: dir)
+    let recording = runtime.recording, library = runtime.library
+    library.selection = .page(.notes) // the window was closed on Notes
     var shown = 0
-    let island = IslandController(presence: presence, actions: IslandActions(record: { recordFromIsland(recording, into: nil) { shown += 1 } }),
+    let island = IslandController(presence: presence, actions: IslandActions(record: { recordFromIsland(recording, library: library) { shown += 1 } }),
                                   makeView: { _ in AnyView(Color.clear) })
     island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)] }
     island.pointer = { nil }
@@ -438,7 +441,7 @@ private final class SlowReads: @unchecked Sendable {
     island.record()
     try await until { recording.state == .idle && recording.notice != nil }
     try await Task.sleep(for: .milliseconds(50))
-    #expect(recording.notice == .noSource && shown == 1)
+    #expect(recording.notice == .noSource && shown == 1 && library.selection == .page(.home))
     recording.choiceNotSaved() // a later notice
     try await Task.sleep(for: .milliseconds(50))
     #expect(shown == 1)

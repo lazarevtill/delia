@@ -203,7 +203,7 @@ private struct TrayLabel: View {
         runtime.island.actions.open = { [weak self] in self?.openNote($0) }
         // Home's own Record; a failed start shows the window, where Home says why (recording R42).
         runtime.island.actions.record = { [weak self] in
-            recordFromIsland(runtime.recording, into: runtime.library.recordTarget) { self?.showWindow() }
+            recordFromIsland(runtime.recording, library: runtime.library) { self?.showWindow() }
         }
         if !synthetic {
             runtime.install(Observed {
