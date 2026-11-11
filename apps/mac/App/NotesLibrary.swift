@@ -28,12 +28,29 @@ import Observation
         guard focusMyNotes == id else { return false }
         focusMyNotes = nil; return true
     }
+    /// The note whose title field takes the cursor when its page shows it: Rename in a list's menu (note R18).
+    var focusTitle: String?
+    func takeTitleFocus(_ id: String) -> Bool {
+        guard focusTitle == id else { return false }
+        focusTitle = nil; return true
+    }
+    /// Rename in a list's menu: the note opens with its title being edited (note R18).
+    func rename(_ id: String) { focusTitle = id; selection = .note(id) }
+    /// The note Move to Trash asks about, until the question is answered (note R17).
+    var trashAsked: ListedNote?
+    /// The last Move to Trash failed; the window says so and the alert clears it.
+    var trashFailed = false
+    /// Notes moved to the Trash in this launch: a save of one that lands after its move never brings its row back.
+    private var trashed: Set<String> = []
+    /// Set by the app: what was not saved yet of a note moved to the Trash is dropped.
+    var didTrash: (String) -> Void = { _ in }
     private var loadTask: Task<Void, Never>?
     var selection: Selection? {
         didSet {
             guard selection != oldValue else { return }
             loadToken = UUID() // every navigation invalidates an outstanding read
             if selection != focusMyNotes.map(Selection.note) { focusMyNotes = nil }
+            if selection != focusTitle.map(Selection.note) { focusTitle = nil }
             switch selection {
             case .note(let id):
                 lastNoteID = id; loadFailed = nil
@@ -88,7 +105,7 @@ import Observation
         didSelect(note)
     }
     /// A note that is gone: its row goes too. Shown or still being read, it is shown as gone, and its read is
-    /// invalidated, so it never brings the note back. Nothing in the app removes a note today; the list keeps the rule.
+    /// invalidated, so it never brings the note back.
     func noteRemoved(_ id: String) { publish(.removed(id)) }
     /// One changed note, from the recording controller or the transcription: its row is replaced in place, so a level
     /// tick or a live line never lists the folder. A changed start time re-sorts; a new id goes to the front (note R7).
@@ -102,6 +119,7 @@ import Observation
     private func apply(_ change: Change) -> Bool {
         switch change {
         case .changed(let note):
+            guard !trashed.contains(note.header.id) else { return false }
             if selected?.header.id == note.header.id { selected = note }
             else if selected == nil, selection == .note(note.header.id) {
                 // The note's read is still running and may have taken it before this save: the save wins and the read
@@ -121,6 +139,7 @@ import Observation
             if selection == .note(id) { loadToken = UUID(); selected = nil; loadFailed = id }
             if lastNoteID == id { lastNoteID = nil }
             if focusMyNotes == id { focusMyNotes = nil }
+            if focusTitle == id { focusTitle = nil }
             return true
         case .audio(let id, let kept):
             if let index = rows.firstIndex(where: { $0.id == id }), rows[index].audioKept != kept {
@@ -142,6 +161,20 @@ import Observation
         selected = note; selection = .note(note.header.id); focusMyNotes = note.header.id; didSelect(note)
         return note
     }
+    /// Move to Trash, once the user said yes (note R17): the store moves the folder and refuses a note that records or is
+    /// written. Its row goes at once, what was not saved yet of it is dropped, and a page showing it moves to the next
+    /// note, else the one before, else Notes. A move that fails changes nothing and the window says so.
+    func trash(_ id: String) async {
+        do { try await store.trash(id) }
+        catch { trashFailed = true; appLog.error("note-trash-failed \((error as NSError).code, privacy: .public)"); return }
+        let index = rows.firstIndex { $0.id == id } // after the move, as a new note may have come first meanwhile
+        trashed.insert(id); didTrash(id)
+        let wasShown = selection == .note(id)
+        publish(.removed(id))
+        guard wasShown else { return }
+        let next = index.flatMap { rows.indices.contains($0) ? rows[$0] : rows.last }
+        selection = next.map { .note($0.id) } ?? .page(.notes)
+    }
     /// Record goes into the last-opened note while it is a draft, else into a new note.
     var recordTarget: String? {
         guard let id = lastNoteID, let row = rows.first(where: { $0.id == id }), isDraft(row.header) else { return nil }
@@ -153,6 +186,15 @@ import Observation
 
 /// A draft: ready, never recorded (note R16).
 func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.recorded.isEmpty && header.endMs == nil }
+
+/// Why Move to Trash is not offered for this note, as its help text, or nil when it is (note R17).
+func trashRefusal(_ header: NoteHeader) -> String? {
+    switch header.status {
+    case .recording: S.noteTrashRecording()
+    case .processing: S.noteTrashWriting()
+    case .ready, .failed: nil
+    }
+}
 
 /// The app's composition of the notes list: each durable change the recording controller, the transcription or the
 /// My notes saver publishes reaches the list and the recording feed, which also names the recording note for live
@@ -175,6 +217,7 @@ func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.r
     }
     island.hoverCardChanged = { live.hoverCard($0) }
     library.didSelect = { transcription.select($0) }
+    library.didTrash = { saver.forget($0) }
     recording.noteChanged = publish
     transcription.noteSaved = publish
     saver.saved = publish

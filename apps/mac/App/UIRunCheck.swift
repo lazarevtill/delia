@@ -23,7 +23,7 @@ struct UICheckConfig: Decodable {
 @MainActor enum UIRunCheck {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings rename trash\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window)
             do { try await run.all(scale: scale) }
             catch {
@@ -93,6 +93,7 @@ struct UICheckConfig: Decodable {
         try await settings()
         try await failedStep()
         try await island(String(count * 1000))
+        try await edit(count: count)
         try menu()
         if !unplain.isEmpty {
             UIRunCheckRules.writeDiagnostic(Data((unplain.sorted().joined(separator: "\n") + "\n").utf8), to: report.appending(path: "plain.txt"))
@@ -392,6 +393,56 @@ struct UICheckConfig: Decodable {
     /// The island's panel on screen; a dismissed one stays in the app's windows, empty, until it is released.
     private func islandPanel() -> NSWindow? { NSApp.windows.first { $0 is IslandPanel && $0.isVisible && $0.contentView != nil } }
 
+    // MARK: Rename and Move to Trash
+
+    /// Renames one synthetic note and moves another to the Trash through the rows' own accessibility actions, the title
+    /// field's own value and the question's own button, then reads the list. The Trash is the one of the check's own data
+    /// folder's volume, and the check takes back out of it only the folder it put there.
+    private func edit(count: Int) async throws {
+        let renamed = String((count - 1) * 1000), trashed = String((count - 2) * 1000), store = runtime.recording.store
+        let oldTitle = "Synthetic \(count - 1)", newTitle = "Synthetic renamed", gone = "Synthetic \(count - 2)"
+        runtime.library.selection = .page(.notes)
+        try await until("edit-list") { UIRunCheckRules.shows(nodes(), oldTitle) && UIRunCheckRules.shows(nodes(), gone) }
+        guard let w = window() else { throw UICheckFailure.step("edit-window") }
+        try require(performAccessibilityAction(w, label: oldTitle, action: S.noteRename()), "rename-action")
+        try await until("rename-focus") { runtime.library.selected?.header.id == renamed && w.firstResponder is NSTextView }
+        // The title field's own editor takes the new title through its text input, as the keyboard's typing does; no
+        // event is posted.
+        guard let editor = w.firstResponder as? NSTextView else { throw UICheckFailure.step("rename-editor") }
+        editor.selectAll(nil); editor.insertText(newTitle, replacementRange: NSRange(location: NSNotFound, length: 0))
+        await frame()
+        w.makeFirstResponder(nil) // clicking away saves
+        try await until("rename-saved") { runtime.library.rows.first { $0.id == renamed }?.header.title == newTitle && w.title == newTitle }
+        try require(try await store.load(renamed).header.title == newTitle, "rename-stored")
+        runtime.library.selection = .page(.notes)
+        // The list itself, drawn again: only it shows the other note's title.
+        try await until("rename-list") { let all = nodes(); return UIRunCheckRules.shows(all, gone) && UIRunCheckRules.shows(all, newTitle) && !UIRunCheckRules.shows(all, oldTitle) }
+        // Move to Trash asks first; its own button moves the folder.
+        try require(performAccessibilityAction(w, label: gone, action: S.noteTrash()), "trash-action")
+        try await until("trash-ask") { w.attachedSheet.map { UIRunCheckRules.shows(read(accessibilityNodes($0)), S.noteTrashDetail()) } ?? false }
+        if let sheet = w.attachedSheet { try windowImage(sheet).write(to: report.appending(path: "trash-ask.png")) }
+        try require(w.attachedSheet.map { pressAccessibilityElement($0, label: S.noteTrash()) } ?? false, "trash-press")
+        let folder = try store.folder(trashed)
+        try await until("trash-gone") { !FileManager.default.fileExists(atPath: folder.path) && !runtime.library.rows.contains { $0.id == trashed } }
+        try await until("trash-list") { let all = nodes(); return !UIRunCheckRules.shows(all, gone) && UIRunCheckRules.shows(all, newTitle) && w.attachedSheet == nil }
+        try accessibilityTree(w).write(to: report.appending(path: "edit-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "edit.png"))
+        try require(runtime.library.rows.count == count + 3 && !runtime.library.trashFailed, "trash-rows")
+        try takeBackFromTrash(trashed, title: gone)
+    }
+    /// The synthetic note's folder in the Trash, found by its id and its own title, is removed again, so the owner's Trash
+    /// keeps nothing of the check; anything else there is left alone.
+    private func takeBackFromTrash(_ id: String, title: String) throws {
+        let trash = try FileManager.default.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: try runtime.recording.store.folder(id).deletingLastPathComponent(), create: false)
+        let names = try FileManager.default.contentsOfDirectory(atPath: trash.path).filter { $0 == id || $0.hasPrefix(id + " ") }
+        let ours = names.map { trash.appending(path: $0, directoryHint: .isDirectory) }.filter { folder in
+            guard let data = try? Data(contentsOf: folder.appending(path: "note.json")), let note = try? NoteCodec.decode(data) else { return false }
+            return note.header.id == id && note.header.title == title && note.header.startLocal == "2026-11-06 10:00"
+        }
+        try require(ours.count >= 1, "trash-found")
+        for folder in ours { try FileManager.default.removeItem(at: folder) }
+    }
+
     // MARK: The app's menu
 
     /// The app's commands are in the menu bar with their keys (Mac design 6), read from the app's own menu.
@@ -402,14 +453,14 @@ struct UICheckConfig: Decodable {
         let lines = all.map { $0.title + (($0.keyEquivalent.isEmpty) ? "" : " ⌘" + $0.keyEquivalent) + ($0.isEnabled ? "" : " (disabled)") }
         try (lines.joined(separator: "\n") + "\n").write(to: report.appending(path: "menu.txt"), atomically: true, encoding: .utf8)
         let commands: [(String, String, NSEvent.ModifierFlags)] = [(S.noteNew(), "n", [.command]), (S.recordStart(), "r", [.command]),
-            (S.noteExport(), "e", [.command]), (S.noteTranscriptShow(), "t", [.command, .option])]
+            (S.noteExport(), "e", [.command]), (S.noteTrash(), "\u{8}", [.command]), (S.noteTranscriptShow(), "t", [.command, .option])]
         for (title, key, modifiers) in commands {
             try require(all.contains { $0.title == title && $0.keyEquivalent == key && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == modifiers },
                         "menu " + title)
         }
         try require(all.contains { $0.title == S.appAbout() }, "menu about")
         try require(all.contains { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == [.command] }, "menu settings")
-        for title in [S.noteNew(), S.recordStart(), S.noteExport(), S.noteTranscriptShow(), S.appAbout()] { check(title) }
+        for title in [S.noteNew(), S.recordStart(), S.noteExport(), S.noteTrash(), S.noteTranscriptShow(), S.appAbout()] { check(title) }
     }
 
     // MARK: Reading and waiting

@@ -1,8 +1,9 @@
 import AppKit
+import DeliaStore
 import SwiftUI
 
-/// The app's commands (Mac design 6): ⌘N New note, ⌘R Record or Stop, ⌘E Export, ⌥⌘T the transcript, and About with
-/// the wordmark; ⌘, Settings is the system's own item for the Settings window.
+/// The app's commands (Mac design 6): ⌘N New note, ⌘R Record or Stop, ⌘E Export, ⌘⌫ Move to Trash for the open note,
+/// ⌥⌘T the transcript, and About with the wordmark; ⌘, Settings is the system's own item for the Settings window.
 struct AppCommands: Commands {
     let runtime: AppRuntime
     let show: @MainActor () -> Void
@@ -20,6 +21,15 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("e")
             .disabled(!(runtime.library.selected.map { canExport($0.header) } ?? false))
+            Divider()
+            // While text is being typed, ⌘⌫ deletes to the start of the line, as it does in every Mac text field.
+            Button(S.noteTrash()) {
+                if let text = NSApp.keyWindow?.firstResponder as? NSTextView { text.deleteToBeginningOfLine(nil); return }
+                guard let note = runtime.library.selected, trashRefusal(note.header) == nil else { return }
+                show(); runtime.library.trashAsked = ListedNote(header: note.header, audioKept: false)
+            }
+            .keyboardShortcut(.delete)
+            .disabled(runtime.library.selected.map { trashRefusal($0.header) != nil } ?? true)
         }
         CommandGroup(after: .toolbar) {
             Toggle(S.noteTranscriptShow(), isOn: Binding(get: { runtime.ui.showTranscript }, set: { runtime.ui.showTranscript = $0 }))

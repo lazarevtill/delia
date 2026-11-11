@@ -218,3 +218,44 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     #expect(library.selected?.body.myNotes == "new" && library.loadFailed == nil)
     #expect(saver.text(for: "1", stored: library.selected?.body.myNotes ?? "") == "new")
 }
+
+// spec: note R17: Move to Trash takes the row away at once, moves a page that shows the note to the next note, else the
+// one before, else Notes, drops what was not saved yet of it, and a save of it that lands after the move never brings
+// the row back; a move that fails, or a note that records, changes nothing and says so
+@MainActor @Test(.timeLimit(.minutes(1))) func movingANoteToTheTrashMovesOnAndDropsWhatWasNotSaved() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let bin = dir.root.appending(path: "bin", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+    let store = try NoteStore(dir: dir, headerLimit: 262144, trashItem: { url in
+        let target = bin.appending(path: url.lastPathComponent); try FileManager.default.moveItem(at: url, to: target); return target
+    })
+    for ms in 1...3 { _ = try await store.create(startMs: Int64(ms), title: "n\(ms)", startLocal: "2026-11-11 10:00", status: .ready) }
+    let library = NotesLibrary(store: store, load: { try await store.load($0) }), saver = NoteSaver(store: store, delayMs: 60_000)
+    library.didTrash = { saver.forget($0) }; saver.saved = { library.noteChanged($0) }
+    await library.reload()
+    await library.select("2")
+    let before = try #require(library.selected)
+    saver.typed(id: "2", text: "never written")
+    await library.trash("2")
+    #expect(library.rows.map(\.id) == ["3", "1"] && library.selection == .note("1") && library.loadFailed == nil)
+    #expect(!saver.hasPending && saver.failed.isEmpty)
+    await saver.flush()
+    let moved = try JSONSerialization.jsonObject(with: Data(contentsOf: bin.appending(path: "2/note.json"))) as? [String: Any]
+    #expect((moved?["body"] as? [String: Any])?["myNotes"] as? String == "", "the pending text was never written")
+    #expect(!FileManager.default.fileExists(atPath: try store.folder("2").path))
+    library.noteChanged(before) // a save that raced the move, published after it
+    #expect(library.rows.map(\.id) == ["3", "1"])
+    // The oldest note goes: the page moves to the one before it; the last one: Notes.
+    await library.trash("1")
+    #expect(library.selection == .note("3"))
+    library.selection = .page(.home)
+    await library.trash("3")
+    #expect(library.rows.isEmpty && library.selection == .page(.home), "a page that does not show the note stays")
+    // Refused while it records: nothing changes, and the window says so.
+    let recording = try await store.create(startMs: 9, title: "live", startLocal: "2026-11-11 10:00")
+    library.noteChanged(recording)
+    #expect(trashRefusal(recording.header) == S.noteTrashRecording())
+    await library.trash(recording.header.id)
+    #expect(library.trashFailed && library.rows.map(\.id) == [recording.header.id])
+    #expect(try await store.load(recording.header.id) == recording)
+}

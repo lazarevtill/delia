@@ -95,6 +95,30 @@ import Testing
     #expect(try await runtime.recording.store.load(draft.header.id).body.myNotes == "Agenda")
 }
 
+// spec: note R18: Rename opens the note with its title being edited; clicking away saves what was typed, into the note
+// it was typed in, and a blank title goes back to the one before. Typed through the field's own editor in a window of the
+// test process; no desktop input is sent.
+@MainActor @Test(.timeLimit(.minutes(1))) func theTitleIsEditedInPlaceAndSavedOnlyWhenItChanged() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    let note = try await store.create(startMs: 1000, title: "Old", startLocal: "2026-11-06 10:00", status: .ready)
+    await runtime.library.reload()
+    let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
+    defer { window.close() }
+    func type(_ text: String) throws {
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+    runtime.library.rename(note.header.id)
+    try await until { window.firstResponder is NSTextView }
+    #expect(runtime.library.focusTitle == nil) // the field took the mark
+    try type("  New title ")
+    window.makeFirstResponder(nil) // clicking away saves
+    try await until { runtime.library.rows.first?.header.title == "New title" }
+    #expect(try await store.load(note.header.id).header.title == "New title")
+    #expect(runtime.library.selected?.header.title == "New title" && !runtime.saver.hasPending)
+}
+
 // spec: note R6: a failed listing offers one Retry, which lists the notes again. The button is pressed through its own
 // accessibility action in a window of the test process; no desktop input is sent.
 @MainActor @Test(.timeLimit(.minutes(1))) func aFailedListingOffersOneRetryThatListsAgain() async throws {

@@ -11,6 +11,8 @@ struct NotePage: View {
     let library: NotesLibrary
     @State private var text = ""
     @State private var hydratedID: String?
+    /// The language a Transcribe Again waits on while the page asks whether to replace the user's changes (note R20).
+    @State private var againAsked: MeetingLanguage?
     @FocusState private var editing: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -31,7 +33,7 @@ struct NotePage: View {
                 let tokens = scheme == .dark ? runtime.mascot.colours.tokens.dark : runtime.mascot.colours.tokens.light
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(note.header.title).font(.title2).bold().textSelection(.enabled)
+                        TitleField(runtime: runtime, library: library, header: note.header)
                         Text(note.header.startLocal + " · " + statusText(note.header)).font(.caption).foregroundStyle(.secondary)
                     }
                     capture(note)
@@ -48,14 +50,14 @@ struct NotePage: View {
                         .accessibilityLabel(S.notesMyNotes())
                     if runtime.saver.failed.contains(note.header.id) { Text(S.noteSaveFailed()).font(.caption) }
                     if !runtime.ui.noteMessage.isEmpty { Text(runtime.ui.noteMessage).font(.caption) }
-                    if narrow && runtime.ui.showTranscript { TranscriptView(runtime: runtime, noteID: note.header.id).frame(minHeight: 200) }
+                    if narrow && runtime.ui.showTranscript { TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header)).frame(minHeight: 200) }
                 }
                 .padding(24)
                 .frame(maxWidth: 720, alignment: .leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background { hexColor(tokens.bg).ignoresSafeArea() } // up under the toolbar, beside the inspector
                 .inspector(isPresented: Binding(get: { !narrow && runtime.ui.showTranscript }, set: { if !narrow { runtime.ui.showTranscript = $0 } })) {
-                    TranscriptView(runtime: runtime, noteID: note.header.id).inspectorColumnWidth(min: 260, ideal: 340)
+                    TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header)).inspectorColumnWidth(min: 260, ideal: 340)
                 }
             }
             .toolbar {
@@ -64,6 +66,14 @@ struct NotePage: View {
                     Task { runtime.ui.noteMessage = await exportNote(note, runtime: runtime, window: NSApp.keyWindow) ?? "" }
                 }
                 .disabled(!canExport(note.header))
+                Menu(S.noteMore(), systemImage: "ellipsis.circle") {
+                    TrashButton(library: library, header: note.header)
+                }
+            }
+            .alert(S.noteRetranscribeAsk(), isPresented: Binding(get: { againAsked != nil }, set: { if !$0 { againAsked = nil } }),
+                   presenting: againAsked) { language in
+                Button(S.noteRetranscribeAgain(), role: .destructive) { retranscribe(note.header.id, language) }
+                Button(S.noteCancel(), role: .cancel) {}
             }
             .navigationTitle(note.header.title)
             .onChange(of: note.header.id, initial: true) { _, id in
@@ -125,9 +135,11 @@ struct NotePage: View {
                     Button(S.notesActionRetry()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retry) } }
                 }
             } else if note.header.status == .ready, !isDraft(note.header), runtime.transcription.availability[note.header.id] == true {
+                // The user's changes to the transcript go with it, so the page asks first (note R20).
                 Menu(S.noteRetranscribe()) {
-                    Button(S.noteLanguageAuto()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retranscribe(.auto)) } }
-                    Button(S.noteLanguageRu()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retranscribe(.ru)) } }
+                    ForEach([(S.noteLanguageAuto(), MeetingLanguage.auto), (S.noteLanguageRu(), .ru)], id: \.1) { label, language in
+                        Button(label) { if note.body.edited == true { againAsked = language } else { retranscribe(note.header.id, language) } }
+                    }
                 }
                 .fixedSize()
             }
@@ -142,6 +154,9 @@ struct NotePage: View {
             }
         }
     }
+    private func retranscribe(_ id: String, _ language: MeetingLanguage) {
+        act { try await runtime.transcription.coordinator.accept(id: id, purpose: .retranscribe(language)) }
+    }
     /// Every action shows its failure in plain words, never `try?`; the log keeps the code.
     private func act(_ work: @escaping @MainActor () async throws -> Void) {
         Task {
@@ -150,6 +165,63 @@ struct NotePage: View {
         }
     }
 }
+
+/// The title, edited in place (note R18): click it and type; Return or clicking away saves, Esc puts it back, and a blank
+/// title goes back to the one before. Rename in a list's menu opens the note with it being edited. What is typed is saved
+/// into the note it was typed in, also when another note's page takes its place first.
+private struct TitleField: View {
+    let runtime: AppRuntime
+    let library: NotesLibrary
+    let header: NoteHeader
+    @State private var draft = ""
+    /// The note being edited and its title when editing began, until the edit ends.
+    @State private var editingID: String?
+    @State private var before = ""
+    @FocusState private var focused: Bool
+    var body: some View {
+        TextField(S.noteTitle(), text: $draft)
+            .textFieldStyle(.plain).font(.title2.bold())
+            .focused($focused)
+            .onSubmit { focused = false }
+            .onExitCommand { draft = before; focused = false }
+            .onChange(of: focused) { if focused { editingID = header.id; before = header.title } else { commit() } }
+            .onChange(of: header.title) { if editingID == nil { draft = header.title } }
+            .onChange(of: header.id, initial: true) { _, id in
+                commit(); draft = header.title
+                if library.takeTitleFocus(id) { focused = true }
+            }
+            .accessibilityLabel(S.noteTitle())
+    }
+    private func commit() {
+        guard let id = editingID else { return }
+        editingID = nil
+        let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title != before else { if id == header.id { draft = header.title }; return }
+        if id == header.id { draft = title }
+        let store = runtime.recording.store, saver = runtime.saver, ui = runtime.ui
+        Task {
+            guard await saver.change({ try await store.rename(id, to: title) }) == nil else { return }
+            ui.noteMessage = S.noteChangeFailed()
+        }
+    }
+}
+
+/// Move to Trash for one note, in a menu: it asks first, and says why it is not offered while the note records or is
+/// written (note R17).
+struct TrashButton: View {
+    let library: NotesLibrary
+    let header: NoteHeader
+    var body: some View {
+        let refusal = trashRefusal(header)
+        Button(S.noteTrash(), systemImage: "trash") { library.trashAsked = ListedNote(header: header, audioKept: false) }
+            .disabled(refusal != nil)
+            .help(refusal ?? "")
+    }
+}
+
+/// A ready note's transcript takes the user's speaker names and words (note R19, R20); while the note records or is
+/// written the transcription builds it again, and a draft has none.
+func transcriptEditable(_ header: NoteHeader) -> Bool { header.status == .ready && !isDraft(header) }
 
 /// Export is offered for a ready note that was recorded: a draft has nothing but My notes yet.
 func canExport(_ header: NoteHeader) -> Bool { header.status == .ready && !isDraft(header) }

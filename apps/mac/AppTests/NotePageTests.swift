@@ -63,6 +63,37 @@ import Testing
     #expect(try await store.load("1").body.myNotes == "c")
 }
 
+// spec: note R18: a title change waits in the one chain for the My notes save before it, and each keeps the other
+@MainActor @Test(.timeLimit(.minutes(1))) func aTitleChangeRunsInTheOneChainAndKeepsTheSaveBeforeIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    _ = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-06 09:00", status: .ready)
+    let gate = AsyncGate(), started = AsyncGate(), saver = NoteSaver(store: store, delayMs: 1000)
+    saver.write = { id, text in await started.open(); await gate.wait(); return try await store.update(id) { $0.body.myNotes = text } }
+    var published: [String] = []
+    saver.saved = { published.append($0.header.title + "|" + $0.body.myNotes) }
+    saver.typed(id: "1", text: "typed")
+    let flushing = saver.flushTask()
+    await started.wait() // the My notes save is in flight
+    let renaming = Task { await saver.change { try await store.rename("1", to: "Renamed") } }
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(try await store.load("1").header.title == "t", "the change waits for the save before it")
+    await gate.open()
+    let renamed = await renaming.value; await flushing.value
+    #expect(renamed?.header.title == "Renamed" && renamed?.body.myNotes == "typed")
+    #expect(published == ["t|typed", "Renamed|typed"])
+    // A change that fails returns nothing and publishes nothing.
+    #expect(await saver.change { try await store.rename("1", to: " ") } == nil)
+    #expect(published.count == 2)
+}
+
+// spec: note R19: a speaker's name saved empty is the one Delia gives by itself
+@MainActor @Test func aClearedSpeakerNameIsTheAutomaticOne() {
+    #expect(automaticSpeakerName("me") == S.notesSpeakerMe() && automaticSpeakerName("others") == S.notesSpeakerOthers())
+    #expect(automaticSpeakerName("p2") == S.notesSpeakerPerson("2") && automaticSpeakerName("p1") == S.notesSpeakerPerson("1"))
+    #expect(automaticSpeakerName("s1") == "s1" && automaticSpeakerName("px") == "px")
+}
+
 // spec: recording R34
 @MainActor @Test func liveVisibilityIsTheOrOfInspectorAndHoverCardWhileTheWindowIsOnScreen() {
     var sent: [Bool] = []

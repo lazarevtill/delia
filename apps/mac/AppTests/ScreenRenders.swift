@@ -30,9 +30,13 @@ import Testing
     }
 }
 
-/// The main window as the app makes it, or with `settings` a small window sized to Settings' content.
-@MainActor private func shoot(_ view: some View, _ name: String, to folder: URL, settings: Bool = false) async throws {
+/// The main window as the app makes it, or with `settings` a small window sized to Settings' content. `before` runs before
+/// each window opens; `act` runs once it is drawn and returns the windows it opened, a sheet or a popover, which are
+/// drawn too, as `<name>-<scheme>-<n>.png`.
+@MainActor private func shoot(_ view: some View, _ name: String, to folder: URL, settings: Bool = false, before: () -> Void = {},
+                              act: (NSWindow) async throws -> [NSWindow] = { _ in [] }) async throws {
     for (scheme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+        before()
         let host = NSHostingView(rootView: view)
         let window = settings ? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 400), styleMask: [.titled, .closable],
                                          backing: .buffered, defer: false) : makeMainWindow(host)
@@ -44,7 +48,12 @@ import Testing
         try await settle()
         if settings { window.setContentSize(NSSize(width: 480, height: max(200, host.fittingSize.height) + 24)); try await settle(10) }
         let language = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "-ru" : ""
+        let opened = try await act(window)
+        try await settle(10) // what `act` changed is drawn
         try image(window).write(to: folder.appending(path: "\(name)-\(scheme)\(language).png"))
+        for (index, other) in opened.enumerated() {
+            try image(other).write(to: folder.appending(path: "\(name)-\(scheme)\(language)-\(index + 1).png"))
+        }
         window.close()
     }
 }
@@ -64,10 +73,10 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     let runtime = try AppRuntime(dir: dir, reconcileModels: false) // no model is checked or fetched
     if welcomed { runtime.appSettings.keep { $0.welcomed = true } }
     let store = runtime.recording.store
-    let me = NoteSpeaker(id: "me", name: S.notesSpeakerMe(), color: 0, isMe: true), anna = NoteSpeaker(id: "s1", name: "Anna", color: 1, isMe: false)
-    let lines = [("me", "Morning, Anna. Shall we start with the launch plan?"), ("s1", "Yes. The beta goes out on Thursday to the first forty people."),
-                 ("me", "Good. Who is writing the welcome email?"), ("s1", "I am, and I'll send you a draft tomorrow."),
-                 ("me", "Great. Then the only open question is the pricing page."), ("s1", "Let's keep it simple: one plan for now.")]
+    let me = NoteSpeaker(id: "me", name: S.notesSpeakerMe(), color: 0, isMe: true), anna = NoteSpeaker(id: "p2", name: "Anna", color: 1, isMe: false)
+    let lines = [("me", "Morning, Anna. Shall we start with the launch plan?"), ("p2", "Yes. The beta goes out on Thursday to the first forty people."),
+                 ("me", "Good. Who is writing the welcome email?"), ("p2", "I am, and I'll send you a draft tomorrow."),
+                 ("me", "Great. Then the only open question is the pricing page."), ("p2", "Let's keep it simple: one plan for now.")]
     let notes: [(String, String, NoteStatus)] = [("Weekly planning with Anna", "2026-11-08 09:30", .ready), ("Design review", "2026-11-08 11:00", .ready),
         ("Call with the bakery", "2026-11-07 16:15", .ready), ("Interview: product designer", "2026-11-07 10:00", .ready),
         ("1:1 with Sam", "2026-11-06 14:00", .ready), ("Kickoff", "2026-11-06 09:00", .ready)]
@@ -154,6 +163,27 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     await rest.library.select(try #require(rest.library.rows.first).id)
     try await settle(10)
     try await shoot(window(rest), "11-note", to: folder)
+
+    // The note's own changes (note R17 to R20), each started through the page's own accessibility actions: the title being
+    // edited, Rename speaker's field, a line being edited, and Move to Trash's question.
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    let first = try #require(rest.library.rows.first)
+    try await shoot(window(rest), "11a-note-title", to: folder, before: { rest.library.focusTitle = first.id })
+    try await shoot(window(rest), "11b-note-speaker", to: folder, act: { w in
+        #expect(performAccessibilityAction(w, label: "0:07", action: S.noteSpeakerRename()))
+        try await settle(20)
+        return NSApp.windows.filter { $0 !== w && $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
+    })
+    try await shoot(window(rest), "11c-note-line", to: folder, act: { w in
+        #expect(performAccessibilityAction(w, label: "0:14", action: S.noteLineEdit()))
+        return []
+    })
+    try await shoot(window(rest), "11d-note-trash", to: folder, before: { rest.library.trashAsked = first }, act: { w in
+        try await settle(20)
+        return [w.attachedSheet].compactMap { $0 }
+    })
+    rest.library.trashAsked = nil
 
     try await shoot(SettingsPage(runtime: rest), "12-settings", to: folder, settings: true)
     rest.setup.modelStart = { _ in true }
