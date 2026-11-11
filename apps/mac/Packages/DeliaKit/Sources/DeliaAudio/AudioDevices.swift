@@ -14,14 +14,16 @@ public struct AudioDevices: Sendable, Equatable {
     }
 }
 
-/// Reads the devices; a device whose properties cannot be read is left out. Once its task is cancelled it reads no more
-/// devices, so a slow sound system does not keep a read nobody waits for.
+/// Reads the devices; a device whose properties cannot be read is left out. Once its task is cancelled it asks the sound
+/// system nothing more, the default devices included, so a slow sound system does not keep a read nobody waits for.
 public func readAudioDevices() -> AudioDevices {
+    guard !Task.isCancelled else { return AudioDevices() }
     let system = AudioObjectID(kAudioObjectSystemObject)
     let ids: [AudioObjectID] = (try? halArray(system, kAudioHardwarePropertyDevices, scope: kAudioObjectPropertyScopeGlobal)) ?? []
     let all = ids.compactMap { Task.isCancelled ? nil : audioDevice($0) }
     func current(_ selector: AudioObjectPropertySelector) -> AudioDevice? {
-        (try? halRead(system, selector, initial: AudioObjectID(0))).flatMap(audioDevice)
+        guard !Task.isCancelled, let id = try? halRead(system, selector, initial: AudioObjectID(0)), !Task.isCancelled else { return nil }
+        return audioDevice(id)
     }
     return AudioDevices(all: all, defaultInput: current(kAudioHardwarePropertyDefaultInputDevice),
                         defaultOutput: current(kAudioHardwarePropertyDefaultOutputDevice))
