@@ -587,7 +587,7 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     controller.pause(); #expect(controller.pauseState == .paused && controller.paused)
     controller.resume(); #expect(controller.pauseState == .resuming && controller.paused)
     controller.pause(); #expect(controller.pauseState == .paused) // Pause wins over the Resume in progress
-    try await Task.sleep(for: .milliseconds(100))
+    await controller.pauseForCheck() // already paused, so it only waits for the queued close: no fixed sleep under load
     #expect(controller.pauseState == .paused && controller.state == .recording)
     #expect(gate.claim(.microphone) != nil, "Pause closed the microphone and the overtaken Resume did not reopen it")
     controller.resume(); try await waitFor { controller.pauseState == .running }
