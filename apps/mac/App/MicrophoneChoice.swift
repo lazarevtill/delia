@@ -3,6 +3,7 @@
 
 import DeliaAudio
 import DeliaCore
+import Foundation
 import Observation
 
 /// What `settings.json` keeps of a chosen microphone; the name only shows a choice that is not connected.
@@ -38,10 +39,43 @@ func microphoneOption(_ device: AudioDevice, _ kind: MicrophoneKind) -> Micropho
     private(set) var devices = AudioDevices()
     private let limit: Int
     private let read: @Sendable () -> AudioDevices
+    /// The one read in flight, and the callers waiting for it.
+    @ObservationIgnored private var scan: Task<Void, Never>?
+    @ObservationIgnored private var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
     init(limit: Int, read: @escaping @Sendable () -> AudioDevices = readAudioDevices) { self.limit = limit; self.read = read }
+    /// A read is in flight.
+    var scanning: Bool { scan != nil }
+    /// Reads the devices again. One read runs at a time and the callers meanwhile share it, however often a view comes
+    /// and goes. A cancelled caller stops waiting at once; once no caller waits, the read is cancelled too, stops between
+    /// devices and shows nothing. Callers that come while a cancelled read ends get a new one.
     func refresh() async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                waiting[id] = continuation
+                if scan == nil { startScan() }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.leave(id) }
+        }
+    }
+    private func startScan() {
         let read = read
-        devices = await Task.detached(priority: .userInitiated) { read() }.value
+        scan = Task { [weak self] in
+            let reading = Task.detached(priority: .userInitiated) { read() }
+            let found = await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
+            guard let self else { return }
+            scan = nil
+            guard !Task.isCancelled else { if !waiting.isEmpty { startScan() }; return }
+            devices = found
+            let done = waiting; waiting = [:]
+            for continuation in done.values { continuation.resume() }
+        }
+    }
+    private func leave(_ id: UUID) {
+        guard let continuation = waiting.removeValue(forKey: id) else { return }
+        continuation.resume()
+        if waiting.isEmpty { scan?.cancel() }
     }
     var options: [MicrophoneOption] { microphoneChoices(devices.all, limit: limit).map { microphoneOption($0.device, $0.kind) } }
     /// What Automatic uses now, when it is a microphone a person would recognise; otherwise Automatic shows alone.

@@ -370,6 +370,54 @@ private func brand() throws -> (MascotArtSet, BrandColours) {
     #expect(hits(notch.midX, notch.midY) && hits(notch.midX, notch.minY - 60) && !hits(notch.minX - 70, notch.midY) && !hits(notch.maxX + 70, notch.midY))
 }
 
+/// A microphone reader the test holds, as a slow sound system: each read takes up to 400 ms and stops early once its
+/// task is cancelled; the reads at once are counted.
+private final class SlowReads: @unchecked Sendable {
+    private let lock = NSLock()
+    private var started = 0, running = 0, most = 0, cancelled = 0
+    let devices: AudioDevices
+    init(_ devices: AudioDevices) { self.devices = devices }
+    func read() -> AudioDevices {
+        lock.withLock { started += 1; running += 1; most = max(most, running) }
+        defer { lock.withLock { running -= 1 } }
+        for _ in 0..<40 {
+            if Task.isCancelled { lock.withLock { cancelled += 1 }; return AudioDevices() }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        return devices
+    }
+    var counts: (started: Int, running: Int, most: Int, cancelled: Int) { lock.withLock { (started, running, most, cancelled) } }
+}
+
+// spec: recording R42: on the Mac, however often the pointer comes and goes, the resting card's microphone line reads
+// the microphones once at a time; a read the card left is cancelled, stops and shows nothing, and nothing is left
+// running at rest; a read the card stays for shows the microphone. Through the real card, with a slow reader.
+@MainActor @Test(.timeLimit(.minutes(1))) func theRestingCardsMicrophoneReadEndsWithTheCard() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let settings = try AppRuntime(dir: dir).appSettings, (art, colours) = try brand()
+    let builtIn = AudioDevice(uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone", transport: "bltn", inputStreams: 1, aggregate: false)
+    let reads = SlowReads(AudioDevices(all: [builtIn], defaultInput: builtIn))
+    let list = MicrophoneList(limit: 4, read: { reads.read() })
+    let island = IslandController(presence: presence, actions: IslandActions(),
+        makeView: { AnyView(IslandView(island: $0, art: art, colours: colours, microphone: MicrophoneLine(list: list, settings: settings))) })
+    island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)] }
+    island.pointer = { nil }
+    island.keepAtRest(true)
+    defer { island.keepAtRest(false) }
+    island.visibilityChanged(true)
+    for _ in 0..<5 { // in and out, each time before a read can end
+        island.pointerInside(true); try await Task.sleep(for: .milliseconds(60))
+        island.pointerInside(false); try await Task.sleep(for: .milliseconds(60))
+    }
+    try await until { !list.scanning && reads.counts.running == 0 }
+    let left = reads.counts
+    #expect(left.started >= 2 && left.most == 1 && left.cancelled >= 1 && !list.scanning && list.devices == AudioDevices(), "\(left)")
+    island.pointerInside(true)
+    try await until { list.devices.all == [builtIn] }
+    #expect(list.devices.all == [builtIn] && reads.counts.most == 1)
+}
+
 /// One pixel's RGBA, `y` from the top.
 private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
     var data = [UInt8](repeating: 0, count: 4)
