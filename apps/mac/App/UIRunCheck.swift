@@ -457,7 +457,10 @@ struct UICheckConfig: Decodable {
         try await until("edit-list") { UIRunCheckRules.shows(nodes(), oldTitle) && UIRunCheckRules.shows(nodes(), gone) }
         guard let w = window() else { throw UICheckFailure.step("edit-window") }
         try require(performAccessibilityAction(w, label: oldTitle, action: S.noteRename()), "rename-action")
-        try await until("rename-focus") { runtime.library.selected?.header.id == renamed && w.firstResponder is NSTextView }
+        // The title's field editor, not My notes', and the page has started its edit: before that, a click away saves nothing.
+        try await until("rename-focus") {
+            runtime.library.selected?.header.id == renamed && (w.firstResponder as? NSTextView)?.isFieldEditor == true && runtime.ui.openEdits["title"] != nil
+        }
         // While the title has the cursor, the menu's Move to Trash is off and has no ⌘⌫, so the key stays with the text.
         // Each menu is brought up to date as AppKit does before it opens or matches a key: its delegate's update, then validation.
         func trashItem() -> NSMenuItem? {
@@ -468,7 +471,7 @@ struct UICheckConfig: Decodable {
         try await until("trash-menu-typing") { trashItem().map { !$0.isEnabled && $0.keyEquivalent.isEmpty } ?? false }
         // The title field's own editor takes the new title through its text input, as the keyboard's typing does; no
         // event is posted.
-        guard let editor = w.firstResponder as? NSTextView else { throw UICheckFailure.step("rename-editor") }
+        guard let editor = w.firstResponder as? NSTextView, editor.isFieldEditor else { throw UICheckFailure.step("rename-editor") }
         editor.selectAll(nil); editor.insertText(newTitle, replacementRange: NSRange(location: NSNotFound, length: 0))
         await frame()
         w.makeFirstResponder(nil) // clicking away saves
