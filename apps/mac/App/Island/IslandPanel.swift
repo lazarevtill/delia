@@ -9,6 +9,7 @@ final class IslandPanel: NSPanel {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = .statusBar
         hidesOnDeactivate = false
+        canHide = false // Delia hides as its window closes; the island stays
         collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false; backgroundColor = .clear; hasShadow = false
         isReleasedWhenClosed = false

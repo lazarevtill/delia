@@ -242,6 +242,8 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     island.keepAtRest(true)
     defer { island.keepAtRest(false) }
     #expect(island.phase == .rest && island.hasPanel && island.screen?.id == 1) // the built-in, not the pointer's
+    // Closing the window hides Delia; the island stays (recording R40, R42).
+    #expect(NSApp.windows.contains { $0 is IslandPanel && $0.isVisible && !$0.canHide })
     island.visibilityChanged(true)
     #expect(!island.hoverCardVisible && !island.scheduled && !island.mascotVisible)
     let motion = MascotMotion()
