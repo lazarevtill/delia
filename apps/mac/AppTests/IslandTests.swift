@@ -311,10 +311,10 @@ private func brand() throws -> (MascotArtSet, BrandColours) {
     return (MascotArtSet(base: try read("delia-base"), recording: try read("delia-recording"), ready: try read("delia-ready")), colours)
 }
 
-// spec: recording R42: on the Mac, at rest the island draws only the notch's black; with its card open the row beside
-// the notch is clear, so the menu bar shows there, the mascot sits left of the notch, never behind it, and only the
-// notch and the card below are drawn
-@MainActor @Test(.timeLimit(.minutes(1))) func theRestingIslandDrawsOnlyTheNotchTheMascotBesideItAndTheCard() throws {
+// spec: recording R42: on the Mac, at rest the island draws only the notch's black; with its card open the menu-bar
+// row beside the notch stays empty, not even the mascot, who sits in the card beside Record, and nothing of her is
+// behind the notch
+@MainActor @Test(.timeLimit(.minutes(1))) func theRestingIslandDrawsOnlyTheNotchAndTheCardWithTheMascotInIt() throws {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let (art, colours) = try brand()
     let offScreen = ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)
@@ -332,12 +332,13 @@ private func brand() throws -> (MascotArtSet, BrandColours) {
     island.pointerInside(true)
     #expect(island.hoverCardVisible)
     let open = try render(352, 164)
-    #expect(pixel(open, x: 6, y: 16)[3] == 0 && pixel(open, x: 346, y: 16)[3] == 0) // clear beside the notch
-    let mascot = pixel(open, x: 58, y: 22)
-    #expect(mascot[3] == 255 && mascot[0] > 150) // her coral, left of the notch
+    let beside = (0..<32).flatMap { y in (Array(0..<76) + Array(276..<352)).map { x in pixel(open, x: x, y: y) } }
+    #expect(beside.allSatisfy { $0[3] == 0 }) // the menu-bar row beside the notch: nothing drawn, not even her
     let behind = (94..<258).flatMap { x in (2..<30).map { y in pixel(open, x: x, y: y) } }
     #expect(behind.allSatisfy { $0 == [0, 0, 0, 255] }) // nothing of her behind the notch
-    #expect(pixel(open, x: 176, y: 150) == [0, 0, 0, 255]) // the card
+    let card = (32..<164).flatMap { y in (0..<352).map { x in pixel(open, x: x, y: y) } }
+    #expect(card.contains { $0[3] == 255 && $0[0] > 200 && $0[1] > 120 && $0[2] < 170 }) // her coral, in the card
+    #expect(pixel(open, x: 4, y: 150) == [0, 0, 0, 255]) // the card
 }
 
 // spec: recording R42: on the Mac, the window server sends the resting island only the pointer over the notch and its
@@ -366,8 +367,10 @@ private func brand() throws -> (MascotArtSet, BrandColours) {
     #expect(hits(notch.midX, notch.midY))
     island.pointerInside(true)
     try await until { hits(notch.midX, notch.minY - 60) }
-    // The notch and the card take it; beside the notch the menu bar does.
-    #expect(hits(notch.midX, notch.midY) && hits(notch.midX, notch.minY - 60) && !hits(notch.minX - 70, notch.midY) && !hits(notch.maxX + 70, notch.midY))
+    // The notch and the card take it; anywhere in the row beside the notch the menu bar does.
+    let row = stride(from: notch.minX - 74, through: notch.minX - 2, by: 4).map { (x: $0, y: notch.midY) }
+        + stride(from: notch.maxX + 2, through: notch.maxX + 74, by: 4).map { (x: $0, y: notch.midY) }
+    #expect(hits(notch.midX, notch.midY) && hits(notch.midX, notch.minY - 60) && !row.contains { hits($0.x, $0.y) })
 }
 
 /// A microphone reader the test holds, as a slow sound system: each read takes up to 400 ms and stops early once its

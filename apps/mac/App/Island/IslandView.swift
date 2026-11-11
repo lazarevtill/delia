@@ -1,6 +1,6 @@
 // The island's content (Mac design 6): the mascot with her light left of the notch, the time or "Notes ready" right
-// of it, the hover card below; at rest nothing until the pointer is over it, then the resting card (recording R42). Its
-// controls are real buttons outside the mascot's Canvas.
+// of it, the hover card below; at rest only the notch until the pointer is over it, then the resting card with her in
+// it, the menu bar beside the notch left empty (recording R42). Its controls are real buttons outside the mascot's Canvas.
 
 import DeliaCore
 import SwiftUI
@@ -45,10 +45,10 @@ struct IslandView: View {
     private var content: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                MascotView(art: art, colours: colours, presence: island.presence, state: mascotState, visible: island.mascotVisible, label: mascotLabel)
-                    .frame(width: island.presence.mascotPoints, height: island.presence.mascotPoints)
-                    .padding(.trailing, 6)
-                    .frame(width: island.side, alignment: .trailing)
+                ZStack(alignment: .trailing) { // at rest she is in the card, so the menu bar beside the notch stays empty
+                    if island.phase != .rest { mascot(island.presence.mascotPoints).padding(.trailing, 6) }
+                }
+                .frame(width: island.side, alignment: .trailing)
                 Color.clear.frame(width: island.screen?.notch?.width ?? island.pillGap)
                 ZStack(alignment: .leading) { // a slot of its own even when empty, so she stays left of the notch
                     if let r = island.recording {
@@ -106,12 +106,20 @@ struct IslandView: View {
         .background { cardBackground }
     }
 
-    /// At rest: one large Record, the chosen microphone, and Open Delia; no Settings (recording R42).
+    private func mascot(_ size: Double) -> some View {
+        MascotView(art: art, colours: colours, presence: island.presence, state: mascotState, visible: island.mascotVisible, label: mascotLabel)
+            .frame(width: size, height: size)
+    }
+
+    /// At rest: the mascot beside one large Record, the chosen microphone, and Open Delia; no Settings (recording R42).
     private var restCard: some View {
         let dark = colours.tokens.dark
         return VStack(spacing: 8) {
-            Button { island.record() } label: { Label(S.recordStart(), systemImage: "circle.fill") }
-                .buttonStyle(PillButtonStyle(fill: hexColor(dark.accent), ink: hexColor(dark.bg)))
+            HStack(spacing: 12) {
+                mascot(40)
+                Button { island.record() } label: { Label(S.recordStart(), systemImage: "circle.fill") }
+                    .buttonStyle(PillButtonStyle(fill: hexColor(dark.accent), ink: hexColor(dark.bg)))
+            }
             microphone.font(.caption).foregroundStyle(.secondary)
             Button(S.trayOpen()) { island.actions.open(nil) }.controlSize(.small)
         }
