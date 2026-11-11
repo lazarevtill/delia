@@ -220,13 +220,6 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     await gate.open(); await reload.value
 }
 
-// spec: recording R42: on the Mac, the island at rest is the notch itself, or the pill's place on a screen without one,
-// on the built-in display while it is there, else the menu-bar display, whatever the pointer
-@Test func theRestingIslandIsTheNotchOnTheBuiltinDisplay() {
-    #expect(restZone(on: notched, side: 76, pillGap: 8, pillHeight: 24) == CGRect(x: 656, y: 950, width: 200, height: 32))
-    #expect(restZone(on: plain, side: 76, pillGap: 8, pillHeight: 24) == CGRect(x: 2712, y: 1416, width: 160, height: 24))
-}
-
 // spec: recording R26 R42: on the Mac, the resting island runs nothing and draws nothing until the pointer is over it;
 // hover opens its card with the mascot awake, and only a click on Record starts anything, once. Hover, visibility and
 // the screens come through the island's own inputs, never pointer events.
@@ -260,12 +253,12 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     #expect(calls == ["record"])
     island.pointerInside(false)
     #expect(!island.hoverCardVisible && !island.mascotVisible && hover == [true, false] && !island.scheduled)
-    screens = [plain] // the lid closes: the menu-bar display
+    screens = [plain] // the lid closes: the menu-bar display has no notch, so the island does not rest there
     island.screensChanged()
-    #expect(island.screen?.id == 2 && island.phase == .rest)
-    screens = [plain, notched]
+    #expect(island.phase == .hidden && !island.hasPanel && island.keepsRest)
+    screens = [plain, notched] // the lid opens again
     island.screensChanged()
-    #expect(island.screen?.id == 1)
+    #expect(island.phase == .rest && island.hasPanel && island.screen?.id == 1)
     island.keepAtRest(false)
     #expect(island.phase == .hidden && !island.hasPanel)
     #expect(calls == ["record"])
@@ -298,6 +291,83 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     island.keepAtRest(false)
     island.showReady(noteID: "m"); island.hide()
     #expect(island.phase == .hidden && !island.hasPanel)
+    // With only a screen without a notch, a recording shows its pill and ends with no island at all.
+    let pill = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(Color.clear) })
+    pill.screens = { [plain] }; pill.pointer = { nil }
+    pill.keepAtRest(true)
+    defer { pill.keepAtRest(false) }
+    #expect(pill.phase == .hidden && !pill.hasPanel)
+    pill.showRecording(RecordingSummary(noteID: "p", startMs: 0))
+    #expect(pill.hasPanel && pill.screen?.id == 2)
+    pill.hide()
+    #expect(pill.phase == .hidden && !pill.hasPanel)
+}
+
+/// The brand's mascot art and colours, from the checkout.
+private func brand() throws -> (MascotArtSet, BrandColours) {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let colours = try JSONDecoder().decode(BrandColours.self, from: Data(contentsOf: root.appending(path: "shared/brand/tokens/delia-colours.json")))
+    func read(_ name: String) throws -> MascotArt { try MascotArt.parse(try String(contentsOf: root.appending(path: "shared/brand/mascot/\(name).svg"), encoding: .utf8)) }
+    return (MascotArtSet(base: try read("delia-base"), recording: try read("delia-recording"), ready: try read("delia-ready")), colours)
+}
+
+// spec: recording R42: on the Mac, at rest the island draws only the notch's black; with its card open the row beside
+// the notch is clear, so the menu bar shows there, the mascot sits left of the notch, never behind it, and only the
+// notch and the card below are drawn
+@MainActor @Test(.timeLimit(.minutes(1))) func theRestingIslandDrawsOnlyTheNotchTheMascotBesideItAndTheCard() throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let (art, colours) = try brand()
+    let offScreen = ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)
+    let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(EmptyView()) })
+    island.screens = { [offScreen] }; island.pointer = { nil }
+    island.keepAtRest(true)
+    defer { island.keepAtRest(false) }
+    island.visibilityChanged(true)
+    func render(_ width: CGFloat, _ height: CGFloat) throws -> CGImage {
+        try #require(ImageRenderer(content: IslandView(island: island, art: art, colours: colours, forceOpaque: true).frame(width: width, height: height)).cgImage)
+    }
+    let rest = try render(200, 32)
+    #expect(pixel(rest, x: 100, y: 12) == [0, 0, 0, 255]) // the notch's own black, which takes the pointer
+    #expect(pixel(rest, x: 0, y: 31)[3] == 0) // inside the hardware's rounded corner
+    island.pointerInside(true)
+    #expect(island.hoverCardVisible)
+    let open = try render(352, 164)
+    #expect(pixel(open, x: 6, y: 16)[3] == 0 && pixel(open, x: 346, y: 16)[3] == 0) // clear beside the notch
+    let mascot = pixel(open, x: 58, y: 22)
+    #expect(mascot[3] == 255 && mascot[0] > 150) // her coral, left of the notch
+    let behind = (94..<258).flatMap { x in (2..<30).map { y in pixel(open, x: x, y: y) } }
+    #expect(behind.allSatisfy { $0 == [0, 0, 0, 255] }) // nothing of her behind the notch
+    #expect(pixel(open, x: 176, y: 150) == [0, 0, 0, 255]) // the card
+}
+
+// spec: recording R42: on the Mac, the window server sends the resting island only the pointer over the notch and its
+// open card; beside the notch a click reaches the menu bar. Read with `windowNumber(at:)`, the window a mouse-down there
+// would hit, on a stand-in notch on the main screen; no event is sent. A locked screen covers every window, so then the
+// hits cannot be read and only the drawing above holds.
+@MainActor @Test(.timeLimit(.minutes(1))) func theRestingIslandLetsClicksBesideTheNotchThrough() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let (art, colours) = try brand()
+    let main = try #require(NSScreen.screens.first).frame
+    let notch = CGRect(x: main.minX + 300, y: main.minY + 300, width: 200, height: 32)
+    let island = IslandController(presence: presence, actions: IslandActions(),
+                                  makeView: { AnyView(IslandView(island: $0, art: art, colours: colours, forceOpaque: true)) })
+    island.screens = { [ScreenInfo(id: 1, frame: main, notch: notch, builtin: true)] }; island.pointer = { nil }
+    island.keepAtRest(true)
+    defer { island.keepAtRest(false) }
+    island.visibilityChanged(true)
+    let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.frame == notch }) // this island's, not another test's
+    func hits(_ x: CGFloat, _ y: CGFloat) -> Bool {
+        panel.displayIfNeeded()
+        return NSWindow.windowNumber(at: NSPoint(x: x, y: y), belowWindowWithWindowNumber: 0) == panel.windowNumber
+    }
+    // The test process's occlusion state is not kept up to date, so the lock is read from the session.
+    guard (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool != true else { return }
+    try await until { hits(notch.midX, notch.midY) } // once the window server has its pixels
+    #expect(hits(notch.midX, notch.midY))
+    island.pointerInside(true)
+    try await until { hits(notch.midX, notch.minY - 60) }
+    // The notch and the card take it; beside the notch the menu bar does.
+    #expect(hits(notch.midX, notch.midY) && hits(notch.midX, notch.minY - 60) && !hits(notch.minX - 70, notch.midY) && !hits(notch.maxX + 70, notch.midY))
 }
 
 /// One pixel's RGBA, `y` from the top.

@@ -46,6 +46,7 @@ struct IslandActions {
     @ObservationIgnored private var levelTask: Task<Void, Never>?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var screenObserver: NSObjectProtocol?
     @ObservationIgnored private var cardSent = false
     // Layout sizes of the brand art, in points; the timings are configuration.
     let side: CGFloat = 76, pillGap: CGFloat = 8, pillHeight: CGFloat = 24, cardHeight: CGFloat = 132
@@ -90,10 +91,13 @@ struct IslandActions {
             hide()
         }
     }
-    /// Back to rest while rest is on, otherwise gone.
+    /// Back to rest while rest is on and the screen for it has a notch, otherwise gone: on a screen without one the
+    /// island would sit over the menu bar's clicks (recording R42).
     func hide() {
         hideTask?.cancel(); hideTask = nil
-        guard keepsRest else { phase = .hidden; dismiss(); return }
+        guard keepsRest, chooseScreen(pointer: nil, screens: screens())?.notch.map({ $0.height > 0 }) == true else {
+            phase = .hidden; dismiss(); return
+        }
         levelTask?.cancel(); levelTask = nil
         sources = []; levelsUnavailable = false; hovering = false
         phase = .rest
@@ -104,7 +108,8 @@ struct IslandActions {
     func keepAtRest(_ on: Bool) {
         guard on != keepsRest else { return }
         keepsRest = on
-        if phase == (on ? .hidden : .rest) { hide() }
+        watchScreens()
+        if phase == .hidden || phase == .rest { hide() }
     }
     /// The resting card's Record; hovering alone never calls it (recording R26).
     func record() { if phase == .rest { actions.record() } }
@@ -120,8 +125,11 @@ struct IslandActions {
         hovering = inside
         cardChanged()
     }
-    /// The displays changed (their notification, or a test): the island stays on its display while it is there.
-    func screensChanged() { place(keepScreen: true) }
+    /// The displays changed (their notification, or a test): the island stays on its display while it is there; rest
+    /// follows the notch, coming and going with it.
+    func screensChanged() {
+        if keepsRest, phase == .hidden || phase == .rest { hide() } else { place(keepScreen: true) }
+    }
     /// The panel's occlusion state changed (its notification, or a test).
     func visibilityChanged(_ now: Bool) {
         guard panel != nil, now != visible else { return }
@@ -140,9 +148,7 @@ struct IslandActions {
             host.hoverChanged = { [weak self] in self?.pointerInside($0) }
             panel.contentView = host
             self.panel = panel
-            observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { [weak self] in self?.screensChanged() }
-            })
+            watchScreens()
             observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: panel, queue: .main) { _ in
                 MainActor.assumeIsolated { [weak self] in self?.occlusionChanged() }
             })
@@ -161,7 +167,19 @@ struct IslandActions {
         panel?.contentView = nil
         panel = nil; screen = nil; sources = []; levelsUnavailable = false
         hovering = false; visible = false
+        watchScreens()
         cardChanged()
+    }
+    /// The displays are watched while the panel is up or rest is on, so a notch coming back brings the island back.
+    private func watchScreens() {
+        let on = panel != nil || keepsRest
+        if on, screenObserver == nil {
+            screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { [weak self] in self?.screensChanged() }
+            }
+        } else if !on, let observer = screenObserver {
+            NotificationCenter.default.removeObserver(observer); screenObserver = nil
+        }
     }
     /// One screen per appearance, by display id; placed again when the screens change. At rest, the built-in display
     /// while it is there, else the menu-bar display, whatever the pointer.
@@ -173,7 +191,7 @@ struct IslandActions {
         if chosen == nil { chosen = chooseScreen(pointer: phase == .rest ? nil : pointer(), screens: all) }
         guard let chosen else { return }
         screen = chosen
-        let frame = phase == .rest && !hoverCardVisible ? restZone(on: chosen, side: side, pillGap: pillGap, pillHeight: pillHeight)
+        let frame = phase == .rest && !hoverCardVisible ? chosen.notch ?? .zero
             : islandFrame(on: chosen, side: side, pillGap: pillGap, pillHeight: pillHeight, cardHeight: hoverCardVisible ? cardHeight : 0,
                           cardWidth: presence.hoverCardMinWidthPoints)
         panel.setFrame(frame, display: true)

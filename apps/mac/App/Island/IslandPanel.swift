@@ -1,5 +1,7 @@
 // The notch island's window (Mac design 6): a borderless, non-activating panel that never becomes key, on every
-// Space and over full-screen apps, with its own tracking area so hovering works without the panel being key.
+// Space and over full-screen apps, with its own tracking area so hovering works without the panel being key. It is not
+// opaque and leaves `ignoresMouseEvents` unset, so the window server sends its clear pixels' clicks to the window
+// below: beside the notch, the menu bar (recording R42).
 
 import AppKit
 import SwiftUI
@@ -14,7 +16,6 @@ final class IslandPanel: NSPanel {
         isOpaque = false; backgroundColor = .clear; hasShadow = false
         isReleasedWhenClosed = false
         isMovableByWindowBackground = false
-        ignoresMouseEvents = false
         acceptsMouseMovedEvents = true
     }
     override var canBecomeKey: Bool { false }
@@ -93,8 +94,3 @@ func islandFrame(on screen: ScreenInfo, side: CGFloat, pillGap: CGFloat, pillHei
     return CGRect(x: top.midX - width / 2, y: top.minY - cardHeight, width: width, height: top.height + cardHeight)
 }
 
-/// The resting island's hover zone (recording R42): the notch itself, or the pill's place on a screen without one.
-func restZone(on screen: ScreenInfo, side: CGFloat, pillGap: CGFloat, pillHeight: CGFloat) -> CGRect {
-    if let notch = screen.notch, notch.height > 0 { return notch }
-    return islandFrame(on: screen, side: side, pillGap: pillGap, pillHeight: pillHeight, cardHeight: 0)
-}

@@ -406,8 +406,14 @@ struct UICheckConfig: Decodable {
         island.hide()
         // At rest (recording R42), as the app keeps it once Get started was clicked: nothing runs until the pointer is
         // over it, then the resting card shows Record, the microphone and Open Delia, never Settings. Record is not pressed.
+        // Only a screen with a notch has a resting island: with the lid closed, or on a Mac without one, a stand-in.
+        let screens = island.screens
+        if chooseScreen(pointer: nil, screens: screens())?.notch == nil, let first = screens().first {
+            let notch = CGRect(x: first.frame.midX - 100, y: first.frame.maxY - 32, width: 200, height: 32)
+            island.screens = { [ScreenInfo(id: first.id, frame: first.frame, notch: notch, builtin: true)] }
+        }
         island.keepAtRest(true)
-        defer { island.keepAtRest(false) }
+        defer { island.keepAtRest(false); island.screens = screens }
         try require(island.phase == .rest && !island.scheduled && !island.hoverCardVisible, "island-rest")
         try await until("island-rest-card") { island.visibilityChanged(true); island.pointerInside(true); return island.hoverCardVisible }
         guard let rest = islandPanel() else { throw UICheckFailure.step("island-rest-panel") }

@@ -33,8 +33,13 @@ struct IslandView: View {
     }
 
     var body: some View {
-        // At rest the notch is its own shape: nothing is drawn or scheduled until the card opens.
-        if island.phase == .rest && !island.hoverCardVisible { Color.clear } else { content }
+        // At rest only the notch's own black: nothing to see, nothing scheduled, and only there the pointer is taken.
+        if island.phase == .rest && !island.hoverCardVisible { notch } else { content }
+    }
+
+    /// Black inside the hardware notch's outline, whose bottom corners are rounded.
+    private var notch: some View {
+        UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14).fill(Color.black).padding(.horizontal, 2)
     }
 
     private var content: some View {
@@ -45,7 +50,7 @@ struct IslandView: View {
                     .padding(.trailing, 6)
                     .frame(width: island.side, alignment: .trailing)
                 Color.clear.frame(width: island.screen?.notch?.width ?? island.pillGap)
-                Group {
+                ZStack(alignment: .leading) { // a slot of its own even when empty, so she stays left of the notch
                     if let r = island.recording {
                         ElapsedText(startMs: r.startMs, paused: r.paused, visible: island.visible, compact: true)
                     } else if case .ready(let id) = island.phase {
@@ -59,8 +64,9 @@ struct IslandView: View {
                 .frame(width: island.side, alignment: .leading)
             }
             .frame(height: island.screen?.notch?.height ?? island.pillHeight)
-            .frame(maxWidth: .infinity) // centred where the open card is wider than the notch
-            .background(Color.black) // the notch is black, so the island is too
+            // Black like the notch; at rest beside the notch the menu bar shows and takes its clicks.
+            .background { if island.phase == .rest, let width = island.screen?.notch?.width { notch.frame(width: width) } else { Color.black } }
+            .frame(maxWidth: .infinity) // centred where the open card is wider; the row beside it is clear
             if island.hoverCardVisible {
                 Group { if island.recording != nil { card } else { restCard } }.frame(height: island.cardHeight)
             }
