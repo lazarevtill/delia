@@ -193,6 +193,8 @@ private struct TitleField: View {
                 // A turn later, once the field is in its window, so the cursor is never asked for before it can go there.
                 if library.takeTitleFocus(id) { Task { focused = true } }
             }
+            // Rename on the note already open: its id does not change, so the request itself is watched too.
+            .onChange(of: library.focusTitle) { _, id in if id == header.id, library.takeTitleFocus(header.id) { focused = true } }
             .accessibilityLabel(S.noteTitle())
     }
     private func commit() {

@@ -137,6 +137,24 @@ import Testing
         #expect(try await runtime.recording.store.load(draft.header.id).body.myNotes == "Agenda")
     }
 
+    // spec: note R18: Rename on the note already open puts the cursor in its title too: the request is seen, not only a new
+    // note id. No desktop input is sent.
+    @Test(.timeLimit(.minutes(1))) func renameFocusesTheTitleOfTheNoteAlreadyOpen() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        let note = try await store.create(startMs: 1000, title: "Open", startLocal: "2026-11-06 10:00", status: .ready)
+        await runtime.library.reload()
+        runtime.library.selection = .note(note.header.id)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1000, height: 600)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(200)) // the page shows the open note, its title not being edited
+        func titleEditing() -> Bool { (window.firstResponder as? NSTextView)?.isFieldEditor == true } // My notes is no field editor
+        #expect(!titleEditing())
+        runtime.library.rename(note.header.id) // the same note: its id does not change
+        try await until { titleEditing() }
+        #expect(runtime.library.focusTitle == nil) // the field took the mark
+    }
+
     // spec: note R18: Rename opens the note with its title being edited; clicking away saves what was typed, into the note
     // it was typed in, and a blank title goes back to the one before. Typed through the field's own editor in a window of the
     // test process; no desktop input is sent.
