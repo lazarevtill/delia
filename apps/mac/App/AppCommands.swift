@@ -1,8 +1,9 @@
 import AppKit
+import DeliaStore
 import SwiftUI
 
-/// The app's commands (Mac design 6): ⌘N New note, ⌘R Record or Stop, ⌘E Export, ⌥⌘T the transcript, and About with
-/// the wordmark; ⌘, Settings is the system's own item for the Settings window.
+/// The app's commands (Mac design 6): ⌘N New note, ⌘R Record or Stop, ⌘E Export, ⌘⌫ Move to Trash for the open note,
+/// ⌥⌘T the transcript, and About with the wordmark; ⌘, Settings is the system's own item for the Settings window.
 struct AppCommands: Commands {
     let runtime: AppRuntime
     let show: @MainActor () -> Void
@@ -20,6 +21,10 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("e")
             .disabled(!(runtime.library.selected.map { canExport($0.header) } ?? false))
+            Divider()
+            Button(S.noteTrash()) { show(); trashCommand(runtime) }
+                .keyboardShortcut(trashShortcut(textFocused: runtime.ui.textFocused))
+                .disabled(!trashCommandEnabled(runtime, textFocused: runtime.ui.textFocused))
         }
         CommandGroup(after: .toolbar) {
             Toggle(S.noteTranscriptShow(), isOn: Binding(get: { runtime.ui.showTranscript }, set: { runtime.ui.showTranscript = $0 }))
@@ -30,6 +35,46 @@ struct AppCommands: Commands {
                 let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
                 NSApp.orderFrontStandardAboutPanel(options: wordmark(dark: dark).map { [.applicationIcon: $0] } ?? [:])
             }
+        }
+    }
+}
+
+/// File → Move to Trash for the note shown (note R17). While text has the cursor it is off and has no ⌘⌫, so the key
+/// deletes to the start of the line there, as in every Mac text field: an item that is off but keeps its key takes the
+/// key and only beeps.
+@MainActor func trashCommandEnabled(_ runtime: AppRuntime, textFocused: Bool) -> Bool {
+    !textFocused && (runtime.library.selected.map { runtime.library.trashRefusal($0.header) == nil } ?? false)
+}
+func trashShortcut(textFocused: Bool) -> KeyboardShortcut? { textFocused ? nil : KeyboardShortcut(.delete) }
+/// The item's action asks about the Trash for the note shown; it never edits text.
+@MainActor func trashCommand(_ runtime: AppRuntime) {
+    guard let note = runtime.library.selected, runtime.library.trashRefusal(note.header) == nil else { return }
+    runtime.library.trashAsked = ListedNote(header: note.header, audioKept: false)
+}
+
+/// Whether text has the cursor, a text view or field being typed in, in the window `window` gives: the key window, else
+/// the main window. Followed through that window's first responder, again whenever a window becomes or stops being key,
+/// and when asked (`follow`).
+@MainActor final class TextFocus {
+    private let window: @MainActor () -> NSWindow?
+    private let changed: @MainActor (Bool) -> Void
+    private var observers: [NSObjectProtocol] = []
+    private var responder: NSKeyValueObservation?
+    init(window: @escaping @MainActor () -> NSWindow?, changed: @escaping @MainActor (Bool) -> Void) {
+        self.window = window; self.changed = changed
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.follow() }
+            })
+        }
+        follow()
+    }
+    isolated deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    func follow() {
+        let changed = changed
+        guard let current = window() else { responder = nil; changed(false); return }
+        responder = current.observe(\.firstResponder, options: [.initial, .new]) { window, _ in
+            MainActor.assumeIsolated { changed(window.firstResponder is NSText || window.firstResponder is NSTextField) }
         }
     }
 }

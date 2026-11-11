@@ -63,6 +63,18 @@ func launchUsesRealAudio(arguments: [String], environment: [String: String], har
     hardware || environment["DELIA_HW_TESTS"] == "1" || !isCheckLaunch(arguments)
 }
 
+/// A check launch's Trash (note R17): a folder in its own data folder, so a check never moves anything into, or out of, the
+/// user's Trash. The real Trash is an owner check.
+func checkTrash(_ root: URL) -> @Sendable (URL) throws -> URL? {
+    { item in
+        let bin = root.appending(path: "check-trash", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let target = bin.appending(path: item.lastPathComponent, directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: item, to: target)
+        return target
+    }
+}
+
 /// The UI check's data folder is new: absent, or empty as the check made it. A folder another run left can hold notes
 /// recovery would read and model sets the transcription would check, so it is refused before any controller exists.
 func requireFreshCheckData(_ url: URL) throws {

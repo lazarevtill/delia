@@ -31,7 +31,7 @@ struct NotePage: View {
                 let tokens = scheme == .dark ? runtime.mascot.colours.tokens.dark : runtime.mascot.colours.tokens.light
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(note.header.title).font(.title2).bold().textSelection(.enabled)
+                        TitleField(runtime: runtime, library: library, header: note.header)
                         Text(note.header.startLocal + " · " + statusText(note.header)).font(.caption).foregroundStyle(.secondary)
                     }
                     capture(note)
@@ -48,14 +48,15 @@ struct NotePage: View {
                         .accessibilityLabel(S.notesMyNotes())
                     if runtime.saver.failed.contains(note.header.id) { Text(S.noteSaveFailed()).font(.caption) }
                     if !runtime.ui.noteMessage.isEmpty { Text(runtime.ui.noteMessage).font(.caption) }
-                    if narrow && runtime.ui.showTranscript { TranscriptView(runtime: runtime, noteID: note.header.id).frame(minHeight: 200) }
+                    if narrow && runtime.ui.showTranscript { TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed)).frame(minHeight: 200) }
                 }
                 .padding(24)
                 .frame(maxWidth: 720, alignment: .leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background { hexColor(tokens.bg).ignoresSafeArea() } // up under the toolbar, beside the inspector
                 .inspector(isPresented: Binding(get: { !narrow && runtime.ui.showTranscript }, set: { if !narrow { runtime.ui.showTranscript = $0 } })) {
-                    TranscriptView(runtime: runtime, noteID: note.header.id).inspectorColumnWidth(min: 260, ideal: 340)
+                    TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed))
+                        .inspectorColumnWidth(min: 260, ideal: 340)
                 }
             }
             .toolbar {
@@ -64,6 +65,9 @@ struct NotePage: View {
                     Task { runtime.ui.noteMessage = await exportNote(note, runtime: runtime, window: NSApp.keyWindow) ?? "" }
                 }
                 .disabled(!canExport(note.header))
+                Menu(S.noteMore(), systemImage: "ellipsis.circle") {
+                    TrashButton(library: library, header: note.header)
+                }
             }
             .navigationTitle(note.header.title)
             .onChange(of: note.header.id, initial: true) { _, id in
@@ -125,11 +129,21 @@ struct NotePage: View {
                     Button(S.notesActionRetry()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retry) } }
                 }
             } else if note.header.status == .ready, !isDraft(note.header), runtime.transcription.availability[note.header.id] == true {
+                // The user's changes to the transcript go with it, so the page asks first (note R20).
                 Menu(S.noteRetranscribe()) {
-                    Button(S.noteLanguageAuto()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retranscribe(.auto)) } }
-                    Button(S.noteLanguageRu()) { act { try await runtime.transcription.coordinator.accept(id: note.header.id, purpose: .retranscribe(.ru)) } }
+                    ForEach([(S.noteLanguageAuto(), MeetingLanguage.auto), (S.noteLanguageRu(), .ru)], id: \.1) { label, language in
+                        Button(label) {
+                            let id = note.header.id, coordinator = runtime.transcription.coordinator
+                            act {
+                                try await transcribeAgain(id, saver: runtime.saver, store: runtime.recording.store, ui: runtime.ui,
+                                                          ask: { await askToTranscribeAgain(NSApp.keyWindow) },
+                                                          start: { try await coordinator.accept(id: id, purpose: .retranscribe(language)) })
+                            }
+                        }
+                    }
                 }
                 .fixedSize()
+                .disabled(runtime.ui.transcriptClosed.contains(note.header.id)) // one request at a time (note R20)
             }
             if note.header.status == .recording || note.header.status == .failed {
                 Picker(S.notesLanguage(), selection: Binding(get: { note.header.language }, set: { language in
@@ -149,6 +163,94 @@ struct NotePage: View {
             catch { appLog.error("note-action-failed \((error as NSError).code, privacy: .public)"); runtime.ui.noteMessage = S.noteActionFailed() }
         }
     }
+}
+
+/// The title, edited in place (note R18): click it and type; Return or clicking away saves, Esc puts it back, and a blank
+/// title goes back to the one before. Rename in a list's menu opens the note with it being edited. What is typed is saved
+/// into the note it was typed in, also when another note's page takes its place first.
+private struct TitleField: View {
+    let runtime: AppRuntime
+    let library: NotesLibrary
+    let header: NoteHeader
+    @State private var draft = ""
+    /// The note being edited and its title when editing began, until the edit ends.
+    @State private var editingID: String?
+    @State private var before = ""
+    @FocusState private var focused: Bool
+    var body: some View {
+        TextField(S.noteTitle(), text: $draft)
+            .textFieldStyle(.plain).font(.title2.bold())
+            .focused($focused)
+            .onSubmit { focused = false }
+            .onExitCommand { draft = before; focused = false }
+            .onChange(of: focused) {
+                // While it is open, Quit can end it as Return would.
+                if focused { editingID = header.id; before = header.title; runtime.ui.openEdits["title"] = { commit() } } else { commit() }
+            }
+            .onChange(of: header.title) { if editingID == nil { draft = header.title } }
+            .onChange(of: header.id, initial: true) { _, id in
+                commit(); draft = header.title
+                // A turn later, once the field is in its window, so the cursor is never asked for before it can go there.
+                if library.takeTitleFocus(id) { Task { focused = true } }
+            }
+            // Rename on the note already open: its id does not change, so the request itself is watched too.
+            .onChange(of: library.focusTitle) { _, id in if id == header.id, library.takeTitleFocus(header.id) { focused = true } }
+            .accessibilityLabel(S.noteTitle())
+    }
+    private func commit() {
+        guard let id = editingID else { return }
+        editingID = nil; runtime.ui.openEdits["title"] = nil
+        let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title != before else { if id == header.id { draft = header.title }; return }
+        if id == header.id { draft = title }
+        let store = runtime.recording.store, ui = runtime.ui
+        let saving = runtime.saver.change { try await store.rename(id, to: title) }
+        Task { if await saving.value == nil { ui.noteMessage = S.noteChangeFailed() } }
+    }
+}
+
+/// Move to Trash for one note, in a menu: it asks first, and says why it is not offered while the note records or is
+/// written (note R17).
+struct TrashButton: View {
+    let library: NotesLibrary
+    let header: NoteHeader
+    var body: some View {
+        let refusal = library.trashRefusal(header)
+        Button(S.noteTrash(), systemImage: "trash") { library.trashAsked = ListedNote(header: header, audioKept: false) }
+            .disabled(refusal != nil)
+            .help(refusal ?? "")
+    }
+}
+
+/// A ready note's transcript takes the user's speaker names and words (note R19, R20); while the note records or is
+/// written the transcription builds it again, a draft has none, and while Transcribe Again is decided and admitted
+/// (`closed`) it takes none either.
+func transcriptEditable(_ header: NoteHeader, closed: Set<String> = []) -> Bool {
+    header.status == .ready && !isDraft(header) && !closed.contains(header.id)
+}
+
+/// Transcribe Again (note R20): one request per note at a time; the note's transcript is closed to changes until the run is
+/// admitted or refused; a correction still open is saved first, as Return would, so Cancel or a refusal never loses it;
+/// the changes already asked for are saved; and the note as saved, not the page's copy, decides whether to ask.
+@MainActor func transcribeAgain(_ id: String, saver: NoteSaver, store: NoteStore, ui: UIState, ask: @MainActor () async -> Bool,
+                                start: @MainActor () async throws -> Void) async throws {
+    guard ui.transcriptClosed.insert(id).inserted else { return } // a request for this note is still deciding
+    defer { ui.transcriptClosed.remove(id) }
+    ui.openEdits["line " + id]?()
+    await saver.flush()
+    if try await store.load(id).body.edited == true, !(await ask()) { return }
+    try await start()
+}
+
+/// Transcribe Again's question while the note holds the user's changes to its transcript (note R20), as a sheet on the
+/// window: Write Again or Cancel.
+@MainActor func askToTranscribeAgain(_ window: NSWindow?) async -> Bool {
+    let alert = NSAlert()
+    alert.messageText = S.noteRetranscribeAsk()
+    alert.addButton(withTitle: S.noteRetranscribeAgain()).hasDestructiveAction = true
+    alert.addButton(withTitle: S.noteCancel())
+    let response = if let window { await alert.beginSheetModal(for: window) } else { alert.runModal() }
+    return response == .alertFirstButtonReturn
 }
 
 /// Export is offered for a ready note that was recorded: a draft has nothing but My notes yet.

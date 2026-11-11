@@ -395,6 +395,50 @@ func brokenProbeDiscardsEarlierSamplesAndReturnsSetupToWaiting(source: CaptureSo
     #expect(destroys.value == failures + 1)
 }
 
+// spec: note R17 recording R22: a note whose failed Stop still holds its capture's files is not moved to the Trash until
+// the next Record finishes that Stop
+@MainActor @Test(.timeLimit(.minutes(1))) func aNoteIsNotTrashedWhileItsFailedCaptureStillHoldsItsFiles() async throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let bin = dir.root.appending(path: "bin", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+    let store = try NoteStore(dir: dir, headerLimit: 262144, trashItem: { url in
+        let target = bin.appending(path: url.lastPathComponent); try FileManager.default.moveItem(at: url, to: target); return target
+    })
+    let config = try JSONDecoder().decode(CaptureConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/recording.json")))
+    let controller = RecordingController(store: store, config: config, name: "test")
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    library.captureRetained = { controller.retainsCapture(of: $0) }
+    let destroys = ControllerCounter(), opens = ControllerCounter()
+    let prototype = try controllerHandle(.system)
+    var calls = HALCalls()
+    calls.start = soundingStart(prototype.ring)
+    calls.destroyTap = { _ in destroys.increment() <= 1 ? kAudioHardwareUnspecifiedError : noErr } // the first Stop fails to close
+    let handle = HALDevice(testSource: .system, format: prototype.format, ring: prototype.ring, calls: calls, tap: 7)
+    defer { _ = handle.close() }
+    controller.allowed = { [.system] }
+    controller.configure = { session in
+        await session.useOpening { source, _, _, _ in opens.increment() == 1 ? handle : try controllerHandle(source) }
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    let id = try #require(controller.lastID)
+    controller.stop(); try await waitFor { controller.state == .idle }
+    let failed = try await store.load(id)
+    #expect(failed.header.status == .failed && controller.retainsCapture(of: id))
+    await library.reload()
+    #expect(library.trashRefusal(failed.header) == S.noteTrashSaving())
+    await library.trash(id)
+    let kept = try store.folder(id).appending(path: "note.json")
+    #expect(library.trashFailed && FileManager.default.fileExists(atPath: kept.path))
+    // The next Record finishes the earlier Stop first; then the note may go.
+    controller.record(); try await waitFor { controller.state == .recording }
+    #expect(!controller.retainsCapture(of: id) && library.trashRefusal(failed.header) == nil)
+    await library.trash(id)
+    #expect(FileManager.default.fileExists(atPath: bin.appending(path: "\(id)/note.json").path))
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
 // spec: setup R16 recording R16 R17 R25
 @MainActor @Test(arguments: [true, false])
 func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: Bool) async throws {
@@ -543,7 +587,7 @@ func cleanupRetryLetsRecordClaimItsSourceBeforePermissionRechecks(openSucceeds: 
     controller.pause(); #expect(controller.pauseState == .paused && controller.paused)
     controller.resume(); #expect(controller.pauseState == .resuming && controller.paused)
     controller.pause(); #expect(controller.pauseState == .paused) // Pause wins over the Resume in progress
-    try await Task.sleep(for: .milliseconds(100))
+    await controller.pauseForCheck() // already paused, so it only waits for the queued close: no fixed sleep under load
     #expect(controller.pauseState == .paused && controller.state == .recording)
     #expect(gate.claim(.microphone) != nil, "Pause closed the microphone and the overtaken Resume did not reopen it")
     controller.resume(); try await waitFor { controller.pauseState == .running }

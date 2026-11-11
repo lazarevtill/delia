@@ -36,11 +36,18 @@ public actor NoteStore {
     private let limit: Int
     private let atomicWrite: @Sendable (Data, URL) throws -> Void
     private let removeRetainedFile: @Sendable (URL) throws -> Void
-    /// The two closures let tests fail a write or a deletion; the defaults are the production operations.
+    private let trashItem: @Sendable (URL) throws -> URL?
+    /// The closures let tests fail a write or a deletion, or keep the Trash in a folder of their own; the defaults are the
+    /// production operations.
     public init(dir: DataDir, headerLimit: Int,
                 atomicWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
-                removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) throws {
-        self.atomicWrite = atomicWrite; self.removeRetainedFile = removeRetainedFile
+                removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
+                trashItem: @escaping @Sendable (URL) throws -> URL? = { url in
+                    var moved: NSURL?
+                    try FileManager.default.trashItem(at: url, resultingItemURL: &moved)
+                    return moved as URL?
+                }) throws {
+        self.atomicWrite = atomicWrite; self.removeRetainedFile = removeRetainedFile; self.trashItem = trashItem
         root = dir.root.appending(path: "notes", directoryHint: .isDirectory); limit = headerLimit
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         for folder in try folders() { removeStaleTemps(in: folder) }
@@ -67,22 +74,24 @@ public actor NoteStore {
             if mkdir(directory.path, 0o700) == 0 {
                 var note = StoredNote(header: NoteHeader(id: id, title: title, startMs: startMs, startLocal: startLocal))
                 note.header.status = status
-                do { try save(note); return note }
+                do { return try save(note) }
                 catch { try? FileManager.default.removeItem(at: directory); throw error }
             }
             guard errno == EEXIST, number < Int64.max else { throw POSIXError(.EIO) }
             number += 1
         }
     }
-    /// Every write is schema 2; a schema 1 note is upgraded by its next successful save, never by a read.
-    public func save(_ note: StoredNote) throws {
-        var note = note; note.header.schemaVersion = 2
+    /// Every write is schema 2, or 3 for a note holding the user's changes to its transcript (`NoteCodec.version`); a
+    /// schema 1 note is upgraded by its next successful save, never by a read. Returns the note as written.
+    @discardableResult public func save(_ note: StoredNote) throws -> StoredNote {
+        var note = note; note.header.schemaVersion = NoteCodec.version(note)
         let bytes = try NoteCodec.encode(note, limit: limit)
         _ = try NoteCodec.decode(bytes)
         try atomicWrite(bytes, folder(note.header.id).appending(path: "note.json"))
+        return note
     }
     public func update(_ id: String, _ change: @Sendable (inout StoredNote) throws -> Void) throws -> StoredNote {
-        var note = try load(id); try change(&note); note.header.schemaVersion = 2; try save(note); return note
+        var note = try load(id); try change(&note); return try save(note)
     }
     public func load(_ id: String) throws -> StoredNote {
         let url = try folder(id).appending(path: "note.json")
@@ -94,7 +103,7 @@ public actor NoteStore {
         } catch NoteFileError.newer { throw NoteFileError.newer }
         catch {
             // If quarantine fails, preserve the original and report the error; never overwrite it with defaults.
-            guard rename(url.path, url.path + ".bad") == 0 else { throw POSIXError(.EIO) }
+            guard Darwin.rename(url.path, url.path + ".bad") == 0 else { throw POSIXError(.EIO) }
             throw NoteFileError.invalid
         }
     }
@@ -238,12 +247,16 @@ public actor NoteStore {
         note.header.captureSequence = sequence; note.header.sources = sources
         try save(note); return note
     }
-    /// Record into a draft (note R16): it becomes the recording's note at the click's time, keeping its id and My notes.
-    public func attachCapture(_ id: String, startMs: Int64, startLocal: String, title: String, generation: String) throws -> StoredNote {
+    /// Record into a draft (note R16): it becomes the recording's note at the click's time, keeping its id and My notes,
+    /// and takes the recording's `title` only while its own is still `untitled`, checked in the same turn as the save, so a
+    /// name the user typed is never undone (note R18).
+    public func attachCapture(_ id: String, startMs: Int64, startLocal: String, title: String, untitled: String,
+                              generation: String) throws -> StoredNote {
         try update(id) { note in
             guard note.header.status == .ready, note.header.recorded.isEmpty, note.header.endMs == nil,
                   note.body.lines.isEmpty, note.body.speakers.isEmpty else { throw NoteFileError.invalid }
-            note.header.startMs = startMs; note.header.startLocal = startLocal; note.header.title = title
+            note.header.startMs = startMs; note.header.startLocal = startLocal
+            if note.header.title == untitled { note.header.title = title }
             note.header.stopSamples = nil; note.header.status = .recording
             note.header.sources = CaptureSource.allCases.map(SourceInfo.init)
             note.header.captureGeneration = generation; note.header.captureSequence = 0
@@ -252,8 +265,9 @@ public actor NoteStore {
     /// Undoes a start in which no source delivered sound, for a draft Record attached to: it is the draft it was, with the
     /// My notes typed meanwhile (note R16). A source that enrolled and then never started delivered none. The unstarted
     /// capture's WAVs, which hold no audio, go first, so the next Record can create them again; a failed removal throws and
-    /// leaves the note as it was.
-    public func revertUnstarted(_ id: String, to draft: NoteHeader) throws -> StoredNote {
+    /// leaves the note as it was. The draft's title comes back only while the note still has `recordingTitle`, the one
+    /// Record gave it: a name the user typed meanwhile stays (note R18).
+    public func revertUnstarted(_ id: String, to draft: NoteHeader, recordingTitle: String) throws -> StoredNote {
         let dir = try folder(id), remove = removeRetainedFile
         return try update(id) { note in
             guard draft.id == id, !note.header.sources.contains(where: \.received), note.header.status == .recording else {
@@ -262,19 +276,59 @@ public actor NoteStore {
             for source in CaptureSource.allCases where FileManager.default.fileExists(atPath: dir.appending(path: source.file).path) {
                 try remove(dir.appending(path: source.file))
             }
-            note.header.title = draft.title; note.header.startMs = draft.startMs; note.header.startLocal = draft.startLocal
+            if note.header.title == recordingTitle { note.header.title = draft.title }
+            note.header.startMs = draft.startMs; note.header.startLocal = draft.startLocal
             note.header.sources = draft.sources; note.header.recorded = []; note.header.status = .ready
             note.header.captureGeneration = nil; note.header.captureSequence = nil
             note.header.endMs = nil; note.header.stopSamples = nil
         }
     }
     /// Undoes a start in which no source delivered sound, for a note Record made (note R16, recording R25): it becomes a draft
-    /// titled `title`, with fresh sources, keeping its id and whatever My notes it holds, through `revertUnstarted`.
-    /// It is never removed, so text typed while the start was undone always has a note to save into.
-    public func draftUnstarted(_ id: String, title: String) throws -> StoredNote {
+    /// titled `title`, with fresh sources, keeping its id and whatever My notes it holds, through `revertUnstarted`, and
+    /// a name the user typed instead of `recordingTitle`. It is never removed, so text typed while the start was undone
+    /// always has a note to save into.
+    public func draftUnstarted(_ id: String, title: String, recordingTitle: String) throws -> StoredNote {
         var draft = try load(id).header
         draft.title = title; draft.sources = CaptureSource.allCases.map(SourceInfo.init)
-        return try revertUnstarted(id, to: draft)
+        return try revertUnstarted(id, to: draft, recordingTitle: recordingTitle)
+    }
+    /// The user's title, in any status (note R18): it changes only the title of the latest saved note, in one actor turn,
+    /// so neither the recording's nor the transcription's saves undo it, nor it theirs. A blank title is refused.
+    public func rename(_ id: String, to title: String) throws -> StoredNote {
+        guard !Self.blank(title) else { throw NoteFileError.invalid }
+        return try update(id) { $0.header.title = title }
+    }
+    /// The name the user gave a speaker of a ready note, for this note only (note R19); refused while the note records or
+    /// is written, as the transcription builds its speakers again then.
+    public func renameSpeaker(_ id: String, speaker: String, to name: String) throws -> StoredNote {
+        guard !Self.blank(name) else { throw NoteFileError.invalid }
+        return try update(id) { note in
+            guard note.header.status == .ready, let index = note.body.speakers.firstIndex(where: { $0.id == speaker }) else {
+                throw NoteFileError.invalid
+            }
+            note.body.speakers[index].name = name; note.body.edited = true
+        }
+    }
+    /// The words the user fixed in one line of a ready note (note R20). Its id, speaker and times stay: nothing else in
+    /// the note is made from the words.
+    public func editLine(_ id: String, line: String, text: String) throws -> StoredNote {
+        guard !Self.blank(text) else { throw NoteFileError.invalid }
+        return try update(id) { note in
+            guard note.header.status == .ready, let index = note.body.lines.firstIndex(where: { $0.id == line }) else {
+                throw NoteFileError.invalid
+            }
+            note.body.lines[index].text = text; note.body.edited = true
+        }
+    }
+    private nonisolated static func blank(_ text: String) -> Bool { text.allSatisfy { $0.isWhitespace } }
+    /// Moves the note's folder, note.json and its recording, to the Trash, where Finder can put it back (note R17).
+    /// Refused while the note records or is written, checked in the same actor turn as the move, so every later save of it
+    /// fails instead of making the folder again. A move that fails deletes nothing. Returns where the Trash put it.
+    @discardableResult public func trash(_ id: String) throws -> URL? {
+        let dir = try folder(id)
+        let status = try readHeader(dir).status
+        guard status != .recording, status != .processing else { throw NoteFileError.invalid }
+        return try trashItem(dir)
     }
     public func saveReadyThenSweep(_ note: StoredNote, budget: Int64) throws -> RetentionResult {
         guard note.header.status == .ready else { throw NoteFileError.invalid }
@@ -417,10 +471,9 @@ extension NoteStore {
             guard revision >= 0, revision < Int.max else { throw RunStoreError.revisionOverflow }
             note.header.language = language; note.header.languageRevision = revision + 1
         }
-        note.header.schemaVersion = 2
         note.header.status = .processing; note.header.runGeneration = generation; note.header.runSequence = 0
         note.body.error = nil
-        try save(note)
+        note = try save(note)
         return (RunToken(id: id, generation: generation, languageRevision: note.header.languageRevision ?? 0), note)
     }
     public func runIsCurrent(_ token: RunToken) throws -> Bool {
@@ -435,6 +488,7 @@ extension NoteStore {
         return try update(token.id) { note in
             note.header.status = .ready; note.header.detectedLanguage = detected
             note.body.lines = transcript.lines; note.body.speakers = transcript.speakers; note.body.error = nil
+            note.body.edited = nil // the new transcript replaces the user's changes to the old one (note R20)
         }
     }
     /// Marks a current run failed, keeping its transcript and audio; a stale run changes nothing and gets nil.
@@ -454,10 +508,9 @@ extension NoteStore {
         guard Set(lines.map(\.id)).count == lines.count, lines.allSatisfy({ $0.id.hasPrefix(prefix) }) else {
             throw RunStoreError.invalidState
         }
-        note.header.schemaVersion = 2; note.header.liveSequence = sequence; note.body.speakers = speakers
+        note.header.liveSequence = sequence; note.body.speakers = speakers
         note.body.lines.removeAll { $0.id.hasPrefix(prefix) }
         note.body.lines = (note.body.lines + lines).sorted { ($0.startMs, $0.id) < ($1.startMs, $1.id) }
-        try save(note)
-        return note
+        return try save(note)
     }
 }

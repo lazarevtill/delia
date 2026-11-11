@@ -45,7 +45,7 @@ public enum NoteCodec {
         // version, else as JSONSerialization or the strict reader refuses it.
         let root: Any
         do { root = try JSONGuard.tree(wrapped) } catch { try checkVersion(wrapped); throw error }
-        if let version = ((root as? [String: Any])?["header"] as? [String: Any])?["schemaVersion"] as? Int64, version > 2 {
+        if let version = ((root as? [String: Any])?["header"] as? [String: Any])?["schemaVersion"] as? Int64, version > newest {
             throw NoteFileError.newer
         }
         struct Envelope: Decodable { let header: NoteHeader }
@@ -60,16 +60,21 @@ public enum NoteCodec {
     private static func checkVersion(_ data: Data) throws {
         parsed()
         if let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let header = root["header"] as? [String: Any], let version = header["schemaVersion"] as? Int, version > 2 {
+           let header = root["header"] as? [String: Any], let version = header["schemaVersion"] as? Int, version > newest {
             throw NoteFileError.newer
         }
     }
+    /// The newest envelope version this reader takes; a higher one is a newer Delia's.
+    public static let newest = 3
+    /// The version a note is written in: the oldest that holds it, so a note with no change of the user's to its
+    /// transcript stays readable by a Delia that reads only version 2.
+    public static func version(_ n: StoredNote) -> Int { n.body.edited == nil ? 2 : 3 }
     public static func validate(_ n: StoredNote) throws {
         let h = n.header
-        if h.schemaVersion > 2 { throw NoteFileError.newer }
+        if h.schemaVersion > newest { throw NoteFileError.newer }
         let runFieldsAbsent = h.languageRevision == nil && h.runGeneration == nil && h.runSequence == nil
             && h.liveSequence == nil && h.detectedLanguage == nil
-        guard (1...2).contains(h.schemaVersion), h.schemaVersion == 2 || runFieldsAbsent,
+        guard (1...newest).contains(h.schemaVersion), h.schemaVersion >= 2 || runFieldsAbsent, h.schemaVersion == 3 || n.body.edited == nil,
               [h.languageRevision, h.runSequence, h.liveSequence].allSatisfy({ $0.map { $0 >= 0 } ?? true }),
               h.runGeneration.map(validGeneration) ?? true, validID(h.id), h.startMs >= 0,
               h.endMs.map({ $0 >= h.startMs }) ?? true,

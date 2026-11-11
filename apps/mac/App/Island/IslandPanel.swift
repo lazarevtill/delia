@@ -93,4 +93,3 @@ func islandFrame(on screen: ScreenInfo, side: CGFloat, pillGap: CGFloat, pillHei
     let width = cardHeight > 0 ? max(top.width, cardWidth) : top.width
     return CGRect(x: top.midX - width / 2, y: top.minY - cardHeight, width: width, height: top.height + cardHeight)
 }
-
