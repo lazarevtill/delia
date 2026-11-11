@@ -55,7 +55,7 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     library.selection = .page(.home)
     #expect(library.focusMyNotes == nil)
     #expect(library.recordTarget == library.rows[0].id) // the draft stays the target from Home
-    let attached = try await store.attachCapture(library.rows[0].id, startMs: 5, startLocal: "x", title: "y", generation: "g")
+    let attached = try await store.attachCapture(library.rows[0].id, startMs: 5, startLocal: "x", title: "y", untitled: S.noteNew(), generation: "g")
     library.noteChanged(attached)
     #expect(library.recordTarget == nil)
 }

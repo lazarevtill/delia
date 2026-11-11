@@ -202,10 +202,10 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
         .deletingLastPathComponent().deletingLastPathComponent()
     let folder = root.appending(path: "shared/fixtures/mac-note")
     let rejected: [String: NoteFileError] = ["duplicate.json": .invalid, "newer.json": .newer, "v1-run-fields.json": .invalid,
-                                             "negative-sequence.json": .invalid, "bad-generation.json": .invalid]
-    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == (["valid.json", "valid-v2.json", "draft.json"] + rejected.keys).sorted())
+                                             "negative-sequence.json": .invalid, "bad-generation.json": .invalid, "v2-edited.json": .invalid]
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == (["valid.json", "valid-v2.json", "draft.json", "edited.json"] + rejected.keys).sorted())
     // Schema 1 is replayed as schema 1: reading never upgrades it.
-    for (name, version) in [("valid.json", 1), ("valid-v2.json", 2), ("draft.json", 2)] {
+    for (name, version) in [("valid.json", 1), ("valid-v2.json", 2), ("draft.json", 2), ("edited.json", 3)] {
         let data = try Data(contentsOf: folder.appending(path: name))
         let note = try NoteCodec.decode(data)
         #expect(note.header.schemaVersion == version)
@@ -213,13 +213,17 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
         #expect(try NoteCodec.encode(note, limit: 262144) == data)
     }
     let v2 = try NoteCodec.decode(Data(contentsOf: folder.appending(path: "valid-v2.json"))).header
+    // spec: note R19 R20: a renamed speaker and a fixed line, marked as the user's changes, in version 3.
+    let edited = try NoteCodec.decode(Data(contentsOf: folder.appending(path: "edited.json"))).body
+    #expect(edited.edited == true && edited.speakers.map(\.name) == ["Анна", "Борис"] && edited.lines[0].text == "Привет всем")
     #expect(v2.languageRevision == 3 && v2.runGeneration == "0F2B-run" && v2.runSequence == 5 && v2.liveSequence == 4 && v2.detectedLanguage == .ru)
     for (name, error) in rejected {
         let data = try Data(contentsOf: folder.appending(path: name))
         #expect(throws: error, "\(name)") { try NoteCodec.decode(data) }
         let header = data[..<data.firstIndex(of: 10)!]
-        // duplicate.json repeats a body key, so only the full reader can see it.
-        if name == "duplicate.json" { _ = try NoteCodec.header(header) }
+        // duplicate.json repeats a body key and v2-edited.json holds a body key of version 3, so only the full reader can
+        // see them.
+        if name == "duplicate.json" || name == "v2-edited.json" { _ = try NoteCodec.header(header) }
         else { #expect(throws: error, "\(name)") { try NoteCodec.header(header) } }
     }
 }
@@ -275,7 +279,7 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     let store = try NoteStore(dir: dir, headerLimit: 262144)
     let note = try await store.create(startMs: 8, title: "test", startLocal: "test")
     let url = try store.folder(note.header.id).appending(path: "note.json")
-    let bytes = Data(#"{"header":{"schemaVersion":3,"newField":0.5},"body":[1.25,null]}"#.utf8)
+    let bytes = Data(#"{"header":{"schemaVersion":4,"newField":0.5},"body":[1.25,null]}"#.utf8)
     try bytes.write(to: url)
     do { _ = try await store.load(note.header.id); Issue.record("newer must throw") }
     catch NoteFileError.newer {} catch { Issue.record("wrong error: \(error)") }
@@ -497,7 +501,7 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     try Data(String(decoding: v1, as: UTF8.self).replacingOccurrences(of: #""recorded""#, with: #""runSequence":1,"recorded""#).utf8).write(to: file)
     do { _ = try await store.load("1"); Issue.record("v1 with a run field accepted") } catch NoteFileError.invalid {}
     #expect(FileManager.default.fileExists(atPath: file.path + ".bad"))
-    let newer = Data(String(decoding: v1, as: UTF8.self).replacingOccurrences(of: #""schemaVersion":1"#, with: #""schemaVersion":3"#).utf8)
+    let newer = Data(String(decoding: v1, as: UTF8.self).replacingOccurrences(of: #""schemaVersion":1"#, with: #""schemaVersion":4"#).utf8)
     try newer.write(to: file)
     do { _ = try await store.load("1"); Issue.record("newer accepted") } catch NoteFileError.newer {}
     #expect(try await store.list().unreadable == 1)
@@ -534,7 +538,7 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(draft.header.status == .ready && draft.header.recorded.isEmpty && draft.body.lines.isEmpty)
     #expect(try await store.list().notes.map(\.id) == [draft.header.id])
     #expect(try await store.audioKept(draft.header) == false)
-    let attached = try await store.attachCapture(draft.header.id, startMs: 20, startLocal: "2026-11-06 09:01", title: "Meeting", generation: "g1")
+    let attached = try await store.attachCapture(draft.header.id, startMs: 20, startLocal: "2026-11-06 09:01", title: "Meeting", untitled: "draft", generation: "g1")
     #expect(attached.header.status == .recording && attached.header.startMs == 20 && attached.header.captureGeneration == "g1" && attached.header.title == "Meeting")
     // The unstarted capture's WAVs go with a revert, so the next Record can create them again; a refused revert keeps them.
     let wavs = try CaptureSource.allCases.map { try store.folder(draft.header.id).appending(path: $0.file) }
@@ -543,18 +547,18 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     try await store.participate(draft.header.id, generation: "g1", source: .microphone)
     var heard = SourceInfo(.microphone); heard.received = true
     _ = try await store.captureStatus(draft.header.id, generation: "g1", sequence: 1, sources: [heard, SourceInfo(.system)])
-    await #expect(throws: NoteFileError.self) { try await store.revertUnstarted(draft.header.id, to: draft.header) }
+    await #expect(throws: NoteFileError.self) { try await store.revertUnstarted(draft.header.id, to: draft.header, recordingTitle: "Meeting") }
     #expect(wavs.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
     var again = try await store.load(draft.header.id); again.header.sources = CaptureSource.allCases.map(SourceInfo.init); try await store.save(again)
-    let reverted = try await store.revertUnstarted(draft.header.id, to: draft.header)
+    let reverted = try await store.revertUnstarted(draft.header.id, to: draft.header, recordingTitle: "Meeting")
     #expect(!wavs.contains { FileManager.default.fileExists(atPath: $0.path) } && reverted.header.recorded.isEmpty)
     #expect(reverted.header.status == .ready && reverted.header.captureGeneration == nil && reverted.header.endMs == nil)
     #expect(reverted.header.title == "draft" && reverted.header.startMs == 10 && reverted.header.startLocal == "2026-11-06 09:00")
-    _ = try await store.attachCapture(draft.header.id, startMs: 30, startLocal: "2026-11-06 09:02", title: "Again", generation: "g2")
-    _ = try await store.revertUnstarted(draft.header.id, to: draft.header)
+    _ = try await store.attachCapture(draft.header.id, startMs: 30, startLocal: "2026-11-06 09:02", title: "Again", untitled: "draft", generation: "g2")
+    _ = try await store.revertUnstarted(draft.header.id, to: draft.header, recordingTitle: "Again")
     await #expect(throws: NoteFileError.self) {
         _ = try await store.update(draft.header.id) { $0.header.recorded = [.system] }
-        _ = try await store.attachCapture(draft.header.id, startMs: 40, startLocal: "x", title: "y", generation: "g3")
+        _ = try await store.attachCapture(draft.header.id, startMs: 40, startLocal: "x", title: "y", untitled: "draft", generation: "g3")
     }
     // The Mac envelope's draft fixture attaches as it is, keeping its id and My notes.
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -562,7 +566,7 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
         .deletingLastPathComponent().deletingLastPathComponent()
     try FileManager.default.createDirectory(at: store.folder("3"), withIntermediateDirectories: true)
     try FileManager.default.copyItem(at: root.appending(path: "shared/fixtures/mac-note/draft.json"), to: store.folder("3").appending(path: "note.json"))
-    let typed = try await store.attachCapture("3", startMs: 50, startLocal: "2026-11-06 09:03", title: "Meeting", generation: "g4")
+    let typed = try await store.attachCapture("3", startMs: 50, startLocal: "2026-11-06 09:03", title: "Meeting", untitled: "Новая заметка", generation: "g4")
     #expect(typed.header.id == "3" && typed.header.status == .recording && typed.body.myNotes == "Мои заметки до записи")
 }
 
@@ -581,7 +585,7 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     let empty = try await started(1), typed = try await started(2)
     _ = try await store.update(typed) { $0.body.myNotes = "Agenda" }
     for id in [empty, typed] {
-        let draft = try await store.draftUnstarted(id, title: "New note")
+        let draft = try await store.draftUnstarted(id, title: "New note", recordingTitle: "Meeting")
         #expect(draft.header.status == .ready && draft.header.recorded.isEmpty && draft.header.endMs == nil && draft.header.title == "New note")
         #expect(draft.header.captureGeneration == nil && draft.header.sources == CaptureSource.allCases.map(SourceInfo.init))
         #expect(!FileManager.default.fileExists(atPath: try store.folder(id).appending(path: CaptureSource.microphone.file).path))
@@ -591,14 +595,14 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     // A source that enrolled and never started delivered nothing: the note is a draft again, without it.
     let enrolled = try await started(4)
     _ = try await store.participate(enrolled, generation: "g4", source: .microphone)
-    let silent = try await store.draftUnstarted(enrolled, title: "New note")
+    let silent = try await store.draftUnstarted(enrolled, title: "New note", recordingTitle: "Meeting")
     #expect(silent.header.status == .ready && silent.header.recorded.isEmpty)
     // A note a source delivered sound into is refused, and stays as it was.
     let heard = try await started(5)
     _ = try await store.participate(heard, generation: "g5", source: .microphone)
     var received = SourceInfo(.microphone); received.received = true
     _ = try await store.captureStatus(heard, generation: "g5", sequence: 1, sources: [received, SourceInfo(.system)])
-    await #expect(throws: (any Error).self) { try await store.draftUnstarted(heard, title: "New note") }
+    await #expect(throws: (any Error).self) { try await store.draftUnstarted(heard, title: "New note", recordingTitle: "Meeting") }
     #expect(try await store.load(heard).header.status == .recording)
 }
 
@@ -682,4 +686,157 @@ private func leftAutoreleased(_ body: () throws -> Void) rethrows -> Int {
     #expect(try leftAutoreleased { _ = try NoteCodec.decode(data) } == 0)
     #expect(try leftAutoreleased { _ = try NoteCodec.header(data[..<data.firstIndex(of: 10)!]) } == 0)
     #expect(try leftAutoreleased { _ = try NoteCodec.encode(note, limit: 262144) } == 0)
+}
+
+/// A store whose Trash is a folder of the test's own, so no test ever fills the user's Trash.
+private func trashingStore(_ dir: DataDir, fail: Bool = false) throws -> (NoteStore, URL) {
+    let bin = dir.root.appending(path: "trash", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+    let store = try NoteStore(dir: dir, headerLimit: 262144, trashItem: { url in
+        if fail { throw CocoaError(.fileWriteNoPermission) }
+        let target = bin.appending(path: url.lastPathComponent)
+        try FileManager.default.moveItem(at: url, to: target)
+        return target
+    })
+    return (store, bin)
+}
+
+// spec: note R17: a note goes whole to the Trash, never while it records or is written; a failed move deletes nothing, and
+// a save that lands after the move never brings the folder back
+@Test func aNoteMovesWholeToTheTrashAndALateSaveNeverRecreatesIt() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, bin) = try trashingStore(dir)
+    let ready = try await savedNote(store, status: .ready, startMs: 1), id = ready.header.id
+    let moved = try #require(try await store.trash(id))
+    #expect(moved == bin.appending(path: id) && FileManager.default.fileExists(atPath: moved.appending(path: "note.json").path))
+    #expect(FileManager.default.fileExists(atPath: moved.appending(path: CaptureSource.microphone.file).path), "its recording goes too")
+    #expect(!FileManager.default.fileExists(atPath: try store.folder(id).path))
+    await #expect(throws: (any Error).self) { _ = try await store.update(id) { $0.body.myNotes = "late" } }
+    await #expect(throws: (any Error).self) { _ = try await store.rename(id, to: "late") }
+    #expect(!FileManager.default.fileExists(atPath: try store.folder(id).path), "a late save never recreates the folder")
+    #expect(try await store.list().notes.isEmpty)
+    #expect(try await store.sweep(budget: 0).changed.isEmpty)
+    #expect(try await store.recover(length: recordedSampleCount, reconcile: reconcileRecordedWav).pending.isEmpty)
+    // Refused while it records or is written; a failed note and a draft go.
+    for status in [NoteStatus.recording, .processing] {
+        let note = try await savedNote(store, status: status, startMs: status == .recording ? 2 : 3)
+        await #expect(throws: NoteFileError.self) { _ = try await store.trash(note.header.id) }
+        #expect(try await store.load(note.header.id) == note)
+    }
+    let failed = try await savedNote(store, status: .failed, startMs: 4)
+    _ = try await store.trash(failed.header.id)
+    let draft = try await store.create(startMs: 5, title: "New note", startLocal: "2026-11-11 09:00", status: .ready)
+    _ = try await store.trash(draft.header.id)
+    #expect(try await store.list().notes.map(\.id).sorted() == ["2", "3"])
+    // A move that fails deletes nothing.
+    let (refusing, _) = try trashingStore(dir, fail: true)
+    let kept = try await savedNote(refusing, status: .ready, startMs: 6)
+    await #expect(throws: CocoaError.self) { _ = try await refusing.trash(kept.header.id) }
+    #expect(try await refusing.load(kept.header.id) == kept)
+}
+
+// spec: note R18: a title saved while the recording's and the transcription's saves land: every one survives, in any order
+@Test func aTitleAndTheRecordingAndRunSavesNeverUndoEachOther() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    // While it records: a status save and a title save, both kept.
+    let recording = try await store.create(startMs: 1, title: "Call 10:00", startLocal: "2026-11-11 10:00")
+    _ = try await store.beginCapture(recording.header.id, generation: "g")
+    var heard = SourceInfo(.microphone); heard.received = true
+    async let status = store.captureStatus(recording.header.id, generation: "g", sequence: 1, sources: [heard, SourceInfo(.system)])
+    async let title = store.rename(recording.header.id, to: "Weekly sync")
+    _ = try await (status, title)
+    let both = try await store.load(recording.header.id)
+    #expect(both.header.title == "Weekly sync" && both.header.sources[0].received && both.header.captureSequence == 1)
+    // While it is written: the run's final save keeps the title, and the title keeps the transcript.
+    let processing = try await savedNote(store, status: .processing, startMs: 2)
+    let (token, _) = try await store.beginRun(processing.header.id, generation: "run", purpose: .stopped, length: recordedSampleCount)
+    let built = BuiltTranscript(speakers: processing.body.speakers, lines: [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1, text: "final")])
+    async let finished = store.finishRun(token, transcript: built, detected: .und)
+    async let renamed = store.rename(processing.header.id, to: "Planning")
+    _ = try await (finished, renamed)
+    let final = try await store.load(processing.header.id)
+    #expect(final.header.title == "Planning" && final.header.status == .ready && final.body.lines == built.lines && final.body.myNotes == "mine")
+    // A blank title is refused and changes nothing.
+    await #expect(throws: NoteFileError.self) { _ = try await store.rename(processing.header.id, to: " \n") }
+    #expect(try await store.load(processing.header.id) == final)
+}
+
+// spec: note R16 R18: Record's own title saves never undo a title the user typed: a renamed draft keeps its name when Record
+// attaches, and a start undone keeps a name typed while it opened
+@Test func recordNeverUndoesATitleTheUserTyped() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    // A draft renamed after Record read it: the attach keeps the name; one still untitled takes the recording's title.
+    let draft = try await store.create(startMs: 1, title: "New note", startLocal: "2026-11-11 09:00", status: .ready)
+    let read = try await store.load(draft.header.id).header
+    _ = try await store.rename(draft.header.id, to: "Budget")
+    let attached = try await store.attachCapture(draft.header.id, startMs: 2, startLocal: "2026-11-11 09:01", title: "Call 09:01",
+                                                 untitled: "New note", generation: "g1")
+    #expect(attached.header.title == "Budget")
+    // Undone, from the draft as Record read it: the name stays, as it is not the one Record gives.
+    let reverted = try await store.revertUnstarted(draft.header.id, to: read, recordingTitle: "Call 09:01")
+    #expect(reverted.header.title == "Budget" && reverted.header.status == .ready)
+    // Untitled, it takes the recording's title, and an undone start gives the draft's own back.
+    let other = try await store.create(startMs: 3, title: "New note", startLocal: "2026-11-11 09:02", status: .ready)
+    let named = try await store.attachCapture(other.header.id, startMs: 4, startLocal: "2026-11-11 09:03", title: "Call 09:03",
+                                              untitled: "New note", generation: "g2")
+    #expect(named.header.title == "Call 09:03")
+    #expect(try await store.revertUnstarted(other.header.id, to: other.header, recordingTitle: "Call 09:03").header.title == "New note")
+    // A note Record made: renamed while it opened, it becomes a draft with that name; untouched, "New note".
+    for (ms, typed) in [(Int64(10), "Interview" as String?), (11, nil)] {
+        let made = try await store.create(startMs: ms, title: "Call 10:00", startLocal: "2026-11-11 10:00")
+        _ = try await store.beginCapture(made.header.id, generation: "g\(ms)")
+        if let typed { _ = try await store.rename(made.header.id, to: typed) }
+        let undone = try await store.draftUnstarted(made.header.id, title: "New note", recordingTitle: "Call 10:00")
+        #expect(undone.header.title == (typed ?? "New note") && undone.header.status == .ready)
+    }
+}
+
+// spec: note R19 R20: a ready note's speaker names and line words change in place, marked as the user's changes; never
+// while it records or is written; the next transcript replaces them and the mark
+@Test func speakerNamesAndLineWordsChangeOnlyInAReadyNote() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let note = try await savedNote(store, status: .ready), id = note.header.id
+    #expect(note.body.edited == nil)
+    let named = try await store.renameSpeaker(id, speaker: "me", to: "Anna")
+    #expect(named.body.speakers[0].name == "Anna" && named.body.speakers[0].id == "me" && named.body.edited == true)
+    #expect(named.body.lines == note.body.lines && named.body.myNotes == "mine")
+    let fixed = try await store.editLine(id, line: "old", text: "the right words")
+    #expect(fixed.body.lines == [NoteLine(id: "old", speaker: "me", startMs: 0, endMs: 1, text: "the right words")])
+    #expect(fixed.body.speakers == named.body.speakers && fixed.header == named.header)
+    // Written as version 3, the version that holds the mark, and read back as it is.
+    let file = try store.folder(id).appending(path: "note.json")
+    #expect(named.header.schemaVersion == 3)
+    #expect(try NoteCodec.header(Data(contentsOf: file).prefix { $0 != 10 }).schemaVersion == 3)
+    #expect(try await store.load(id) == fixed)
+    // Refused: an unknown speaker or line, a blank name or text, and a note that is not ready.
+    for refused in [{ try await store.renameSpeaker(id, speaker: "p9", to: "x") }, { try await store.editLine(id, line: "l9", text: "x") },
+                    { try await store.renameSpeaker(id, speaker: "me", to: "  ") }, { try await store.editLine(id, line: "old", text: "\n") }] {
+        await #expect(throws: NoteFileError.self) { _ = try await refused() }
+    }
+    for status in [NoteStatus.recording, .processing, .failed] {
+        let other = try await savedNote(store, status: status, startMs: 10 + Int64(status == .recording ? 0 : status == .processing ? 1 : 2))
+        await #expect(throws: NoteFileError.self) { _ = try await store.renameSpeaker(other.header.id, speaker: "me", to: "Anna") }
+        await #expect(throws: NoteFileError.self) { _ = try await store.editLine(other.header.id, line: "old", text: "x") }
+        #expect(try await store.load(other.header.id) == other)
+    }
+    // The next transcript replaces the changes and the mark, and the note is version 2 again.
+    let (token, _) = try await store.beginRun(id, generation: "again", purpose: .retranscribe(.auto), length: recordedSampleCount)
+    let built = BuiltTranscript(speakers: note.body.speakers, lines: [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1, text: "new")])
+    let again = try await store.finishRun(token, transcript: built, detected: .und)
+    #expect(again.body.edited == nil && again.body.speakers[0].name == "Me" && again.header.schemaVersion == 2)
+    #expect(try NoteCodec.header(Data(contentsOf: file).prefix { $0 != 10 }).schemaVersion == 2)
+    // Version 1 and 2 notes cannot hold the mark.
+    var marked = again; marked.body.edited = true
+    for version in [1, 2] {
+        marked.header.schemaVersion = version
+        if version == 1 { marked.header.languageRevision = nil; marked.header.runGeneration = nil; marked.header.runSequence = nil; marked.header.liveSequence = nil; marked.header.detectedLanguage = nil }
+        #expect(throws: NoteFileError.invalid) { try NoteCodec.validate(marked) }
+    }
 }
