@@ -18,7 +18,7 @@ struct TranscriptView: View {
     @State private var naming: String?
     @State private var editingLine: String?
     /// The words typed in the open edit, kept as they are typed without laying anything out, so it can be finished from
-    /// outside the row (`UIState.finishEdit`).
+    /// outside the row (`UIState.openEdits`).
     @State private var typed = Typed()
     final class Typed { var text = "" }
     /// The AppKit scroll view the transcript is hosted in; restores scroll it directly.
@@ -41,7 +41,8 @@ struct TranscriptView: View {
         let field = hexColor(mode.surface), outline = hexColor(contrast == .increased ? mode.text : mode.accent)
         let box = typed
         let actions = LineActions(edit: { id in keepingPlace { editingLine = id } }, end: endEdit, typed: { (text: String) in box.text = text },
-                                  name: { naming = $0 }, rename: renameSpeaker)
+                                  name: { naming = $0 }, rename: renameSpeaker,
+                                  register: { [ui = runtime.ui, noteID] kind, finish in ui.openEdits[kind + " " + noteID] = finish })
         // Read here, so a restore re-renders the rows and every one measures again with the new generation.
         let generation = viewport.restoreGeneration, openGeneration = viewport.openGeneration
         ScrollView {
@@ -82,11 +83,13 @@ struct TranscriptView: View {
             }
         }
         .onAppear { shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: model.lines) }
-        .onDisappear { shown = false; runtime.ui.finishEdit[noteID] = nil }
-        .onChange(of: noteID) { old, _ in runtime.ui.finishEdit[old] = nil; naming = nil; editingLine = nil; viewport.open(noteID, lines: model.lines) }
+        .onDisappear { shown = false; runtime.ui.openEdits["line " + noteID] = nil }
+        .onChange(of: noteID) { old, _ in
+            runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; viewport.open(noteID, lines: model.lines)
+        }
         // While an edit is open, Transcribe Again can finish it first.
         .onChange(of: editingLine, initial: true) {
-            if editingLine == nil { runtime.ui.finishEdit[noteID] = nil } else { runtime.ui.finishEdit[noteID] = { finishOpenEdit() } }
+            if editingLine == nil { runtime.ui.openEdits["line " + noteID] = nil } else { runtime.ui.openEdits["line " + noteID] = { finishOpenEdit() } }
         }
         // Transcribe Again or a new run takes the transcript: an edit still open goes unsaved, as the store would refuse it.
         .onChange(of: editable) { if !editable { naming = nil; editingLine = nil } }
@@ -193,9 +196,12 @@ struct TranscriptView: View {
 @MainActor final class LineActions {
     let edit: (String) -> Void, end: (NoteLine, String) -> Void, typed: (String) -> Void, name: (String?) -> Void
     let rename: (NoteSpeaker, String) -> Void
+    /// Registers how an open field ends, or that it closed (`UIState.openEdits`).
+    let register: (String, (@MainActor () -> Void)?) -> Void
     init(edit: @escaping (String) -> Void, end: @escaping (NoteLine, String) -> Void, typed: @escaping (String) -> Void,
-         name: @escaping (String?) -> Void, rename: @escaping (NoteSpeaker, String) -> Void) {
-        self.edit = edit; self.end = end; self.typed = typed; self.name = name; self.rename = rename
+         name: @escaping (String?) -> Void, rename: @escaping (NoteSpeaker, String) -> Void,
+         register: @escaping (String, (@MainActor () -> Void)?) -> Void) {
+        self.edit = edit; self.end = end; self.typed = typed; self.name = name; self.rename = rename; self.register = register
     }
 }
 
@@ -266,7 +272,7 @@ private struct LineRow: View, Equatable {
             Button { actions.name(line.id) } label: { label }
                 .buttonStyle(.plain).help(S.noteSpeakerRename())
                 .popover(isPresented: Binding(get: { naming }, set: { if !$0 { actions.name(nil) } }), arrowEdge: .bottom) {
-                    SpeakerNameField(speaker: speaker) { actions.rename(speaker, $0) }
+                    SpeakerNameField(speaker: speaker, save: { actions.rename(speaker, $0) }, register: { actions.register("speaker", $0) })
                 }
         } else { label }
     }
@@ -304,25 +310,34 @@ private struct LineMenu: ViewModifier {
 }
 
 /// Rename speaker's field: Return saves the name typed, or, when it is empty, the name Delia gives by itself; Esc or a
-/// click outside closes it unsaved.
+/// click outside closes it unsaved. While it is open, Quit can end it as Return would.
 private struct SpeakerNameField: View {
     let speaker: NoteSpeaker
     let save: (String) -> Void
+    let register: ((@MainActor () -> Void)?) -> Void
     @State private var name = ""
+    /// The name as typed, recorded by the field's binding as each change is made, for Quit.
+    @State private var typed = TranscriptView.Typed()
     @FocusState private var focused: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField(S.noteSpeakerName(), text: $name)
+            TextField(S.noteSpeakerName(), text: Binding(get: { name }, set: { name = $0; typed.text = $0 }))
                 .textFieldStyle(.roundedBorder).focused($focused)
-                .onSubmit {
-                    let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                    save(typed.isEmpty ? automaticSpeakerName(speaker.id) : typed)
-                }
+                .onSubmit { submit(name) }
             Text(S.noteSpeakerHint(automaticSpeakerName(speaker.id))).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(width: 240).padding(12)
-        .onAppear { name = speaker.name; focused = true }
+        .onAppear {
+            name = speaker.name; typed.text = speaker.name; focused = true
+            let typed = typed
+            register { submit(typed.text) }
+        }
+        .onDisappear { register(nil) }
+    }
+    private func submit(_ text: String) {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        save(name.isEmpty ? automaticSpeakerName(speaker.id) : name)
     }
 }
 

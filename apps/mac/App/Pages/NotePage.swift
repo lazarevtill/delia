@@ -183,7 +183,10 @@ private struct TitleField: View {
             .focused($focused)
             .onSubmit { focused = false }
             .onExitCommand { draft = before; focused = false }
-            .onChange(of: focused) { if focused { editingID = header.id; before = header.title } else { commit() } }
+            .onChange(of: focused) {
+                // While it is open, Quit can end it as Return would.
+                if focused { editingID = header.id; before = header.title; runtime.ui.openEdits["title"] = { commit() } } else { commit() }
+            }
             .onChange(of: header.title) { if editingID == nil { draft = header.title } }
             .onChange(of: header.id, initial: true) { _, id in
                 commit(); draft = header.title
@@ -194,7 +197,7 @@ private struct TitleField: View {
     }
     private func commit() {
         guard let id = editingID else { return }
-        editingID = nil
+        editingID = nil; runtime.ui.openEdits["title"] = nil
         let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title != before else { if id == header.id { draft = header.title }; return }
         if id == header.id { draft = title }
@@ -231,7 +234,7 @@ func transcriptEditable(_ header: NoteHeader, closed: Set<String> = []) -> Bool 
                                 start: @MainActor () async throws -> Void) async throws {
     guard ui.transcriptClosed.insert(id).inserted else { return } // a request for this note is still deciding
     defer { ui.transcriptClosed.remove(id) }
-    ui.finishEdit[id]?()
+    ui.openEdits["line " + id]?()
     await saver.flush()
     if try await store.load(id).body.edited == true, !(await ask()) { return }
     try await start()

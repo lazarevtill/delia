@@ -15,9 +15,11 @@ enum QuitChoice { case retry, quitAnyway }
 }
 
 /// Whether Quit has anything to wait for: a recording, settings changes still being saved and applied, My notes, or a
-/// title, speaker or line change being saved.
+/// title, speaker or line change being saved. A title, a line's words or a speaker's name still being typed ends first,
+/// as Return would end it, so its save is queued and counted (note R12, R18 to R20).
 @MainActor func quitMustWait(_ runtime: AppRuntime) -> Bool {
-    runtime.recording.state != .idle || !runtime.settingsWork.isEmpty || runtime.saver.hasPending
+    runtime.ui.finishEdits()
+    return runtime.recording.state != .idle || !runtime.settingsWork.isEmpty || runtime.saver.hasPending
 }
 
 /// Quit's wait: a recording stops and ends, the settings changes are saved and applied, then My notes are saved

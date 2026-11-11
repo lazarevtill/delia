@@ -265,4 +265,53 @@ import Testing
         }
         #expect(try await store.load(id).body.lines[3].text == "Line three, fixed")
     }
+
+    // spec: note R12 R18 R19 R20: Quit ends a title, a line's words and a speaker's name still being typed, as Return would,
+    // and waits for their saves, with no My notes text pending. Typed through the fields' own editors and asked through
+    // Quit's own steps (`quitMustWait`, `settleBeforeQuit`); no input is sent.
+    @Test(.timeLimit(.minutes(1))) func quitSavesTheEditsStillBeingTyped() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 9000
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true), NoteSpeaker(id: "p2", name: "Person 2", color: 1, isMe: false)]
+        note.body.lines = (0..<6).map { (n: Int) -> NoteLine in
+            let start = Int64(n * 1000)
+            return NoteLine(id: "l\(n)", speaker: n % 2 == 0 ? "me" : "p2", startMs: start, endMs: start + 400, text: "Line \(n)")
+        }
+        try await store.save(note)
+        let id = note.header.id
+        await runtime.library.reload(); await runtime.library.select(id)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func typeInto(_ target: NSWindow, from old: String, _ text: String) async throws {
+            try await until { (target.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == old } ?? false }
+            let editor = try #require(target.firstResponder as? NSTextView)
+            editor.selectAll(nil); editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            #expect(!runtime.saver.hasPending, "the words are only in the field")
+        }
+        func quit() async {
+            #expect(quitMustWait(runtime), "Quit has the open edit to save")
+            #expect(await settleBeforeQuit(runtime: runtime) { Issue.record("asked about My notes"); return .quitAnyway })
+        }
+        // The title.
+        runtime.library.rename(id)
+        try await typeInto(window, from: "t", "Title at Quit")
+        await quit()
+        #expect(try await store.load(id).header.title == "Title at Quit")
+        // A line's words.
+        try await until { accessibilityNodes(window).contains { $0.label.hasPrefix("0:02,") } }
+        #expect(performAccessibilityAction(window, label: "0:02", action: S.noteLineEdit()))
+        try await typeInto(window, from: "Line 2", "Line two at Quit")
+        await quit()
+        #expect(try await store.load(id).body.lines[2].text == "Line two at Quit")
+        // A speaker's name, in its popover.
+        #expect(performAccessibilityAction(window, label: "0:01", action: S.noteSpeakerRename()))
+        try await until { NSApp.windows.contains { $0 !== window && $0.isVisible && String(describing: type(of: $0)).contains("Popover") } }
+        let popover = try #require(NSApp.windows.first { $0 !== window && $0.isVisible && String(describing: type(of: $0)).contains("Popover") })
+        try await typeInto(popover, from: "Person 2", "Anna")
+        await quit()
+        #expect(try await store.load(id).body.speakers.first { $0.id == "p2" }?.name == "Anna")
+    }
 }
