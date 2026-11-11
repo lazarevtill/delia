@@ -2,17 +2,20 @@ import AppKit
 
 enum QuitChoice { case retry, quitAnyway }
 
-/// Quit never silently loses text: every pending My notes buffer is flushed; while one still fails, the user chooses
-/// Retry or Quit Anyway. Returns true when the app may terminate.
+/// Quit never silently loses text: every pending My notes buffer is flushed, after the title, speaker and line changes
+/// already asked for are saved; while a My notes save still fails, the user chooses Retry or Quit Anyway. Returns true
+/// when the app may terminate.
 @MainActor func flushBeforeQuit(saver: NoteSaver, ask: () -> QuitChoice) async -> Bool {
     while true {
         await saver.flush()
         guard saver.hasPending else { return true }
+        if saver.changes > 0 { continue } // a change asked for during the wait: wait for it too; only My notes ask
         if ask() == .quitAnyway { return true }
     }
 }
 
-/// Whether Quit has anything to wait for: a recording, settings changes still being saved and applied, or My notes.
+/// Whether Quit has anything to wait for: a recording, settings changes still being saved and applied, My notes, or a
+/// title, speaker or line change being saved.
 @MainActor func quitMustWait(_ runtime: AppRuntime) -> Bool {
     runtime.recording.state != .idle || !runtime.settingsWork.isEmpty || runtime.saver.hasPending
 }

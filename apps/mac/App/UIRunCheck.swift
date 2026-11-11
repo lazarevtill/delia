@@ -396,8 +396,8 @@ struct UICheckConfig: Decodable {
     // MARK: Rename and Move to Trash
 
     /// Renames one synthetic note and moves another to the Trash through the rows' own accessibility actions, the title
-    /// field's own value and the question's own button, then reads the list. The Trash is the one of the check's own data
-    /// folder's volume, and the check takes back out of it only the folder it put there.
+    /// field's own editor and the question's own button, then reads the list. A check launch's Trash is a folder in its own
+    /// data folder (`checkTrash`), so the user's Trash is never touched.
     private func edit(count: Int) async throws {
         let renamed = String((count - 1) * 1000), trashed = String((count - 2) * 1000), store = runtime.recording.store
         let oldTitle = "Synthetic \(count - 1)", newTitle = "Synthetic renamed", gone = "Synthetic \(count - 2)"
@@ -406,6 +406,14 @@ struct UICheckConfig: Decodable {
         guard let w = window() else { throw UICheckFailure.step("edit-window") }
         try require(performAccessibilityAction(w, label: oldTitle, action: S.noteRename()), "rename-action")
         try await until("rename-focus") { runtime.library.selected?.header.id == renamed && w.firstResponder is NSTextView }
+        // While the title has the cursor, the menu's Move to Trash is off and has no ⌘⌫, so the key stays with the text.
+        // Each menu is brought up to date as AppKit does before it opens or matches a key: its delegate's update, then validation.
+        func trashItem() -> NSMenuItem? {
+            for menu in [NSApp.mainMenu].compactMap({ $0 }) + menuItems(NSApp.mainMenu).compactMap(\.submenu) { menu.delegate?.menuNeedsUpdate?(menu) }
+            NSApp.mainMenu?.update()
+            return menuItems(NSApp.mainMenu).first { $0.title == S.noteTrash() }
+        }
+        try await until("trash-menu-typing") { trashItem().map { !$0.isEnabled && $0.keyEquivalent.isEmpty } ?? false }
         // The title field's own editor takes the new title through its text input, as the keyboard's typing does; no
         // event is posted.
         guard let editor = w.firstResponder as? NSTextView else { throw UICheckFailure.step("rename-editor") }
@@ -414,6 +422,14 @@ struct UICheckConfig: Decodable {
         w.makeFirstResponder(nil) // clicking away saves
         try await until("rename-saved") { runtime.library.rows.first { $0.id == renamed }?.header.title == newTitle && w.title == newTitle }
         try require(try await store.load(renamed).header.title == newTitle, "rename-stored")
+        // Without a cursor in text the item is on, with ⌘⌫, and choosing it asks about the Trash; Cancel keeps the note.
+        try await until("trash-menu-on") { trashItem().map { $0.isEnabled && $0.keyEquivalent == "\u{8}" } ?? false }
+        guard let item = trashItem(), let menu = item.menu else { throw UICheckFailure.step("trash-menu-item") }
+        menu.performActionForItem(at: menu.index(of: item))
+        try await until("trash-menu-ask") { w.attachedSheet.map { UIRunCheckRules.shows(read(accessibilityNodes($0)), newTitle) } ?? false }
+        try require(w.attachedSheet.map { pressAccessibilityElement($0, label: S.noteCancel()) } ?? false, "trash-menu-cancel")
+        try await until("trash-menu-kept") { w.attachedSheet == nil && runtime.library.trashAsked == nil }
+        try require(FileManager.default.fileExists(atPath: try store.folder(renamed).appending(path: "note.json").path), "trash-menu-cancelled")
         runtime.library.selection = .page(.notes)
         // The list itself, drawn again: only it shows the other note's title.
         try await until("rename-list") { let all = nodes(); return UIRunCheckRules.shows(all, gone) && UIRunCheckRules.shows(all, newTitle) && !UIRunCheckRules.shows(all, oldTitle) }
@@ -428,19 +444,9 @@ struct UICheckConfig: Decodable {
         try accessibilityTree(w).write(to: report.appending(path: "edit-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "edit.png"))
         try require(runtime.library.rows.count == count + 3 && !runtime.library.trashFailed, "trash-rows")
-        try takeBackFromTrash(trashed, title: gone)
-    }
-    /// The synthetic note's folder in the Trash, found by its id and its own title, is removed again, so the owner's Trash
-    /// keeps nothing of the check; anything else there is left alone.
-    private func takeBackFromTrash(_ id: String, title: String) throws {
-        let trash = try FileManager.default.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: try runtime.recording.store.folder(id).deletingLastPathComponent(), create: false)
-        let names = try FileManager.default.contentsOfDirectory(atPath: trash.path).filter { $0 == id || $0.hasPrefix(id + " ") }
-        let ours = names.map { trash.appending(path: $0, directoryHint: .isDirectory) }.filter { folder in
-            guard let data = try? Data(contentsOf: folder.appending(path: "note.json")), let note = try? NoteCodec.decode(data) else { return false }
-            return note.header.id == id && note.header.title == title && note.header.startLocal == "2026-11-06 10:00"
-        }
-        try require(ours.count >= 1, "trash-found")
-        for folder in ours { try FileManager.default.removeItem(at: folder) }
+        // The check's own Trash, in its data folder, holds the whole note; the user's Trash is never touched.
+        let bin = folder.deletingLastPathComponent().deletingLastPathComponent().appending(path: "check-trash/\(trashed)/note.json")
+        try require((try? NoteCodec.decode(Data(contentsOf: bin)))?.header.title == gone, "trash-folder")
     }
 
     // MARK: The app's menu

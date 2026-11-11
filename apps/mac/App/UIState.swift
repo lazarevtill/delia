@@ -8,6 +8,10 @@ import Observation
     var showTranscript = true
     /// What the last note action said (an export, a failed Retry); cleared when another note shows.
     var noteMessage = ""
+    /// Text has the cursor in the key window (`TextFocus`): the menu's Move to Trash is off and leaves ⌘⌫ to the text.
+    var textFocused = false
+    /// The notes whose transcript takes no change of the user's while Transcribe Again decides and is admitted (note R20).
+    var transcriptClosed: Set<String> = []
     /// The note whose controls show the headphones tip now (recording R41; `AppRuntime.tipAppeared`).
     var tipNote: String?
     /// The notes that showed it during this launch, at once; `settings.json` keeps them for the next, in its turn.

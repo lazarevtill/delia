@@ -44,6 +44,17 @@ import Observation
     private var trashed: Set<String> = []
     /// Set by the app: what was not saved yet of a note moved to the Trash is dropped.
     var didTrash: (String) -> Void = { _ in }
+    /// Set by the app: a failed Stop still holds this note's capture files (`RecordingController.retainsCapture`).
+    var captureRetained: (String) -> Bool = { _ in false }
+    /// Why Move to Trash is not offered for this note, as its help text, or nil when it is (note R17): it records, it is
+    /// being written, or a failed Stop still holds its files.
+    func trashRefusal(_ header: NoteHeader) -> String? {
+        switch header.status {
+        case .recording: S.noteTrashRecording()
+        case .processing: S.noteTrashWriting()
+        case .ready, .failed: captureRetained(header.id) ? S.noteTrashSaving() : nil
+        }
+    }
     private var loadTask: Task<Void, Never>?
     var selection: Selection? {
         didSet {
@@ -165,6 +176,8 @@ import Observation
     /// written. Its row goes at once, what was not saved yet of it is dropped, and a page showing it moves to the next
     /// note, else the one before, else Notes. A move that fails changes nothing and the window says so.
     func trash(_ id: String) async {
+        // The store refuses what records or is written; the app alone knows a failed Stop still holds the files.
+        guard let row = rows.first(where: { $0.id == id }), trashRefusal(row.header) == nil else { trashFailed = true; return }
         do { try await store.trash(id) }
         catch { trashFailed = true; appLog.error("note-trash-failed \((error as NSError).code, privacy: .public)"); return }
         let index = rows.firstIndex { $0.id == id } // after the move, as a new note may have come first meanwhile
@@ -187,14 +200,6 @@ import Observation
 /// A draft: ready, never recorded (note R16).
 func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.recorded.isEmpty && header.endMs == nil }
 
-/// Why Move to Trash is not offered for this note, as its help text, or nil when it is (note R17).
-func trashRefusal(_ header: NoteHeader) -> String? {
-    switch header.status {
-    case .recording: S.noteTrashRecording()
-    case .processing: S.noteTrashWriting()
-    case .ready, .failed: nil
-    }
-}
 
 /// The app's composition of the notes list: each durable change the recording controller, the transcription or the
 /// My notes saver publishes reaches the list and the recording feed, which also names the recording note for live
@@ -218,6 +223,7 @@ func trashRefusal(_ header: NoteHeader) -> String? {
     island.hoverCardChanged = { live.hoverCard($0) }
     library.didSelect = { transcription.select($0) }
     library.didTrash = { saver.forget($0) }
+    library.captureRetained = { recording.retainsCapture(of: $0) }
     recording.noteChanged = publish
     transcription.noteSaved = publish
     saver.saved = publish

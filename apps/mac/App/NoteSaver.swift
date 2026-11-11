@@ -31,7 +31,10 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
 
     /// What the editor shows for a note: the unsaved buffer wins over the stored body, so reopening never regresses.
     func text(for id: String, stored: String) -> String { buffers[id]?.text ?? stored }
-    var hasPending: Bool { buffers.values.contains { $0.revision != $0.saved } }
+    /// My notes not saved yet, or a change asked for and not yet saved or refused, which Quit waits for too.
+    var hasPending: Bool { changes > 0 || buffers.values.contains { $0.revision != $0.saved } }
+    /// The changes asked for whose save has not ended, counted when asked, before any suspension.
+    private(set) var changes = 0
 
     /// A keystroke; hydrating the editor with the stored text is not typing and does not call this.
     func typed(id: String, text: String) {
@@ -75,17 +78,20 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
             }
         }
     }
-    /// A change the user made in one go (note R18 to R20): saved after every save before it in the one chain, so two
-    /// changes of one note never land out of order, and published as written. Nil when the save failed; the log keeps why.
-    func change(_ write: @escaping @MainActor () async throws -> StoredNote) async -> StoredNote? {
+    /// A change the user made in one go (note R18 to R20), queued at once, so Quit counts it from the moment it is asked
+    /// for: saved after every save before it in the one chain, so two changes of one note never land out of order, and
+    /// published as written. The task gives the note as written, or nil when the save failed; the log keeps why.
+    @discardableResult func change(_ write: @escaping @MainActor () async throws -> StoredNote) -> Task<StoredNote?, Never> {
         let previous = saving
+        changes += 1
         let task = Task { () -> StoredNote? in
+            defer { changes -= 1 }
             await previous?.value
             do { let written = try await write(); saved(written); return written }
             catch { appLog.error("note-change-failed \((error as NSError).code, privacy: .public)"); return nil }
         }
         saving = Task { _ = await task.value }
-        return await task.value
+        return task
     }
     /// The note went to the Trash (note R17): what was not saved yet of it is dropped, never written, and nothing says its
     /// save failed.

@@ -149,7 +149,7 @@ struct TranscriptView: View {
         guard let stamp = model.stamp(noteID) else { return }
         let saver = runtime.saver, ui = runtime.ui, model = model
         Task {
-            if let saved = await saver.change(write) { model.edited(saved, stamp: stamp) } else { ui.noteMessage = S.noteChangeFailed() }
+            if let saved = await saver.change(write).value { model.edited(saved, stamp: stamp) } else { ui.noteMessage = S.noteChangeFailed() }
         }
     }
     /// The AppKit scroll view SwiftUI hosts the transcript in. A restore scrolls it directly: a SwiftUI scroll position

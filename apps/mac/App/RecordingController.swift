@@ -320,6 +320,9 @@ import os
     /// A microphone or call-sound choice that could not be saved (recording R41).
     /// "The transcript comes next" is about the note just recorded: it goes once that note is ready or failed, where the
     /// note says the rest.
+    /// A Stop that did not finish holds its capture, whose files the next Record finishes; its note stays where it is
+    /// until then (note R17).
+    func retainsCapture(of id: String) -> Bool { incompleteSessions.contains { $0.recordingID == id } }
     func transcriptSettled(_ id: String) { if notice == .pending, lastID == id, state == .idle { notice = nil } }
     func choiceNotSaved() { notice = .choiceNotSaved }
     func choiceSaved() { if notice == .choiceNotSaved { notice = nil } }

@@ -254,7 +254,7 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     // Refused while it records: nothing changes, and the window says so.
     let recording = try await store.create(startMs: 9, title: "live", startLocal: "2026-11-11 10:00")
     library.noteChanged(recording)
-    #expect(trashRefusal(recording.header) == S.noteTrashRecording())
+    #expect(library.trashRefusal(recording.header) == S.noteTrashRecording())
     await library.trash(recording.header.id)
     #expect(library.trashFailed && library.rows.map(\.id) == [recording.header.id])
     #expect(try await store.load(recording.header.id) == recording)

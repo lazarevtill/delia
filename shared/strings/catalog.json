@@ -1026,6 +1026,13 @@
         "mac"
       ]
     },
+    "note.trash.saving": {
+      "en": "Delia is still saving this recording.",
+      "ru": "Delia ещё сохраняет эту запись.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "note.cancel": {
       "en": "Cancel",
       "ru": "Отменить",

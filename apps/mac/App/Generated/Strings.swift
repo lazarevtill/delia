@@ -1220,6 +1220,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func noteTrashSaving() -> String {
+        let en = "Delia is still saving this recording."
+        let ru = "Delia ещё сохраняет эту запись."
+        return pick(en, ru)
+    }
+
     static func noteCancel() -> String {
         let en = "Cancel"
         let ru = "Отменить"

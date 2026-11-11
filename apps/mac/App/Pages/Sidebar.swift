@@ -34,7 +34,7 @@ extension View {
             TrashButton(library: library, header: row.header)
         }
         .accessibilityAction(named: S.noteRename()) { library.rename(row.id) }
-        .accessibilityAction(named: S.noteTrash()) { if trashRefusal(row.header) == nil { library.trashAsked = row } }
+        .accessibilityAction(named: S.noteTrash()) { if library.trashRefusal(row.header) == nil { library.trashAsked = row } }
     }
 }
 

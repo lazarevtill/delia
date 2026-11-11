@@ -80,7 +80,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let dir: DataDir
             if let candidate { dir = try DataDir.at(candidate) }
             else { dir = try DataDir.system(identifier: app.identifier) }
-            let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+            // A check launch's notes go to a Trash in its own data folder, never the user's.
+            let store = candidate == nil ? try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+                : try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, trashItem: checkTrash(dir.root))
             let appSettings = AppSettings(dir: dir)
             let permissions = PermissionController(config: config, name: app.displayName)
             let modelSteps: ModelStepConfig = try bundled("model-steps-mac")
@@ -176,6 +178,8 @@ private struct TrayLabel: View {
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow?
     private var instanceCheckTask: Task<Void, Never>?
+    /// Whether text has the cursor, for the menu's Move to Trash (note R17).
+    private var textFocus: TextFocus?
     private var observers: [NSObjectProtocol] = []
     func applicationDidFinishLaunching(_ notification: Notification) {
         let runtime = AppRuntime.shared
@@ -188,6 +192,7 @@ private struct TrayLabel: View {
             }
         })
         runtime.gate.install { [weak self] in self?.showWindow() }
+        textFocus = TextFocus(window: { [weak self] in NSApp.keyWindow ?? self?.window }) { runtime.ui.textFocused = $0 }
         let synthetic = runtime.synthetic
         if !synthetic { runtime.setup.start() }
         runtime.installHotKey()
@@ -293,6 +298,7 @@ private struct TrayLabel: View {
         }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
+        textFocus?.follow() // a new window, key or not
     }
     /// Shows the window on note `id`, for the island and the menu's Open last note; a missing note ends in the page's
     /// error state.
