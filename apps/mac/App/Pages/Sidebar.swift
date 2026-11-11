@@ -2,14 +2,23 @@ import DeliaCore
 import DeliaStore
 import SwiftUI
 
-/// Home and Notes, nothing else (setup R13, R14): Setup and Settings are not pages. A note shows under Notes.
+/// Home and Notes (setup R13), then Settings at the bottom, which opens the Settings window: Setup and Settings are
+/// not pages (setup R23). A note shows under Notes.
 struct Sidebar: View {
     @Bindable var library: NotesLibrary
+    @Environment(\.openSettings) private var openSettings
     var body: some View {
         List(selection: Binding<Page?>(get: { library.selection?.sidebarPage ?? .home }, set: { library.selection = .page($0 ?? .home) })) {
             ForEach(Page.allCases) { page in Label(page.title, systemImage: page.symbol).tag(page) }
         }
         .accessibilityLabel(S.navLabel())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Divider()
+                Button { openSettings() } label: { Label(S.pageSettings(), systemImage: "gearshape") }
+                    .buttonStyle(.borderless).padding(.horizontal, 18).padding(.vertical, 12)
+            }
+        }
     }
 }
 

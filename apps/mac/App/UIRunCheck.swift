@@ -22,9 +22,10 @@ struct UICheckConfig: Decodable {
 
 @MainActor enum UIRunCheck {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
-                    show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?) async -> CaptureCheckOutcome {
+                    show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
+                    settings: @escaping @MainActor (() -> Void) -> Void) async -> CaptureCheckOutcome {
         await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings\n" }) {
-            let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window)
+            let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
                 // The step that did not hold, for the owner; the check's own names only. These writes never change the
@@ -48,6 +49,8 @@ struct UICheckConfig: Decodable {
 @MainActor private final class UIRun {
     let runtime: AppRuntime, report: URL, config: UICheckConfig, plain: PlainWords
     let show: @MainActor () -> Void, window: @MainActor () -> NSWindow?
+    /// Opens Settings as the menu-bar menu's Settings does, with the opener it is given.
+    let showSettings: @MainActor (() -> Void) -> Void
     private(set) var step = "start"
     /// The transcript's and the viewport's state, for a failure's report: ids, counts and positions only.
     var state: String {
@@ -67,8 +70,9 @@ struct UICheckConfig: Decodable {
     private var viewport: TranscriptViewport { runtime.viewport }
 
     init(runtime: AppRuntime, report: URL, config: UICheckConfig, plain: PlainWords,
-         show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?) {
+         show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?, settings: @escaping @MainActor (() -> Void) -> Void) {
         self.runtime = runtime; self.report = report; self.config = config; self.plain = plain; self.show = show; self.window = window
+        self.showSettings = settings
     }
 
     func all(scale: Bool) async throws {
@@ -104,7 +108,7 @@ struct UICheckConfig: Decodable {
     // MARK: The welcome screen and Home
 
     /// A new data folder opens on the welcome screen, with no sidebar; Get started, pressed through its own accessibility
-    /// action, leads to Home: the Record button, the sidebar's Home and Notes, and no step list, Setup or Settings.
+    /// action, leads to Home: the Record button, the sidebar's Home, Notes and Settings button, and no step list or Setup.
     private func welcome() async throws {
         try require(!runtime.appSettings.value.welcomed, "welcome-fresh")
         show()
@@ -119,12 +123,13 @@ struct UICheckConfig: Decodable {
             let all = nodes()
             return all.contains { $0.role == "AXButton" && $0.label == S.recordStart() } && UIRunCheckRules.shows(all, S.homeRecent())
                 && UIRunCheckRules.shows(all, S.pageHome()) && UIRunCheckRules.shows(all, S.pageNotes())
+                && all.contains { $0.role == "AXButton" && $0.label == S.pageSettings() }
         }
         let all = nodes()
         let steps = [S.setupStepOsVersion(), S.setupStepFreeSpace(), S.setupStepDownloadSpeech(), S.setupStepLoadParakeet(),
                      S.setupStepMicTest(), S.setupStepSystemAudioTest(), S.setupStateRunning(), S.setupActionRunAgain()]
         try require(steps.allSatisfy { !UIRunCheckRules.shows(all, $0) }, "home-no-steps")
-        try require(!all.contains { [S.pageSettings(), S.pageSetup(), S.setupTitle()].contains($0.label) }, "home-no-setup")
+        try require(!all.contains { [S.pageSetup(), S.setupTitle()].contains($0.label) }, "home-no-setup")
         try require(runtime.appSettings.value.welcomed, "welcome-kept")
         if let w = window() {
             try accessibilityTree(w).write(to: report.appending(path: "home-tree.txt"), atomically: true, encoding: .utf8)
@@ -305,11 +310,13 @@ struct UICheckConfig: Decodable {
         await runtime.library.select(id)
         try await until(name) { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
     }
-    /// Settings is its own window, opened by the app menu's ⌘, item: Recording, Shortcut, General and Troubleshooting,
-    /// whose steps stay closed away while none failed.
+    /// Settings is its own window, opened by the sidebar's Settings button, found in the window's accessibility tree and
+    /// pressed through its own action: Recording, Shortcut, General and Troubleshooting, whose steps stay closed away
+    /// while none failed.
     private func settings() async throws {
-        step = "settings-open"
-        let settings = try await openSettings()
+        guard let w = window() else { throw UICheckFailure.step("settings-sidebar") }
+        try require(pressAccessibilityElement(w, label: S.pageSettings()), "settings-sidebar")
+        let settings = try await settingsOpened()
         let texts = [S.settingsRecording(), S.recordSourceMicrophone(), S.settingsCallSound(), S.settingsShortcutSection(), S.settingsShortcut(),
                      runtime.recordShortcut.display, S.settingsShortcutDetail(), S.settingsShortcutHint(), S.settingsGeneral(), S.settingsLaunchAtLogin(),
                      S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsTroubleshooting()]
@@ -328,6 +335,8 @@ struct UICheckConfig: Decodable {
     /// A setup step that fails: Home's one card says so with Try again, and Settings' Troubleshooting opens by itself and
     /// says the step below tells what to do. The model steps are claimed, so nothing downloads, and the two checks' ends
     /// are given here; the checks themselves also run, on the check's own folder, and their late ends change nothing.
+    /// Settings opens as from the menu-bar menu, with the window closed: Delia is a regular app while it shows and goes
+    /// back to the menu bar when it closes.
     private func failedStep() async throws {
         step = "failed-step"
         runtime.setup.modelStart = { _ in true }
@@ -341,19 +350,27 @@ struct UICheckConfig: Decodable {
                 && !UIRunCheckRules.shows(all, S.homeGettingReady())
         }
         if let w = window() { try accessibilityTree(w).write(to: report.appending(path: "home-card-tree.txt"), atomically: true, encoding: .utf8) }
-        let settings = try await openSettings()
+        window()?.performClose(nil)
+        try await until("menu-bar") { window() == nil && NSApp.activationPolicy() == .accessory }
+        var pressed: Bool?
+        showSettings { pressed = (try? pressSettingsItem()) != nil }
+        try require(pressed == true && NSApp.activationPolicy() == .regular, "settings-regular")
+        let settings = try await settingsOpened()
         let texts = [S.settingsTroubleshootingFailed(), S.setupStepOsVersion(), S.setupStepDownloadSpeech(), S.setupFailModelDownload(), S.setupActionRetry()]
         try await until("troubleshooting-open") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         try accessibilityTree(settings).write(to: report.appending(path: "troubleshooting-tree.txt"), atomically: true, encoding: .utf8)
         settings.performClose(nil)
-        try await until("troubleshooting-close") { settingsWindow() == nil }
+        try await until("troubleshooting-close") { settingsWindow() == nil && NSApp.activationPolicy() == .accessory }
     }
-    /// Opens Settings through the app menu's own ⌘, item and waits for its window.
-    private func openSettings() async throws -> NSWindow {
+    /// Presses the app menu's own ⌘, item.
+    private func pressSettingsItem() throws {
         NSApp.mainMenu?.update()
         guard let item = menuItems(NSApp.mainMenu).first(where: { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == [.command] }),
               let menu = item.menu else { throw UICheckFailure.step("settings-item") }
         menu.performActionForItem(at: menu.index(of: item))
+    }
+    /// Waits for the Settings window.
+    private func settingsOpened() async throws -> NSWindow {
         try await until("settings-window") { settingsWindow() != nil }
         guard let settings = settingsWindow() else { throw UICheckFailure.step("settings-window") }
         return settings

@@ -164,8 +164,7 @@ private struct TrayItems: View {
     var body: some View {
         let last = library.lastCallID
         Button(S.trayLastNote()) { if let last { delegate.openNote(last) } }.disabled(last == nil)
-        // From the menu bar Delia may not be the active app, so the Settings window would open behind another.
-        Button(S.pageSettings()) { NSApp.activate(); openSettings() }
+        Button(S.pageSettings()) { delegate.showSettings { openSettings() } }
     }
 }
 /// The solid art at rest and the recording art from Record to Stop, paused or not, as templates (recording R37).
@@ -248,7 +247,8 @@ private struct TrayLabel: View {
             if synthetic, let file = UserDefaults.standard.string(forKey: "DeliaUICheck") {
                 let outcome = await UIRunCheck.run(runtime: runtime, report: URL(filePath: file), scale: UserDefaults.standard.bool(forKey: "DeliaUIScale"),
                     config: { try bundled("mac-capture-checks") }, plain: { try bundled("plain-language") },
-                    show: { [weak self] in self?.showWindow() }, window: { [weak self] in self?.window })
+                    show: { [weak self] in self?.showWindow() }, window: { [weak self] in self?.window },
+                    settings: { [weak self] in self?.showSettings($0) })
                 exit(outcome.exitStatus)
             }
             #endif
@@ -299,6 +299,13 @@ private struct TrayLabel: View {
         }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
+    }
+    /// Settings from the menu bar, in front also while Delia has no window (setup R23): Delia becomes a regular app
+    /// first, as for its window, so Settings does not open behind another app's windows; closing it returns Delia to the
+    /// menu bar (`leaveDockIfNoWindowIsOpen`).
+    func showSettings(_ open: () -> Void) {
+        NSApp.setActivationPolicy(.regular); NSApp.unhide(nil)
+        open(); NSApp.activate()
     }
     /// Shows the window on note `id`, for the island and the menu's Open last note; a missing note ends in the page's
     /// error state.
