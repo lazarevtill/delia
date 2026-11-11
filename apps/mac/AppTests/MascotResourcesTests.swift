@@ -27,7 +27,7 @@ private func bundle(without: String? = nil, editing file: String? = nil, _ old: 
     let loaded = try MascotResources.load(try bundle())
     #expect(loaded.art.base.circles.count == 2 && loaded.art.recording.groupTransform.scale == 0.9375 && loaded.art.ready.path(cls: "check") != nil)
     #expect(loaded.colours.tokens.brand.eyes == "#252530" && loaded.presence.waveFps == 30 && loaded.presence.blinkMs == 120
-           && loaded.presence.hoverCardTransitionMs == 150 && loaded.presence.readyFadeMs == 600)
+           && loaded.presence.hoverCardTransitionMs == 150 && loaded.presence.readyFadeMs == 600 && loaded.presence.hoverCardMinWidthPoints == 280)
 }
 
 // docs/brand/identity.md, Mac: a missing, unreadable or invalid file stops startup with check-configuration
@@ -43,6 +43,7 @@ private func bundle(without: String? = nil, editing file: String? = nil, _ old: 
         try bundle(editing: "presence.json", "\"hoverCardTransitionMs\": 150", "\"hoverCardTransitionMs\": 1.5"),
         try bundle(editing: "presence.json", "\"readyFadeMs\": 600", "\"readyFadeMs\": 0"),
         try bundle(editing: "presence.json", "\"readyFadeMs\": 600", "\"readyFadeMs\": 0.5"),
+        try bundle(editing: "presence.json", "\"hoverCardMinWidthPoints\": 280", "\"hoverCardMinWidthPoints\": 0"),
     ]
     for fault in faults {
         #expect(throws: StartupFailure.checkConfiguration, "\(fault.bundleURL.lastPathComponent)") { try MascotResources.load(fault) }

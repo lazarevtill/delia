@@ -28,7 +28,7 @@ let package = Package(
         .target(name: "DeliaAudioRT", linkerSettings: [.linkedFramework("CoreAudio")]),
         .target(name: "DeliaAudioControl", dependencies: ["DeliaAudioRT"]),
         .target(name: "DeliaAudio", dependencies: ["DeliaCore", "DeliaAudioRT", "DeliaAudioControl"]),
-        // The diarizer's sherpa-onnx 2.0.0 static libraries, built by apps/mac/scripts/build-sherpa-diarizer.py.
+        // The diarizer's sherpa-onnx 2.0.1 static libraries, built by apps/mac/scripts/build-sherpa-diarizer.py.
         .binaryTarget(name: "SherpaDiarizationC", path: "Frameworks/SherpaDiarizationC.xcframework"),
         .target(
             name: "DeliaSpeech", dependencies: ["DeliaCore", .product(name: "FluidAudio", package: "FluidAudio"), "SherpaDiarizationC"],

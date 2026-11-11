@@ -1,19 +1,19 @@
 {
-  "version": "2.0.0",
-  "published": "2026-10-23",
-  "eligible": "2026-11-06",
-  "folder": "sherpa-onnx-v2.0.0-osx-arm64-static-no-tts-lib",
+  "version": "2.0.1",
+  "published": "2026-10-26",
+  "eligible": "2026-11-09",
+  "folder": "sherpa-onnx-v2.0.1-osx-arm64-static-no-tts-lib",
   "archive": {
-    "name": "sherpa-onnx-v2.0.0-osx-arm64-static-no-tts-lib.tar.bz2",
-    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.0/sherpa-onnx-v2.0.0-osx-arm64-static-no-tts-lib.tar.bz2",
-    "size": 20000932,
-    "sha256": "4ebcb7cbb1ade49b0ce17866f71b89512312c29d677f1cebaf1f08e8df8427c5"
+    "name": "sherpa-onnx-v2.0.1-osx-arm64-static-no-tts-lib.tar.bz2",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-v2.0.1-osx-arm64-static-no-tts-lib.tar.bz2",
+    "size": 20030455,
+    "sha256": "69413605e7d0d1286d40fbf66e898f7abb53f350d6057cbd154ea2e3f1437d2a"
   },
   "header": {
-    "name": "c-api-v2.0.0.h",
-    "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.0/sherpa-onnx/c-api/c-api.h",
-    "size": 172420,
-    "sha256": "9764470f09d219d6e7a80c6950059502c900ef82691ed6bea260d8ce9518f78a"
+    "name": "c-api-v2.0.1.h",
+    "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.1/sherpa-onnx/c-api/c-api.h",
+    "size": 174196,
+    "sha256": "5698f38ba09ad2bdf085c56a6cbbd7741acf15e25f4ce5c7097b9702cadf437f"
   },
   "libraries": [
     "libkaldi-decoder-core.a",

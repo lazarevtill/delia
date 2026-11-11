@@ -191,3 +191,60 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.setup.modelAvailability("parakeet-ultra-coreml", state: .failed("model-load-or-download")) // a set lost after it was ready
     try await shoot(SettingsPage(runtime: rest), "13-settings-troubleshooting", to: folder, settings: true)
 }
+
+// The resting island for a person to look at (recording R42), opt-in with `DELIA_SCREENS` as above: at rest and with
+// its card open, over a light and a dark stand-in menu bar with a menu left of the notch and icons right of it, and the
+// hardware notch drawn above everything, as the hardware hides what is under it. The island's own panel is placed off
+// screen; its real view is drawn in a window of the test process. Only a screen with a notch has a resting island.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheRestingIslandForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let rt = try await runtime(root, "island")
+    let builtIn = AudioDevice(uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone", transport: "bltn", inputStreams: 1, aggregate: false)
+    let microphones = MicrophoneList(limit: 4, read: { AudioDevices(all: [builtIn], defaultInput: builtIn) })
+    let island = IslandController(presence: rt.mascot.presence, actions: IslandActions(), makeView: { _ in AnyView(EmptyView()) })
+    defer { island.keepAtRest(false) }
+    let screen = ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)
+    let notch = try #require(screen.notch)
+    island.pointer = { nil }; island.screens = { [screen] }
+    island.keepAtRest(true); island.visibilityChanged(true)
+    for hovered in [false, true] {
+        island.pointerInside(hovered)
+        let frame = hovered ? islandFrame(on: screen, side: island.side, pillGap: island.pillGap, pillHeight: island.pillHeight, cardHeight: island.cardHeight,
+                                           cardWidth: island.presence.hoverCardMinWidthPoints) : notch
+        for (scheme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            let light = scheme == "light"
+            let view = ZStack(alignment: .top) {
+                LinearGradient(colors: light ? [Color(white: 0.92), Color(red: 0.62, green: 0.78, blue: 0.95)] : [Color(white: 0.12), Color(red: 0.1, green: 0.16, blue: 0.32)],
+                               startPoint: .top, endPoint: .bottom)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Safari   File   Edit   View   History").padding(.leading, 12)
+                        Spacer()
+                        Text(Image(systemName: "wifi")) + Text("   ") + Text(Image(systemName: "battery.75percent")) + Text("   Wed 13:33")
+                    }
+                    .font(.system(size: 13)).foregroundStyle(light ? .black : .white)
+                    .frame(height: notch.height).background(light ? Color.white.opacity(0.75) : Color.black.opacity(0.45))
+                    Spacer()
+                }
+                IslandView(island: island, art: rt.mascot.art, colours: rt.mascot.colours, microphone: MicrophoneLine(list: microphones, settings: rt.appSettings))
+                    .frame(width: frame.width, height: frame.height)
+                // The hardware, above what is drawn under it.
+                UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8).fill(.black).frame(width: notch.width, height: notch.height)
+            }
+            .frame(width: 640, height: 240)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 240), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: appearance)
+            window.contentView = NSHostingView(rootView: view)
+            window.setFrameOrigin(NSPoint(x: -4000, y: 0))
+            window.orderFrontRegardless() // a window of the test process, off screen; no input
+            try await settle()
+            try image(window).write(to: folder.appending(path: "island-notch-\(hovered ? "hover" : "rest")-\(scheme).png"))
+            window.close()
+        }
+    }
+    island.pointerInside(false)
+}

@@ -10,5 +10,6 @@
   "hoverCardTransitionMs": 150,
   "readyFadeMs": 600,
   "mascotPoints": 24,
+  "hoverCardMinWidthPoints": 280,
   "island": {"widthDip": 340, "heightDip": 40, "topDip": 8, "buttonWidthDip": 88, "buttonHeightDip": 28, "dotDip": 10}
 }

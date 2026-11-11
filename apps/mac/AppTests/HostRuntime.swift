@@ -69,12 +69,14 @@ import SwiftUI
         self.transcription = transcription
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
-        let art = mascot.art, colours = mascot.colours
+        let art = mascot.art, colours = mascot.colours, settings = appSettings
+        let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
+        self.microphones = microphones
         island = IslandController(presence: mascot.presence, actions: IslandActions(),
-                                  makeView: { AnyView(IslandView(island: $0, art: art, colours: colours)) })
+                                  makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
+                                                                 microphone: MicrophoneLine(list: microphones, settings: settings))) })
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                      island: island)
-        microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
     }
 }
