@@ -71,3 +71,21 @@ func sourceWarnings(_ source: CaptureSource, snapshot: SourceSnapshot?, checkFai
 @MainActor func toggleRecording(_ runtime: AppRuntime, _ library: NotesLibrary) {
     if runtime.recording.state == .idle { runtime.recording.record(into: library.recordTarget) } else { runtime.recording.stop() }
 }
+
+/// The island's Record (recording R42): Home's own call. A start that fails, straight back to idle with its notice,
+/// calls `failed` once, which shows the window where Home says why; the start is watched by observation, not polled.
+@MainActor func recordFromIsland(_ recording: RecordingController, into draft: String?, failed: @escaping @MainActor () -> Void) {
+    recording.record(into: draft)
+    if recording.state == .starting { watchStart(recording, failed: failed) }
+}
+@MainActor private func watchStart(_ recording: RecordingController, failed: @escaping @MainActor () -> Void) {
+    withObservationTracking { _ = recording.state } onChange: {
+        Task { @MainActor in
+            switch recording.state {
+            case .starting: watchStart(recording, failed: failed)
+            case .idle: failed()
+            case .recording, .stopping: break
+            }
+        }
+    }
+}

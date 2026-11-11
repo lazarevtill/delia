@@ -107,11 +107,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
             let liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
-            // Open is set by the app delegate, which shows the window. Record is Home's own (recording R25).
+            // Open and Record are set by the app delegate, which shows the window.
             let microphones = MicrophoneList(limit: config.mac.microphoneChoices)
             let island = IslandController(presence: mascot.presence,
-                actions: IslandActions(stop: { recording.stop() }, pause: { recording.pause() }, resume: { recording.resume() },
-                                       record: { recording.record(into: library.recordTarget) }),
+                actions: IslandActions(stop: { recording.stop() }, pause: { recording.pause() }, resume: { recording.resume() }),
                 makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours,
                                                microphone: MicrophoneLine(list: microphones, settings: appSettings))) })
             island.levels = { try await recording.readLevels() }
@@ -202,6 +201,10 @@ private struct TrayLabel: View {
         runtime.install(Observed { runtime.liveVisibility.window(onScreen: runtime.ui.windowOnScreen) })
         // The island follows the recording feed; showing the same summary again changes nothing.
         runtime.island.actions.open = { [weak self] in self?.openNote($0) }
+        // Home's own Record; a failed start shows the window, where Home says why (recording R42).
+        runtime.island.actions.record = { [weak self] in
+            recordFromIsland(runtime.recording, into: runtime.library.recordTarget) { self?.showWindow() }
+        }
         if !synthetic {
             runtime.install(Observed {
                 if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }

@@ -418,6 +418,29 @@ private final class SlowReads: @unchecked Sendable {
     #expect(list.devices.all == [builtIn] && reads.counts.most == 1)
 }
 
+// spec: recording R42: on the Mac, a Record from the resting card that fails shows the window once, where Home says
+// why; a later notice does not show it again. The host's Record has no source allowed, so it fails without audio.
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedRecordFromTheRestingCardShowsTheWindowOnce() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let recording = try AppRuntime(dir: dir).recording
+    var shown = 0
+    let island = IslandController(presence: presence, actions: IslandActions(record: { recordFromIsland(recording, into: nil) { shown += 1 } }),
+                                  makeView: { _ in AnyView(Color.clear) })
+    island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)] }
+    island.pointer = { nil }
+    island.keepAtRest(true)
+    defer { island.keepAtRest(false) }
+    island.visibilityChanged(true); island.pointerInside(true)
+    island.record()
+    try await until { recording.state == .idle && recording.notice != nil }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(recording.notice == .noSource && shown == 1)
+    recording.choiceNotSaved() // a later notice
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(shown == 1)
+}
+
 /// One pixel's RGBA, `y` from the top.
 private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
     var data = [UInt8](repeating: 0, count: 4)
