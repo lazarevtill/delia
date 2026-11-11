@@ -1,5 +1,5 @@
 // The microphone choice's views (recording R41): the picker the note's popover, the menu's submenu and Settings share,
-// the button next to Record, and the quiet lines under the controls.
+// the button next to Record, its line on the island's resting card, and the quiet lines under the controls.
 
 import SwiftUI
 
@@ -27,17 +27,21 @@ struct MicrophonePicker: View {
     }
 }
 
+/// "Microphone: MacBook microphone" and its symbol: the choice, connected or not, or what Automatic uses now.
+@MainActor func microphoneLine(_ list: MicrophoneList, chosen: ChosenMicrophone?) -> (label: String, symbol: String) {
+    let current = chosen.map { c in list.option(c.uid) ?? MicrophoneOption(uid: c.uid, name: c.name, symbol: "mic.slash") } ?? list.automatic
+    return (S.captureSourceState(S.recordSourceMicrophone(), current?.name ?? S.microphoneAutomatic()), current?.symbol ?? "mic")
+}
+
 /// The quiet "Microphone: …" line under Record; its popover holds the picker.
 struct MicrophoneButton: View {
     let runtime: AppRuntime
     @State private var open = false
     var body: some View {
-        let list = runtime.microphones, chosen = runtime.appSettings.value.microphone
-        let current = chosen.map { c in list.option(c.uid) ?? MicrophoneOption(uid: c.uid, name: c.name, symbol: "mic.slash") } ?? list.automatic
-        let label = S.captureSourceState(S.recordSourceMicrophone(), current?.name ?? S.microphoneAutomatic())
+        let list = runtime.microphones, (label, symbol) = microphoneLine(list, chosen: runtime.appSettings.value.microphone)
         Button { open = true } label: {
             HStack(spacing: 6) {
-                Image(systemName: current?.symbol ?? "mic")
+                Image(systemName: symbol)
                 Text(label).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
             }
@@ -48,6 +52,16 @@ struct MicrophoneButton: View {
             .help(label)
             .popover(isPresented: $open) { MicrophonePicker(runtime: runtime).pickerStyle(.inline).labelsHidden().padding() }
             .task { await list.refresh() }
+    }
+}
+
+/// The same line without its picker, on the island's resting card (recording R42); the list is read when it shows.
+struct MicrophoneLine: View {
+    let list: MicrophoneList
+    let settings: AppSettings
+    var body: some View {
+        let (label, symbol) = microphoneLine(list, chosen: settings.value.microphone)
+        Label(label, systemImage: symbol).lineLimit(1).task { await list.refresh() }
     }
 }
 

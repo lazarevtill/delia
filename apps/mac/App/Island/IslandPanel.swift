@@ -1,5 +1,7 @@
 // The notch island's window (Mac design 6): a borderless, non-activating panel that never becomes key, on every
-// Space and over full-screen apps, with its own tracking area so hovering works without the panel being key.
+// Space and over full-screen apps, with its own tracking area so hovering works without the panel being key. It is not
+// opaque and leaves `ignoresMouseEvents` unset, so the window server sends its clear pixels' clicks to the window
+// below: beside the notch, the menu bar (recording R42).
 
 import AppKit
 import SwiftUI
@@ -9,11 +11,11 @@ final class IslandPanel: NSPanel {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = .statusBar
         hidesOnDeactivate = false
+        canHide = false // Delia hides as its window closes; the island stays
         collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false; backgroundColor = .clear; hasShadow = false
         isReleasedWhenClosed = false
         isMovableByWindowBackground = false
-        ignoresMouseEvents = false
         acceptsMouseMovedEvents = true
     }
     override var canBecomeKey: Bool { false }
@@ -79,13 +81,16 @@ func chooseScreen(pointer: CGPoint?, screens: [ScreenInfo]) -> ScreenInfo? {
 
 /// The island's frame: out of the notch sideways by `side` on each side, or a pill of the same width and
 /// `pillHeight` hanging from the top centre of a screen without one (whatever the menu bar's inset is);
-/// `cardHeight` grows it downward while the hover card is open. Screens with a negative origin work the same.
-func islandFrame(on screen: ScreenInfo, side: CGFloat, pillGap: CGFloat, pillHeight: CGFloat, cardHeight: CGFloat) -> CGRect {
+/// `cardHeight` grows it downward while the hover card is open, and at least `cardWidth` wide about the same centre.
+/// Screens with a negative origin work the same.
+func islandFrame(on screen: ScreenInfo, side: CGFloat, pillGap: CGFloat, pillHeight: CGFloat, cardHeight: CGFloat, cardWidth: CGFloat = 0) -> CGRect {
     let top: CGRect
     if let notch = screen.notch, notch.height > 0 {
         top = CGRect(x: notch.minX - side, y: notch.minY, width: notch.width + 2 * side, height: notch.height)
     } else {
         top = CGRect(x: screen.frame.midX - side - pillGap / 2, y: screen.frame.maxY - pillHeight, width: 2 * side + pillGap, height: pillHeight)
     }
-    return CGRect(x: top.minX, y: top.minY - cardHeight, width: top.width, height: top.height + cardHeight)
+    let width = cardHeight > 0 ? max(top.width, cardWidth) : top.width
+    return CGRect(x: top.midX - width / 2, y: top.minY - cardHeight, width: width, height: top.height + cardHeight)
 }
+
