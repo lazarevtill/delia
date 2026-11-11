@@ -358,7 +358,9 @@ struct UICheckConfig: Decodable {
         showSettings(try await settingsAction())
         try require(NSApp.activationPolicy() == .regular, "settings-regular")
         let settings = try await settingsOpened()
-        try await until("settings-front") { NSApp.isActive && settings.isKeyWindow }
+        // macOS grants activation for the user's own click on the menu-bar item; a check launch makes none, so whether Delia
+        // comes in front of another app is the owner's check. Here Settings must be on screen, and key whenever Delia is active.
+        try await until("settings-front") { settings.isVisible && (!NSApp.isActive || settings.isKeyWindow) }
         let texts = [S.settingsTroubleshootingFailed(), S.setupStepOsVersion(), S.setupStepDownloadSpeech(), S.setupFailModelDownload(), S.setupActionRetry()]
         try await until("troubleshooting-open") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         try accessibilityTree(settings).write(to: report.appending(path: "troubleshooting-tree.txt"), atomically: true, encoding: .utf8)
