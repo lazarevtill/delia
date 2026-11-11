@@ -7,6 +7,7 @@ import DeliaCore
 import DeliaNotes
 import DeliaStore
 import Foundation
+import SwiftUI
 
 /// The check's values in `shared/config/mac-capture-checks.json`.
 struct UICheckConfig: Decodable {
@@ -23,7 +24,7 @@ struct UICheckConfig: Decodable {
 @MainActor enum UIRunCheck {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
-                    settings: @escaping @MainActor (() -> Void) -> Void) async -> CaptureCheckOutcome {
+                    settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
         await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
@@ -49,8 +50,8 @@ struct UICheckConfig: Decodable {
 @MainActor private final class UIRun {
     let runtime: AppRuntime, report: URL, config: UICheckConfig, plain: PlainWords
     let show: @MainActor () -> Void, window: @MainActor () -> NSWindow?
-    /// Opens Settings as the menu-bar menu's Settings does, with the opener it is given.
-    let showSettings: @MainActor (() -> Void) -> Void
+    /// What the menu-bar menu's Settings runs, with the app's own Settings action.
+    let showSettings: @MainActor (OpenSettingsAction) -> Void
     private(set) var step = "start"
     /// The transcript's and the viewport's state, for a failure's report: ids, counts and positions only.
     var state: String {
@@ -70,7 +71,7 @@ struct UICheckConfig: Decodable {
     private var viewport: TranscriptViewport { runtime.viewport }
 
     init(runtime: AppRuntime, report: URL, config: UICheckConfig, plain: PlainWords,
-         show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?, settings: @escaping @MainActor (() -> Void) -> Void) {
+         show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?, settings: @escaping @MainActor (OpenSettingsAction) -> Void) {
         self.runtime = runtime; self.report = report; self.config = config; self.plain = plain; self.show = show; self.window = window
         self.showSettings = settings
     }
@@ -335,8 +336,9 @@ struct UICheckConfig: Decodable {
     /// A setup step that fails: Home's one card says so with Try again, and Settings' Troubleshooting opens by itself and
     /// says the step below tells what to do. The model steps are claimed, so nothing downloads, and the two checks' ends
     /// are given here; the checks themselves also run, on the check's own folder, and their late ends change nothing.
-    /// Settings opens as from the menu-bar menu, with the window closed: Delia is a regular app while it shows and goes
-    /// back to the menu bar when it closes.
+    /// Settings opens as from the menu-bar menu, with the window closed: the menu's own `showSettings` with the app's own
+    /// Settings action from a view's environment, as the menu's view has it. Delia must be the active app with Settings
+    /// key, and go back to the menu bar when it closes. Its order against other apps is an owner check.
     private func failedStep() async throws {
         step = "failed-step"
         runtime.setup.modelStart = { _ in true }
@@ -352,22 +354,28 @@ struct UICheckConfig: Decodable {
         if let w = window() { try accessibilityTree(w).write(to: report.appending(path: "home-card-tree.txt"), atomically: true, encoding: .utf8) }
         window()?.performClose(nil)
         try await until("menu-bar") { window() == nil && NSApp.activationPolicy() == .accessory }
-        var pressed: Bool?
-        showSettings { pressed = (try? pressSettingsItem()) != nil }
-        try require(pressed == true && NSApp.activationPolicy() == .regular, "settings-regular")
+        showSettings(try await settingsAction())
+        try require(NSApp.activationPolicy() == .regular, "settings-regular")
         let settings = try await settingsOpened()
+        try await until("settings-front") { NSApp.isActive && settings.isKeyWindow }
         let texts = [S.settingsTroubleshootingFailed(), S.setupStepOsVersion(), S.setupStepDownloadSpeech(), S.setupFailModelDownload(), S.setupActionRetry()]
         try await until("troubleshooting-open") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         try accessibilityTree(settings).write(to: report.appending(path: "troubleshooting-tree.txt"), atomically: true, encoding: .utf8)
         settings.performClose(nil)
         try await until("troubleshooting-close") { settingsWindow() == nil && NSApp.activationPolicy() == .accessory }
     }
-    /// Presses the app menu's own ⌘, item.
-    private func pressSettingsItem() throws {
-        NSApp.mainMenu?.update()
-        guard let item = menuItems(NSApp.mainMenu).first(where: { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == [.command] }),
-              let menu = item.menu else { throw UICheckFailure.step("settings-item") }
-        menu.performActionForItem(at: menu.index(of: item))
+    /// The app's own Settings action, read from a view's environment in a panel of its own, off screen, as the menu-bar
+    /// menu's view reads it.
+    private func settingsAction() async throws -> OpenSettingsAction {
+        var action: OpenSettingsAction?
+        let reader = NSPanel(contentRect: NSRect(x: -9000, y: 0, width: 1, height: 1), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        reader.isReleasedWhenClosed = false
+        reader.contentView = NSHostingView(rootView: SettingsActionReader { action = $0 })
+        reader.orderFrontRegardless()
+        defer { reader.close() }
+        try await until("settings-action") { action != nil }
+        guard let action else { throw UICheckFailure.step("settings-action") }
+        return action
     }
     /// Waits for the Settings window.
     private func settingsOpened() async throws -> NSWindow {
@@ -485,6 +493,13 @@ struct UICheckConfig: Decodable {
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { c.resume() } }
     }
     private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
+}
+
+/// Hands out the Settings action of its environment once it shows.
+private struct SettingsActionReader: View {
+    let take: (OpenSettingsAction) -> Void
+    @Environment(\.openSettings) private var openSettings
+    var body: some View { Color.clear.onAppear { take(openSettings) } }
 }
 
 #endif

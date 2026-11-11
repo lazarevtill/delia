@@ -163,7 +163,7 @@ private struct TrayItems: View {
     var body: some View {
         let last = library.lastCallID
         Button(S.trayLastNote()) { if let last { delegate.openNote(last) } }.disabled(last == nil)
-        Button(S.pageSettings()) { delegate.showSettings { openSettings() } }
+        Button(S.pageSettings()) { delegate.showSettings(openSettings) }
     }
 }
 /// The solid art at rest and the recording art from Record to Stop, paused or not, as templates (recording R37).
@@ -306,7 +306,7 @@ private struct TrayLabel: View {
     /// Settings from the menu bar, in front also while Delia has no window (setup R23): Delia becomes a regular app
     /// first, as for its window, so Settings does not open behind another app's windows; closing it returns Delia to the
     /// menu bar (`leaveDockIfNoWindowIsOpen`).
-    func showSettings(_ open: () -> Void) {
+    func showSettings(_ open: OpenSettingsAction) {
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil)
         open(); NSApp.activate()
     }
