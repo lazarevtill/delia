@@ -7,6 +7,7 @@ import DeliaCore
 import DeliaNotes
 import DeliaStore
 import Foundation
+import SwiftUI
 
 /// The check's values in `shared/config/mac-capture-checks.json`.
 struct UICheckConfig: Decodable {
@@ -22,9 +23,10 @@ struct UICheckConfig: Decodable {
 
 @MainActor enum UIRunCheck {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
-                    show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings\n" }) {
-            let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window)
+                    show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
+                    settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings rename trash\n" }) {
+            let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
                 // The step that did not hold, for the owner; the check's own names only. These writes never change the
@@ -48,6 +50,8 @@ struct UICheckConfig: Decodable {
 @MainActor private final class UIRun {
     let runtime: AppRuntime, report: URL, config: UICheckConfig, plain: PlainWords
     let show: @MainActor () -> Void, window: @MainActor () -> NSWindow?
+    /// What the menu-bar menu's Settings runs, with the app's own Settings action.
+    let showSettings: @MainActor (OpenSettingsAction) -> Void
     private(set) var step = "start"
     /// The transcript's and the viewport's state, for a failure's report: ids, counts and positions only.
     var state: String {
@@ -67,8 +71,9 @@ struct UICheckConfig: Decodable {
     private var viewport: TranscriptViewport { runtime.viewport }
 
     init(runtime: AppRuntime, report: URL, config: UICheckConfig, plain: PlainWords,
-         show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?) {
+         show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?, settings: @escaping @MainActor (OpenSettingsAction) -> Void) {
         self.runtime = runtime; self.report = report; self.config = config; self.plain = plain; self.show = show; self.window = window
+        self.showSettings = settings
     }
 
     func all(scale: Bool) async throws {
@@ -93,6 +98,7 @@ struct UICheckConfig: Decodable {
         try await settings()
         try await failedStep()
         try await island(String(count * 1000))
+        try await edit(count: count)
         try menu()
         if !unplain.isEmpty {
             UIRunCheckRules.writeDiagnostic(Data((unplain.sorted().joined(separator: "\n") + "\n").utf8), to: report.appending(path: "plain.txt"))
@@ -104,7 +110,7 @@ struct UICheckConfig: Decodable {
     // MARK: The welcome screen and Home
 
     /// A new data folder opens on the welcome screen, with no sidebar; Get started, pressed through its own accessibility
-    /// action, leads to Home: the Record button, the sidebar's Home and Notes, and no step list, Setup or Settings.
+    /// action, leads to Home: the Record button, the sidebar's Home, Notes and Settings button, and no step list or Setup.
     private func welcome() async throws {
         try require(!runtime.appSettings.value.welcomed, "welcome-fresh")
         show()
@@ -119,12 +125,13 @@ struct UICheckConfig: Decodable {
             let all = nodes()
             return all.contains { $0.role == "AXButton" && $0.label == S.recordStart() } && UIRunCheckRules.shows(all, S.homeRecent())
                 && UIRunCheckRules.shows(all, S.pageHome()) && UIRunCheckRules.shows(all, S.pageNotes())
+                && all.contains { $0.role == "AXButton" && $0.label == S.pageSettings() }
         }
         let all = nodes()
         let steps = [S.setupStepOsVersion(), S.setupStepFreeSpace(), S.setupStepDownloadSpeech(), S.setupStepLoadParakeet(),
                      S.setupStepMicTest(), S.setupStepSystemAudioTest(), S.setupStateRunning(), S.setupActionRunAgain()]
         try require(steps.allSatisfy { !UIRunCheckRules.shows(all, $0) }, "home-no-steps")
-        try require(!all.contains { [S.pageSettings(), S.pageSetup(), S.setupTitle()].contains($0.label) }, "home-no-setup")
+        try require(!all.contains { [S.pageSetup(), S.setupTitle()].contains($0.label) }, "home-no-setup")
         try require(runtime.appSettings.value.welcomed, "welcome-kept")
         if let w = window() {
             try accessibilityTree(w).write(to: report.appending(path: "home-tree.txt"), atomically: true, encoding: .utf8)
@@ -305,11 +312,13 @@ struct UICheckConfig: Decodable {
         await runtime.library.select(id)
         try await until(name) { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
     }
-    /// Settings is its own window, opened by the app menu's ⌘, item: Recording, Shortcut, General and Troubleshooting,
-    /// whose steps stay closed away while none failed.
+    /// Settings is its own window, opened by the sidebar's Settings button, found in the window's accessibility tree and
+    /// pressed through its own action: Recording, Shortcut, General and Troubleshooting, whose steps stay closed away
+    /// while none failed.
     private func settings() async throws {
-        step = "settings-open"
-        let settings = try await openSettings()
+        guard let w = window() else { throw UICheckFailure.step("settings-sidebar") }
+        try require(pressAccessibilityElement(w, label: S.pageSettings()), "settings-sidebar")
+        let settings = try await settingsOpened()
         let texts = [S.settingsRecording(), S.recordSourceMicrophone(), S.settingsCallSound(), S.settingsShortcutSection(), S.settingsShortcut(),
                      runtime.recordShortcut.display, S.settingsShortcutDetail(), S.settingsShortcutHint(), S.settingsGeneral(), S.settingsLaunchAtLogin(),
                      S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsTroubleshooting()]
@@ -328,6 +337,9 @@ struct UICheckConfig: Decodable {
     /// A setup step that fails: Home's one card says so with Try again, and Settings' Troubleshooting opens by itself and
     /// says the step below tells what to do. The model steps are claimed, so nothing downloads, and the two checks' ends
     /// are given here; the checks themselves also run, on the check's own folder, and their late ends change nothing.
+    /// Settings opens as from the menu-bar menu, with the window closed: the menu's own `showSettings` with the app's own
+    /// Settings action from a view's environment, as the menu's view has it. Delia must be the active app with Settings
+    /// key, and go back to the menu bar when it closes. Its order against other apps is an owner check.
     private func failedStep() async throws {
         step = "failed-step"
         runtime.setup.modelStart = { _ in true }
@@ -341,19 +353,35 @@ struct UICheckConfig: Decodable {
                 && !UIRunCheckRules.shows(all, S.homeGettingReady())
         }
         if let w = window() { try accessibilityTree(w).write(to: report.appending(path: "home-card-tree.txt"), atomically: true, encoding: .utf8) }
-        let settings = try await openSettings()
+        window()?.performClose(nil)
+        try await until("menu-bar") { window() == nil && NSApp.activationPolicy() == .accessory }
+        showSettings(try await settingsAction())
+        try require(NSApp.activationPolicy() == .regular, "settings-regular")
+        let settings = try await settingsOpened()
+        // macOS grants activation for the user's own click on the menu-bar item; a check launch makes none, so whether Delia
+        // comes in front of another app is the owner's check. Here Settings must be on screen, and key whenever Delia is active.
+        try await until("settings-front") { settings.isVisible && (!NSApp.isActive || settings.isKeyWindow) }
         let texts = [S.settingsTroubleshootingFailed(), S.setupStepOsVersion(), S.setupStepDownloadSpeech(), S.setupFailModelDownload(), S.setupActionRetry()]
         try await until("troubleshooting-open") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         try accessibilityTree(settings).write(to: report.appending(path: "troubleshooting-tree.txt"), atomically: true, encoding: .utf8)
         settings.performClose(nil)
-        try await until("troubleshooting-close") { settingsWindow() == nil }
+        try await until("troubleshooting-close") { settingsWindow() == nil && NSApp.activationPolicy() == .accessory }
     }
-    /// Opens Settings through the app menu's own ⌘, item and waits for its window.
-    private func openSettings() async throws -> NSWindow {
-        NSApp.mainMenu?.update()
-        guard let item = menuItems(NSApp.mainMenu).first(where: { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == [.command] }),
-              let menu = item.menu else { throw UICheckFailure.step("settings-item") }
-        menu.performActionForItem(at: menu.index(of: item))
+    /// The app's own Settings action, read from a view's environment in a panel of its own, off screen, as the menu-bar
+    /// menu's view reads it.
+    private func settingsAction() async throws -> OpenSettingsAction {
+        var action: OpenSettingsAction?
+        let reader = NSPanel(contentRect: NSRect(x: -9000, y: 0, width: 1, height: 1), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        reader.isReleasedWhenClosed = false
+        reader.contentView = NSHostingView(rootView: SettingsActionReader { action = $0 })
+        reader.orderFrontRegardless()
+        defer { reader.close() }
+        try await until("settings-action") { action != nil }
+        guard let action else { throw UICheckFailure.step("settings-action") }
+        return action
+    }
+    /// Waits for the Settings window.
+    private func settingsOpened() async throws -> NSWindow {
         try await until("settings-window") { settingsWindow() != nil }
         guard let settings = settingsWindow() else { throw UICheckFailure.step("settings-window") }
         return settings
@@ -387,10 +415,94 @@ struct UICheckConfig: Decodable {
             return UIRunCheckRules.shows(all, S.islandNotesReady()) && UIRunCheckRules.shows(all, S.islandMascotReady())
         }
         island.hide()
+        // At rest (recording R42), as the app keeps it once Get started was clicked: nothing runs until the pointer is
+        // over it, then the resting card shows Record, the microphone and Open Delia, never Settings. Record is not pressed.
+        // Only a screen with a notch has a resting island: with the lid closed, or on a Mac without one, a stand-in.
+        let screens = island.screens
+        if chooseScreen(pointer: nil, screens: screens())?.notch == nil, let first = screens().first {
+            let notch = CGRect(x: first.frame.midX - 100, y: first.frame.maxY - 32, width: 200, height: 32)
+            island.screens = { [ScreenInfo(id: first.id, frame: first.frame, notch: notch, builtin: true)] }
+        }
+        island.keepAtRest(true)
+        defer { island.keepAtRest(false); island.screens = screens }
+        try require(island.phase == .rest && !island.scheduled && !island.hoverCardVisible, "island-rest")
+        try await until("island-rest-card") { island.visibilityChanged(true); island.pointerInside(true); return island.hoverCardVisible }
+        guard let rest = islandPanel() else { throw UICheckFailure.step("island-rest-panel") }
+        await frame(rest)
+        let restTexts = [S.recordStart(), S.captureSourceState(S.recordSourceMicrophone(), ""), S.trayOpen()]
+        try await until("island-rest-texts") {
+            let all = read(accessibilityNodes(rest))
+            return restTexts.allSatisfy { UIRunCheckRules.shows(all, $0) } && all.contains { $0.role == "AXImage" && $0.label == S.appName() }
+        }
+        try require(!UIRunCheckRules.shows(read(accessibilityNodes(rest)), S.pageSettings()), "island-rest-no-settings")
+        try accessibilityTree(rest).write(to: report.appending(path: "island-rest-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(rest).write(to: report.appending(path: "island-rest.png"))
+        island.pointerInside(false)
+        try require(!island.hoverCardVisible && !island.scheduled, "island-rest-idle")
     }
 
     /// The island's panel on screen; a dismissed one stays in the app's windows, empty, until it is released.
     private func islandPanel() -> NSWindow? { NSApp.windows.first { $0 is IslandPanel && $0.isVisible && $0.contentView != nil } }
+
+    // MARK: Rename and Move to Trash
+
+    /// Renames one synthetic note and moves another to the Trash through the rows' own accessibility actions, the title
+    /// field's own editor and the question's own button, then reads the list. A check launch's Trash is a folder in its own
+    /// data folder (`checkTrash`), so the user's Trash is never touched.
+    private func edit(count: Int) async throws {
+        let renamed = String((count - 1) * 1000), trashed = String((count - 2) * 1000), store = runtime.recording.store
+        let oldTitle = "Synthetic \(count - 1)", newTitle = "Synthetic renamed", gone = "Synthetic \(count - 2)"
+        show() // the island's step leaves Delia in the menu bar, its window closed
+        runtime.library.selection = .page(.notes)
+        try await until("edit-list") { UIRunCheckRules.shows(nodes(), oldTitle) && UIRunCheckRules.shows(nodes(), gone) }
+        guard let w = window() else { throw UICheckFailure.step("edit-window") }
+        try require(performAccessibilityAction(w, label: oldTitle, action: S.noteRename()), "rename-action")
+        // The title's field editor, not My notes', and the page has started its edit: before that, a click away saves nothing.
+        try await until("rename-focus") {
+            runtime.library.selected?.header.id == renamed && (w.firstResponder as? NSTextView)?.isFieldEditor == true && runtime.ui.openEdits["title"] != nil
+        }
+        // While the title has the cursor, the menu's Move to Trash is off and has no ⌘⌫, so the key stays with the text.
+        // Each menu is brought up to date as AppKit does before it opens or matches a key: its delegate's update, then validation.
+        func trashItem() -> NSMenuItem? {
+            for menu in [NSApp.mainMenu].compactMap({ $0 }) + menuItems(NSApp.mainMenu).compactMap(\.submenu) { menu.delegate?.menuNeedsUpdate?(menu) }
+            NSApp.mainMenu?.update()
+            return menuItems(NSApp.mainMenu).first { $0.title == S.noteTrash() }
+        }
+        try await until("trash-menu-typing") { trashItem().map { !$0.isEnabled && $0.keyEquivalent.isEmpty } ?? false }
+        // The title field's own editor takes the new title through its text input, as the keyboard's typing does; no
+        // event is posted.
+        guard let editor = w.firstResponder as? NSTextView, editor.isFieldEditor else { throw UICheckFailure.step("rename-editor") }
+        editor.selectAll(nil); editor.insertText(newTitle, replacementRange: NSRange(location: NSNotFound, length: 0))
+        await frame()
+        w.makeFirstResponder(nil) // clicking away saves
+        try await until("rename-saved") { runtime.library.rows.first { $0.id == renamed }?.header.title == newTitle && w.title == newTitle }
+        try require(try await store.load(renamed).header.title == newTitle, "rename-stored")
+        // Without a cursor in text the item is on, with ⌘⌫, and choosing it asks about the Trash; Cancel keeps the note.
+        try await until("trash-menu-on") { trashItem().map { $0.isEnabled && $0.keyEquivalent == "\u{8}" } ?? false }
+        guard let item = trashItem(), let menu = item.menu else { throw UICheckFailure.step("trash-menu-item") }
+        menu.performActionForItem(at: menu.index(of: item))
+        try await until("trash-menu-ask") { w.attachedSheet.map { UIRunCheckRules.shows(read(accessibilityNodes($0)), newTitle) } ?? false }
+        try require(w.attachedSheet.map { pressAccessibilityElement($0, label: S.noteCancel()) } ?? false, "trash-menu-cancel")
+        try await until("trash-menu-kept") { w.attachedSheet == nil && runtime.library.trashAsked == nil }
+        try require(FileManager.default.fileExists(atPath: try store.folder(renamed).appending(path: "note.json").path), "trash-menu-cancelled")
+        runtime.library.selection = .page(.notes)
+        // The list itself, drawn again: only it shows the other note's title.
+        try await until("rename-list") { let all = nodes(); return UIRunCheckRules.shows(all, gone) && UIRunCheckRules.shows(all, newTitle) && !UIRunCheckRules.shows(all, oldTitle) }
+        // Move to Trash asks first; its own button moves the folder.
+        try require(performAccessibilityAction(w, label: gone, action: S.noteTrash()), "trash-action")
+        try await until("trash-ask") { w.attachedSheet.map { UIRunCheckRules.shows(read(accessibilityNodes($0)), S.noteTrashDetail()) } ?? false }
+        if let sheet = w.attachedSheet { try windowImage(sheet).write(to: report.appending(path: "trash-ask.png")) }
+        try require(w.attachedSheet.map { pressAccessibilityElement($0, label: S.noteTrash()) } ?? false, "trash-press")
+        let folder = try store.folder(trashed)
+        try await until("trash-gone") { !FileManager.default.fileExists(atPath: folder.path) && !runtime.library.rows.contains { $0.id == trashed } }
+        try await until("trash-list") { let all = nodes(); return !UIRunCheckRules.shows(all, gone) && UIRunCheckRules.shows(all, newTitle) && w.attachedSheet == nil }
+        try accessibilityTree(w).write(to: report.appending(path: "edit-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "edit.png"))
+        try require(runtime.library.rows.count == count + 3 && !runtime.library.trashFailed, "trash-rows")
+        // The check's own Trash, in its data folder, holds the whole note; the user's Trash is never touched.
+        let bin = folder.deletingLastPathComponent().deletingLastPathComponent().appending(path: "check-trash/\(trashed)/note.json")
+        try require((try? NoteCodec.decode(Data(contentsOf: bin)))?.header.title == gone, "trash-folder")
+    }
 
     // MARK: The app's menu
 
@@ -402,14 +514,14 @@ struct UICheckConfig: Decodable {
         let lines = all.map { $0.title + (($0.keyEquivalent.isEmpty) ? "" : " ⌘" + $0.keyEquivalent) + ($0.isEnabled ? "" : " (disabled)") }
         try (lines.joined(separator: "\n") + "\n").write(to: report.appending(path: "menu.txt"), atomically: true, encoding: .utf8)
         let commands: [(String, String, NSEvent.ModifierFlags)] = [(S.noteNew(), "n", [.command]), (S.recordStart(), "r", [.command]),
-            (S.noteExport(), "e", [.command]), (S.noteTranscriptShow(), "t", [.command, .option])]
+            (S.noteExport(), "e", [.command]), (S.noteTrash(), "\u{8}", [.command]), (S.noteTranscriptShow(), "t", [.command, .option])]
         for (title, key, modifiers) in commands {
             try require(all.contains { $0.title == title && $0.keyEquivalent == key && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == modifiers },
                         "menu " + title)
         }
         try require(all.contains { $0.title == S.appAbout() }, "menu about")
         try require(all.contains { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == [.command] }, "menu settings")
-        for title in [S.noteNew(), S.recordStart(), S.noteExport(), S.noteTranscriptShow(), S.appAbout()] { check(title) }
+        for title in [S.noteNew(), S.recordStart(), S.noteExport(), S.noteTrash(), S.noteTranscriptShow(), S.appAbout()] { check(title) }
     }
 
     // MARK: Reading and waiting
@@ -444,6 +556,13 @@ struct UICheckConfig: Decodable {
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { c.resume() } }
     }
     private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
+}
+
+/// Hands out the Settings action of its environment once it shows.
+private struct SettingsActionReader: View {
+    let take: (OpenSettingsAction) -> Void
+    @Environment(\.openSettings) private var openSettings
+    var body: some View { Color.clear.onAppear { take(openSettings) } }
 }
 
 #endif

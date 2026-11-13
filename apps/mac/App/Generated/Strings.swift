@@ -1196,6 +1196,114 @@ enum S {
         return pick(en, ru)
     }
 
+    static func noteTrash() -> String {
+        let en = "Move to Trash"
+        let ru = "Переместить в Корзину"
+        return pick(en, ru)
+    }
+
+    static func noteTrashAsk(_ a0: String) -> String {
+        let en = "Move “{0}” to the Trash?"
+        let ru = "Переместить «{0}» в Корзину?"
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func noteTrashDetail() -> String {
+        let en = "Its recording goes too; you can get it back from the Trash."
+        let ru = "Запись звонка тоже переместится; заметку можно вернуть из Корзины."
+        return pick(en, ru)
+    }
+
+    static func noteTrashFailed() -> String {
+        let en = "Delia couldn't move this note to the Trash."
+        let ru = "Delia не смогла переместить эту заметку в Корзину."
+        return pick(en, ru)
+    }
+
+    static func noteTrashRecording() -> String {
+        let en = "Stop the recording first."
+        let ru = "Сначала остановите запись."
+        return pick(en, ru)
+    }
+
+    static func noteTrashWriting() -> String {
+        let en = "Wait until Delia finishes writing it."
+        let ru = "Подождите, пока Delia её допишет."
+        return pick(en, ru)
+    }
+
+    static func noteTrashSaving() -> String {
+        let en = "Delia is still saving this recording."
+        let ru = "Delia ещё сохраняет эту запись."
+        return pick(en, ru)
+    }
+
+    static func noteCancel() -> String {
+        let en = "Cancel"
+        let ru = "Отменить"
+        return pick(en, ru)
+    }
+
+    static func noteRename() -> String {
+        let en = "Rename"
+        let ru = "Переименовать"
+        return pick(en, ru)
+    }
+
+    static func noteTitle() -> String {
+        let en = "Title"
+        let ru = "Название"
+        return pick(en, ru)
+    }
+
+    static func noteMore() -> String {
+        let en = "More"
+        let ru = "Ещё"
+        return pick(en, ru)
+    }
+
+    static func noteChangeFailed() -> String {
+        let en = "Delia couldn't save that change; try again."
+        let ru = "Delia не смогла сохранить это изменение; попробуйте ещё раз."
+        return pick(en, ru)
+    }
+
+    static func noteSpeakerRename() -> String {
+        let en = "Rename speaker"
+        let ru = "Изменить имя"
+        return pick(en, ru)
+    }
+
+    static func noteSpeakerName() -> String {
+        let en = "Name"
+        let ru = "Имя"
+        return pick(en, ru)
+    }
+
+    static func noteSpeakerHint(_ a0: String) -> String {
+        let en = "Only in this note; leave it empty to go back to “{0}”."
+        let ru = "Только в этой заметке; оставьте пустым, чтобы вернуть «{0}»."
+        return fill(pick(en, ru), [a0])
+    }
+
+    static func noteLineEdit() -> String {
+        let en = "Edit text"
+        let ru = "Изменить текст"
+        return pick(en, ru)
+    }
+
+    static func noteRetranscribeAsk() -> String {
+        let en = "Writing the transcript again replaces your changes to it."
+        let ru = "Новая расшифровка заменит ваши изменения в ней."
+        return pick(en, ru)
+    }
+
+    static func noteRetranscribeAgain() -> String {
+        let en = "Write Again"
+        let ru = "Написать заново"
+        return pick(en, ru)
+    }
+
     static func islandOpen() -> String {
         let en = "Open note"
         let ru = "Открыть заметку"

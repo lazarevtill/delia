@@ -78,5 +78,14 @@ public enum TranscriptDelta:Sendable {case append([NoteLine],[NoteSpeaker]),live
         failure(note.body.error?.code,stamp:next(CaptureSource.allCases.count))
         return true
     }
+    /// The user's own change to the shown ready note, a speaker's name or a line's words (docs/specs/note.md R19, R20),
+    /// with the stamp taken before its save: shown in place, with no follow action and no restore, so the reader stays
+    /// where they are and only the changed row lays out again.
+    public func edited(_ note:StoredNote,stamp:TranscriptStamp) {
+        guard note.header.id==stamp.noteID,valid(stamp) else {return}
+        sequence=stamp.sequence
+        if lines != note.body.lines {lines=note.body.lines}
+        if speakers != note.body.speakers {speakers=note.body.speakers}
+    }
     private func valid(_ stamp:TranscriptStamp)->Bool {noteID==stamp.noteID && epoch==stamp.epoch && stamp.sequence>sequence}
 }

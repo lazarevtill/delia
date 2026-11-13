@@ -1,7 +1,7 @@
 {
   "variant": "ultra",
   "diarizerSet": "diarizer-pyannote3-campplus",
-  "fingerprint": "64f52456e30d8c49cbb4a0526e7b7fd6edfbbc7b163a42b0c6f31e48021428ae",
+  "fingerprint": "cfd73b0e1e4109ddf1c1a10431fb9c2d234ac8caa1e6c2c0b60b2cde376ef82c",
   "activityReason": "Transcribing a recording",
   "threads": 4,
   "clusterDistance": 0.9,

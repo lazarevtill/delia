@@ -1,7 +1,9 @@
+import AppKit
 import CoreGraphics
 import DeliaCore
 import DeliaStore
 import Foundation
+import SwiftUI
 import Testing
 
 // spec: note R11 R12: versioned buffers, serialized saves, failures kept, successful saves published
@@ -61,6 +63,143 @@ import Testing
     await first.value; await second.value; await third.value
     #expect(writes == ["a", "c"] && !saver.hasPending) // one chain: a first, then the newest text once, nothing crossed
     #expect(try await store.load("1").body.myNotes == "c")
+}
+
+// spec: note R18: a title change waits in the one chain for the My notes save before it, and each keeps the other
+@MainActor @Test(.timeLimit(.minutes(1))) func aTitleChangeRunsInTheOneChainAndKeepsTheSaveBeforeIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    _ = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-06 09:00", status: .ready)
+    let gate = AsyncGate(), started = AsyncGate(), saver = NoteSaver(store: store, delayMs: 1000)
+    saver.write = { id, text in await started.open(); await gate.wait(); return try await store.update(id) { $0.body.myNotes = text } }
+    var published: [String] = []
+    saver.saved = { published.append($0.header.title + "|" + $0.body.myNotes) }
+    saver.typed(id: "1", text: "typed")
+    let flushing = saver.flushTask()
+    await started.wait() // the My notes save is in flight
+    let renaming = saver.change { try await store.rename("1", to: "Renamed") }
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(try await store.load("1").header.title == "t", "the change waits for the save before it")
+    await gate.open()
+    let renamed = await renaming.value; await flushing.value
+    #expect(renamed?.header.title == "Renamed" && renamed?.body.myNotes == "typed")
+    #expect(published == ["t|typed", "Renamed|typed"])
+    // A change that fails returns nothing and publishes nothing.
+    #expect(await saver.change { try await store.rename("1", to: " ") }.value == nil)
+    #expect(published.count == 2)
+}
+
+// spec: note R12 R18 R19 R20: Quit waits for a title, speaker or line change already asked for, as for My notes, with no
+// My notes text pending
+@MainActor @Test(.timeLimit(.minutes(1))) func quitWaitsForAChangeStillBeingSaved() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    let note = try await store.create(startMs: 1, title: "Old", startLocal: "2026-11-06 09:00", status: .ready)
+    let gate = AsyncGate()
+    let changing = runtime.saver.change { await gate.wait(); return try await store.rename(note.header.id, to: "New") }
+    #expect(quitMustWait(runtime), "a change being saved is pending")
+    var finished = false
+    let quitting = Task { let may = await settleBeforeQuit(runtime: runtime) { Issue.record("asked"); return .quitAnyway }; finished = true; return may }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(!finished, "Quit waits for the change")
+    await gate.open()
+    #expect(await quitting.value && finished)
+    _ = await changing.value
+    #expect(try await store.load(note.header.id).header.title == "New")
+    #expect(!quitMustWait(runtime))
+}
+
+// spec: note R20: Transcribe Again closes the transcript to changes, saves the ones already asked for, and asks only when the
+// saved note holds the user's changes, in either order of a change and the click
+@MainActor @Test(.timeLimit(.minutes(1))) func transcribeAgainAsksFromTheSavedNoteAfterTheChangesBeforeIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var note = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-06 09:00", status: .ready)
+    note.header.recorded = [.microphone]; note.header.endMs = 2
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1, text: "helo")]
+    try await store.save(note)
+    let id = note.header.id, ui = runtime.ui
+    // A change asked for first, still held behind a save: Transcribe Again waits for it and then asks.
+    let gate = AsyncGate()
+    let first = runtime.saver.change { await gate.wait(); return try await store.editLine(id, line: "l1", text: "hello") }
+    var asked = 0, started = 0
+    let again = Task {
+        try await transcribeAgain(id, saver: runtime.saver, store: store, ui: ui, ask: { asked += 1; return false }, start: { started += 1 })
+    }
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(ui.transcriptClosed.contains(id) && asked == 0, "closed to changes, and not asked before the change is saved")
+    await gate.open(); _ = await first.value; try await again.value
+    #expect(asked == 1 && started == 0 && !ui.transcriptClosed.contains(id), "the saved change makes it ask; Cancel starts nothing")
+    // The click first: the transcript is closed to changes until the run is admitted, and the saved note decides.
+    let admit = AsyncGate()
+    let second = Task {
+        try await transcribeAgain(id, saver: runtime.saver, store: store, ui: ui, ask: { asked += 1; return true }, start: { await admit.wait(); started += 1 })
+    }
+    try await Task.sleep(for: .milliseconds(30))
+    let header = try await store.load(id).header
+    #expect(ui.transcriptClosed.contains(id) && !transcriptEditable(header, closed: ui.transcriptClosed))
+    await admit.open(); try await second.value
+    #expect(asked == 2 && started == 1 && !ui.transcriptClosed.contains(id))
+    // With no change of the user's, nothing is asked.
+    var plain = try await store.load(id); plain.body.edited = nil; try await store.save(plain)
+    try await transcribeAgain(id, saver: runtime.saver, store: store, ui: ui, ask: { asked += 1; return false }, start: { started += 1 })
+    #expect(asked == 2 && started == 2)
+}
+
+// spec: note R20: a second Transcribe Again for a note whose first one is still deciding adds nothing, and the first one's
+// Cancel opens the transcript again only once that first request is over
+@MainActor @Test(.timeLimit(.minutes(1))) func aSecondTranscribeAgainWhileTheFirstDecidesIsRefused() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var note = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-06 09:00", status: .ready)
+    note.header.recorded = [.microphone]; note.header.endMs = 2; note.body.edited = true
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1, text: "fixed")]
+    try await store.save(note)
+    let id = note.header.id, ui = runtime.ui, answer = AsyncGate()
+    var asked = 0, started = 0
+    let first = Task {
+        try await transcribeAgain(id, saver: runtime.saver, store: store, ui: ui, ask: { asked += 1; await answer.wait(); return false }, start: { started += 1 })
+    }
+    for _ in 0..<1000 where asked == 0 { try await Task.sleep(for: .milliseconds(5)) } // the first one asks and waits
+    #expect(asked == 1 && ui.transcriptClosed.contains(id))
+    try await transcribeAgain(id, saver: runtime.saver, store: store, ui: ui, ask: { asked += 1; return true }, start: { started += 1 })
+    #expect(asked == 1 && started == 0 && ui.transcriptClosed.contains(id), "the second request is refused and opens nothing")
+    await answer.open(); try await first.value
+    #expect(started == 0 && !ui.transcriptClosed.contains(id), "Cancel starts nothing; the transcript opens once the first request ends")
+}
+
+// spec: note R17: while text has the cursor the menu's Move to Trash is off and has no ⌘⌫, so the key goes to the text;
+// the menu item itself asks about the Trash and never edits text. In a window of the test process; no input is sent.
+@MainActor @Test(.timeLimit(.minutes(1))) func moveToTrashInTheMenuNeverEditsText() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    let note = try await store.create(startMs: 1, title: "t", startLocal: "2026-11-06 09:00", status: .ready)
+    await runtime.library.reload(); await runtime.library.select(note.header.id)
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let window = NSWindow(contentRect: NSRect(x: -4000, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 200)); text.string = "keep me"
+    window.contentView?.addSubview(text); window.orderFrontRegardless(); defer { window.close() }
+    var focused: [Bool] = []
+    let focus = TextFocus(window: { window }) { focused.append($0) }
+    window.makeFirstResponder(text)
+    #expect(focused.last == true && !trashCommandEnabled(runtime, textFocused: true) && trashShortcut(textFocused: true) == nil)
+    window.makeFirstResponder(nil)
+    #expect(focused.last == false && trashCommandEnabled(runtime, textFocused: false) && trashShortcut(textFocused: false) == KeyboardShortcut(.delete))
+    // The item clicked with the cursor in the text: the Trash question, the text untouched.
+    window.makeFirstResponder(text); text.setSelectedRange(NSRange(location: 7, length: 0))
+    trashCommand(runtime)
+    #expect(text.string == "keep me" && runtime.library.trashAsked?.id == note.header.id)
+    _ = focus
+}
+
+// spec: note R19: a speaker's name saved empty is the one Delia gives by itself
+@MainActor @Test func aClearedSpeakerNameIsTheAutomaticOne() {
+    #expect(automaticSpeakerName("me") == S.notesSpeakerMe() && automaticSpeakerName("others") == S.notesSpeakerOthers())
+    #expect(automaticSpeakerName("p2") == S.notesSpeakerPerson("2") && automaticSpeakerName("p1") == S.notesSpeakerPerson("1"))
+    #expect(automaticSpeakerName("s1") == "s1" && automaticSpeakerName("px") == "px")
 }
 
 // spec: recording R34

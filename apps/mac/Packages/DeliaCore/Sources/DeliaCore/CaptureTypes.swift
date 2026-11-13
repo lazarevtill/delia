@@ -78,6 +78,9 @@ public struct NoteLine: Codable, Sendable, Equatable {
 }
 public struct NoteBody: Codable, Sendable, Equatable {
     public var myNotes = ""
+    /// True once the user renamed a speaker or changed a line's words (note R19, R20), until the next transcript; only
+    /// in envelope version 3.
+    public var edited: Bool?
     public var error: NoteFailure?
     public var speakers: [NoteSpeaker] = []
     public var lines: [NoteLine] = []

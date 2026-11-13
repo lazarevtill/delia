@@ -33,6 +33,8 @@ import os
     private var pendingPauses: [UInt64] = []
     /// The draft Record attached to, as it was, so a start with no source can make it that draft again (note R16).
     private var attached: NoteHeader?
+    /// The title Record gives the note; undoing the start takes back only that one, never a name the user typed (note R18).
+    private var recordingTitle = ""
     /// Every durable change to the recording's note, so no view lists the folder to learn of it. The controller never
     /// removes a note: a start that fails leaves a draft (note R16).
     var noteChanged: (StoredNote) -> Void = { _ in }
@@ -139,15 +141,16 @@ import os
             let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             let local = formatter.string(from: date)
+            recordingTitle = S.captureTitle(local)
             let saved: StoredNote
             if let draft {
                 let existing = try await store.load(draft)
                 guard current(token) else { return }
                 attached = existing.header
-                let title = existing.header.title == S.noteNew() ? S.captureTitle(local) : existing.header.title
-                saved = try await store.attachCapture(draft, startMs: startMs, startLocal: local, title: title, generation: token)
+                saved = try await store.attachCapture(draft, startMs: startMs, startLocal: local, title: recordingTitle, untitled: S.noteNew(),
+                                                      generation: token)
             } else {
-                let created = try await store.create(startMs: startMs, title: S.captureTitle(local), startLocal: local)
+                let created = try await store.create(startMs: startMs, title: recordingTitle, startLocal: local)
                 guard current(token) else { return }
                 saved = try await store.beginCapture(created.header.id, generation: token)
             }
@@ -317,6 +320,9 @@ import os
     /// A microphone or call-sound choice that could not be saved (recording R41).
     /// "The transcript comes next" is about the note just recorded: it goes once that note is ready or failed, where the
     /// note says the rest.
+    /// A Stop that did not finish holds its capture, whose files the next Record finishes; its note stays where it is
+    /// until then (note R17).
+    func retainsCapture(of id: String) -> Bool { incompleteSessions.contains { $0.recordingID == id } }
     func transcriptSettled(_ id: String) { if notice == .pending, lastID == id, state == .idle { notice = nil } }
     func choiceNotSaved() { notice = .choiceNotSaved }
     func choiceSaved() { if notice == .choiceNotSaved { notice = nil } }
@@ -344,8 +350,8 @@ import os
     /// a note to save into; either is published. A failed rollback is logged and returns false.
     private func rollBack(_ id: String) async -> Bool {
         do {
-            if let draft = attached, draft.id == id { noteChanged(try await store.revertUnstarted(id, to: draft)) }
-            else { noteChanged(try await store.draftUnstarted(id, title: S.noteNew())) }
+            if let draft = attached, draft.id == id { noteChanged(try await store.revertUnstarted(id, to: draft, recordingTitle: recordingTitle)) }
+            else { noteChanged(try await store.draftUnstarted(id, title: S.noteNew(), recordingTitle: recordingTitle)) }
             return true
         } catch { log.error("rollback-failed"); return false }
     }

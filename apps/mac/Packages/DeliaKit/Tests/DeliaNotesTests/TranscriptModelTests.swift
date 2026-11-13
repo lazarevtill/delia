@@ -70,6 +70,23 @@ private let live=liveSpeakers(me:"Me",others:"Others")
         model.apply(.live(.microphone,[line("live-microphone-0","me",2000,"live")],[live[0]]),stamp:.init(noteID:"1",epoch:epoch,sequence:2),wasAtBottom:true,anchor:nil)
         #expect(model.lines.map(\.id)==["f1","live-microphone-0"]);#expect(model.follow == .bottom)
     }
+    // spec: note R19 R20: the user's change shows in place: no follow, no restore, so the reader stays where they are and
+    // only the changed row lays out again; a change older than an update already shown changes nothing
+    @Test func aChangeOfTheUsersShowsInPlaceWithoutMovingTheReader() {
+        var ready=note("1",status:.ready);ready.body.lines=[line("l1","me",1000,"helo"),line("l2","me",2000,"two")];ready.body.speakers=[live[0]]
+        let model=TranscriptModel();model.select(ready)
+        let stamp=model.stamp("1")!,revision=model.followRevision
+        var changed=ready;changed.body.lines[0].text="hello";changed.body.speakers[0].name="Anna";changed.body.edited=true
+        model.edited(changed,stamp:stamp)
+        #expect(model.lines.map(\.text)==["hello","two"]);#expect(model.speakers[0].name=="Anna")
+        #expect(model.followRevision==revision);#expect(model.follow == FollowAction.none)
+        // Taken before a newer update was shown: dropped.
+        let late=model.stamp("1")!,newer=model.stamp("1")!
+        model.edited(ready,stamp:newer)
+        changed.body.lines[1].text="late";model.edited(changed,stamp:late)
+        #expect(model.lines.map(\.text)==["helo","two"])
+        #expect(model.stamp("2")==nil)
+    }
     // spec: recording R34 R35
     @Test func selectingAnotherNoteRejectsOldDeltas() {
         let model=TranscriptModel(),first=model.select(note("a")),second=model.select(note("b"))

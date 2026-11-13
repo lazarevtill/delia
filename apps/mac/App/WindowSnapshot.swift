@@ -73,6 +73,25 @@ struct AccessibilityNode: Equatable {
     return true
 }
 
+/// Runs the action named `action` of the first element whose label, or value when it has none, is `label` or starts with
+/// `label` and a comma, through the element's own accessibility action, as VoiceOver's Actions menu does; false when there
+/// is none. No event is posted.
+@MainActor func performAccessibilityAction(_ window: NSWindow, label: String, action: String) -> Bool {
+    var target: NSAccessibilityCustomAction?
+    _ = accessibilityNodes(window, stop: { found, node in
+        let text = found.label.isEmpty ? found.value : found.label
+        guard text == label || text.hasPrefix(label + ","),
+              let actions = attribute(node, "accessibilityCustomActions") as? [NSAccessibilityCustomAction] else { return false }
+        target = actions.first { $0.name == action }
+        return target != nil
+    })
+    guard let target else { return false }
+    if let handler = target.handler { return handler() }
+    guard let receiver = target.target as? NSObject, let selector = target.selector else { return false }
+    _ = receiver.perform(selector, with: target)
+    return true
+}
+
 /// The window's content rendered by its own views into PNG bytes.
 @MainActor func windowImage(_ window: NSWindow) throws -> Data {
     guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.featureUnsupported) }

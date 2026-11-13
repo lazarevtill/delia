@@ -17,11 +17,13 @@ struct PresenceConfig: Decodable, Sendable, Equatable {
     /// The Home screen's "Ready." fades out over this; Reduce Motion hides it at once.
     let readyFadeMs: Int
     let mascotPoints: Double
+    /// The island's open card is at least this wide, so a screen without a notch has room for its buttons.
+    let hoverCardMinWidthPoints: Double
     func validate() throws {
         // The level is read no faster than the wave may redraw (docs/brand/motion.md).
         guard waveFps > 0, levelIntervalMs > 0, Double(levelIntervalMs) >= 1000 / Double(waveFps), blinkMinMs > 0, blinkMaxMs >= blinkMinMs,
               blinkMs > 0, readySpinMs > 0, readyCheckMs >= readySpinMs, readyHideMs >= readyCheckMs, hoverCardTransitionMs > 0, readyFadeMs > 0,
-              mascotPoints > 0 else { throw CaptureRuleError.invalid }
+              mascotPoints > 0, hoverCardMinWidthPoints > 0 else { throw CaptureRuleError.invalid }
     }
 }
 

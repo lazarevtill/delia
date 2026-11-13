@@ -992,6 +992,132 @@
         "mac"
       ]
     },
+    "note.trash": {
+      "en": "Move to Trash",
+      "ru": "Переместить в Корзину",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.trash.ask": {
+      "en": "Move “{0}” to the Trash?",
+      "ru": "Переместить «{0}» в Корзину?",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.trash.detail": {
+      "en": "Its recording goes too; you can get it back from the Trash.",
+      "ru": "Запись звонка тоже переместится; заметку можно вернуть из Корзины.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.trash.failed": {
+      "en": "Delia couldn't move this note to the Trash.",
+      "ru": "Delia не смогла переместить эту заметку в Корзину.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.trash.recording": {
+      "en": "Stop the recording first.",
+      "ru": "Сначала остановите запись.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.trash.writing": {
+      "en": "Wait until Delia finishes writing it.",
+      "ru": "Подождите, пока Delia её допишет.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.trash.saving": {
+      "en": "Delia is still saving this recording.",
+      "ru": "Delia ещё сохраняет эту запись.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.cancel": {
+      "en": "Cancel",
+      "ru": "Отменить",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.rename": {
+      "en": "Rename",
+      "ru": "Переименовать",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.title": {
+      "en": "Title",
+      "ru": "Название",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.more": {
+      "en": "More",
+      "ru": "Ещё",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.change-failed": {
+      "en": "Delia couldn't save that change; try again.",
+      "ru": "Delia не смогла сохранить это изменение; попробуйте ещё раз.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.speaker.rename": {
+      "en": "Rename speaker",
+      "ru": "Изменить имя",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.speaker.name": {
+      "en": "Name",
+      "ru": "Имя",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.speaker.hint": {
+      "en": "Only in this note; leave it empty to go back to “{0}”.",
+      "ru": "Только в этой заметке; оставьте пустым, чтобы вернуть «{0}».",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.line.edit": {
+      "en": "Edit text",
+      "ru": "Изменить текст",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.retranscribe.ask": {
+      "en": "Writing the transcript again replaces your changes to it.",
+      "ru": "Новая расшифровка заменит ваши изменения в ней.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.retranscribe.again": {
+      "en": "Write Again",
+      "ru": "Написать заново",
+      "platforms": [
+        "mac"
+      ]
+    },
     "island.open": {
       "en": "Open note",
       "ru": "Открыть заметку",
