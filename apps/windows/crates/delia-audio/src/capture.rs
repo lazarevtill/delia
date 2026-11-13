@@ -149,6 +149,18 @@ impl Capture {
         lock(&self.error).clone()
     }
 
+    /// A capture recording on the device of endpoint `id`, with no stream or thread behind it, for a test.
+    #[cfg(test)]
+    pub(crate) fn recording(id: &str) -> Capture {
+        Capture {
+            stop: None,
+            thread: None,
+            error: Arc::default(),
+            id: Some(id.into()),
+            name: id.into(),
+        }
+    }
+
     pub fn stop(&mut self) {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
