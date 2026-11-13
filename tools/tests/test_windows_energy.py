@@ -284,6 +284,13 @@ class Compare(unittest.TestCase):
             self.assertEqual(tool.main(["compare", "--baseline", base, "--runs", fine, worse, worse]), 1)
             self.assertEqual(tool.main(["compare", "--baseline", base, "--runs", str(self.root / "missing.json")]), 1)
 
+    def test_the_wall_time_runs_from_the_launch_to_a_ready_saved_after_it(self):
+        created = (1_800_000_000 + 11_644_473_600) * 10_000_000  # FILETIME of Unix time 1,800,000,000
+        self.assertEqual(tool.wall_seconds(1_800_000_028.5, created), 28.5)
+        for ready in (1_800_000_000, 1_799_999_000):  # saved at or before the launch: another run's note
+            with self.assertRaises(SystemExit):
+                tool.wall_seconds(ready, created)
+
     def test_measure_never_replaces_a_result(self):
         existing = self.write("quiet.json", result("quiet"))
         err = io.StringIO()

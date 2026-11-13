@@ -52,10 +52,10 @@ It reads `shared/strings/catalog.json` and the three generated files named in [S
 - A key that is not lowercase dotted words, or whose accessor name is reserved or is also another key's.
 - A key with a missing or empty English or Russian text, or an unknown language field other than the optional `platforms` metadata.
 - A `platforms` value that is not a nonempty list of unique strings drawn from `windows` and `mac`. An omitted value defaults to both platforms; generation filters accessors accordingly.
-- A text with a control character, a brace that is not a placeholder, or placeholders that skip a number.
+- A text with a lone surrogate, half of a UTF-16 pair that a JSON escape can write and UTF-8 cannot hold, a control character, a brace that is not a placeholder, or placeholders that skip a number.
 - A key whose placeholders differ between the two languages.
 - A generated file that is missing, or that differs from what the generator writes. The comparison is by bytes, so a file with CRLF line endings is stale.
-- A key with no literal accessor match in a source file under apps/: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` do not count.
+- A key with no literal accessor match in a source file under apps/: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit`, `DerivedData` and `__pycache__` do not count.
 - A generated file when `shared/strings/catalog.json` is missing. With neither the catalog nor a generated file, the check passes.
 
 After catalog errors, the other strings rules do not run; fix the catalog first. Accessor matching scans raw source across apps, including comments and tests, without platform-specific use scanning. It does not detect hardcoded UI text or prove that a call is reachable. Generation validates before writing, but an I/O failure can leave only some output files updated.
@@ -66,12 +66,14 @@ It checks links between rule labels and test tags. It does not run tests or prov
 
 A rule is an unindented list item in the spec's `## Rules` section that starts `- **R<n>**`, for example `- **R3** A call ends the recording.` It is live unless a marker stands right after its label: `- **R3** (manual) …` or, inside the bold, `- **R3 (retired)** …`. The word `(manual)` or `(retired)` anywhere else in the text marks nothing. Indented sub-bullets, prose, and everything under other headings or inside fenced code blocks are not read as rules.
 
-A test names rules with a tag, `spec: <stem> R<n>`, optionally followed by more rule numbers separated by spaces: `spec: detection R3 R4`. A tag is read in these files under apps/:
+A test names rules with a tag, `spec: <stem> R<n>`, optionally followed by more rule numbers separated by spaces: `spec: detection R3 R4`. One tag can name rules of several specs, each spec's stem followed by its numbers: `spec: setup R22 recording R30`; every one is checked. A tag is read in these files under `apps/` and `tools/`:
 
-- any file inside a folder named `tests` or `Tests`, at any depth: the Cargo integration tests in `crates/<crate>/tests/`, the front-end tests in `ui/tests/` and the Swift package tests in `Tests/`. A word such as `latest` in a path does not make a test file;
+- any file inside a folder named `tests`, `Tests` or `AppTests`, at any depth: the Cargo integration tests in `crates/<crate>/tests/`, the front-end tests in `ui/tests/`, the Swift package tests in `Tests/`, the Mac app's tests in `apps/mac/AppTests/` and the tool tests in `tools/tests/`. A word such as `latest` in a path does not make a test file;
 - any `.rs` file that holds `#[cfg(test)]`.
 
-The build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` are skipped. A file that cannot be read is an error line. Bytes that are not UTF-8 are ignored, because tags are ASCII.
+In a Python test a tag counts only on a comment line, `# spec: …`: the tool tests also write tags into strings as test data.
+
+The build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit`, `DerivedData` and `__pycache__` are skipped. A file that cannot be read is an error line. Bytes that are not UTF-8 are ignored, because tags are ASCII.
 
 It reports:
 
@@ -118,7 +120,7 @@ The app identity lives in `shared/config/app.json`: `identifier`, `displayName` 
 - The `tauri.conf.json` of the Windows shell: `identifier` equals `identifier` and `productName` equals `displayName`.
 - The `project.yml` of the Mac app: every `PRODUCT_BUNDLE_IDENTIFIER:` line equals `identifier`, with or without quotes around the value, and there is at least one. The value stands on the same line as the key.
 
-A missing app config is skipped; `app.json` is not read while both app configs are absent. JSON must parse, but `project.yml` is scanned for identifier lines, not parsed as YAML. This check does not compare the Mac display name, repository coordinates, other settings, versions or dependency pins.
+A missing app config is skipped; `app.json` is not read while both app configs are absent. JSON must parse, but `project.yml` is scanned for identifier lines, not parsed as YAML. This check does not compare the Mac display name, repository coordinates, other settings, versions or dependency pins, with one exception: the sherpa-onnx archive that Windows CI downloads, `SHERPA_ONNX_VERSION` in `.github/workflows/windows.yml`, must be the version that `apps/windows/crates/delia-speech/Cargo.toml` pins for the `sherpa-onnx` crate, as the crate links that archive. Either file missing skips it; a file with no such line, or more than one, is an error.
 
 ## The index
 
@@ -142,7 +144,7 @@ It exits 0 on success, 1 when the build or the run fails or the output exists, a
 | Command | What it does |
 |---|---|
 | `python tools/windows-energy.py measure --pid <pid> --label <name> --output <json> [--seconds <s>]` | Refuses an existing output, then reads the system's process snapshot (`NtQuerySystemInformation`, `SystemProcessInformation`) every `energy.sampleIntervalSeconds` for `--seconds`, else `energy.quietSeconds` from `shared/config/speech.json`, and writes the result: the process and every process it started, transitively, as WebView2's are, with each thread's context switches, CPU time and processor cycles over the interval, and the machine's package energy from the Energy Meter Interface. It prints each thread that woke. |
-| `python tools/windows-energy.py measure --pid <pid> --label <name> --output <json> --until-ready <note.json> [--seconds <s>]` | The same from the process's launch until `note.json` says `ready`, with the wall time from the launch to that save and the peak commit; a `failed` note or `--seconds` passed first writes no result. |
+| `python tools/windows-energy.py measure --pid <pid> --label <name> --output <json> --until-ready <note.json> [--seconds <s>]` | The same from the process's launch until `note.json` says `ready`, with the wall time from the launch to that save and the peak commit; a `failed` note, `--seconds` passed first, or a note saved ready at or before the launch, another run's, writes no result. |
 | `python tools/windows-energy.py compare --baseline <json>... --runs <json>...` | The 20 % rule: each metric's median over the runs against its median over the baseline's results, with `energy.worseLimit` as the limit. Results of different labels are refused. |
 
 A result holds `label`, `mode` (`interval` or `untilReady`), `seconds`, `samples`, the measured `exe` with its SHA-256, and:

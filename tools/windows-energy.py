@@ -492,6 +492,15 @@ def _note_status(path):
         return None
 
 
+def wall_seconds(ready, created):
+    """Seconds from the process's launch, `created` as a FILETIME, to the note's ready save, `ready` in Unix time. A note
+    saved ready at or before the launch is another run's: no measurement."""
+    launched = created / 1e7 - 11_644_473_600
+    if ready <= launched:
+        raise SystemExit("the note was ready before this launch: not a measurement")
+    return ready - launched
+
+
 def measure(args):
     config = settings(ROOT)
     limit = args.seconds or config["quietSeconds"]
@@ -538,8 +547,7 @@ def measure(args):
         root = procs[args.pid]
         exe = win.image(args.pid)
         if args.until_ready:
-            launched = root["created"] / 1e7 - 11_644_473_600  # FILETIME to Unix time
-            result["metrics"].update(wallSeconds=ready - launched, peakPrivateBytes=root["peakPrivate"])
+            result["metrics"].update(wallSeconds=wall_seconds(ready, root["created"]), peakPrivateBytes=root["peakPrivate"])
         body = {"schema": 1, "label": args.label, "pid": args.pid, "image": root["name"], "exe": exe,
                 "exeSha256": _sha256(exe) if exe else None,
                 "mode": "untilReady" if args.until_ready else "interval", **result,
