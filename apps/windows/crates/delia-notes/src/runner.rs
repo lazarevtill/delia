@@ -28,6 +28,14 @@ pub(crate) enum Job {
     Retranscribe(String, delia_core::note::Language),
 }
 
+impl Job {
+    pub(crate) fn id(&self) -> &str {
+        match self {
+            Job::Stop(id) | Job::Retry(id) | Job::Retranscribe(id, _) => id,
+        }
+    }
+}
+
 /// Where a note's transcription is: which source, and how far into it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProgressStage {
@@ -571,10 +579,8 @@ fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
 pub(crate) fn serve(inner: Arc<Inner>, jobs: Receiver<Job>) {
     crate::power::run_at_low_priority();
     while let Ok(job) = jobs.recv() {
-        let id = match &job {
-            Job::Stop(id) | Job::Retry(id) | Job::Retranscribe(id, _) => id.clone(),
-        };
+        let id = job.id().to_string();
         run(&inner, &id, job);
-        inner.job_done();
+        inner.job_done(&id);
     }
 }

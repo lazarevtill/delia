@@ -150,8 +150,8 @@ struct Inner {
     recorder: Mutex<Option<Live>>,
     starting: AtomicBool,
     jobs: Sender<runner::Job>,
-    /// Notes queued or running, with `idle` to wait for zero.
-    busy: Mutex<usize>,
+    /// The ids of the jobs queued or running, one per job, with `idle` to wait for none.
+    busy: Mutex<Vec<String>>,
     idle: Condvar,
     last_progress: Mutex<Option<Progress>>,
     /// Counts watch threads, so each gets its own name.
@@ -425,14 +425,21 @@ impl Inner {
     }
 
     fn queue(&self, job: runner::Job) {
-        *self.busy.lock().unwrap() += 1;
+        self.busy.lock().unwrap().push(job.id().to_string());
         let _ = self.jobs.send(job);
     }
 
-    fn job_done(&self) {
+    fn job_done(&self, id: &str) {
         let mut busy = self.busy.lock().unwrap();
-        *busy = busy.saturating_sub(1);
+        if let Some(at) = busy.iter().position(|queued| queued == id) {
+            busy.remove(at);
+        }
         self.idle.notify_all();
+    }
+
+    /// Whether a job of this note is queued or running.
+    fn queued(&self, id: &str) -> bool {
+        self.busy.lock().unwrap().iter().any(|queued| queued == id)
     }
 }
 
@@ -670,7 +677,7 @@ impl Notes {
             recorder: Mutex::new(None),
             starting: AtomicBool::new(false),
             jobs,
-            busy: Mutex::new(0),
+            busy: Mutex::new(Vec::new()),
             idle: Condvar::new(),
             last_progress: Mutex::new(None),
             monitors: AtomicU64::new(0),
@@ -1089,6 +1096,8 @@ impl Notes {
     ) -> Result<(), ActionError> {
         let kind = delia_speech::EngineKind::for_language(language);
         match self.inner.status(id) {
+            // A second click while its first run waits or runs would decode the whole recording again.
+            Some(NoteStatus::Ready) if self.inner.queued(id) => Err(ActionError::Changed),
             Some(NoteStatus::Ready) if self.audio_kept(id) => {
                 if !self.inner.engines.installed(kind) {
                     return Err(ActionError::ModelMissing(kind));
@@ -1167,7 +1176,7 @@ impl Notes {
     pub fn wait_idle(&self, timeout: Duration) -> bool {
         let mut busy = self.inner.busy.lock().unwrap();
         let deadline = Instant::now() + timeout;
-        while *busy > 0 {
+        while !busy.is_empty() {
             let now = Instant::now();
             if now >= deadline {
                 return false;
