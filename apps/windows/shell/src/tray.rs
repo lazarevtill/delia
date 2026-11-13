@@ -142,7 +142,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    const ALL: [Command; 7] = [
+    pub(crate) const ALL: [Command; 7] = [
         Command::Record,
         Command::Stop,
         Command::Pause,

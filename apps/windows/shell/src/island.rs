@@ -80,7 +80,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
     GetWindowRect, GetWindowThreadProcessId, IDC_ARROW, IsWindowVisible, KillTimer, LoadCursorW,
-    MA_NOACTIVATE, NONCLIENTMETRICSW, RegisterClassExW, SPI_GETHIGHCONTRAST,
+    MA_NOACTIVATE, NONCLIENTMETRICSW, PostMessageW, RegisterClassExW, SPI_GETHIGHCONTRAST,
     SPI_GETNONCLIENTMETRICS, SW_HIDE, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     SetTimer, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
     SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE,
@@ -1073,6 +1073,8 @@ const CLASS: PCWSTR = w!("DeliaPill");
 const GRACE: usize = 1;
 /// The message Explorer sends the pill as an appbar, for a full-screen app on its monitor.
 const APPBAR: u32 = WM_APP + 1;
+/// The pill's own message that runs a button's command, its index in `Command::ALL` in `wParam`.
+const RUN: u32 = WM_APP + 2;
 
 /// What the window holds, behind its `GWLP_USERDATA` from `create` until `WM_NCDESTROY`.
 struct State {
@@ -1456,11 +1458,25 @@ fn point(lparam: LPARAM) -> (f32, f32) {
     (f32::from(x), f32::from(y))
 }
 
-/// Runs a button's command as the tray menu runs it (R36, R37), after this message: Open makes the main window, which
-/// runs messages while WebView2 starts, and UI Automation's Invoke must return at once.
-fn run(app: &AppHandle, command: Command) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || tray::run(&handle, command));
+/// Runs a button's command as the tray menu runs it (R36, R37), once the message or call in progress has returned:
+/// it posts the pill `RUN`. Open makes the main window, which runs messages while WebView2 starts, and UI Automation's
+/// Invoke must return at once.
+fn run(hwnd: HWND, command: Command) {
+    // SAFETY: a plain post to this thread's own window.
+    if let Err(e) = unsafe { PostMessageW(Some(hwnd), RUN, WPARAM(index(command)), LPARAM(0)) } {
+        log(
+            "could not run the pill's command",
+            &[("hresult", &(e.code().0 as u32))],
+        );
+    }
+}
+
+/// A command's place in `Command::ALL`, which `RUN` carries.
+fn index(command: Command) -> usize {
+    Command::ALL
+        .iter()
+        .position(|c| *c == command)
+        .expect("every command is in Command::ALL")
 }
 
 /// The pointer moved over the pill: it opens, the leave is watched, a close grace in progress ends, and the button
@@ -1563,7 +1579,6 @@ fn released(hwnd: HWND, x: f32, y: f32) {
     };
     let pressed = state.pressed.take();
     let over = state.layout.as_ref().and_then(|layout| hit(layout, x, y));
-    let app = state.app.clone();
     drop(state);
     // SAFETY: plain call on this thread; WM_CAPTURECHANGED finds nothing pressed any more.
     unsafe {
@@ -1571,7 +1586,7 @@ fn released(hwnd: HWND, x: f32, y: f32) {
     }
     if let Some(command) = pressed {
         if over == Some(command) {
-            run(&app, command);
+            run(hwnd, command);
         }
         redraw(hwnd);
     }
@@ -1686,6 +1701,15 @@ unsafe extern "system" fn window_proc(
         }
         APPBAR if wparam.0 as u32 == ABN_FULLSCREENAPP => {
             full_screen(hwnd, lparam.0 != 0);
+            return LRESULT(0);
+        }
+        RUN => {
+            let app = state_of(hwnd)
+                .and_then(|cell| cell.try_borrow().ok())
+                .map(|state| state.app.clone());
+            if let (Some(app), Some(&command)) = (app, Command::ALL.get(wparam.0)) {
+                tray::run(&app, command);
+            }
             return LRESULT(0);
         }
         // UI Automation asks for the provider with the object id in the low 32 bits.
@@ -2032,8 +2056,7 @@ impl IInvokeProvider_Impl for Button_Impl {
     /// The same command as a click, run after this call returns.
     fn Invoke(&self) -> windows::core::Result<()> {
         self.at()?;
-        let app = with_state(self.hwnd, |state| state.app.clone())?;
-        run(&app, self.command);
+        run(HWND(self.hwnd as _), self.command);
         Ok(())
     }
 }
@@ -2042,8 +2065,8 @@ impl IInvokeProvider_Impl for Button_Impl {
 mod tests {
     use super::{
         Command, Island, Layout, Look, Model, Paint, Part, Scene, Size, Surface, Tint, clock,
-        colour, contrast, dot, hit, label, layout, look, make_window, model, name, palette, render,
-        shown, size, toggle,
+        colour, contrast, dot, hit, index, label, layout, look, make_window, model, name, palette,
+        render, shown, size, toggle,
     };
     use crate::strings::s;
     use delia_audio::TrackStatus;
@@ -2615,6 +2638,14 @@ mod tests {
         island.report(None, failing);
         assert_eq!(*opened.borrow(), 3);
         assert!(island.surface.is_none());
+    }
+
+    // spec: recording R40
+    #[test]
+    fn every_command_a_button_posts_comes_back_from_its_index() {
+        for command in Command::ALL {
+            assert_eq!(Command::ALL.get(index(command)), Some(&command));
+        }
     }
 
     // spec: recording R40
