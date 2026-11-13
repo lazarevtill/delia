@@ -79,6 +79,8 @@ def _problems(catalog):
             text = entry.get(lang)
             if not isinstance(text, str) or not text:
                 errors.append(f"{key}: missing language {lang}")
+            elif any("\ud800" <= c <= "\udfff" for c in text):
+                errors.append(f"{key}: the {lang} text is not Unicode text: a lone surrogate")
             elif CONTROL.search(text):
                 errors.append(f"{key}: the {lang} text has a control character")
             elif re.search(r"[{}]", HOLE.sub("", text)):

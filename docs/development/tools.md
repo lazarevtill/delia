@@ -52,7 +52,7 @@ It reads `shared/strings/catalog.json` and the three generated files named in [S
 - A key that is not lowercase dotted words, or whose accessor name is reserved or is also another key's.
 - A key with a missing or empty English or Russian text, or an unknown language field other than the optional `platforms` metadata.
 - A `platforms` value that is not a nonempty list of unique strings drawn from `windows` and `mac`. An omitted value defaults to both platforms; generation filters accessors accordingly.
-- A text with a control character, a brace that is not a placeholder, or placeholders that skip a number.
+- A text with a lone surrogate, half of a UTF-16 pair that a JSON escape can write and UTF-8 cannot hold, a control character, a brace that is not a placeholder, or placeholders that skip a number.
 - A key whose placeholders differ between the two languages.
 - A generated file that is missing, or that differs from what the generator writes. The comparison is by bytes, so a file with CRLF line endings is stale.
 - A key with no literal accessor match in a source file under apps/: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit`, `DerivedData` and `__pycache__` do not count.
