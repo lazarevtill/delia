@@ -91,7 +91,7 @@ Measured on 2026-11-07 on the owner's PC, a debug build, with Delia on a hidden 
 
 ## Single instance
 
-Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window, making it again if it was closed; a second launch at login shows nothing. The second launch waits for that, up to 10 s, before it exits.
+Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window, making it again if it was closed; a second launch at login shows nothing. The second launch waits for that, up to 10 s, before it exits. The window comes to the front with `SetForegroundWindow`, which the second launch's handover allows; Tauri's `set_focus` is not used, as when Windows refuses the foreground, tao, under it, presses and releases Alt with `SendInput`, and the key lands in whatever program the user is in. Refused, the window's taskbar button flashes instead.
 
 ## Launch at login
 

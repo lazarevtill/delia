@@ -31,7 +31,8 @@ use tauri::{
 use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, MB_ICONERROR, MB_OK, MessageBoxW, SW_HIDE, SW_SHOWMAXIMIZED,
-    SW_SHOWMINIMIZED, SetWindowPlacement, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+    SW_SHOWMINIMIZED, SetForegroundWindow, SetWindowPlacement, WINDOWPLACEMENT,
+    WPF_RESTORETOMAXIMIZED,
 };
 
 /// The log in the data folder: Delia's error lines, a new file at each launch.
@@ -445,7 +446,12 @@ fn show_window(app: &AppHandle, at: Option<String>) {
     };
     let _ = window.unminimize();
     let _ = window.show();
-    let _ = window.set_focus();
+    // Not Tauri's set_focus: when Windows refuses the foreground, tao presses and releases Alt with SendInput, which
+    // lands in whatever program the user is in. Refused, the window's taskbar button flashes instead.
+    if let Ok(hwnd) = window.hwnd() {
+        // SAFETY: the handle is this live window's.
+        unsafe { SetForegroundWindow(hwnd.0) };
+    }
 }
 
 /// Nothing works without the data folder: the dialog names it and the OS error (design 7.11).
