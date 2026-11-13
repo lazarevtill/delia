@@ -317,7 +317,10 @@ fn shown_maximized(placement: &WINDOWPLACEMENT) -> bool {
 /// A new main window, hidden, at the path `at` or else where the closed one was; `None` when one is already being
 /// made, which then shows itself as its caller does.
 fn main_window(app: &AppHandle, at: Option<String>) -> tauri::Result<Option<WebviewWindow>> {
-    let state = app.state::<MainWindow>();
+    // None before the startup stored it, as while a startup error's dialog waits and a second launch hands over.
+    let Some(state) = app.try_state::<MainWindow>() else {
+        return Ok(None);
+    };
     if state.building.swap(true, Ordering::SeqCst) {
         return Ok(None);
     }
