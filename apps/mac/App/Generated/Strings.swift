@@ -230,12 +230,6 @@ enum S {
         return pick(en, ru)
     }
 
-    static func pillName() -> String {
-        let en = "Delia toolbar"
-        let ru = "Панель Delia"
-        return pick(en, ru)
-    }
-
     static func recordStart() -> String {
         let en = "Record"
         let ru = "Записать"
@@ -455,12 +449,6 @@ enum S {
     static func settingsLaunchAtLogin() -> String {
         let en = "Start Delia when you sign in"
         let ru = "Запускать Delia при входе в систему"
-        return pick(en, ru)
-    }
-
-    static func settingsPill() -> String {
-        let en = "Show the floating toolbar at the right edge of the screen"
-        let ru = "Показывать плавающую панель у правого края экрана"
         return pick(en, ru)
     }
 
