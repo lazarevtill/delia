@@ -1,8 +1,9 @@
 // Spec: docs/specs/recording.md
 // Spec: docs/specs/shortcuts.md
 //! The user's settings in `settings.json` (R28): the meeting language, whether launch at login was registered once
-//! (setup R18), the global Record/Stop combination (shortcuts R2) and whether the floating pill shows (R40). A file
-//! that cannot be read is moved aside and the defaults apply.
+//! (setup R18), the global Record/Stop combination (shortcuts R2) and whether the floating pill shows (R40). A bad
+//! file is moved aside and the defaults apply; while another program holds the file at launch, the defaults apply and
+//! this launch saves nothing.
 
 use crate::DataDir;
 use crate::json_file::{read_or_set_aside, write_json};
@@ -23,6 +24,9 @@ pub struct Settings {
     pub record_shortcut: Shortcut,
     /// Recording R40: the floating pill shows.
     pub show_pill: bool,
+    /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
+    /// this launch saves nothing that would replace what the file holds.
+    pub unreadable: bool,
 }
 
 impl Default for Settings {
@@ -32,6 +36,7 @@ impl Default for Settings {
             launch_at_login_registered: false,
             record_shortcut: default_record_shortcut(),
             show_pill: true,
+            unreadable: false,
         }
     }
 }
@@ -76,8 +81,8 @@ fn shown() -> bool {
     true
 }
 
-/// The settings of `dir`. A missing file, or one another program holds, gives the defaults; a bad one is moved
-/// aside to `settings.json.bad` first (R28).
+/// The settings of `dir`. A missing file gives the defaults; a bad one is moved aside to `settings.json.bad` first;
+/// one another program holds gives the defaults marked `unreadable`, which `save_settings` refuses (R28).
 pub fn load_settings(dir: &DataDir) -> Settings {
     read_or_set_aside(&dir.root().join(FILE), |bytes| {
         let file = serde_json::from_slice::<File>(bytes).ok()?;
@@ -100,18 +105,29 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             launch_at_login_registered: file.launch_at_login_registered,
             record_shortcut,
             show_pill: file.show_pill,
+            unreadable: false,
         })
     })
     .unwrap_or_else(|e| {
-        // The file is left as it is; the user's next change replaces it.
-        delia_core::log::log("could not read the settings", &[("error", &e)]);
-        None
+        delia_core::log::log(
+            "could not read the settings, so this launch does not save them",
+            &[("error", &e)],
+        );
+        Some(Settings {
+            unreadable: true,
+            ..Settings::default()
+        })
     })
     .unwrap_or_default()
 }
 
-/// Writes the settings atomically.
+/// Writes the settings atomically; settings read from a file another program held are refused (R28).
 pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> {
+    if settings.unreadable {
+        return Err(std::io::Error::other(
+            "settings.json could not be read at launch",
+        ));
+    }
     let file = File {
         version: 1,
         meeting_language: settings.meeting_language.as_str().to_string(),
@@ -277,6 +293,7 @@ mod tests {
                     launch_at_login_registered: true,
                     record_shortcut: default_record_shortcut(),
                     show_pill: true,
+                    unreadable: false,
                 },
                 "{value}"
             );
@@ -355,14 +372,26 @@ mod tests {
         )
         .unwrap();
         let path = dir.root().join("settings.json");
+        let saved = std::fs::read(&path).unwrap();
         let other = std::fs::File::open(&path).unwrap();
         other.lock().unwrap();
+        let held = load_settings(&dir);
         assert_eq!(
-            load_settings(&dir),
-            Settings::default(),
+            held,
+            Settings {
+                unreadable: true,
+                ..Settings::default()
+            },
             "the defaults for now"
         );
         other.unlock().unwrap();
+        // The defaults never replace what the file holds: this launch saves nothing.
+        let changed = Settings {
+            launch_at_login_registered: true,
+            ..held
+        };
+        assert!(save_settings(&dir, &changed).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
         drop(other);
         assert!(!dir.root().join("settings.json.bad").exists());
         assert_eq!(

@@ -188,6 +188,14 @@ class CatalogRules(StringsTree):
         self.assertIn("ru", errors[0])
         self.assertIn("tray.quit", errors[1])
 
+    def test_a_lone_surrogate_is_an_error_line_not_a_crash(self):
+        # JSON's \ud800 escape is half of a pair; UTF-8 cannot hold it alone.
+        catalog = {"languages": ["en", "ru"], "strings": {"tray.open": {"en": "Open \ud800", "ru": "Открыть"}}}
+        self.write(strings.CATALOG, json.dumps(catalog) + "\n")
+        self.assertEqual(strings.write(self.root), ["tray.open: the en text is not Unicode text: a lone surrogate"])
+        errors = strings.check(self.root)
+        self.assertEqual(errors, ["tray.open: the en text is not Unicode text: a lone surrogate"])
+
     def test_bad_placeholders_are_reported(self):
         errors = self.errors({"a.b": {"en": "{1} only", "ru": "{1}"}, "a.c": {"en": "{ 0 }", "ru": "{0}"}})
         self.assertEqual(len(errors), 3, errors)  # a skipped index in both languages, and a stray brace

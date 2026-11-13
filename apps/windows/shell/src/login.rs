@@ -249,6 +249,10 @@ fn settle(
     settings: &mut Settings,
     dir: &DataDir,
 ) -> io::Result<bool> {
+    // Recording R28: whether Delia registered once is in a file this launch could not read, so the value stays as it is.
+    if settings.unreadable {
+        return Ok(false);
+    }
     let (run, turned_off) = read_both(keys, name)?;
     let written = write_needed(
         run.as_deref(),
@@ -508,6 +512,23 @@ mod tests {
         assert!(!write_needed(Some(&old), true, true, &now));
         assert!(write_needed(Some(&old), false, true, &now));
         assert!(!write_needed(Some(&now), false, true, &now));
+    }
+
+    // spec: setup R18 recording R28
+    #[test]
+    fn settings_another_program_held_at_launch_leave_launch_at_login_as_it_is() {
+        let test = TestKeys::new();
+        let dir = data_dir("settle-unreadable");
+        let name = value_name();
+        let now = units(r#""C:\New\delia.exe" --login"#);
+        let mut settings = Settings {
+            unreadable: true,
+            ..Settings::default()
+        };
+        assert!(!settle(&test.keys, &name, &now, &mut settings, &dir).unwrap());
+        assert_eq!(read_both(&test.keys, &name).unwrap(), (None, false));
+        assert!(!settings.launch_at_login_registered);
+        assert!(!dir.root().join("settings.json").exists());
     }
 
     // spec: setup R18

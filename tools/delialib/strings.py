@@ -14,7 +14,7 @@ REGENERATE = "run: python tools/delia.py strings"
 
 LANGUAGES = ["en", "ru"]  # English is the fallback
 RESERVED = {"lang", "pick", "fill"}  # helper names inside the generated Swift enum and Rust module
-SKIP_DIRS = {"node_modules", "target", "dist", ".build", "DerivedData", ".svelte-kit"}  # build output, not source
+SKIP_DIRS = {"node_modules", "target", "dist", ".build", "DerivedData", ".svelte-kit", "__pycache__"}  # build output, not source
 SEGMENT = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
 KEY = re.compile(SEGMENT + r"(?:\." + SEGMENT + r")*\Z")
 HOLE = re.compile(r"\{(\d+)\}")
@@ -79,6 +79,8 @@ def _problems(catalog):
             text = entry.get(lang)
             if not isinstance(text, str) or not text:
                 errors.append(f"{key}: missing language {lang}")
+            elif any("\ud800" <= c <= "\udfff" for c in text):
+                errors.append(f"{key}: the {lang} text is not Unicode text: a lone surrogate")
             elif CONTROL.search(text):
                 errors.append(f"{key}: the {lang} text has a control character")
             elif re.search(r"[{}]", HOLE.sub("", text)):
@@ -294,10 +296,13 @@ def _unused(root, catalog):
     shared, rust, errors = _sources(root)
     if errors:
         return errors  # a key used only in an unreadable file would look unused
+    # One pass over the sources, not one per key.
+    in_shared = set(re.findall(r"(?<![\w.])S\.(\w+)", shared))
+    in_rust = set(re.findall(r"(?<!\w)s::(\w+)\(", rust))
     return [
         f"{key}: no source file under apps/ uses S.{camel(key)} or s::{snake(key)}("
         for key in catalog["strings"]
-        if not (re.search(rf"(?<![\w.])S\.{camel(key)}\b", shared) or re.search(rf"(?<!\w)s::{snake(key)}\(", rust))
+        if camel(key) not in in_shared and snake(key) not in in_rust
     ]
 
 
