@@ -284,9 +284,11 @@ impl Track {
     fn open(&mut self, device: Option<cpal::Device>) {
         let (source, origin, warnings) = (self.source, self.origin, Arc::clone(&self.warnings));
         let ring = Arc::clone(&self.ring);
+        let marks = Arc::clone(&self.ring);
         let sink = move |samples: &[f32], at| ring.push(samples, at);
+        let interrupted = move || marks.interrupt();
         self.attempt(move || {
-            device.map(|device| Capture::start(source, device, origin, warnings, sink))
+            device.map(|device| Capture::start(source, device, origin, warnings, sink, interrupted))
         });
     }
 
@@ -484,8 +486,9 @@ fn queue(ring: &Ring, writer: &JoinHandle<()>, write: impl Fn(&Ring) -> bool) {
 
 /// The writer takes the ring every `writerPollMs`, or at once when the recorder wakes it, and parks while `parked`
 /// is set (R36). It ends on the finish marker, not when the ring has no other holder: a capture thread left blocked
-/// in a driver after a timed-out open still holds it. Packets the audio thread dropped are `overrun`, and a failed
-/// write is `write-failed` (R17), told once per failure; the writing goes on once the disk takes it again.
+/// in a driver after a timed-out open still holds it. Packets the audio thread dropped are `overrun`, a discontinuity
+/// it marked is `interrupted`, and a failed write is `write-failed` (R17), told once per failure; the writing goes on
+/// once the disk takes it again.
 fn spawn_writer(
     mut channel: Channel,
     ring: Arc<Ring>,
@@ -510,9 +513,12 @@ fn spawn_writer(
                         Packet::Audio(at) => channel.push_at(&chunk, at),
                         Packet::End(at) => channel.end_at(at),
                         Packet::Finish => {
-                            // Drops counted since the last look still reach this recording's warnings.
+                            // Drops and marks since the last look still reach this recording's warnings.
                             if ring.take_dropped() > 0 {
                                 warn(&mut lock(&warnings), CaptureWarning::Overrun, max);
+                            }
+                            if ring.take_interrupted() {
+                                warn(&mut lock(&warnings), CaptureWarning::Interrupted, max);
                             }
                             if let Err(e) = channel.close() {
                                 failed(e);
@@ -536,6 +542,9 @@ fn spawn_writer(
                 }
                 if ring.take_dropped() > 0 {
                     warn(&mut lock(&warnings), CaptureWarning::Overrun, max);
+                }
+                if ring.take_interrupted() {
+                    warn(&mut lock(&warnings), CaptureWarning::Interrupted, max);
                 }
                 if parked.load(Ordering::Acquire) {
                     std::thread::park();
@@ -1295,6 +1304,35 @@ mod tests {
         let samples = read_wav(&path).unwrap();
         assert_eq!(samples.len(), 320, "what the ring took, in its place");
         assert!(samples.iter().all(|v| (*v - 0.1).abs() < 0.001));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R17. The audio thread only marks a discontinuity on the ring, taking no lock; the writer turns
+    // the mark into `interrupted`, once.
+    #[test]
+    fn a_discontinuity_the_audio_thread_marks_is_interrupted() {
+        let path = temp_path("interrupted.wav");
+        let ring = Arc::new(Ring::new(2, 160));
+        ring.interrupt();
+        ring.interrupt();
+        let warnings = Warnings::default();
+        let writer = spawn_writer(
+            Channel::new(&path).unwrap(),
+            Arc::clone(&ring),
+            Arc::default(),
+            Arc::default(),
+            Arc::clone(&warnings),
+        )
+        .unwrap();
+        assert!(
+            eventually(|| *crate::lock(&warnings) == [CaptureWarning::Interrupted]),
+            "{:?}",
+            crate::lock(&warnings)
+        );
+        assert!(!ring.take_interrupted(), "the writer took the mark");
+        queue(&ring, &writer, Ring::finish);
+        writer.join().unwrap();
+        assert_eq!(*crate::lock(&warnings), [CaptureWarning::Interrupted]);
         std::fs::remove_file(path).unwrap();
     }
 

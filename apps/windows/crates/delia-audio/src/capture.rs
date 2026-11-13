@@ -27,26 +27,31 @@ pub(crate) fn warn(warnings: &mut Vec<CaptureWarning>, warning: CaptureWarning, 
 /// R17: a WASAPI discontinuity (cpal's `Xrun`) is `interrupted`, and the stream keeps delivering. Before the
 /// stream's first packet it is nothing, and on the computer's sound after `loopbackIdleMs` with no packet the
 /// loopback was idle — WASAPI loopback delivers no packet while nothing plays — so nothing is missing either.
-/// Any other stream error is `disconnected` and ends the stream, which R16 then reopens; the error is returned.
+/// Any other stream error is `disconnected` and ends the stream, which R16 then reopens.
 /// `quiet` is how long before the error the stream's last packet came, or `None` before the first packet.
-fn stream_problem(
-    warnings: &mut Vec<CaptureWarning>,
-    error: &cpal::Error,
-    source: Source,
-    quiet: Option<Duration>,
-    max: usize,
-) -> Option<String> {
+fn stream_problem(error: &cpal::Error, source: Source, quiet: Option<Duration>) -> Problem {
     if error.kind() == cpal::ErrorKind::Xrun {
         let idle = source == Source::System
             && quiet.is_some_and(|gap| gap >= Duration::from_millis(config().loopback_idle_ms));
         if quiet.is_some() && !idle {
-            warn(warnings, CaptureWarning::Interrupted, max);
+            Problem::Interrupted
+        } else {
+            Problem::Nothing
         }
-        None
     } else {
-        warn(warnings, CaptureWarning::Disconnected, max);
-        Some(error.to_string())
+        Problem::Ended(error.to_string())
     }
+}
+
+/// What a stream error is (R17).
+#[derive(Debug, PartialEq)]
+enum Problem {
+    /// Nothing is missing.
+    Nothing,
+    /// `interrupted`: a discontinuity, and the stream keeps delivering.
+    Interrupted,
+    /// `disconnected`, with the error's words: the stream ended, and R16 reopens it.
+    Ended(String),
 }
 
 /// Nanoseconds on the timeline's `origin` clock, which `Instant` shares.
@@ -83,14 +88,16 @@ pub(crate) struct Capture {
 
 impl Capture {
     /// Opens `device` for `source` and calls `sink` from the audio thread with 16 kHz mono samples and the time of
-    /// their capture since `origin`. The stream lives on its own thread, so a driver that never answers costs only
-    /// that thread: after `deviceAnswerMs` the open fails and the thread is left behind.
+    /// their capture since `origin`, and `interrupted` there at a discontinuity (R17). The stream lives on its own
+    /// thread, so a driver that never answers costs only that thread: after `deviceAnswerMs` the open fails and the
+    /// thread is left behind.
     pub fn start(
         source: Source,
         device: cpal::Device,
         origin: Instant,
         warnings: Warnings,
         sink: impl FnMut(&[f32], Duration) + Send + 'static,
+        interrupted: impl Fn() + Send + 'static,
     ) -> Result<Capture, OpenError> {
         let (id, name) = (device_id(&device), device_name(&device));
         let error = Arc::new(Mutex::new(None));
@@ -100,14 +107,21 @@ impl Capture {
         let thread = std::thread::Builder::new()
             .name("delia-audio".into())
             .spawn(move || {
-                let stream =
-                    match build_stream(source, &device, origin, warnings, stream_error, sink) {
-                        Ok(stream) => stream,
-                        Err(e) => {
-                            let _ = ready_tx.send(Err(e));
-                            return;
-                        }
-                    };
+                let stream = match build_stream(
+                    source,
+                    &device,
+                    origin,
+                    warnings,
+                    stream_error,
+                    sink,
+                    interrupted,
+                ) {
+                    Ok(stream) => stream,
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e));
+                        return;
+                    }
+                };
                 if let Err(e) = stream.play() {
                     let _ = ready_tx.send(Err(OpenError::Device(e.to_string())));
                     return;
@@ -194,6 +208,7 @@ fn build_stream(
     warnings: Warnings,
     error: Arc<Mutex<Option<String>>>,
     sink: impl FnMut(&[f32], Duration) + Send + 'static,
+    interrupted: impl Fn() + Send + 'static,
 ) -> Result<cpal::Stream, OpenError> {
     let supported = match source {
         Source::Microphone => device.default_input_config(),
@@ -209,13 +224,17 @@ fn build_stream(
     // Nanoseconds on the `origin` clock of the last packet the stream handed over; 0 before the first.
     let last_packet = Arc::new(AtomicU64::new(0));
     let packet_time = Arc::clone(&last_packet);
-    // No file I/O on the audio thread: problems become warnings, and samples only go to the sink.
-    let on_error = move |e: cpal::Error| {
-        let quiet = quiet_since(&last_packet, origin);
-        if let Some(message) = stream_problem(&mut lock(&warnings), &e, source, quiet, max) {
-            lock(&error).get_or_insert(message);
-        }
-    };
+    // No file I/O on the audio thread: problems become warnings, and samples only go to the sink. cpal tells of a
+    // discontinuity on the audio thread itself, which takes no lock: `interrupted` marks it for the writer (R17).
+    let on_error =
+        move |e: cpal::Error| match stream_problem(&e, source, quiet_since(&last_packet, origin)) {
+            Problem::Nothing => {}
+            Problem::Interrupted => interrupted(),
+            Problem::Ended(message) => {
+                warn(&mut lock(&warnings), CaptureWarning::Disconnected, max);
+                lock(&error).get_or_insert(message);
+            }
+        };
     let stamp = move |info: &cpal::InputCallbackInfo| {
         packet_time.store(on_clock(origin), Ordering::Relaxed);
         let stamp = info.timestamp();
@@ -336,7 +355,7 @@ mod tests {
         );
     }
 
-    use super::{levels, stream_problem, warn};
+    use super::{Problem, levels, stream_problem, warn};
     use crate::Source::{Microphone, System};
     use crate::config;
     use cpal::ErrorKind;
@@ -349,26 +368,27 @@ mod tests {
     #[test]
     fn capture_problems_become_warnings_once_and_capped() {
         let max = config().max_warnings_per_source;
-        let mut warnings = Vec::new();
         let xrun = ErrorKind::Xrun.into();
         let flowing = Some(Duration::from_millis(10));
         // A discontinuity does not end a working stream.
         assert_eq!(
-            stream_problem(&mut warnings, &xrun, Microphone, flowing, max),
-            None
+            stream_problem(&xrun, Microphone, flowing),
+            Problem::Interrupted
         );
-        assert_eq!(
-            stream_problem(&mut warnings, &xrun, Microphone, flowing, max),
-            None
-        );
-        assert_eq!(warnings, [Interrupted]);
         let gone = cpal::Error::with_message(ErrorKind::DeviceNotAvailable, "unplugged");
         assert_eq!(
-            stream_problem(&mut warnings, &gone, Microphone, flowing, max),
-            Some("unplugged".to_string())
+            stream_problem(&gone, Microphone, flowing),
+            Problem::Ended("unplugged".to_string())
         );
         let rerouted = ErrorKind::StreamInvalidated.into();
-        assert!(stream_problem(&mut warnings, &rerouted, System, None, max).is_some());
+        assert!(matches!(
+            stream_problem(&rerouted, System, None),
+            Problem::Ended(_)
+        ));
+        let mut warnings = Vec::new();
+        warn(&mut warnings, Interrupted, max);
+        warn(&mut warnings, Interrupted, max);
+        warn(&mut warnings, Disconnected, max);
         assert_eq!(warnings, [Interrupted, Disconnected]);
         // 40 problems of every kind: each kind is kept once.
         let every = [Interrupted, Disconnected, Unavailable, Overrun, WriteFailed];
@@ -387,16 +407,12 @@ mod tests {
     // spec: recording R17
     #[test]
     fn a_discontinuity_after_no_packets_loses_nothing() {
-        let max = config().max_warnings_per_source;
         let idle = Duration::from_millis(config().loopback_idle_ms);
         let xrun: cpal::Error = ErrorKind::Xrun.into();
-        let warned = |source, quiet| {
-            let mut warnings = Vec::new();
-            assert_eq!(
-                stream_problem(&mut warnings, &xrun, source, quiet, max),
-                None
-            );
-            !warnings.is_empty()
+        let warned = |source, quiet| match stream_problem(&xrun, source, quiet) {
+            Problem::Interrupted => true,
+            Problem::Nothing => false,
+            Problem::Ended(_) => panic!("a discontinuity never ends the stream"),
         };
         // Before a stream's first packet, on either source.
         assert!(!warned(Microphone, None));
