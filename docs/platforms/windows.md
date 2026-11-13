@@ -192,7 +192,7 @@ The window talks to the recorder, the notes and the settings through these comma
 
 ## Audio devices
 
-- Delia records through WASAPI in shared mode, with cpal, in each device's own format, and turns it into 16 kHz mono.
+- Delia records through WASAPI in shared mode, with cpal, in each device's own format, and turns it into 16 kHz mono. The rate goes down through a Blackman-windowed sinc whose cutoff is 92 % of the output's Nyquist frequency, 32 taps up to 48 kHz and 32 more for every three input samples per output sample beyond, so a 12 kHz tone from a 96 or 192 kHz device is suppressed as from a 48 kHz one; the filter is computed when the device opens, not on the audio thread.
 - The microphone is the default communications capture device, else the default capture device. The computer's sound is the loopback of the default communications playback device, else of the default playback device ([Recording and transcription](../specs/recording.md) R15). There is no device picker.
 - The loopback hears the playback mix before the master volume. Whether it still hears it while the output is muted or at zero volume is not verified.
 - While nothing plays, the loopback delivers no audio at all. The recording's timeline fills that time with silence (R13), and `system-audio-test` passes if the loopback opens and reports no stream error during the probe.
