@@ -1,4 +1,5 @@
-"""The config check: the app identity in each app's config files equals shared/config/app.json."""
+"""The config check: the app identity in each app's config files equals shared/config/app.json, and Windows CI's
+sherpa-onnx archive is the version the speech crate pins."""
 import json
 import re
 from pathlib import Path
@@ -6,6 +7,10 @@ from pathlib import Path
 APP = "shared/config/app.json"
 TAURI = "apps/windows/shell/tauri.conf.json"
 PROJECT = "apps/mac/project.yml"
+WORKFLOW = ".github/workflows/windows.yml"
+SPEECH = "apps/windows/crates/delia-speech/Cargo.toml"
+ARCHIVE = re.compile(r"^[ \t]*SHERPA_ONNX_VERSION:[ \t]*(\S+)", re.MULTILINE)
+PIN = re.compile(r'^sherpa-onnx = \{ version = "=([^"]+)"', re.MULTILINE)
 BUNDLE_ID = re.compile(r"^[ \t]*PRODUCT_BUNDLE_IDENTIFIER:[ \t]*(.*?)[ \t\r]*$", re.MULTILINE)  # no \s: it would cross lines
 
 
@@ -26,9 +31,30 @@ def _differs(rel, key, found, expected):
     return [f"{rel}: {key} is {json.dumps(found)} but {APP} says {json.dumps(expected)}"]
 
 
+def _sherpa(root):
+    """Error lines unless Windows CI downloads the sherpa-onnx archive of the version the speech crate pins."""
+    workflow, crate = root / WORKFLOW, root / SPEECH
+    if not (workflow.exists() and crate.exists()):
+        return []
+    try:
+        found = ARCHIVE.findall(workflow.read_text(encoding="utf-8"))
+        pinned = PIN.findall(crate.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return [f"{WORKFLOW}: {getattr(e, 'strerror', None) or e}"]
+    if len(found) != 1 or len(pinned) != 1:
+        return [f"{WORKFLOW} needs one SHERPA_ONNX_VERSION and {SPEECH} one sherpa-onnx pin"]
+    if found[0] != pinned[0]:
+        return [f"{WORKFLOW}: SHERPA_ONNX_VERSION is {found[0]} but {SPEECH} pins sherpa-onnx ={pinned[0]}"]
+    return []
+
+
 def check(root):
-    """Return the error lines for the app identity; a config file that does not exist yet is skipped."""
+    """Return the error lines for the app identity and the archive; a file that does not exist yet is skipped."""
     root = Path(root)
+    return _identity(root) + _sherpa(root)
+
+
+def _identity(root):
     tauri, project = root / TAURI, root / PROJECT
     if not (tauri.exists() or project.exists()):
         return []

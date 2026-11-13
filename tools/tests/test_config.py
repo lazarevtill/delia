@@ -31,6 +31,26 @@ class ConfigTree(unittest.TestCase):
         self.write(TAURI, json.dumps(dict({"identifier": APP["identifier"], "productName": APP["displayName"]}, **fields)))
 
 
+class SherpaArchive(ConfigTree):
+    WORKFLOW = ".github/workflows/windows.yml"
+    CRATE = "apps/windows/crates/delia-speech/Cargo.toml"
+
+    def test_windows_ci_takes_the_archive_of_the_crates_pin(self):
+        self.write(self.WORKFLOW, "env:\n  SHERPA_ONNX_VERSION: 2.0.1\n  SHERPA_ONNX_ARCHIVE_SHA256: 00\n")
+        self.write(self.CRATE, '[dependencies]\nsherpa-onnx = { version = "=2.0.1", default-features = false }\n')
+        self.assertEqual(config.check(self.root), [])
+        self.write(self.CRATE, '[dependencies]\nsherpa-onnx = { version = "=2.0.2", default-features = false }\n')
+        errors = config.check(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("2.0.1", errors[0])
+        self.assertIn("=2.0.2", errors[0])
+
+    def test_a_missing_version_line_is_an_error(self):
+        self.write(self.WORKFLOW, "env:\n  OTHER: 1\n")
+        self.write(self.CRATE, '[dependencies]\nsherpa-onnx = { version = "=2.0.1" }\n')
+        self.assertEqual(len(config.check(self.root)), 1)
+
+
 class Config(ConfigTree):
     def test_identifier_mismatch_is_reported(self):
         self.tauri(identifier="cloud.example")

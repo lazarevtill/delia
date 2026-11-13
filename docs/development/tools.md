@@ -120,7 +120,7 @@ The app identity lives in `shared/config/app.json`: `identifier`, `displayName` 
 - The `tauri.conf.json` of the Windows shell: `identifier` equals `identifier` and `productName` equals `displayName`.
 - The `project.yml` of the Mac app: every `PRODUCT_BUNDLE_IDENTIFIER:` line equals `identifier`, with or without quotes around the value, and there is at least one. The value stands on the same line as the key.
 
-A missing app config is skipped; `app.json` is not read while both app configs are absent. JSON must parse, but `project.yml` is scanned for identifier lines, not parsed as YAML. This check does not compare the Mac display name, repository coordinates, other settings, versions or dependency pins.
+A missing app config is skipped; `app.json` is not read while both app configs are absent. JSON must parse, but `project.yml` is scanned for identifier lines, not parsed as YAML. This check does not compare the Mac display name, repository coordinates, other settings, versions or dependency pins, with one exception: the sherpa-onnx archive that Windows CI downloads, `SHERPA_ONNX_VERSION` in `.github/workflows/windows.yml`, must be the version that `apps/windows/crates/delia-speech/Cargo.toml` pins for the `sherpa-onnx` crate, as the crate links that archive. Either file missing skips it; a file with no such line, or more than one, is an error.
 
 ## The index
 
