@@ -16,6 +16,7 @@
   import { listen } from "@tauri-apps/api/event";
   import StepList from "../lib/StepList.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
+  import { pillSwitch } from "../lib/pill.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { endsOnWindowBlur, recorded } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
@@ -54,24 +55,18 @@
     }
   }
 
-  async function loadPill() {
-    try {
-      pill = await invoke<boolean>("pill_get");
-    } catch (e) {
-      pillError = String(e);
-    }
-  }
+  // R40: the pill appears or goes at once. Changes are saved in the order clicked, and the switch then shows what is
+  // saved; a choice that could not be saved is shown.
+  const pillSaved = pillSwitch(
+    () => invoke<boolean>("pill_get"),
+    (on) => invoke("pill_set", { on }),
+    (on) => (pill = on),
+    (e) => (pillError = e),
+  );
 
-  // R40: the pill appears or goes at once; a choice that could not be saved is shown and the saved one read back.
-  async function switchPill(on: boolean) {
+  function switchPill(on: boolean) {
     pillError = null;
-    pill = on;
-    try {
-      await invoke("pill_set", { on });
-    } catch (e) {
-      pillError = String(e);
-      await loadPill();
-    }
+    void pillSaved.change(on);
   }
 
   let followed: FollowedLogin | null = null;
@@ -140,7 +135,7 @@
   // registers Delia while the page is open (`login-changed`).
   onMount(() => {
     void load();
-    void loadPill();
+    void pillSaved.refresh();
     void loadShortcut();
     let gone = false;
     const refresh = () => {
