@@ -652,10 +652,14 @@ fn clock_text(text: &str, scale: f32, size: &Size) -> windows::core::Result<IDWr
     }
 }
 
-/// Draws a scene: the clock measured first, as its longest word can widen the capsule and its lines lengthen it,
-/// then the layout, then the pixels. Every Direct2D and DirectWrite object is made for this draw and released after
-/// it.
-fn render(scene: &Scene, size: &Size) -> windows::core::Result<(Layout, Pixels)> {
+/// Draws a scene with `factory`: the clock measured first, as its longest word can widen the capsule and its lines
+/// lengthen it, then the layout, then the pixels. Every other Direct2D and DirectWrite object is made for this draw
+/// and released after it.
+fn render(
+    scene: &Scene,
+    size: &Size,
+    factory: &ID2D1Factory,
+) -> windows::core::Result<(Layout, Pixels)> {
     let scale = scene.dpi as f32 / 96.0;
     let model = scene
         .model
@@ -697,6 +701,7 @@ fn render(scene: &Scene, size: &Size) -> windows::core::Result<(Layout, Pixels)>
         palette(scene.contrast, scene.look, paused, size),
         text.as_ref(),
         size,
+        factory,
     )?;
     Ok((layout, pixels))
 }
@@ -710,12 +715,12 @@ fn draw(
     palette: Palette,
     text: Option<&IDWriteTextLayout>,
     size: &Size,
+    factory: &ID2D1Factory,
 ) -> windows::core::Result<()> {
     let scale = scene.dpi as f32 / 96.0;
     // SAFETY: plain Direct2D calls on objects made here; every brush, stroke style and geometry is made before
     // BeginDraw, so every BeginDraw reaches its EndDraw.
     unsafe {
-        let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
         // The software target at 96 DPI: the layout is in pixels already. A hardware target's Direct3D device costs
         // tens of megabytes for a few thousand pixels (docs/platforms/windows.md).
         let target: ID2D1DCRenderTarget =
@@ -768,7 +773,7 @@ fn draw(
             .parts
             .iter()
             .find(|(part, _)| *part == Part::Button(Command::Resume))
-            .map(|(_, at)| play(&factory, at, unit))
+            .map(|(_, at)| play(factory, at, unit))
             .transpose()?;
         let outline_width = if scene.look == Look::Rest {
             size.rest_outline_dip
@@ -1094,6 +1099,9 @@ struct State {
     appbar: bool,
     /// The UI Automation root, made at the first `WM_GETOBJECT` that asks for it.
     root: Option<IRawElementProviderSimple>,
+    /// Kept for every draw: a factory made for one draw costs milliseconds of the software rasterizer's setup, once
+    /// a second while recording (docs/platforms/windows.md).
+    factory: ID2D1Factory,
 }
 
 impl State {
@@ -1159,6 +1167,8 @@ impl Window {
         let hwnd = make_window(instance, &name(model))?;
         // From here on, an error destroys the window.
         let window = Window { hwnd };
+        // SAFETY: a plain factory call.
+        let factory = unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)? };
         let state = Box::new(RefCell::new(State {
             app: app.clone(),
             model: model.cloned(),
@@ -1176,6 +1186,7 @@ impl Window {
             name: name(model),
             appbar: false,
             root: None,
+            factory,
         }));
         // SAFETY: the window is alive; WM_NCDESTROY takes the box back.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as isize) };
@@ -1302,10 +1313,13 @@ fn redraw(hwnd: HWND) {
     let Some(cell) = state_of(hwnd) else {
         return;
     };
-    let Ok(scene) = cell.try_borrow().map(|state| state.scene()) else {
+    let Ok((scene, factory)) = cell
+        .try_borrow()
+        .map(|state| (state.scene(), state.factory.clone()))
+    else {
         return;
     };
-    let (layout, pixels) = match render(&scene, size()) {
+    let (layout, pixels) = match render(&scene, size(), &factory) {
         Ok(drawn) => drawn,
         Err(e) => {
             log(
@@ -2714,8 +2728,12 @@ mod tests {
             ),
             ("open-100", scene(Look::Open, None, None, false, 96)),
         ];
+        // SAFETY: a plain factory call.
+        let factory =
+            unsafe { super::D2D1CreateFactory(super::D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }
+                .unwrap();
         for (file, scene) in &looks {
-            let (layout, pixels) = render(scene, size()).unwrap();
+            let (layout, pixels) = render(scene, size(), &factory).unwrap();
             let bytes = pixels.bytes();
             let width = pixels.width;
             assert_eq!(
