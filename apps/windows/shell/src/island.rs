@@ -1612,6 +1612,34 @@ fn full_screen(hwnd: HWND, on: bool) {
     }
 }
 
+/// Explorer started again: the old registration is removed, the pill registers again, and any full-screen app is
+/// forgotten, as Explorer tells of the next one.
+fn appbar_again(hwnd: HWND) {
+    let Some(cell) = state_of(hwnd) else {
+        return;
+    };
+    let Ok(mut state) = cell.try_borrow_mut() else {
+        return;
+    };
+    let mut bar = appbar(hwnd);
+    // SAFETY: the data is an APPBARDATA of its own size, naming this window, alive on this thread.
+    state.appbar = unsafe {
+        if state.appbar {
+            SHAppBarMessage(ABM_REMOVE, &mut bar);
+        }
+        SHAppBarMessage(ABM_NEW, &mut bar) != 0
+    };
+    if !state.appbar {
+        log(
+            "the pill will not hide for a full-screen app: no appbar",
+            &[],
+        );
+    }
+    state.full_screen = false;
+    drop(state);
+    redraw(hwnd);
+}
+
 /// The UI Automation root, made at the first request.
 fn root(hwnd: HWND) -> Option<IRawElementProviderSimple> {
     let cell = state_of(hwnd)?;
@@ -1710,6 +1738,11 @@ unsafe extern "system" fn window_proc(
             if let (Some(app), Some(&command)) = (app, Command::ALL.get(wparam.0)) {
                 tray::run(&app, command);
             }
+            return LRESULT(0);
+        }
+        // Explorer started again, as after a crash, and its appbars are gone.
+        m if m == tray::taskbar_created() => {
+            appbar_again(hwnd);
             return LRESULT(0);
         }
         // UI Automation asks for the provider with the object id in the low 32 bits.
