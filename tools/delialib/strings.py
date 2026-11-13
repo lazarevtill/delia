@@ -296,10 +296,13 @@ def _unused(root, catalog):
     shared, rust, errors = _sources(root)
     if errors:
         return errors  # a key used only in an unreadable file would look unused
+    # One pass over the sources, not one per key.
+    in_shared = set(re.findall(r"(?<![\w.])S\.(\w+)", shared))
+    in_rust = set(re.findall(r"(?<!\w)s::(\w+)\(", rust))
     return [
         f"{key}: no source file under apps/ uses S.{camel(key)} or s::{snake(key)}("
         for key in catalog["strings"]
-        if not (re.search(rf"(?<![\w.])S\.{camel(key)}\b", shared) or re.search(rf"(?<!\w)s::{snake(key)}\(", rust))
+        if camel(key) not in in_shared and snake(key) not in in_rust
     ]
 
 
