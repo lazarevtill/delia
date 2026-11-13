@@ -1101,9 +1101,10 @@ struct State {
     appbar: bool,
     /// The UI Automation root, made at the first `WM_GETOBJECT` that asks for it.
     root: Option<IRawElementProviderSimple>,
-    /// Kept for every draw: a factory made for one draw costs milliseconds of the software rasterizer's setup, once
-    /// a second while recording (docs/platforms/windows.md).
-    factory: ID2D1Factory,
+    /// Kept while the pill is open or recording, where it draws up to once a second: a factory made for each draw
+    /// costs milliseconds of the software rasterizer's setup. Released at rest, where the pill draws seldom and the
+    /// factory's memory would stay with it (docs/platforms/windows.md).
+    factory: Option<ID2D1Factory>,
 }
 
 impl State {
@@ -1169,8 +1170,6 @@ impl Window {
         let hwnd = make_window(instance, &name(model))?;
         // From here on, an error destroys the window.
         let window = Window { hwnd };
-        // SAFETY: a plain factory call.
-        let factory = unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)? };
         let state = Box::new(RefCell::new(State {
             app: app.clone(),
             model: model.cloned(),
@@ -1188,7 +1187,7 @@ impl Window {
             name: name(model),
             appbar: false,
             root: None,
-            factory,
+            factory: None,
         }));
         // SAFETY: the window is alive; WM_NCDESTROY takes the box back.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as isize) };
@@ -1315,11 +1314,25 @@ fn redraw(hwnd: HWND) {
     let Some(cell) = state_of(hwnd) else {
         return;
     };
-    let Ok((scene, factory)) = cell
+    let Ok((scene, kept)) = cell
         .try_borrow()
         .map(|state| (state.scene(), state.factory.clone()))
     else {
         return;
+    };
+    // SAFETY: a plain factory call.
+    let factory = match kept.map_or_else(
+        || unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) },
+        Ok,
+    ) {
+        Ok(factory) => factory,
+        Err(e) => {
+            log(
+                "could not draw the pill",
+                &[("hresult", &(e.code().0 as u32))],
+            );
+            return;
+        }
     };
     let (layout, pixels) = match render(&scene, size(), &factory) {
         Ok(drawn) => drawn,
@@ -1378,6 +1391,7 @@ fn redraw(hwnd: HWND) {
     let expanded = scene.look != Look::Rest;
     let old_name = std::mem::replace(&mut state.name, new_name.clone());
     state.layout = Some(layout);
+    state.factory = expanded.then_some(factory);
     let want = shown(recording, state.full_screen);
     let root = state.root.clone();
     drop(state);
