@@ -82,11 +82,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, GetWindowThreadProcessId, IDC_ARROW, IsWindowVisible, KillTimer, LoadCursorW,
     MA_NOACTIVATE, NONCLIENTMETRICSW, RegisterClassExW, SPI_GETHIGHCONTRAST,
     SPI_GETNONCLIENTMETRICS, SW_HIDE, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA,
-    UpdateLayeredWindow, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_GETOBJECT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_SETFOCUS, WM_SETTINGCHANGE, WM_TIMER,
-    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    SetTimer, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
+    SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE,
+    WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_GETOBJECT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_NCDESTROY, WM_SETFOCUS, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, implement, w};
 use windows_core::IUnknownImpl;
@@ -1143,7 +1144,6 @@ impl Window {
     fn create(app: &AppHandle, model: Option<&Model>) -> windows::core::Result<Window> {
         // SAFETY: no module name asks for this program's own module.
         let instance: HINSTANCE = unsafe { GetModuleHandleW(None)? }.into();
-        register(instance)?;
         let (work, dpi) = primary_work_area()?;
         // UI Automation calls the provider through COM on this thread's apartment (`ProviderOptions_UseComThreading`),
         // so the main thread is a single-threaded one, as tao and WebView2 make it too. Already so is S_FALSE, kept
@@ -1156,24 +1156,7 @@ impl Window {
                 &[("hresult", &(apartment.0 as u32))],
             );
         }
-        // SAFETY: the class is registered, and the strings outlive the call. No WS_VISIBLE: the first draw shows it,
-        // without activation; its place and size come with that draw.
-        let hwnd = unsafe {
-            CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-                CLASS,
-                &HSTRING::from(name(model)),
-                WS_POPUP,
-                0,
-                0,
-                0,
-                0,
-                None,
-                None,
-                Some(instance),
-                None,
-            )?
-        };
+        let hwnd = make_window(instance, &name(model))?;
         // From here on, an error destroys the window.
         let window = Window { hwnd };
         let state = Box::new(RefCell::new(State {
@@ -1226,6 +1209,39 @@ impl Surface for Window {
         }
         redraw(self.hwnd);
     }
+}
+
+/// The pill's window, hidden until its first draw shows it without activation, with its place and size, and left out
+/// of screen capture and sharing (R40).
+fn make_window(instance: HINSTANCE, title: &str) -> windows::core::Result<HWND> {
+    register(instance)?;
+    // SAFETY: the class is registered, and the strings outlive the call.
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            CLASS,
+            &HSTRING::from(title),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance),
+            None,
+        )?
+    };
+    // A top-level window of this process, as the call requires. It fails without desktop composition; the pill still
+    // shows then, and the log says so.
+    // SAFETY: the window was just made on this thread.
+    if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) } {
+        log(
+            "the pill could not be left out of screen capture",
+            &[("hresult", &(e.code().0 as u32))],
+        );
+    }
+    Ok(hwnd)
 }
 
 fn appbar(hwnd: HWND) -> APPBARDATA {
@@ -2012,8 +2028,8 @@ impl IInvokeProvider_Impl for Button_Impl {
 mod tests {
     use super::{
         Command, Island, Layout, Look, Model, Paint, Part, Scene, Size, Surface, Tint, clock,
-        colour, contrast, dot, hit, label, layout, look, model, name, palette, render, shown, size,
-        toggle,
+        colour, contrast, dot, hit, label, layout, look, make_window, model, name, palette, render,
+        shown, size, toggle,
     };
     use crate::strings::s;
     use delia_audio::TrackStatus;
@@ -2027,6 +2043,11 @@ mod tests {
     use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
     use windows::Win32::Graphics::Gdi::{
         COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT,
+    };
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyWindow, GWL_EXSTYLE, GetWindowDisplayAffinity, GetWindowLongPtrW,
+        WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     };
 
     /// `shared/fixtures/recording/island.json`, read strictly: an unknown key or a missing one fails.
@@ -2580,6 +2601,30 @@ mod tests {
         island.report(None, failing);
         assert_eq!(*opened.borrow(), 3);
         assert!(island.surface.is_none());
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_window_is_layered_never_activated_and_left_out_of_screen_capture() {
+        // SAFETY: plain calls on a window this test makes, never shows and destroys.
+        unsafe {
+            let instance = GetModuleHandleW(None).unwrap().into();
+            let hwnd = make_window(instance, "pill test").unwrap();
+            let styles = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+            let mut affinity = 0;
+            let read = GetWindowDisplayAffinity(hwnd, &mut affinity);
+            DestroyWindow(hwnd).unwrap();
+            read.unwrap();
+            for style in [
+                WS_EX_LAYERED,
+                WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW,
+                WS_EX_TOPMOST,
+            ] {
+                assert_ne!(styles & style.0, 0, "{style:?}");
+            }
+            assert_eq!(affinity, WDA_EXCLUDEFROMCAPTURE.0);
+        }
     }
 
     /// The cargo target folder: `CARGO_TARGET_DIR`, else the one this test runs from.
