@@ -14,7 +14,7 @@ REGENERATE = "run: python tools/delia.py strings"
 
 LANGUAGES = ["en", "ru"]  # English is the fallback
 RESERVED = {"lang", "pick", "fill"}  # helper names inside the generated Swift enum and Rust module
-SKIP_DIRS = {"node_modules", "target", "dist", ".build", "DerivedData", ".svelte-kit"}  # build output, not source
+SKIP_DIRS = {"node_modules", "target", "dist", ".build", "DerivedData", ".svelte-kit", "__pycache__"}  # build output, not source
 SEGMENT = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
 KEY = re.compile(SEGMENT + r"(?:\." + SEGMENT + r")*\Z")
 HOLE = re.compile(r"\{(\d+)\}")

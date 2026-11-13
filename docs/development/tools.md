@@ -55,7 +55,7 @@ It reads `shared/strings/catalog.json` and the three generated files named in [S
 - A text with a control character, a brace that is not a placeholder, or placeholders that skip a number.
 - A key whose placeholders differ between the two languages.
 - A generated file that is missing, or that differs from what the generator writes. The comparison is by bytes, so a file with CRLF line endings is stale.
-- A key with no literal accessor match in a source file under apps/: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` do not count.
+- A key with no literal accessor match in a source file under apps/: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit`, `DerivedData` and `__pycache__` do not count.
 - A generated file when `shared/strings/catalog.json` is missing. With neither the catalog nor a generated file, the check passes.
 
 After catalog errors, the other strings rules do not run; fix the catalog first. Accessor matching scans raw source across apps, including comments and tests, without platform-specific use scanning. It does not detect hardcoded UI text or prove that a call is reachable. Generation validates before writing, but an I/O failure can leave only some output files updated.
@@ -66,12 +66,14 @@ It checks links between rule labels and test tags. It does not run tests or prov
 
 A rule is an unindented list item in the spec's `## Rules` section that starts `- **R<n>**`, for example `- **R3** A call ends the recording.` It is live unless a marker stands right after its label: `- **R3** (manual) …` or, inside the bold, `- **R3 (retired)** …`. The word `(manual)` or `(retired)` anywhere else in the text marks nothing. Indented sub-bullets, prose, and everything under other headings or inside fenced code blocks are not read as rules.
 
-A test names rules with a tag, `spec: <stem> R<n>`, optionally followed by more rule numbers separated by spaces: `spec: detection R3 R4`. A tag is read in these files under apps/:
+A test names rules with a tag, `spec: <stem> R<n>`, optionally followed by more rule numbers separated by spaces: `spec: detection R3 R4`. One tag can name rules of several specs, each spec's stem followed by its numbers: `spec: setup R22 recording R30`; every one is checked. A tag is read in these files under `apps/` and `tools/`:
 
-- any file inside a folder named `tests` or `Tests`, at any depth: the Cargo integration tests in `crates/<crate>/tests/`, the front-end tests in `ui/tests/` and the Swift package tests in `Tests/`. A word such as `latest` in a path does not make a test file;
+- any file inside a folder named `tests`, `Tests` or `AppTests`, at any depth: the Cargo integration tests in `crates/<crate>/tests/`, the front-end tests in `ui/tests/`, the Swift package tests in `Tests/`, the Mac app's tests in `apps/mac/AppTests/` and the tool tests in `tools/tests/`. A word such as `latest` in a path does not make a test file;
 - any `.rs` file that holds `#[cfg(test)]`.
 
-The build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit` and `DerivedData` are skipped. A file that cannot be read is an error line. Bytes that are not UTF-8 are ignored, because tags are ASCII.
+In a Python test a tag counts only on a comment line, `# spec: …`: the tool tests also write tags into strings as test data.
+
+The build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit`, `DerivedData` and `__pycache__` are skipped. A file that cannot be read is an error line. Bytes that are not UTF-8 are ignored, because tags are ASCII.
 
 It reports:
 
