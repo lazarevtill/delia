@@ -46,6 +46,8 @@ class GigaamMeetings(unittest.TestCase):
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"threads": 4, "minDecodeSeconds": 0.25,
             "engines": {"mac": {"gigaam": {"maxChunkSeconds": 20}}}}))
+        self.requirements = config.parent / "gigaam-reference-requirements.txt"
+        self.requirements.write_text("# pins\nsherpa-onnx==1.13.8 --hash=sha256:00\nsherpa-onnx-core==1.13.8 --hash=sha256:00\n")
         self.manifest = self.root / "manifest.json"
         self.manifest.write_text('{"items": []}')
         source = self.root / "ru.txt"
@@ -77,6 +79,12 @@ class GigaamMeetings(unittest.TestCase):
         runner.run(self.jobs_path, self.models, "gigaam-v3-e2e-rnnt", self.output,
                    recognizer_factory=lambda **kw: (fake.kwargs.update(kw) or fake), wheel_version="1.13.8", processors=2)
         return fake, json.loads(self.output.read_text())
+
+    def test_the_wheel_must_be_the_version_the_requirements_pin(self):
+        self.requirements.write_text("sherpa-onnx==2.0.1 --hash=sha256:00\n")
+        with self.assertRaisesRegex(ValueError, "sherpa-onnx==2.0.1"):
+            self.run_jobs()
+        self.assertFalse(self.output.exists())
 
     # spec: speech R1 R2 R3 R4
     def test_chunk_order_padding_new_streams_silence_and_provenance(self):

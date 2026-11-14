@@ -1634,6 +1634,42 @@ fn retranscribe_of_a_note_whose_audio_was_swept_meanwhile_leaves_it_ready() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R32
+#[test]
+fn a_second_retranscribe_of_a_note_already_queued_is_refused() {
+    let (root, store) = temp_store("retranscribe-twice");
+    let a = store.create(1000).unwrap();
+    let mut ready = note(&a, NoteStatus::Ready);
+    ready.end_ms = Some(2000);
+    ready.speakers = vec![me_speaker()];
+    store.save(&ready).unwrap();
+    write_wav(&store.audio_path(&a, SourceKind::Microphone), 1.0, 0.1);
+    // B keeps the runner busy at launch until both clicks are in.
+    let b = store.create(5000).unwrap();
+    store.save(&note(&b, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&b, SourceKind::Microphone), 1.0, 0.1);
+    let (clicked, wait_clicked) = std::sync::mpsc::channel::<()>();
+    let engines = FakeEngines::new();
+    *engines.before.lock().unwrap() = Some(Box::new(move || wait_clicked.recv().unwrap()));
+
+    let notes = open(store, engines);
+    notes.retranscribe(&a, Language::Auto).unwrap();
+    assert_eq!(
+        notes.retranscribe(&a, Language::Auto),
+        Err(ActionError::Changed),
+        "a double click runs one transcription"
+    );
+    clicked.send(()).unwrap();
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.get(&a).unwrap().status, NoteStatus::Ready);
+    assert!(
+        notes.retranscribe(&a, Language::Auto).is_ok(),
+        "once it ran, it can run again"
+    );
+    assert!(notes.wait_idle(IDLE));
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R30 R32
 #[test]
 fn retranscribe_refuses_an_engine_that_is_not_installed() {

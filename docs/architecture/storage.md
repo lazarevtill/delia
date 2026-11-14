@@ -40,7 +40,7 @@ The Windows retry helper retries only OS errors 5, 32 and 33. Model-file renames
 
 A new Windows recording is saved before capture opens. The final ready note and global meeting-language setting update memory only after a successful save. Other note changes keep their memory state when saving fails, and setup save failures also leave the runner changed. Memory holds every note's header; it holds a whole note only while it is recording or processing, or after its save failed, and reads any other note from its `note.json` when it is needed ([Note file](../specs/note.md) R15). [Recording](../specs/recording.md) describes what can be lost at restart.
 
-Windows retention can delete one WAV while the other is locked. Re-transcription is offered when either WAV path exists; it does not check that all original sources remain. [Recording](../specs/recording.md) R31 and R32 describe the sweep and replacement transcript.
+Windows retention can delete one WAV while the other is locked; the note's audio is then not kept, and Re-transcribe is not offered, as every source the note lists needs its WAV. [Recording](../specs/recording.md) R31 and R32 describe the sweep and replacement transcript.
 
 ## Mac notes
 

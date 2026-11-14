@@ -134,8 +134,12 @@ def run(jobs_path, models, model_set, output, *, recognizer_factory=None, wheel_
         model_hashes[name] = row["sha256"]
     if wheel_version is None:
         wheel_version = importlib.metadata.version("sherpa-onnx")
-    if wheel_version != "1.13.8":
-        raise ValueError("the reference requires sherpa-onnx==1.13.8")
+    requirements = (checkout / "shared/config/gigaam-reference-requirements.txt").read_text(encoding="utf-8")
+    pins = re.findall(r"^sherpa-onnx==(\S+)", requirements, re.MULTILINE)
+    if len(pins) != 1:
+        raise ValueError("the reference requirements pin no single sherpa-onnx")
+    if wheel_version != pins[0]:
+        raise ValueError(f"the reference requires sherpa-onnx=={pins[0]}")
     if recognizer_factory is None:
         import sherpa_onnx
         recognizer_factory = sherpa_onnx.OfflineRecognizer.from_transducer
