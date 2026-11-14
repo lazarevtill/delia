@@ -1860,6 +1860,10 @@ fn blink_tick(hwnd: HWND) {
         // SAFETY: a timer of this live window, on its thread.
         unsafe {
             let _ = KillTimer(Some(hwnd), BLINK);
+            // A tick queued before the timer was cancelled, as when the effects went off or the window hid: nothing.
+            if !state.blink_timer {
+                return;
+            }
             if state.blinking {
                 state.blinking = false;
                 state.blink_timer = false;
