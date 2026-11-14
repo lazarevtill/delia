@@ -1933,12 +1933,15 @@ fn card(status: &RecorderStatus, line: Option<String>) -> Card {
         .iter()
         .map(|source| {
             let name = name(source.kind);
-            let text = if source.connected {
+            // A pause closes the devices on purpose: paused, not unplugged, as the tray and the window say.
+            let text = if status.paused {
+                s::tray_source(&name, &s::record_paused())
+            } else if source.connected {
                 name
             } else {
                 s::tray_source(&name, &s::record_source_off())
             };
-            (text, source.level, source.connected)
+            (text, source.level, source.connected && !status.paused)
         })
         .collect();
     let warnings = status
@@ -3801,6 +3804,30 @@ Microphone: interrupted"
         assert_eq!(
             shown.warnings,
             vec![s::notes_warning_interrupted(&s::record_source_microphone())]
+        );
+        // Paused: both devices closed on purpose, so paused, never not connected.
+        let paused = RecorderStatus {
+            paused: true,
+            sources: vec![
+                track(SourceKind::Microphone, false, 0.0, vec![]),
+                track(SourceKind::System, false, 0.0, vec![]),
+            ],
+            ..status
+        };
+        assert_eq!(
+            card(&paused, None).sources,
+            vec![
+                (
+                    s::tray_source(&s::record_source_microphone(), &s::record_paused()),
+                    0.0,
+                    false
+                ),
+                (
+                    s::tray_source(&s::record_source_system(), &s::record_paused()),
+                    0.0,
+                    false
+                ),
+            ]
         );
     }
 
