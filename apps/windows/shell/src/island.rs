@@ -12,6 +12,7 @@ use crate::tray::{self, Command};
 use delia_core::log::log;
 use delia_core::markdown::clock;
 use delia_core::mascot::{self, ArtSet, Eye, MascotArt, PathCommand, Pose};
+use delia_core::note::NoteStatus;
 use delia_notes::RecorderStatus;
 use delia_store::settings::save_settings;
 use serde::Deserialize;
@@ -154,6 +155,9 @@ struct Timings {
     blink_min_ms: u32,
     blink_max_ms: u32,
     blink_ms: u32,
+    ready_spin_ms: u32,
+    ready_check_ms: u32,
+    ready_hide_ms: u32,
 }
 
 fn timings() -> &'static Timings {
@@ -176,7 +180,8 @@ fn motion_timers(
 ) -> (bool, bool, bool) {
     let motion = motion && visible;
     let frames = motion && springing;
-    let blink = motion && !springing && look != Look::Rest;
+    // Never in notes ready, as on the Mac.
+    let blink = motion && !springing && look != Look::Rest && look != Look::Ready;
     let level = motion && look == Look::Recording && !paused;
     (frames, blink, level)
 }
@@ -334,7 +339,7 @@ fn button_name(command: Command) -> String {
         Command::Pause => s::record_pause(),
         Command::Resume => s::record_resume(),
         Command::Stop => s::record_stop(),
-        Command::LastNote => s::tray_last_note(),
+        Command::LastNote => s::island_open(),
         Command::Quit => s::tray_quit(),
     }
 }
@@ -346,15 +351,25 @@ enum Look {
     Rest,
     Open,
     Recording,
+    /// Notes ready: her ready turn and Open note, after a run, while nothing records.
+    Ready,
 }
 
-/// A recording always shows; otherwise the pill is open while the pointer is over it or UI Automation expanded it.
-fn look(recording: bool, open: bool) -> Look {
-    match (recording, open) {
-        (true, _) => Look::Recording,
-        (false, true) => Look::Open,
-        (false, false) => Look::Rest,
+/// A recording always shows; then notes ready; otherwise the pill is open while the pointer is over it or UI
+/// Automation expanded it.
+fn look(recording: bool, open: bool, ready: bool) -> Look {
+    match (recording, ready, open) {
+        (true, _, _) => Look::Recording,
+        (false, true, _) => Look::Ready,
+        (false, false, true) => Look::Open,
+        (false, false, false) => Look::Rest,
     }
+}
+
+/// Whether a note's change is the end of its run: it was processing, and now it is ready. A failed run, or a note
+/// gone, ends it too, but shows nothing.
+fn became_ready(was_processing: bool, now: Option<NoteStatus>) -> bool {
+    was_processing && now == Some(NoteStatus::Ready)
 }
 
 /// Whether the window shows: always while recording, and at rest unless a full-screen app covers its monitor.
@@ -380,6 +395,7 @@ fn parts(look: Look, paused: bool) -> Vec<Part> {
             Part::Button(Command::Record),
             Part::Button(Command::Open),
         ],
+        Look::Ready => vec![Part::Mascot, Part::Button(Command::LastNote)],
         Look::Recording => vec![
             Part::Mascot,
             Part::Dot,
@@ -400,7 +416,7 @@ fn inset(scale: f32, size: &Size) -> f32 {
 fn thickness(look: Look, scale: f32, size: &Size, word: f32) -> f32 {
     match look {
         Look::Rest => size.rest_thickness_dip * scale,
-        Look::Open => size.open_thickness_dip * scale,
+        Look::Open | Look::Ready => size.open_thickness_dip * scale,
         Look::Recording => (size.open_thickness_dip * scale).max(word + 2.0 * inset(scale, size)),
     }
 }
@@ -564,12 +580,26 @@ fn art() -> &'static ArtSet {
 
 /// Her pose in a look: still at rest's open capsule, listening while recording, her wave at `level`, paused while
 /// paused.
-fn pose(look: Look, paused: bool, level: f32) -> Pose {
+fn pose(look: Look, paused: bool, level: f32, ready: (f64, bool)) -> Pose {
     match look {
         Look::Recording if paused => Pose::Paused,
         Look::Recording => Pose::Listening(f64::from(level)),
+        Look::Ready => Pose::Ready {
+            turn: ready.0,
+            check: ready.1,
+        },
         Look::Rest | Look::Open => Pose::Idle,
     }
+}
+
+/// Her ready turn `ms` after notes ready showed: a turn over `readySpinMs`, and the check from `readyCheckMs`. With
+/// the effects off nothing turns and the check shows at once, as under the Mac's Reduce Motion.
+fn ready_turn(ms: u128, motion: bool, timings: &Timings) -> (f64, bool) {
+    if !motion {
+        return (0.0, true);
+    }
+    let turn = (ms as f64 / f64::from(timings.ready_spin_ms.max(1))).min(1.0);
+    (turn, ms >= u128::from(timings.ready_check_ms))
 }
 
 /// Whether a Windows contrast theme is on: `HCF_HIGHCONTRASTON` in the flags `SPI_GETHIGHCONTRAST` gives. Flags that
@@ -718,6 +748,8 @@ struct Scene {
     /// The layout the spring comes from, as it was drawn, and how far it is, past 1 near its end; `None` when it
     /// does not move.
     spring: Option<(Layout, f32)>,
+    /// Her ready turn and whether the check shows, in notes ready.
+    ready: (f64, bool),
 }
 
 /// A drawn look: premultiplied 32-bit pixels, top-down, in a DIB selected into a memory DC. Dropping it releases both.
@@ -990,7 +1022,7 @@ fn draw(
                     factory,
                     &target,
                     at,
-                    pose(scene.look, paused, scene.level),
+                    pose(scene.look, paused, scene.level, scene.ready),
                     scene.blinking,
                     scene.contrast,
                     palette.dot,
@@ -1132,7 +1164,27 @@ fn draw(
                                 ink,
                             );
                         }
-                        Command::LastNote | Command::Quit => {}
+                        Command::LastNote => {
+                            let (a, b) = (p(5.5, 3.5), p(18.5, 20.5));
+                            target.DrawRoundedRectangle(
+                                &rounded(
+                                    D2D_RECT_F {
+                                        left: a.X,
+                                        top: a.Y,
+                                        right: b.X,
+                                        bottom: b.Y,
+                                    },
+                                    2.0 * unit,
+                                ),
+                                ink,
+                                stroke,
+                                &round,
+                            );
+                            for y in [8.5, 12.0, 15.5] {
+                                target.DrawLine(p(8.5, y), p(15.5, y), ink, stroke, &round);
+                            }
+                        }
+                        Command::Quit => {}
                     }
                 }
             }
@@ -1149,6 +1201,8 @@ struct Mascot {
     eyes: Vec<Eye>,
     eye: ID2D1SolidColorBrush,
     lights: Vec<(D2D1_ELLIPSE, ID2D1SolidColorBrush)>,
+    /// Notes ready's check, its stroke width and brush.
+    check: Option<(ID2D1PathGeometry, f32, ID2D1SolidColorBrush)>,
 }
 
 impl Mascot {
@@ -1261,12 +1315,30 @@ impl Mascot {
                 },
             })
             .collect();
+        // The check in the dark mode's `success`, as the Mac draws it whatever the appearance; the window-text colour
+        // in a contrast theme.
+        let check = frame
+            .check
+            .as_ref()
+            .map(|(commands, width)| -> windows::core::Result<_> {
+                let brush = if contrast {
+                    solid(opaque(COLOR_WINDOWTEXT))?
+                } else {
+                    solid(Tint {
+                        paint: Paint::Rgb(colour("success")),
+                        alpha: 1.0,
+                    })?
+                };
+                Ok((path(factory, commands, shift)?, *width as f32, brush))
+            })
+            .transpose()?;
         Ok(Mascot {
             body: path(factory, &frame.body, shift)?,
             skin,
             eyes,
             eye,
             lights,
+            check,
         })
     }
 
@@ -1291,6 +1363,9 @@ impl Mascot {
             }
             for (light, brush) in &self.lights {
                 target.FillEllipse(light, brush);
+            }
+            if let Some((check, width, brush)) = &self.check {
+                target.DrawGeometry(check, brush, *width, round);
             }
         }
     }
@@ -1392,6 +1467,8 @@ fn play(
 /// The pill's window, as `Island` drives it; dropping it releases the window and everything it holds.
 trait Surface {
     fn update(&mut self, model: Option<&Model>);
+    /// Notes ready, for the note `id`.
+    fn ready(&mut self, id: &str);
 }
 
 /// The pill, on the main thread: its window while `showPill` is on, and the recorder's newest report.
@@ -1413,6 +1490,15 @@ impl<S: Surface> Island<S> {
         }
     }
 
+    /// A note's run ended ready: the window shows notes ready, unless a recording shows; with no window, nothing.
+    fn ready(&mut self, id: &str) {
+        if self.model.is_none()
+            && let Some(surface) = &mut self.surface
+        {
+            surface.ready(id);
+        }
+    }
+
     /// The Settings switch, the launch and Quit: on makes the window at once, off releases it at once.
     fn switch(&mut self, on: bool, open: impl FnOnce(Option<&Model>) -> Option<S>) {
         self.on = on;
@@ -1430,11 +1516,14 @@ impl<S: Surface> Island<S> {
 struct Pending {
     report: Option<Option<Model>>,
     on: Option<bool>,
+    /// A note whose run ended ready.
+    ready: Option<String>,
 }
 
 static PENDING: Mutex<Pending> = Mutex::new(Pending {
     report: None,
     on: None,
+    ready: None,
 });
 
 thread_local! {
@@ -1455,7 +1544,7 @@ fn follow(app: &AppHandle) {
             };
             loop {
                 let pending = std::mem::take(&mut *PENDING.lock().unwrap());
-                if pending.report.is_none() && pending.on.is_none() {
+                if pending.report.is_none() && pending.on.is_none() && pending.ready.is_none() {
                     break;
                 }
                 if let Some(on) = pending.on {
@@ -1464,9 +1553,43 @@ fn follow(app: &AppHandle) {
                 if let Some(model) = pending.report {
                     island.report(model, |model| Window::open(&handle, model));
                 }
+                if let Some(id) = pending.ready {
+                    island.ready(&id);
+                }
             }
         });
     });
+}
+
+/// Notes processing now, by the runner's progress: a later change that finds one ready is notes ready.
+static PROCESSING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The runner reported progress on a note.
+pub(crate) fn note_processing(id: &str) {
+    let mut processing = PROCESSING.lock().unwrap();
+    if !processing.iter().any(|known| known == id) {
+        processing.push(id.to_string());
+    }
+}
+
+/// A note changed: one whose run ended ready shows notes ready, unless a recording shows (R40).
+pub(crate) fn note_changed(app: &AppHandle, id: &str) {
+    let mut processing = PROCESSING.lock().unwrap();
+    let Some(at) = processing.iter().position(|known| known == id) else {
+        return;
+    };
+    let now = app
+        .try_state::<NotesState>()
+        .and_then(|notes| notes.notes.note_status(id));
+    if now == Some(NoteStatus::Processing) {
+        return;
+    }
+    processing.remove(at);
+    drop(processing);
+    if became_ready(true, now) {
+        PENDING.lock().unwrap().ready = Some(id.to_string());
+        follow(app);
+    }
 }
 
 /// A recorder report (R40): the pill follows it on the main thread.
@@ -1520,6 +1643,8 @@ const FRAME: usize = 2;
 const BLINK: usize = 3;
 /// The level's look, every `levelIntervalMs` while she listens.
 const LEVEL: usize = 4;
+/// Notes ready's end, `readyHideMs` after it showed.
+const READY: usize = 5;
 /// The message Explorer sends the pill as an appbar, for a full-screen app on its monitor.
 const APPBAR: u32 = WM_APP + 1;
 /// The pill's own message that runs a button's command, its index in `Command::ALL` in `wParam`.
@@ -1567,6 +1692,10 @@ struct State {
     frame_timer: bool,
     level: f32,
     seed: u64,
+    /// Notes ready: the note, and when it showed.
+    ready: Option<(String, Instant)>,
+    /// The frame drawn last had the ready check: her turn's frames stop once it has.
+    check_drawn: bool,
 }
 
 impl State {
@@ -1575,7 +1704,7 @@ impl State {
     }
 
     fn scene(&self) -> Scene {
-        let look = look(self.model.is_some(), self.open());
+        let look = look(self.model.is_some(), self.open(), self.ready.is_some());
         let spring = self.spring.as_ref().and_then(|(from, to, started)| {
             let t = started.elapsed().as_secs_f32() * 1000.0 / size().open_ms.max(1) as f32;
             (*to == look && t < 1.0).then(|| (from.clone(), spring(t)))
@@ -1591,6 +1720,9 @@ impl State {
             blinking: self.blinking,
             level: self.level,
             spring,
+            ready: self.ready.as_ref().map_or((0.0, false), |(_, shown)| {
+                ready_turn(shown.elapsed().as_millis(), self.motion, timings())
+            }),
         }
     }
 
@@ -1598,7 +1730,7 @@ impl State {
     /// spring's own frame too; one that has run its time lands. With the effects off, or hidden, a blink in progress
     /// and the wave drop before the draw, so the still frame has her eyes open.
     fn step_spring(&mut self) {
-        let target = look(self.model.is_some(), self.open());
+        let target = look(self.model.is_some(), self.open(), self.ready.is_some());
         let visible = shown(self.model.is_some(), self.full_screen);
         if !self.motion || !visible {
             self.blinking = false;
@@ -1701,6 +1833,8 @@ impl Window {
             frame_timer: false,
             level: 0.0,
             // Any start will do: it only spreads the blinks.
+            ready: None,
+            check_drawn: false,
             seed: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(1, |since| since.as_nanos() as u64),
@@ -1732,11 +1866,47 @@ impl Surface for Window {
             return;
         };
         match state.try_borrow_mut() {
-            Ok(mut state) => state.model = model.cloned(),
+            Ok(mut state) => {
+                // A recording comes first: notes ready from before it is gone.
+                if model.is_some() {
+                    state.ready = None;
+                }
+                state.model = model.cloned();
+            }
             Err(_) => return,
         }
         redraw(self.hwnd);
     }
+
+    fn ready(&mut self, id: &str) {
+        let Some(state) = state_of(self.hwnd) else {
+            return;
+        };
+        match state.try_borrow_mut() {
+            Ok(mut state) => {
+                state.ready = Some((id.to_string(), Instant::now()));
+                state.check_drawn = false;
+            }
+            Err(_) => return,
+        }
+        // SAFETY: a timer of this live window, on its thread; a later notes ready starts it again.
+        unsafe { SetTimer(Some(self.hwnd), READY, timings().ready_hide_ms, None) };
+        redraw(self.hwnd);
+    }
+}
+
+/// Notes ready's time is up: the pill goes back to rest, or stays open under the pointer.
+fn ready_ended(hwnd: HWND) {
+    // SAFETY: a timer of this live window, on its thread.
+    unsafe {
+        let _ = KillTimer(Some(hwnd), READY);
+    }
+    if let Some(cell) = state_of(hwnd)
+        && let Ok(mut state) = cell.try_borrow_mut()
+    {
+        state.ready = None;
+    }
+    redraw(hwnd);
 }
 
 /// The pill's window, hidden until its first draw shows it without activation, with its place and size, and left out
@@ -1845,11 +2015,18 @@ fn follow_timers(hwnd: HWND) {
     let Ok(mut state) = cell.try_borrow_mut() else {
         return;
     };
-    let look = look(state.model.is_some(), state.open());
+    let look = look(state.model.is_some(), state.open(), state.ready.is_some());
+    // Her ready turn draws frames until a frame with the check is drawn.
+    let turning = state.motion && state.ready.is_some() && !state.check_drawn;
     let paused = state.model.as_ref().is_some_and(|model| model.paused);
     let visible = shown(state.model.is_some(), state.full_screen);
-    let (frames, blink, level) =
-        motion_timers(look, paused, state.motion, state.spring.is_some(), visible);
+    let (frames, blink, level) = motion_timers(
+        look,
+        paused,
+        state.motion,
+        state.spring.is_some() || turning,
+        visible,
+    );
     let t = timings();
     // SAFETY: timers of this live window, on its thread.
     unsafe {
@@ -2002,7 +2179,11 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
         );
     }
     let recording = scene.model.is_some();
-    let new_name = name(scene.model.as_ref());
+    let new_name = if scene.look == Look::Ready {
+        s::island_notes_ready()
+    } else {
+        name(scene.model.as_ref())
+    };
     let Ok(mut state) = cell.try_borrow_mut() else {
         return;
     };
@@ -2014,6 +2195,7 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
     let expanded = scene.look != Look::Rest;
     let old_name = std::mem::replace(&mut state.name, new_name.clone());
     state.layout = Some(layout);
+    state.check_drawn = scene.look == Look::Ready && scene.ready.1;
     state.factory = expanded.then_some(factory);
     let want = shown(recording, state.full_screen);
     let root = state.root.clone();
@@ -2305,7 +2487,7 @@ fn destroyed(hwnd: HWND) {
         });
     // SAFETY: the window is alive until WM_NCDESTROY, on this thread; the appbar data names it.
     unsafe {
-        for timer in [GRACE, FRAME, BLINK, LEVEL] {
+        for timer in [GRACE, FRAME, BLINK, LEVEL, READY] {
             let _ = KillTimer(Some(hwnd), timer);
         }
         if registered {
@@ -2363,6 +2545,10 @@ unsafe extern "system" fn window_proc(
             level_tick(hwnd);
             return LRESULT(0);
         }
+        WM_TIMER if wparam.0 == READY => {
+            ready_ended(hwnd);
+            return LRESULT(0);
+        }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let (x, y) = point(lparam);
             pressed(hwnd, x, y);
@@ -2389,7 +2575,21 @@ unsafe extern "system" fn window_proc(
                 .and_then(|cell| cell.try_borrow().ok())
                 .map(|state| state.app.clone());
             if let (Some(app), Some(&command)) = (app, Command::ALL.get(wparam.0)) {
-                tray::run(&app, command);
+                let ready = (command == Command::LastNote)
+                    .then(|| {
+                        state_of(hwnd)
+                            .and_then(|cell| cell.try_borrow_mut().ok())
+                            .and_then(|mut state| state.ready.take())
+                    })
+                    .flatten();
+                match ready {
+                    // Notes ready's Open note: this note, and notes ready goes.
+                    Some((id, _)) => {
+                        crate::show_note(&app, &id);
+                        redraw(hwnd);
+                    }
+                    None => tray::run(&app, command),
+                }
             }
             return LRESULT(0);
         }
@@ -2795,6 +2995,7 @@ mod tests {
         name: String,
         recording: bool,
         open: bool,
+        ready: bool,
         look: Look,
     }
 
@@ -3012,8 +3213,45 @@ mod tests {
     #[test]
     fn a_recording_always_shows_and_otherwise_the_pointer_or_expand_opens_the_pill() {
         for case in &fixture().looks {
-            assert_eq!(look(case.recording, case.open), case.look, "{}", case.name);
+            assert_eq!(
+                look(case.recording, case.open, case.ready),
+                case.look,
+                "{}",
+                case.name
+            );
         }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn notes_ready_follows_a_run_that_ends_ready_and_turns_once() {
+        use super::{became_ready, ready_turn, timings};
+        use delia_core::note::NoteStatus;
+        assert!(became_ready(true, Some(NoteStatus::Ready)));
+        assert!(
+            !became_ready(true, Some(NoteStatus::Failed)),
+            "a failed run shows nothing"
+        );
+        assert!(!became_ready(true, None), "a deleted note shows nothing");
+        assert!(
+            !became_ready(false, Some(NoteStatus::Ready)),
+            "an edit of a ready note is no run"
+        );
+        let t = timings();
+        assert_eq!(ready_turn(0, true, t), (0.0, false));
+        let half = u128::from(t.ready_spin_ms / 2);
+        assert!((ready_turn(half, true, t).0 - 0.5).abs() < 0.01);
+        assert_eq!(ready_turn(u128::from(t.ready_spin_ms), true, t).0, 1.0);
+        assert!(!ready_turn(u128::from(t.ready_check_ms) - 1, true, t).1);
+        assert!(
+            ready_turn(u128::from(t.ready_check_ms), true, t).1,
+            "the check at readyCheckMs"
+        );
+        assert_eq!(
+            ready_turn(0, false, t),
+            (0.0, true),
+            "effects off: no turn, the check at once"
+        );
     }
 
     // spec: recording R40
@@ -3255,6 +3493,10 @@ mod tests {
                 Some(model) => format!("update {} {}", model.paused, model.elapsed_ms),
                 None => "update rest".into(),
             });
+        }
+
+        fn ready(&mut self, id: &str) {
+            self.log.borrow_mut().push(format!("ready {id}"));
         }
     }
 
@@ -3525,6 +3767,7 @@ mod tests {
             blinking: false,
             level: 0.0,
             spring: None,
+            ready: (0.0, true),
         };
         let looks = [
             ("rest", scene(Look::Rest, None, None, false, 192)),
@@ -3567,6 +3810,8 @@ mod tests {
                 scene(Look::Recording, Some(at(false, 61_000)), None, true, 192),
             ),
             ("open-100", scene(Look::Open, None, None, false, 96)),
+            ("ready", scene(Look::Ready, None, None, false, 192)),
+            ("contrast-ready", scene(Look::Ready, None, None, true, 192)),
         ];
         // SAFETY: a plain factory call.
         let factory =

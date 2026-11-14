@@ -45,9 +45,11 @@ pub fn open(
     let emit = Arc::new(move |event: NotesEvent| match event {
         NotesEvent::Changed(id) => {
             let _ = handle.emit("notes-changed", &Changed { id: &id });
+            crate::island::note_changed(&handle, &id);
         }
         NotesEvent::Progress(progress) => {
             let _ = handle.emit("notes-progress", &progress_view(&progress));
+            crate::island::note_processing(&progress.id);
         }
         NotesEvent::Recorder(status) => {
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));

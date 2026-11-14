@@ -2148,3 +2148,17 @@ fn no_recording_has_no_level() {
     assert_eq!(notes.louder_level(), None);
     let _ = std::fs::remove_dir_all(root);
 }
+
+// spec: recording R40
+#[test]
+fn a_note_status_comes_from_memory() {
+    let (root, store) = temp_store("note-status");
+    let id = store.create(1000).unwrap();
+    let mut ready = note(&id, NoteStatus::Ready);
+    ready.end_ms = Some(2000);
+    store.save(&ready).unwrap();
+    let notes = open(store, FakeEngines::new());
+    assert_eq!(notes.note_status(&id), Some(NoteStatus::Ready));
+    assert_eq!(notes.note_status("no-such-note"), None);
+    let _ = std::fs::remove_dir_all(root);
+}

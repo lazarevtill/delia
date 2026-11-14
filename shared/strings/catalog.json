@@ -1342,17 +1342,11 @@
     },
     "island.open": {
       "en": "Open note",
-      "ru": "Открыть заметку",
-      "platforms": [
-        "mac"
-      ]
+      "ru": "Открыть заметку"
     },
     "island.notes-ready": {
       "en": "Notes ready",
-      "ru": "Заметки готовы",
-      "platforms": [
-        "mac"
-      ]
+      "ru": "Заметки готовы"
     },
     "island.mascot.recording": {
       "en": "Delia is recording",
