@@ -71,11 +71,11 @@ use windows::Win32::UI::Accessibility::{
     ProviderOptions_UseComThreading, StructureChangeType_ChildrenInvalidated,
     UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId, UIA_ControlTypePropertyId,
     UIA_E_ELEMENTNOTAVAILABLE, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_IsKeyboardFocusablePropertyId,
-    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_PaneControlTypeId, UiaAppendRuntimeId,
-    UiaClientsAreListening, UiaDisconnectProvider, UiaHostProviderFromHwnd,
-    UiaRaiseAutomationPropertyChangedEvent, UiaRaiseStructureChangedEvent, UiaRect,
-    UiaReturnRawElementProvider, UiaRootObjectId,
+    UIA_ExpandCollapsePatternId, UIA_FullDescriptionPropertyId, UIA_InvokePatternId,
+    UIA_IsKeyboardFocusablePropertyId, UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
+    UIA_PaneControlTypeId, UiaAppendRuntimeId, UiaClientsAreListening, UiaDisconnectProvider,
+    UiaHostProviderFromHwnd, UiaRaiseAutomationPropertyChangedEvent, UiaRaiseStructureChangedEvent,
+    UiaRect, UiaReturnRawElementProvider, UiaRootObjectId,
 };
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI, SystemParametersInfoForDpi};
@@ -1962,6 +1962,18 @@ fn card(status: &RecorderStatus, line: Option<String>) -> Card {
     }
 }
 
+/// The card's text for screen readers, one line each: the live line, each source and each warning; the levels are
+/// what the eye reads.
+fn card_description(card: &Card) -> String {
+    card.line
+        .iter()
+        .cloned()
+        .chain(card.sources.iter().map(|(name, _, _)| name.clone()))
+        .chain(card.warnings.iter().cloned())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// A recorder report (R40): the pill follows it on the main thread.
 pub(crate) fn recorder(app: &AppHandle, status: &RecorderStatus) {
     *LATEST.lock().unwrap() = status.clone();
@@ -2067,6 +2079,12 @@ struct State {
     ready: Option<(String, Instant)>,
     /// The frame drawn last had the ready check: her turn's frames stop once it has.
     check_drawn: bool,
+    /// The card's newest live line, and the recording it is from, kept while the notes are busy.
+    line: Option<(String, String)>,
+    /// The card's text for screen readers, the pill's full description while the card shows.
+    description: String,
+    /// What UI Automation was last told: the pill shows more than its bar, the card while recording.
+    shows_more: bool,
 }
 
 impl State {
@@ -2096,13 +2114,26 @@ impl State {
             }),
             card: (look == Look::Recording && self.open()).then(|| {
                 let status = LATEST.lock().unwrap().clone();
-                let line = status.recording.as_deref().and_then(|id| {
-                    self.app
-                        .try_state::<NotesState>()
-                        .and_then(|notes| notes.notes.newest_line(id))
-                });
-                card(&status, line)
+                card(&status, self.line.as_ref().map(|(_, line)| line.clone()))
             }),
+        }
+    }
+
+    /// The card's newest live line before a draw, while it shows: a busy read keeps the line it had for the same
+    /// recording, so the card neither loses it nor moves Open note under the pointer.
+    fn read_line(&mut self) {
+        let recording = LATEST.lock().unwrap().recording.clone();
+        let (Some(id), true) = (recording, self.model.is_some() && self.open()) else {
+            return;
+        };
+        let read = self
+            .app
+            .try_state::<NotesState>()
+            .and_then(|notes| notes.notes.newest_line(&id));
+        match read {
+            Some(fresh) => self.line = fresh.map(|line| (id, line)),
+            None if self.line.as_ref().is_some_and(|(of, _)| *of != id) => self.line = None,
+            None => {}
         }
     }
 
@@ -2215,6 +2246,9 @@ impl Window {
             // Any start will do: it only spreads the blinks.
             ready: None,
             check_drawn: false,
+            line: None,
+            description: String::new(),
+            shows_more: false,
             seed: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(1, |since| since.as_nanos() as u64),
@@ -2382,6 +2416,7 @@ fn redraw(hwnd: HWND) {
     };
     if let Ok(mut state) = cell.try_borrow_mut() {
         state.step_spring();
+        state.read_line();
     }
     draw_now(hwnd, cell);
     follow_timers(hwnd);
@@ -2568,15 +2603,24 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
         return;
     };
     let children = state.layout.as_ref().map(buttons) != Some(buttons(&layout));
-    let was_expanded = state
-        .layout
+    // Expanded: more than the bar, and while recording, the card.
+    let expanded = match scene.look {
+        Look::Rest => false,
+        Look::Recording => scene.card.is_some(),
+        Look::Open | Look::Ready => true,
+    };
+    let was_expanded = std::mem::replace(&mut state.shows_more, expanded);
+    let description = scene
+        .card
         .as_ref()
-        .is_some_and(|before| !buttons(before).is_empty());
-    let expanded = scene.look != Look::Rest;
+        .map(card_description)
+        .unwrap_or_default();
+    let old_description = std::mem::replace(&mut state.description, description.clone());
     let old_name = std::mem::replace(&mut state.name, new_name.clone());
     state.layout = Some(layout);
     state.check_drawn = scene.look == Look::Ready && scene.ready.1;
-    state.factory = expanded.then_some(factory);
+    // Kept while the pill draws often, the recording too, card or not.
+    state.factory = (scene.look != Look::Rest).then_some(factory);
     let want = shown(recording, state.full_screen);
     let root = state.root.clone();
     drop(state);
@@ -2610,6 +2654,14 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
                     UIA_NamePropertyId,
                     &VARIANT::from(old_name.as_str()),
                     &VARIANT::from(new_name.as_str()),
+                );
+            }
+            if old_description != description {
+                let _ = UiaRaiseAutomationPropertyChangedEvent(
+                    &root,
+                    UIA_FullDescriptionPropertyId,
+                    &VARIANT::from(old_description.as_str()),
+                    &VARIANT::from(description.as_str()),
                 );
             }
             if was_expanded != expanded {
@@ -3108,11 +3160,15 @@ impl IRawElementProviderSimple_Impl for Root_Impl {
     }
 
     fn GetPropertyValue(&self, property: UIA_PROPERTY_ID) -> windows::core::Result<VARIANT> {
-        let name = with_state(self.hwnd, |state| state.name.clone())?;
+        let (name, description) = with_state(self.hwnd, |state| {
+            (state.name.clone(), state.description.clone())
+        })?;
         Ok(if property == UIA_ControlTypePropertyId {
             VARIANT::from(UIA_PaneControlTypeId.0)
         } else if property == UIA_NamePropertyId {
             VARIANT::from(name.as_str())
+        } else if property == UIA_FullDescriptionPropertyId && !description.is_empty() {
+            VARIANT::from(description.as_str())
         } else if property == UIA_IsKeyboardFocusablePropertyId {
             VARIANT::from(false)
         } else {
@@ -3200,7 +3256,7 @@ impl IExpandCollapseProvider_Impl for Root_Impl {
         change(self.hwnd, |state| state.expanded = true)
     }
 
-    /// Closes the pill at rest; a recording keeps it open.
+    /// Closes the pill at rest, and the card while recording; the recording's capsule stays.
     fn Collapse(&self) -> windows::core::Result<()> {
         change(self.hwnd, |state| {
             state.expanded = false;
@@ -3209,9 +3265,7 @@ impl IExpandCollapseProvider_Impl for Root_Impl {
     }
 
     fn ExpandCollapseState(&self) -> windows::core::Result<ExpandCollapseState> {
-        with_state(self.hwnd, |state| {
-            expand_state(state.model.is_some() || state.open())
-        })
+        with_state(self.hwnd, |state| state.shows_more).map(expand_state)
     }
 }
 
@@ -3677,6 +3731,28 @@ mod tests {
             buttons(&card),
             [Command::LastNote, Command::Pause, Command::Stop]
         );
+    }
+
+    // spec: recording R40
+    #[test]
+    fn a_screen_reader_reads_the_card_line_by_line() {
+        use super::{Card, card_description};
+        let card = Card {
+            line: Some("the plan".into()),
+            sources: vec![
+                ("Microphone".into(), 0.3, true),
+                ("Computer sound: Not connected".into(), 0.0, false),
+            ],
+            warnings: vec!["Microphone: interrupted".into()],
+        };
+        assert_eq!(
+            card_description(&card),
+            "the plan
+Microphone
+Computer sound: Not connected
+Microphone: interrupted"
+        );
+        assert_eq!(card_description(&Card::default()), "");
     }
 
     // spec: recording R40

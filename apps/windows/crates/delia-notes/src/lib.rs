@@ -1123,16 +1123,17 @@ impl Notes {
         }
     }
 
-    /// The newest line of a note held whole in memory, as a recording's newest live line, never waiting: `None` with
-    /// no line, for a note not held whole, and while another thread holds the notes.
-    pub fn newest_line(&self, id: &str) -> Option<String> {
+    /// The newest line of a note held whole in memory, as a recording's newest live line, never waiting: `None` while
+    /// another thread holds the notes, as a save does, and `Some(None)` with no line or for a note not held whole.
+    pub fn newest_line(&self, id: &str) -> Option<Option<String>> {
         let notes = self.inner.notes.try_lock().ok()?;
-        let held = notes.iter().find(|n| n.header.id == id)?;
-        held.whole
-            .as_ref()?
-            .lines
-            .last()
-            .map(|line| line.text.clone())
+        Some(
+            notes
+                .iter()
+                .find(|n| n.header.id == id)
+                .and_then(|held| held.whole.as_ref()?.lines.last())
+                .map(|line| line.text.clone()),
+        )
     }
 
     /// A note's status, from memory: `None` for no such note.

@@ -2182,9 +2182,9 @@ fn only_a_note_held_whole_gives_its_newest_line() {
     let notes = open(store, FakeEngines::new());
     assert_eq!(
         notes.newest_line(&id),
-        None,
+        Some(None),
         "a ready note saved is not held whole"
     );
-    assert_eq!(notes.newest_line("no-such-note"), None);
+    assert_eq!(notes.newest_line("no-such-note"), Some(None));
     let _ = std::fs::remove_dir_all(root);
 }
