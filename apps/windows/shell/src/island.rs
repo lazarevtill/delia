@@ -3416,7 +3416,7 @@ mod tests {
     };
     use crate::strings::s;
     use delia_audio::TrackStatus;
-    use delia_core::note::SourceKind;
+    use delia_core::note::{CaptureWarning, SourceKind};
     use delia_notes::RecorderStatus;
     use serde::Deserialize;
     use std::cell::RefCell;
@@ -3446,6 +3446,81 @@ mod tests {
         models: Vec<ModelCase>,
         contrasts: Vec<Contrast>,
         colours: Vec<Colours>,
+        cards: Vec<CardCase>,
+        card_rows: Vec<CardRows>,
+        card_descriptions: Vec<CardDescription>,
+    }
+
+    /// The card's layout: a recording's inputs, the card's rows' heights, and what it gives.
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct CardCase {
+        name: String,
+        paused: bool,
+        work_area: [i32; 4],
+        dpi: u32,
+        word: f32,
+        text_height: f32,
+        line: f32,
+        sources: Vec<f32>,
+        warnings: Vec<f32>,
+        window: [i32; 4],
+        capsule: [f32; 4],
+        parts: Vec<PartCase>,
+        hits: Vec<CardHit>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardHit {
+        point: [f32; 2],
+        button: Option<String>,
+    }
+
+    /// What the card's rows say for a report: each source's state (`paused`, `off` or none) and level.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardRows {
+        name: String,
+        paused: bool,
+        sources: Vec<CardSource>,
+        rows: Vec<CardRow>,
+        warnings: Vec<CardWarning>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardSource {
+        kind: String,
+        connected: bool,
+        level: f32,
+        warnings: Vec<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardRow {
+        source: String,
+        state: Option<String>,
+        level: f32,
+        recording: bool,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardWarning {
+        source: String,
+        warning: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardDescription {
+        name: String,
+        line: Option<String>,
+        sources: Vec<String>,
+        warnings: Vec<String>,
+        description: String,
     }
 
     #[derive(Deserialize)]
@@ -3624,7 +3699,10 @@ mod tests {
                 && !fixture.hits.is_empty()
                 && !fixture.models.is_empty()
                 && !fixture.contrasts.is_empty()
-                && !fixture.colours.is_empty(),
+                && !fixture.colours.is_empty()
+                && !fixture.cards.is_empty()
+                && !fixture.card_rows.is_empty()
+                && !fixture.card_descriptions.is_empty(),
             "every kind of case has at least one"
         );
         fixture
@@ -3683,189 +3761,6 @@ mod tests {
                 case.name
             );
         }
-    }
-
-    // spec: recording R40
-    #[test]
-    fn the_card_reaches_left_of_the_capsule_and_ends_with_open_note() {
-        use super::{CardSizes, buttons, with_card};
-        let size = size();
-        let work = rect([0, 0, 1920, 1040]);
-        let base = layout(Look::Recording, false, work, 96, size, 20.0, 13.0);
-        let sizes = CardSizes {
-            line: 30.0,
-            sources: vec![20.0, 20.0],
-            warnings: vec![15.0],
-        };
-        let card = with_card(base.clone(), &sizes, 1.0, size, 1040);
-        // 240 wide, a gap of twice gapDip (8) to the capsule: the window reaches 248 px further left.
-        assert_eq!(card.window.left, base.window.left - 248);
-        assert_eq!(card.window.right, base.window.right);
-        // Rows: padding 10, the line 30, two sources of 20, a warning of 15, Open note 28, with gaps of 6, padding 10.
-        let height = 10.0 + 30.0 + 20.0 + 20.0 + 15.0 + 28.0 + 4.0 * 6.0 + 10.0;
-        let at = |wanted| {
-            card.parts
-                .iter()
-                .find(|(part, _)| *part == wanted)
-                .map(|(_, at)| *at)
-                .unwrap()
-        };
-        let frame = at(Part::Card);
-        assert_eq!(
-            (frame.left, frame.right),
-            (14.0, 254.0),
-            "zoneDip from the window's left"
-        );
-        assert!((frame.bottom - frame.top - height).abs() < 1e-3);
-        // Taller than the recording capsule's window (149 px): the window grows to the card, centred on it.
-        let window_height = card.window.bottom - card.window.top;
-        assert_eq!(window_height, (height + 28.0).ceil() as i32);
-        assert!((frame.top - (window_height as f32 - height) / 2.0).abs() < 1e-3);
-        let order: Vec<Part> = card.parts.iter().map(|(part, _)| *part).collect();
-        assert_eq!(
-            &order[..6],
-            &[
-                Part::Card,
-                Part::Line,
-                Part::Source(0),
-                Part::Source(1),
-                Part::Warning(0),
-                Part::Button(Command::LastNote),
-            ]
-        );
-        let open = at(Part::Button(Command::LastNote));
-        assert_eq!(
-            (open.left, open.right),
-            (24.0, 244.0),
-            "the card's width within its padding"
-        );
-        assert!((open.bottom - open.top - 28.0).abs() < 1e-3);
-        // The capsule and its parts moved with the window: its pause still answers a click, and Open note does too.
-        assert_eq!(card.capsule.left - base.capsule.left, 248.0);
-        let pause = at(Part::Button(Command::Pause));
-        let middle = |r: D2D_RECT_F| ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
-        assert_eq!(
-            hit(&card, middle(pause).0, middle(pause).1),
-            Some(Command::Pause)
-        );
-        assert_eq!(
-            hit(&card, middle(open).0, middle(open).1),
-            Some(Command::LastNote)
-        );
-        assert_eq!(
-            buttons(&card),
-            [Command::LastNote, Command::Pause, Command::Stop]
-        );
-        // A work area too short for ten warnings: the last ones are left out, never Open note, and the window fits.
-        let crowded = CardSizes {
-            line: 30.0,
-            sources: vec![20.0, 20.0],
-            warnings: vec![30.0; 10],
-        };
-        let short = with_card(base.clone(), &crowded, 1.0, size, 300);
-        assert!(short.window.bottom - short.window.top <= 300);
-        let kept: Vec<Part> = short.parts.iter().map(|(part, _)| *part).collect();
-        assert!(kept.contains(&Part::Button(Command::LastNote)));
-        assert!(
-            kept.contains(&Part::Line),
-            "the live line stays while warnings can go"
-        );
-        assert!(!kept.contains(&Part::Warning(9)));
-    }
-
-    // spec: recording R40
-    #[test]
-    fn a_screen_reader_reads_the_card_line_by_line() {
-        use super::{Card, card_description};
-        let card = Card {
-            line: Some("the plan".into()),
-            sources: vec![
-                ("Microphone".into(), 0.3, true),
-                ("Computer sound: Not connected".into(), 0.0, false),
-            ],
-            warnings: vec!["Microphone: interrupted".into()],
-        };
-        assert_eq!(
-            card_description(&card),
-            "the plan
-Microphone
-Computer sound: Not connected
-Microphone: interrupted"
-        );
-        assert_eq!(card_description(&Card::default()), "");
-    }
-
-    // spec: recording R40
-    #[test]
-    fn the_card_names_each_source_its_state_and_its_warnings() {
-        use super::card;
-        use delia_core::note::CaptureWarning;
-        use delia_notes::RecorderStatus;
-        let track = |kind, connected, level, warnings| TrackStatus {
-            kind,
-            connected,
-            device: "a device".into(),
-            devices: Vec::new(),
-            level,
-            received: true,
-            peak_seen: level,
-            warnings,
-        };
-        let status = RecorderStatus {
-            recording: Some("n".into()),
-            elapsed_ms: 1000,
-            paused: false,
-            sources: vec![
-                track(
-                    SourceKind::Microphone,
-                    true,
-                    0.25,
-                    vec![CaptureWarning::Interrupted],
-                ),
-                track(SourceKind::System, false, 0.0, vec![]),
-            ],
-        };
-        let shown = card(&status, Some("hello there".into()));
-        assert_eq!(shown.line.as_deref(), Some("hello there"));
-        assert_eq!(
-            shown.sources,
-            vec![
-                (s::record_source_microphone(), 0.25, true),
-                (
-                    s::tray_source(&s::record_source_system(), &s::record_source_off()),
-                    0.0,
-                    false
-                ),
-            ]
-        );
-        assert_eq!(
-            shown.warnings,
-            vec![s::notes_warning_interrupted(&s::record_source_microphone())]
-        );
-        // Paused: both devices closed on purpose, so paused, never not connected.
-        let paused = RecorderStatus {
-            paused: true,
-            sources: vec![
-                track(SourceKind::Microphone, false, 0.0, vec![]),
-                track(SourceKind::System, false, 0.0, vec![]),
-            ],
-            ..status
-        };
-        assert_eq!(
-            card(&paused, None).sources,
-            vec![
-                (
-                    s::tray_source(&s::record_source_microphone(), &s::record_paused()),
-                    0.0,
-                    false
-                ),
-                (
-                    s::tray_source(&s::record_source_system(), &s::record_paused()),
-                    0.0,
-                    false
-                ),
-            ]
-        );
     }
 
     // spec: recording R40
@@ -3955,6 +3850,155 @@ Microphone: interrupted"
                     part_name(*part)
                 );
             }
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_card_reaches_left_of_the_capsule_and_fits_the_work_area() {
+        use super::{CardSizes, with_card};
+        let fixture = fixture();
+        for case in &fixture.cards {
+            let work = rect(case.work_area);
+            let base = layout(
+                Look::Recording,
+                case.paused,
+                work,
+                case.dpi,
+                &fixture.pill,
+                case.word,
+                case.text_height,
+            );
+            let sizes = CardSizes {
+                line: case.line,
+                sources: case.sources.clone(),
+                warnings: case.warnings.clone(),
+            };
+            let found = with_card(
+                base,
+                &sizes,
+                case.dpi as f32 / 96.0,
+                &fixture.pill,
+                work.bottom - work.top,
+            );
+            assert_eq!(found.window, rect(case.window), "{}: window", case.name);
+            assert!(close(found.capsule, case.capsule), "{}: capsule", case.name);
+            assert_eq!(
+                found
+                    .parts
+                    .iter()
+                    .map(|&(part, _)| part_name(part))
+                    .collect::<Vec<_>>(),
+                case.parts
+                    .iter()
+                    .map(|part| part.part.clone())
+                    .collect::<Vec<_>>(),
+                "{}: parts",
+                case.name
+            );
+            for ((part, at), expected) in found.parts.iter().zip(&case.parts) {
+                assert!(
+                    close(*at, expected.rect),
+                    "{}: {} {at:?}",
+                    case.name,
+                    part_name(*part)
+                );
+            }
+            for point in &case.hits {
+                assert_eq!(
+                    hit(&found, point.point[0], point.point[1]).map(command_name),
+                    point.button,
+                    "{}: {:?}",
+                    case.name,
+                    point.point
+                );
+            }
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_card_names_each_source_its_state_and_its_warnings() {
+        use super::card;
+        use delia_notes::RecorderStatus;
+        let name = |kind: &str| match kind {
+            "microphone" => s::record_source_microphone(),
+            "system" => s::record_source_system(),
+            other => panic!("no source {other}"),
+        };
+        for case in &fixture().card_rows {
+            let status = RecorderStatus {
+                recording: Some("n".into()),
+                elapsed_ms: 1000,
+                paused: case.paused,
+                sources: case
+                    .sources
+                    .iter()
+                    .map(|source| TrackStatus {
+                        kind: SourceKind::parse(&source.kind).unwrap(),
+                        connected: source.connected,
+                        device: "a device".into(),
+                        devices: Vec::new(),
+                        level: source.level,
+                        received: true,
+                        peak_seen: source.level,
+                        warnings: source
+                            .warnings
+                            .iter()
+                            .map(|warning| CaptureWarning::parse(warning).unwrap())
+                            .collect(),
+                    })
+                    .collect(),
+            };
+            let shown = card(&status, None);
+            let rows: Vec<(String, f32, bool)> = case
+                .rows
+                .iter()
+                .map(|row| {
+                    let source = name(&row.source);
+                    let text = match row.state.as_deref() {
+                        None => source,
+                        Some("paused") => s::tray_source(&source, &s::record_paused()),
+                        Some("off") => s::tray_source(&source, &s::record_source_off()),
+                        Some(other) => panic!("no state {other}"),
+                    };
+                    (text, row.level, row.recording)
+                })
+                .collect();
+            assert_eq!(shown.sources, rows, "{}", case.name);
+            let warnings: Vec<String> = case
+                .warnings
+                .iter()
+                .map(|warning| {
+                    let source = name(&warning.source);
+                    match CaptureWarning::parse(&warning.warning).unwrap() {
+                        CaptureWarning::Interrupted => s::notes_warning_interrupted(&source),
+                        CaptureWarning::Disconnected => s::notes_warning_disconnected(&source),
+                        CaptureWarning::Unavailable => s::notes_warning_unavailable(&source),
+                        CaptureWarning::Overrun => s::notes_warning_overrun(&source),
+                        CaptureWarning::WriteFailed => s::notes_warning_write_failed(&source),
+                    }
+                })
+                .collect();
+            assert_eq!(shown.warnings, warnings, "{}", case.name);
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn a_screen_reader_reads_the_card_line_by_line() {
+        use super::{Card, card_description};
+        for case in &fixture().card_descriptions {
+            let card = Card {
+                line: case.line.clone(),
+                sources: case
+                    .sources
+                    .iter()
+                    .map(|source| (source.clone(), 0.0, true))
+                    .collect(),
+                warnings: case.warnings.clone(),
+            };
+            assert_eq!(card_description(&card), case.description, "{}", case.name);
         }
     }
 
