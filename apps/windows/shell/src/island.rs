@@ -1694,6 +1694,8 @@ struct State {
     seed: u64,
     /// Notes ready: the note, and when it showed.
     ready: Option<(String, Instant)>,
+    /// The frame drawn last had the ready check: her turn's frames stop once it has.
+    check_drawn: bool,
 }
 
 impl State {
@@ -1832,6 +1834,7 @@ impl Window {
             level: 0.0,
             // Any start will do: it only spreads the blinks.
             ready: None,
+            check_drawn: false,
             seed: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(1, |since| since.as_nanos() as u64),
@@ -1880,7 +1883,10 @@ impl Surface for Window {
             return;
         };
         match state.try_borrow_mut() {
-            Ok(mut state) => state.ready = Some((id.to_string(), Instant::now())),
+            Ok(mut state) => {
+                state.ready = Some((id.to_string(), Instant::now()));
+                state.check_drawn = false;
+            }
             Err(_) => return,
         }
         // SAFETY: a timer of this live window, on its thread; a later notes ready starts it again.
@@ -2010,11 +2016,8 @@ fn follow_timers(hwnd: HWND) {
         return;
     };
     let look = look(state.model.is_some(), state.open(), state.ready.is_some());
-    // Her ready turn draws frames until the check shows.
-    let turning = state.motion
-        && state.ready.as_ref().is_some_and(|(_, shown)| {
-            shown.elapsed().as_millis() < u128::from(timings().ready_check_ms)
-        });
+    // Her ready turn draws frames until a frame with the check is drawn.
+    let turning = state.motion && state.ready.is_some() && !state.check_drawn;
     let paused = state.model.as_ref().is_some_and(|model| model.paused);
     let visible = shown(state.model.is_some(), state.full_screen);
     let (frames, blink, level) = motion_timers(
@@ -2192,6 +2195,7 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
     let expanded = scene.look != Look::Rest;
     let old_name = std::mem::replace(&mut state.name, new_name.clone());
     state.layout = Some(layout);
+    state.check_drawn = scene.look == Look::Ready && scene.ready.1;
     state.factory = expanded.then_some(factory);
     let want = shown(recording, state.full_screen);
     let root = state.root.clone();
