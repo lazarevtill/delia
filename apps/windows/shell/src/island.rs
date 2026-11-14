@@ -17,6 +17,7 @@ use delia_store::settings::save_settings;
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{
     COLORREF, ERROR_CLASS_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE,
@@ -84,15 +85,16 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
     GetWindowRect, GetWindowThreadProcessId, IDC_ARROW, IsWindowVisible, KillTimer, LoadCursorW,
-    MA_NOACTIVATE, NONCLIENTMETRICSW, PostMessageW, RegisterClassExW, SPI_GETHIGHCONTRAST,
-    SPI_GETNONCLIENTMETRICS, SW_HIDE, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    SetTimer, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
-    SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE,
-    WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_GETOBJECT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_NCDESTROY, WM_SETFOCUS, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    MA_NOACTIVATE, NONCLIENTMETRICSW, PostMessageW, RegisterClassExW, SPI_GETCLIENTAREAANIMATION,
+    SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_HIDE, SW_SHOWNOACTIVATE,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowDisplayAffinity, SetWindowLongPtrW,
+    SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow, WA_INACTIVE,
+    WDA_EXCLUDEFROMCAPTURE, WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_GETOBJECT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEMOVE, WM_NCDESTROY, WM_SETFOCUS, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
+use windows::core::BOOL;
 use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, implement, w};
 use windows_core::IUnknownImpl;
 use windows_numerics::Vector2;
@@ -126,6 +128,8 @@ struct Size {
     stop_square_dip: f32,
     stop_corner_dip: f32,
     close_grace_ms: u32,
+    /// How long the spring between the bar and the open capsule takes.
+    open_ms: u32,
 }
 
 fn size() -> &'static Size {
@@ -139,6 +143,101 @@ fn size() -> &'static Size {
             .expect("shared/config/presence.json holds pill; a test reads it")
             .pill
     })
+}
+
+/// The mascot's timings in `shared/config/presence.json`, the Mac's too (docs/brand/motion.md).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct Timings {
+    wave_fps: u32,
+    level_interval_ms: u32,
+    blink_min_ms: u32,
+    blink_max_ms: u32,
+    blink_ms: u32,
+}
+
+fn timings() -> &'static Timings {
+    static TIMINGS: OnceLock<Timings> = OnceLock::new();
+    TIMINGS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../../shared/config/presence.json"))
+            .expect("shared/config/presence.json holds the mascot's timings; a test reads them")
+    })
+}
+
+/// Which of the pill's timers run: the spring's frames while it moves, the blink while she shows (open or recording,
+/// paused too), and the level while she listens. With Windows' animation effects off, none: she stays still.
+fn motion_timers(look: Look, paused: bool, motion: bool, springing: bool) -> (bool, bool, bool) {
+    let frames = motion && springing;
+    let blink = motion && !springing && look != Look::Rest;
+    let level = motion && look == Look::Recording && !paused;
+    (frames, blink, level)
+}
+
+/// The spring's place at `t` of its time, 0 to 1: past the end a little, about 10 %, and back (an ease-out-back).
+fn spring(t: f32) -> f32 {
+    let (c1, t) = (1.70158_f32, t.clamp(0.0, 1.0) - 1.0);
+    1.0 + (c1 + 1.0) * t * t * t + c1 * t * t
+}
+
+/// The layout `e` of the way from `from` to `to`, the window and the capsule moving on the screen together: the parts
+/// come at the end.
+fn springing(from: &Layout, to: &Layout, e: f32) -> Layout {
+    let mix = |a: f32, b: f32| a + (b - a) * e;
+    let round = |v: f32| v.round() as i32;
+    let window = RECT {
+        left: round(mix(from.window.left as f32, to.window.left as f32)),
+        top: round(mix(from.window.top as f32, to.window.top as f32)),
+        right: from.window.right.max(to.window.right),
+        bottom: round(mix(from.window.bottom as f32, to.window.bottom as f32)),
+    };
+    // The capsules on the screen, mixed, then in the mixed window's pixels.
+    let on_screen = |layout: &Layout| {
+        let (x, y) = (layout.window.left as f32, layout.window.top as f32);
+        let c = layout.capsule;
+        (c.left + x, c.top + y, c.right + x, c.bottom + y)
+    };
+    let (a, b) = (on_screen(from), on_screen(to));
+    let (x, y) = (window.left as f32, window.top as f32);
+    Layout {
+        window,
+        capsule: D2D_RECT_F {
+            left: mix(a.0, b.0) - x,
+            top: mix(a.1, b.1) - y,
+            right: mix(a.2, b.2) - x,
+            bottom: mix(a.3, b.3) - y,
+        },
+        parts: Vec::new(),
+    }
+}
+
+/// The wave's level, in twentieths: she is drawn again only when it moves a step.
+fn wave_step(level: f32) -> f32 {
+    (level.clamp(0.0, 1.0) * 20.0).round() / 20.0
+}
+
+/// The next blink's wait, from `blinkMinMs` to `blinkMaxMs`, and the next seed (xorshift64).
+fn blink_wait(seed: u64, timings: &Timings) -> (u32, u64) {
+    let mut x = seed.max(1);
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    let span = u64::from(timings.blink_max_ms.saturating_sub(timings.blink_min_ms)) + 1;
+    (timings.blink_min_ms + (x % span) as u32, x)
+}
+
+/// Whether Windows' animation effects are on (`SPI_GETCLIENTAREAANIMATION`); one that cannot be read is on.
+fn motion_is_on() -> bool {
+    let mut on = BOOL(1);
+    // SAFETY: the buffer is a BOOL, as the action reads.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut on).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_err() || on.as_bool()
 }
 
 /// A recording, paused or not, as the pill shows it.
@@ -424,12 +523,12 @@ fn art() -> &'static ArtSet {
     })
 }
 
-/// Her pose in a look: still at rest's open capsule, listening while recording, paused while paused. The wave stays
-/// flat: the pill draws at the recorder's reports and samples no level.
-fn pose(look: Look, paused: bool) -> Pose {
+/// Her pose in a look: still at rest's open capsule, listening while recording, her wave at `level`, paused while
+/// paused.
+fn pose(look: Look, paused: bool, level: f32) -> Pose {
     match look {
         Look::Recording if paused => Pose::Paused,
-        Look::Recording => Pose::Listening(0.0),
+        Look::Recording => Pose::Listening(f64::from(level)),
         Look::Rest | Look::Open => Pose::Idle,
     }
 }
@@ -573,6 +672,12 @@ struct Scene {
     contrast: bool,
     work: RECT,
     dpi: u32,
+    /// Her eyes are closed for a blink.
+    blinking: bool,
+    /// Her wave's level, while she listens.
+    level: f32,
+    /// The look the spring comes from, and how far it is, past 1 near its end; `None` when it does not move.
+    spring: Option<(Look, f32)>,
 }
 
 /// A drawn look: premultiplied 32-bit pixels, top-down, in a DIB selected into a memory DC. Dropping it releases both.
@@ -738,7 +843,7 @@ fn render(
         }
     }
     let paused = model.is_some_and(|model| model.paused);
-    let layout = layout(
+    let mut layout = layout(
         scene.look,
         paused,
         scene.work,
@@ -747,6 +852,10 @@ fn render(
         word,
         text_height,
     );
+    if let Some((from, e)) = scene.spring {
+        let start = self::layout(from, paused, scene.work, scene.dpi, size, 0.0, 0.0);
+        layout = springing(&start, &layout, e);
+    }
     let pixels = Pixels::new(
         layout.window.right - layout.window.left,
         layout.window.bottom - layout.window.top,
@@ -842,7 +951,8 @@ fn draw(
                     factory,
                     &target,
                     at,
-                    pose(scene.look, paused),
+                    pose(scene.look, paused, scene.level),
+                    scene.blinking,
                     scene.contrast,
                     palette.dot,
                 )
@@ -1012,13 +1122,14 @@ impl Mascot {
         target: &ID2D1DCRenderTarget,
         at: &D2D_RECT_F,
         pose: Pose,
+        blinking: bool,
         contrast: bool,
         dot: Tint,
     ) -> windows::core::Result<Mascot> {
         let frame = mascot::frame(
             art(),
             pose,
-            false,
+            blinking,
             f64::from(at.right - at.left),
             f64::from(at.bottom - at.top),
         );
@@ -1364,6 +1475,12 @@ pub fn pill_set(app: AppHandle, state: tauri::State<NotesState>, on: bool) -> Re
 const CLASS: PCWSTR = w!("DeliaPill");
 /// The one-shot timer of the close grace, which exists only from the pointer leaving until it ends or comes back.
 const GRACE: usize = 1;
+/// The spring's frames, `waveFps` a second while it moves.
+const FRAME: usize = 2;
+/// One blink: the wait before it, then how long the eyes stay closed.
+const BLINK: usize = 3;
+/// The level's look, every `levelIntervalMs` while she listens.
+const LEVEL: usize = 4;
 /// The message Explorer sends the pill as an appbar, for a full-screen app on its monitor.
 const APPBAR: u32 = WM_APP + 1;
 /// The pill's own message that runs a button's command, its index in `Command::ALL` in `wParam`.
@@ -1398,6 +1515,19 @@ struct State {
     /// costs milliseconds of the software rasterizer's setup. Released at rest, where the pill draws seldom and the
     /// factory's memory would stay with it (docs/platforms/windows.md).
     factory: Option<ID2D1Factory>,
+    /// Windows' animation effects are on.
+    motion: bool,
+    /// The look last drawn whole, which a spring starts from.
+    drawn: Option<Look>,
+    /// The spring under way: from, to, and when it started.
+    spring: Option<(Look, Look, Instant)>,
+    blinking: bool,
+    /// A blink's timer runs: its wait or its closed eyes.
+    blink_timer: bool,
+    level_timer: bool,
+    frame_timer: bool,
+    level: f32,
+    seed: u64,
 }
 
 impl State {
@@ -1406,14 +1536,43 @@ impl State {
     }
 
     fn scene(&self) -> Scene {
+        let look = look(self.model.is_some(), self.open());
+        let spring = self.spring.and_then(|(from, to, started)| {
+            let t = started.elapsed().as_secs_f32() * 1000.0 / size().open_ms.max(1) as f32;
+            (to == look && t < 1.0).then(|| (from, spring(t)))
+        });
         Scene {
-            look: look(self.model.is_some(), self.open()),
+            look,
             model: self.model.clone(),
             hot: self.hot,
             pressed: self.pressed,
             contrast: self.contrast,
             work: self.work,
             dpi: self.dpi,
+            blinking: self.blinking,
+            level: self.level,
+            spring,
+        }
+    }
+
+    /// Moves the spring on before a draw: a new look while motion is on starts one from the look drawn whole; one
+    /// that has run its time lands.
+    fn step_spring(&mut self) {
+        let target = look(self.model.is_some(), self.open());
+        let Some(drawn) = self.drawn.filter(|_| self.motion) else {
+            self.drawn = Some(target);
+            self.spring = None;
+            return;
+        };
+        match self.spring {
+            Some((_, to, started)) if to == target => {
+                if started.elapsed().as_millis() >= u128::from(size().open_ms) {
+                    self.drawn = Some(target);
+                    self.spring = None;
+                }
+            }
+            _ if drawn == target => self.spring = None,
+            _ => self.spring = Some((drawn, target, Instant::now())),
         }
     }
 }
@@ -1481,6 +1640,18 @@ impl Window {
             appbar: false,
             root: None,
             factory: None,
+            motion: motion_is_on(),
+            drawn: None,
+            spring: None,
+            blinking: false,
+            blink_timer: false,
+            level_timer: false,
+            frame_timer: false,
+            level: 0.0,
+            // Any start will do: it only spreads the blinks.
+            seed: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(1, |since| since.as_nanos() as u64),
         }));
         // SAFETY: the window is alive; WM_NCDESTROY takes the box back.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as isize) };
@@ -1607,6 +1778,108 @@ fn redraw(hwnd: HWND) {
     let Some(cell) = state_of(hwnd) else {
         return;
     };
+    if let Ok(mut state) = cell.try_borrow_mut() {
+        state.step_spring();
+    }
+    draw_now(hwnd, cell);
+    follow_timers(hwnd);
+}
+
+/// Starts and stops the pill's timers as `motion_timers` says, so none runs while nothing moves and she does not show.
+fn follow_timers(hwnd: HWND) {
+    let Some(cell) = state_of(hwnd) else {
+        return;
+    };
+    let Ok(mut state) = cell.try_borrow_mut() else {
+        return;
+    };
+    let look = look(state.model.is_some(), state.open());
+    let paused = state.model.as_ref().is_some_and(|model| model.paused);
+    let (frames, blink, level) = motion_timers(look, paused, state.motion, state.spring.is_some());
+    let t = timings();
+    // SAFETY: timers of this live window, on its thread.
+    unsafe {
+        if frames != state.frame_timer {
+            state.frame_timer = frames;
+            if frames {
+                SetTimer(Some(hwnd), FRAME, 1000 / t.wave_fps.max(1), None);
+            } else {
+                let _ = KillTimer(Some(hwnd), FRAME);
+            }
+        }
+        if blink && !state.blink_timer {
+            let (wait, seed) = blink_wait(state.seed, t);
+            state.seed = seed;
+            state.blink_timer = true;
+            SetTimer(Some(hwnd), BLINK, wait, None);
+        } else if !blink && state.blink_timer {
+            state.blink_timer = false;
+            state.blinking = false;
+            let _ = KillTimer(Some(hwnd), BLINK);
+        }
+        if level != state.level_timer {
+            state.level_timer = level;
+            if level {
+                SetTimer(Some(hwnd), LEVEL, t.level_interval_ms, None);
+            } else {
+                state.level = 0.0;
+                let _ = KillTimer(Some(hwnd), LEVEL);
+            }
+        }
+    }
+}
+
+/// A blink's timer: the eyes close for `blinkMs`, then open, and the next wait starts.
+fn blink_tick(hwnd: HWND) {
+    let Some(cell) = state_of(hwnd) else {
+        return;
+    };
+    {
+        let Ok(mut state) = cell.try_borrow_mut() else {
+            return;
+        };
+        // SAFETY: a timer of this live window, on its thread.
+        unsafe {
+            let _ = KillTimer(Some(hwnd), BLINK);
+            if state.blinking {
+                state.blinking = false;
+                state.blink_timer = false;
+            } else {
+                state.blinking = true;
+                SetTimer(Some(hwnd), BLINK, timings().blink_ms, None);
+            }
+        }
+    }
+    redraw(hwnd);
+}
+
+/// The level's timer: the louder source's level, drawn when it moved a step.
+fn level_tick(hwnd: HWND) {
+    let Some(app) = state_of(hwnd)
+        .and_then(|cell| cell.try_borrow().ok())
+        .map(|state| state.app.clone())
+    else {
+        return;
+    };
+    let louder = app.try_state::<NotesState>().map_or(0.0, |notes| {
+        notes
+            .notes
+            .status()
+            .sources
+            .iter()
+            .fold(0.0_f32, |max, source| max.max(source.level))
+    });
+    let step = wave_step(louder);
+    let moved = state_of(hwnd)
+        .and_then(|cell| cell.try_borrow_mut().ok())
+        .is_some_and(|mut state| std::mem::replace(&mut state.level, step) != step);
+    if moved {
+        redraw(hwnd);
+    }
+}
+
+/// Draws the pill as its state says and shows it.
+fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
     let Ok((scene, kept)) = cell
         .try_borrow()
         .map(|state| (state.scene(), state.factory.clone()))
@@ -1748,12 +2021,14 @@ fn place_again(hwnd: HWND) {
         return;
     };
     let contrast = contrast_is_on();
+    let motion = motion_is_on();
     if let Some(state) = state_of(hwnd)
         && let Ok(mut state) = state.try_borrow_mut()
     {
         state.work = work;
         state.dpi = dpi;
         state.contrast = contrast;
+        state.motion = motion;
     }
     redraw(hwnd);
 }
@@ -1973,7 +2248,9 @@ fn destroyed(hwnd: HWND) {
         });
     // SAFETY: the window is alive until WM_NCDESTROY, on this thread; the appbar data names it.
     unsafe {
-        let _ = KillTimer(Some(hwnd), GRACE);
+        for timer in [GRACE, FRAME, BLINK, LEVEL] {
+            let _ = KillTimer(Some(hwnd), timer);
+        }
         if registered {
             let mut bar = appbar(hwnd);
             SHAppBarMessage(ABM_REMOVE, &mut bar);
@@ -2015,6 +2292,18 @@ unsafe extern "system" fn window_proc(
         }
         WM_TIMER if wparam.0 == GRACE => {
             grace_ended(hwnd);
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == FRAME => {
+            redraw(hwnd);
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == BLINK => {
+            blink_tick(hwnd);
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == LEVEL => {
+            level_tick(hwnd);
             return LRESULT(0);
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
@@ -2404,9 +2693,10 @@ impl IInvokeProvider_Impl for Button_Impl {
 #[cfg(test)]
 mod tests {
     use super::{
-        Command, Island, Layout, Look, Model, Paint, Part, Scene, Size, Surface, Tint, clock,
-        colour, contrast, d2d_colour, dot, hit, index, label, layout, look, make_window, model,
-        name, palette, render, shown, size, toggle,
+        Command, Island, Layout, Look, Model, Paint, Part, Scene, Size, Surface, Tint, blink_wait,
+        clock, colour, contrast, d2d_colour, dot, hit, index, label, layout, look, make_window,
+        model, motion_timers, name, palette, render, shown, size, spring, springing, timings,
+        toggle, wave_step,
     };
     use crate::strings::s;
     use delia_audio::TrackStatus;
@@ -2984,6 +3274,80 @@ mod tests {
 
     // spec: recording R40
     #[test]
+    fn timers_run_only_while_something_moves_or_she_shows() {
+        use Look::{Open, Recording, Rest};
+        // (look, paused, motion, springing) -> (frames, blink, level)
+        let cases = [
+            ((Rest, false, true, false), (false, false, false)),
+            ((Rest, false, true, true), (true, false, false)),
+            ((Open, false, true, false), (false, true, false)),
+            ((Open, false, true, true), (true, false, false)),
+            ((Recording, false, true, false), (false, true, true)),
+            ((Recording, true, true, false), (false, true, false)),
+            ((Recording, false, false, false), (false, false, false)),
+            ((Open, false, false, true), (false, false, false)),
+        ];
+        for ((look, paused, motion, springing), want) in cases {
+            assert_eq!(
+                motion_timers(look, paused, motion, springing),
+                want,
+                "{look:?} paused {paused} motion {motion} springing {springing}"
+            );
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_spring_overshoots_a_little_and_lands() {
+        assert!(spring(0.0).abs() < 1e-6);
+        assert!((spring(1.0) - 1.0).abs() < 1e-6);
+        let peak = (0..=100)
+            .map(|i| spring(i as f32 / 100.0))
+            .fold(0.0, f32::max);
+        assert!(peak > 1.05 && peak < 1.15, "{peak}");
+        let at = |look| layout(look, false, rect([0, 0, 1920, 1040]), 96, size(), 0.0, 0.0);
+        let (rest, open) = (at(Look::Rest), at(Look::Open));
+        assert_eq!(springing(&rest, &open, 0.0).window, rest.window);
+        assert_eq!(springing(&rest, &open, 1.0).window, open.window);
+        let landed = springing(&rest, &open, 1.0).capsule;
+        for (got, want) in [
+            (landed.left, open.capsule.left),
+            (landed.top, open.capsule.top),
+            (landed.right, open.capsule.right),
+            (landed.bottom, open.capsule.bottom),
+        ] {
+            assert!((got - want).abs() < 1e-3, "{got} {want}");
+        }
+        assert!(
+            springing(&rest, &open, 0.5).parts.is_empty(),
+            "the parts come at the end"
+        );
+        // The window never leaves the work area's right edge, as the open one reaches it.
+        assert_eq!(springing(&rest, &open, 1.1).window.right, open.window.right);
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_wave_moves_in_steps_and_a_blink_waits_its_range() {
+        assert_eq!(wave_step(0.0), 0.0);
+        assert_eq!(wave_step(0.52), 0.5);
+        assert_eq!(wave_step(0.53), 0.55);
+        assert_eq!(wave_step(3.0), 1.0);
+        let t = timings();
+        let (mut seed, mut waits) = (7, Vec::new());
+        for _ in 0..200 {
+            let (wait, next) = blink_wait(seed, t);
+            assert!((t.blink_min_ms..=t.blink_max_ms).contains(&wait), "{wait}");
+            waits.push(wait);
+            seed = next;
+        }
+        waits.sort_unstable();
+        waits.dedup();
+        assert!(waits.len() > 50, "the waits spread");
+    }
+
+    // spec: recording R40
+    #[test]
     fn every_command_a_button_posts_comes_back_from_its_index() {
         for command in Command::ALL {
             assert_eq!(Command::ALL.get(index(command)), Some(&command));
@@ -3058,6 +3422,9 @@ mod tests {
             contrast,
             work: rect([0, 0, 1920, 1040]),
             dpi,
+            blinking: false,
+            level: 0.0,
+            spring: None,
         };
         let looks = [
             ("rest", scene(Look::Rest, None, None, false, 192)),
