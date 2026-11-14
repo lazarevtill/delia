@@ -228,6 +228,11 @@ export const S = {
     const ru = "На паузе {0}";
     return fill(pick(en, ru), [a0]);
   },
+  pillName(): string {
+    const en = "Delia toolbar";
+    const ru = "Панель Delia";
+    return pick(en, ru);
+  },
   traySource(a0: string, a1: string): string {
     const en = "{0}: {1}";
     const ru = "{0}: {1}";
@@ -556,6 +561,11 @@ export const S = {
   settingsLaunchAtLoginWindowsOff(): string {
     const en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.";
     const ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка».";
+    return pick(en, ru);
+  },
+  settingsPill(): string {
+    const en = "Show the floating toolbar at the right edge of the screen";
+    const ru = "Показывать плавающую панель у правого края экрана";
     return pick(en, ru);
   },
   settingsLaunchAtLoginOpen(): string {

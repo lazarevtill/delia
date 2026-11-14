@@ -132,15 +132,36 @@ class Rules(RulesTree):
             ("apps/windows/crates/core/tests/a.rs", True),
             ("apps/windows/ui/tests/a.test.ts", True),
             ("apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/ATests.swift", True),
+            ("apps/mac/AppTests/LaunchTests.swift", True),
         ):
             self.write(rel, "// spec: detection R1 R2\n")
             self.assertEqual(len(rules.check(self.root)), 0 if tagged else 2, rel)
             (self.root / rel).unlink()
 
+    def test_every_spec_of_a_tag_is_checked(self):
+        self.write("docs/specs/detection.md", SPEC)
+        self.write("docs/specs/other.md", SPEC.replace("Detection", "Other"))
+        self.write("apps/windows/tests/a.rs", "// spec: detection R1 R2 other R1 R2\n")
+        self.assertEqual(rules.check(self.root), [])
+        self.write("apps/windows/tests/a.rs", "// spec: detection R1 R2 other R1 R9 gone R1\n")
+        errors = rules.check(self.root)
+        self.assertEqual(len(errors), 3, errors)  # other's R9, gone, and other's R2 untagged
+        self.assertTrue(any("R9 is not a rule of docs/specs/other.md" in e for e in errors), errors)
+        self.assertTrue(any("'spec: gone R1' names no spec" in e for e in errors), errors)
+
+    def test_a_tool_test_tags_in_a_comment_line_only(self):
+        self.write("docs/specs/detection.md", SPEC)
+        self.write("tools/tests/test_a.py", "    # spec: detection R1 R9\n")
+        errors = rules.check(self.root)
+        self.assertEqual(len(errors), 2, errors)  # R9, and R2 untagged
+        self.write("tools/tests/test_a.py", '    self.write("a.rs", "// spec: detection R9\\n")\n    # spec: detection R1 R2\n')
+        self.assertEqual(rules.check(self.root), [])
+
     def test_build_folders_are_skipped(self):
         self.write("docs/specs/detection.md", SPEC)
         self.write("apps/windows/target/tests/a.rs", "// spec: detection R1 R2\n")
         self.write("apps/windows/ui/node_modules/x/tests/a.ts", "// spec: detection R1 R2\n")
+        self.write("tools/tests/__pycache__/test_a.cpython-314.pyc", "# spec: detection R1 R2\n")
         self.assertEqual(len(rules.check(self.root)), 2)
 
     def test_rules_are_read_only_from_the_rules_section(self):

@@ -11,7 +11,9 @@ RULE = re.compile(r"- \*\*R(\d+)(?: \((retired|manual)\))?\*\*(?: \((retired|man
 ITEM = re.compile(r"(?:[-*+]|\d+[.)])(?:\s|$)")  # an unindented list item
 INDENTED_RULE = re.compile(r"\s+(?:[-*+]|\d+[.)])\s+\*\*R\d")  # "  - **R5** …"
 RULES_HEADING = re.compile(r"\s*#{1,6}[ \t]+rules", re.IGNORECASE)  # "### Rules", "## rules", "  ## Rules", "## Rules and limits"
-TAG = re.compile(r"(?<!\w)spec: ([\w-]+)((?: +R\d+)+)(?!\w)")
+# "spec: setup R22 R23" and "spec: setup R22 recording R30": each spec's name, then its rules
+TAG = re.compile(r"(?<!\w)spec:((?: +(?!R\d)[\w-]+(?: +R\d+)+)+)(?!\w)")
+GROUP = re.compile(r"((?!R\d)[\w-]+)((?: +R\d+)+)")
 
 
 def _spec_rules(text):
@@ -41,16 +43,16 @@ def _spec_rules(text):
 
 
 def test_files(root):
-    """([(path relative to root, text)], error lines) for the test files under apps/.
+    """([(path relative to root, text)], error lines) for the test files under apps/ and tools/.
 
-    A test file sits inside a folder named `tests` (Cargo integration tests, the front-end tests) or `Tests` (Swift
-    package tests), or is a Rust file that holds #[cfg(test)].
+    A test file sits inside a folder named `tests` (Cargo integration tests, the front-end tests, the tool tests),
+    `Tests` (Swift package tests) or `AppTests` (the Mac app's tests), or is a Rust file that holds #[cfg(test)].
     Bytes that are not UTF-8 are replaced: tags and the strings searched for are ASCII.
     """
     found, errors = [], []
-    for folder, dirs, names in os.walk(root / "apps"):
+    for folder, dirs, names in (step for top in ("apps", "tools") for step in os.walk(root / top)):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
-        by_path = bool({"tests", "Tests"} & set(Path(folder).relative_to(root).parts))
+        by_path = bool({"tests", "Tests", "AppTests"} & set(Path(folder).relative_to(root).parts))
         for name in sorted(names):
             path = Path(folder, name)
             rel = path.relative_to(root).as_posix()
@@ -85,12 +87,18 @@ def check(root):
     tagged = set()
     for rel, text in tests:
         for m in TAG.finditer(text):
-            stem = m.group(1)
+            start = text.rfind("\n", 0, m.start()) + 1
+            # A Python test's tag is a comment line: the tool tests also hold tags in strings, as data.
+            if rel.endswith(".py") and not text[start : m.start()].lstrip().startswith("#"):
+                continue
             line = text.count("\n", 0, m.start()) + 1
-            if stem not in specs:
-                errors.append(f"{rel}:{line}: '{m.group(0)}' names no spec; there is no docs/specs/{stem}.md")
-            elif specs[stem] is not None:  # an unreadable spec is reported above
-                for number in (int(r[1:]) for r in m.group(2).split()):
+            for stem, named in GROUP.findall(m.group(1)):
+                if stem not in specs:
+                    errors.append(f"{rel}:{line}: 'spec: {stem}{named}' names no spec; there is no docs/specs/{stem}.md")
+                    continue
+                if specs[stem] is None:  # an unreadable spec is reported above
+                    continue
+                for number in (int(r[1:]) for r in named.split()):
                     status = specs[stem].get(number, ("missing",))[0]
                     if status == "missing":
                         errors.append(f"{rel}:{line}: R{number} is not a rule of docs/specs/{stem}.md")

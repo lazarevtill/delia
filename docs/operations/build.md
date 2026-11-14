@@ -39,6 +39,8 @@ npm run tauri build -- --debug --no-bundle
 
 The last command builds the front end into `dist` and then `target\debug\delia.exe` with the front end inside. A plain `cargo build` makes a `delia.exe` that loads the Vite dev server instead; use `npm run tauri dev` for that. [Windows](../platforms/windows.md) describes every command.
 
+Every executable of the shell crate, its tests' too, carries the app manifest `apps/windows/shell/windows-app-manifest.xml`, which asks for Common Controls 6: `apps/windows/shell/build.rs` has the linker embed it, and Tauri's build step embeds none of its own. Tauri's step alone puts it in `delia.exe` only, and a test executable whose code reaches `TaskDialogIndirect`, which only Common Controls 6 has, does not start: `STATUS_ENTRYPOINT_NOT_FOUND`.
+
 ### The installer
 
 From `apps/windows`, `npm run tauri build` builds the release `target\release\delia.exe` and its installer, `target\release\bundle\nsis\Delia_<version>_x64-setup.exe`, with the version of `apps/windows/Cargo.toml`. The bundle settings in `shell/tauri.conf.json` make one NSIS installer (`bundle.targets`), in English and Russian, chosen by Windows' display language. The Tauri CLI fetches NSIS 3.13 and `nsis_tauri_utils` 0.5.3 into `%LOCALAPPDATA%\tauri\NSIS` the first time, checking each download's SHA-1, and reuses them after ([Dependencies](../architecture/dependencies.md)). Every other build and check passes `--no-bundle`.
