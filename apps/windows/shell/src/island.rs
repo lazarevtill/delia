@@ -12,7 +12,7 @@ use crate::tray::{self, Command};
 use delia_core::log::log;
 use delia_core::markdown::clock;
 use delia_core::mascot::{self, ArtSet, Eye, MascotArt, PathCommand, Pose};
-use delia_core::note::NoteStatus;
+use delia_core::note::{CaptureWarning, NoteStatus, SourceKind};
 use delia_notes::RecorderStatus;
 use delia_store::settings::save_settings;
 use serde::Deserialize;
@@ -30,9 +30,10 @@ use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
-    D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_GAMMA_2_2,
-    D2D1_LINE_JOIN_ROUND, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_QUADRATIC_BEZIER_SEGMENT,
+    D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_GAMMA_2_2, D2D1_LINE_JOIN_ROUND,
+    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_QUADRATIC_BEZIER_SEGMENT,
     D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT,
     D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory,
     ID2D1Brush, ID2D1DCRenderTarget, ID2D1Factory, ID2D1PathGeometry, ID2D1SolidColorBrush,
@@ -40,8 +41,9 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
-    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_METRICS,
+    DWRITE_TEXT_RANGE, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
     DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextLayout,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -131,6 +133,13 @@ struct Size {
     close_grace_ms: u32,
     /// How long the spring between the bar and the open capsule takes.
     open_ms: u32,
+    /// The card beside the recording pill: its width, padding, text size, level bar, gaps and the live line's lines.
+    card_width_dip: f32,
+    card_padding_dip: f32,
+    card_text_dip: f32,
+    card_level_dip: f32,
+    card_row_gap_dip: f32,
+    card_live_lines: u32,
 }
 
 fn size() -> &'static Size {
@@ -384,6 +393,222 @@ enum Part {
     Dot,
     Clock,
     Button(Command),
+    /// The card's own background, beside the capsule.
+    Card,
+    /// The card's newest live line.
+    Line,
+    /// A source's row in the card: its name and state, and its level.
+    Source(usize),
+    /// A warning's text in the card.
+    Warning(usize),
+}
+
+/// What the card shows: the newest live line, each source's row (its name and state, its level, whether it records)
+/// and each warning's text.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Card {
+    line: Option<String>,
+    sources: Vec<(String, f32, bool)>,
+    warnings: Vec<String>,
+}
+
+/// The card's rows, measured in pixels: the live line's block (0 with none), each source row and each warning.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct CardSizes {
+    line: f32,
+    sources: Vec<f32>,
+    warnings: Vec<f32>,
+}
+
+/// The layout with the card beside the capsule: the window reaches `cardWidthDip` and a gap further left, and grows
+/// to the card's height when it is the taller; the card is centred on the capsule's height, its rows top down, then
+/// Open note.
+fn with_card(base: Layout, sizes: &CardSizes, scale: f32, size: &Size) -> Layout {
+    let (width, pad, row_gap) = (
+        size.card_width_dip * scale,
+        size.card_padding_dip * scale,
+        size.card_row_gap_dip * scale,
+    );
+    let gap = 2.0 * size.gap_dip * scale;
+    let zone = size.zone_dip * scale;
+    let button = size.button_dip * scale;
+    let mut rows: Vec<(Part, f32)> = Vec::new();
+    if sizes.line > 0.0 {
+        rows.push((Part::Line, sizes.line));
+    }
+    rows.extend(
+        sizes
+            .sources
+            .iter()
+            .enumerate()
+            .map(|(i, &h)| (Part::Source(i), h)),
+    );
+    rows.extend(
+        sizes
+            .warnings
+            .iter()
+            .enumerate()
+            .map(|(i, &h)| (Part::Warning(i), h)),
+    );
+    rows.push((Part::Button(Command::LastNote), button));
+    let height: f32 =
+        2.0 * pad + rows.iter().map(|(_, h)| h).sum::<f32>() + row_gap * (rows.len() - 1) as f32;
+    let shift_x = (width + gap).round() as i32;
+    let base_height = base.window.bottom - base.window.top;
+    let window_height = base_height.max((height + 2.0 * zone).ceil() as i32);
+    let shift_y = (window_height - base_height) / 2;
+    let window = RECT {
+        left: base.window.left - shift_x,
+        top: base.window.top - shift_y,
+        right: base.window.right,
+        bottom: base.window.top - shift_y + window_height,
+    };
+    let (dx, dy) = (shift_x as f32, shift_y as f32);
+    let moved = |r: D2D_RECT_F| D2D_RECT_F {
+        left: r.left + dx,
+        top: r.top + dy,
+        right: r.right + dx,
+        bottom: r.bottom + dy,
+    };
+    let top = (window_height as f32 - height) / 2.0;
+    let card = D2D_RECT_F {
+        left: zone,
+        top,
+        right: zone + width,
+        bottom: top + height,
+    };
+    let mut parts = vec![(Part::Card, card)];
+    let mut y = top + pad;
+    for (part, h) in rows {
+        parts.push((
+            part,
+            D2D_RECT_F {
+                left: card.left + pad,
+                top: y,
+                right: card.right - pad,
+                bottom: y + h,
+            },
+        ));
+        y += h + row_gap;
+    }
+    parts.extend(base.parts.into_iter().map(|(part, at)| (part, moved(at))));
+    Layout {
+        window,
+        capsule: moved(base.capsule),
+        parts,
+    }
+}
+
+/// A block of the card's text, `px` tall, wrapping at `width`, at most `lines` lines with an ellipsis after.
+fn card_text(
+    text: &str,
+    width: f32,
+    px: f32,
+    lines: u32,
+) -> windows::core::Result<IDWriteTextLayout> {
+    let font = message_font(96)?;
+    let text: Vec<u16> = text.encode_utf16().collect();
+    // SAFETY: plain factory and layout calls; the face name is NUL-terminated and outlives the call.
+    unsafe {
+        let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+        let format = write.CreateTextFormat(
+            PCWSTR(font.lfFaceName.as_ptr()),
+            None,
+            DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            px,
+            &HSTRING::from(s::app_language()),
+        )?;
+        format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+        let sign = write.CreateEllipsisTrimmingSign(&format)?;
+        format.SetTrimming(
+            &DWRITE_TRIMMING {
+                granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                delimiter: 0,
+                delimiterCount: 0,
+            },
+            &sign,
+        )?;
+        let layout = write.CreateTextLayout(&text, &format, width, f32::MAX)?;
+        // One line's height, from the whole block's, which keeps every line the same height in one font.
+        let mut metrics = DWRITE_TEXT_METRICS::default();
+        layout.GetMetrics(&mut metrics)?;
+        let line = metrics.height / metrics.lineCount.max(1) as f32;
+        layout.SetMaxHeight(line * lines.max(1) as f32)?;
+        Ok(layout)
+    }
+}
+
+/// The text of one draw: the clock's, and the card's.
+struct Texts<'a> {
+    clock: Option<&'a IDWriteTextLayout>,
+    card: Option<&'a CardTexts>,
+}
+
+/// The card's text, made for one draw: the live line, each source's name and state, each warning, and Open note.
+struct CardTexts {
+    line: Option<IDWriteTextLayout>,
+    sources: Vec<IDWriteTextLayout>,
+    warnings: Vec<IDWriteTextLayout>,
+    open: IDWriteTextLayout,
+}
+
+/// The height a text block takes, its lines up to its maximum.
+fn text_height(text: &IDWriteTextLayout) -> windows::core::Result<f32> {
+    let mut metrics = DWRITE_TEXT_METRICS::default();
+    // SAFETY: the metrics are an out value of the size DirectWrite writes.
+    unsafe { text.GetMetrics(&mut metrics)? };
+    // SAFETY: a plain query.
+    Ok(metrics.height.min(unsafe { text.GetMaxHeight() }))
+}
+
+/// The card's text and its rows' heights.
+fn card_texts(
+    card: &Card,
+    scale: f32,
+    size: &Size,
+) -> windows::core::Result<(CardTexts, CardSizes)> {
+    let width = (size.card_width_dip - 2.0 * size.card_padding_dip) * scale;
+    let px = size.card_text_dip * scale;
+    let block = |text: &str, lines| card_text(text, width, px, lines);
+    let line = card
+        .line
+        .as_deref()
+        .map(|line| block(line, size.card_live_lines))
+        .transpose()?;
+    let sources = card
+        .sources
+        .iter()
+        .map(|(name, _, _)| block(name, 1))
+        .collect::<windows::core::Result<Vec<_>>>()?;
+    let warnings = card
+        .warnings
+        .iter()
+        .map(|warning| block(warning, 2))
+        .collect::<windows::core::Result<Vec<_>>>()?;
+    let open = card_text(&s::island_open(), width - size.button_dip * scale, px, 1)?;
+    let level_row = (size.card_row_gap_dip / 2.0 + size.card_level_dip) * scale;
+    let sizes = CardSizes {
+        line: line.as_ref().map(text_height).transpose()?.unwrap_or(0.0),
+        sources: sources
+            .iter()
+            .map(|text| text_height(text).map(|h| h + level_row))
+            .collect::<windows::core::Result<_>>()?,
+        warnings: warnings
+            .iter()
+            .map(text_height)
+            .collect::<windows::core::Result<_>>()?,
+    };
+    Ok((
+        CardTexts {
+            line,
+            sources,
+            warnings,
+            open,
+        },
+        sizes,
+    ))
 }
 
 /// The parts of a look, from the top.
@@ -452,6 +677,8 @@ fn layout(
         Part::Clock => text_height,
         Part::Button(Command::Stop) => size.stop_dip * scale,
         Part::Button(_) => size.button_dip * scale,
+        // Never in the capsule: `with_card` places the card's parts.
+        Part::Card | Part::Line | Part::Source(_) | Part::Warning(_) => 0.0,
     };
     let across = |part: Part| match part {
         Part::Clock => thickness - 2.0 * inset(scale, size),
@@ -750,6 +977,8 @@ struct Scene {
     spring: Option<(Layout, f32)>,
     /// Her ready turn and whether the check shows, in notes ready.
     ready: (f64, bool),
+    /// The card, while the recording pill is open under the pointer or expanded.
+    card: Option<Card>,
 }
 
 /// A drawn look: premultiplied 32-bit pixels, top-down, in a DIB selected into a memory DC. Dropping it releases both.
@@ -924,6 +1153,15 @@ fn render(
         word,
         text_height,
     );
+    let card = scene
+        .card
+        .as_ref()
+        .filter(|_| scene.look == Look::Recording && scene.spring.is_none())
+        .map(|card| card_texts(card, scale, size))
+        .transpose()?;
+    if let Some((_, sizes)) = &card {
+        layout = with_card(layout, sizes, scale, size);
+    }
     if let Some((from, e)) = &scene.spring {
         layout = springing(from, &layout, *e);
     }
@@ -936,7 +1174,10 @@ fn render(
         scene,
         &layout,
         palette(scene.contrast, scene.look, paused, size),
-        text.as_ref(),
+        Texts {
+            clock: text.as_ref(),
+            card: card.as_ref().map(|(texts, _)| texts),
+        },
         size,
         factory,
     )?;
@@ -950,10 +1191,11 @@ fn draw(
     scene: &Scene,
     layout: &Layout,
     palette: Palette,
-    text: Option<&IDWriteTextLayout>,
+    texts: Texts,
     size: &Size,
     factory: &ID2D1Factory,
 ) -> windows::core::Result<()> {
+    let Texts { clock: text, card } = texts;
     let scale = scene.dpi as f32 / 96.0;
     // SAFETY: plain Direct2D calls on objects made here; every brush, stroke style and geometry is made before
     // BeginDraw, so every BeginDraw reaches its EndDraw.
@@ -1072,6 +1314,71 @@ fn draw(
                 Part::Dot => {
                     target.FillRoundedRectangle(&rounded(at, (at.right - at.left) / 2.0), &dot)
                 }
+                Part::Card => {
+                    let radius = size.card_padding_dip * scale;
+                    target.FillRoundedRectangle(&rounded(at, radius), &fill);
+                    let half = outline_width / 2.0;
+                    target.DrawRoundedRectangle(
+                        &rounded(
+                            D2D_RECT_F {
+                                left: at.left + half,
+                                top: at.top + half,
+                                right: at.right - half,
+                                bottom: at.bottom - half,
+                            },
+                            radius - half,
+                        ),
+                        &outline,
+                        outline_width,
+                        &round,
+                    );
+                }
+                Part::Line => {
+                    if let Some(line) = card.and_then(|card| card.line.as_ref()) {
+                        let corner = Vector2 {
+                            X: at.left,
+                            Y: at.top,
+                        };
+                        target.DrawTextLayout(corner, line, &ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    }
+                }
+                Part::Warning(i) => {
+                    if let Some(warning) = card.and_then(|card| card.warnings.get(i)) {
+                        let corner = Vector2 {
+                            X: at.left,
+                            Y: at.top,
+                        };
+                        target.DrawTextLayout(corner, warning, &ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    }
+                }
+                Part::Source(i) => {
+                    if let (Some(name), Some((_, level, recording))) = (
+                        card.and_then(|card| card.sources.get(i)),
+                        scene.card.as_ref().and_then(|card| card.sources.get(i)),
+                    ) {
+                        let corner = Vector2 {
+                            X: at.left,
+                            Y: at.top,
+                        };
+                        target.DrawTextLayout(corner, name, &ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                        // The level, as the window's meter shows it: its fraction of the row's width.
+                        let bar = size.card_level_dip * scale;
+                        let track = D2D_RECT_F {
+                            left: at.left,
+                            top: at.bottom - bar,
+                            right: at.right,
+                            bottom: at.bottom,
+                        };
+                        target.FillRoundedRectangle(&rounded(track, bar / 2.0), &hover);
+                        if *recording && *level > 0.0 {
+                            let filled = D2D_RECT_F {
+                                right: at.left + (at.right - at.left) * level.min(1.0),
+                                ..track
+                            };
+                            target.FillRoundedRectangle(&rounded(filled, bar / 2.0), &dot);
+                        }
+                    }
+                }
                 Part::Clock => {
                     if let Some(text) = text {
                         target.DrawTextLayout(
@@ -1100,10 +1407,24 @@ fn draw(
                         false
                     };
                     let ink = if active { &active_ink } else { &ink };
+                    let tall = at.bottom - at.top;
+                    let wide = at.right - at.left > 1.5 * tall;
                     let centre = Vector2 {
-                        X: (at.left + at.right) / 2.0,
+                        X: if wide {
+                            at.left + tall / 2.0
+                        } else {
+                            (at.left + at.right) / 2.0
+                        },
                         Y: (at.top + at.bottom) / 2.0,
                     };
+                    if wide && let Some(label) = card.map(|card| &card.open) {
+                        let height = text_height(label)?;
+                        let corner = Vector2 {
+                            X: at.left + tall,
+                            Y: centre.Y - height / 2.0,
+                        };
+                        target.DrawTextLayout(corner, label, ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    }
                     // The icons are drawn on a 24-unit grid, `iconDip` across, centred on the button.
                     let p = |x: f32, y: f32| Vector2 {
                         X: centre.X + (x - 12.0) * unit,
@@ -1592,8 +1913,58 @@ pub(crate) fn note_changed(app: &AppHandle, id: &str) {
     }
 }
 
+/// The recorder's newest report, which the card reads when it shows.
+static LATEST: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
+    recording: None,
+    elapsed_ms: 0,
+    paused: false,
+    sources: Vec::new(),
+});
+
+/// The card's content from a report and the newest live line: each source's name, with its state when it does not
+/// record, its level, and each warning in the note's words.
+fn card(status: &RecorderStatus, line: Option<String>) -> Card {
+    let name = |kind: SourceKind| match kind {
+        SourceKind::Microphone => s::record_source_microphone(),
+        SourceKind::System => s::record_source_system(),
+    };
+    let sources = status
+        .sources
+        .iter()
+        .map(|source| {
+            let name = name(source.kind);
+            let text = if source.connected {
+                name
+            } else {
+                s::tray_source(&name, &s::record_source_off())
+            };
+            (text, source.level, source.connected)
+        })
+        .collect();
+    let warnings = status
+        .sources
+        .iter()
+        .flat_map(|source| {
+            let name = name(source.kind);
+            source.warnings.iter().map(move |warning| match warning {
+                CaptureWarning::Interrupted => s::notes_warning_interrupted(&name),
+                CaptureWarning::Disconnected => s::notes_warning_disconnected(&name),
+                CaptureWarning::Unavailable => s::notes_warning_unavailable(&name),
+                CaptureWarning::Overrun => s::notes_warning_overrun(&name),
+                CaptureWarning::WriteFailed => s::notes_warning_write_failed(&name),
+            })
+        })
+        .collect();
+    Card {
+        line,
+        sources,
+        warnings,
+    }
+}
+
 /// A recorder report (R40): the pill follows it on the main thread.
 pub(crate) fn recorder(app: &AppHandle, status: &RecorderStatus) {
+    *LATEST.lock().unwrap() = status.clone();
     PENDING.lock().unwrap().report = Some(model(status));
     follow(app);
 }
@@ -1722,6 +2093,15 @@ impl State {
             spring,
             ready: self.ready.as_ref().map_or((0.0, false), |(_, shown)| {
                 ready_turn(shown.elapsed().as_millis(), self.motion, timings())
+            }),
+            card: (look == Look::Recording && self.open()).then(|| {
+                let status = LATEST.lock().unwrap().clone();
+                let line = status.recording.as_deref().and_then(|id| {
+                    self.app
+                        .try_state::<NotesState>()
+                        .and_then(|notes| notes.notes.newest_line(id))
+                });
+                card(&status, line)
             }),
         }
     }
@@ -3137,6 +3517,10 @@ mod tests {
             Part::Dot => "dot".into(),
             Part::Clock => "clock".into(),
             Part::Button(command) => command_name(command),
+            Part::Card => "card".into(),
+            Part::Line => "line".into(),
+            Part::Source(i) => format!("source {i}"),
+            Part::Warning(i) => format!("warning {i}"),
         }
     }
 
@@ -3220,6 +3604,128 @@ mod tests {
                 case.name
             );
         }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_card_reaches_left_of_the_capsule_and_ends_with_open_note() {
+        use super::{CardSizes, buttons, with_card};
+        let size = size();
+        let work = rect([0, 0, 1920, 1040]);
+        let base = layout(Look::Recording, false, work, 96, size, 20.0, 13.0);
+        let sizes = CardSizes {
+            line: 30.0,
+            sources: vec![20.0, 20.0],
+            warnings: vec![15.0],
+        };
+        let card = with_card(base.clone(), &sizes, 1.0, size);
+        // 240 wide, a gap of twice gapDip (8) to the capsule: the window reaches 248 px further left.
+        assert_eq!(card.window.left, base.window.left - 248);
+        assert_eq!(card.window.right, base.window.right);
+        // Rows: padding 10, the line 30, two sources of 20, a warning of 15, Open note 28, with gaps of 6, padding 10.
+        let height = 10.0 + 30.0 + 20.0 + 20.0 + 15.0 + 28.0 + 4.0 * 6.0 + 10.0;
+        let at = |wanted| {
+            card.parts
+                .iter()
+                .find(|(part, _)| *part == wanted)
+                .map(|(_, at)| *at)
+                .unwrap()
+        };
+        let frame = at(Part::Card);
+        assert_eq!(
+            (frame.left, frame.right),
+            (14.0, 254.0),
+            "zoneDip from the window's left"
+        );
+        assert!((frame.bottom - frame.top - height).abs() < 1e-3);
+        // Taller than the recording capsule's window (149 px): the window grows to the card, centred on it.
+        let window_height = card.window.bottom - card.window.top;
+        assert_eq!(window_height, (height + 28.0).ceil() as i32);
+        assert!((frame.top - (window_height as f32 - height) / 2.0).abs() < 1e-3);
+        let order: Vec<Part> = card.parts.iter().map(|(part, _)| *part).collect();
+        assert_eq!(
+            &order[..6],
+            &[
+                Part::Card,
+                Part::Line,
+                Part::Source(0),
+                Part::Source(1),
+                Part::Warning(0),
+                Part::Button(Command::LastNote),
+            ]
+        );
+        let open = at(Part::Button(Command::LastNote));
+        assert_eq!(
+            (open.left, open.right),
+            (24.0, 244.0),
+            "the card's width within its padding"
+        );
+        assert!((open.bottom - open.top - 28.0).abs() < 1e-3);
+        // The capsule and its parts moved with the window: its pause still answers a click, and Open note does too.
+        assert_eq!(card.capsule.left - base.capsule.left, 248.0);
+        let pause = at(Part::Button(Command::Pause));
+        let middle = |r: D2D_RECT_F| ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
+        assert_eq!(
+            hit(&card, middle(pause).0, middle(pause).1),
+            Some(Command::Pause)
+        );
+        assert_eq!(
+            hit(&card, middle(open).0, middle(open).1),
+            Some(Command::LastNote)
+        );
+        assert_eq!(
+            buttons(&card),
+            [Command::LastNote, Command::Pause, Command::Stop]
+        );
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_card_names_each_source_its_state_and_its_warnings() {
+        use super::card;
+        use delia_core::note::CaptureWarning;
+        use delia_notes::RecorderStatus;
+        let track = |kind, connected, level, warnings| TrackStatus {
+            kind,
+            connected,
+            device: "a device".into(),
+            devices: Vec::new(),
+            level,
+            received: true,
+            peak_seen: level,
+            warnings,
+        };
+        let status = RecorderStatus {
+            recording: Some("n".into()),
+            elapsed_ms: 1000,
+            paused: false,
+            sources: vec![
+                track(
+                    SourceKind::Microphone,
+                    true,
+                    0.25,
+                    vec![CaptureWarning::Interrupted],
+                ),
+                track(SourceKind::System, false, 0.0, vec![]),
+            ],
+        };
+        let shown = card(&status, Some("hello there".into()));
+        assert_eq!(shown.line.as_deref(), Some("hello there"));
+        assert_eq!(
+            shown.sources,
+            vec![
+                (s::record_source_microphone(), 0.25, true),
+                (
+                    s::tray_source(&s::record_source_system(), &s::record_source_off()),
+                    0.0,
+                    false
+                ),
+            ]
+        );
+        assert_eq!(
+            shown.warnings,
+            vec![s::notes_warning_interrupted(&s::record_source_microphone())]
+        );
     }
 
     // spec: recording R40
@@ -3768,6 +4274,7 @@ mod tests {
             level: 0.0,
             spring: None,
             ready: (0.0, true),
+            card: None,
         };
         let looks = [
             ("rest", scene(Look::Rest, None, None, false, 192)),
@@ -3810,6 +4317,29 @@ mod tests {
                 scene(Look::Recording, Some(at(false, 61_000)), None, true, 192),
             ),
             ("open-100", scene(Look::Open, None, None, false, 96)),
+            (
+                "recording-card",
+                Scene {
+                    card: Some(super::Card {
+                        line: Some(
+                            "so the plan for next week is to ship the pill and then the card"
+                                .into(),
+                        ),
+                        sources: vec![
+                            (s::record_source_microphone(), 0.4, true),
+                            (
+                                s::tray_source(&s::record_source_system(), &s::record_source_off()),
+                                0.0,
+                                false,
+                            ),
+                        ],
+                        warnings: vec![
+                            s::notes_warning_interrupted(&s::record_source_microphone()),
+                        ],
+                    }),
+                    ..scene(Look::Recording, Some(at(false, 61_000)), None, false, 192)
+                },
+            ),
             ("ready", scene(Look::Ready, None, None, false, 192)),
             ("contrast-ready", scene(Look::Ready, None, None, true, 192)),
         ];

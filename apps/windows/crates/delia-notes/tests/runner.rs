@@ -2162,3 +2162,25 @@ fn a_note_status_comes_from_memory() {
     assert_eq!(notes.note_status("no-such-note"), None);
     let _ = std::fs::remove_dir_all(root);
 }
+
+// spec: recording R40
+#[test]
+fn only_a_note_held_whole_gives_its_newest_line() {
+    let (root, store) = temp_store("newest-line");
+    let id = store.create(1000).unwrap();
+    let mut ready = note(&id, NoteStatus::Ready);
+    ready.end_ms = Some(2000);
+    ready.speakers = vec![me_speaker()];
+    ready.lines = vec![Line {
+        id: "l1".into(),
+        speaker: "me".into(),
+        start_ms: 0,
+        end_ms: 500,
+        text: "a saved ready note's line".into(),
+    }];
+    store.save(&ready).unwrap();
+    let notes = open(store, FakeEngines::new());
+    assert_eq!(notes.newest_line(&id), None, "a ready note saved is not held whole");
+    assert_eq!(notes.newest_line("no-such-note"), None);
+    let _ = std::fs::remove_dir_all(root);
+}
