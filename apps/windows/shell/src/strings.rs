@@ -300,6 +300,12 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn pill_name() -> String {
+        let en = "Delia toolbar";
+        let ru = "Панель Delia";
+        pick(en, ru).to_string()
+    }
+
     pub fn tray_source(a0: &str, a1: &str) -> String {
         let en = "{0}: {1}";
         let ru = "{0}: {1}";
@@ -693,6 +699,12 @@ pub mod s {
     pub fn settings_launch_at_login_windows_off() -> String {
         let en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.";
         let ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка».";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_pill() -> String {
+        let en = "Show the floating toolbar at the right edge of the screen";
+        let ru = "Показывать плавающую панель у правого края экрана";
         pick(en, ru).to_string()
     }
 

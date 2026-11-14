@@ -1,25 +1,87 @@
 {
   "rules": ["R40"],
-  "island": {"widthDip": 340, "heightDip": 40, "topDip": 8, "buttonWidthDip": 88, "buttonHeightDip": 28, "dotDip": 10},
-  "placements": [
-    {"name": "100 %: 340 x 40 px, 8 px below the top, centred on 1920 px", "workArea": [0, 0, 1920, 1040], "dpi": 96, "window": [790, 8, 1130, 48]},
-    {"name": "150 %: every DIP is 1.5 px", "workArea": [0, 0, 2880, 1680], "dpi": 144, "window": [1185, 12, 1695, 72]},
-    {"name": "125 %: 425 x 50 px and a 10 px gap; an odd leftover rounds toward the left", "workArea": [0, 0, 1920, 1032], "dpi": 120, "window": [747, 10, 1172, 60]},
-    {"name": "125 % on a 2880 x 1740 work area, as measured on the owner's PC", "workArea": [0, 0, 2880, 1740], "dpi": 120, "window": [1227, 10, 1652, 60]},
-    {"name": "a monitor left of and above the primary one, in virtual-screen coordinates", "workArea": [-2560, -300, 0, 1140], "dpi": 96, "window": [-1450, -292, -1110, -252]},
-    {"name": "a taskbar at the top: the work area starts below it, and so does the island", "workArea": [0, 48, 1920, 1080], "dpi": 96, "window": [790, 56, 1130, 96]},
-    {"name": "a taskbar on the left: centred on what is left of the screen", "workArea": [48, 0, 1920, 1080], "dpi": 96, "window": [814, 8, 1154, 48]}
+  "pill": {"restLengthDip": 44, "restThicknessDip": 8, "restAlpha": 0.28, "restOutlineDip": 1.2, "restOutlineAlpha": 0.42, "openThicknessDip": 34, "openAlpha": 0.94, "openOutlineDip": 1, "openOutlineAlpha": 0.16, "edgeDip": 2, "zoneDip": 14, "gapDip": 4, "buttonDip": 28, "hoverAlpha": 0.14, "pressedAlpha": 0.24, "iconDip": 15, "strokeDip": 2, "dotDip": 8, "clockDip": 10, "stopDip": 22, "stopAlpha": 0.16, "stopSquareDip": 8, "stopCornerDip": 2, "closeGraceMs": 250},
+  "looks": [
+    {"name": "at rest, the pointer away: the bar", "recording": false, "open": false, "look": "rest"},
+    {"name": "at rest, the pointer over it or Expand: open", "recording": false, "open": true, "look": "open"},
+    {"name": "recording, the pointer away: the recording all the same", "recording": true, "open": false, "look": "recording"},
+    {"name": "recording, the pointer over it: the recording", "recording": true, "open": true, "look": "recording"}
   ],
-  "buttons": [
-    {"name": "100 %: a 6 px margin around and between the 88 x 28 px buttons", "dpi": 96, "toggle": [152, 6, 240, 34], "stop": [246, 6, 334, 34]},
-    {"name": "125 %: 110 x 35 px, a 7 px margin, the half pixel dropped", "dpi": 120, "toggle": [191, 7, 301, 42], "stop": [308, 7, 418, 42]},
-    {"name": "200 %: everything doubles", "dpi": 192, "toggle": [304, 12, 480, 68], "stop": [492, 12, 668, 68]}
+  "shown": [
+    {"name": "at rest: shown", "recording": false, "fullScreen": false, "shown": true},
+    {"name": "at rest under a full-screen app: hidden", "recording": false, "fullScreen": true, "shown": false},
+    {"name": "recording: shown", "recording": true, "fullScreen": false, "shown": true},
+    {"name": "recording under a full-screen app: shown all the same", "recording": true, "fullScreen": true, "shown": true}
+  ],
+  "placements": [
+    {"name": "at rest, 100 %: an 8 x 44 px bar 2 px from the right edge, centred, in a window 14 px larger on three sides", "look": "rest", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "window": [1896, 484, 1920, 556], "capsule": [14, 14, 22, 58], "parts": []},
+    {"name": "at rest, 125 %: every DIP is 1.25 px, and an odd leftover rounds toward the top", "look": "rest", "paused": false, "workArea": [0, 0, 1920, 1031], "dpi": 120, "word": 0, "textHeight": 0, "window": [1890, 470, 1920, 560], "capsule": [17.5, 17.5, 27.5, 72.5], "parts": []},
+    {"name": "a taskbar on the right: the pill rests on what is left of the screen", "look": "rest", "paused": false, "workArea": [0, 0, 1872, 1080], "dpi": 96, "word": 0, "textHeight": 0, "window": [1848, 504, 1872, 576], "capsule": [14, 14, 22, 58], "parts": []},
+    {"name": "a taskbar at the top: centred on the height below it", "look": "rest", "paused": false, "workArea": [0, 48, 1920, 1080], "dpi": 96, "word": 0, "textHeight": 0, "window": [1896, 528, 1920, 600], "capsule": [14, 14, 22, 58], "parts": []},
+    {
+      "name": "open, 100 %: 34 px thick, Record and Open Delia 4 px apart, each centred in a round end",
+      "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0,
+      "window": [1870, 473, 1920, 567], "capsule": [14, 14, 48, 80],
+      "parts": [{"part": "record", "rect": [17, 17, 45, 45]}, {"part": "open", "rect": [17, 49, 45, 77]}]
+    },
+    {
+      "name": "open, 150 %: everything 1.5 times",
+      "look": "open", "paused": false, "workArea": [0, 0, 2880, 1680], "dpi": 144, "word": 0, "textHeight": 0,
+      "window": [2805, 769, 2880, 910], "capsule": [21, 21, 72, 120],
+      "parts": [{"part": "record", "rect": [25.5, 25.5, 67.5, 67.5]}, {"part": "open", "rect": [25.5, 73.5, 67.5, 115.5]}]
+    },
+    {
+      "name": "recording, 100 %: the dot centred in the top end, the clock on one line, Pause, and Stop centred in the bottom end",
+      "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13,
+      "window": [1870, 455, 1920, 585], "capsule": [14, 14, 48, 116],
+      "parts": [
+        {"part": "dot", "rect": [27, 27, 35, 35]},
+        {"part": "clock", "rect": [17, 39, 45, 52]},
+        {"part": "pause", "rect": [17, 56, 45, 84]},
+        {"part": "stop", "rect": [20, 88, 42, 110]}
+      ]
+    },
+    {
+      "name": "recording past an hour: a word of 37 px widens the capsule to 43 px rather than being clipped",
+      "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 37, "textHeight": 13,
+      "window": [1861, 450, 1920, 589], "capsule": [14, 14, 57, 125],
+      "parts": [
+        {"part": "dot", "rect": [31.5, 31.5, 39.5, 39.5]},
+        {"part": "clock", "rect": [17, 43.5, 54, 56.5]},
+        {"part": "pause", "rect": [21.5, 60.5, 49.5, 88.5]},
+        {"part": "stop", "rect": [24.5, 92.5, 46.5, 114.5]}
+      ]
+    },
+    {
+      "name": "paused, 125 %: Paused and the time on two lines, the capsule widened for Paused, and Resume",
+      "look": "recording", "paused": true, "workArea": [0, 0, 2880, 1740], "dpi": 120, "word": 36, "textHeight": 34,
+      "window": [2816, 779, 2880, 960], "capsule": [18, 17.375, 61.5, 163.625],
+      "parts": [
+        {"part": "dot", "rect": [34.75, 34.125, 44.75, 44.125]},
+        {"part": "clock", "rect": [21.75, 49.125, 57.75, 83.125]},
+        {"part": "resume", "rect": [22.25, 88.125, 57.25, 123.125]},
+        {"part": "stop", "rect": [26, 128.125, 53.5, 155.625]}
+      ]
+    }
+  ],
+  "hits": [
+    {"name": "open: on Record", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [31, 31], "button": "record"},
+    {"name": "open: on Open Delia", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [31, 60], "button": "open"},
+    {"name": "open: between the buttons", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [31, 47], "button": null},
+    {"name": "open: on Record's right edge, which is outside it", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [45, 31], "button": null},
+    {"name": "open: in the zone around the capsule", "look": "open", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [5, 5], "button": null},
+    {"name": "at rest: nothing", "look": "rest", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 0, "textHeight": 0, "point": [18, 36], "button": null},
+    {"name": "recording: on Pause", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 70], "button": "pause"},
+    {"name": "recording: on Stop", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 100], "button": "stop"},
+    {"name": "recording: on the dot, which is no button", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 30], "button": null},
+    {"name": "recording: on the clock, which is no button", "look": "recording", "paused": false, "workArea": [0, 0, 1920, 1040], "dpi": 96, "word": 20, "textHeight": 13, "point": [31, 45], "button": null},
+    {"name": "paused, 125 %: on Resume", "look": "recording", "paused": true, "workArea": [0, 0, 2880, 1740], "dpi": 120, "word": 36, "textHeight": 34, "point": [39.75, 100], "button": "resume"}
   ],
   "models": [
     {
-      "name": "at rest: no island",
+      "name": "at rest: no recording, the pill's own name",
       "status": {"recording": null, "elapsedMs": 0, "paused": false, "sources": []},
-      "island": null
+      "pill": null
     },
     {
       "name": "the recording's first report: the red dot at 0:00, and Pause",
@@ -32,10 +94,10 @@
           {"kind": "system", "connected": true, "device": "Speakers"}
         ]
       },
-      "island": {"paused": false, "elapsedMs": 0, "clock": "0:00", "dot": "recording", "toggle": "pause"}
+      "pill": {"paused": false, "elapsedMs": 0, "clock": "0:00", "dot": "recording", "toggle": "pause"}
     },
     {
-      "name": "recording with the computer's sound not connected: the island shows all the same",
+      "name": "recording with the computer's sound not connected: the pill shows it all the same",
       "status": {
         "recording": "1762070400000",
         "elapsedMs": 61000,
@@ -45,7 +107,7 @@
           {"kind": "system", "connected": false, "device": "Speakers"}
         ]
       },
-      "island": {"paused": false, "elapsedMs": 61000, "clock": "1:01", "dot": "recording", "toggle": "pause"}
+      "pill": {"paused": false, "elapsedMs": 61000, "clock": "1:01", "dot": "recording", "toggle": "pause"}
     },
     {
       "name": "recording with neither source connected: still recording, still shown",
@@ -58,7 +120,7 @@
           {"kind": "system", "connected": false, "device": "Speakers"}
         ]
       },
-      "island": {"paused": false, "elapsedMs": 125000, "clock": "2:05", "dot": "recording", "toggle": "pause"}
+      "pill": {"paused": false, "elapsedMs": 125000, "clock": "2:05", "dot": "recording", "toggle": "pause"}
     },
     {
       "name": "paused: the muted dot, Paused with the time, which keeps counting, and Resume",
@@ -71,14 +133,8 @@
           {"kind": "system", "connected": false, "device": "Speakers"}
         ]
       },
-      "island": {"paused": true, "elapsedMs": 3725000, "clock": "1:02:05", "dot": "muted", "toggle": "resume"}
+      "pill": {"paused": true, "elapsedMs": 3725000, "clock": "1:02:05", "dot": "muted", "toggle": "resume"}
     }
-  ],
-  "appModes": [
-    {"name": "AppsUseLightTheme 1: light", "value": [1, 0, 0, 0], "light": true},
-    {"name": "AppsUseLightTheme 0: dark", "value": [0, 0, 0, 0], "light": false},
-    {"name": "no value, as Windows starts: light", "value": null, "light": true},
-    {"name": "a value that cannot be read: light", "value": "unreadable", "light": true}
   ],
   "contrasts": [
     {"name": "HCF_HIGHCONTRASTON with the flags Windows keeps beside it: a contrast theme is on", "flags": 127, "on": true},
@@ -86,13 +142,12 @@
     {"name": "flags that cannot be read: off", "flags": null, "on": false}
   ],
   "colours": [
-    {"name": "dark mode, recording: the dark tokens and Explorer's dark buttons", "contrast": false, "light": false, "paused": false, "background": "bg", "text": "text", "dot": "recording", "darkButtons": true},
-    {"name": "dark mode, paused: the muted dot", "contrast": false, "light": false, "paused": true, "background": "bg", "text": "text", "dot": "muted", "darkButtons": true},
-    {"name": "light mode, recording: the light tokens and Windows' own buttons", "contrast": false, "light": true, "paused": false, "background": "bg", "text": "text", "dot": "recording", "darkButtons": false},
-    {"name": "light mode, paused: the muted dot", "contrast": false, "light": true, "paused": true, "background": "bg", "text": "text", "dot": "muted", "darkButtons": false},
-    {"name": "a contrast theme over dark mode, recording: the theme's window and text colours, the dot in its highlight colour, and Windows' own buttons", "contrast": true, "light": false, "paused": false, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_HIGHLIGHT", "darkButtons": false},
-    {"name": "a contrast theme over dark mode, paused: the dot in the theme's disabled-text colour", "contrast": true, "light": false, "paused": true, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_GRAYTEXT", "darkButtons": false},
-    {"name": "a contrast theme over light mode, recording: the same as over dark mode", "contrast": true, "light": true, "paused": false, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_HIGHLIGHT", "darkButtons": false},
-    {"name": "a contrast theme over light mode, paused", "contrast": true, "light": true, "paused": true, "background": "COLOR_WINDOW", "text": "COLOR_WINDOWTEXT", "dot": "COLOR_GRAYTEXT", "darkButtons": false}
+    {"name": "at rest: the see-through black bar with its white outline", "contrast": false, "look": "rest", "paused": false, "fill": ["black", 0.28], "outline": ["white", 0.42], "ink": ["text", 1], "hover": ["white", 0.14], "pressed": ["white", 0.24], "activeInk": ["text", 1], "stop": ["white", 0.16], "dot": ["recording", 1]},
+    {"name": "open: nearly black with a faint outline, the icons in the dark text colour", "contrast": false, "look": "open", "paused": false, "fill": ["black", 0.94], "outline": ["white", 0.16], "ink": ["text", 1], "hover": ["white", 0.14], "pressed": ["white", 0.24], "activeInk": ["text", 1], "stop": ["white", 0.16], "dot": ["recording", 1]},
+    {"name": "recording: the dark recording dot", "contrast": false, "look": "recording", "paused": false, "fill": ["black", 0.94], "outline": ["white", 0.16], "ink": ["text", 1], "hover": ["white", 0.14], "pressed": ["white", 0.24], "activeInk": ["text", 1], "stop": ["white", 0.16], "dot": ["recording", 1]},
+    {"name": "paused: the muted dot", "contrast": false, "look": "recording", "paused": true, "fill": ["black", 0.94], "outline": ["white", 0.16], "ink": ["text", 1], "hover": ["white", 0.14], "pressed": ["white", 0.24], "activeInk": ["text", 1], "stop": ["white", 0.16], "dot": ["muted", 1]},
+    {"name": "a contrast theme at rest: opaque, in the theme's window and text colours", "contrast": true, "look": "rest", "paused": false, "fill": ["COLOR_WINDOW", 1], "outline": ["COLOR_WINDOWTEXT", 1], "ink": ["COLOR_WINDOWTEXT", 1], "hover": ["COLOR_HIGHLIGHT", 1], "pressed": ["COLOR_HIGHLIGHT", 1], "activeInk": ["COLOR_HIGHLIGHTTEXT", 1], "stop": ["COLOR_WINDOW", 1], "dot": ["COLOR_HIGHLIGHT", 1]},
+    {"name": "a contrast theme, recording: the dot in the highlight colour, a button under the pointer in it too", "contrast": true, "look": "recording", "paused": false, "fill": ["COLOR_WINDOW", 1], "outline": ["COLOR_WINDOWTEXT", 1], "ink": ["COLOR_WINDOWTEXT", 1], "hover": ["COLOR_HIGHLIGHT", 1], "pressed": ["COLOR_HIGHLIGHT", 1], "activeInk": ["COLOR_HIGHLIGHTTEXT", 1], "stop": ["COLOR_WINDOW", 1], "dot": ["COLOR_HIGHLIGHT", 1]},
+    {"name": "a contrast theme, paused: the dot in the disabled-text colour", "contrast": true, "look": "recording", "paused": true, "fill": ["COLOR_WINDOW", 1], "outline": ["COLOR_WINDOWTEXT", 1], "ink": ["COLOR_WINDOWTEXT", 1], "hover": ["COLOR_HIGHLIGHT", 1], "pressed": ["COLOR_HIGHLIGHT", 1], "activeInk": ["COLOR_HIGHLIGHTTEXT", 1], "stop": ["COLOR_WINDOW", 1], "dot": ["COLOR_GRAYTEXT", 1]}
   ]
 }

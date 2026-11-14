@@ -75,6 +75,8 @@ pub fn run() {
             shortcuts::shortcut_get,
             shortcuts::shortcut_set,
             shortcuts::shortcut_capture,
+            island::pill_get,
+            island::pill_set,
         ])
         .on_window_event(|window, event| match event {
             // Closing destroys the window and its WebView2, which hold about 170 MB even hidden; Delia stays in the
@@ -112,6 +114,10 @@ pub fn run() {
             startup_failed("error.unexpected", &s::error_unexpected(&e.to_string()))
         })
         .run(|app, event| {
+            // Quit: the pill goes with everything it holds (R40).
+            if let RunEvent::Exit = event {
+                island::quit();
+            }
             if let RunEvent::ExitRequested { code, api, .. } = &event {
                 if code.is_none() {
                     // The last window closed: Delia stays in the tray. Quit (`app.exit(0)`) carries a code.
@@ -163,6 +169,8 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     // The global shortcut on the tray's window, whatever setup's state and whether a window opens (shortcuts R3).
     shortcuts::open(app.handle())
         .map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;
+    // The pill, while its switch is on (recording R40).
+    island::start(app.handle());
     // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login makes
     // neither the window nor a draft (R18); the first Open does.
     if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {
