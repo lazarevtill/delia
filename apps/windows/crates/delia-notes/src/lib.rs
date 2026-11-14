@@ -1123,6 +1123,19 @@ impl Notes {
         }
     }
 
+    /// The louder source's level now, never waiting: `None` with no recording, and while the recorder is busy, as
+    /// while a device reopens for up to `deviceAnswerMs` (R16). The pill's wave reads it on the window's thread.
+    pub fn louder_level(&self) -> Option<f32> {
+        let slot = self.inner.recorder.try_lock().ok()?;
+        let live = slot.as_ref()?;
+        Some(
+            live.recorder
+                .statuses()
+                .iter()
+                .fold(0.0_f32, |louder, source| louder.max(source.level)),
+        )
+    }
+
     pub fn status(&self) -> RecorderStatus {
         let slot = self.inner.recorder.lock().unwrap();
         match slot.as_ref() {
