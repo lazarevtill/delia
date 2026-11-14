@@ -40,6 +40,8 @@ pub(crate) struct Ring {
     busy: AtomicBool,
     /// Packets the audio thread dropped since the writer last asked.
     dropped: AtomicU64,
+    /// The stream told of a discontinuity since the writer last asked (R17).
+    interrupted: AtomicBool,
 }
 
 impl Ring {
@@ -54,6 +56,7 @@ impl Ring {
             tail: AtomicUsize::new(0),
             busy: AtomicBool::new(false),
             dropped: AtomicU64::new(0),
+            interrupted: AtomicBool::new(false),
         }
     }
 
@@ -83,6 +86,16 @@ impl Ring {
     /// The packets dropped since the last call.
     pub(crate) fn take_dropped(&self) -> u64 {
         self.dropped.swap(0, Ordering::Relaxed)
+    }
+
+    /// The audio thread's mark of a discontinuity: it never waits.
+    pub(crate) fn interrupt(&self) {
+        self.interrupted.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether a discontinuity was marked since the last call.
+    pub(crate) fn take_interrupted(&self) -> bool {
+        self.interrupted.swap(false, Ordering::Relaxed)
     }
 
     fn try_write(&self, samples: &[f32], at: Duration, marker: Option<u32>) -> bool {

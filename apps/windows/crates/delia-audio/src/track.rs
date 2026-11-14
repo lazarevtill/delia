@@ -284,9 +284,11 @@ impl Track {
     fn open(&mut self, device: Option<cpal::Device>) {
         let (source, origin, warnings) = (self.source, self.origin, Arc::clone(&self.warnings));
         let ring = Arc::clone(&self.ring);
+        let marks = Arc::clone(&self.ring);
         let sink = move |samples: &[f32], at| ring.push(samples, at);
+        let interrupted = move || marks.interrupt();
         self.attempt(move || {
-            device.map(|device| Capture::start(source, device, origin, warnings, sink))
+            device.map(|device| Capture::start(source, device, origin, warnings, sink, interrupted))
         });
     }
 
@@ -324,11 +326,15 @@ impl Track {
     /// moved, `reopenAfterMs` or more after the previous attempt ended. A changed device is `disconnected` (R17).
     pub fn refresh(&mut self) {
         let source = self.source;
-        self.refresh_with(|| default_device(source));
+        self.refresh_with(|| {
+            let device = default_device(source);
+            (device.as_ref().and_then(device_id), device)
+        });
     }
 
-    /// `refresh`, asking `look` for the source's default device; a test counts the asks.
-    fn refresh_with(&mut self, look: impl FnOnce() -> Option<cpal::Device>) {
+    /// `refresh`, asking `look` for the source's default device and its endpoint id; a test counts the asks, and gives
+    /// an id with no device.
+    fn refresh_with(&mut self, look: impl FnOnce() -> (Option<String>, Option<cpal::Device>)) {
         if self.paused {
             return;
         }
@@ -341,8 +347,7 @@ impl Track {
         if !look_needed(changed, self.streaming(), waited) {
             return;
         }
-        let current = look();
-        let current_id = current.as_ref().and_then(device_id);
+        let (current_id, current) = look();
         let failed = self.capture.as_ref().is_some_and(|c| c.error().is_some());
         if !failed && self.capture.is_some() && current_id != self.opened {
             warn(
@@ -484,8 +489,9 @@ fn queue(ring: &Ring, writer: &JoinHandle<()>, write: impl Fn(&Ring) -> bool) {
 
 /// The writer takes the ring every `writerPollMs`, or at once when the recorder wakes it, and parks while `parked`
 /// is set (R36). It ends on the finish marker, not when the ring has no other holder: a capture thread left blocked
-/// in a driver after a timed-out open still holds it. Packets the audio thread dropped are `overrun`, and a failed
-/// write is `write-failed` (R17), told once per failure; the writing goes on once the disk takes it again.
+/// in a driver after a timed-out open still holds it. Packets the audio thread dropped are `overrun`, a discontinuity
+/// it marked is `interrupted`, and a failed write is `write-failed` (R17), told once per failure; the writing goes on
+/// once the disk takes it again.
 fn spawn_writer(
     mut channel: Channel,
     ring: Arc<Ring>,
@@ -510,9 +516,12 @@ fn spawn_writer(
                         Packet::Audio(at) => channel.push_at(&chunk, at),
                         Packet::End(at) => channel.end_at(at),
                         Packet::Finish => {
-                            // Drops counted since the last look still reach this recording's warnings.
+                            // Drops and marks since the last look still reach this recording's warnings.
                             if ring.take_dropped() > 0 {
                                 warn(&mut lock(&warnings), CaptureWarning::Overrun, max);
+                            }
+                            if ring.take_interrupted() {
+                                warn(&mut lock(&warnings), CaptureWarning::Interrupted, max);
                             }
                             if let Err(e) = channel.close() {
                                 failed(e);
@@ -536,6 +545,9 @@ fn spawn_writer(
                 }
                 if ring.take_dropped() > 0 {
                     warn(&mut lock(&warnings), CaptureWarning::Overrun, max);
+                }
+                if ring.take_interrupted() {
+                    warn(&mut lock(&warnings), CaptureWarning::Interrupted, max);
                 }
                 if parked.load(Ordering::Acquire) {
                     std::thread::park();
@@ -587,7 +599,7 @@ mod tests {
         Channel, Track, TrackStatus, connected_after_look, look_needed, queue, recovery_needed,
         spawn_writer,
     };
-    use crate::capture::{OpenError, Packets, Warnings};
+    use crate::capture::{Capture, OpenError, Packets, Warnings};
     use crate::ring::Ring;
     use crate::wav::temp_path;
     use crate::{SAMPLE_RATE, Source, config, read_wav};
@@ -1189,7 +1201,7 @@ mod tests {
         let looks = Cell::new(0);
         let look = || {
             looks.set(looks.get() + 1);
-            None
+            (None, None)
         };
         track.refresh_with(look);
         assert_eq!(looks.get(), 0, "nothing reported, within reopenAfterMs");
@@ -1218,6 +1230,42 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+    // spec: recording R16 R17
+    #[test]
+    fn a_moved_default_is_disconnected_and_reopened_once_the_wait_allows() {
+        let path = temp_path("moved.wav");
+        let mut track = Track::new(Source::Microphone, Instant::now(), &path).unwrap();
+        let changed = Arc::new(AtomicBool::new(false));
+        track.changed = Some(Arc::clone(&changed));
+        track.capture = Some(Capture::recording("headset"));
+        track.opened = Some("headset".into());
+        track.connected = true;
+        let moved = || (Some("speakers".to_string()), None);
+        // Windows reports the change: the look finds another default, within reopenAfterMs of the open.
+        changed.store(true, Ordering::Relaxed);
+        track.refresh_with(moved);
+        assert_eq!(
+            *crate::lock(&track.warnings),
+            [CaptureWarning::Disconnected]
+        );
+        assert!(!track.connected, "on a device no longer the default");
+        assert!(track.capture.is_some(), "no reopen within reopenAfterMs");
+        // Once the wait allows it, the source is opened again, on the new default.
+        track.last_attempt -= Duration::from_millis(config().reopen_after_ms);
+        let reopened = track.last_attempt;
+        changed.store(true, Ordering::Relaxed);
+        track.refresh_with(moved);
+        assert!(track.capture.is_none(), "the old stream is closed");
+        assert!(track.last_attempt > reopened, "an open was tried");
+        assert_eq!(
+            *crate::lock(&track.warnings),
+            [CaptureWarning::Disconnected],
+            "told once"
+        );
+        drop(track);
+        std::fs::remove_file(path).unwrap();
+    }
+
     // spec: recording R16
     #[test]
     fn a_source_that_follows_no_watch_looks_at_every_refresh() {
@@ -1226,7 +1274,7 @@ mod tests {
         let looks = Cell::new(0);
         let look = || {
             looks.set(looks.get() + 1);
-            None
+            (None, None)
         };
         for _ in 0..3 {
             track.refresh_with(look);
@@ -1295,6 +1343,35 @@ mod tests {
         let samples = read_wav(&path).unwrap();
         assert_eq!(samples.len(), 320, "what the ring took, in its place");
         assert!(samples.iter().all(|v| (*v - 0.1).abs() < 0.001));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R17. The audio thread only marks a discontinuity on the ring, taking no lock; the writer turns
+    // the mark into `interrupted`, once.
+    #[test]
+    fn a_discontinuity_the_audio_thread_marks_is_interrupted() {
+        let path = temp_path("interrupted.wav");
+        let ring = Arc::new(Ring::new(2, 160));
+        ring.interrupt();
+        ring.interrupt();
+        let warnings = Warnings::default();
+        let writer = spawn_writer(
+            Channel::new(&path).unwrap(),
+            Arc::clone(&ring),
+            Arc::default(),
+            Arc::default(),
+            Arc::clone(&warnings),
+        )
+        .unwrap();
+        assert!(
+            eventually(|| *crate::lock(&warnings) == [CaptureWarning::Interrupted]),
+            "{:?}",
+            crate::lock(&warnings)
+        );
+        assert!(!ring.take_interrupted(), "the writer took the mark");
+        queue(&ring, &writer, Ring::finish);
+        writer.join().unwrap();
+        assert_eq!(*crate::lock(&warnings), [CaptureWarning::Interrupted]);
         std::fs::remove_file(path).unwrap();
     }
 

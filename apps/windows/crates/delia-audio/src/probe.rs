@@ -33,6 +33,8 @@ pub fn probe(source: Source, seconds: f64) -> Result<Probe, OpenError> {
             sink.1
                 .fetch_max(levels(samples).1.to_bits(), Ordering::Relaxed);
         },
+        // A probe keeps no warnings.
+        || {},
     )?;
     std::thread::sleep(Duration::from_secs_f64(seconds));
     capture.stop();
