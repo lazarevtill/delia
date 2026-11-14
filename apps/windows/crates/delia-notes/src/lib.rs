@@ -1123,6 +1123,11 @@ impl Notes {
         }
     }
 
+    /// A note's status, from memory: `None` for no such note.
+    pub fn note_status(&self, id: &str) -> Option<NoteStatus> {
+        self.inner.status(id)
+    }
+
     /// The louder source's level now, never waiting: `None` with no recording, and while the recorder is busy, as
     /// while a device reopens for up to `deviceAnswerMs` (R16). The pill's wave reads it on the window's thread.
     pub fn louder_level(&self) -> Option<f32> {

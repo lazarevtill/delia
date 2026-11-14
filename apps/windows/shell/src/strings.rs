@@ -887,4 +887,16 @@ pub mod s {
         let ru = "{0} %";
         fill(pick(en, ru), &[a0])
     }
+
+    pub fn island_open() -> String {
+        let en = "Open note";
+        let ru = "Открыть заметку";
+        pick(en, ru).to_string()
+    }
+
+    pub fn island_notes_ready() -> String {
+        let en = "Notes ready";
+        let ru = "Заметки готовы";
+        pick(en, ru).to_string()
+    }
 }

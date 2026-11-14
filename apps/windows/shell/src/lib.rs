@@ -432,7 +432,7 @@ fn show_main(app: &AppHandle) {
 
 /// Open last note (recording R37): the window on that note in Notes. An open window goes there as a click in its list
 /// does, so the My notes it leaves are saved (note R12); a closed one is made again on it.
-fn show_note(app: &AppHandle, id: &str) {
+pub(crate) fn show_note(app: &AppHandle, id: &str) {
     if app.get_webview_window("main").is_some() {
         let _ = app.emit("open-note", &notes::Changed { id });
     }

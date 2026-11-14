@@ -718,4 +718,14 @@ export const S = {
     const ru = "{0} %";
     return fill(pick(en, ru), [a0]);
   },
+  islandOpen(): string {
+    const en = "Open note";
+    const ru = "Открыть заметку";
+    return pick(en, ru);
+  },
+  islandNotesReady(): string {
+    const en = "Notes ready";
+    const ru = "Заметки готовы";
+    return pick(en, ru);
+  },
 };
