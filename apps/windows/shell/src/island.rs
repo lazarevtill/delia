@@ -422,8 +422,9 @@ struct CardSizes {
 
 /// The layout with the card beside the capsule: the window reaches `cardWidthDip` and a gap further left, and grows
 /// to the card's height when it is the taller; the card is centred on the capsule's height, its rows top down, then
-/// Open note.
-fn with_card(base: Layout, sizes: &CardSizes, scale: f32, size: &Size) -> Layout {
+/// Open note. A card taller than the work area's `work_height` leaves out its last warnings, then its live line, so
+/// Open note stays on the screen.
+fn with_card(base: Layout, sizes: &CardSizes, scale: f32, size: &Size, work_height: i32) -> Layout {
     let (width, pad, row_gap) = (
         size.card_width_dip * scale,
         size.card_padding_dip * scale,
@@ -432,27 +433,42 @@ fn with_card(base: Layout, sizes: &CardSizes, scale: f32, size: &Size) -> Layout
     let gap = 2.0 * size.gap_dip * scale;
     let zone = size.zone_dip * scale;
     let button = size.button_dip * scale;
-    let mut rows: Vec<(Part, f32)> = Vec::new();
-    if sizes.line > 0.0 {
-        rows.push((Part::Line, sizes.line));
-    }
-    rows.extend(
-        sizes
-            .sources
-            .iter()
-            .enumerate()
-            .map(|(i, &h)| (Part::Source(i), h)),
-    );
-    rows.extend(
-        sizes
-            .warnings
-            .iter()
-            .enumerate()
-            .map(|(i, &h)| (Part::Warning(i), h)),
-    );
-    rows.push((Part::Button(Command::LastNote), button));
-    let height: f32 =
-        2.0 * pad + rows.iter().map(|(_, h)| h).sum::<f32>() + row_gap * (rows.len() - 1) as f32;
+    let card_height = |rows: &[(Part, f32)]| {
+        2.0 * pad + rows.iter().map(|(_, h)| h).sum::<f32>() + row_gap * (rows.len() - 1) as f32
+    };
+    let mut warnings = sizes.warnings.len();
+    let mut line = sizes.line > 0.0;
+    let rows = loop {
+        let mut rows: Vec<(Part, f32)> = Vec::new();
+        if line {
+            rows.push((Part::Line, sizes.line));
+        }
+        rows.extend(
+            sizes
+                .sources
+                .iter()
+                .enumerate()
+                .map(|(i, &h)| (Part::Source(i), h)),
+        );
+        rows.extend(
+            sizes
+                .warnings
+                .iter()
+                .take(warnings)
+                .enumerate()
+                .map(|(i, &h)| (Part::Warning(i), h)),
+        );
+        rows.push((Part::Button(Command::LastNote), button));
+        if card_height(&rows) + 2.0 * zone <= work_height as f32 || (warnings == 0 && !line) {
+            break rows;
+        }
+        if warnings > 0 {
+            warnings -= 1;
+        } else {
+            line = false;
+        }
+    };
+    let height = card_height(&rows);
     let shift_x = (width + gap).round() as i32;
     let base_height = base.window.bottom - base.window.top;
     let window_height = base_height.max((height + 2.0 * zone).ceil() as i32);
@@ -1160,7 +1176,13 @@ fn render(
         .map(|card| card_texts(card, scale, size))
         .transpose()?;
     if let Some((_, sizes)) = &card {
-        layout = with_card(layout, sizes, scale, size);
+        layout = with_card(
+            layout,
+            sizes,
+            scale,
+            size,
+            scene.work.bottom - scene.work.top,
+        );
     }
     if let Some((from, e)) = &scene.spring {
         layout = springing(from, &layout, *e);
@@ -3675,7 +3697,7 @@ mod tests {
             sources: vec![20.0, 20.0],
             warnings: vec![15.0],
         };
-        let card = with_card(base.clone(), &sizes, 1.0, size);
+        let card = with_card(base.clone(), &sizes, 1.0, size, 1040);
         // 240 wide, a gap of twice gapDip (8) to the capsule: the window reaches 248 px further left.
         assert_eq!(card.window.left, base.window.left - 248);
         assert_eq!(card.window.right, base.window.right);
@@ -3734,6 +3756,21 @@ mod tests {
             buttons(&card),
             [Command::LastNote, Command::Pause, Command::Stop]
         );
+        // A work area too short for ten warnings: the last ones are left out, never Open note, and the window fits.
+        let crowded = CardSizes {
+            line: 30.0,
+            sources: vec![20.0, 20.0],
+            warnings: vec![30.0; 10],
+        };
+        let short = with_card(base.clone(), &crowded, 1.0, size, 300);
+        assert!(short.window.bottom - short.window.top <= 300);
+        let kept: Vec<Part> = short.parts.iter().map(|(part, _)| *part).collect();
+        assert!(kept.contains(&Part::Button(Command::LastNote)));
+        assert!(
+            kept.contains(&Part::Line),
+            "the live line stays while warnings can go"
+        );
+        assert!(!kept.contains(&Part::Warning(9)));
     }
 
     // spec: recording R40
