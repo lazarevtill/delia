@@ -16,6 +16,7 @@
   import { listen } from "@tauri-apps/api/event";
   import StepList from "../lib/StepList.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
+  import { pillSwitch } from "../lib/pill.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { endsOnWindowBlur, recorded } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
@@ -42,6 +43,9 @@
   let shortcutError = $state<string | null>(null);
   // Stops listening for the window losing the focus, which ends a recording (R5).
   let stopBlur = () => {};
+  // Whether the floating pill shows (recording R40); null until read.
+  let pill = $state<boolean | null>(null);
+  let pillError = $state<string | null>(null);
 
   async function load() {
     try {
@@ -49,6 +53,20 @@
     } catch (e) {
       error = String(e);
     }
+  }
+
+  // R40: the pill appears or goes at once. Changes are saved in the order clicked, and the switch then shows what is
+  // saved; a choice that could not be saved is shown.
+  const pillSaved = pillSwitch(
+    () => invoke<boolean>("pill_get"),
+    (on) => invoke("pill_set", { on }),
+    (on) => (pill = on),
+    (e) => (pillError = e),
+  );
+
+  function switchPill(on: boolean) {
+    pillError = null;
+    void pillSaved.change(on);
   }
 
   let followed: FollowedLogin | null = null;
@@ -117,6 +135,7 @@
   // registers Delia while the page is open (`login-changed`).
   onMount(() => {
     void load();
+    void pillSaved.refresh();
     void loadShortcut();
     let gone = false;
     const refresh = () => {
@@ -213,6 +232,21 @@
   {/if}
   {#if loginError}
     <p class="error" role="alert">{loginError}</p>
+  {/if}
+</section>
+<section>
+  <label>
+    <input
+      type="checkbox"
+      role="switch"
+      checked={pill === true}
+      disabled={pill === null}
+      onchange={(event) => switchPill(event.currentTarget.checked)}
+    />
+    {S.settingsPill()}
+  </label>
+  {#if pillError}
+    <p class="error" role="alert">{pillError}</p>
   {/if}
 </section>
 <section>
