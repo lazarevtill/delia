@@ -2139,3 +2139,12 @@ fn a_launch_drops_drafts_nobody_typed_in_and_keeps_typed_ones() {
     assert_eq!(on_disk(&root, "2000"), typed, "untouched");
     let _ = std::fs::remove_dir_all(root);
 }
+
+// spec: recording R40
+#[test]
+fn no_recording_has_no_level() {
+    let (root, store) = temp_store("louder-level");
+    let notes = open(store, FakeEngines::new());
+    assert_eq!(notes.louder_level(), None);
+    let _ = std::fs::remove_dir_all(root);
+}

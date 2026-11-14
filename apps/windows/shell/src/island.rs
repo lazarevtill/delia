@@ -165,8 +165,16 @@ fn timings() -> &'static Timings {
 }
 
 /// Which of the pill's timers run: the spring's frames while it moves, the blink while she shows (open or recording,
-/// paused too), and the level while she listens. With Windows' animation effects off, none: she stays still.
-fn motion_timers(look: Look, paused: bool, motion: bool, springing: bool) -> (bool, bool, bool) {
+/// paused too), and the level while she listens. With Windows' animation effects off, or the window hidden, none: she
+/// stays still.
+fn motion_timers(
+    look: Look,
+    paused: bool,
+    motion: bool,
+    springing: bool,
+    visible: bool,
+) -> (bool, bool, bool) {
+    let motion = motion && visible;
     let frames = motion && springing;
     let blink = motion && !springing && look != Look::Rest;
     let level = motion && look == Look::Recording && !paused;
@@ -676,8 +684,9 @@ struct Scene {
     blinking: bool,
     /// Her wave's level, while she listens.
     level: f32,
-    /// The look the spring comes from, and how far it is, past 1 near its end; `None` when it does not move.
-    spring: Option<(Look, f32)>,
+    /// The layout the spring comes from, as it was drawn, and how far it is, past 1 near its end; `None` when it
+    /// does not move.
+    spring: Option<(Layout, f32)>,
 }
 
 /// A drawn look: premultiplied 32-bit pixels, top-down, in a DIB selected into a memory DC. Dropping it releases both.
@@ -852,9 +861,8 @@ fn render(
         word,
         text_height,
     );
-    if let Some((from, e)) = scene.spring {
-        let start = self::layout(from, paused, scene.work, scene.dpi, size, 0.0, 0.0);
-        layout = springing(&start, &layout, e);
+    if let Some((from, e)) = &scene.spring {
+        layout = springing(from, &layout, *e);
     }
     let pixels = Pixels::new(
         layout.window.right - layout.window.left,
@@ -1519,8 +1527,8 @@ struct State {
     motion: bool,
     /// The look last drawn whole, which a spring starts from.
     drawn: Option<Look>,
-    /// The spring under way: from, to, and when it started.
-    spring: Option<(Look, Look, Instant)>,
+    /// The spring under way: the layout drawn when it started, its look to come, and when it started.
+    spring: Option<(Layout, Look, Instant)>,
     blinking: bool,
     /// A blink's timer runs: its wait or its closed eyes.
     blink_timer: bool,
@@ -1537,9 +1545,9 @@ impl State {
 
     fn scene(&self) -> Scene {
         let look = look(self.model.is_some(), self.open());
-        let spring = self.spring.and_then(|(from, to, started)| {
+        let spring = self.spring.as_ref().and_then(|(from, to, started)| {
             let t = started.elapsed().as_secs_f32() * 1000.0 / size().open_ms.max(1) as f32;
-            (to == look && t < 1.0).then(|| (from, spring(t)))
+            (*to == look && t < 1.0).then(|| (from.clone(), spring(t)))
         });
         Scene {
             look,
@@ -1555,24 +1563,33 @@ impl State {
         }
     }
 
-    /// Moves the spring on before a draw: a new look while motion is on starts one from the look drawn whole; one
-    /// that has run its time lands.
+    /// Moves the spring on before a draw: a new look while motion is on starts one from the layout drawn last, a
+    /// spring's own frame too; one that has run its time lands. With the effects off, or hidden, a blink in progress
+    /// and the wave drop before the draw, so the still frame has her eyes open.
     fn step_spring(&mut self) {
         let target = look(self.model.is_some(), self.open());
-        let Some(drawn) = self.drawn.filter(|_| self.motion) else {
+        let visible = shown(self.model.is_some(), self.full_screen);
+        if !self.motion || !visible {
+            self.blinking = false;
+            self.level = 0.0;
+        }
+        let (Some(drawn), Some(from)) = (
+            self.drawn.filter(|_| self.motion && visible),
+            self.layout.clone(),
+        ) else {
             self.drawn = Some(target);
             self.spring = None;
             return;
         };
-        match self.spring {
-            Some((_, to, started)) if to == target => {
+        match &self.spring {
+            Some((_, to, started)) if *to == target => {
                 if started.elapsed().as_millis() >= u128::from(size().open_ms) {
                     self.drawn = Some(target);
                     self.spring = None;
                 }
             }
             _ if drawn == target => self.spring = None,
-            _ => self.spring = Some((drawn, target, Instant::now())),
+            _ => self.spring = Some((from, target, Instant::now())),
         }
     }
 }
@@ -1795,7 +1812,9 @@ fn follow_timers(hwnd: HWND) {
     };
     let look = look(state.model.is_some(), state.open());
     let paused = state.model.as_ref().is_some_and(|model| model.paused);
-    let (frames, blink, level) = motion_timers(look, paused, state.motion, state.spring.is_some());
+    let visible = shown(state.model.is_some(), state.full_screen);
+    let (frames, blink, level) =
+        motion_timers(look, paused, state.motion, state.spring.is_some(), visible);
     let t = timings();
     // SAFETY: timers of this live window, on its thread.
     unsafe {
@@ -1861,14 +1880,13 @@ fn level_tick(hwnd: HWND) {
     else {
         return;
     };
-    let louder = app.try_state::<NotesState>().map_or(0.0, |notes| {
-        notes
-            .notes
-            .status()
-            .sources
-            .iter()
-            .fold(0.0_f32, |max, source| max.max(source.level))
-    });
+    // A busy recorder keeps the wave where it was: the window's thread never waits for it.
+    let Some(louder) = app
+        .try_state::<NotesState>()
+        .and_then(|notes| notes.notes.louder_level())
+    else {
+        return;
+    };
     let step = wave_step(louder);
     let moved = state_of(hwnd)
         .and_then(|cell| cell.try_borrow_mut().ok())
@@ -3276,22 +3294,28 @@ mod tests {
     #[test]
     fn timers_run_only_while_something_moves_or_she_shows() {
         use Look::{Open, Recording, Rest};
-        // (look, paused, motion, springing) -> (frames, blink, level)
+        // (look, paused, motion, springing, visible) -> (frames, blink, level)
         let cases = [
-            ((Rest, false, true, false), (false, false, false)),
-            ((Rest, false, true, true), (true, false, false)),
-            ((Open, false, true, false), (false, true, false)),
-            ((Open, false, true, true), (true, false, false)),
-            ((Recording, false, true, false), (false, true, true)),
-            ((Recording, true, true, false), (false, true, false)),
-            ((Recording, false, false, false), (false, false, false)),
-            ((Open, false, false, true), (false, false, false)),
+            ((Rest, false, true, false, true), (false, false, false)),
+            ((Rest, false, true, true, true), (true, false, false)),
+            ((Open, false, true, false, true), (false, true, false)),
+            ((Open, false, true, true, true), (true, false, false)),
+            ((Recording, false, true, false, true), (false, true, true)),
+            ((Recording, true, true, false, true), (false, true, false)),
+            (
+                (Recording, false, false, false, true),
+                (false, false, false),
+            ),
+            ((Open, false, false, true, true), (false, false, false)),
+            // Expanded, then hidden by a full-screen app: nothing runs for a window no one sees.
+            ((Open, false, true, false, false), (false, false, false)),
+            ((Open, false, true, true, false), (false, false, false)),
         ];
-        for ((look, paused, motion, springing), want) in cases {
+        for ((look, paused, motion, springing, visible), want) in cases {
             assert_eq!(
-                motion_timers(look, paused, motion, springing),
+                motion_timers(look, paused, motion, springing, visible),
                 want,
-                "{look:?} paused {paused} motion {motion} springing {springing}"
+                "{look:?} paused {paused} motion {motion} springing {springing} visible {visible}"
             );
         }
     }
