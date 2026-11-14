@@ -7,4 +7,5 @@ The design and the phase plans. These are not current-state docs; `docs/` descri
 - One plan per phase, named `<date>-phase-<n>-<name>.md`. A phase's plan is deleted once its phase lands; git keeps it.
   - `2026-11-02-phase-0-bootstrap.md`: the Windows Tasks 1–9 and Task 14 are done and the owner's Task 13 is open; its Mac Tasks 10–12 were replaced by the Mac phase 0 plan, which has landed (git keeps it).
   - Mac Phase 1's four plans (speech gate, capture, transcription, the app) have landed; git keeps them. The owner's open checks are in `docs/platforms/mac.md` (Owner checks).
+  - `2026-11-13-mac-audit-fixes.md`: the Mac app's findings of the 2026-11-13 repository audit, and what the Windows half of it changed that the Mac should check; open.
   - `2026-11-06-phase-1-windows-parity.md`: Windows Phase 1 parity: every Mac idea, rule and practice on Windows, the owner's 2026-11-04 decisions, the Mac's speech evidence, and native UI where possible (hybrid: native tray, shortcut and island; Tauri main window until windows-reactor's next release); open.
