@@ -181,6 +181,37 @@ fn motion_timers(
     (frames, blink, level)
 }
 
+/// What the spring does before a draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SpringStep {
+    /// Nothing moves.
+    Still,
+    /// The spring under way goes on.
+    Keep,
+    /// The spring under way has run its time: its look is drawn whole.
+    Land,
+    /// A spring starts toward the look to draw, from the layout drawn last.
+    Start,
+}
+
+/// The step from the look drawn whole, the spring under way (its look, and whether it has run its time) and the look
+/// to draw. A spring under way toward another look, as when the pointer comes back while the pill closes, starts
+/// again from where it is, never jumping.
+fn spring_step(drawn: Look, under_way: Option<(Look, bool)>, target: Look) -> SpringStep {
+    match under_way {
+        Some((to, done)) if to == target => {
+            if done {
+                SpringStep::Land
+            } else {
+                SpringStep::Keep
+            }
+        }
+        Some(_) => SpringStep::Start,
+        None if drawn == target => SpringStep::Still,
+        None => SpringStep::Start,
+    }
+}
+
 /// The spring's place at `t` of its time, 0 to 1: past the end a little, about 10 %, and back (an ease-out-back).
 fn spring(t: f32) -> f32 {
     let (c1, t) = (1.70158_f32, t.clamp(0.0, 1.0) - 1.0);
@@ -1581,15 +1612,19 @@ impl State {
             self.spring = None;
             return;
         };
-        match &self.spring {
-            Some((_, to, started)) if *to == target => {
-                if started.elapsed().as_millis() >= u128::from(size().open_ms) {
-                    self.drawn = Some(target);
-                    self.spring = None;
-                }
+        let under_way = self.spring.as_ref().map(|(_, to, started)| {
+            (
+                *to,
+                started.elapsed().as_millis() >= u128::from(size().open_ms),
+            )
+        });
+        match spring_step(drawn, under_way, target) {
+            SpringStep::Still | SpringStep::Keep => {}
+            SpringStep::Land => {
+                self.drawn = Some(target);
+                self.spring = None;
             }
-            _ if drawn == target => self.spring = None,
-            _ => self.spring = Some((from, target, Instant::now())),
+            SpringStep::Start => self.spring = Some((from, target, Instant::now())),
         }
     }
 }
@@ -3322,6 +3357,43 @@ mod tests {
                 "{look:?} paused {paused} motion {motion} springing {springing} visible {visible}"
             );
         }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn a_spring_starts_lands_and_turns_back_from_where_it_is() {
+        use super::{SpringStep, spring_step};
+        use Look::{Open, Recording, Rest};
+        assert_eq!(spring_step(Rest, None, Rest), SpringStep::Still);
+        assert_eq!(
+            spring_step(Rest, None, Open),
+            SpringStep::Start,
+            "the pointer comes"
+        );
+        assert_eq!(
+            spring_step(Rest, Some((Open, false)), Open),
+            SpringStep::Keep
+        );
+        assert_eq!(
+            spring_step(Rest, Some((Open, true)), Open),
+            SpringStep::Land
+        );
+        assert_eq!(
+            spring_step(Open, None, Rest),
+            SpringStep::Start,
+            "the pointer goes"
+        );
+        // The pointer comes back while the pill closes: the open look is still the one drawn whole, but the capsule
+        // is part way to the bar, so a new spring starts from there instead of the pill snapping open.
+        assert_eq!(
+            spring_step(Open, Some((Rest, false)), Open),
+            SpringStep::Start
+        );
+        assert_eq!(
+            spring_step(Open, Some((Rest, false)), Recording),
+            SpringStep::Start,
+            "Record while it closes"
+        );
     }
 
     // spec: recording R40
