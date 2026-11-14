@@ -88,7 +88,7 @@ Checked on 2026-11-09 on the owner's PC, a debug build, with Delia on a hidden d
 - **The switch:** turned off in Settings, the pill's window was gone within 0.5 s and `settings.json` held `"showPill": false`; a recording then showed no pill; turned on during it, the pill came back at once, recording.
 ## Single instance
 
-Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window, making it again if it was closed; a second launch at login shows nothing. The second launch waits for that, up to 10 s, before it exits.
+Only one Delia runs at a time. A second launch exits with code 0 before it touches the data folder, so the running Delia's log and files stay as they are, and the running Delia shows, restores and focuses its window, making it again if it was closed; a second launch at login shows nothing. The second launch waits for that, up to 10 s, before it exits. The window comes to the front with `SetForegroundWindow`, which the second launch's handover allows; Tauri's `set_focus` is not used, as when Windows refuses the foreground, tao, under it, presses and releases Alt with `SendInput`, and the key lands in whatever program the user is in. Refused, the window's taskbar button flashes instead. A second launch while the first still shows a startup error's dialog finds no window to show and leaves the dialog as it is.
 
 ## Launch at login
 
