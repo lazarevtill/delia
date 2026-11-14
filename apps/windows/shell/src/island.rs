@@ -12,7 +12,7 @@ use crate::tray::{self, Command};
 use delia_core::log::log;
 use delia_core::markdown::clock;
 use delia_core::mascot::{self, ArtSet, Eye, MascotArt, PathCommand, Pose};
-use delia_core::note::NoteStatus;
+use delia_core::note::{CaptureWarning, NoteStatus, SourceKind};
 use delia_notes::RecorderStatus;
 use delia_store::settings::save_settings;
 use serde::Deserialize;
@@ -30,9 +30,10 @@ use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
-    D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_GAMMA_2_2,
-    D2D1_LINE_JOIN_ROUND, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_QUADRATIC_BEZIER_SEGMENT,
+    D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_GAMMA_2_2, D2D1_LINE_JOIN_ROUND,
+    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_QUADRATIC_BEZIER_SEGMENT,
     D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT,
     D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory,
     ID2D1Brush, ID2D1DCRenderTarget, ID2D1Factory, ID2D1PathGeometry, ID2D1SolidColorBrush,
@@ -40,8 +41,9 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
-    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_METRICS,
+    DWRITE_TEXT_RANGE, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
     DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextLayout,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -69,11 +71,11 @@ use windows::Win32::UI::Accessibility::{
     ProviderOptions_UseComThreading, StructureChangeType_ChildrenInvalidated,
     UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId, UIA_ControlTypePropertyId,
     UIA_E_ELEMENTNOTAVAILABLE, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_IsKeyboardFocusablePropertyId,
-    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_PaneControlTypeId, UiaAppendRuntimeId,
-    UiaClientsAreListening, UiaDisconnectProvider, UiaHostProviderFromHwnd,
-    UiaRaiseAutomationPropertyChangedEvent, UiaRaiseStructureChangedEvent, UiaRect,
-    UiaReturnRawElementProvider, UiaRootObjectId,
+    UIA_ExpandCollapsePatternId, UIA_FullDescriptionPropertyId, UIA_InvokePatternId,
+    UIA_IsKeyboardFocusablePropertyId, UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
+    UIA_PaneControlTypeId, UiaAppendRuntimeId, UiaClientsAreListening, UiaDisconnectProvider,
+    UiaHostProviderFromHwnd, UiaRaiseAutomationPropertyChangedEvent, UiaRaiseStructureChangedEvent,
+    UiaRect, UiaReturnRawElementProvider, UiaRootObjectId,
 };
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI, SystemParametersInfoForDpi};
@@ -131,6 +133,13 @@ struct Size {
     close_grace_ms: u32,
     /// How long the spring between the bar and the open capsule takes.
     open_ms: u32,
+    /// The card beside the recording pill: its width, padding, text size, level bar, gaps and the live line's lines.
+    card_width_dip: f32,
+    card_padding_dip: f32,
+    card_text_dip: f32,
+    card_level_dip: f32,
+    card_row_gap_dip: f32,
+    card_live_lines: u32,
 }
 
 fn size() -> &'static Size {
@@ -384,6 +393,238 @@ enum Part {
     Dot,
     Clock,
     Button(Command),
+    /// The card's own background, beside the capsule.
+    Card,
+    /// The card's newest live line.
+    Line,
+    /// A source's row in the card: its name and state, and its level.
+    Source(usize),
+    /// A warning's text in the card.
+    Warning(usize),
+}
+
+/// What the card shows: the newest live line, each source's row (its name and state, its level, whether it records)
+/// and each warning's text.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Card {
+    line: Option<String>,
+    sources: Vec<(String, f32, bool)>,
+    warnings: Vec<String>,
+}
+
+/// The card's rows, measured in pixels: the live line's block (0 with none), each source row and each warning.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct CardSizes {
+    line: f32,
+    sources: Vec<f32>,
+    warnings: Vec<f32>,
+}
+
+/// The layout with the card beside the capsule: the window reaches `cardWidthDip` and a gap further left, and grows
+/// to the card's height when it is the taller; the card is centred on the capsule's height, its rows top down, then
+/// Open note. A card taller than the work area's `work_height` leaves out its last warnings, then its live line, so
+/// Open note stays on the screen.
+fn with_card(base: Layout, sizes: &CardSizes, scale: f32, size: &Size, work_height: i32) -> Layout {
+    let (width, pad, row_gap) = (
+        size.card_width_dip * scale,
+        size.card_padding_dip * scale,
+        size.card_row_gap_dip * scale,
+    );
+    let gap = 2.0 * size.gap_dip * scale;
+    let zone = size.zone_dip * scale;
+    let button = size.button_dip * scale;
+    let card_height = |rows: &[(Part, f32)]| {
+        2.0 * pad + rows.iter().map(|(_, h)| h).sum::<f32>() + row_gap * (rows.len() - 1) as f32
+    };
+    let mut warnings = sizes.warnings.len();
+    let mut line = sizes.line > 0.0;
+    let rows = loop {
+        let mut rows: Vec<(Part, f32)> = Vec::new();
+        if line {
+            rows.push((Part::Line, sizes.line));
+        }
+        rows.extend(
+            sizes
+                .sources
+                .iter()
+                .enumerate()
+                .map(|(i, &h)| (Part::Source(i), h)),
+        );
+        rows.extend(
+            sizes
+                .warnings
+                .iter()
+                .take(warnings)
+                .enumerate()
+                .map(|(i, &h)| (Part::Warning(i), h)),
+        );
+        rows.push((Part::Button(Command::LastNote), button));
+        if card_height(&rows) + 2.0 * zone <= work_height as f32 || (warnings == 0 && !line) {
+            break rows;
+        }
+        if warnings > 0 {
+            warnings -= 1;
+        } else {
+            line = false;
+        }
+    };
+    let height = card_height(&rows);
+    let shift_x = (width + gap).round() as i32;
+    let base_height = base.window.bottom - base.window.top;
+    let window_height = base_height.max((height + 2.0 * zone).ceil() as i32);
+    let shift_y = (window_height - base_height) / 2;
+    let window = RECT {
+        left: base.window.left - shift_x,
+        top: base.window.top - shift_y,
+        right: base.window.right,
+        bottom: base.window.top - shift_y + window_height,
+    };
+    let (dx, dy) = (shift_x as f32, shift_y as f32);
+    let moved = |r: D2D_RECT_F| D2D_RECT_F {
+        left: r.left + dx,
+        top: r.top + dy,
+        right: r.right + dx,
+        bottom: r.bottom + dy,
+    };
+    let top = (window_height as f32 - height) / 2.0;
+    let card = D2D_RECT_F {
+        left: zone,
+        top,
+        right: zone + width,
+        bottom: top + height,
+    };
+    let mut parts = vec![(Part::Card, card)];
+    let mut y = top + pad;
+    for (part, h) in rows {
+        parts.push((
+            part,
+            D2D_RECT_F {
+                left: card.left + pad,
+                top: y,
+                right: card.right - pad,
+                bottom: y + h,
+            },
+        ));
+        y += h + row_gap;
+    }
+    parts.extend(base.parts.into_iter().map(|(part, at)| (part, moved(at))));
+    Layout {
+        window,
+        capsule: moved(base.capsule),
+        parts,
+    }
+}
+
+/// A block of the card's text, `px` tall, wrapping at `width`, at most `lines` lines with an ellipsis after.
+fn card_text(
+    text: &str,
+    width: f32,
+    px: f32,
+    lines: u32,
+) -> windows::core::Result<IDWriteTextLayout> {
+    let font = message_font(96)?;
+    let text: Vec<u16> = text.encode_utf16().collect();
+    // SAFETY: plain factory and layout calls; the face name is NUL-terminated and outlives the call.
+    unsafe {
+        let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+        let format = write.CreateTextFormat(
+            PCWSTR(font.lfFaceName.as_ptr()),
+            None,
+            DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            px,
+            &HSTRING::from(s::app_language()),
+        )?;
+        format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+        let sign = write.CreateEllipsisTrimmingSign(&format)?;
+        format.SetTrimming(
+            &DWRITE_TRIMMING {
+                granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                delimiter: 0,
+                delimiterCount: 0,
+            },
+            &sign,
+        )?;
+        let layout = write.CreateTextLayout(&text, &format, width, f32::MAX)?;
+        // One line's height, from the whole block's, which keeps every line the same height in one font.
+        let mut metrics = DWRITE_TEXT_METRICS::default();
+        layout.GetMetrics(&mut metrics)?;
+        let line = metrics.height / metrics.lineCount.max(1) as f32;
+        layout.SetMaxHeight(line * lines.max(1) as f32)?;
+        Ok(layout)
+    }
+}
+
+/// The text of one draw: the clock's, and the card's.
+struct Texts<'a> {
+    clock: Option<&'a IDWriteTextLayout>,
+    card: Option<&'a CardTexts>,
+}
+
+/// The card's text, made for one draw: the live line, each source's name and state, each warning, and Open note.
+struct CardTexts {
+    line: Option<IDWriteTextLayout>,
+    sources: Vec<IDWriteTextLayout>,
+    warnings: Vec<IDWriteTextLayout>,
+    open: IDWriteTextLayout,
+}
+
+/// The height a text block takes, its lines up to its maximum.
+fn text_height(text: &IDWriteTextLayout) -> windows::core::Result<f32> {
+    let mut metrics = DWRITE_TEXT_METRICS::default();
+    // SAFETY: the metrics are an out value of the size DirectWrite writes.
+    unsafe { text.GetMetrics(&mut metrics)? };
+    // SAFETY: a plain query.
+    Ok(metrics.height.min(unsafe { text.GetMaxHeight() }))
+}
+
+/// The card's text and its rows' heights.
+fn card_texts(
+    card: &Card,
+    scale: f32,
+    size: &Size,
+) -> windows::core::Result<(CardTexts, CardSizes)> {
+    let width = (size.card_width_dip - 2.0 * size.card_padding_dip) * scale;
+    let px = size.card_text_dip * scale;
+    let block = |text: &str, lines| card_text(text, width, px, lines);
+    let line = card
+        .line
+        .as_deref()
+        .map(|line| block(line, size.card_live_lines))
+        .transpose()?;
+    let sources = card
+        .sources
+        .iter()
+        .map(|(name, _, _)| block(name, 1))
+        .collect::<windows::core::Result<Vec<_>>>()?;
+    let warnings = card
+        .warnings
+        .iter()
+        .map(|warning| block(warning, 2))
+        .collect::<windows::core::Result<Vec<_>>>()?;
+    let open = card_text(&s::island_open(), width - size.button_dip * scale, px, 1)?;
+    let level_row = (size.card_row_gap_dip / 2.0 + size.card_level_dip) * scale;
+    let sizes = CardSizes {
+        line: line.as_ref().map(text_height).transpose()?.unwrap_or(0.0),
+        sources: sources
+            .iter()
+            .map(|text| text_height(text).map(|h| h + level_row))
+            .collect::<windows::core::Result<_>>()?,
+        warnings: warnings
+            .iter()
+            .map(text_height)
+            .collect::<windows::core::Result<_>>()?,
+    };
+    Ok((
+        CardTexts {
+            line,
+            sources,
+            warnings,
+            open,
+        },
+        sizes,
+    ))
 }
 
 /// The parts of a look, from the top.
@@ -452,6 +693,8 @@ fn layout(
         Part::Clock => text_height,
         Part::Button(Command::Stop) => size.stop_dip * scale,
         Part::Button(_) => size.button_dip * scale,
+        // Never in the capsule: `with_card` places the card's parts.
+        Part::Card | Part::Line | Part::Source(_) | Part::Warning(_) => 0.0,
     };
     let across = |part: Part| match part {
         Part::Clock => thickness - 2.0 * inset(scale, size),
@@ -750,6 +993,8 @@ struct Scene {
     spring: Option<(Layout, f32)>,
     /// Her ready turn and whether the check shows, in notes ready.
     ready: (f64, bool),
+    /// The card, while the recording pill is open under the pointer or expanded.
+    card: Option<Card>,
 }
 
 /// A drawn look: premultiplied 32-bit pixels, top-down, in a DIB selected into a memory DC. Dropping it releases both.
@@ -924,6 +1169,21 @@ fn render(
         word,
         text_height,
     );
+    let card = scene
+        .card
+        .as_ref()
+        .filter(|_| scene.look == Look::Recording && scene.spring.is_none())
+        .map(|card| card_texts(card, scale, size))
+        .transpose()?;
+    if let Some((_, sizes)) = &card {
+        layout = with_card(
+            layout,
+            sizes,
+            scale,
+            size,
+            scene.work.bottom - scene.work.top,
+        );
+    }
     if let Some((from, e)) = &scene.spring {
         layout = springing(from, &layout, *e);
     }
@@ -936,7 +1196,10 @@ fn render(
         scene,
         &layout,
         palette(scene.contrast, scene.look, paused, size),
-        text.as_ref(),
+        Texts {
+            clock: text.as_ref(),
+            card: card.as_ref().map(|(texts, _)| texts),
+        },
         size,
         factory,
     )?;
@@ -950,10 +1213,11 @@ fn draw(
     scene: &Scene,
     layout: &Layout,
     palette: Palette,
-    text: Option<&IDWriteTextLayout>,
+    texts: Texts,
     size: &Size,
     factory: &ID2D1Factory,
 ) -> windows::core::Result<()> {
+    let Texts { clock: text, card } = texts;
     let scale = scene.dpi as f32 / 96.0;
     // SAFETY: plain Direct2D calls on objects made here; every brush, stroke style and geometry is made before
     // BeginDraw, so every BeginDraw reaches its EndDraw.
@@ -1072,6 +1336,71 @@ fn draw(
                 Part::Dot => {
                     target.FillRoundedRectangle(&rounded(at, (at.right - at.left) / 2.0), &dot)
                 }
+                Part::Card => {
+                    let radius = size.card_padding_dip * scale;
+                    target.FillRoundedRectangle(&rounded(at, radius), &fill);
+                    let half = outline_width / 2.0;
+                    target.DrawRoundedRectangle(
+                        &rounded(
+                            D2D_RECT_F {
+                                left: at.left + half,
+                                top: at.top + half,
+                                right: at.right - half,
+                                bottom: at.bottom - half,
+                            },
+                            radius - half,
+                        ),
+                        &outline,
+                        outline_width,
+                        &round,
+                    );
+                }
+                Part::Line => {
+                    if let Some(line) = card.and_then(|card| card.line.as_ref()) {
+                        let corner = Vector2 {
+                            X: at.left,
+                            Y: at.top,
+                        };
+                        target.DrawTextLayout(corner, line, &ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    }
+                }
+                Part::Warning(i) => {
+                    if let Some(warning) = card.and_then(|card| card.warnings.get(i)) {
+                        let corner = Vector2 {
+                            X: at.left,
+                            Y: at.top,
+                        };
+                        target.DrawTextLayout(corner, warning, &ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    }
+                }
+                Part::Source(i) => {
+                    if let (Some(name), Some((_, level, recording))) = (
+                        card.and_then(|card| card.sources.get(i)),
+                        scene.card.as_ref().and_then(|card| card.sources.get(i)),
+                    ) {
+                        let corner = Vector2 {
+                            X: at.left,
+                            Y: at.top,
+                        };
+                        target.DrawTextLayout(corner, name, &ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                        // The level, as the window's meter shows it: its fraction of the row's width.
+                        let bar = size.card_level_dip * scale;
+                        let track = D2D_RECT_F {
+                            left: at.left,
+                            top: at.bottom - bar,
+                            right: at.right,
+                            bottom: at.bottom,
+                        };
+                        target.FillRoundedRectangle(&rounded(track, bar / 2.0), &hover);
+                        if *recording && *level > 0.0 {
+                            let filled = D2D_RECT_F {
+                                right: at.left + (at.right - at.left) * level.min(1.0),
+                                ..track
+                            };
+                            target.FillRoundedRectangle(&rounded(filled, bar / 2.0), &dot);
+                        }
+                    }
+                }
                 Part::Clock => {
                     if let Some(text) = text {
                         target.DrawTextLayout(
@@ -1100,10 +1429,24 @@ fn draw(
                         false
                     };
                     let ink = if active { &active_ink } else { &ink };
+                    let tall = at.bottom - at.top;
+                    let wide = at.right - at.left > 1.5 * tall;
                     let centre = Vector2 {
-                        X: (at.left + at.right) / 2.0,
+                        X: if wide {
+                            at.left + tall / 2.0
+                        } else {
+                            (at.left + at.right) / 2.0
+                        },
                         Y: (at.top + at.bottom) / 2.0,
                     };
+                    if wide && let Some(label) = card.map(|card| &card.open) {
+                        let height = text_height(label)?;
+                        let corner = Vector2 {
+                            X: at.left + tall,
+                            Y: centre.Y - height / 2.0,
+                        };
+                        target.DrawTextLayout(corner, label, ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    }
                     // The icons are drawn on a 24-unit grid, `iconDip` across, centred on the button.
                     let p = |x: f32, y: f32| Vector2 {
                         X: centre.X + (x - 12.0) * unit,
@@ -1592,8 +1935,73 @@ pub(crate) fn note_changed(app: &AppHandle, id: &str) {
     }
 }
 
+/// The recorder's newest report, which the card reads when it shows.
+static LATEST: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
+    recording: None,
+    elapsed_ms: 0,
+    paused: false,
+    sources: Vec::new(),
+});
+
+/// The card's content from a report and the newest live line: each source's name, with its state when it does not
+/// record, its level, and each warning in the note's words.
+fn card(status: &RecorderStatus, line: Option<String>) -> Card {
+    let name = |kind: SourceKind| match kind {
+        SourceKind::Microphone => s::record_source_microphone(),
+        SourceKind::System => s::record_source_system(),
+    };
+    let sources = status
+        .sources
+        .iter()
+        .map(|source| {
+            let name = name(source.kind);
+            // A pause closes the devices on purpose: paused, not unplugged, as the tray and the window say.
+            let text = if status.paused {
+                s::tray_source(&name, &s::record_paused())
+            } else if source.connected {
+                name
+            } else {
+                s::tray_source(&name, &s::record_source_off())
+            };
+            (text, source.level, source.connected && !status.paused)
+        })
+        .collect();
+    let warnings = status
+        .sources
+        .iter()
+        .flat_map(|source| {
+            let name = name(source.kind);
+            source.warnings.iter().map(move |warning| match warning {
+                CaptureWarning::Interrupted => s::notes_warning_interrupted(&name),
+                CaptureWarning::Disconnected => s::notes_warning_disconnected(&name),
+                CaptureWarning::Unavailable => s::notes_warning_unavailable(&name),
+                CaptureWarning::Overrun => s::notes_warning_overrun(&name),
+                CaptureWarning::WriteFailed => s::notes_warning_write_failed(&name),
+            })
+        })
+        .collect();
+    Card {
+        line,
+        sources,
+        warnings,
+    }
+}
+
+/// The card's text for screen readers, one line each: the live line, each source and each warning; the levels are
+/// what the eye reads.
+fn card_description(card: &Card) -> String {
+    card.line
+        .iter()
+        .cloned()
+        .chain(card.sources.iter().map(|(name, _, _)| name.clone()))
+        .chain(card.warnings.iter().cloned())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// A recorder report (R40): the pill follows it on the main thread.
 pub(crate) fn recorder(app: &AppHandle, status: &RecorderStatus) {
+    *LATEST.lock().unwrap() = status.clone();
     PENDING.lock().unwrap().report = Some(model(status));
     follow(app);
 }
@@ -1696,6 +2104,12 @@ struct State {
     ready: Option<(String, Instant)>,
     /// The frame drawn last had the ready check: her turn's frames stop once it has.
     check_drawn: bool,
+    /// The card's newest live line, and the recording it is from, kept while the notes are busy.
+    line: Option<(String, String)>,
+    /// The card's text for screen readers, the pill's full description while the card shows.
+    description: String,
+    /// What UI Automation was last told: the pill shows more than its bar, the card while recording.
+    shows_more: bool,
 }
 
 impl State {
@@ -1723,6 +2137,28 @@ impl State {
             ready: self.ready.as_ref().map_or((0.0, false), |(_, shown)| {
                 ready_turn(shown.elapsed().as_millis(), self.motion, timings())
             }),
+            card: (look == Look::Recording && self.open()).then(|| {
+                let status = LATEST.lock().unwrap().clone();
+                card(&status, self.line.as_ref().map(|(_, line)| line.clone()))
+            }),
+        }
+    }
+
+    /// The card's newest live line before a draw, while it shows: a busy read keeps the line it had for the same
+    /// recording, so the card neither loses it nor moves Open note under the pointer.
+    fn read_line(&mut self) {
+        let recording = LATEST.lock().unwrap().recording.clone();
+        let (Some(id), true) = (recording, self.model.is_some() && self.open()) else {
+            return;
+        };
+        let read = self
+            .app
+            .try_state::<NotesState>()
+            .and_then(|notes| notes.notes.newest_line(&id));
+        match read {
+            Some(fresh) => self.line = fresh.map(|line| (id, line)),
+            None if self.line.as_ref().is_some_and(|(of, _)| *of != id) => self.line = None,
+            None => {}
         }
     }
 
@@ -1835,6 +2271,9 @@ impl Window {
             // Any start will do: it only spreads the blinks.
             ready: None,
             check_drawn: false,
+            line: None,
+            description: String::new(),
+            shows_more: false,
             seed: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(1, |since| since.as_nanos() as u64),
@@ -2002,6 +2441,7 @@ fn redraw(hwnd: HWND) {
     };
     if let Ok(mut state) = cell.try_borrow_mut() {
         state.step_spring();
+        state.read_line();
     }
     draw_now(hwnd, cell);
     follow_timers(hwnd);
@@ -2188,15 +2628,24 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
         return;
     };
     let children = state.layout.as_ref().map(buttons) != Some(buttons(&layout));
-    let was_expanded = state
-        .layout
+    // Expanded: more than the bar, and while recording, the card.
+    let expanded = match scene.look {
+        Look::Rest => false,
+        Look::Recording => scene.card.is_some(),
+        Look::Open | Look::Ready => true,
+    };
+    let was_expanded = std::mem::replace(&mut state.shows_more, expanded);
+    let description = scene
+        .card
         .as_ref()
-        .is_some_and(|before| !buttons(before).is_empty());
-    let expanded = scene.look != Look::Rest;
+        .map(card_description)
+        .unwrap_or_default();
+    let old_description = std::mem::replace(&mut state.description, description.clone());
     let old_name = std::mem::replace(&mut state.name, new_name.clone());
     state.layout = Some(layout);
     state.check_drawn = scene.look == Look::Ready && scene.ready.1;
-    state.factory = expanded.then_some(factory);
+    // Kept while the pill draws often, the recording too, card or not.
+    state.factory = (scene.look != Look::Rest).then_some(factory);
     let want = shown(recording, state.full_screen);
     let root = state.root.clone();
     drop(state);
@@ -2230,6 +2679,14 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
                     UIA_NamePropertyId,
                     &VARIANT::from(old_name.as_str()),
                     &VARIANT::from(new_name.as_str()),
+                );
+            }
+            if old_description != description {
+                let _ = UiaRaiseAutomationPropertyChangedEvent(
+                    &root,
+                    UIA_FullDescriptionPropertyId,
+                    &VARIANT::from(old_description.as_str()),
+                    &VARIANT::from(description.as_str()),
                 );
             }
             if was_expanded != expanded {
@@ -2728,11 +3185,15 @@ impl IRawElementProviderSimple_Impl for Root_Impl {
     }
 
     fn GetPropertyValue(&self, property: UIA_PROPERTY_ID) -> windows::core::Result<VARIANT> {
-        let name = with_state(self.hwnd, |state| state.name.clone())?;
+        let (name, description) = with_state(self.hwnd, |state| {
+            (state.name.clone(), state.description.clone())
+        })?;
         Ok(if property == UIA_ControlTypePropertyId {
             VARIANT::from(UIA_PaneControlTypeId.0)
         } else if property == UIA_NamePropertyId {
             VARIANT::from(name.as_str())
+        } else if property == UIA_FullDescriptionPropertyId && !description.is_empty() {
+            VARIANT::from(description.as_str())
         } else if property == UIA_IsKeyboardFocusablePropertyId {
             VARIANT::from(false)
         } else {
@@ -2820,7 +3281,7 @@ impl IExpandCollapseProvider_Impl for Root_Impl {
         change(self.hwnd, |state| state.expanded = true)
     }
 
-    /// Closes the pill at rest; a recording keeps it open.
+    /// Closes the pill at rest, and the card while recording; the recording's capsule stays.
     fn Collapse(&self) -> windows::core::Result<()> {
         change(self.hwnd, |state| {
             state.expanded = false;
@@ -2829,9 +3290,7 @@ impl IExpandCollapseProvider_Impl for Root_Impl {
     }
 
     fn ExpandCollapseState(&self) -> windows::core::Result<ExpandCollapseState> {
-        with_state(self.hwnd, |state| {
-            expand_state(state.model.is_some() || state.open())
-        })
+        with_state(self.hwnd, |state| state.shows_more).map(expand_state)
     }
 }
 
@@ -2957,7 +3416,7 @@ mod tests {
     };
     use crate::strings::s;
     use delia_audio::TrackStatus;
-    use delia_core::note::SourceKind;
+    use delia_core::note::{CaptureWarning, SourceKind};
     use delia_notes::RecorderStatus;
     use serde::Deserialize;
     use std::cell::RefCell;
@@ -2987,6 +3446,81 @@ mod tests {
         models: Vec<ModelCase>,
         contrasts: Vec<Contrast>,
         colours: Vec<Colours>,
+        cards: Vec<CardCase>,
+        card_rows: Vec<CardRows>,
+        card_descriptions: Vec<CardDescription>,
+    }
+
+    /// The card's layout: a recording's inputs, the card's rows' heights, and what it gives.
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct CardCase {
+        name: String,
+        paused: bool,
+        work_area: [i32; 4],
+        dpi: u32,
+        word: f32,
+        text_height: f32,
+        line: f32,
+        sources: Vec<f32>,
+        warnings: Vec<f32>,
+        window: [i32; 4],
+        capsule: [f32; 4],
+        parts: Vec<PartCase>,
+        hits: Vec<CardHit>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardHit {
+        point: [f32; 2],
+        button: Option<String>,
+    }
+
+    /// What the card's rows say for a report: each source's state (`paused`, `off` or none) and level.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardRows {
+        name: String,
+        paused: bool,
+        sources: Vec<CardSource>,
+        rows: Vec<CardRow>,
+        warnings: Vec<CardWarning>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardSource {
+        kind: String,
+        connected: bool,
+        level: f32,
+        warnings: Vec<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardRow {
+        source: String,
+        state: Option<String>,
+        level: f32,
+        recording: bool,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardWarning {
+        source: String,
+        warning: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CardDescription {
+        name: String,
+        line: Option<String>,
+        sources: Vec<String>,
+        warnings: Vec<String>,
+        description: String,
     }
 
     #[derive(Deserialize)]
@@ -3137,6 +3671,10 @@ mod tests {
             Part::Dot => "dot".into(),
             Part::Clock => "clock".into(),
             Part::Button(command) => command_name(command),
+            Part::Card => "card".into(),
+            Part::Line => "line".into(),
+            Part::Source(i) => format!("source {i}"),
+            Part::Warning(i) => format!("warning {i}"),
         }
     }
 
@@ -3161,7 +3699,10 @@ mod tests {
                 && !fixture.hits.is_empty()
                 && !fixture.models.is_empty()
                 && !fixture.contrasts.is_empty()
-                && !fixture.colours.is_empty(),
+                && !fixture.colours.is_empty()
+                && !fixture.cards.is_empty()
+                && !fixture.card_rows.is_empty()
+                && !fixture.card_descriptions.is_empty(),
             "every kind of case has at least one"
         );
         fixture
@@ -3309,6 +3850,155 @@ mod tests {
                     part_name(*part)
                 );
             }
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_card_reaches_left_of_the_capsule_and_fits_the_work_area() {
+        use super::{CardSizes, with_card};
+        let fixture = fixture();
+        for case in &fixture.cards {
+            let work = rect(case.work_area);
+            let base = layout(
+                Look::Recording,
+                case.paused,
+                work,
+                case.dpi,
+                &fixture.pill,
+                case.word,
+                case.text_height,
+            );
+            let sizes = CardSizes {
+                line: case.line,
+                sources: case.sources.clone(),
+                warnings: case.warnings.clone(),
+            };
+            let found = with_card(
+                base,
+                &sizes,
+                case.dpi as f32 / 96.0,
+                &fixture.pill,
+                work.bottom - work.top,
+            );
+            assert_eq!(found.window, rect(case.window), "{}: window", case.name);
+            assert!(close(found.capsule, case.capsule), "{}: capsule", case.name);
+            assert_eq!(
+                found
+                    .parts
+                    .iter()
+                    .map(|&(part, _)| part_name(part))
+                    .collect::<Vec<_>>(),
+                case.parts
+                    .iter()
+                    .map(|part| part.part.clone())
+                    .collect::<Vec<_>>(),
+                "{}: parts",
+                case.name
+            );
+            for ((part, at), expected) in found.parts.iter().zip(&case.parts) {
+                assert!(
+                    close(*at, expected.rect),
+                    "{}: {} {at:?}",
+                    case.name,
+                    part_name(*part)
+                );
+            }
+            for point in &case.hits {
+                assert_eq!(
+                    hit(&found, point.point[0], point.point[1]).map(command_name),
+                    point.button,
+                    "{}: {:?}",
+                    case.name,
+                    point.point
+                );
+            }
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_card_names_each_source_its_state_and_its_warnings() {
+        use super::card;
+        use delia_notes::RecorderStatus;
+        let name = |kind: &str| match kind {
+            "microphone" => s::record_source_microphone(),
+            "system" => s::record_source_system(),
+            other => panic!("no source {other}"),
+        };
+        for case in &fixture().card_rows {
+            let status = RecorderStatus {
+                recording: Some("n".into()),
+                elapsed_ms: 1000,
+                paused: case.paused,
+                sources: case
+                    .sources
+                    .iter()
+                    .map(|source| TrackStatus {
+                        kind: SourceKind::parse(&source.kind).unwrap(),
+                        connected: source.connected,
+                        device: "a device".into(),
+                        devices: Vec::new(),
+                        level: source.level,
+                        received: true,
+                        peak_seen: source.level,
+                        warnings: source
+                            .warnings
+                            .iter()
+                            .map(|warning| CaptureWarning::parse(warning).unwrap())
+                            .collect(),
+                    })
+                    .collect(),
+            };
+            let shown = card(&status, None);
+            let rows: Vec<(String, f32, bool)> = case
+                .rows
+                .iter()
+                .map(|row| {
+                    let source = name(&row.source);
+                    let text = match row.state.as_deref() {
+                        None => source,
+                        Some("paused") => s::tray_source(&source, &s::record_paused()),
+                        Some("off") => s::tray_source(&source, &s::record_source_off()),
+                        Some(other) => panic!("no state {other}"),
+                    };
+                    (text, row.level, row.recording)
+                })
+                .collect();
+            assert_eq!(shown.sources, rows, "{}", case.name);
+            let warnings: Vec<String> = case
+                .warnings
+                .iter()
+                .map(|warning| {
+                    let source = name(&warning.source);
+                    match CaptureWarning::parse(&warning.warning).unwrap() {
+                        CaptureWarning::Interrupted => s::notes_warning_interrupted(&source),
+                        CaptureWarning::Disconnected => s::notes_warning_disconnected(&source),
+                        CaptureWarning::Unavailable => s::notes_warning_unavailable(&source),
+                        CaptureWarning::Overrun => s::notes_warning_overrun(&source),
+                        CaptureWarning::WriteFailed => s::notes_warning_write_failed(&source),
+                    }
+                })
+                .collect();
+            assert_eq!(shown.warnings, warnings, "{}", case.name);
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn a_screen_reader_reads_the_card_line_by_line() {
+        use super::{Card, card_description};
+        for case in &fixture().card_descriptions {
+            let card = Card {
+                line: case.line.clone(),
+                sources: case
+                    .sources
+                    .iter()
+                    .map(|source| (source.clone(), 0.0, true))
+                    .collect(),
+                warnings: case.warnings.clone(),
+            };
+            assert_eq!(card_description(&card), case.description, "{}", case.name);
         }
     }
 
@@ -3768,6 +4458,7 @@ mod tests {
             level: 0.0,
             spring: None,
             ready: (0.0, true),
+            card: None,
         };
         let looks = [
             ("rest", scene(Look::Rest, None, None, false, 192)),
@@ -3810,6 +4501,29 @@ mod tests {
                 scene(Look::Recording, Some(at(false, 61_000)), None, true, 192),
             ),
             ("open-100", scene(Look::Open, None, None, false, 96)),
+            (
+                "recording-card",
+                Scene {
+                    card: Some(super::Card {
+                        line: Some(
+                            "so the plan for next week is to ship the pill and then the card"
+                                .into(),
+                        ),
+                        sources: vec![
+                            (s::record_source_microphone(), 0.4, true),
+                            (
+                                s::tray_source(&s::record_source_system(), &s::record_source_off()),
+                                0.0,
+                                false,
+                            ),
+                        ],
+                        warnings: vec![
+                            s::notes_warning_interrupted(&s::record_source_microphone()),
+                        ],
+                    }),
+                    ..scene(Look::Recording, Some(at(false, 61_000)), None, false, 192)
+                },
+            ),
             ("ready", scene(Look::Ready, None, None, false, 192)),
             ("contrast-ready", scene(Look::Ready, None, None, true, 192)),
         ];
