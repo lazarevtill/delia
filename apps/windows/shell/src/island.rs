@@ -11,6 +11,7 @@ use crate::strings::s;
 use crate::tray::{self, Command};
 use delia_core::log::log;
 use delia_core::markdown::clock;
+use delia_core::mascot::{self, ArtSet, Eye, MascotArt, PathCommand, Pose};
 use delia_notes::RecorderStatus;
 use delia_store::settings::save_settings;
 use serde::Deserialize;
@@ -22,15 +23,18 @@ use windows::Win32::Foundation::{
     WPARAM,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_HOLLOW,
-    D2D1_FIGURE_END_CLOSED, D2D1_PIXEL_FORMAT,
+    D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BEZIER_SEGMENT, D2D1_COLOR_F,
+    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED,
+    D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_LINE_JOIN_ROUND, D2D1_RENDER_TARGET_PROPERTIES,
-    D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
-    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1DCRenderTarget, ID2D1Factory,
-    ID2D1PathGeometry, ID2D1SolidColorBrush, ID2D1StrokeStyle,
+    D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_GAMMA_2_2,
+    D2D1_LINE_JOIN_ROUND, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_QUADRATIC_BEZIER_SEGMENT,
+    D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT,
+    D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory,
+    ID2D1Brush, ID2D1DCRenderTarget, ID2D1Factory, ID2D1PathGeometry, ID2D1SolidColorBrush,
+    ID2D1StrokeStyle,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
@@ -115,6 +119,7 @@ struct Size {
     icon_dip: f32,
     stroke_dip: f32,
     dot_dip: f32,
+    mascot_dip: f32,
     clock_dip: f32,
     stop_dip: f32,
     stop_alpha: f32,
@@ -219,9 +224,10 @@ fn shown(recording: bool, full_screen: bool) -> bool {
     recording || !full_screen
 }
 
-/// What sits in the open capsule, from its top: a dot, the clock or a button.
+/// What sits in the open capsule, from its top: the mascot, a dot, the clock or a button.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
+    Mascot,
     Dot,
     Clock,
     Button(Command),
@@ -231,8 +237,13 @@ enum Part {
 fn parts(look: Look, paused: bool) -> Vec<Part> {
     match look {
         Look::Rest => Vec::new(),
-        Look::Open => vec![Part::Button(Command::Record), Part::Button(Command::Open)],
+        Look::Open => vec![
+            Part::Mascot,
+            Part::Button(Command::Record),
+            Part::Button(Command::Open),
+        ],
         Look::Recording => vec![
+            Part::Mascot,
             Part::Dot,
             Part::Clock,
             Part::Button(toggle(paused)),
@@ -282,6 +293,7 @@ fn layout(
     let thickness = thickness(look, scale, size, word);
     let parts = parts(look, paused);
     let along = |part: Part| match part {
+        Part::Mascot => size.mascot_dip * scale,
         Part::Dot => size.dot_dip * scale,
         Part::Clock => text_height,
         Part::Button(Command::Stop) => size.stop_dip * scale,
@@ -367,6 +379,11 @@ fn buttons(layout: &Layout) -> Vec<Command> {
 /// A brand colour token of dark mode (`shared/brand/tokens/delia-colours.json`), as 0xRRGGBB: the pill is always
 /// dark, as the Mac's island is.
 fn colour(token: &str) -> u32 {
+    token_in("dark", token)
+}
+
+/// A token of a group of `shared/brand/tokens/delia-colours.json`, `dark` or `brand`, as 0xRRGGBB.
+fn token_in(group: &str, token: &str) -> u32 {
     static TOKENS: OnceLock<serde_json::Value> = OnceLock::new();
     let tokens = TOKENS.get_or_init(|| {
         serde_json::from_str(include_str!(
@@ -374,10 +391,47 @@ fn colour(token: &str) -> u32 {
         ))
         .expect("the brand colour tokens; a test reads them")
     });
-    let hex = tokens["tokens"]["dark"][token]
+    let hex = tokens["tokens"][group][token]
         .as_str()
         .expect("a brand colour token; a test reads each one the pill uses");
-    u32::from_str_radix(hex.trim_start_matches('#'), 16).expect("#RRGGBB")
+    hex_colour(hex).expect("#RRGGBB")
+}
+
+/// `#RRGGBB` as 0xRRGGBB.
+fn hex_colour(hex: &str) -> Option<u32> {
+    let digits = hex.strip_prefix('#').filter(|d| d.len() == 6)?;
+    u32::from_str_radix(digits, 16).ok()
+}
+
+/// The mascot's three brand files, bundled at build time and read once, as the Mac's `MascotArt` reads them
+/// (docs/brand/identity.md).
+fn art() -> &'static ArtSet {
+    static ART: OnceLock<ArtSet> = OnceLock::new();
+    ART.get_or_init(|| {
+        let read =
+            |svg: &str| MascotArt::parse(svg).expect("a mascot file; a test reads all three");
+        ArtSet {
+            base: read(include_str!(
+                "../../../../shared/brand/mascot/delia-base.svg"
+            )),
+            recording: read(include_str!(
+                "../../../../shared/brand/mascot/delia-recording.svg"
+            )),
+            ready: read(include_str!(
+                "../../../../shared/brand/mascot/delia-ready.svg"
+            )),
+        }
+    })
+}
+
+/// Her pose in a look: still at rest's open capsule, listening while recording, paused while paused. The wave stays
+/// flat: the pill draws at the recorder's reports and samples no level.
+fn pose(look: Look, paused: bool) -> Pose {
+    match look {
+        Look::Recording if paused => Pose::Paused,
+        Look::Recording => Pose::Listening(0.0),
+        Look::Rest | Look::Open => Pose::Idle,
+    }
 }
 
 /// Whether a Windows contrast theme is on: `HCF_HIGHCONTRASTON` in the flags `SPI_GETHIGHCONTRAST` gives. Flags that
@@ -410,6 +464,8 @@ enum Paint {
     White,
     Token(&'static str),
     System(SYS_COLOR_INDEX),
+    /// 0xRRGGBB.
+    Rgb(u32),
 }
 
 /// A paint at an opacity.
@@ -490,6 +546,7 @@ fn d2d_colour(tint: Tint) -> D2D1_COLOR_F {
         Paint::Black => 0,
         Paint::White => 0xFF_FF_FF,
         Paint::Token(token) => colour(token),
+        Paint::Rgb(rgb) => rgb,
         // SAFETY: a plain read of a system colour, GDI's 0x00BBGGRR.
         Paint::System(index) => {
             let bgr = unsafe { GetSysColor(index) };
@@ -775,6 +832,22 @@ fn draw(
             .find(|(part, _)| *part == Part::Button(Command::Resume))
             .map(|(_, at)| play(factory, at, unit))
             .transpose()?;
+        let paused = scene.model.as_ref().is_some_and(|model| model.paused);
+        let mascot = layout
+            .parts
+            .iter()
+            .find(|(part, _)| *part == Part::Mascot)
+            .map(|(_, at)| {
+                Mascot::new(
+                    factory,
+                    &target,
+                    at,
+                    pose(scene.look, paused),
+                    scene.contrast,
+                    palette.dot,
+                )
+            })
+            .transpose()?;
         let outline_width = if scene.look == Look::Rest {
             size.rest_outline_dip
         } else {
@@ -810,6 +883,11 @@ fn draw(
         );
         for &(part, at) in &layout.parts {
             match part {
+                Part::Mascot => {
+                    if let Some(mascot) = &mascot {
+                        mascot.draw(&target, &round);
+                    }
+                }
                 Part::Dot => {
                     target.FillRoundedRectangle(&rounded(at, (at.right - at.left) / 2.0), &dot)
                 }
@@ -911,6 +989,221 @@ fn draw(
             }
         }
         target.EndDraw(None, None)
+    }
+}
+
+/// The mascot for one draw, in the window's pixels: her body, its brush, her eyes and her light, made before
+/// `BeginDraw`.
+struct Mascot {
+    body: ID2D1PathGeometry,
+    skin: ID2D1Brush,
+    eyes: Vec<Eye>,
+    eye: ID2D1SolidColorBrush,
+    lights: Vec<(D2D1_ELLIPSE, ID2D1SolidColorBrush)>,
+}
+
+impl Mascot {
+    /// Her frame fitted in `at`, as the Mac's island draws her (docs/brand/motion.md): the base file's gradient corner
+    /// to corner of her body, the brand's `eyes`, and the light in the dot's colour, `recording` or `muted`, at each
+    /// circle's own opacity. In a contrast theme her body takes the window-text colour and her eyes the window colour,
+    /// so she reads as the theme's text does.
+    fn new(
+        factory: &ID2D1Factory,
+        target: &ID2D1DCRenderTarget,
+        at: &D2D_RECT_F,
+        pose: Pose,
+        contrast: bool,
+        dot: Tint,
+    ) -> windows::core::Result<Mascot> {
+        let frame = mascot::frame(
+            art(),
+            pose,
+            false,
+            f64::from(at.right - at.left),
+            f64::from(at.bottom - at.top),
+        );
+        let (dx, dy) = (f64::from(at.left), f64::from(at.top));
+        let shift = |p: mascot::Point| mascot::Point {
+            x: p.x + dx,
+            y: p.y + dy,
+        };
+        let solid = |tint: Tint| -> windows::core::Result<ID2D1SolidColorBrush> {
+            // SAFETY: a plain brush of this target.
+            unsafe { target.CreateSolidColorBrush(&d2d_colour(tint), None) }
+        };
+        let opaque = |index| Tint {
+            paint: Paint::System(index),
+            alpha: 1.0,
+        };
+        let skin: ID2D1Brush = if contrast {
+            solid(opaque(COLOR_WINDOWTEXT))?.cast()?
+        } else {
+            let stops: Vec<D2D1_GRADIENT_STOP> = frame
+                .stops
+                .iter()
+                .map(|stop| D2D1_GRADIENT_STOP {
+                    position: stop.offset as f32,
+                    color: d2d_colour(Tint {
+                        paint: Paint::Rgb(hex_colour(&stop.color).unwrap_or_default()),
+                        alpha: 1.0,
+                    }),
+                })
+                .collect();
+            let (start, end) = (shift(frame.gradient.0), shift(frame.gradient.1));
+            // SAFETY: plain resource calls of this target; the stops outlive the call.
+            unsafe {
+                let collection = target.CreateGradientStopCollection(
+                    &stops,
+                    D2D1_GAMMA_2_2,
+                    D2D1_EXTEND_MODE_CLAMP,
+                )?;
+                target
+                    .CreateLinearGradientBrush(
+                        &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                            startPoint: vector(start),
+                            endPoint: vector(end),
+                        },
+                        None,
+                        &collection,
+                    )?
+                    .cast()?
+            }
+        };
+        let eye = if contrast {
+            solid(opaque(COLOR_WINDOW))?
+        } else {
+            solid(Tint {
+                paint: Paint::Rgb(token_in("brand", "eyes")),
+                alpha: 1.0,
+            })?
+        };
+        let lights = frame
+            .lights
+            .iter()
+            .map(|light| {
+                let brush = solid(Tint {
+                    paint: dot.paint,
+                    alpha: light.opacity as f32,
+                })?;
+                let radius = light.radius as f32;
+                Ok((
+                    D2D1_ELLIPSE {
+                        point: vector(shift(light.center)),
+                        radiusX: radius,
+                        radiusY: radius,
+                    },
+                    brush,
+                ))
+            })
+            .collect::<windows::core::Result<_>>()?;
+        let eyes = frame
+            .eyes
+            .iter()
+            .map(|eye| match *eye {
+                Eye::Open { center, radius } => Eye::Open {
+                    center: shift(center),
+                    radius,
+                },
+                Eye::Closed { from, to, width } => Eye::Closed {
+                    from: shift(from),
+                    to: shift(to),
+                    width,
+                },
+            })
+            .collect();
+        Ok(Mascot {
+            body: path(factory, &frame.body, shift)?,
+            skin,
+            eyes,
+            eye,
+            lights,
+        })
+    }
+
+    fn draw(&self, target: &ID2D1DCRenderTarget, round: &ID2D1StrokeStyle) {
+        // SAFETY: between BeginDraw and EndDraw, with objects of this target and factory.
+        unsafe {
+            target.FillGeometry(&self.body, &self.skin, None);
+            for eye in &self.eyes {
+                match *eye {
+                    Eye::Open { center, radius } => target.FillEllipse(
+                        &D2D1_ELLIPSE {
+                            point: vector(center),
+                            radiusX: radius as f32,
+                            radiusY: radius as f32,
+                        },
+                        &self.eye,
+                    ),
+                    Eye::Closed { from, to, width } => {
+                        target.DrawLine(vector(from), vector(to), &self.eye, width as f32, round)
+                    }
+                }
+            }
+            for (light, brush) in &self.lights {
+                target.FillEllipse(light, brush);
+            }
+        }
+    }
+}
+
+fn vector(p: mascot::Point) -> Vector2 {
+    Vector2 {
+        X: p.x as f32,
+        Y: p.y as f32,
+    }
+}
+
+/// A path of the mascot as a Direct2D geometry, each point moved by `shift`.
+fn path(
+    factory: &ID2D1Factory,
+    commands: &[PathCommand],
+    shift: impl Fn(mascot::Point) -> mascot::Point,
+) -> windows::core::Result<ID2D1PathGeometry> {
+    let at = |p| vector(shift(p));
+    // SAFETY: plain geometry calls on objects made here; every figure begun is ended, and the sink is closed before
+    // the geometry is used.
+    unsafe {
+        let geometry = factory.CreatePathGeometry()?;
+        let sink = geometry.Open()?;
+        let mut open = false;
+        for command in commands {
+            match *command {
+                PathCommand::Move(p) => {
+                    if open {
+                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    }
+                    sink.BeginFigure(at(p), D2D1_FIGURE_BEGIN_FILLED);
+                    open = true;
+                }
+                PathCommand::Line(p) => sink.AddLine(at(p)),
+                PathCommand::Quad { control, to } => {
+                    sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT {
+                        point1: at(control),
+                        point2: at(to),
+                    })
+                }
+                PathCommand::Cubic {
+                    control1,
+                    control2,
+                    to,
+                } => sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                    point1: at(control1),
+                    point2: at(control2),
+                    point3: at(to),
+                }),
+                PathCommand::Close => {
+                    if open {
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        open = false;
+                    }
+                }
+            }
+        }
+        if open {
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        }
+        sink.Close()?;
+        Ok(geometry)
     }
 }
 
@@ -2112,8 +2405,8 @@ impl IInvokeProvider_Impl for Button_Impl {
 mod tests {
     use super::{
         Command, Island, Layout, Look, Model, Paint, Part, Scene, Size, Surface, Tint, clock,
-        colour, contrast, dot, hit, index, label, layout, look, make_window, model, name, palette,
-        render, shown, size, toggle,
+        colour, contrast, d2d_colour, dot, hit, index, label, layout, look, make_window, model,
+        name, palette, render, shown, size, toggle,
     };
     use crate::strings::s;
     use delia_audio::TrackStatus;
@@ -2281,6 +2574,7 @@ mod tests {
             Paint::Black => "black".to_string(),
             Paint::White => "white".to_string(),
             Paint::Token(token) => token.to_string(),
+            Paint::Rgb(rgb) => format!("#{rgb:06X}"),
             Paint::System(index) => system
                 .iter()
                 .find(|(known, _)| *known == index)
@@ -2291,6 +2585,7 @@ mod tests {
 
     fn part_name(part: Part) -> String {
         match part {
+            Part::Mascot => "mascot".into(),
             Part::Dot => "dot".into(),
             Part::Clock => "clock".into(),
             Part::Button(command) => command_name(command),
@@ -2849,6 +3144,32 @@ mod tests {
                 assert!(
                     text.left >= layout.capsule.left && text.right <= layout.capsule.right,
                     "{file}: clock"
+                );
+            }
+            // The mascot's body below her eyes is opaque: her gradient's warm colour, or the theme's text colour.
+            if let Some(&(_, at)) = layout.parts.iter().find(|(part, _)| *part == Part::Mascot) {
+                let (x, _) = centre(at);
+                let [b, g, r, a] = pixel(bytes, width, x, at.top + (at.bottom - at.top) * 0.75);
+                assert_eq!(a, 255, "{file}: mascot");
+                if scene.contrast {
+                    let text = d2d_colour(Tint {
+                        paint: Paint::System(COLOR_WINDOWTEXT),
+                        alpha: 1.0,
+                    });
+                    let channel = |c: f32| (c * 255.0).round() as u8;
+                    assert_eq!(
+                        [r, g, b],
+                        [channel(text.r), channel(text.g), channel(text.b)],
+                        "{file}: mascot"
+                    );
+                } else {
+                    assert!(r > g && g > b, "{file}: mascot {r} {g} {b}");
+                }
+            } else {
+                assert_eq!(
+                    scene.look,
+                    Look::Rest,
+                    "{file}: the open capsule shows the mascot"
                 );
             }
             // A button under the pointer shows a fill inside its disc, beside its icon.

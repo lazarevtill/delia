@@ -1,0 +1,73 @@
+{
+  "files": [
+    {
+      "file": "delia-base.svg",
+      "pathCount": 2,
+      "viewBox": [0, 0, 128, 128],
+      "paths": [{"id": "body", "commands": 7}, {"id": "bottom-wave", "commands": 4}],
+      "circles": [{"center": [48, 72], "radius": 4.5}, {"center": [80, 72], "radius": 4.5}],
+      "stops": [{"offset": 0, "color": "#FF8575"}, {"offset": 1, "color": "#FFC49B"}],
+      "transform": {"translate": [0, 0], "scale": 1}
+    },
+    {
+      "file": "delia-recording.svg",
+      "pathCount": 1,
+      "viewBox": [0, 0, 128, 128],
+      "circles": [
+        {"center": [48, 72], "radius": 4.5},
+        {"center": [80, 72], "radius": 4.5},
+        {"center": [64, 9], "radius": 7},
+        {"center": [64, 9], "radius": 3.2}
+      ],
+      "stops": [
+        {"offset": 0, "color": "#FF8575"},
+        {"offset": 1, "color": "#FFC49B"},
+        {"offset": 0, "color": "#1E1E26"},
+        {"offset": 1, "color": "#14141A"}
+      ],
+      "transform": {"translate": [4, 10], "scale": 0.9375}
+    },
+    {
+      "file": "delia-ready.svg",
+      "pathCount": 2,
+      "classes": [{"class": "check", "commands": 3}]
+    }
+  ],
+  "errors": [
+    {"name": "a relative command", "svg": "<svg viewBox=\"0 0 1 1\"><path d=\"m1 1\"/></svg>"},
+    {"name": "an arc", "svg": "<svg viewBox=\"0 0 1 1\"><path d=\"M1 1 A 1 1 0 0 0 2 2\"/></svg>"},
+    {"name": "a line with two points", "svg": "<svg viewBox=\"0 0 1 1\"><path d=\"M0 0L1 1 2 2\"/></svg>"},
+    {"name": "a number it cannot read", "svg": "<svg viewBox=\"0 0 1 1\"><path d=\"M0 x\"/></svg>"},
+    {"name": "a circle without a radius", "svg": "<svg viewBox=\"0 0 1 1\"><path d=\"M0 0Z\"/><circle cx=\"1\" cy=\"1\"/></svg>"},
+    {"name": "an unquoted attribute", "svg": "<svg viewBox=0><path d=\"M0 0Z\"/></svg>"},
+    {"name": "no path", "svg": "<svg viewBox=\"0 0 1 1\"></svg>"},
+    {"name": "no view box", "svg": "<svg><path d=\"M0 0Z\"/></svg>"},
+    {"name": "a transform on a path", "svg": "<svg viewBox=\"0 0 1 1\"><g><path transform=\"scale(2)\" d=\"M0 0Z\"/></g></svg>"},
+    {"name": "a second transform", "svg": "<svg viewBox=\"0 0 1 1\"><g transform=\"scale(2)\"><g transform=\"scale(2)\"><path d=\"M0 0Z\"/></g></g></svg>"}
+  ],
+  "transforms": [
+    {"transform": "translate(1 2) scale(.5)", "translate": [1, 2], "scale": 0.5},
+    {"transform": "scale(2)", "translate": [0, 0], "scale": 2},
+    {"transform": "translate(3,4)", "translate": [3, 4], "scale": 1}
+  ],
+  "badTransforms": [
+    "rotate",
+    "rotate(45)",
+    "matrix(1 0 0 1 0 0)",
+    "translate(1 2",
+    "translate(1 2)x",
+    "translate(1)",
+    "scale(2) translate(1 2)",
+    "translate(1 2) translate(1 2)",
+    ""
+  ],
+  "waves": [
+    {"name": "silence keeps the body", "level": 0, "commands": 7},
+    {
+      "name": "half the level lifts the wave halfway, the wave reversed and the shape closed",
+      "level": 0.5,
+      "commands": 9,
+      "ends": [[78.23, 113], [49.77, 107], [21.32, 110]]
+    }
+  ]
+}
