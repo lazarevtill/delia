@@ -44,3 +44,16 @@ import Testing
     #expect(!UIRunCheckRules.writeDiagnostic(Data("x".utf8), to: dir.appending(path: "gone/failed.txt"), failed: { codes.append($0) }))
     #expect(codes == ["ui-check-artifact-write"])
 }
+
+// spec: note R17: a check launch's Trash is a folder in its own data folder: a note goes there whole, and nothing reaches
+// the user's Trash
+@Test func aCheckLaunchTrashesIntoItsOwnDataFolder() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let note = root.appending(path: "notes/1000", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: note, withIntermediateDirectories: true)
+    try Data("{}".utf8).write(to: note.appending(path: "note.json"))
+    let moved = try #require(try checkTrash(root)(note))
+    #expect(moved == root.appending(path: "check-trash/1000", directoryHint: .isDirectory))
+    #expect(FileManager.default.fileExists(atPath: moved.appending(path: "note.json").path) && !FileManager.default.fileExists(atPath: note.path))
+}

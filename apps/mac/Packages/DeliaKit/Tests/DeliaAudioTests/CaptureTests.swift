@@ -1231,3 +1231,13 @@ final class StalledReportsForTest: @unchecked Sendable {
     _ = try await session.stop(at: mach_continuous_time())
 }
 }
+
+// spec: recording R42: a microphone read whose task is already cancelled (the island's card closed) asks the sound
+// system nothing more, the default devices included; it returns an empty read.
+@Test func aCancelledDeviceReadAsksTheSoundSystemNothing() async {
+    let read = await Task.detached { () -> AudioDevices in
+        withUnsafeCurrentTask { $0?.cancel() }
+        return readAudioDevices()
+    }.value
+    #expect(read == AudioDevices())
+}

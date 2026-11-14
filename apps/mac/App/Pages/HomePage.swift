@@ -205,6 +205,7 @@ private struct RecentNotes: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
+                .noteActions(row, library: library)
             }
         }
     }

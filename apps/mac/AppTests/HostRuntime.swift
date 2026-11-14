@@ -32,8 +32,10 @@ import SwiftUI
     let login: LaunchAtLogin
     /// The host is never the UI check's runtime.
     let synthetic = false
-    /// `list` stands in for the library's listing, and `removeRetainedFile` is the store's, so a test can hold either.
+    /// `list` stands in for the library's listing, and `noteWrite` and `removeRetainedFile` are the store's, so a test can
+    /// hold or count them.
     init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil, reconcileModels: Bool = true,
+         noteWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
          removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
          settingsWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
@@ -50,7 +52,7 @@ import SwiftUI
         guard let resources = Bundle(url: bundle) else { throw CocoaError(.fileNoSuchFile) }
         mascot = try MascotResources.load(resources)
         let config: CaptureConfig = try json("config/recording.json")
-        let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, removeRetainedFile: removeRetainedFile)
+        let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, atomicWrite: noteWrite, removeRetainedFile: removeRetainedFile)
         shortcuts = try json("config/shortcuts.json")
         let steps: ModelStepConfig = try json("config/model-steps-mac.json")
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)
@@ -67,12 +69,14 @@ import SwiftUI
         self.transcription = transcription
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
-        let art = mascot.art, colours = mascot.colours
+        let art = mascot.art, colours = mascot.colours, settings = appSettings
+        let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
+        self.microphones = microphones
         island = IslandController(presence: mascot.presence, actions: IslandActions(),
-                                  makeView: { AnyView(IslandView(island: $0, art: art, colours: colours)) })
+                                  makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
+                                                                 microphone: MicrophoneLine(list: microphones, settings: settings))) })
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                      island: island)
-        microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
     }
 }

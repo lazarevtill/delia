@@ -84,13 +84,14 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
     GetWindowRect, GetWindowThreadProcessId, IDC_ARROW, IsWindowVisible, KillTimer, LoadCursorW,
-    MA_NOACTIVATE, NONCLIENTMETRICSW, RegisterClassExW, SPI_GETHIGHCONTRAST,
+    MA_NOACTIVATE, NONCLIENTMETRICSW, PostMessageW, RegisterClassExW, SPI_GETHIGHCONTRAST,
     SPI_GETNONCLIENTMETRICS, SW_HIDE, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA,
-    UpdateLayeredWindow, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_GETOBJECT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_SETFOCUS, WM_SETTINGCHANGE, WM_TIMER,
-    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    SetTimer, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
+    SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE,
+    WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_GETOBJECT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_NCDESTROY, WM_SETFOCUS, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, implement, w};
 use windows_core::IUnknownImpl;
@@ -708,10 +709,14 @@ fn clock_text(text: &str, scale: f32, size: &Size) -> windows::core::Result<IDWr
     }
 }
 
-/// Draws a scene: the clock measured first, as its longest word can widen the capsule and its lines lengthen it,
-/// then the layout, then the pixels. Every Direct2D and DirectWrite object is made for this draw and released after
-/// it.
-fn render(scene: &Scene, size: &Size) -> windows::core::Result<(Layout, Pixels)> {
+/// Draws a scene with `factory`: the clock measured first, as its longest word can widen the capsule and its lines
+/// lengthen it, then the layout, then the pixels. Every other Direct2D and DirectWrite object is made for this draw
+/// and released after it.
+fn render(
+    scene: &Scene,
+    size: &Size,
+    factory: &ID2D1Factory,
+) -> windows::core::Result<(Layout, Pixels)> {
     let scale = scene.dpi as f32 / 96.0;
     let model = scene
         .model
@@ -753,6 +758,7 @@ fn render(scene: &Scene, size: &Size) -> windows::core::Result<(Layout, Pixels)>
         palette(scene.contrast, scene.look, paused, size),
         text.as_ref(),
         size,
+        factory,
     )?;
     Ok((layout, pixels))
 }
@@ -766,12 +772,12 @@ fn draw(
     palette: Palette,
     text: Option<&IDWriteTextLayout>,
     size: &Size,
+    factory: &ID2D1Factory,
 ) -> windows::core::Result<()> {
     let scale = scene.dpi as f32 / 96.0;
     // SAFETY: plain Direct2D calls on objects made here; every brush, stroke style and geometry is made before
     // BeginDraw, so every BeginDraw reaches its EndDraw.
     unsafe {
-        let factory: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
         // The software target at 96 DPI: the layout is in pixels already. A hardware target's Direct3D device costs
         // tens of megabytes for a few thousand pixels (docs/platforms/windows.md).
         let target: ID2D1DCRenderTarget =
@@ -824,7 +830,7 @@ fn draw(
             .parts
             .iter()
             .find(|(part, _)| *part == Part::Button(Command::Resume))
-            .map(|(_, at)| play(&factory, at, unit))
+            .map(|(_, at)| play(factory, at, unit))
             .transpose()?;
         let paused = scene.model.as_ref().is_some_and(|model| model.paused);
         let mascot = layout
@@ -833,7 +839,7 @@ fn draw(
             .find(|(part, _)| *part == Part::Mascot)
             .map(|(_, at)| {
                 Mascot::new(
-                    &factory,
+                    factory,
                     &target,
                     at,
                     pose(scene.look, paused),
@@ -1360,6 +1366,8 @@ const CLASS: PCWSTR = w!("DeliaPill");
 const GRACE: usize = 1;
 /// The message Explorer sends the pill as an appbar, for a full-screen app on its monitor.
 const APPBAR: u32 = WM_APP + 1;
+/// The pill's own message that runs a button's command, its index in `Command::ALL` in `wParam`.
+const RUN: u32 = WM_APP + 2;
 
 /// What the window holds, behind its `GWLP_USERDATA` from `create` until `WM_NCDESTROY`.
 struct State {
@@ -1386,6 +1394,10 @@ struct State {
     appbar: bool,
     /// The UI Automation root, made at the first `WM_GETOBJECT` that asks for it.
     root: Option<IRawElementProviderSimple>,
+    /// Kept while the pill is open or recording, where it draws up to once a second: a factory made for each draw
+    /// costs milliseconds of the software rasterizer's setup. Released at rest, where the pill draws seldom and the
+    /// factory's memory would stay with it (docs/platforms/windows.md).
+    factory: Option<ID2D1Factory>,
 }
 
 impl State {
@@ -1436,7 +1448,6 @@ impl Window {
     fn create(app: &AppHandle, model: Option<&Model>) -> windows::core::Result<Window> {
         // SAFETY: no module name asks for this program's own module.
         let instance: HINSTANCE = unsafe { GetModuleHandleW(None)? }.into();
-        register(instance)?;
         let (work, dpi) = primary_work_area()?;
         // UI Automation calls the provider through COM on this thread's apartment (`ProviderOptions_UseComThreading`),
         // so the main thread is a single-threaded one, as tao and WebView2 make it too. Already so is S_FALSE, kept
@@ -1449,24 +1460,7 @@ impl Window {
                 &[("hresult", &(apartment.0 as u32))],
             );
         }
-        // SAFETY: the class is registered, and the strings outlive the call. No WS_VISIBLE: the first draw shows it,
-        // without activation; its place and size come with that draw.
-        let hwnd = unsafe {
-            CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-                CLASS,
-                &HSTRING::from(name(model)),
-                WS_POPUP,
-                0,
-                0,
-                0,
-                0,
-                None,
-                None,
-                Some(instance),
-                None,
-            )?
-        };
+        let hwnd = make_window(instance, &name(model))?;
         // From here on, an error destroys the window.
         let window = Window { hwnd };
         let state = Box::new(RefCell::new(State {
@@ -1486,6 +1480,7 @@ impl Window {
             name: name(model),
             appbar: false,
             root: None,
+            factory: None,
         }));
         // SAFETY: the window is alive; WM_NCDESTROY takes the box back.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as isize) };
@@ -1519,6 +1514,39 @@ impl Surface for Window {
         }
         redraw(self.hwnd);
     }
+}
+
+/// The pill's window, hidden until its first draw shows it without activation, with its place and size, and left out
+/// of screen capture and sharing (R40).
+fn make_window(instance: HINSTANCE, title: &str) -> windows::core::Result<HWND> {
+    register(instance)?;
+    // SAFETY: the class is registered, and the strings outlive the call.
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            CLASS,
+            &HSTRING::from(title),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance),
+            None,
+        )?
+    };
+    // A top-level window of this process, as the call requires. It fails without desktop composition; the pill still
+    // shows then, and the log says so.
+    // SAFETY: the window was just made on this thread.
+    if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) } {
+        log(
+            "the pill could not be left out of screen capture",
+            &[("hresult", &(e.code().0 as u32))],
+        );
+    }
+    Ok(hwnd)
 }
 
 fn appbar(hwnd: HWND) -> APPBARDATA {
@@ -1579,10 +1607,27 @@ fn redraw(hwnd: HWND) {
     let Some(cell) = state_of(hwnd) else {
         return;
     };
-    let Ok(scene) = cell.try_borrow().map(|state| state.scene()) else {
+    let Ok((scene, kept)) = cell
+        .try_borrow()
+        .map(|state| (state.scene(), state.factory.clone()))
+    else {
         return;
     };
-    let (layout, pixels) = match render(&scene, size()) {
+    // SAFETY: a plain factory call.
+    let factory = match kept.map_or_else(
+        || unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) },
+        Ok,
+    ) {
+        Ok(factory) => factory,
+        Err(e) => {
+            log(
+                "could not draw the pill",
+                &[("hresult", &(e.code().0 as u32))],
+            );
+            return;
+        }
+    };
+    let (layout, pixels) = match render(&scene, size(), &factory) {
         Ok(drawn) => drawn,
         Err(e) => {
             log(
@@ -1639,6 +1684,7 @@ fn redraw(hwnd: HWND) {
     let expanded = scene.look != Look::Rest;
     let old_name = std::mem::replace(&mut state.name, new_name.clone());
     state.layout = Some(layout);
+    state.factory = expanded.then_some(factory);
     let want = shown(recording, state.full_screen);
     let root = state.root.clone();
     drop(state);
@@ -1719,11 +1765,25 @@ fn point(lparam: LPARAM) -> (f32, f32) {
     (f32::from(x), f32::from(y))
 }
 
-/// Runs a button's command as the tray menu runs it (R36, R37), after this message: Open makes the main window, which
-/// runs messages while WebView2 starts, and UI Automation's Invoke must return at once.
-fn run(app: &AppHandle, command: Command) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || tray::run(&handle, command));
+/// Runs a button's command as the tray menu runs it (R36, R37), once the message or call in progress has returned:
+/// it posts the pill `RUN`. Open makes the main window, which runs messages while WebView2 starts, and UI Automation's
+/// Invoke must return at once.
+fn run(hwnd: HWND, command: Command) {
+    // SAFETY: a plain post to this thread's own window.
+    if let Err(e) = unsafe { PostMessageW(Some(hwnd), RUN, WPARAM(index(command)), LPARAM(0)) } {
+        log(
+            "could not run the pill's command",
+            &[("hresult", &(e.code().0 as u32))],
+        );
+    }
+}
+
+/// A command's place in `Command::ALL`, which `RUN` carries.
+fn index(command: Command) -> usize {
+    Command::ALL
+        .iter()
+        .position(|c| *c == command)
+        .expect("every command is in Command::ALL")
 }
 
 /// The pointer moved over the pill: it opens, the leave is watched, a close grace in progress ends, and the button
@@ -1826,7 +1886,6 @@ fn released(hwnd: HWND, x: f32, y: f32) {
     };
     let pressed = state.pressed.take();
     let over = state.layout.as_ref().and_then(|layout| hit(layout, x, y));
-    let app = state.app.clone();
     drop(state);
     // SAFETY: plain call on this thread; WM_CAPTURECHANGED finds nothing pressed any more.
     unsafe {
@@ -1834,7 +1893,7 @@ fn released(hwnd: HWND, x: f32, y: f32) {
     }
     if let Some(command) = pressed {
         if over == Some(command) {
-            run(&app, command);
+            run(hwnd, command);
         }
         redraw(hwnd);
     }
@@ -1858,6 +1917,34 @@ fn full_screen(hwnd: HWND, on: bool) {
     if changed {
         redraw(hwnd);
     }
+}
+
+/// Explorer started again: the old registration is removed, the pill registers again, and any full-screen app is
+/// forgotten, as Explorer tells of the next one.
+fn appbar_again(hwnd: HWND) {
+    let Some(cell) = state_of(hwnd) else {
+        return;
+    };
+    let Ok(mut state) = cell.try_borrow_mut() else {
+        return;
+    };
+    let mut bar = appbar(hwnd);
+    // SAFETY: the data is an APPBARDATA of its own size, naming this window, alive on this thread.
+    state.appbar = unsafe {
+        if state.appbar {
+            SHAppBarMessage(ABM_REMOVE, &mut bar);
+        }
+        SHAppBarMessage(ABM_NEW, &mut bar) != 0
+    };
+    if !state.appbar {
+        log(
+            "the pill will not hide for a full-screen app: no appbar",
+            &[],
+        );
+    }
+    state.full_screen = false;
+    drop(state);
+    redraw(hwnd);
 }
 
 /// The UI Automation root, made at the first request.
@@ -1949,6 +2036,20 @@ unsafe extern "system" fn window_proc(
         }
         APPBAR if wparam.0 as u32 == ABN_FULLSCREENAPP => {
             full_screen(hwnd, lparam.0 != 0);
+            return LRESULT(0);
+        }
+        RUN => {
+            let app = state_of(hwnd)
+                .and_then(|cell| cell.try_borrow().ok())
+                .map(|state| state.app.clone());
+            if let (Some(app), Some(&command)) = (app, Command::ALL.get(wparam.0)) {
+                tray::run(&app, command);
+            }
+            return LRESULT(0);
+        }
+        // Explorer started again, as after a crash, and its appbars are gone.
+        m if m == tray::taskbar_created() => {
+            appbar_again(hwnd);
             return LRESULT(0);
         }
         // UI Automation asks for the provider with the object id in the low 32 bits.
@@ -2295,8 +2396,7 @@ impl IInvokeProvider_Impl for Button_Impl {
     /// The same command as a click, run after this call returns.
     fn Invoke(&self) -> windows::core::Result<()> {
         self.at()?;
-        let app = with_state(self.hwnd, |state| state.app.clone())?;
-        run(&app, self.command);
+        run(HWND(self.hwnd as _), self.command);
         Ok(())
     }
 }
@@ -2305,8 +2405,8 @@ impl IInvokeProvider_Impl for Button_Impl {
 mod tests {
     use super::{
         Command, Island, Layout, Look, Model, Paint, Part, Scene, Size, Surface, Tint, clock,
-        colour, contrast, d2d_colour, dot, hit, label, layout, look, model, name, palette, render,
-        shown, size, toggle,
+        colour, contrast, d2d_colour, dot, hit, index, label, layout, look, make_window, model,
+        name, palette, render, shown, size, toggle,
     };
     use crate::strings::s;
     use delia_audio::TrackStatus;
@@ -2320,6 +2420,11 @@ mod tests {
     use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
     use windows::Win32::Graphics::Gdi::{
         COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT,
+    };
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyWindow, GWL_EXSTYLE, GetWindowDisplayAffinity, GetWindowLongPtrW,
+        WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     };
 
     /// `shared/fixtures/recording/island.json`, read strictly: an unknown key or a missing one fails.
@@ -2877,6 +2982,38 @@ mod tests {
         assert!(island.surface.is_none());
     }
 
+    // spec: recording R40
+    #[test]
+    fn every_command_a_button_posts_comes_back_from_its_index() {
+        for command in Command::ALL {
+            assert_eq!(Command::ALL.get(index(command)), Some(&command));
+        }
+    }
+
+    // spec: recording R40
+    #[test]
+    fn the_window_is_layered_never_activated_and_left_out_of_screen_capture() {
+        // SAFETY: plain calls on a window this test makes, never shows and destroys.
+        unsafe {
+            let instance = GetModuleHandleW(None).unwrap().into();
+            let hwnd = make_window(instance, "pill test").unwrap();
+            let styles = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+            let mut affinity = 0;
+            let read = GetWindowDisplayAffinity(hwnd, &mut affinity);
+            DestroyWindow(hwnd).unwrap();
+            read.unwrap();
+            for style in [
+                WS_EX_LAYERED,
+                WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW,
+                WS_EX_TOPMOST,
+            ] {
+                assert_ne!(styles & style.0, 0, "{style:?}");
+            }
+            assert_eq!(affinity, WDA_EXCLUDEFROMCAPTURE.0);
+        }
+    }
+
     /// The cargo target folder: `CARGO_TARGET_DIR`, else the one this test runs from.
     fn target_dir() -> PathBuf {
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(
@@ -2964,8 +3101,12 @@ mod tests {
             ),
             ("open-100", scene(Look::Open, None, None, false, 96)),
         ];
+        // SAFETY: a plain factory call.
+        let factory =
+            unsafe { super::D2D1CreateFactory(super::D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }
+                .unwrap();
         for (file, scene) in &looks {
-            let (layout, pixels) = render(scene, size()).unwrap();
+            let (layout, pixels) = render(scene, size(), &factory).unwrap();
             let bytes = pixels.bytes();
             let width = pixels.width;
             assert_eq!(

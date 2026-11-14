@@ -18,7 +18,9 @@ struct NotesPage: View {
             // groupByDay joins every note of a day under one section, so a day never has two.
             ForEach(library.groups) { group in
                 Section(dayTitle(group.day)) {
-                    ForEach(group.ids.compactMap { rows[$0] }) { row in NoteRow(row: row).padding(.vertical, 3).tag(row.id) }
+                    ForEach(group.ids.compactMap { rows[$0] }) { row in
+                        NoteRow(row: row).padding(.vertical, 3).tag(row.id).noteActions(row, library: library)
+                    }
                 }
             }
             if library.unreadable > 0 { Text(S.noteUnreadable(String(library.unreadable))).foregroundStyle(.secondary) }

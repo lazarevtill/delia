@@ -1,4 +1,4 @@
-// The Mac diarizer (docs/specs/recording.md R33, docs/specs/voice-prints.md R1, R2, R6): sherpa-onnx 2.0.0's
+// The Mac diarizer (docs/specs/recording.md R33, docs/specs/voice-prints.md R1, R2, R6): sherpa-onnx 2.0.1's
 // pyannote segmentation 3.0 and CAM++ embedding, the Windows diarizer's two files, on the CPU through the C API.
 import Foundation
 import CryptoKit

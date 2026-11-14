@@ -142,7 +142,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    const ALL: [Command; 7] = [
+    pub(crate) const ALL: [Command; 7] = [
         Command::Record,
         Command::Stop,
         Command::Pause,
@@ -577,7 +577,7 @@ pub(crate) fn run(app: &AppHandle, command: Command) {
 }
 
 /// The message Explorer broadcasts when it starts, as after a crash.
-fn taskbar_created() -> u32 {
+pub(crate) fn taskbar_created() -> u32 {
     static MESSAGE: OnceLock<u32> = OnceLock::new();
     // SAFETY: the name is a NUL-terminated literal.
     *MESSAGE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) })

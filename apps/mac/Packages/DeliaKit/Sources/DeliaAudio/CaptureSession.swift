@@ -33,7 +33,8 @@ public actor CaptureSession {
     public nonisolated let clock: CaptureClock
     private let config: CaptureConfig
     private let name: String
-    private let recordingID: String
+    /// The note this capture records into; the app keeps a failed capture's note from the Trash while the capture is held.
+    public nonisolated let recordingID: String
     private let generation: String
     private let writer: CaptureWriter
     private let changed: @Sendable (CaptureSnapshot) async -> Void

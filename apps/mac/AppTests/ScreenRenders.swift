@@ -30,9 +30,13 @@ import Testing
     }
 }
 
-/// The main window as the app makes it, or with `settings` a small window sized to Settings' content.
-@MainActor private func shoot(_ view: some View, _ name: String, to folder: URL, settings: Bool = false) async throws {
+/// The main window as the app makes it, or with `settings` a small window sized to Settings' content. `before` runs before
+/// each window opens; `act` runs once it is drawn and returns the windows it opened, a sheet or a popover, which are
+/// drawn too, as `<name>-<scheme>-<n>.png`.
+@MainActor private func shoot(_ view: some View, _ name: String, to folder: URL, settings: Bool = false, before: () -> Void = {},
+                              act: (NSWindow) async throws -> [NSWindow] = { _ in [] }) async throws {
     for (scheme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+        before()
         let host = NSHostingView(rootView: view)
         let window = settings ? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 400), styleMask: [.titled, .closable],
                                          backing: .buffered, defer: false) : makeMainWindow(host)
@@ -44,7 +48,12 @@ import Testing
         try await settle()
         if settings { window.setContentSize(NSSize(width: 480, height: max(200, host.fittingSize.height) + 24)); try await settle(10) }
         let language = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "-ru" : ""
+        let opened = try await act(window)
+        try await settle(10) // what `act` changed is drawn
         try image(window).write(to: folder.appending(path: "\(name)-\(scheme)\(language).png"))
+        for (index, other) in opened.enumerated() {
+            try image(other).write(to: folder.appending(path: "\(name)-\(scheme)\(language)-\(index + 1).png"))
+        }
         window.close()
     }
 }
@@ -64,10 +73,10 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     let runtime = try AppRuntime(dir: dir, reconcileModels: false) // no model is checked or fetched
     if welcomed { runtime.appSettings.keep { $0.welcomed = true } }
     let store = runtime.recording.store
-    let me = NoteSpeaker(id: "me", name: S.notesSpeakerMe(), color: 0, isMe: true), anna = NoteSpeaker(id: "s1", name: "Anna", color: 1, isMe: false)
-    let lines = [("me", "Morning, Anna. Shall we start with the launch plan?"), ("s1", "Yes. The beta goes out on Thursday to the first forty people."),
-                 ("me", "Good. Who is writing the welcome email?"), ("s1", "I am, and I'll send you a draft tomorrow."),
-                 ("me", "Great. Then the only open question is the pricing page."), ("s1", "Let's keep it simple: one plan for now.")]
+    let me = NoteSpeaker(id: "me", name: S.notesSpeakerMe(), color: 0, isMe: true), anna = NoteSpeaker(id: "p2", name: "Anna", color: 1, isMe: false)
+    let lines = [("me", "Morning, Anna. Shall we start with the launch plan?"), ("p2", "Yes. The beta goes out on Thursday to the first forty people."),
+                 ("me", "Good. Who is writing the welcome email?"), ("p2", "I am, and I'll send you a draft tomorrow."),
+                 ("me", "Great. Then the only open question is the pricing page."), ("p2", "Let's keep it simple: one plan for now.")]
     let notes: [(String, String, NoteStatus)] = [("Weekly planning with Anna", "2026-11-08 09:30", .ready), ("Design review", "2026-11-08 11:00", .ready),
         ("Call with the bakery", "2026-11-07 16:15", .ready), ("Interview: product designer", "2026-11-07 10:00", .ready),
         ("1:1 with Sam", "2026-11-06 14:00", .ready), ("Kickoff", "2026-11-06 09:00", .ready)]
@@ -155,9 +164,87 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     try await settle(10)
     try await shoot(window(rest), "11-note", to: folder)
 
+    // The note's own changes (note R17 to R20), each started through the page's own accessibility actions: the title being
+    // edited, Rename speaker's field, a line being edited, and Move to Trash's question.
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    let first = try #require(rest.library.rows.first)
+    try await shoot(window(rest), "11a-note-title", to: folder, before: { rest.library.focusTitle = first.id })
+    try await shoot(window(rest), "11b-note-speaker", to: folder, act: { w in
+        #expect(performAccessibilityAction(w, label: "0:07", action: S.noteSpeakerRename()))
+        try await settle(20)
+        return NSApp.windows.filter { $0 !== w && $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
+    })
+    try await shoot(window(rest), "11c-note-line", to: folder, act: { w in
+        #expect(performAccessibilityAction(w, label: "0:14", action: S.noteLineEdit()))
+        return []
+    })
+    try await shoot(window(rest), "11d-note-trash", to: folder, before: { rest.library.trashAsked = first }, act: { w in
+        try await settle(20)
+        return [w.attachedSheet].compactMap { $0 }
+    })
+    rest.library.trashAsked = nil
+
     try await shoot(SettingsPage(runtime: rest), "12-settings", to: folder, settings: true)
     rest.setup.modelStart = { _ in true }
     rest.setup.start()
     rest.setup.modelAvailability("parakeet-ultra-coreml", state: .failed("model-load-or-download")) // a set lost after it was ready
     try await shoot(SettingsPage(runtime: rest), "13-settings-troubleshooting", to: folder, settings: true)
+}
+
+// The resting island for a person to look at (recording R42), opt-in with `DELIA_SCREENS` as above: at rest and with
+// its card open, over a light and a dark stand-in menu bar with a menu left of the notch and icons right of it, and the
+// hardware notch drawn above everything, as the hardware hides what is under it. The island's own panel is placed off
+// screen; its real view is drawn in a window of the test process. Only a screen with a notch has a resting island.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheRestingIslandForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let rt = try await runtime(root, "island")
+    let builtIn = AudioDevice(uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone", transport: "bltn", inputStreams: 1, aggregate: false)
+    let microphones = MicrophoneList(limit: 4, read: { AudioDevices(all: [builtIn], defaultInput: builtIn) })
+    let island = IslandController(presence: rt.mascot.presence, actions: IslandActions(), makeView: { _ in AnyView(EmptyView()) })
+    defer { island.keepAtRest(false) }
+    let screen = ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)
+    let notch = try #require(screen.notch)
+    island.pointer = { nil }; island.screens = { [screen] }
+    island.keepAtRest(true); island.visibilityChanged(true)
+    for hovered in [false, true] {
+        island.pointerInside(hovered)
+        let frame = hovered ? islandFrame(on: screen, side: island.side, pillGap: island.pillGap, pillHeight: island.pillHeight, cardHeight: island.cardHeight,
+                                           cardWidth: island.presence.hoverCardMinWidthPoints) : notch
+        for (scheme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            let light = scheme == "light"
+            let view = ZStack(alignment: .top) {
+                LinearGradient(colors: light ? [Color(white: 0.92), Color(red: 0.62, green: 0.78, blue: 0.95)] : [Color(white: 0.12), Color(red: 0.1, green: 0.16, blue: 0.32)],
+                               startPoint: .top, endPoint: .bottom)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Safari   File   Edit   View   History").padding(.leading, 12)
+                        Spacer()
+                        Text(Image(systemName: "wifi")) + Text("   ") + Text(Image(systemName: "battery.75percent")) + Text("   Wed 13:33")
+                    }
+                    .font(.system(size: 13)).foregroundStyle(light ? .black : .white)
+                    .frame(height: notch.height).background(light ? Color.white.opacity(0.75) : Color.black.opacity(0.45))
+                    Spacer()
+                }
+                IslandView(island: island, art: rt.mascot.art, colours: rt.mascot.colours, microphone: MicrophoneLine(list: microphones, settings: rt.appSettings))
+                    .frame(width: frame.width, height: frame.height)
+                // The hardware, above what is drawn under it.
+                UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8).fill(.black).frame(width: notch.width, height: notch.height)
+            }
+            .frame(width: 640, height: 240)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 240), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: appearance)
+            window.contentView = NSHostingView(rootView: view)
+            window.setFrameOrigin(NSPoint(x: -4000, y: 0))
+            window.orderFrontRegardless() // a window of the test process, off screen; no input
+            try await settle()
+            try image(window).write(to: folder.appending(path: "island-notch-\(hovered ? "hover" : "rest")-\(scheme).png"))
+            window.close()
+        }
+    }
+    island.pointerInside(false)
 }

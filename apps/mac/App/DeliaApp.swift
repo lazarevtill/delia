@@ -30,7 +30,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let saver: NoteSaver
     let liveVisibility: LiveVisibility
     let timings: AppTimings
-    /// The notch island: the recording while it runs, then notes-ready (Mac design 6).
+    /// The notch island: the recording while it runs, then notes-ready, then at rest (Mac design 6, recording R42).
     let island: IslandController
     /// `settings.json`, the Record/Stop shortcut's default and registration, and launch at login, which records its
     /// registration there (setup R18, R19).
@@ -80,7 +80,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let dir: DataDir
             if let candidate { dir = try DataDir.at(candidate) }
             else { dir = try DataDir.system(identifier: app.identifier) }
-            let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+            // A check launch's notes go to a Trash in its own data folder, never the user's.
+            let store = candidate == nil ? try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+                : try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, trashItem: checkTrash(dir.root))
             let appSettings = AppSettings(dir: dir)
             let permissions = PermissionController(config: config, name: app.displayName)
             let modelSteps: ModelStepConfig = try bundled("model-steps-mac")
@@ -107,10 +109,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
             let liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
-            // Open is set by the app delegate, which shows the window.
+            // Open and Record are set by the app delegate, which shows the window.
+            let microphones = MicrophoneList(limit: config.mac.microphoneChoices)
             let island = IslandController(presence: mascot.presence,
                 actions: IslandActions(stop: { recording.stop() }, pause: { recording.pause() }, resume: { recording.resume() }),
-                makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours)) })
+                makeView: { AnyView(IslandView(island: $0, art: mascot.art, colours: mascot.colours,
+                                               microphone: MicrophoneLine(list: microphones, settings: appSettings))) })
             island.levels = { try await recording.readLevels() }
             connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                          island: island)
@@ -121,7 +125,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts,
-                              microphones: MicrophoneList(limit: config.mac.microphoneChoices), login: login, synthetic: synthetic)
+                              microphones: microphones, login: login, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -161,8 +165,7 @@ private struct TrayItems: View {
     var body: some View {
         let last = library.lastCallID
         Button(S.trayLastNote()) { if let last { delegate.openNote(last) } }.disabled(last == nil)
-        // From the menu bar Delia may not be the active app, so the Settings window would open behind another.
-        Button(S.pageSettings()) { NSApp.activate(); openSettings() }
+        Button(S.pageSettings()) { delegate.showSettings(openSettings) }
     }
 }
 /// The solid art at rest and the recording art from Record to Stop, paused or not, as templates (recording R37).
@@ -176,6 +179,8 @@ private struct TrayLabel: View {
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow?
     private var instanceCheckTask: Task<Void, Never>?
+    /// Whether text has the cursor, for the menu's Move to Trash (note R17).
+    private var textFocus: TextFocus?
     private var observers: [NSObjectProtocol] = []
     func applicationDidFinishLaunching(_ notification: Notification) {
         let runtime = AppRuntime.shared
@@ -188,6 +193,7 @@ private struct TrayLabel: View {
             }
         })
         runtime.gate.install { [weak self] in self?.showWindow() }
+        textFocus = TextFocus(window: { [weak self] in NSApp.keyWindow ?? self?.window }) { runtime.ui.textFocused = $0 }
         let synthetic = runtime.synthetic
         if !synthetic { runtime.setup.start() }
         runtime.installHotKey()
@@ -200,11 +206,18 @@ private struct TrayLabel: View {
         runtime.install(Observed { runtime.liveVisibility.window(onScreen: runtime.ui.windowOnScreen) })
         // The island follows the recording feed; showing the same summary again changes nothing.
         runtime.island.actions.open = { [weak self] in self?.openNote($0) }
+        // Home's own Record; a failed start shows the window, where Home says why (recording R42).
+        runtime.island.actions.record = { [weak self] in
+            recordFromIsland(runtime.recording, library: runtime.library) { self?.showWindow() }
+        }
         if !synthetic {
             runtime.install(Observed {
                 if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }
                 else if runtime.island.recording != nil { runtime.island.hide() }
             })
+            // At rest at the notch once Get started was clicked; a check launch has none (recording R42).
+            let checkLaunch = isCheckLaunch(ProcessInfo.processInfo.arguments)
+            runtime.install(Observed { runtime.island.keepAtRest(!checkLaunch && runtime.appSettings.value.welcomed) })
         }
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {
@@ -242,7 +255,8 @@ private struct TrayLabel: View {
             if synthetic, let file = UserDefaults.standard.string(forKey: "DeliaUICheck") {
                 let outcome = await UIRunCheck.run(runtime: runtime, report: URL(filePath: file), scale: UserDefaults.standard.bool(forKey: "DeliaUIScale"),
                     config: { try bundled("mac-capture-checks") }, plain: { try bundled("plain-language") },
-                    show: { [weak self] in self?.showWindow() }, window: { [weak self] in self?.window })
+                    show: { [weak self] in self?.showWindow() }, window: { [weak self] in self?.window },
+                    settings: { [weak self] in self?.showSettings($0) })
                 exit(outcome.exitStatus)
             }
             #endif
@@ -293,6 +307,14 @@ private struct TrayLabel: View {
         }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
+        textFocus?.follow() // a new window, key or not
+    }
+    /// Settings from the menu bar, in front also while Delia has no window (setup R23): Delia becomes a regular app
+    /// first, as for its window, so Settings does not open behind another app's windows; closing it returns Delia to the
+    /// menu bar (`leaveDockIfNoWindowIsOpen`).
+    func showSettings(_ open: OpenSettingsAction) {
+        NSApp.setActivationPolicy(.regular); NSApp.unhide(nil)
+        open(); NSApp.activate()
     }
     /// Shows the window on note `id`, for the island and the menu's Open last note; a missing note ends in the page's
     /// error state.

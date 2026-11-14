@@ -37,6 +37,14 @@ struct MainWindow: View {
         .tint(hexColor(mode.accent))
         // ⌘N works on every page, so a New note that could not be saved says so whichever screen started it.
         .alert(S.appName(), isPresented: $library.newNoteFailed) {} message: { Text(S.noteNewFailed()) }
+        // Move to Trash, from any list, page or the menu bar, asks once (note R17).
+        .alert(library.trashAsked.map { S.noteTrashAsk($0.header.title) } ?? "",
+               isPresented: Binding(get: { library.trashAsked != nil }, set: { if !$0 { library.trashAsked = nil } }),
+               presenting: library.trashAsked) { row in
+            Button(S.noteTrash(), role: .destructive) { Task { await library.trash(row.id) } }
+            Button(S.noteCancel(), role: .cancel) {}
+        } message: { _ in Text(S.noteTrashDetail()) }
+        .alert(S.appName(), isPresented: $library.trashFailed) {} message: { Text(S.noteTrashFailed()) }
         .onAppear {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate()

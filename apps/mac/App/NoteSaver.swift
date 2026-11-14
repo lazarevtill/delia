@@ -1,5 +1,6 @@
 // My notes autosave (docs/specs/note.md R11, R12): versioned per-note buffers, one save at a time, only a successful
-// write acknowledges its revision, a failed one stays pending and is shown. Nothing runs when nothing is pending.
+// write acknowledges its revision, a failed one stays pending and is shown. Nothing runs when nothing is pending. The
+// user's one-click changes, a title, a speaker's name or a line's words (R18 to R20), go through the same chain.
 
 import DeliaCore
 import DeliaStore
@@ -30,7 +31,10 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
 
     /// What the editor shows for a note: the unsaved buffer wins over the stored body, so reopening never regresses.
     func text(for id: String, stored: String) -> String { buffers[id]?.text ?? stored }
-    var hasPending: Bool { buffers.values.contains { $0.revision != $0.saved } }
+    /// My notes not saved yet, or a change asked for and not yet saved or refused, which Quit waits for too.
+    var hasPending: Bool { changes > 0 || buffers.values.contains { $0.revision != $0.saved } }
+    /// The changes asked for whose save has not ended, counted when asked, before any suspension.
+    private(set) var changes = 0
 
     /// A keystroke; hydrating the editor with the stored text is not typing and does not call this.
     func typed(id: String, text: String) {
@@ -69,8 +73,27 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
                 if now.saved == now.revision { buffers[id] = nil } // typed again meanwhile: the loop saves it once more
             } catch {
                 appLog.error("my-notes-save-failed \((error as NSError).code, privacy: .public)")
-                failed.insert(id); tried.insert(id) // keep the buffer; the next keystroke or flush retries
+                tried.insert(id)
+                if buffers[id] != nil { failed.insert(id) } // keep the buffer; the next keystroke or flush retries
             }
         }
     }
+    /// A change the user made in one go (note R18 to R20), queued at once, so Quit counts it from the moment it is asked
+    /// for: saved after every save before it in the one chain, so two changes of one note never land out of order, and
+    /// published as written. The task gives the note as written, or nil when the save failed; the log keeps why.
+    @discardableResult func change(_ write: @escaping @MainActor () async throws -> StoredNote) -> Task<StoredNote?, Never> {
+        let previous = saving
+        changes += 1
+        let task = Task { () -> StoredNote? in
+            defer { changes -= 1 }
+            await previous?.value
+            do { let written = try await write(); saved(written); return written }
+            catch { appLog.error("note-change-failed \((error as NSError).code, privacy: .public)"); return nil }
+        }
+        saving = Task { _ = await task.value }
+        return task
+    }
+    /// The note went to the Trash (note R17): what was not saved yet of it is dropped, never written, and nothing says its
+    /// save failed.
+    func forget(_ id: String) { buffers[id] = nil; failed.remove(id) }
 }
