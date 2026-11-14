@@ -8,7 +8,7 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 
 | Area | Contents and documentation |
 |---|---|
-| `apps/windows/shell` | Startup, tray, setup, note commands, native export and generated strings. `build.rs` runs tauri-build; `src/main.rs` starts the library. [Windows](../platforms/windows.md). |
+| `apps/windows/shell` | Startup, tray, setup, note commands, native export and generated strings. `build.rs` runs tauri-build and has the linker embed `windows-app-manifest.xml` in every executable of the crate; `src/main.rs` starts the library. [Windows](../platforms/windows.md). |
 | `apps/windows/ui` | Svelte pages, Record control, setup and note view helpers, URL state, typed event shapes and generated strings. Tests cover helpers and event shapes. [Windows](../platforms/windows.md), [Strings](../development/strings.md). |
 | `apps/windows/scripts/check-all.mjs` | Shared checks, npm install and tests, type checks, Rust formatting, linting, tests and debug build. [Build](../operations/build.md). |
 | `apps/windows/scripts/test-counts.mjs` | Parses Cargo test output and metadata to reject a workspace package with no passed test. `apps/windows/scripts/test-counts.test.mjs` tests the parser. |

@@ -279,6 +279,13 @@
         "windows"
       ]
     },
+    "pill.name": {
+      "en": "Delia toolbar",
+      "ru": "Панель Delia",
+      "platforms": [
+        "windows"
+      ]
+    },
     "tray.source": {
       "en": "{0}: {1}",
       "ru": "{0}: {1}",
@@ -696,6 +703,13 @@
     "settings.launch-at-login.windows-off": {
       "en": "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.",
       "ru": "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка».",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.pill": {
+      "en": "Show the floating toolbar at the right edge of the screen",
+      "ru": "Показывать плавающую панель у правого края экрана",
       "platforms": [
         "windows"
       ]
