@@ -2,18 +2,21 @@
 //! R1, R7: which other processes hold the microphone now, the processes with an active capture session on an active
 //! capture device, and Windows' notifications when that may have changed: a capture device added, removed or changing
 //! state, a capture session made, and a capture session's state. A notification only calls the waker; the owner of
-//! the watch reads the sessions again, which registers for every session's notifications anew.
+//! the watch reads the sessions again, which registers for every session's notifications anew. A session Windows
+//! reports made is kept by the watch until it expires, as an enumeration may miss it once the notification's
+//! reference is released (`IAudioSessionEnumerator`'s remarks).
 
 use delia_core::log::log;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::{CloseHandle, PROPERTYKEY};
 use windows::Win32::Media::Audio::{
-    AudioSessionDisconnectReason, AudioSessionState, AudioSessionStateActive, DEVICE_STATE,
-    DEVICE_STATE_ACTIVE, EDataFlow, ERole, IAudioSessionControl, IAudioSessionControl2,
-    IAudioSessionEvents, IAudioSessionEvents_Impl, IAudioSessionManager2,
-    IAudioSessionNotification, IAudioSessionNotification_Impl, IMMDeviceEnumerator,
-    IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator, eCapture,
+    AudioSessionDisconnectReason, AudioSessionState, AudioSessionStateActive,
+    AudioSessionStateExpired, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole,
+    IAudioSessionControl, IAudioSessionControl2, IAudioSessionEvents, IAudioSessionEvents_Impl,
+    IAudioSessionManager2, IAudioSessionNotification, IAudioSessionNotification_Impl,
+    IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator,
+    eCapture,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, CO_MTA_USAGE_COOKIE, CoCreateInstance, CoDecrementMTAUsage, CoIncrementMTAUsage,
@@ -21,7 +24,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::core::{BOOL, GUID, Interface, PCWSTR, PWSTR, Ref, Result, implement};
+use windows::core::{BOOL, GUID, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result, implement};
 
 /// Called on a thread of Windows' own when the capture sessions may have changed.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -35,6 +38,8 @@ pub struct SessionWatch {
     managers: Vec<(IAudioSessionManager2, IAudioSessionNotification)>,
     /// Each capture session read last, with the client it calls when its state changes.
     sessions: Vec<(IAudioSessionControl, IAudioSessionEvents)>,
+    /// The capture sessions Windows reported made, kept until they expire.
+    made: Arc<Mutex<Vec<IAudioSessionControl>>>,
     /// Last, so it drops after everything that lives in the apartment.
     _mta: Mta,
 }
@@ -64,6 +69,7 @@ impl SessionWatch {
                 waker,
                 managers: Vec::new(),
                 sessions: Vec::new(),
+                made: Arc::default(),
                 _mta: mta,
             })
         }
@@ -75,8 +81,7 @@ impl SessionWatch {
     /// its removal calls the waker.
     pub fn holding(&mut self) -> Result<Vec<String>> {
         self.release();
-        let own = std::process::id();
-        let mut names = Vec::new();
+        let mut found = Vec::new();
         // SAFETY: COM calls on objects of this apartment; each client registered is kept until it is unregistered.
         unsafe {
             let devices = self
@@ -95,6 +100,7 @@ impl SessionWatch {
                 }
                 let made: IAudioSessionNotification = Made {
                     waker: Arc::clone(&self.waker),
+                    made: Arc::clone(&self.made),
                 }
                 .into();
                 if manager.RegisterSessionNotification(&made).is_err() {
@@ -104,35 +110,58 @@ impl SessionWatch {
                 let Ok(list) = manager.GetSessionEnumerator() else {
                     continue;
                 };
-                for at in 0..list.GetCount().unwrap_or(0) {
-                    let Ok(session) = list.GetSession(at) else {
-                        continue;
-                    };
-                    let events: IAudioSessionEvents = States {
-                        waker: Arc::clone(&self.waker),
-                    }
-                    .into();
-                    if session.RegisterAudioSessionNotification(&events).is_err() {
-                        continue;
-                    }
-                    self.sessions.push((session.clone(), events));
-                    // Read after the registration, so a change between them still calls the waker.
-                    if session.GetState() != Ok(AudioSessionStateActive) {
-                        continue;
-                    }
-                    let Some(pid) = session
-                        .cast::<IAudioSessionControl2>()
-                        .and_then(|session| session.GetProcessId())
-                        .ok()
-                        .filter(|&pid| pid != 0 && pid != own)
-                    else {
-                        continue;
-                    };
-                    if let Some(name) = process_name(pid)
-                        && !names.contains(&name)
-                    {
-                        names.push(name);
-                    }
+                found.extend(
+                    (0..list.GetCount().unwrap_or(0)).filter_map(|at| list.GetSession(at).ok()),
+                );
+            }
+        }
+        // The sessions reported made, which the enumeration may have missed; an expired one goes.
+        {
+            let mut made = self.made.lock().unwrap();
+            // SAFETY: a plain query of a session this watch holds.
+            made.retain(|session| {
+                unsafe { session.GetState() }.is_ok_and(|state| state != AudioSessionStateExpired)
+            });
+            found.extend(made.iter().cloned());
+        }
+        let own = std::process::id();
+        let mut seen: Vec<IUnknown> = Vec::new();
+        let mut names = Vec::new();
+        for session in found {
+            // A session listed and reported made is one object: COM gives it one IUnknown.
+            let Ok(identity) = session.cast::<IUnknown>() else {
+                continue;
+            };
+            if seen.contains(&identity) {
+                continue;
+            }
+            seen.push(identity);
+            let events: IAudioSessionEvents = States {
+                waker: Arc::clone(&self.waker),
+            }
+            .into();
+            // SAFETY: COM calls on a session of this apartment; the client is kept until it is unregistered.
+            unsafe {
+                if session.RegisterAudioSessionNotification(&events).is_err() {
+                    continue;
+                }
+                self.sessions.push((session.clone(), events));
+                // Read after the registration, so a change between them still calls the waker.
+                if session.GetState() != Ok(AudioSessionStateActive) {
+                    continue;
+                }
+                let Some(pid) = session
+                    .cast::<IAudioSessionControl2>()
+                    .and_then(|session| session.GetProcessId())
+                    .ok()
+                    .filter(|&pid| pid != 0 && pid != own)
+                else {
+                    continue;
+                };
+                if let Some(name) = process_name(pid)
+                    && !names.contains(&name)
+                {
+                    names.push(name);
                 }
             }
         }
@@ -243,10 +272,15 @@ impl IMMNotificationClient_Impl for Devices_Impl {
 #[implement(IAudioSessionNotification)]
 struct Made {
     waker: Waker,
+    made: Arc<Mutex<Vec<IAudioSessionControl>>>,
 }
 
 impl IAudioSessionNotification_Impl for Made_Impl {
-    fn OnSessionCreated(&self, _: Ref<IAudioSessionControl>) -> Result<()> {
+    /// Keeps the new session before the reference Windows lent goes, then wakes the owner.
+    fn OnSessionCreated(&self, session: Ref<IAudioSessionControl>) -> Result<()> {
+        if let Some(session) = session.as_ref() {
+            self.made.lock().unwrap().push(session.clone());
+        }
         (self.waker)();
         Ok(())
     }
@@ -325,6 +359,7 @@ mod tests {
         .into();
         let made: IAudioSessionNotification = Made {
             waker: Arc::clone(&waker),
+            made: Arc::default(),
         }
         .into();
         let states: IAudioSessionEvents = States { waker }.into();
@@ -427,6 +462,7 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let name = exe.file_stem().unwrap().to_string_lossy().into_owned();
         assert!(!watch.holding().unwrap().contains(&name));
+        let kept = watch.made.lock().unwrap().len();
         let before = count.load(Ordering::SeqCst);
         let mut child = std::process::Command::new(&exe)
             .args([
@@ -449,6 +485,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         let seen = seen.expect("the child's capture session woke the watch and was read");
+        assert!(
+            watch.made.lock().unwrap().len() > kept,
+            "the session Windows reported made is kept"
+        );
         println!("named {} ms after the child started", seen.as_millis());
         let woken = count.load(Ordering::SeqCst);
         assert!(child.wait().unwrap().success());
