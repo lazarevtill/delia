@@ -263,9 +263,11 @@
         </button>
       {/if}
       {#if detail.status === "ready" && list.notes.find((n) => n.id === detail.id)?.audioKept}
-        <button type="button" class="retranscribe" onclick={() => retranscribe(detail.id)} aria-disabled={pending}>
-          {S.notesActionRetranscribe()}
-        </button>
+        <div class="retranscribe">
+          <button type="button" onclick={() => retranscribe(detail.id)} aria-disabled={pending}>
+            {S.notesActionRetranscribe()}
+          </button>
+        </div>
       {/if}
       {#if exported !== null && exported.id === detail.id}
         <p class="exported" role="status">{exported.text}</p>
@@ -388,6 +390,9 @@
   button[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
+  }
+  .retranscribe {
+    margin-top: 8px;
   }
   .exported {
     color: var(--delia-muted);
