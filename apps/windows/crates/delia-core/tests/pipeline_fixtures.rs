@@ -2,11 +2,9 @@
 
 use std::path::PathBuf;
 
-use delia_core::language::{heard_enough, sounds_russian};
 use delia_core::note::{ErrorCode, NoteStatus};
 use delia_core::pipeline::{Pipeline, PipelineEffect, PipelineEvent, Stage};
 use delia_core::retention::{KeptAudio, next_to_sweep};
-use delia_core::transcript::TimedWord;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
@@ -192,7 +190,8 @@ fn recording_fixtures() {
         match file.as_str() {
             "start-stages.json" => start_stages(&text),
             "retention.json" => retention(&text),
-            "auto-language.json" => auto_language(&text),
+            // R29: Auto's decision is the Mac's; Windows transcribes every language with its one engine.
+            "auto-language.json" => {}
             // R36: the WAV timeline of a pause, replayed by delia-audio's track tests, where the timeline is.
             "pause.json" => {}
             // R39: a sleep on the WAV timeline, replayed there too.
@@ -209,7 +208,7 @@ fn recording_fixtures() {
         seen.push(file);
     }
     assert!(traces > 0, "no trace fixture in {}", dir.display());
-    for file in ["start-stages.json", "retention.json", "auto-language.json"] {
+    for file in ["start-stages.json", "retention.json"] {
         assert!(
             seen.iter().any(|f| f == file),
             "no {file} in {}",
@@ -297,62 +296,5 @@ fn retention(text: &str) {
             swept.push(id);
         }
         assert_eq!(swept, case.swept, "retention.json: {}", case.name);
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct AutoLanguage {
-    #[serde(rename = "rules")]
-    _rules: IgnoredAny,
-    detect_seconds: f64,
-    cyrillic_share: f64,
-    cases: Vec<AutoLanguageCase>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AutoLanguageCase {
-    name: String,
-    words: Vec<WordJson>,
-    enough: bool,
-    russian: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WordJson {
-    text: String,
-    start: f64,
-    end: f64,
-}
-
-/// R29: `auto-language.json` pins when Auto has heard enough and when that speech is Russian.
-fn auto_language(text: &str) {
-    let fixture: AutoLanguage =
-        serde_json::from_str(text).unwrap_or_else(|e| panic!("auto-language.json: {e}"));
-    assert!(!fixture.cases.is_empty(), "auto-language.json: no cases");
-    for case in fixture.cases {
-        let words: Vec<TimedWord> = case
-            .words
-            .into_iter()
-            .map(|w| TimedWord {
-                text: w.text,
-                start: w.start,
-                end: w.end,
-            })
-            .collect();
-        assert_eq!(
-            heard_enough(&words, fixture.detect_seconds),
-            case.enough,
-            "auto-language.json: {}: enough",
-            case.name
-        );
-        assert_eq!(
-            sounds_russian(&words, fixture.detect_seconds, fixture.cyrillic_share),
-            case.russian,
-            "auto-language.json: {}: russian",
-            case.name
-        );
     }
 }

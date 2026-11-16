@@ -2,7 +2,6 @@
 
 pub mod cut;
 pub mod detection;
-pub mod language;
 pub mod log;
 pub mod markdown;
 pub mod mascot;

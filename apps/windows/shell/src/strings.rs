@@ -660,39 +660,9 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
-    pub fn setup_step_model_gigaam() -> String {
-        let en = "Downloading the Russian speech model";
-        let ru = "Загрузка модели для русской речи";
-        pick(en, ru).to_string()
-    }
-
     pub fn setup_step_model_diarizer() -> String {
         let en = "Downloading the voice separation model";
         let ru = "Загрузка модели разделения голосов";
-        pick(en, ru).to_string()
-    }
-
-    pub fn settings_meeting_language() -> String {
-        let en = "Meeting language";
-        let ru = "Язык встреч";
-        pick(en, ru).to_string()
-    }
-
-    pub fn settings_meeting_language_auto() -> String {
-        let en = "Auto (Parakeet)";
-        let ru = "Авто (Parakeet)";
-        pick(en, ru).to_string()
-    }
-
-    pub fn settings_meeting_language_ru() -> String {
-        let en = "Russian (GigaAM)";
-        let ru = "Русский (GigaAM)";
-        pick(en, ru).to_string()
-    }
-
-    pub fn settings_meeting_language_detail() -> String {
-        let en = "Russian uses GigaAM: about twice as accurate on Russian, but it cannot transcribe English.";
-        let ru = "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт.";
         pick(en, ru).to_string()
     }
 
@@ -780,33 +750,9 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
-    pub fn notes_language() -> String {
-        let en = "Language";
-        let ru = "Язык";
-        pick(en, ru).to_string()
-    }
-
-    pub fn record_needs_gigaam() -> String {
-        let en = "The Russian model has not downloaded yet.";
-        let ru = "Модель для русского ещё не загрузилась.";
-        pick(en, ru).to_string()
-    }
-
     pub fn notes_action_retranscribe() -> String {
         let en = "Re-transcribe";
         let ru = "Переписать";
-        pick(en, ru).to_string()
-    }
-
-    pub fn notes_retranscribe_auto() -> String {
-        let en = "Auto (Parakeet)";
-        let ru = "Авто (Parakeet)";
-        pick(en, ru).to_string()
-    }
-
-    pub fn notes_retranscribe_ru() -> String {
-        let en = "Russian (GigaAM)";
-        let ru = "Русский (GigaAM)";
         pick(en, ru).to_string()
     }
 

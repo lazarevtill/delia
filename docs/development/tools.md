@@ -132,7 +132,7 @@ A missing app config is skipped; `app.json` is not read while both app configs a
 
 | Command | What it does |
 |---|---|
-| `python tools/speech-bench.py run --engine parakeet\|gigaam --mode load\|transcribe --output <json> [--wav <wav> [--reference <txt>] \| --manifest <manifest.json>] [--set-dir <folder>]` | Refuses an existing output, builds the `speech_bench` test of `delia-speech` in release, then runs it once in its own process with `DELIA_HW_TESTS=1` and the request in `DELIA_BENCH`: absolute paths, and a `context` with the tested commit, whether the tree is clean, the date and each input's SHA-256. It prints the result's path. |
+| `python tools/speech-bench.py run --mode load\|transcribe --output <json> [--wav <wav> [--reference <txt>] \| --manifest <manifest.json>] [--set-dir <folder>]` | Refuses an existing output, builds the `speech_bench` test of `delia-speech` in release, then runs it once in its own process with `DELIA_HW_TESTS=1` and the request in `DELIA_BENCH`: absolute paths, and a `context` with the tested commit, whether the tree is clean, the date and each input's SHA-256. It prints the result's path. |
 | `python tools/speech-bench.py report <json>...` | Prints Markdown tables of results: one row per run, then each meeting run's languages and items. |
 
 It exits 0 on success, 1 when the build or the run fails or the output exists, and 2 on wrong usage. The request rules, the scoring and the result are the test's; the runner's own tests are in `tools/tests/test_speech_bench.py`.

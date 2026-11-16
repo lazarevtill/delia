@@ -4,62 +4,18 @@
 //! transcribed chunk by chunk (R3, R4, R5).
 
 use crate::chunks::padded;
-use crate::{Engine, SAMPLE_RATE, config, plan_chunks, samples, seconds, words_from_tokens};
-use delia_core::note::Language;
+use crate::{SAMPLE_RATE, config, model_set, plan_chunks, samples, seconds, words_from_tokens};
 use delia_core::transcript::TimedWord;
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
 use std::path::Path;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EngineKind {
-    Parakeet,
-    GigaAm,
-}
-
-impl EngineKind {
-    /// R8, R29: Auto starts on Parakeet (the runner may switch it to GigaAM, recording R29); Russian is GigaAM.
-    pub fn for_language(language: Language) -> EngineKind {
-        match language {
-            Language::Auto => EngineKind::Parakeet,
-            Language::Russian => EngineKind::GigaAm,
-        }
-    }
-
-    fn engine(self) -> &'static Engine {
-        match self {
-            EngineKind::Parakeet => &config().engines.parakeet,
-            EngineKind::GigaAm => &config().engines.gigaam,
-        }
-    }
-
-    /// The model set in `shared/config/models.json`.
-    pub fn set(self) -> &'static str {
-        &self.engine().set
-    }
-
-    pub fn max_chunk_seconds(self) -> f64 {
-        self.engine().max_chunk_seconds
-    }
-
-    /// The files of the set, as sherpa-onnx's `nemo_transducer` takes them: encoder, decoder, joiner, tokens.
-    fn files(self) -> [&'static str; 4] {
-        match self {
-            EngineKind::Parakeet => [
-                "encoder.int8.onnx",
-                "decoder.int8.onnx",
-                "joiner.int8.onnx",
-                "tokens.txt",
-            ],
-            // GigaAM v3 e2e: the decoder and joiner ship unquantized (speech R8).
-            EngineKind::GigaAm => [
-                "encoder.int8.onnx",
-                "decoder.onnx",
-                "joiner.onnx",
-                "tokens.txt",
-            ],
-        }
-    }
-}
+/// The files of the set, as sherpa-onnx's `nemo_transducer` takes them: encoder, decoder, joiner, tokens.
+const FILES: [&str; 4] = [
+    "encoder.int8.onnx",
+    "decoder.int8.onnx",
+    "joiner.int8.onnx",
+    "tokens.txt",
+];
 
 /// R1: the configured thread count, but never more than the `available` logical processors, and at least one.
 pub fn threads(configured: i32, available: usize) -> i32 {
@@ -78,24 +34,23 @@ pub enum SpeechError {
 
 pub struct Recognizer {
     inner: OfflineRecognizer,
-    kind: EngineKind,
 }
 
 impl Recognizer {
     /// The engine's recognizer from `models_dir/<set>/`, on the CPU (R1, R6).
-    pub fn load(models_dir: &Path, kind: EngineKind) -> Result<Recognizer, SpeechError> {
-        let set = kind.set();
+    pub fn load(models_dir: &Path) -> Result<Recognizer, SpeechError> {
+        let set = model_set();
         if !delia_net::set_installed(models_dir, set) {
             return Err(SpeechError::ModelMissing(set.to_string()));
         }
-        Recognizer::load_dir(&models_dir.join(set), kind)
+        Recognizer::load_dir(&models_dir.join(set))
     }
 
     /// The engine's recognizer from its files in `dir`, configured as `load` configures it, without the manifest
     /// check: how the speech bench measures a set that `models.json` does not pin (docs/development/hardware-tests.md).
-    pub fn load_dir(dir: &Path, kind: EngineKind) -> Result<Recognizer, SpeechError> {
+    pub fn load_dir(dir: &Path) -> Result<Recognizer, SpeechError> {
         let path = |file: &str| Some(dir.join(file).to_string_lossy().into_owned());
-        let [encoder, decoder, joiner, tokens] = kind.files();
+        let [encoder, decoder, joiner, tokens] = FILES;
         let mut cfg = OfflineRecognizerConfig::default();
         cfg.model_config.transducer = OfflineTransducerModelConfig {
             encoder: path(encoder),
@@ -113,7 +68,7 @@ impl Recognizer {
                 dir.display()
             ))
         })?;
-        Ok(Recognizer { inner, kind })
+        Ok(Recognizer { inner })
     }
 
     /// The words of one chunk of 16 kHz mono audio that starts `offset_seconds` into the recording, padded to
@@ -156,13 +111,9 @@ pub fn warm_up(
 
 /// Every chunk of `samples` decoded in order, the silent ones skipped (R3). None if any chunk fails: a failed chunk
 /// never becomes a complete transcript.
-pub fn transcribe(rec: &Recognizer, samples: &[f32], kind: EngineKind) -> Option<Vec<TimedWord>> {
-    debug_assert_eq!(
-        rec.kind, kind,
-        "chunks are cut for the engine that decodes them"
-    );
+pub fn transcribe(rec: &Recognizer, samples: &[f32]) -> Option<Vec<TimedWord>> {
     let mut words = Vec::new();
-    for chunk in plan_chunks(samples, kind) {
+    for chunk in plan_chunks(samples) {
         if !chunk.silent {
             words.extend(rec.decode(
                 &samples[chunk.offset..chunk.offset + chunk.len],
@@ -175,8 +126,8 @@ pub fn transcribe(rec: &Recognizer, samples: &[f32], kind: EngineKind) -> Option
 
 #[cfg(test)]
 mod tests {
-    use super::{EngineKind, Recognizer, SpeechError, threads, transcribe};
-    use delia_core::note::Language;
+    use super::{FILES, Recognizer, SpeechError, threads, transcribe};
+    use crate::{max_chunk_seconds, model_set};
     use delia_core::text::{normalized_words, word_distance};
     use delia_core::transcript::TimedWord;
     use std::path::{Path, PathBuf};
@@ -224,7 +175,7 @@ mod tests {
         // spec: speech R6
         let dir = std::env::temp_dir().join(format!("delia-speech-{}-empty", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let result = Recognizer::load(&dir, EngineKind::Parakeet);
+        let result = Recognizer::load(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
         match result {
             Err(SpeechError::ModelMissing(set)) => assert_eq!(set, "parakeet-tdt-0.6b-v3-int8"),
@@ -235,51 +186,19 @@ mod tests {
 
     #[test]
     fn the_engine_files_are_in_the_model_manifest() {
-        for kind in [EngineKind::Parakeet, EngineKind::GigaAm] {
-            let mut listed: Vec<&str> = delia_net::set_files(kind.set())
-                .iter()
-                .map(|f| f.file())
-                .collect();
-            listed.sort_unstable();
-            let mut files = kind.files();
-            files.sort_unstable();
-            assert_eq!(
-                files.to_vec(),
-                listed,
-                "the recognizer's files are the set's files in models.json"
-            );
-        }
-        assert_eq!(EngineKind::Parakeet.max_chunk_seconds(), 14.96);
-        assert_eq!(EngineKind::GigaAm.max_chunk_seconds(), 20.0);
-    }
-
-    // spec: speech R8
-    #[test]
-    fn language_picks_the_engine() {
+        let mut listed: Vec<&str> = delia_net::set_files(model_set())
+            .iter()
+            .map(|f| f.file())
+            .collect();
+        listed.sort_unstable();
+        let mut files = FILES;
+        files.sort_unstable();
         assert_eq!(
-            EngineKind::for_language(Language::Auto),
-            EngineKind::Parakeet
+            files.to_vec(),
+            listed,
+            "the recognizer's files are the set's files in models.json"
         );
-        assert_eq!(
-            EngineKind::for_language(Language::Russian),
-            EngineKind::GigaAm
-        );
-        assert_eq!(EngineKind::GigaAm.set(), "gigaam-v3-e2e-rnnt");
-    }
-
-    // spec: speech R6
-    #[test]
-    fn missing_gigaam_is_model_missing() {
-        let dir =
-            std::env::temp_dir().join(format!("delia-speech-{}-gigaam-empty", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let result = Recognizer::load(&dir, EngineKind::GigaAm);
-        std::fs::remove_dir_all(&dir).unwrap();
-        match result {
-            Err(SpeechError::ModelMissing(set)) => assert_eq!(set, "gigaam-v3-e2e-rnnt"),
-            Err(e) => panic!("{e:?}"),
-            Ok(_) => panic!("loaded from an empty folder"),
-        }
+        assert_eq!(max_chunk_seconds(), 14.96);
     }
 
     /// Parakeet on the 47 s English reference, from the models folder setup filled.
@@ -299,11 +218,10 @@ mod tests {
                     .root()
                     .join("models")
             });
-        let kind = EngineKind::Parakeet;
         assert!(
-            delia_net::set_installed(&models, kind.set()),
+            delia_net::set_installed(&models, model_set()),
             "{} is not installed in {}: run Delia's setup first",
-            kind.set(),
+            model_set(),
             models.display()
         );
         let fixtures = Path::new(concat!(
@@ -316,9 +234,9 @@ mod tests {
         );
 
         let started = Instant::now();
-        let rec = Recognizer::load(&models, kind).unwrap_or_else(|e| panic!("{e:?}"));
+        let rec = Recognizer::load(&models).unwrap_or_else(|e| panic!("{e:?}"));
         let loaded = started.elapsed();
-        let words = transcribe(&rec, &samples, kind).expect("every chunk decodes");
+        let words = transcribe(&rec, &samples).expect("every chunk decodes");
         let decoded = started.elapsed() - loaded;
 
         let text = words
@@ -344,42 +262,17 @@ mod tests {
         assert!(wer <= 0.06, "WER {:.2} % is over 6 %", wer * 100.0);
     }
 
-    /// GigaAM on the 40 s Russian reference, from the models folder setup filled.
+    /// Parakeet on the 40 s Russian reference, from the models folder setup filled.
     #[test]
-    #[ignore = "hardware: loads the GigaAM model from the models folder and transcribes the 40 s Russian reference on the CPU; DELIA_HW_TESTS=1"]
-    fn gigaam_reads_the_russian_reference() {
+    #[ignore = "hardware: loads the Parakeet model from the models folder and transcribes the 40 s Russian reference on the CPU; DELIA_HW_TESTS=1"]
+    fn parakeet_reads_the_russian_reference() {
         // spec: speech R9
-        assert!(
-            std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
-            "gigaam_reads_the_russian_reference loads the 230 MB GigaAM model: set DELIA_HW_TESTS=1 to run it"
-        );
-        let models = std::env::var_os("DELIA_MODELS_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                delia_store::DataDir::system()
-                    .expect("the data folder")
-                    .root()
-                    .join("models")
-            });
-        let kind = EngineKind::GigaAm;
-        assert!(
-            delia_net::set_installed(&models, kind.set()),
-            "{} is not installed in {}: run Delia's setup first",
-            kind.set(),
-            models.display()
-        );
-        let fixtures = Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../../shared/fixtures/speech"
-        ));
-        let samples = delia_audio::read_wav(&fixtures.join("fleurs-ru.wav")).unwrap();
+        let rec = hardware_recognizer("parakeet_reads_the_russian_reference");
         let reference =
-            normalized_words(&std::fs::read_to_string(fixtures.join("fleurs-ru.txt")).unwrap());
-
-        let started = Instant::now();
-        let rec = Recognizer::load(&models, kind).unwrap_or_else(|e| panic!("{e:?}"));
-        let loaded = started.elapsed();
-        let words = transcribe(&rec, &samples, kind).expect("every chunk decodes");
+            normalized_words(&std::fs::read_to_string(fixture("fleurs-ru.txt")).unwrap());
+        assert!(reference.len() == 60, "the Russian reference as built");
+        let samples = delia_audio::read_wav(&fixture("fleurs-ru.wav")).unwrap();
+        let words = transcribe(&rec, &samples).expect("every chunk decodes");
         let text = words
             .iter()
             .map(|w| w.text.as_str())
@@ -393,12 +286,6 @@ mod tests {
             words.len(),
             reference.len(),
             wer * 100.0
-        );
-        println!(
-            "load {:.2} s, transcribe {:.2} s for {:.2} s of audio",
-            loaded.as_secs_f64(),
-            (started.elapsed() - loaded).as_secs_f64(),
-            crate::seconds(samples.len())
         );
         assert!(errors <= 7, "WER {:.2} % is over 12 %", wer * 100.0);
     }
@@ -414,11 +301,11 @@ mod tests {
 
     /// The engine for the hardware test `test`, which runs only with DELIA_HW_TESTS=1, loaded from the models folder
     /// setup filled: `DELIA_MODELS_DIR`, else `models` in the data folder.
-    fn hardware_recognizer(test: &str, kind: EngineKind) -> Recognizer {
+    fn hardware_recognizer(test: &str) -> Recognizer {
         assert!(
             std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
             "{test} loads the {} model: set DELIA_HW_TESTS=1 to run it",
-            kind.set()
+            model_set()
         );
         let models = std::env::var_os("DELIA_MODELS_DIR")
             .map(PathBuf::from)
@@ -429,12 +316,12 @@ mod tests {
                     .join("models")
             });
         assert!(
-            delia_net::set_installed(&models, kind.set()),
+            delia_net::set_installed(&models, model_set()),
             "{} is not installed in {}: run Delia's setup first",
-            kind.set(),
+            model_set(),
             models.display()
         );
-        Recognizer::load(&models, kind).unwrap_or_else(|e| panic!("{e:?}"))
+        Recognizer::load(&models).unwrap_or_else(|e| panic!("{e:?}"))
     }
 
     /// Parakeet on the 38 s Spanish reference, from the models folder setup filled.
@@ -442,7 +329,7 @@ mod tests {
     #[ignore = "hardware: loads the Parakeet model from the models folder and transcribes the 38 s Spanish reference on the CPU; DELIA_HW_TESTS=1"]
     fn parakeet_reads_the_spanish_reference() {
         // spec: speech R10
-        let rec = hardware_recognizer("parakeet_reads_the_spanish_reference", EngineKind::Parakeet);
+        let rec = hardware_recognizer("parakeet_reads_the_spanish_reference");
         let reference =
             normalized_words(&std::fs::read_to_string(fixture("fleurs-es.txt")).unwrap());
         assert!(
@@ -450,7 +337,7 @@ mod tests {
             "the Spanish reference as built"
         );
         let samples = delia_audio::read_wav(&fixture("fleurs-es.wav")).unwrap();
-        let words = transcribe(&rec, &samples, EngineKind::Parakeet).expect("every chunk decodes");
+        let words = transcribe(&rec, &samples).expect("every chunk decodes");
         let text = words
             .iter()
             .map(|w| w.text.as_str())
@@ -614,14 +501,14 @@ mod tests {
     #[ignore = "hardware: loads the Parakeet model from the models folder and checks the word times of the 47 s English reference on the CPU; DELIA_HW_TESTS=1"]
     fn parakeet_times_the_words() {
         // spec: speech R11
-        let rec = hardware_recognizer("parakeet_times_the_words", EngineKind::Parakeet);
+        let rec = hardware_recognizer("parakeet_times_the_words");
         let reference = normalized(&word_fixture());
         assert!(
             reference.len() == 126 && reference[0].0 == "concord" && reference[125].0 == "france",
             "the fixture as built"
         );
         let samples = delia_audio::read_wav(&fixture("librispeech-6930-75918.wav")).unwrap();
-        let words = transcribe(&rec, &samples, EngineKind::Parakeet).expect("every chunk decodes");
+        let words = transcribe(&rec, &samples).expect("every chunk decodes");
         let offsets = word_time_offsets(&words, &reference);
         let within = offsets.iter().filter(|&&o| o <= 0.5).count();
         let worst = offsets.iter().copied().fold(0.0, f64::max);

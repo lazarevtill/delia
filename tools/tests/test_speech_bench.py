@@ -14,7 +14,7 @@ SPEC.loader.exec_module(bench)
 
 
 def args(**kw):
-    return SimpleNamespace(**dict({"engine": "parakeet", "mode": "transcribe", "output": None, "wav": None,
+    return SimpleNamespace(**dict({"mode": "transcribe", "output": None, "wav": None,
                                    "reference": None, "manifest": None, "set_dir": None, "max_chunk_seconds": None}, **kw))
 
 
@@ -29,7 +29,7 @@ class Bench(unittest.TestCase):
         (self.root / "SHA256SUMS").write_bytes(b"sums\n")
         body = bench.request(args(output=str(self.root / "out.json"), manifest=str(self.root / "manifest.json"),
                                   set_dir=str(self.root / "candidate")))
-        self.assertEqual(set(body), {"engine", "mode", "context", "output", "manifest", "setDir"})
+        self.assertEqual(set(body), {"mode", "context", "output", "manifest", "setDir"})
         self.assertTrue(all(Path(body[k]).is_absolute() for k in ("output", "manifest", "setDir")))
         self.assertRegex(body["context"]["testedSHA"], "^[0-9a-f]{40}$")
         inputs = body["context"]["inputs"]
@@ -60,7 +60,7 @@ class Bench(unittest.TestCase):
             bench.executable(messages.splitlines()[1])
 
     def test_the_report_has_a_row_per_run_and_each_meeting_runs_languages_and_items(self):
-        common = {"engine": "parakeet", "set": "parakeet-tdt-0.6b-v3-int8", "setDir": "C:\\m", "loadSeconds": 1.5,
+        common = {"set": "parakeet-tdt-0.6b-v3-int8", "setDir": "C:\\m", "loadSeconds": 1.5,
                   "readySeconds": 1.6, "cpuSeconds": 9.0, "peakPrivateBytes": 1024 * 2 ** 20, "maxChunkSeconds": 14.96}
         timed = {"mode": "transcribe", "audioSeconds": 40.0, "decodeSeconds": 2.0, "realTimeFactor": 20.0,
                  "decodeCpuSeconds": 8.0}
@@ -73,7 +73,7 @@ class Bench(unittest.TestCase):
         for name, result in runs.items():
             (self.root / name).write_text(json.dumps(result), encoding="utf-8")
         text = bench.report([str(self.root / name) for name in runs])
-        self.assertIn("| load.json | parakeet | C:\\candidate (explicit folder) | load | 14.96 | 1.50 | 1.60 |", text)
+        self.assertIn("| load.json | C:\\candidate (explicit folder) | load | 14.96 | 1.50 | 1.60 |", text)
         self.assertIn("| 20.0 | 8.00 | 9.00 | 1024 | 0.79 % (1/126) |", text)
         self.assertIn("| en | 1 | 12.50 % (1/8) | 0 | 1 | 0 |", text)
         self.assertIn("Three-language mean: 10.0000 %; word-weighted: 12.50 %", text)

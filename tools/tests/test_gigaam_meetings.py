@@ -70,7 +70,7 @@ class GigaamMeetings(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"fake model")
             rows.append({"name": "gigaam-v3-e2e-rnnt/" + name, "size": path.stat().st_size, "sha256": sha(path)})
-        (config.parent / "models.json").write_text(json.dumps(rows))
+        (config.parent / "gigaam-reference-models.json").write_text(json.dumps(rows))
         self.jobs_path, self.output = self.root / "jobs.json", self.root / "result.json"
 
     def run_jobs(self, fake=None):
