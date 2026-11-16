@@ -1,6 +1,6 @@
 // Spec: docs/specs/setup.md
-//! Launch at login (setup R18): Delia's value under the user's `Run` key, and Explorer's record of whether the user
-//! turned it off, which Delia reads and never writes.
+//! Launch at login (setup R18): Delia's value under the user's `Run` key, Explorer's record of whether the user
+//! turned it off, which Delia reads and never writes, and the uninstaller's mark that it removed the value.
 
 use crate::notes::NotesState;
 use crate::strings::s;
@@ -19,6 +19,10 @@ use windows_sys::Win32::System::Registry::{
 
 /// The argument that marks a launch at login: it starts in the tray with no window (setup R18).
 pub(crate) const LOGIN_ARG: &str = "--login";
+
+/// The file the uninstaller leaves in the data folder when it removed Delia's value (`shell/installer-hooks.nsh`), so
+/// a Delia installed again registers again (R18).
+pub(crate) const REMOVED_MARK: &str = "launch-at-login.removed";
 
 /// The event the window hears when setup wrote Delia's value or the switch changed it, so the Settings switch reads it
 /// again (R19).
@@ -113,6 +117,11 @@ fn switch(
             changed.launch_at_login_registered = true;
             save_settings(dir, &changed)?;
             *settings = changed;
+        }
+        // The user's own choice: the uninstaller's mark may no longer register Delia again once setup completes.
+        match std::fs::remove_file(dir.root().join(REMOVED_MARK)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
         }
         if on {
             write(keys, name, command)?;
@@ -240,8 +249,10 @@ fn write_needed(
 }
 
 /// Each time setup is complete: registers the first time, then keeps the value on the running exe while it is on.
-/// The record that it registered is saved after the value, so a failed write is tried again at the next launch.
-/// Answers whether Delia's value was written, so the Settings switch can read it again (R19).
+/// The record that it registered is saved after the value, so a failed write is tried again at the next launch. A
+/// value the uninstaller removed, as its mark in the data folder says, is registered again as the first time, unless
+/// the user turned it off; the mark goes once the value is written or not needed. Answers whether Delia's value was
+/// written, so the Settings switch can read it again (R19).
 fn settle(
     keys: &Keys,
     name: &str,
@@ -254,14 +265,22 @@ fn settle(
         return Ok(false);
     }
     let (run, turned_off) = read_both(keys, name)?;
+    let mark = dir.root().join(REMOVED_MARK);
+    let removed_by_uninstall = mark.exists();
     let written = write_needed(
         run.as_deref(),
         turned_off,
-        settings.launch_at_login_registered,
+        settings.launch_at_login_registered && !removed_by_uninstall,
         command,
     );
     if written {
         write(keys, name, command)?;
+    }
+    if removed_by_uninstall && let Err(e) = std::fs::remove_file(&mark) {
+        log(
+            "could not remove the uninstaller's launch at login mark",
+            &[("error", &e)],
+        );
     }
     if !settings.launch_at_login_registered {
         let mut changed = settings.clone();
@@ -315,8 +334,8 @@ pub(crate) fn setup_complete(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::{
-        Keys, LOGIN_ARG, Status, command, is_login_launch, read_both, settle, startup_apps_uri,
-        status, switch, value_name, write, write_needed,
+        Keys, LOGIN_ARG, REMOVED_MARK, Status, command, is_login_launch, read_both, settle,
+        startup_apps_uri, status, switch, value_name, write, write_needed,
     };
     use delia_store::DataDir;
     use delia_store::settings::{Settings, load_settings};
@@ -422,6 +441,89 @@ mod tests {
         let root = std::env::temp_dir().join(format!("delia-login-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         DataDir::at(root).unwrap()
+    }
+
+    // spec: setup R18
+    #[test]
+    fn the_uninstaller_removes_the_value_named_by_the_identifier_and_marks_the_data_folder() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"].as_str(), Some(value_name().as_str()));
+        assert_eq!(
+            conf["bundle"]["windows"]["nsis"]["installerHooks"].as_str(),
+            Some("./installer-hooks.nsh")
+        );
+        let hooks = include_str!("../installer-hooks.nsh");
+        assert!(hooks.contains("!macro NSIS_HOOK_POSTUNINSTALL"));
+        assert!(hooks.contains(
+            r#"DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${BUNDLEID}""#
+        ));
+        assert!(hooks.contains(&format!(r#""$LOCALAPPDATA\${{BUNDLEID}}\{REMOVED_MARK}""#)));
+        assert!(
+            hooks.contains("${If} $UpdateMode <> 1"),
+            "an update keeps the value"
+        );
+    }
+
+    // spec: setup R18
+    #[test]
+    fn a_value_the_uninstaller_removed_is_registered_again_unless_the_user_turned_it_off() {
+        for (turned_off, registered_again) in [(false, true), (true, false)] {
+            let keys = TestKeys::new();
+            let dir = data_dir(&format!("uninstall-mark-{turned_off}"));
+            let name = value_name();
+            let exe = command(Path::new(r"C:\Users\a\AppData\Local\Delia\delia.exe"));
+            if turned_off {
+                keys.approve(&name, REG_BINARY, &[0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            }
+            let mark = dir.root().join(REMOVED_MARK);
+            std::fs::write(&mark, b"").unwrap();
+            let mut settings = Settings {
+                launch_at_login_registered: true,
+                ..Settings::default()
+            };
+            assert_eq!(
+                settle(&keys.keys, &name, &exe, &mut settings, &dir).unwrap(),
+                registered_again,
+                "turned off: {turned_off}"
+            );
+            assert_eq!(
+                read_both(&keys.keys, &name).unwrap().0.is_some(),
+                registered_again
+            );
+            assert!(!mark.exists(), "the mark goes");
+            // Without the mark, a value that is gone is the user's choice.
+            if registered_again {
+                keys.delete_by_hand(&name);
+                assert!(!settle(&keys.keys, &name, &exe, &mut settings, &dir).unwrap());
+                assert!(read_both(&keys.keys, &name).unwrap().0.is_none());
+            }
+        }
+    }
+
+    // spec: setup R18 R19
+    #[test]
+    fn the_switch_takes_the_uninstallers_mark_away_so_setup_never_undoes_the_users_choice() {
+        let keys = TestKeys::new();
+        let dir = data_dir("uninstall-mark-switch");
+        let name = value_name();
+        let exe = command(Path::new(r"C:\Users\a\AppData\Local\Delia\delia.exe"));
+        let mark = dir.root().join(REMOVED_MARK);
+        std::fs::write(&mark, b"").unwrap();
+        let mut settings = Settings {
+            launch_at_login_registered: true,
+            ..Settings::default()
+        };
+        // Reinstalled, setup not complete yet: the user turns it on, then off.
+        for on in [true, false] {
+            switch(&keys.keys, &name, &exe, on, &mut settings, &dir, &mut || {}).unwrap();
+        }
+        assert!(!mark.exists(), "the switch took the mark");
+        assert!(!settle(&keys.keys, &name, &exe, &mut settings, &dir).unwrap());
+        assert!(
+            read_both(&keys.keys, &name).unwrap().0.is_none(),
+            "still off"
+        );
     }
 
     // spec: setup R18

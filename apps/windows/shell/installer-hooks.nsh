@@ -1,0 +1,18 @@
+; Delia's NSIS hooks (docs/operations/build.md, The installer). Tauri's uninstaller removes only a Run value named
+; after the product, and Delia's launch at login is named after the identifier (docs/specs/setup.md R18): this removes
+; it, unless the uninstaller runs for an update, and marks the data folder, unless that goes too, so a Delia installed
+; again, as by an upgrade that uninstalls first, registers again at its next launch.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+    ClearErrors
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${BUNDLEID}"
+    ${IfNot} ${Errors}
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${BUNDLEID}"
+      SetShellVarContext current
+      ${If} ${FileExists} "$LOCALAPPDATA\${BUNDLEID}\settings.json"
+        FileOpen $0 "$LOCALAPPDATA\${BUNDLEID}\launch-at-login.removed" w
+        FileClose $0
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend

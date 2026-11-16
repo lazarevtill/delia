@@ -178,9 +178,9 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     island::start(app.handle());
     // Meeting detection, while its switch is on (detection R6).
     detection::follow(app.handle());
-    // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login makes
-    // neither the window nor a draft (R18); the first Open does.
-    if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {
+    // Every launch by the user opens the window, on the first run's draft while setup is not complete (setup R13). A
+    // launch at login makes neither the window nor a draft (R18); the first Open does.
+    if opens_at_launch(&std::env::args().collect::<Vec<_>>()) {
         show_main(app.handle());
     }
     app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
@@ -387,10 +387,10 @@ fn make_window(
     Ok(window)
 }
 
-/// Whether the window opens at launch: while setup is not complete (setup R13), but never at login, which starts in
-/// the tray (R18); otherwise only the tray icon shows.
-fn opens_at_launch(setup_complete: bool, args: &[String]) -> bool {
-    !setup_complete && !login::is_login_launch(args)
+/// Whether the window opens at launch: at every launch by the user, whatever setup's state (setup R13), never at
+/// login, which starts in the tray (R18).
+fn opens_at_launch(args: &[String]) -> bool {
+    !login::is_login_launch(args)
 }
 
 /// What the page reads before it starts: the shell's language, in which it words itself
@@ -575,15 +575,14 @@ mod tests {
         );
     }
 
-    // spec: setup R18
+    // spec: setup R13 R18
     #[test]
-    fn a_launch_at_login_starts_in_the_tray_whatever_setup_says() {
-        let plain = ["delia.exe".to_string()];
-        let login = ["delia.exe".to_string(), "--login".to_string()];
-        assert!(opens_at_launch(false, &plain), "setup R13");
-        assert!(!opens_at_launch(true, &plain));
-        assert!(!opens_at_launch(false, &login));
-        assert!(!opens_at_launch(true, &login));
+    fn a_launch_by_the_user_opens_the_window_and_one_at_login_starts_in_the_tray() {
+        assert!(opens_at_launch(&["delia.exe".to_string()]));
+        assert!(!opens_at_launch(&[
+            "delia.exe".to_string(),
+            "--login".to_string()
+        ]));
     }
 
     // spec: note R12

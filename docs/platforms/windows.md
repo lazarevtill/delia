@@ -112,7 +112,8 @@ Only one Delia runs at a time. A second launch exits with code 0 before it touch
 ## Launch at login
 
 - Once setup is complete, at launch or when its last step ends, Delia adds itself to the programs Windows starts at login, once ([Guided setup](../specs/setup.md) R18): the string value `cloud.lazarev.delia`, the identifier from `shared/config/app.json`, under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, holding `"<path of delia.exe>" --login`. `launchAtLoginRegistered` in `settings.json` records that it did, and Delia never adds the value again.
-- A launch with `--login` makes no window, whatever setup's state.
+- A launch with `--login` makes no window, whatever setup's state; every other launch opens it.
+- Uninstalling removes the value through Delia's NSIS hook, unless the uninstaller runs for an update, and leaves `launch-at-login.removed` in the data folder when the value was there; a Delia installed again finds it at a launch with setup complete, registers again unless Windows records it turned off, and deletes it ([Build](../operations/build.md#the-installer)).
 - A user turns it off in Task Manager's Startup apps or in Settings > Apps > Startup. Windows keeps that choice in a binary value of the same name under `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`: a first byte of 02 or 06 is on, 03 or 07 off, any other odd byte is read as off, and no value is on. Delia reads it and never writes it. A value turned off is left as it is, and when no Delia value was registered yet, a choice Windows kept from before stops the first registration too.
 - While the value is there and not turned off, each time setup is complete Delia points it at the running `delia.exe`, so a new version in another folder still starts at login.
 - Any `delia.exe` that runs with setup complete does this, a debug build too: a new data folder registers that exe, and a value already on is pointed at it.
@@ -124,6 +125,7 @@ Only one Delia runs at a time. A second launch exits with code 0 before it touch
 | `login_set(on)` | Turns launch at login on or off, and returns the state it reads back. |
 | `login_open_startup_apps()` | Opens Settings > Apps > Startup. |
 
+- Checked on 2026-11-16 with an installer of this code, silently on a desktop of its own: a launch after setup completed opened the window; the uninstaller removed the value and left `launch-at-login.removed`; installing again over the kept data folder and launching put the value back and deleted the file; uninstalling once more removed it again.
 - The code is `apps/windows/shell/src/login.rs`. Its tests use a key of their own under `HKCU\Software\<identifier>-tests\`, deleted afterwards, and never read or write the real `Run` or `StartupApproved\Run`.
 
 ## Microphone permission
@@ -276,7 +278,7 @@ Without administrator rights Windows gives no per-process energy: the Energy Est
 From the repository root, after `npm run tauri build -- --no-bundle` in `apps/windows/` from a clean tree, with no other Delia running, since a second launch hands over to it. Results go to `_prive\energy\<commit>\`, which git ignores; a result is never replaced.
 
 1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put the `settings.json` of the UI run check below and a `setup-state.json` with `os-version` and `disk-space` done and the other five steps skipped, so nothing downloads and no device opens at launch.
-2. Start `apps\windows\target\release\delia.exe` on a desktop of its own (`CreateDesktop`, then `CreateProcess` with that desktop in `lpDesktop`), so nothing shows on the screen and no input reaches it. Setup is complete, so Delia makes only its tray icon, for which that desktop has no taskbar: `delia.log` says `could not change the tray icon`.
+2. Start `apps\windows\target\release\delia.exe` on a desktop of its own (`CreateDesktop`, then `CreateProcess` with that desktop in `lpDesktop`), so nothing shows on the screen and no input reaches it. Start it with `--login`, so it makes no window and only its tray icon, for which that desktop has no taskbar: `delia.log` says `could not change the tray icon`.
 3. **Quiet:** wait 60 s, then `python tools/windows-energy.py measure --pid <pid> --label quiet --output <folder>\quiet-<n>.json`, 10 minutes.
 4. **Window open, idle:** start `delia.exe` again on that desktop; it hands over, and the first opens its window on Home. After 10 s, `measure --label window --seconds 60`. Close the window with `WM_CLOSE` and wait until no `msedgewebview2.exe` names the data folder's `EBWebView\`.
 5. **Quiet after the window:** wait 60 s, then `measure --label after-window`, 10 minutes.
@@ -348,7 +350,7 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 `scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. With `--selected` it clicks nothing and waits for the Notes page with the note already selected, as a window made again after a close shows it. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized, and the script does not use UI Automation. The separate window checks below use UI Automation patterns. The whole check, from `apps/windows/` after `npm run tauri build -- --debug --no-bundle`, with no other Delia running, since a second launch hands over to it:
 
 1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with all seven steps `skipped`, so nothing downloads and no device opens. A model step marked `done` runs again when its model files are missing. Add a `settings.json` of `{"version": 1, "meetingLanguage": "auto", "launchAtLoginRegistered": true}`, so the launch does not add itself to the user's Run key (launch at login above); if that key holds Delia's value turned on, the launch points it at the test build, so save the value first and put it back afterwards.
-2. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` and start `target\debug\delia.exe`. Setup is complete, so it makes no window and stays in the tray.
+2. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` and start `target\debug\delia.exe --login`, which makes no window and stays in the tray.
 3. Start it a second time: the second copy hands over to the first, which makes and shows its window, and exits.
 4. Find the window through UI Automation by the first copy's process id; its name is `Delia`.
 5. Run `node scripts/ui-check.mjs --port <port> --note 1762070400000 --line "Ставим релиз на пятницу." --shot <png>`. Non-ASCII lines go through `--line-file <utf8 file>`, whose first line is the one waited for, because Windows PowerShell 5.1 passes arguments in the system code page.
