@@ -113,6 +113,12 @@ impl Detector {
                 episode.left = Some(now);
             }
         }
+        // R3: an episode that sees a recording counts as offered, also one that starts in the step that stops it.
+        if recording.is_some() {
+            for episode in self.episodes.values_mut() {
+                episode.offered = true;
+            }
+        }
         // R5: the owned recording stops with its app's episode, unless paused; one that ended, or another running, is
         // no one's.
         if let Some(owner) = &mut self.owner {
@@ -131,11 +137,7 @@ impl Detector {
                 _ => self.owner = None,
             }
         }
-        // R3: an episode that sees a recording counts as offered.
         if recording.is_some() {
-            for episode in self.episodes.values_mut() {
-                episode.offered = true;
-            }
             return None;
         }
         let due = |episode: &Episode| {
