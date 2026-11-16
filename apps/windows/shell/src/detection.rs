@@ -159,29 +159,32 @@ pub(crate) fn recorder(status: &RecorderStatus) {
     }
 }
 
-/// R5: the prompt's Record, off the main thread, as the tray's Record runs.
+/// R5: the prompt's Record, off the main thread, as the tray's Record runs. The recording belongs to the runner of the
+/// click, which showed the prompt.
 pub(crate) fn record_prompted(app: &AppHandle, meeting: String) {
     let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting, None));
+    let generation = GENERATION.load(Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting, generation, false));
 }
 
 /// R4: the automatic start of runner `generation`, off the main thread.
 fn record_automatically(app: &AppHandle, meeting: String, generation: u64) {
     let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting, Some(generation)));
+    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting, generation, true));
 }
 
-/// R5: a recording of `meeting` in a note named after it, which then belongs to it; one refused says why. An
-/// automatic start records only while its runner is the running one and `recordMeetings` is on, checked and started
-/// inside its runner's fence (R6).
-fn record(app: &AppHandle, meeting: &str, automatic: Option<u64>) {
+/// R5: a recording of `meeting` in a note named after it, which then belongs to it while runner `generation` is the
+/// running one; one refused says why. An automatic start records only while its runner is the running one and
+/// `recordMeetings` is on, checked and started inside its runner's fence (R6).
+fn record(app: &AppHandle, meeting: &str, generation: u64, automatic: bool) {
     let state = app.state::<NotesState>();
-    let fence = match automatic {
-        Some(generation) => match current(generation) {
+    let fence = if automatic {
+        match current(generation) {
             Some(fence) => Some(fence),
             None => return,
-        },
-        None => None,
+        }
+    } else {
+        None
     };
     let language = {
         let settings = state.settings.lock().unwrap();
@@ -190,11 +193,18 @@ fn record(app: &AppHandle, meeting: &str, automatic: Option<u64>) {
         }
         settings.meeting_language
     };
-    match notes::record_meeting(&state.notes, language, meeting) {
-        Ok(note) => wake(Wake::Owns {
-            app: meeting.to_string(),
-            note,
-        }),
+    let started = notes::record_meeting(&state.notes, language, meeting);
+    drop(fence);
+    match started {
+        // A runner turned off, or started again, while the devices opened takes no recording: it stays the user's.
+        Ok(note) => {
+            if let Some(_fence) = current(generation) {
+                wake(Wake::Owns {
+                    app: meeting.to_string(),
+                    note,
+                });
+            }
+        }
         Err(text) => crate::error_dialog(&text),
     }
 }
