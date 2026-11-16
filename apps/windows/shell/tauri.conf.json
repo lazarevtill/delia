@@ -31,7 +31,8 @@
     "icon": ["../../../shared/brand/icons/windows/Delia.ico"],
     "windows": {
       "nsis": {
-        "languages": ["English", "Russian"]
+        "languages": ["English", "Russian"],
+        "installerHooks": "./installer-hooks.nsh"
       }
     }
   }
