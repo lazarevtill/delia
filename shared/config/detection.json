@@ -1,0 +1,16 @@
+{
+  "sustainSeconds": 5,
+  "graceSeconds": 20,
+  "promptSeconds": 30,
+  "apps": [
+    {"name": "Teams", "windows": ["ms-teams", "teams"], "browser": false},
+    {"name": "Zoom", "windows": ["zoom"], "browser": false},
+    {"name": "Webex", "windows": ["webex", "ciscocollabhost"], "browser": false},
+    {"name": "Slack", "windows": ["slack"], "browser": false},
+    {"name": "Discord", "windows": ["discord"], "browser": false},
+    {"name": "Chrome", "windows": ["chrome"], "browser": true},
+    {"name": "Edge", "windows": ["msedge"], "browser": true},
+    {"name": "Firefox", "windows": ["firefox"], "browser": true},
+    {"name": "Brave", "windows": ["brave"], "browser": true}
+  ]
+}

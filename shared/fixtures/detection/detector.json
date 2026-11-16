@@ -1,0 +1,130 @@
+{
+  "rules": ["R1", "R2", "R3", "R4", "R5"],
+  "config": {
+    "sustainSeconds": 5,
+    "graceSeconds": 20,
+    "apps": [
+      {"name": "Teams", "windows": ["ms-teams", "teams"], "browser": false},
+      {"name": "Chrome", "windows": ["chrome"], "browser": true}
+    ]
+  },
+  "names": [
+    {"name": "each app once, in the file's order, without regard to case; Delia and unknown processes left out", "processes": ["CHROME", "delia", "chrome", "Ms-Teams", "explorer"], "holding": ["Teams", "Chrome"]},
+    {"name": "an app's second executable name", "processes": ["teams"], "holding": ["Teams"]},
+    {"name": "no process", "processes": [], "holding": []}
+  ],
+  "cases": [
+    {"name": "a meeting app holding the microphone for sustainSeconds is offered once", "automatic": false, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "prompt Teams", "next": null},
+      {"at": 8000, "holding": ["Teams"], "action": null, "next": null}
+    ]},
+    {"name": "with automatic recording, a meeting app starts the recording", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null}
+    ]},
+    {"name": "a browser is only offered, even with automatic recording", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Chrome"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Chrome"], "action": "prompt Chrome", "next": null}
+    ]},
+    {"name": "several apps due at once: the first in the file's order is offered, the others count as offered", "automatic": false, "steps": [
+      {"at": 0, "holding": ["Chrome", "Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Chrome", "Teams"], "action": "prompt Teams", "next": null},
+      {"at": 8000, "holding": ["Chrome", "Teams"], "action": null, "next": null}
+    ]},
+    {"name": "a recording detection started stops graceSeconds after its app let go", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 25000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 45000},
+      {"at": 45000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": "stop", "next": null},
+      {"at": 46000, "holding": [], "action": null, "next": null}
+    ]},
+    {"name": "a recording given to its app before the recorder reports it still belongs to the app", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 5500, "holding": ["Teams"], "action": null, "next": null},
+      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 7000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 27000},
+      {"at": 27000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": "stop", "next": null}
+    ]},
+    {"name": "another recording running ends the ownership", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 6000, "holding": [], "recording": {"note": "m1", "paused": false}, "action": null, "next": 26000},
+      {"at": 26000, "holding": [], "recording": {"note": "m1", "paused": false}, "action": null, "next": null}
+    ]},
+    {"name": "letting go for less than graceSeconds is the same episode: no stop and no second offer", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 9000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 29000},
+      {"at": 18000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 30000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 50000},
+      {"at": 50000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": "stop", "next": null}
+    ]},
+    {"name": "a prompt's episode that lets go for a moment is not offered again", "automatic": false, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "prompt Teams", "next": null},
+      {"at": 9000, "holding": [], "action": null, "next": 29000},
+      {"at": 18000, "holding": ["Teams"], "action": null, "next": null}
+    ]},
+    {"name": "Record clicked after the app let go: the recording stops at the end of the app's next episode", "automatic": false, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "prompt Teams", "next": null},
+      {"at": 6000, "holding": [], "action": null, "next": 26000},
+      {"at": 26000, "holding": [], "action": null, "next": null},
+      {"at": 28000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 28000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 31000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 32000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 52000},
+      {"at": 52000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": "stop", "next": null}
+    ]},
+    {"name": "a recording started by hand is never stopped, and its call is not offered after it", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "recording": {"note": "m1", "paused": false}, "action": null, "next": null},
+      {"at": 6000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false}, "action": null, "next": null},
+      {"at": 9000, "holding": [], "recording": {"note": "m1", "paused": false}, "action": null, "next": 29000},
+      {"at": 29000, "holding": [], "recording": {"note": "m1", "paused": false}, "action": null, "next": null},
+      {"at": 31000, "holding": ["Teams"], "recording": {"note": "m1", "paused": false}, "action": null, "next": null},
+      {"at": 40000, "holding": ["Teams"], "action": null, "next": null}
+    ]},
+    {"name": "Stop by hand ends the ownership; the app's next episode is offered again", "automatic": false, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "prompt Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 6000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 9000, "holding": ["Teams"], "action": null, "next": null},
+      {"at": 12000, "holding": [], "action": null, "next": 32000},
+      {"at": 32000, "holding": [], "action": null, "next": null},
+      {"at": 35000, "holding": ["Teams"], "action": null, "next": 40000},
+      {"at": 40000, "holding": ["Teams"], "action": "prompt Teams", "next": null}
+    ]},
+    {"name": "a paused recording is not stopped at the end of its app's episode and stays the user's", "automatic": true, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 5000, "holding": ["Teams"], "action": "start Teams", "next": null},
+      {"at": 5000, "owns": {"app": "Teams", "note": "n1"}},
+      {"at": 6000, "holding": [], "recording": {"note": "n1", "paused": true}, "action": null, "next": 26000},
+      {"at": 26000, "holding": [], "recording": {"note": "n1", "paused": true}, "action": null, "next": null},
+      {"at": 27000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 40000, "holding": ["Teams"], "recording": {"note": "n1", "paused": false}, "action": null, "next": null},
+      {"at": 41000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": 61000},
+      {"at": 61000, "holding": [], "recording": {"note": "n1", "paused": false}, "action": null, "next": null}
+    ]},
+    {"name": "a blip shorter than sustainSeconds is not offered; holding again within graceSeconds, past sustainSeconds from its start, is", "automatic": false, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 1000, "holding": [], "action": null, "next": 21000},
+      {"at": 5000, "holding": [], "action": null, "next": 21000},
+      {"at": 8000, "holding": ["Teams"], "action": "prompt Teams", "next": null}
+    ]},
+    {"name": "a blip's episode ends after graceSeconds and the next one starts afresh", "automatic": false, "steps": [
+      {"at": 0, "holding": ["Teams"], "action": null, "next": 5000},
+      {"at": 1000, "holding": [], "action": null, "next": 21000},
+      {"at": 21000, "holding": [], "action": null, "next": null},
+      {"at": 22000, "holding": ["Teams"], "action": null, "next": 27000},
+      {"at": 27000, "holding": ["Teams"], "action": "prompt Teams", "next": null}
+    ]}
+  ]
+}
