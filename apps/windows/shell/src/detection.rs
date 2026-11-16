@@ -82,13 +82,21 @@ enum Wake {
 /// The running detection's channel, while it runs.
 static RUNNER: Mutex<Option<Sender<Wake>>> = Mutex::new(None);
 
-/// The runner of now: each start and each stop takes the next number, so an automatic start of an older runner is
-/// refused (R6).
+/// The runner of now: each start and each stop takes the next number, so what an older runner decided is not done
+/// (R6).
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Held by an automatic start from its check to its recording, and by turning detection or `recordMeetings` off, so
-/// the off waits for a start already past its check and a start after it is refused.
-static STARTING: Mutex<()> = Mutex::new(());
+/// Held by each effect of a runner, a prompt, a start or a stop, from its check of the generation until it is done,
+/// and by turning detection or `recordMeetings` off: the off waits for an effect past its check, and an effect after
+/// it is not done.
+static EFFECTS: Mutex<()> = Mutex::new(());
+
+/// The fence of runner `generation`'s effects: held while it is the running one, `None` once detection was turned
+/// off or started again since.
+fn current(generation: u64) -> Option<std::sync::MutexGuard<'static, ()>> {
+    let effects = EFFECTS.lock().unwrap();
+    (GENERATION.load(Ordering::SeqCst) == generation).then_some(effects)
+}
 
 /// The recorder's newest recording and whether it is paused, as its reports say.
 static RECORDING: Mutex<Option<(String, bool)>> = Mutex::new(None);
@@ -108,7 +116,7 @@ pub(crate) fn follow(app: &AppHandle) {
         .lock()
         .unwrap()
         .detect_meetings;
-    let starting = STARTING.lock().unwrap();
+    let effects = EFFECTS.lock().unwrap();
     let mut runner = RUNNER.lock().unwrap();
     match (on, runner.is_some()) {
         (true, false) => {
@@ -130,7 +138,7 @@ pub(crate) fn follow(app: &AppHandle) {
                 let _ = sender.send(Wake::Quit);
             }
             drop(runner);
-            drop(starting);
+            drop(effects);
             crate::island::prompt(app, None);
         }
         _ => {}
@@ -165,22 +173,23 @@ fn record_automatically(app: &AppHandle, meeting: String, generation: u64) {
 
 /// R5: a recording of `meeting` in a note named after it, which then belongs to it; one refused says why. An
 /// automatic start records only while its runner is the running one and `recordMeetings` is on, checked and started
-/// under `STARTING` (R6).
+/// inside its runner's fence (R6).
 fn record(app: &AppHandle, meeting: &str, automatic: Option<u64>) {
     let state = app.state::<NotesState>();
-    let _starting = automatic.map(|_| STARTING.lock().unwrap());
-    let (language, allowed) = {
-        let settings = state.settings.lock().unwrap();
-        let allowed = automatic.is_none_or(|generation| {
-            generation == GENERATION.load(Ordering::SeqCst)
-                && settings.detect_meetings
-                && settings.record_meetings
-        });
-        (settings.meeting_language, allowed)
+    let fence = match automatic {
+        Some(generation) => match current(generation) {
+            Some(fence) => Some(fence),
+            None => return,
+        },
+        None => None,
     };
-    if !allowed {
-        return;
-    }
+    let language = {
+        let settings = state.settings.lock().unwrap();
+        if fence.is_some() && !(settings.detect_meetings && settings.record_meetings) {
+            return;
+        }
+        settings.meeting_language
+    };
     match notes::record_meeting(&state.notes, language, meeting) {
         Ok(note) => wake(Wake::Owns {
             app: meeting.to_string(),
@@ -198,7 +207,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
     });
     let mut watch = match SessionWatch::start(waker) {
         Ok(watch) => watch,
-        Err(e) => return refused(&e),
+        Err(e) => return refused(&e, generation),
     };
     let rules = rules();
     let started = Instant::now();
@@ -210,7 +219,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             read = false;
             processes = match watch.holding() {
                 Ok(processes) => processes,
-                Err(e) => return refused(&e),
+                Err(e) => return refused(&e, generation),
             };
         }
         let now = started.elapsed().as_millis() as u64;
@@ -232,9 +241,15 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             automatic,
         );
         match action {
-            Some(Action::Prompt(meeting)) => crate::island::prompt(app, Some(meeting)),
+            Some(Action::Prompt(meeting)) => {
+                // Inside the fence, so a prompt never comes after the off that takes prompts away.
+                let Some(_fence) = current(generation) else {
+                    return;
+                };
+                crate::island::prompt(app, Some(meeting));
+            }
             Some(Action::Start(meeting)) => record_automatically(app, meeting, generation),
-            Some(Action::Stop(note)) => stop(app, note),
+            Some(Action::Stop(note)) => stop(app, note, generation),
             None => {}
         }
         let first = match detector.next(&rules) {
@@ -255,21 +270,30 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
     }
 }
 
-/// The watch Windows refused: logged, and detection rests until the next launch or the next time it is turned on.
-fn refused(error: &windows::core::Error) {
+/// The watch Windows refused to runner `generation`: logged, and detection rests until the next launch or the next
+/// time it is turned on. A runner turned off or started again meanwhile leaves the registration of the newer one.
+fn refused(error: &windows::core::Error, generation: u64) {
     log(
         "meeting detection could not watch the microphone",
         &[("hresult", &(error.code().0 as u32))],
     );
-    RUNNER.lock().unwrap().take();
+    if let Some(_fence) = current(generation) {
+        RUNNER.lock().unwrap().take();
+    }
 }
 
-/// R5: the owned recording ends with its meeting, as Stop does, only while it is that note's and not paused.
-fn stop(app: &AppHandle, note: String) {
+/// R5: the owned recording ends with its meeting, as Stop does, only while it is that note's and not paused, and
+/// only while runner `generation` is the running one, checked as it stops (R6).
+fn stop(app: &AppHandle, note: String, generation: u64) {
     let notes = Arc::clone(&app.state::<NotesState>().notes);
-    tauri::async_runtime::spawn_blocking(move || match notes.stop_running(&note) {
-        Ok(_) | Err(ActionError::NotRecording) => {}
-        Err(e) => crate::error_dialog(&notes::action_error(e)),
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(_fence) = current(generation) else {
+            return;
+        };
+        match notes.stop_running(&note) {
+            Ok(_) | Err(ActionError::NotRecording) => {}
+            Err(e) => crate::error_dialog(&notes::action_error(e)),
+        }
     });
 }
 
@@ -309,7 +333,7 @@ pub fn detection_set(
 pub fn record_meetings_set(state: tauri::State<NotesState>, on: bool) -> Result<(), String> {
     save(&state, |settings| settings.record_meetings = on)?;
     // An automatic start past its check finishes first; the next one reads the switch.
-    drop(STARTING.lock().unwrap());
+    drop(EFFECTS.lock().unwrap());
     wake(Wake::Changed);
     Ok(())
 }
@@ -328,7 +352,31 @@ fn save(
 
 #[cfg(test)]
 mod tests {
-    use super::{config, prompt_ms, rules};
+    use super::{GENERATION, RUNNER, config, current, prompt_ms, refused, rules};
+    use std::sync::atomic::Ordering;
+    use std::sync::mpsc::channel;
+
+    // spec: detection R6
+    #[test]
+    fn a_runner_turned_off_does_nothing_more_and_clears_only_its_own_registration() {
+        // A runner started, detection turned off, and on again: the first runner's generation is no longer current.
+        let first = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        GENERATION.fetch_add(1, Ordering::SeqCst);
+        let newer = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        let (sender, _receiver) = channel();
+        *RUNNER.lock().unwrap() = Some(sender);
+        assert!(
+            current(first).is_none(),
+            "the first runner's effects are fenced off"
+        );
+        assert!(current(newer).is_some());
+        // The first runner's watch fails late: the newer runner keeps its registration.
+        refused(&windows::core::Error::empty(), first);
+        assert!(RUNNER.lock().unwrap().is_some());
+        // The newer runner's own failure clears it.
+        refused(&windows::core::Error::empty(), newer);
+        assert!(RUNNER.lock().unwrap().is_none());
+    }
 
     // spec: detection R1 R4
     #[test]
