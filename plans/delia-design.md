@@ -467,7 +467,8 @@ Each phase becomes its own plan and ends with something the owner can run.
 6. **Presence polish:** sounds, the remaining notch and island states, the tray states.
 7. **Voice memory.**
 8. **Dictation.**
-9. **Release:**
+9. **Files:** transcribe an audio or video file the user picks or drops on Delia: its sound track is read and made into a note, as a recording is, with the same transcript, speakers and export (owner, 2026-11-16).
+10. **Release:**
    - update channel, Coucou notes import
    - Mac Developer ID signing and notarization, which needs the paid Apple Developer Program (99 USD a year); otherwise users allow an unsigned app by hand
    - the Windows signing decision
