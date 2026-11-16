@@ -420,6 +420,12 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn notes_title_app(a0: &str, a1: &str) -> String {
+        let en = "{0} · {1}";
+        let ru = "{0} · {1}";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
     pub fn notes_speaker_me() -> String {
         let en = "Me";
         let ru = "Я";
@@ -708,6 +714,30 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn settings_detect_meetings() -> String {
+        let en = "Detect meetings";
+        let ru = "Замечать встречи";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_detect_meetings_detail() -> String {
+        let en = "Offer to record when a meeting app starts using the microphone.";
+        let ru = "Предлагать запись, когда приложение для встреч начинает использовать микрофон.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_record_meetings() -> String {
+        let en = "Record meetings automatically";
+        let ru = "Записывать встречи автоматически";
+        pick(en, ru).to_string()
+    }
+
+    pub fn settings_record_meetings_detail() -> String {
+        let en = "Starts recording without asking in meeting apps; a meeting in a browser always asks.";
+        let ru = "Запись начинается без вопроса в приложениях для встреч; встреча в браузере всегда спрашивает.";
+        pick(en, ru).to_string()
+    }
+
     pub fn settings_launch_at_login_open() -> String {
         let en = "Open Startup apps";
         let ru = "Открыть автозагрузку";
@@ -897,6 +927,18 @@ pub mod s {
     pub fn island_notes_ready() -> String {
         let en = "Notes ready";
         let ru = "Заметки готовы";
+        pick(en, ru).to_string()
+    }
+
+    pub fn detection_prompt(a0: &str) -> String {
+        let en = "Meeting detected · {0}";
+        let ru = "Обнаружена встреча · {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn detection_dismiss() -> String {
+        let en = "Not now";
+        let ru = "Не сейчас";
         pick(en, ru).to_string()
     }
 }

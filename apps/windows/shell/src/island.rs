@@ -67,15 +67,17 @@ use windows::Win32::UI::Accessibility::{
     IRawElementProviderFragmentRoot_Impl, IRawElementProviderSimple,
     IRawElementProviderSimple_Impl, NavigateDirection, NavigateDirection_FirstChild,
     NavigateDirection_LastChild, NavigateDirection_NextSibling, NavigateDirection_Parent,
-    NavigateDirection_PreviousSibling, ProviderOptions, ProviderOptions_ServerSideProvider,
-    ProviderOptions_UseComThreading, StructureChangeType_ChildrenInvalidated,
-    UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId, UIA_ControlTypePropertyId,
-    UIA_E_ELEMENTNOTAVAILABLE, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-    UIA_ExpandCollapsePatternId, UIA_FullDescriptionPropertyId, UIA_InvokePatternId,
-    UIA_IsKeyboardFocusablePropertyId, UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
-    UIA_PaneControlTypeId, UiaAppendRuntimeId, UiaClientsAreListening, UiaDisconnectProvider,
-    UiaHostProviderFromHwnd, UiaRaiseAutomationPropertyChangedEvent, UiaRaiseStructureChangedEvent,
-    UiaRect, UiaReturnRawElementProvider, UiaRootObjectId,
+    NavigateDirection_PreviousSibling, NotificationKind_Other,
+    NotificationProcessing_ImportantMostRecent, ProviderOptions,
+    ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading,
+    StructureChangeType_ChildrenInvalidated, UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId,
+    UIA_ControlTypePropertyId, UIA_E_ELEMENTNOTAVAILABLE,
+    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_ExpandCollapsePatternId,
+    UIA_FullDescriptionPropertyId, UIA_InvokePatternId, UIA_IsKeyboardFocusablePropertyId,
+    UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_PaneControlTypeId, UiaAppendRuntimeId,
+    UiaClientsAreListening, UiaDisconnectProvider, UiaHostProviderFromHwnd,
+    UiaRaiseAutomationPropertyChangedEvent, UiaRaiseNotificationEvent,
+    UiaRaiseStructureChangedEvent, UiaRect, UiaReturnRawElementProvider, UiaRootObjectId,
 };
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI, SystemParametersInfoForDpi};
@@ -98,7 +100,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::BOOL;
-use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, implement, w};
+use windows::core::{BSTR, HRESULT, HSTRING, Interface, PCWSTR, implement, w};
 use windows_core::IUnknownImpl;
 use windows_numerics::Vector2;
 
@@ -350,6 +352,8 @@ fn button_name(command: Command) -> String {
         Command::Stop => s::record_stop(),
         Command::LastNote => s::island_open(),
         Command::Quit => s::tray_quit(),
+        Command::RecordMeeting => s::record_start(),
+        Command::NotNow => s::detection_dismiss(),
     }
 }
 
@@ -362,16 +366,19 @@ enum Look {
     Recording,
     /// Notes ready: her ready turn and Open note, after a run, while nothing records.
     Ready,
+    /// A meeting app's offer (detection R4): the card with its line and Record, and Not now in the capsule.
+    Prompt,
 }
 
-/// A recording always shows; then notes ready; otherwise the pill is open while the pointer is over it or UI
-/// Automation expanded it.
-fn look(recording: bool, open: bool, ready: bool) -> Look {
-    match (recording, ready, open) {
-        (true, _, _) => Look::Recording,
-        (false, true, _) => Look::Ready,
-        (false, false, true) => Look::Open,
-        (false, false, false) => Look::Rest,
+/// A recording always shows; then a meeting's prompt; then notes ready; otherwise the pill is open while the pointer
+/// is over it or UI Automation expanded it.
+fn look(recording: bool, prompt: bool, open: bool, ready: bool) -> Look {
+    match (recording, prompt, ready, open) {
+        (true, _, _, _) => Look::Recording,
+        (false, true, _, _) => Look::Prompt,
+        (false, false, true, _) => Look::Ready,
+        (false, false, false, true) => Look::Open,
+        (false, false, false, false) => Look::Rest,
     }
 }
 
@@ -381,9 +388,10 @@ fn became_ready(was_processing: bool, now: Option<NoteStatus>) -> bool {
     was_processing && now == Some(NoteStatus::Ready)
 }
 
-/// Whether the window shows: always while recording, and at rest unless a full-screen app covers its monitor.
-fn shown(recording: bool, full_screen: bool) -> bool {
-    recording || !full_screen
+/// Whether the window shows: always while recording or offering a meeting (detection R8), and otherwise unless a
+/// full-screen app covers its monitor.
+fn shown(recording: bool, prompt: bool, full_screen: bool) -> bool {
+    recording || prompt || !full_screen
 }
 
 /// What sits in the open capsule, from its top: the mascot, a dot, the clock or a button.
@@ -403,13 +411,15 @@ enum Part {
     Warning(usize),
 }
 
-/// What the card shows: the newest live line, each source's row (its name and state, its level, whether it records)
-/// and each warning's text.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// What the card shows: the newest live line, or a meeting's prompt, each source's row (its name and state, its
+/// level, whether it records), each warning's text, and its wide button: Open note while recording, Record for a
+/// meeting.
+#[derive(Clone, Debug, PartialEq)]
 struct Card {
     line: Option<String>,
     sources: Vec<(String, f32, bool)>,
     warnings: Vec<String>,
+    button: Command,
 }
 
 /// The card's rows, measured in pixels: the live line's block (0 with none), each source row and each warning.
@@ -422,9 +432,16 @@ struct CardSizes {
 
 /// The layout with the card beside the capsule: the window reaches `cardWidthDip` and a gap further left, and grows
 /// to the card's height when it is the taller; the card is centred on the capsule's height, its rows top down, then
-/// Open note. A card taller than the work area's `work_height` leaves out its last warnings, then its live line, so
-/// Open note stays on the screen.
-fn with_card(base: Layout, sizes: &CardSizes, scale: f32, size: &Size, work_height: i32) -> Layout {
+/// its wide `button`. A card taller than the work area's `work_height` leaves out its last warnings, then its live
+/// line, so the button stays on the screen.
+fn with_card(
+    base: Layout,
+    sizes: &CardSizes,
+    button: Command,
+    scale: f32,
+    size: &Size,
+    work_height: i32,
+) -> Layout {
     let (width, pad, row_gap) = (
         size.card_width_dip * scale,
         size.card_padding_dip * scale,
@@ -432,7 +449,7 @@ fn with_card(base: Layout, sizes: &CardSizes, scale: f32, size: &Size, work_heig
     );
     let gap = 2.0 * size.gap_dip * scale;
     let zone = size.zone_dip * scale;
-    let button = size.button_dip * scale;
+    let button_height = size.button_dip * scale;
     let card_height = |rows: &[(Part, f32)]| {
         2.0 * pad + rows.iter().map(|(_, h)| h).sum::<f32>() + row_gap * (rows.len() - 1) as f32
     };
@@ -458,7 +475,7 @@ fn with_card(base: Layout, sizes: &CardSizes, scale: f32, size: &Size, work_heig
                 .enumerate()
                 .map(|(i, &h)| (Part::Warning(i), h)),
         );
-        rows.push((Part::Button(Command::LastNote), button));
+        rows.push((Part::Button(button), button_height));
         if card_height(&rows) + 2.0 * zone <= work_height as f32 || (warnings == 0 && !line) {
             break rows;
         }
@@ -562,12 +579,13 @@ struct Texts<'a> {
     card: Option<&'a CardTexts>,
 }
 
-/// The card's text, made for one draw: the live line, each source's name and state, each warning, and Open note.
+/// The card's text, made for one draw: the live line or the prompt, each source's name and state, each warning, and
+/// its button's label.
 struct CardTexts {
     line: Option<IDWriteTextLayout>,
     sources: Vec<IDWriteTextLayout>,
     warnings: Vec<IDWriteTextLayout>,
-    open: IDWriteTextLayout,
+    button: IDWriteTextLayout,
 }
 
 /// The height a text block takes, its lines up to its maximum.
@@ -603,7 +621,12 @@ fn card_texts(
         .iter()
         .map(|warning| block(warning, 2))
         .collect::<windows::core::Result<Vec<_>>>()?;
-    let open = card_text(&s::island_open(), width - size.button_dip * scale, px, 1)?;
+    let button = card_text(
+        &button_name(card.button),
+        width - size.button_dip * scale,
+        px,
+        1,
+    )?;
     let level_row = (size.card_row_gap_dip / 2.0 + size.card_level_dip) * scale;
     let sizes = CardSizes {
         line: line.as_ref().map(text_height).transpose()?.unwrap_or(0.0),
@@ -621,7 +644,7 @@ fn card_texts(
             line,
             sources,
             warnings,
-            open,
+            button,
         },
         sizes,
     ))
@@ -637,6 +660,7 @@ fn parts(look: Look, paused: bool) -> Vec<Part> {
             Part::Button(Command::Open),
         ],
         Look::Ready => vec![Part::Mascot, Part::Button(Command::LastNote)],
+        Look::Prompt => vec![Part::Mascot, Part::Button(Command::NotNow)],
         Look::Recording => vec![
             Part::Mascot,
             Part::Dot,
@@ -657,7 +681,7 @@ fn inset(scale: f32, size: &Size) -> f32 {
 fn thickness(look: Look, scale: f32, size: &Size, word: f32) -> f32 {
     match look {
         Look::Rest => size.rest_thickness_dip * scale,
-        Look::Open | Look::Ready => size.open_thickness_dip * scale,
+        Look::Open | Look::Ready | Look::Prompt => size.open_thickness_dip * scale,
         Look::Recording => (size.open_thickness_dip * scale).max(word + 2.0 * inset(scale, size)),
     }
 }
@@ -831,7 +855,7 @@ fn pose(look: Look, paused: bool, level: f32, ready: (f64, bool)) -> Pose {
             turn: ready.0,
             check: ready.1,
         },
-        Look::Rest | Look::Open => Pose::Idle,
+        Look::Rest | Look::Open | Look::Prompt => Pose::Idle,
     }
 }
 
@@ -1172,13 +1196,14 @@ fn render(
     let card = scene
         .card
         .as_ref()
-        .filter(|_| scene.look == Look::Recording && scene.spring.is_none())
-        .map(|card| card_texts(card, scale, size))
+        .filter(|_| matches!(scene.look, Look::Recording | Look::Prompt) && scene.spring.is_none())
+        .map(|card| card_texts(card, scale, size).map(|(texts, sizes)| (texts, sizes, card.button)))
         .transpose()?;
-    if let Some((_, sizes)) = &card {
+    if let Some((_, sizes, button)) = &card {
         layout = with_card(
             layout,
             sizes,
+            *button,
             scale,
             size,
             scene.work.bottom - scene.work.top,
@@ -1198,7 +1223,7 @@ fn render(
         palette(scene.contrast, scene.look, paused, size),
         Texts {
             clock: text.as_ref(),
-            card: card.as_ref().map(|(texts, _)| texts),
+            card: card.as_ref().map(|(texts, _, _)| texts),
         },
         size,
         factory,
@@ -1415,7 +1440,8 @@ fn draw(
                     }
                 }
                 Part::Button(command) => {
-                    let disc = rounded(at, (at.right - at.left) / 2.0);
+                    // A round button's disc, or the card's wide button's rounded ends.
+                    let disc = rounded(at, (at.right - at.left).min(at.bottom - at.top) / 2.0);
                     if command == Command::Stop {
                         target.FillRoundedRectangle(&disc, &stop);
                     }
@@ -1439,7 +1465,7 @@ fn draw(
                         },
                         Y: (at.top + at.bottom) / 2.0,
                     };
-                    if wide && let Some(label) = card.map(|card| &card.open) {
+                    if wide && let Some(label) = card.map(|card| &card.button) {
                         let height = text_height(label)?;
                         let corner = Vector2 {
                             X: at.left + tall,
@@ -1453,7 +1479,7 @@ fn draw(
                         Y: centre.Y + (y - 12.0) * unit,
                     };
                     match command {
-                        Command::Record => {
+                        Command::Record | Command::RecordMeeting => {
                             for r in [8.5, 3.0] {
                                 target.DrawEllipse(
                                     &D2D1_ELLIPSE {
@@ -1526,6 +1552,10 @@ fn draw(
                             for y in [8.5, 12.0, 15.5] {
                                 target.DrawLine(p(8.5, y), p(15.5, y), ink, stroke, &round);
                             }
+                        }
+                        Command::NotNow => {
+                            target.DrawLine(p(7.0, 7.0), p(17.0, 17.0), ink, stroke, &round);
+                            target.DrawLine(p(17.0, 7.0), p(7.0, 17.0), ink, stroke, &round);
                         }
                         Command::Quit => {}
                     }
@@ -1812,6 +1842,8 @@ trait Surface {
     fn update(&mut self, model: Option<&Model>);
     /// Notes ready, for the note `id`.
     fn ready(&mut self, id: &str);
+    /// A meeting app's prompt (detection R4), or none.
+    fn prompt(&mut self, app: Option<&str>);
 }
 
 /// The pill, on the main thread: its window while `showPill` is on, and the recorder's newest report.
@@ -1842,6 +1874,13 @@ impl<S: Surface> Island<S> {
         }
     }
 
+    /// A meeting app's offer, or its end: the window shows it or takes it away; with no window, nothing.
+    fn prompt(&mut self, app: Option<&str>) {
+        if let Some(surface) = &mut self.surface {
+            surface.prompt(app);
+        }
+    }
+
     /// The Settings switch, the launch and Quit: on makes the window at once, off releases it at once.
     fn switch(&mut self, on: bool, open: impl FnOnce(Option<&Model>) -> Option<S>) {
         self.on = on;
@@ -1861,12 +1900,15 @@ struct Pending {
     on: Option<bool>,
     /// A note whose run ended ready.
     ready: Option<String>,
+    /// A meeting app's prompt, `Some(None)` to take it away.
+    prompt: Option<Option<String>>,
 }
 
 static PENDING: Mutex<Pending> = Mutex::new(Pending {
     report: None,
     on: None,
     ready: None,
+    prompt: None,
 });
 
 thread_local! {
@@ -1887,7 +1929,11 @@ fn follow(app: &AppHandle) {
             };
             loop {
                 let pending = std::mem::take(&mut *PENDING.lock().unwrap());
-                if pending.report.is_none() && pending.on.is_none() && pending.ready.is_none() {
+                if pending.report.is_none()
+                    && pending.on.is_none()
+                    && pending.ready.is_none()
+                    && pending.prompt.is_none()
+                {
                     break;
                 }
                 if let Some(on) = pending.on {
@@ -1898,6 +1944,9 @@ fn follow(app: &AppHandle) {
                 }
                 if let Some(id) = pending.ready {
                     island.ready(&id);
+                }
+                if let Some(app) = pending.prompt {
+                    island.prompt(app.as_deref());
                 }
             }
         });
@@ -1984,6 +2033,7 @@ fn card(status: &RecorderStatus, line: Option<String>) -> Card {
         line,
         sources,
         warnings,
+        button: Command::LastNote,
     }
 }
 
@@ -2004,6 +2054,22 @@ pub(crate) fn recorder(app: &AppHandle, status: &RecorderStatus) {
     *LATEST.lock().unwrap() = status.clone();
     PENDING.lock().unwrap().report = Some(model(status));
     follow(app);
+}
+
+/// Detection R4: the prompt for a meeting app, or `None` to take it away.
+pub(crate) fn prompt(app: &AppHandle, offer: Option<String>) {
+    PENDING.lock().unwrap().prompt = Some(offer);
+    follow(app);
+}
+
+/// The prompt's card: "Meeting detected · Zoom" and Record.
+fn prompt_card(app: &str) -> Card {
+    Card {
+        line: Some(s::detection_prompt(app)),
+        sources: Vec::new(),
+        warnings: Vec::new(),
+        button: Command::RecordMeeting,
+    }
 }
 
 /// The launch: the pill shows when `showPill` is on.
@@ -2053,6 +2119,8 @@ const BLINK: usize = 3;
 const LEVEL: usize = 4;
 /// Notes ready's end, `readyHideMs` after it showed.
 const READY: usize = 5;
+/// The prompt's one-shot timer of `promptSeconds` (detection R4).
+const PROMPT: usize = 6;
 /// The message Explorer sends the pill as an appbar, for a full-screen app on its monitor.
 const APPBAR: u32 = WM_APP + 1;
 /// The pill's own message that runs a button's command, its index in `Command::ALL` in `wParam`.
@@ -2110,6 +2178,8 @@ struct State {
     description: String,
     /// What UI Automation was last told: the pill shows more than its bar, the card while recording.
     shows_more: bool,
+    /// A meeting app's prompt: its app, and whether its time is up, so it goes once the pointer leaves.
+    prompt: Option<(String, bool)>,
 }
 
 impl State {
@@ -2117,8 +2187,17 @@ impl State {
         self.hovered || self.expanded
     }
 
+    fn look(&self) -> Look {
+        look(
+            self.model.is_some(),
+            self.prompt.is_some(),
+            self.open(),
+            self.ready.is_some(),
+        )
+    }
+
     fn scene(&self) -> Scene {
-        let look = look(self.model.is_some(), self.open(), self.ready.is_some());
+        let look = self.look();
         let spring = self.spring.as_ref().and_then(|(from, to, started)| {
             let t = started.elapsed().as_secs_f32() * 1000.0 / size().open_ms.max(1) as f32;
             (*to == look && t < 1.0).then(|| (from.clone(), spring(t)))
@@ -2137,10 +2216,17 @@ impl State {
             ready: self.ready.as_ref().map_or((0.0, false), |(_, shown)| {
                 ready_turn(shown.elapsed().as_millis(), self.motion, timings())
             }),
-            card: (look == Look::Recording && self.open()).then(|| {
-                let status = LATEST.lock().unwrap().clone();
-                card(&status, self.line.as_ref().map(|(_, line)| line.clone()))
-            }),
+            card: match (look, &self.prompt) {
+                (Look::Recording, _) if self.open() => {
+                    let status = LATEST.lock().unwrap().clone();
+                    Some(card(
+                        &status,
+                        self.line.as_ref().map(|(_, line)| line.clone()),
+                    ))
+                }
+                (Look::Prompt, Some((app, _))) => Some(prompt_card(app)),
+                _ => None,
+            },
         }
     }
 
@@ -2166,8 +2252,12 @@ impl State {
     /// spring's own frame too; one that has run its time lands. With the effects off, or hidden, a blink in progress
     /// and the wave drop before the draw, so the still frame has her eyes open.
     fn step_spring(&mut self) {
-        let target = look(self.model.is_some(), self.open(), self.ready.is_some());
-        let visible = shown(self.model.is_some(), self.full_screen);
+        let target = self.look();
+        let visible = shown(
+            self.model.is_some(),
+            self.prompt.is_some(),
+            self.full_screen,
+        );
         if !self.motion || !visible {
             self.blinking = false;
             self.level = 0.0;
@@ -2274,6 +2364,7 @@ impl Window {
             line: None,
             description: String::new(),
             shows_more: false,
+            prompt: None,
             seed: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(1, |since| since.as_nanos() as u64),
@@ -2306,15 +2397,25 @@ impl Surface for Window {
         };
         match state.try_borrow_mut() {
             Ok(mut state) => {
-                // A recording comes first: notes ready from before it is gone.
+                // A recording comes first: notes ready from before it is gone, and a meeting's prompt.
                 if model.is_some() {
                     state.ready = None;
+                    if state.prompt.take().is_some() {
+                        // SAFETY: a timer of this live window, on its thread.
+                        unsafe {
+                            let _ = KillTimer(Some(self.hwnd), PROMPT);
+                        }
+                    }
                 }
                 state.model = model.cloned();
             }
             Err(_) => return,
         }
         redraw(self.hwnd);
+    }
+
+    fn prompt(&mut self, app: Option<&str>) {
+        self.show_prompt(app);
     }
 
     fn ready(&mut self, id: &str) {
@@ -2331,6 +2432,53 @@ impl Surface for Window {
         // SAFETY: a timer of this live window, on its thread; a later notes ready starts it again.
         unsafe { SetTimer(Some(self.hwnd), READY, timings().ready_hide_ms, None) };
         redraw(self.hwnd);
+    }
+}
+
+impl Window {
+    /// Shows the prompt for `app`, or takes it away.
+    fn show_prompt(&mut self, app: Option<&str>) {
+        let Some(state) = state_of(self.hwnd) else {
+            return;
+        };
+        match state.try_borrow_mut() {
+            Ok(mut state) => state.prompt = app.map(|app| (app.to_string(), false)),
+            Err(_) => return,
+        }
+        // SAFETY: a timer of this live window, on its thread; a later prompt starts it again.
+        unsafe {
+            if app.is_some() {
+                SetTimer(Some(self.hwnd), PROMPT, crate::detection::prompt_ms(), None);
+            } else {
+                let _ = KillTimer(Some(self.hwnd), PROMPT);
+            }
+        }
+        redraw(self.hwnd);
+    }
+}
+
+/// The prompt's time is up: it goes, or, with the pointer over the pill or UI Automation's Expand, once they leave.
+fn prompt_ended(hwnd: HWND) {
+    // SAFETY: a timer of this live window, on its thread.
+    unsafe {
+        let _ = KillTimer(Some(hwnd), PROMPT);
+    }
+    if let Some(cell) = state_of(hwnd)
+        && let Ok(mut state) = cell.try_borrow_mut()
+    {
+        let open = state.open();
+        match &mut state.prompt {
+            Some((_, due)) if open => *due = true,
+            _ => state.prompt = None,
+        }
+    }
+    redraw(hwnd);
+}
+
+/// A prompt whose time is up goes once nothing holds the pill open.
+fn drop_due_prompt(state: &mut State) {
+    if !state.open() && state.prompt.as_ref().is_some_and(|(_, due)| *due) {
+        state.prompt = None;
     }
 }
 
@@ -2455,11 +2603,15 @@ fn follow_timers(hwnd: HWND) {
     let Ok(mut state) = cell.try_borrow_mut() else {
         return;
     };
-    let look = look(state.model.is_some(), state.open(), state.ready.is_some());
+    let look = state.look();
     // Her ready turn draws frames until a frame with the check is drawn.
     let turning = state.motion && state.ready.is_some() && !state.check_drawn;
     let paused = state.model.as_ref().is_some_and(|model| model.paused);
-    let visible = shown(state.model.is_some(), state.full_screen);
+    let visible = shown(
+        state.model.is_some(),
+        state.prompt.is_some(),
+        state.full_screen,
+    );
     let (frames, blink, level) = motion_timers(
         look,
         paused,
@@ -2619,10 +2771,15 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
         );
     }
     let recording = scene.model.is_some();
-    let new_name = if scene.look == Look::Ready {
-        s::island_notes_ready()
-    } else {
-        name(scene.model.as_ref())
+    let new_name = match scene.look {
+        Look::Ready => s::island_notes_ready(),
+        // The prompt's own words, "Meeting detected · Zoom" (detection R8).
+        Look::Prompt => scene
+            .card
+            .as_ref()
+            .and_then(|card| card.line.clone())
+            .unwrap_or_default(),
+        _ => name(scene.model.as_ref()),
     };
     let Ok(mut state) = cell.try_borrow_mut() else {
         return;
@@ -2632,7 +2789,7 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
     let expanded = match scene.look {
         Look::Rest => false,
         Look::Recording => scene.card.is_some(),
-        Look::Open | Look::Ready => true,
+        Look::Open | Look::Ready | Look::Prompt => true,
     };
     let was_expanded = std::mem::replace(&mut state.shows_more, expanded);
     let description = scene
@@ -2646,7 +2803,7 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
     state.check_drawn = scene.look == Look::Ready && scene.ready.1;
     // Kept while the pill draws often, the recording too, card or not.
     state.factory = (scene.look != Look::Rest).then_some(factory);
-    let want = shown(recording, state.full_screen);
+    let want = shown(recording, state.prompt.is_some(), state.full_screen);
     let root = state.root.clone();
     drop(state);
     // SAFETY: the window is alive on this thread; these send it messages, which borrow its state afresh.
@@ -2680,6 +2837,16 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
                     &VARIANT::from(old_name.as_str()),
                     &VARIANT::from(new_name.as_str()),
                 );
+                // A prompt that comes is said aloud, as the pill never takes the focus (detection R8).
+                if scene.look == Look::Prompt {
+                    let _ = UiaRaiseNotificationEvent(
+                        &root,
+                        NotificationKind_Other,
+                        NotificationProcessing_ImportantMostRecent,
+                        &BSTR::from(new_name.as_str()),
+                        &BSTR::from("detection.prompt"),
+                    );
+                }
             }
             if old_description != description {
                 let _ = UiaRaiseAutomationPropertyChangedEvent(
@@ -2825,6 +2992,7 @@ fn grace_ended(hwnd: HWND) {
         state.grace = false;
         state.hovered = false;
         state.expanded = false;
+        drop_due_prompt(&mut state);
     }
     redraw(hwnd);
 }
@@ -3002,6 +3170,10 @@ unsafe extern "system" fn window_proc(
             level_tick(hwnd);
             return LRESULT(0);
         }
+        WM_TIMER if wparam.0 == PROMPT => {
+            prompt_ended(hwnd);
+            return LRESULT(0);
+        }
         WM_TIMER if wparam.0 == READY => {
             ready_ended(hwnd);
             return LRESULT(0);
@@ -3032,6 +3204,21 @@ unsafe extern "system" fn window_proc(
                 .and_then(|cell| cell.try_borrow().ok())
                 .map(|state| state.app.clone());
             if let (Some(app), Some(&command)) = (app, Command::ALL.get(wparam.0)) {
+                // The prompt's own buttons: Record records its meeting, Not now takes it away (detection R4, R5).
+                if matches!(command, Command::RecordMeeting | Command::NotNow) {
+                    let offer = state_of(hwnd)
+                        .and_then(|cell| cell.try_borrow_mut().ok())
+                        .and_then(|mut state| state.prompt.take());
+                    // SAFETY: a timer of this live window, on its thread.
+                    unsafe {
+                        let _ = KillTimer(Some(hwnd), PROMPT);
+                    }
+                    if let (Command::RecordMeeting, Some((meeting, _))) = (command, offer) {
+                        crate::detection::record_prompted(&app, meeting);
+                    }
+                    redraw(hwnd);
+                    return LRESULT(0);
+                }
                 let ready = (command == Command::LastNote)
                     .then(|| {
                         state_of(hwnd)
@@ -3286,6 +3473,7 @@ impl IExpandCollapseProvider_Impl for Root_Impl {
         change(self.hwnd, |state| {
             state.expanded = false;
             state.hovered = false;
+            drop_due_prompt(state);
         })
     }
 
@@ -3456,6 +3644,8 @@ mod tests {
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct CardCase {
         name: String,
+        /// `recording`, with Open note, or `prompt`, with Record for the meeting (detection R4).
+        look: Look,
         paused: bool,
         work_area: [i32; 4],
         dpi: u32,
@@ -3528,6 +3718,7 @@ mod tests {
     struct LookCase {
         name: String,
         recording: bool,
+        prompt: bool,
         open: bool,
         ready: bool,
         look: Look,
@@ -3538,6 +3729,7 @@ mod tests {
     struct ShownCase {
         name: String,
         recording: bool,
+        prompt: bool,
         full_screen: bool,
         shown: bool,
     }
@@ -3755,7 +3947,7 @@ mod tests {
     fn a_recording_always_shows_and_otherwise_the_pointer_or_expand_opens_the_pill() {
         for case in &fixture().looks {
             assert_eq!(
-                look(case.recording, case.open, case.ready),
+                look(case.recording, case.prompt, case.open, case.ready),
                 case.look,
                 "{}",
                 case.name
@@ -3800,7 +3992,7 @@ mod tests {
     fn a_full_screen_app_hides_the_pill_at_rest_but_not_while_recording() {
         for case in &fixture().shown {
             assert_eq!(
-                shown(case.recording, case.full_screen),
+                shown(case.recording, case.prompt, case.full_screen),
                 case.shown,
                 "{}",
                 case.name
@@ -3854,14 +4046,20 @@ mod tests {
     }
 
     // spec: recording R40
+    // spec: detection R4
     #[test]
     fn the_card_reaches_left_of_the_capsule_and_fits_the_work_area() {
         use super::{CardSizes, with_card};
         let fixture = fixture();
         for case in &fixture.cards {
             let work = rect(case.work_area);
+            let button = match case.look {
+                Look::Recording => Command::LastNote,
+                Look::Prompt => Command::RecordMeeting,
+                other => panic!("{}: no card for {other:?}", case.name),
+            };
             let base = layout(
-                Look::Recording,
+                case.look,
                 case.paused,
                 work,
                 case.dpi,
@@ -3877,6 +4075,7 @@ mod tests {
             let found = with_card(
                 base,
                 &sizes,
+                button,
                 case.dpi as f32 / 96.0,
                 &fixture.pill,
                 work.bottom - work.top,
@@ -3997,6 +4196,7 @@ mod tests {
                     .map(|source| (source.clone(), 0.0, true))
                     .collect(),
                 warnings: case.warnings.clone(),
+                button: Command::LastNote,
             };
             assert_eq!(card_description(&card), case.description, "{}", case.name);
         }
@@ -4187,6 +4387,12 @@ mod tests {
 
         fn ready(&mut self, id: &str) {
             self.log.borrow_mut().push(format!("ready {id}"));
+        }
+
+        fn prompt(&mut self, app: Option<&str>) {
+            self.log
+                .borrow_mut()
+                .push(format!("prompt {}", app.unwrap_or("none")));
         }
     }
 
@@ -4520,8 +4726,23 @@ mod tests {
                         warnings: vec![
                             s::notes_warning_interrupted(&s::record_source_microphone()),
                         ],
+                        button: Command::LastNote,
                     }),
                     ..scene(Look::Recording, Some(at(false, 61_000)), None, false, 192)
+                },
+            ),
+            (
+                "prompt",
+                Scene {
+                    card: Some(super::prompt_card("Zoom")),
+                    ..scene(Look::Prompt, None, None, false, 192)
+                },
+            ),
+            (
+                "contrast-prompt",
+                Scene {
+                    card: Some(super::prompt_card("Microsoft Teams")),
+                    ..scene(Look::Prompt, None, Some(Command::RecordMeeting), true, 192)
                 },
             ),
             ("ready", scene(Look::Ready, None, None, false, 192)),

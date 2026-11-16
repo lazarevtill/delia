@@ -54,6 +54,7 @@ pub fn open(
         NotesEvent::Recorder(status) => {
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
             crate::island::recorder(&handle, &status);
+            crate::detection::recorder(&status);
             crate::tray::recorder(&handle, status);
         }
         NotesEvent::NeedsEngine(kind) => handle.state::<crate::setup::Setup>().prefer(kind),
@@ -417,6 +418,20 @@ pub(crate) fn record(
     let (title, stamp) = titled_now();
     notes
         .start(title, stamp, language, into)
+        .map_err(start_error)
+}
+
+/// Detection R5: a recording in a new note named after the meeting app and the local start time, as the tray's
+/// Record makes one otherwise. It blocks while the devices open.
+pub(crate) fn record_meeting(
+    notes: &Notes,
+    language: Language,
+    app: &str,
+) -> Result<String, String> {
+    let stamp = local_stamp();
+    let title = s::notes_title_app(app, stamp.get(5..).unwrap_or(&stamp));
+    notes
+        .start(title, stamp, language, None)
         .map_err(start_error)
 }
 

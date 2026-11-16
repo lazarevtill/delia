@@ -409,6 +409,13 @@
         "windows"
       ]
     },
+    "notes.title.app": {
+      "en": "{0} · {1}",
+      "ru": "{0} · {1}",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.speaker.me": {
       "en": "Me",
       "ru": "Я"
@@ -710,6 +717,34 @@
     "settings.pill": {
       "en": "Show the floating toolbar at the right edge of the screen",
       "ru": "Показывать плавающую панель у правого края экрана",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.detect-meetings": {
+      "en": "Detect meetings",
+      "ru": "Замечать встречи",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.detect-meetings.detail": {
+      "en": "Offer to record when a meeting app starts using the microphone.",
+      "ru": "Предлагать запись, когда приложение для встреч начинает использовать микрофон.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.record-meetings": {
+      "en": "Record meetings automatically",
+      "ru": "Записывать встречи автоматически",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.record-meetings.detail": {
+      "en": "Starts recording without asking in meeting apps; a meeting in a browser always asks.",
+      "ru": "Запись начинается без вопроса в приложениях для встреч; встреча в браузере всегда спрашивает.",
       "platforms": [
         "windows"
       ]
@@ -1347,6 +1382,20 @@
     "island.notes-ready": {
       "en": "Notes ready",
       "ru": "Заметки готовы"
+    },
+    "detection.prompt": {
+      "en": "Meeting detected · {0}",
+      "ru": "Обнаружена встреча · {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "detection.dismiss": {
+      "en": "Not now",
+      "ru": "Не сейчас",
+      "platforms": [
+        "windows"
+      ]
     },
     "island.mascot.recording": {
       "en": "Delia is recording",
