@@ -1,6 +1,7 @@
 // Spec: docs/specs/speech.md
-//! The Windows `speech` module (design 6.2, 7.8): Parakeet TDT 0.6B v3 on the CPU through sherpa-onnx, the audio cut
-//! into the chunks a model takes at once, and the words with their times on the recording's timeline.
+//! The Windows `speech` module (design 6.2, 7.8): one multilingual engine, Parakeet TDT 0.6B v3, on the CPU through
+//! sherpa-onnx, the audio cut into the chunks it takes at once, and the words with their times on the recording's
+//! timeline.
 
 mod chunks;
 mod diarize;
@@ -17,7 +18,7 @@ pub use diarize::{
     PartsError, diarize, diarize_in_parts, diarizer_installed, diarizer_set, embedding_model,
     fragment_params, link_similarity, part_samples, turn_prints, voices_source,
 };
-pub use engine::{EngineKind, Recognizer, SpeechError, threads, transcribe, warm_up};
+pub use engine::{Recognizer, SpeechError, threads, transcribe, warm_up};
 use words::words_from_tokens;
 
 /// The rate every model takes: 16 kHz mono.
@@ -33,7 +34,6 @@ struct Config {
     cut: Cut,
     engines: Engines,
     transcript: TranscriptCfg,
-    auto: AutoCfg,
     diarizer: DiarizerCfg,
 }
 
@@ -62,10 +62,10 @@ struct Cut {
     search_seconds: f64,
 }
 
+/// `engines` of the same file: Windows reads only its one engine, `parakeet`; `mac` is the Mac's.
 #[derive(Deserialize)]
 struct Engines {
     parakeet: Engine,
-    gigaam: Engine,
 }
 
 #[derive(Deserialize)]
@@ -73,14 +73,6 @@ struct Engines {
 struct Engine {
     set: String,
     max_chunk_seconds: f64,
-}
-
-/// `auto` of the same file: how Auto picks the engine (recording R29).
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AutoCfg {
-    detect_seconds: f64,
-    cyrillic_share: f64,
 }
 
 /// The transcript settings of the same file, for the builder in `delia-core` (recording R18 to R21).
@@ -107,10 +99,14 @@ fn config() -> &'static Config {
     &CONFIG
 }
 
-/// `auto` of `shared/config/speech.json`: `(detectSeconds, cyrillicShare)` (recording R29).
-pub fn auto_routing() -> (f64, f64) {
-    let auto = &config().auto;
-    (auto.detect_seconds, auto.cyrillic_share)
+/// The engine's model set in `shared/config/models.json`: `engines.parakeet.set`.
+pub fn model_set() -> &'static str {
+    &config().engines.parakeet.set
+}
+
+/// The longest chunk the engine takes at once: `engines.parakeet.maxChunkSeconds` (R2).
+pub fn max_chunk_seconds() -> f64 {
+    config().engines.parakeet.max_chunk_seconds
 }
 
 /// `transcript` of `shared/config/speech.json` as the builder's parameters.

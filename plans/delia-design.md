@@ -31,7 +31,7 @@ Goals:
 - Record, transcribe, summarize and export calls on both platforms, with the same behaviour wherever the platforms allow.
 - Calendar names and an upcoming-meetings home, meeting detection, "My notes", people and speaker suggestions, voice prints.
 - What makes Granola useful, kept local: Enhanced notes built on the user's own, Ask anything across meetings, one-click follow-ups, a pre-meeting brief on click, templates.
-- The best on-device speech each machine allows: GigaAM for Russian, the Intel NPU on Windows, the Neural Engine on the Mac.
+- The best on-device speech each machine allows: one multilingual model for every language, the Intel NPU on Windows, the Neural Engine on the Mac.
 - A repository whose structure, docs and checks keep it maintainable as it grows.
 
 Non-goals:
@@ -68,8 +68,8 @@ Anti-goals: Delia fails even if it works when any of these happens.
   - On the Mac also Apple Intelligence.
   - No CLI-based engines.
 - **Speech languages:** Delia works best in English, Russian and Spanish, and well in the others.
-- **Russian:** "best possible" speech-to-text, which means GigaAM (§7.8).
-- **Spanish:** a Spanish-specific model comes later; which one is still open (§11).
+- **Russian:** transcribed by the same multilingual model as every other language (§7.8).
+- **Spanish:** transcribed by the same multilingual model (§7.8).
 - **NPU on Windows** through OpenVINO, accepted by a tolerance rule (§7.8).
 - **Interface languages:** English and Russian until the first release.
 
@@ -197,7 +197,7 @@ The same modules, with the same jobs, on both apps:
 |---|---|---|---|
 | core | The pure rules from §6.1. No I/O, no clock, no OS calls. | `DeliaCore` package | `delia-core` crate |
 | audio | Microphone and system-audio capture; which apps hold the microphone | `DeliaKit/Audio`: Core Audio process tap, process objects | `delia-audio`: WASAPI capture and loopback, audio sessions |
-| speech | Transcription, diarization, voice prints, language identification, accelerators | `DeliaSpeech`: FluidAudio (Parakeet through Core ML) and sherpa-onnx (GigaAM, diarization, voice prints, language identification) | `delia-speech`: sherpa-onnx, OpenVINO |
+| speech | Transcription, diarization, voice prints, accelerators | `DeliaSpeech`: FluidAudio (Parakeet through Core ML) and sherpa-onnx (diarization, voice prints) | `delia-speech`: sherpa-onnx, OpenVINO |
 | calendar | Current, next and today's events | `DeliaKit/Calendar`: EventKit | `delia-calendar`: Google OAuth and Calendar API |
 | store | Note files, settings, secrets, the clock, one atomic-write helper, migrations | `DeliaKit/Store`: files and Keychain | `delia-store`: files and Credential Manager |
 | net | One HTTP client (no redirects, capped bodies, timeouts) and one download helper (redirects only to the manifest's allowed hosts, sha256 check) | `DeliaKit/Net` | `delia-net` |
@@ -249,7 +249,6 @@ Each subsection becomes one spec. "From" names the Coucou code to port: the fork
   - Lost-audio warnings stay in the note.
   - Exact digital silence is skipped.
   - A failed chunk fails the run; it never saves a partial transcript as complete.
-- **Meeting language,** from Phase 1: Auto (Parakeet, starting over with GigaAM when the first speech is Russian, recording R29) or Russian (GigaAM), with an override per note (§7.8).
 - **Export:** Markdown.
 - **From:** Windows `notes/`, `speech/`; Mac `NoteTaker`, `NoteAudio`, `NoteModels`, `ParakeetEngine`.
 
@@ -339,86 +338,14 @@ Off for now. There is no Slack code, setting or network access. A real integrati
 - Windows: Parakeet TDT 0.6B v3 on the CPU, through sherpa-onnx.
 - Mac: Parakeet through FluidAudio's Core ML model, which Core ML places on the Neural Engine where it can; the placement is measured, never assumed. Mac chunks are at most 14.96 s, one FluidAudio pass each (`plans/delia-mac-design.md` §4).
 
-**Russian, GigaAM v3 e2e_rnnt:**
-- It runs through sherpa-onnx on both platforms. It is 232 MB and MIT-licensed.
-- Measured against Parakeet:
-
-  | | Parakeet | GigaAM e2e_rnnt |
-  |---|---|---|
-  | Word error rate, FLEURS Russian | 8.66 % | 4.05 % |
-  | Word error rate, a 10-minute file | 8.02 % | 3.42 % |
-  | Speed, 10-minute file | 1× | 1.7× faster |
-  | Memory | 1× | about half |
-
-- It cannot transcribe English. English comes out as Latin-script nonsense, so routing is required:
-  - **Phase 1:** the "Meeting language" setting (§7.1).
-  - **Phase 5:** automatic language identification with Whisper tiny (103 MB).
-    - It runs once per recording on the first 7 s or more of speech, and again after a long silence. It is not run per chunk.
-    - A short or third-language result goes to Parakeet.
-- **Audio chunks** are cut per engine: Parakeet on the NPU 15 s, GigaAM 20 s.
-  - From Rust, GigaAM gives exactly the Python spike's text at 15, 20, 25 and 28 s, with FLEURS-ru WER 4.05–4.10 % (hw-tests B1).
-  - 15 s is safe but adds joins: one word was lost in the 10-minute file, and joins break sentences in the punctuated text. 20 s has the same speed with few joins.
-  - With automatic language identification (Phase 5), the chunk that straddles a language switch goes whole to one engine. 15 s chunks keep that to a few seconds; 28 s chunks sent up to 41 s of English to GigaAM (hw-tests B2). Phase 5 decides the chunk size with that in mind.
-- **Spanish:** no engine of its own yet; Parakeet v3 transcribes it. A Spanish-specific model is an open question (§11).
-- **Known limits, stated in the spec:**
-  - English terms inside Russian speech come out as nonsense.
-  - The punctuation and number style changes where the engine switches.
-
-**Windows NPU, an optional download:**
-- Delia hosts its own bundle on the `delia` releases, under its own hashes:
-  - The Parakeet OpenVINO model, patched so its joint compiles on the NPU (`LogSoftmax` axis −1 → 3).
-  - The OpenVINO runtime DLLs Delia needs. Loading them needs the VC++ runtime and `AddDllDirectory`.
-- The NPU is the default when present. The GPU is an explicit choice: it runs the decoder and joint at f32 and needs about 35 MB more.
-- **Calibration** (a Windows-only rule):
-  - It is judged on two full 15 s chunks, after the warm-up (about 1.4 s on the first inference).
-  - The accelerator is accepted when, against the CPU, its normalized words differ by at most 2 words and at most 15 %, it gives the same text on two runs, and it is not slower.
-  - The gain is CPU time, not wall time: 136–177 CPU-seconds per 10-minute file on the CPU, against 3–4 on the NPU.
-- On any failure, that recording falls back to the CPU.
-- The mel features stay on the CPU (`npu-spike.md`).
-- The Rust binding `openvino` =0.11.1 loads this runtime from a folder at run time, and its encoder output is bit-identical to Python's on the NPU, GPU and CPU. A full Rust pipeline (encoder on the NPU or GPU, the rest on the CPU) reproduced the spike's text exactly (hw-tests B3).
-
-### 7.9 Delia's presence
-- **Mac:** a notch panel and a menu-bar icon.
-- **Windows:** a small island at the top centre and a tray icon.
-- **Both:** a main window with three pages: home, notes and settings. Dictation also shows in the island or notch; there is no second floating window.
-- **What the mascot shows:**
-  - She peeks with the detection prompt and the meeting heads-up.
-  - A red light shows while recording.
-  - The wave moves with the audio level.
-  - She spins once with a ✓ when notes are ready.
-- **How she is drawn:** from SVG path data in `shared/brand/`. Windows draws it with `Path2D(d)`. Mac uses a small path-data parser feeding SwiftUI `Canvas` + `TimelineView`. The icon is the same path, rendered once.
-- **Idle cost:** at rest she is hidden, and only the menu-bar or tray icon shows. Her breathing plays only while she is on screen.
-- **Mac:** the island, the mascot, the menu bar and the main window are specified in `plans/delia-mac-design.md` §6. The recording island with the mascot comes with record and transcribe (Phase 1); the timings both islands share live in `shared/config/presence.json`.
-
-### 7.10 What else comes over from Coucou
-
-**Kept:**
-- **Update and shortcuts.**
-- **Dictation, first version:** hold a key, transcribe, paste, plus the dictionary for vocabulary. AI cleanup, snippets, styles, history, statistics and insights are not in it.
-- **The local MCP server** for saved calls, with the Granola core (Phase 3):
-  - It is off by default.
-  - On the Mac it is a stdio helper in the app bundle, started by the client; each client is connected through its own install flow (`plans/delia-mac-design.md` §12).
-  - Turning it on says that a connected client can send call content to its own provider.
-  - Connecting a client goes through the client's own install flow: a bundle or install link it confirms, or, for Claude Code and the Codex CLI, the client's own `mcp add` command, which Delia runs on the user's click (owner, 2026-11-04). Delia never edits another program's files; Copy stays as a fallback.
-  - On the Mac it is new code.
-
-**Dropped:**
-- Claude Code sessions and the hook relay
-- island chat
-- the voice assistant
-- music, mail, WhatsApp
-- developer pollers, Cal.com
-- the weekly recap
-- folder plugins and CLI relays
-- outfits, desktop mascot, greeting, demo engine, machine vitals, screen capture, the file-drop animation, the Claude Desktop watcher
-
-### 7.11 Guided setup, in auto mode (owner requirement)
+**One model for every language** (owner): no language-specific engine, no language to choose and no language identification. Russian and Spanish go through the same model as English.
+- Windows moves from Parakeet TDT 0.6B v3 to Parakeet Ultra, the official sherpa-onnx int8 export, once its pin is 14 days old: on the Windows bench it is more accurate on every language at about a quarter more time and memory ([Windows](../docs/platforms/windows.md)).
+- The Mac already runs Parakeet Ultra for every language; its language label and its unused GigaAM settings go in a Mac session.
 - **First launch** opens a guided setup screen.
   - Every step that needs no answer starts at once in the background, in parallel where it can, without waiting for the user. Examples: model downloads with their sha256 checks, the OS and disk-space checks, microphone and system-audio test recordings, NPU detection and calibration.
   - A step waits only for the steps it depends on. For example, calibration starts as soon as its model has landed.
   - Steps that need the user are cards. Examples: OS permission prompts, connecting a calendar, choosing a summary engine and entering its key. Cards never block the automatic steps, and every card can be skipped.
 - **Defaults are picked automatically:**
-  - The meeting language is Auto.
   - The NPU is used when it is present and its calibration passes.
   - The microphone and output device follow the system, the same as Coucou's routing.
 - **The app is usable during setup.** Each feature turns on when its steps are done. Record works while the speech models are still downloading: the note waits and is transcribed when its engine lands (owner, 2026-11-04).
@@ -459,11 +386,11 @@ Each phase becomes its own plan and ends with something the owner can run.
    - both apps launch with a menu-bar or tray icon and a main window (home, notes, settings), under the new identity
    - the guided setup screen and its step runner, with the OS-version and disk-space steps; later phases add their steps (models, permissions, devices, engine, calendar, calibration)
    - the owner files the Google Calendar request with IT
-1. **Record and transcribe:** capture, the pipeline state machine, Parakeet and GigaAM with the meeting-language setting, diarization, voice prints, the note store and format, the notes list and detail, Markdown export. On the Mac also the speech gate, the recording island with the mascot, and the first run with no setup (`plans/delia-mac-design.md` §12): a plain My notes editor, Pause and Resume, and recording that never waits for a model.
+1. **Record and transcribe:** capture, the pipeline state machine, the speech model, diarization, voice prints, the note store and format, the notes list and detail, Markdown export. On the Mac also the speech gate, the recording island with the mascot, and the first run with no setup (`plans/delia-mac-design.md` §12): a plain My notes editor, Pause and Resume, and recording that never waits for a model.
 2. **Meeting detection and the prompt:** the detector, the one-click prompt, opt-in auto-recording for native meeting apps.
 3. **Summary and My notes, the Granola core:** the two engine protocols with their presets, Apple Intelligence on the Mac, MLX compared as a candidate, summary, to-dos, the notes editor, My notes and Enhanced, one-click follow-ups, templates, and the local MCP server for saved calls.
 4. **Calendar and home; people and speaker suggestions:** the upcoming-meetings home, the heads-up, the pre-meeting brief on click, Ask anything across meetings.
-5. **Windows NPU and automatic language identification.**
+5. **Windows NPU.**
 6. **Presence polish:** sounds, the remaining notch and island states, the tray states.
 7. **Voice memory.**
 8. **Dictation.**
@@ -499,7 +426,6 @@ Each phase becomes its own plan and ends with something the owner can run.
 
 ## 11. Open questions for the owner
 
-- **The Spanish model,** to be discussed: which Spanish-specific engine makes Spanish as good as English and Russian (§3), and in which phase. Until then Spanish is transcribed by Parakeet v3, the multilingual default, through Auto (§7.8).
 - **The brand's licence,** before the repo goes public (Phase 9): MIT with the code, or reserved apart from it, as Coucou does for its artwork.
 
 ## 12. Calls made for the owner (check these)
@@ -510,7 +436,7 @@ Each phase becomes its own plan and ends with something the owner can run.
 - **"ChatGPT"** means the OpenAI API with a key. A ChatGPT subscription works only through the Codex CLI, which is out.
 - **Apple Intelligence** stays as the Mac's zero-setup summary engine.
 - **The Mac's code** is organized as two packages, with one target per module inside `DeliaKit`, not one package per module.
-- **Russian moves into Phase 1**, and automatic language identification and the NPU into Phase 5.
+- **The NPU moves into Phase 5.**
 - **Either platform may lead** a phase (owner, 2026-11-04).
 - **Coucou import** brings notes only; keys are typed in again.
 - **MCP setup** goes through each client's own install flow (a bundle, a deep link, or a command to copy); Delia never edits other programs' files.

@@ -528,34 +528,9 @@ export const S = {
     const ru = "«Мои заметки» не сохранились";
     return pick(en, ru);
   },
-  setupStepModelGigaam(): string {
-    const en = "Downloading the Russian speech model";
-    const ru = "Загрузка модели для русской речи";
-    return pick(en, ru);
-  },
   setupStepModelDiarizer(): string {
     const en = "Downloading the voice separation model";
     const ru = "Загрузка модели разделения голосов";
-    return pick(en, ru);
-  },
-  settingsMeetingLanguage(): string {
-    const en = "Meeting language";
-    const ru = "Язык встреч";
-    return pick(en, ru);
-  },
-  settingsMeetingLanguageAuto(): string {
-    const en = "Auto (Parakeet)";
-    const ru = "Авто (Parakeet)";
-    return pick(en, ru);
-  },
-  settingsMeetingLanguageRu(): string {
-    const en = "Russian (GigaAM)";
-    const ru = "Русский (GigaAM)";
-    return pick(en, ru);
-  },
-  settingsMeetingLanguageDetail(): string {
-    const en = "Russian uses GigaAM: about twice as accurate on Russian, but it cannot transcribe English.";
-    const ru = "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт.";
     return pick(en, ru);
   },
   settingsLaunchAtLogin(): string {
@@ -628,29 +603,9 @@ export const S = {
     const ru = "Сочетание {0} занято другой программой, поэтому в Delia оно не работает. Выберите другое.";
     return fill(pick(en, ru), [a0]);
   },
-  notesLanguage(): string {
-    const en = "Language";
-    const ru = "Язык";
-    return pick(en, ru);
-  },
-  recordNeedsGigaam(): string {
-    const en = "The Russian model has not downloaded yet.";
-    const ru = "Модель для русского ещё не загрузилась.";
-    return pick(en, ru);
-  },
   notesActionRetranscribe(): string {
     const en = "Re-transcribe";
     const ru = "Переписать";
-    return pick(en, ru);
-  },
-  notesRetranscribeAuto(): string {
-    const en = "Auto (Parakeet)";
-    const ru = "Авто (Parakeet)";
-    return pick(en, ru);
-  },
-  notesRetranscribeRu(): string {
-    const en = "Russian (GigaAM)";
-    const ru = "Русский (GigaAM)";
     return pick(en, ru);
   },
   notesErrorGone(): string {

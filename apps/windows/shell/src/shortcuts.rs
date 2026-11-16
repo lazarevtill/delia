@@ -285,12 +285,8 @@ pub fn pressed(app: &AppHandle) {
         .and_then(|url| shown_note(&url));
     let state = app.state::<NotesState>();
     let notes = Arc::clone(&state.notes);
-    let language = state.settings.lock().unwrap().meeting_language;
     tauri::async_runtime::spawn_blocking(move || {
-        let outcome = record_or_stop(
-            || notes.stop(),
-            || notes::record(&notes, language, into.as_deref()),
-        );
+        let outcome = record_or_stop(|| notes.stop(), || notes::record(&notes, into.as_deref()));
         if let Err(text) = outcome {
             crate::error_dialog(&text);
         }

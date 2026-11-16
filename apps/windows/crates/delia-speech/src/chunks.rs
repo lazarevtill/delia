@@ -4,7 +4,7 @@
 //! Long audio cut into the chunks a model takes at once (R2), the chunks of digital silence (R3), and a short chunk
 //! padded for the model (R4).
 
-use crate::{EngineKind, config};
+use crate::{config, max_chunk_seconds};
 use std::borrow::Cow;
 use std::io;
 
@@ -16,24 +16,23 @@ pub struct Chunk {
     pub silent: bool,
 }
 
-/// The chunks `kind` decodes, with the silent ones marked (R2, R3).
-pub fn plan_chunks(samples: &[f32], kind: EngineKind) -> Vec<Chunk> {
+/// The chunks the engine decodes, with the silent ones marked (R2, R3).
+pub fn plan_chunks(samples: &[f32]) -> Vec<Chunk> {
     plan(
         samples.len(),
-        crate::samples(kind.max_chunk_seconds()),
+        crate::samples(max_chunk_seconds()),
         |offset, len| Ok(Cow::Borrowed(&samples[offset..offset + len])),
     )
     .expect("a slice reads whole")
 }
 
-/// The chunks `kind` decodes of `total` samples that `read(offset, len)` gives, read one chunk's worth at a time, so
-/// a long recording is never held whole (R2, R3). A failed read, or one that comes back short, is an error.
+/// The chunks the engine decodes of `total` samples that `read(offset, len)` gives, read one chunk's worth at a time,
+/// so a long recording is never held whole (R2, R3). A failed read, or one that comes back short, is an error.
 pub fn plan_chunks_from(
     total: usize,
-    kind: EngineKind,
     read: impl FnMut(usize, usize) -> io::Result<Vec<f32>>,
 ) -> io::Result<Vec<Chunk>> {
-    plan_chunks_up_to(total, kind.max_chunk_seconds(), read)
+    plan_chunks_up_to(total, max_chunk_seconds(), read)
 }
 
 /// `plan_chunks_from` with chunks of at most `max_seconds` instead of the engine's configured length: how the speech
@@ -104,7 +103,7 @@ pub(crate) fn padded(chunk: &[f32], min: usize) -> Cow<'_, [f32]> {
 #[cfg(test)]
 mod tests {
     use super::{Chunk, padded, plan, plan_chunks, plan_chunks_from};
-    use crate::{EngineKind, SAMPLE_RATE};
+    use crate::{SAMPLE_RATE, max_chunk_seconds};
     use std::borrow::Cow;
 
     const RATE: usize = SAMPLE_RATE as usize;
@@ -184,20 +183,18 @@ mod tests {
         // spec: speech R2 R3
         let mut samples = noise(RATE * 100);
         samples[RATE * 30..RATE * 90].fill(0.0);
-        for kind in [EngineKind::Parakeet, EngineKind::GigaAm] {
-            let most = (kind.max_chunk_seconds() * RATE as f64) as usize;
-            let mut reads = Vec::new();
-            let planned = plan_chunks_from(samples.len(), kind, |offset, len| {
-                reads.push(len);
-                Ok(samples[offset..offset + len].to_vec())
-            })
-            .unwrap();
-            assert_eq!(planned, plan_chunks(&samples, kind));
-            assert!(planned.iter().any(|c| c.silent));
-            assert!(reads.iter().all(|&len| len <= most), "{reads:?}");
-        }
+        let most = (max_chunk_seconds() * RATE as f64) as usize;
+        let mut reads = Vec::new();
+        let planned = plan_chunks_from(samples.len(), |offset, len| {
+            reads.push(len);
+            Ok(samples[offset..offset + len].to_vec())
+        })
+        .unwrap();
+        assert_eq!(planned, plan_chunks(&samples));
+        assert!(planned.iter().any(|c| c.silent));
+        assert!(reads.iter().all(|&len| len <= most), "{reads:?}");
         // A read that comes back short, as from a WAV that shrank, is an error and not a shorter plan.
-        let short = plan_chunks_from(samples.len(), EngineKind::Parakeet, |offset, len| {
+        let short = plan_chunks_from(samples.len(), |offset, len| {
             Ok(samples[offset..offset + len / 2].to_vec())
         });
         assert_eq!(short.unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
@@ -210,14 +207,14 @@ mod tests {
         // Quiet audio at the very end must still reach the recognizer.
         let tail = samples.len() - RATE;
         samples[tail..].fill(0.00001);
-        let chunks = plan_chunks(&samples, EngineKind::Parakeet);
+        let chunks = plan_chunks(&samples);
         assert!(chunks.len() >= 3);
         let (last, rest) = chunks.split_last().unwrap();
         assert!(rest.iter().all(|c| c.silent), "{rest:?}");
         assert!(!last.silent);
         assert!(last.offset < tail && last.offset + last.len == samples.len());
         assert_eq!(
-            plan_chunks(&[0.0, 0.00001, 0.0], EngineKind::Parakeet),
+            plan_chunks(&[0.0, 0.00001, 0.0]),
             [Chunk {
                 offset: 0,
                 len: 3,
@@ -225,7 +222,7 @@ mod tests {
             }]
         );
         assert_eq!(
-            plan_chunks(&[0.0, -0.0, 0.0], EngineKind::Parakeet),
+            plan_chunks(&[0.0, -0.0, 0.0]),
             [Chunk {
                 offset: 0,
                 len: 3,
@@ -238,10 +235,10 @@ mod tests {
     fn a_short_final_stretch_is_padded_not_dropped() {
         // spec: speech R4
         // The quietest window sits just before the chunk limit, so the cut leaves a 0.15 s tail.
-        let most = crate::samples(EngineKind::Parakeet.max_chunk_seconds());
+        let most = crate::samples(max_chunk_seconds());
         let mut samples = vec![0.1; most + RATE / 10];
         samples[most - RATE / 10..most].fill(0.0);
-        let chunks = plan_chunks(&samples, EngineKind::Parakeet);
+        let chunks = plan_chunks(&samples);
         assert_eq!(chunks.len(), 2);
         let tail = &chunks[1];
         assert!(!tail.silent && tail.len < RATE / 4, "{tail:?}");

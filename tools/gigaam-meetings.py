@@ -119,7 +119,8 @@ def run(jobs_path, models, model_set, output, *, recognizer_factory=None, wheel_
             last_end = chunk["offset"] + count
             read_chunk(chunk)  # Validate every chunk before constructing the recognizer.
     checkout = absolute(jobs["checkout"])
-    manifest = checkout / ("shared/config/models.json" if model_set == "gigaam-v3-e2e-rnnt" else "_prive/gate/gigaam-rnnt-models.json")
+    manifest = checkout / ("shared/config/gigaam-reference-models.json" if model_set == "gigaam-v3-e2e-rnnt"
+                           else "_prive/gate/gigaam-rnnt-models.json")
     rows = json.loads(manifest.read_text(encoding="utf-8"))
     required = ("encoder.int8.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
     model_hashes = {}

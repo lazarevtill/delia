@@ -7,7 +7,6 @@ use delia_core::log::log;
 use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, enough_disk};
 use delia_core::version::version_at_least;
 use delia_net::{Http, NetError, install_set, set_installed};
-use delia_speech::EngineKind;
 use delia_store::{DataDir, free_bytes, load_setup_state, save_setup_state};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -31,35 +30,25 @@ const STEPS: &[(&str, bool, &[&str])] = &[
     ("system-audio-test", false, &[]),
     ("model-diarizer", false, &["disk-space"]),
     ("model-parakeet", false, &["disk-space"]),
-    ("model-gigaam", false, &["disk-space"]),
 ];
 
-/// The model set a step installs: the set each engine names in `shared/config/speech.json`, so setup installs the set
-/// that Record and the runner look for.
+/// The model set a step installs: the set `shared/config/speech.json` names for the engine and for the diarizer, so
+/// setup installs the set that Record and the runner look for.
 fn model_set(id: &str) -> Option<&'static str> {
     match id {
-        "model-parakeet" => Some(delia_speech::EngineKind::Parakeet.set()),
-        "model-gigaam" => Some(delia_speech::EngineKind::GigaAm.set()),
+        "model-parakeet" => Some(delia_speech::model_set()),
         "model-diarizer" => Some(delia_speech::diarizer_set()),
         _ => None,
     }
 }
 
-/// The step that installs an engine's model set.
-pub(crate) fn engine_step(kind: EngineKind) -> &'static str {
+/// The step that installs the engine's model set.
+pub(crate) fn engine_step() -> &'static str {
     STEPS
         .iter()
         .map(|&(id, ..)| id)
-        .find(|&id| model_set(id) == Some(kind.set()))
-        .expect("every engine has a model step")
-}
-
-/// Recording R29: whether the engine's model step is pending or running, so its set is on its way.
-fn on_its_way(states: &[(String, StepState)], kind: EngineKind) -> bool {
-    let step = engine_step(kind);
-    states
-        .iter()
-        .any(|(id, state)| id == step && matches!(state, StepState::Pending | StepState::Running))
+        .find(|&id| model_set(id) == Some(delia_speech::model_set()))
+        .expect("the engine has a model step")
 }
 
 /// R17: the model downloads, one set at a time.
@@ -229,14 +218,9 @@ impl Setup {
         self.lock().is_complete()
     }
 
-    /// Recording R29: whether the engine's model set is on its way.
-    pub fn downloading(&self, kind: EngineKind) -> bool {
-        on_its_way(&self.lock().states(), kind)
-    }
-
-    /// R17: a note records or waits with this engine, so its set downloads next.
-    pub fn prefer(&self, kind: EngineKind) {
-        self.downloads.prefer(kind.set());
+    /// R17: a note records or waits while the engine is missing, so its set downloads next.
+    pub fn prefer(&self) {
+        self.downloads.prefer(delia_speech::model_set());
     }
 
     /// R20: retries the step when it has failed. Any other state is left alone, so a check that finds nothing to
@@ -603,13 +587,12 @@ pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
 mod tests {
     use super::{
         CONFIG, DownloadQueue, STEPS, SetupChanged, check_disk, check_os, defs, gb, model_set,
-        next_download, on_its_way, probe_reason, run_caught, run_step, steps_to_rerun,
-        test_microphone, view, windows_version,
+        next_download, probe_reason, run_caught, run_step, steps_to_rerun, test_microphone, view,
+        windows_version,
     };
     use crate::strings::s;
     use delia_audio::{OpenError, Probe, Source};
     use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState};
-    use delia_speech::EngineKind;
     use serde_json::json;
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
@@ -797,67 +780,68 @@ mod tests {
         );
     }
 
-    // spec: recording R29
+    // spec: setup R7 R15
     #[test]
-    fn an_engine_is_on_its_way_while_its_step_is_pending_or_running() {
-        let states = |gigaam: StepState| {
-            vec![
-                ("model-parakeet".to_string(), StepState::Done),
-                ("model-gigaam".to_string(), gigaam),
-            ]
-        };
-        assert!(on_its_way(&states(StepState::Pending), EngineKind::GigaAm));
-        assert!(on_its_way(&states(StepState::Running), EngineKind::GigaAm));
-        for over in [
-            StepState::Done,
-            StepState::Failed("offline".to_string()),
-            StepState::Skipped,
-        ] {
-            assert!(!on_its_way(&states(over), EngineKind::GigaAm));
+    fn a_saved_state_from_an_earlier_version_with_more_model_steps_is_complete_without_them() {
+        // The file of a version that also downloaded GigaAM, as `setup-state.json` keeps it.
+        for gigaam in [StepState::Done, StepState::Skipped] {
+            let mut saved: BTreeMap<String, StepState> = STEPS
+                .iter()
+                .map(|&(id, ..)| (id.to_string(), StepState::Done))
+                .collect();
+            saved.insert("model-gigaam".to_string(), gigaam.clone());
+            let runner = SetupRunner::new(defs(), CONFIG.max_parallel, &saved).unwrap();
+            assert!(runner.is_complete(), "{gigaam:?}");
+            assert!(
+                runner.states().iter().all(|(id, _)| id != "model-gigaam"),
+                "a step this version does not define is not shown, nor saved again"
+            );
+            assert!(steps_to_rerun(&saved, |_| true).is_empty());
+            assert!(
+                steps_to_rerun(&saved, |_| false)
+                    .iter()
+                    .all(|id| id != "model-gigaam")
+            );
         }
-        assert!(!on_its_way(
-            &states(StepState::Running),
-            EngineKind::Parakeet
-        ));
     }
 
     // spec: setup R17
     #[test]
     fn the_set_a_note_needs_downloads_next_and_the_rest_in_definition_order() {
-        let parakeet = EngineKind::Parakeet.set();
-        let gigaam = EngineKind::GigaAm.set();
+        let parakeet = delia_speech::model_set();
         let diarizer = delia_speech::diarizer_set();
         assert_eq!(
-            next_download(&[gigaam, parakeet, diarizer], &[]),
+            next_download(&[parakeet, diarizer], &[]),
             Some(diarizer),
             "definition order: the small diarizer first"
         );
-        assert_eq!(next_download(&[gigaam, parakeet], &[]), Some(parakeet));
-        assert_eq!(next_download(&[parakeet, gigaam], &[gigaam]), Some(gigaam));
+        assert_eq!(next_download(&[parakeet], &[]), Some(parakeet));
         assert_eq!(
-            next_download(&[parakeet, gigaam, diarizer], &[gigaam, parakeet]),
-            Some(gigaam),
-            "the most recent need first"
+            next_download(&[parakeet, diarizer], &[parakeet]),
+            Some(parakeet),
+            "the set a note needs first"
         );
         assert_eq!(
-            next_download(&[parakeet, diarizer], &[gigaam]),
+            next_download(&[diarizer], &[parakeet]),
             Some(diarizer),
             "a set that is not queued changes nothing"
         );
-        assert_eq!(next_download(&[], &[gigaam]), None);
+        assert_eq!(next_download(&[], &[parakeet]), None);
     }
 
     // spec: setup R17
     #[test]
     fn downloads_take_turns_and_the_waiting_notes_engine_goes_first() {
-        let parakeet = EngineKind::Parakeet.set();
-        let gigaam = EngineKind::GigaAm.set();
+        let parakeet = delia_speech::model_set();
+        let diarizer = delia_speech::diarizer_set();
         let queue = Arc::new(DownloadQueue::default());
         let order = Arc::new(Mutex::new(Vec::new()));
-        queue.enqueue(delia_speech::diarizer_set());
-        let diarizer = queue.take_turn(delia_speech::diarizer_set()); // downloading
+        // Another download, one a note asked for earlier, holds the turn meanwhile.
+        queue.prefer("another-set");
+        queue.enqueue("another-set");
+        let busy = queue.take_turn("another-set");
         let mut threads = Vec::new();
-        for set in [parakeet, gigaam] {
+        for set in [diarizer, parakeet] {
             queue.enqueue(set);
             let (queue_, order_) = (Arc::clone(&queue), Arc::clone(&order));
             threads.push(std::thread::spawn(move || {
@@ -865,61 +849,61 @@ mod tests {
                 order_.lock().unwrap().push(set);
             }));
         }
-        // A Russian note waits for GigaAM, queued after Parakeet.
-        queue.prefer(gigaam);
-        drop(diarizer);
+        // A note waits for the engine, queued after the diarizer.
+        queue.prefer(parakeet);
+        drop(busy);
         for thread in threads {
             thread.join().unwrap();
         }
-        assert_eq!(*order.lock().unwrap(), [gigaam, parakeet]);
+        assert_eq!(*order.lock().unwrap(), [parakeet, diarizer]);
         assert!(!queue.lock().busy, "the last turn ended");
     }
 
     // spec: setup R17
     #[test]
     fn a_worker_that_asks_first_still_waits_for_the_set_a_note_needs() {
-        let parakeet = EngineKind::Parakeet.set();
-        let gigaam = EngineKind::GigaAm.set();
+        let parakeet = delia_speech::model_set();
+        let diarizer = delia_speech::diarizer_set();
         let queue = Arc::new(DownloadQueue::default());
         let order = Arc::new(Mutex::new(Vec::new()));
-        // A Russian note waits for GigaAM, and setup starts both steps at once, as at launch.
-        queue.prefer(gigaam);
+        // A note waits for the engine, and setup starts both steps at once, as at launch.
+        queue.prefer(parakeet);
+        queue.enqueue(diarizer);
         queue.enqueue(parakeet);
-        queue.enqueue(gigaam);
         let (queue_, order_) = (Arc::clone(&queue), Arc::clone(&order));
-        let parakeet_worker = std::thread::spawn(move || {
-            let _turn = queue_.take_turn(parakeet);
-            order_.lock().unwrap().push(parakeet);
+        let diarizer_worker = std::thread::spawn(move || {
+            let _turn = queue_.take_turn(diarizer);
+            order_.lock().unwrap().push(diarizer);
         });
-        // Parakeet's worker asks first; the idle queue still keeps the turn for GigaAM.
+        // The diarizer's worker asks first; the idle queue still keeps the turn for the engine.
         std::thread::sleep(std::time::Duration::from_millis(100));
-        let gigaam_turn = queue.take_turn(gigaam);
-        order.lock().unwrap().push(gigaam);
-        drop(gigaam_turn);
-        parakeet_worker.join().unwrap();
-        assert_eq!(*order.lock().unwrap(), [gigaam, parakeet]);
+        let parakeet_turn = queue.take_turn(parakeet);
+        order.lock().unwrap().push(parakeet);
+        drop(parakeet_turn);
+        diarizer_worker.join().unwrap();
+        assert_eq!(*order.lock().unwrap(), [parakeet, diarizer]);
     }
 
     // spec: setup R17
     #[test]
     fn a_set_whose_worker_never_started_leaves_the_queue() {
-        let parakeet = EngineKind::Parakeet.set();
-        let gigaam = EngineKind::GigaAm.set();
+        let parakeet = delia_speech::model_set();
+        let diarizer = delia_speech::diarizer_set();
         let queue = Arc::new(DownloadQueue::default());
-        queue.prefer(gigaam);
+        queue.prefer(parakeet);
+        queue.enqueue(diarizer);
         queue.enqueue(parakeet);
-        queue.enqueue(gigaam);
         let (started, turn) = std::sync::mpsc::channel();
         let queue_ = Arc::clone(&queue);
         std::thread::spawn(move || {
-            let _turn = queue_.take_turn(parakeet);
+            let _turn = queue_.take_turn(diarizer);
             started.send(()).unwrap();
         });
-        // Windows could not start GigaAM's worker, so its step fails and its set leaves the queue.
-        queue.dequeue(gigaam);
+        // Windows could not start the engine's worker, so its step fails and its set leaves the queue.
+        queue.dequeue(parakeet);
         assert!(
             turn.recv_timeout(std::time::Duration::from_secs(5)).is_ok(),
-            "Parakeet still waits for a set nobody downloads"
+            "the diarizer still waits for a set nobody downloads"
         );
     }
 

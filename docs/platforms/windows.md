@@ -162,7 +162,7 @@ What the shortcuts do is [Shortcuts](../specs/shortcuts.md).
 - Each automatic step runs on its own background thread. After every event it attempts to save `setup-state.json`, unless reading the saved state failed at launch. A save error is logged; it does not roll back the runner.
 - A step that panics fails with the reason `setup.fail.crashed`, "The check stopped unexpectedly.", and its slot is freed (R4).
 - `os-version` reads the version from `RtlGetVersion` as `10.0.<build>`.
-- `model-diarizer`, `model-parakeet` and `model-gigaam` each download their set through `delia-net` into `models\<set>\`, one set at a time in the order of setup R17, and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event. A note that records or waits with an engine not installed asks for that engine's set first.
+- `model-diarizer` and `model-parakeet` each download their set through `delia-net` into `models\<set>\`, one set at a time in the order of setup R17, and report their progress at most every `progressIntervalMs`, each report a `setup-changed` event. A note that records or waits while the engine is not installed asks for the engine's set first.
 - `mic-test` and `system-audio-test` open their device, as below, for `probeSeconds` and keep only whether audio arrived and how loud it was. `mic-test` first reads whether microphone access is off, and then fails with the card's text without opening the device ([Microphone permission](#microphone-permission)).
 - `disk-space` reads the free bytes on the data folder's volume. A failure shows both sizes in decimal gigabytes with one decimal, rounded down, written as the UI language writes them (`unit.gigabytes`).
 - The window talks to the setup through these commands. They run off the main thread, because a change saves the state to disk. Each returns every step, and every change also sends the event `setup-changed`.
@@ -185,24 +185,21 @@ The window talks to the recorder, the notes and the settings through these comma
 
 | Command | What it does |
 |---|---|
-| `notes_list()` | Returns `{"notes", "unreadable"}`: every note's header in list order (note R7, R15), with `audioKept` read from the note's folder at each call, as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept", "waitingFor"}`, where `waitingFor` is the setup step of the engine a note waits for ([Recording and transcription](../specs/recording.md) R30) or `null`, and how many note files could not be opened at launch. |
+| `notes_list()` | Returns `{"notes", "unreadable"}`: every note's header in list order (note R7, R15), with `audioKept` read from the note's folder at each call, as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept", "waitingFor"}`, where `waitingFor` is the engine's setup step, `model-parakeet`, while the note waits for it ([Recording and transcription](../specs/recording.md) R30), else `null`, and how many note files could not be opened at launch. |
 | `notes_get(id)` | Returns the note in the file schema ([Note file](../specs/note.md)): the one held in memory while it records or processes or after a failed save, else the one its file holds (note R15); `null` when no note has that id or its file can't be read. |
 | `notes_status()` | Returns the recorder's status, the same shape as `recorder-status`. |
-| `notes_start(into)` | Starts a recording in the meeting language, whether or not its engine is installed, and returns its note's id ([Recording and transcription](../specs/recording.md) R25, R30): the draft `into` names, when it is one, else a new note ([Note file](../specs/note.md) R14). The Notes page passes the open note when it is a draft, Home passes `null`. |
+| `notes_start(into)` | Starts a recording, whether or not the engine is installed, and returns its note's id ([Recording and transcription](../specs/recording.md) R25, R30): the draft `into` names, when it is one, else a new note ([Note file](../specs/note.md) R14). The Notes page passes the open note when it is a draft, Home passes `null`. |
 | `notes_stop()` | Stops the recording and hands the note to the runner. |
 | `notes_pause()` | Pauses the recording: both devices close and the pause becomes silence on its timeline; a second Pause changes nothing ([Recording and transcription](../specs/recording.md) R36). |
 | `notes_resume()` | Resumes the paused recording on the same note and timeline; refused with `record.error.no-audio` when neither source reopens, which leaves it paused, and changes nothing while recording (R36). |
 | `notes_retry(id)` | Runs a failed note again. |
-| `notes_retranscribe(id, language)` | Transcribes a ready note again with the engine of `auto` or `ru` (R32). |
-| `notes_set_language(id, language)` | Changes a recording or failed note's language (R29); refused with the words of R30 when that language's engine is not installed. |
+| `notes_retranscribe(id)` | Transcribes a ready note again from its kept audio (R32); refused with the words of R30 while the engine is not installed. |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
-| `settings_get()` | Returns the meeting language, `auto` or `ru`. |
-| `settings_set_meeting_language(language)` | Saves the meeting language (R28). |
 
 | Event | Payload |
 |---|---|
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
-| `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). Auto's detection reports the microphone's progress too; when it switches to GigaAM (R29), the progress starts over. |
+| `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). |
 | `recorder-status` | `{"seq", "recording", "elapsedMs", "paused", "sources", "progress"}`: the recording's id or `null`, the elapsed time on its timeline, which counts a pause, whether it is paused (R36), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
 | `open-note` | `{"id"}`: Open last note in the tray (R37): the window selects that note and shows Notes, as a click in the list and the sidebar does. Sent only while the window is open; a closed window is made again on `?note=<id>#notes`. A window being made by another Open at that moment shows where that Open makes it. |
 
@@ -220,7 +217,7 @@ The window talks to the recorder, the notes and the settings through these comma
 
 ## Speech chunk length
 
-Parakeet decodes chunks of at most 14.96 s, `engines.parakeet.maxChunkSeconds` in `shared/config/speech.json` (239,360 samples, the Mac's length), and GigaAM chunks of at most 20 s ([Speech to text](../specs/speech.md) R2, R8). The Parakeet length was chosen among 14.96, 20 and 28 s with the [Windows speech bench](../development/hardware-tests.md#windows-speech-bench) and its `--max-chunk-seconds`, built from commit `db643b55d7fe48165005a74159f25a2b67f4c7dc` with a clean tree, on 2026-11-06, on an Intel Core Ultra 7 255H (16 logical processors, 4 sherpa-onnx threads) on AC power. The inputs are the meeting set, rebuilt and checked by `--verify-only` against the Windows pins, and the speech fixtures. Decoding is deterministic, so each engine, length and input ran once. Parakeet v3 (`parakeet-tdt-0.6b-v3-int8`, the installed set) decides. Parakeet Ultra, a community sherpa-onnx int8 export (`tpmaerk/parakeet-ultra-sherpa-onnx-int8` at `b86784a`) loaded with `--set-dir`, and GigaAM are measured for information.
+Parakeet decodes chunks of at most 14.96 s, `engines.parakeet.maxChunkSeconds` in `shared/config/speech.json` (239,360 samples, the Mac's length) ([Speech to text](../specs/speech.md) R2). The Parakeet length was chosen among 14.96, 20 and 28 s with the [Windows speech bench](../development/hardware-tests.md#windows-speech-bench) and its `--max-chunk-seconds`, built from commit `db643b55d7fe48165005a74159f25a2b67f4c7dc` with a clean tree, on 2026-11-06, on an Intel Core Ultra 7 255H (16 logical processors, 4 sherpa-onnx threads) on AC power. The inputs are the meeting set, rebuilt and checked by `--verify-only` against the Windows pins, and the speech fixtures. Decoding is deterministic, so each engine, length and input ran once. Parakeet v3 (`parakeet-tdt-0.6b-v3-int8`, the installed set) decides. Parakeet Ultra, a community sherpa-onnx int8 export (`tpmaerk/parakeet-ultra-sherpa-onnx-int8` at `b86784a`) loaded with `--set-dir`, is measured for information.
 
 Meeting word error rate per language, each language's errors over its normalized reference words (English 4,343, Spanish 3,426, Russian 3,882), with insertions / deletions / substitutions:
 
@@ -232,9 +229,6 @@ Meeting word error rate per language, each language's errors over its normalized
 | Ultra | 14.96 s | 20.10 % (14 / 610 / 249) | 5.78 % (54 / 51 / 93) | 17.83 % (281 / 121 / 290) | 14.57 % |
 | Ultra | 20 s | 20.24 % (27 / 638 / 214) | 5.87 % (54 / 54 / 93) | 17.77 % (280 / 131 / 279) | 14.63 % |
 | Ultra | 28 s | 19.39 % (14 / 637 / 191) | 5.58 % (53 / 52 / 86) | 17.80 % (272 / 123 / 296) | 14.25 % |
-| GigaAM | 14.96 s | – | – | 19.71 % (524 / 62 / 179) | – |
-| GigaAM | 20 s | – | – | 19.35 % (524 / 59 / 168) | – |
-| GigaAM | 28 s | – | – | 18.08 % (479 / 64 / 159) | – |
 
 The fixtures, as errors over normalized reference words: R7 allows 6 % on English and R10 at most 5 errors on Spanish; R11 counts the reference words matched in order, each starting within 0.5 s of its reference time.
 
@@ -246,7 +240,6 @@ The fixtures, as errors over normalized reference words: R7 allows 6 % on Englis
 | Ultra | 14.96 s | 0/126 | 1/52 | 3/60 | 126/126, worst 0.21 s |
 | Ultra | 20 s | 0/126 | 1/52 | 2/60 | 126/126, worst 0.21 s |
 | Ultra | 28 s | 0/126 | 3/52 | 5/60 | 126/126, worst 0.21 s |
-| GigaAM | 14.96, 20 and 28 s | – | – | 2/60 | – |
 
 The R11 column comes from the bench's word times, aligned as `parakeet_times_the_words` aligns them. For v3 at 14.96 s and at 28 s the hardware tests `parakeet_reads_the_reference`, `parakeet_reads_the_spanish_reference` and `parakeet_times_the_words` give the same numbers and pass.
 
@@ -254,7 +247,6 @@ The R11 column comes from the bench's word times, aligned as `parakeet_times_the
 - The meeting means move by under a point between lengths, and not steadily with the length: 20 s is the worst. They depend on where the cuts fall as much as on the length, so the fixtures and the length shared with the Mac weigh as much as the mean.
 - Most of v3's English meeting errors are deletions at every length, 837 to 906 of 4,343 words, so its gap to the Mac's 18.42 % ([Mac](mac.md)) does not come from the chunk length.
 - Ultra's meeting mean is lowest at 28 s, 0.31 points under 14.96 s, while its fixtures are better at 14.96 s and 20 s.
-- GigaAM's Russian meetings measure 18.08 % at 28 s against 19.35 % at its 20 s, mostly fewer insertions; FLEURS Russian is 2 errors at every length.
 - R2's cut fits a 14.96 s chunk: with `cut.searchSeconds` at 8, each cut falls in the chunk's last 8 s, so every chunk but the last is at least 7 s long.
 - The real-time factors are not compared: other work shared the PC during the runs. v3's meeting runs decoded at 14.7, 23.2 and 12.2 times real time at 14.96, 20 and 28 s.
 
@@ -283,12 +275,12 @@ From the repository root, after `npm run tauri build -- --no-bundle` in `apps/wi
 4. **Window open, idle:** start `delia.exe` again on that desktop; it hands over, and the first opens its window on Home. After 10 s, `measure --label window --seconds 60`. Close the window with `WM_CLOSE` and wait until no `msedgewebview2.exe` names the data folder's `EBWebView\`.
 5. **Quiet after the window:** wait 60 s, then `measure --label after-window`, 10 minutes.
 6. **Recording:** post `WM_HOTKEY` with id 1 to Delia's tray window, of the class `tray_icon_app`, the message the global shortcut brings. Delia records the real microphone and the computer's sound with its window closed, its pill shown. After 3 s, `measure --label recording --seconds 120`, then post it again to Stop. Play nothing; the recordings go with the temporary folder.
-7. **Transcription:** in a new temporary folder, with `model-parakeet` and `model-gigaam` done and their sets in `models\` as hard links to a copy of the installed sets, and `model-diarizer` skipped, put a `note.json` left `recording`, its microphone received, in `notes\<id>\`, with a meeting WAV of `_prive\meetings\` copied as its `mic.wav`: `en-ami-en2004a.wav` (12 minutes) with the language `auto`, or `ru-kremlin-20230729.wav` (17 minutes) with `ru`. Start `delia.exe` on its own desktop: it transcribes the note at launch, as after a Stop ([Recording and transcription](../specs/recording.md) R22), and right away `measure --label english --until-ready <data folder>\notes\<id>\note.json --seconds 3600` (or `russian`) measures it from the launch to the ready note.
+7. **Transcription:** in a new temporary folder, with `model-parakeet` done and its set in `models\` as hard links to a copy of the installed set, and `model-diarizer` skipped, put a `note.json` left `recording`, its microphone received, in `notes\<id>\`, with `en-ami-en2004a.wav` (12 minutes) of `_prive\meetings\` copied as its `mic.wav`. Start `delia.exe` on its own desktop: it transcribes the note at launch, as after a Stop ([Recording and transcription](../specs/recording.md) R22), and right away `measure --label english --until-ready <data folder>\notes\<id>\note.json --seconds 3600` measures it from the launch to the ready note.
 8. Three runs of each, each with its own launch and folder. `python tools/windows-energy.py compare --baseline <the baseline's results> --runs <the new results>` applies the 20 % rule to one label's metrics.
 
 ### Baselines
 
-Measured on 2026-11-07 on the owner's PC: an Intel Core Ultra 7 255H with 16 logical processors and 31.4 GB of memory, Windows 11 Enterprise build 26300, on AC power, in a normal user session. The build is release, `npm run tauri build -- --no-bundle` from commit `7a7bf47ff2497386614c1b4301c1a5f6e0c0624c` with a clean tree, `delia.exe` SHA-256 `77ccc6d1a2d3439bf79c79598a81f53ac7840f3ede3eb772f88dc915360d9180`; the results are in `_prive\energy\7a7bf47ff2497386614c1b4301c1a5f6e0c0624c\` on that PC. Each figure is the median of three launches, the lowest and the highest in parentheses where they differ; the launches took turns, rest, English, Russian. Other work shared the PC throughout, the busiest of it Task Manager, another program's WebView2, Microsoft Defender (`MsMpEng.exe`) and the kernel (`System`), so CPU time, wall time and energy vary from run to run; wakeups do not.
+Measured on 2026-11-07 on the owner's PC: an Intel Core Ultra 7 255H with 16 logical processors and 31.4 GB of memory, Windows 11 Enterprise build 26300, on AC power, in a normal user session. The build is release, `npm run tauri build -- --no-bundle` from commit `7a7bf47ff2497386614c1b4301c1a5f6e0c0624c` with a clean tree, `delia.exe` SHA-256 `77ccc6d1a2d3439bf79c79598a81f53ac7840f3ede3eb772f88dc915360d9180`; the results are in `_prive\energy\7a7bf47ff2497386614c1b4301c1a5f6e0c0624c\` on that PC. Each figure is the median of three launches, the lowest and the highest in parentheses where they differ; the launches took turns, rest, then English. Other work shared the PC throughout, the busiest of it Task Manager, another program's WebView2, Microsoft Defender (`MsMpEng.exe`) and the kernel (`System`), so CPU time, wall time and energy vary from run to run; wakeups do not.
 
 | State | CPU time | Cycles | Context switches | Commit |
 |---|---|---|---|---|
@@ -299,10 +291,9 @@ Measured on 2026-11-07 on the owner's PC: an Intel Core Ultra 7 255H with 16 log
 
 | Transcription, from the launch to the ready note | CPU time | Wall time | Peak commit | Package energy |
 |---|---|---|---|---|
-| English meeting, 12.0 minutes, language `auto` | 230.1 s (229.1 to 230.9) | 28.3 s (28.2 to 28.5) | 966 MB (965 to 966) | 861 J (860 to 916), 29.7 W |
-| Russian meeting, 17.1 minutes, language `ru` | 234.0 s (233.2 to 235.0) | 27.2 s (27.1 to 27.4) | 337 MB (337 to 339) | 899 J (883 to 941), 32.7 W |
+| English meeting, 12.0 minutes | 230.1 s (229.1 to 230.9) | 28.3 s (28.2 to 28.5) | 966 MB (965 to 966) | 861 J (860 to 916), 29.7 W |
 
-Commit is the largest private bytes of the process and its children at one sample, in MB of 1,048,576 bytes; for a transcription, the process's peak commit. Package energy is the whole processor package, every process on the PC: 10.5 W on average during the quiet intervals, the floor the others stand on; 10.7 W after the window, 10.2 W with it open and 11.9 W (11.4 to 12.7) while recording. A transcription's CPU time is about eight processors' worth of its wall time, spent in nine onnxruntime threads, three sessions of three, and the runner. The English run is Auto's path, Parakeet, whose first 20 s of speech also tell that the meeting is not Russian ([Recording and transcription](../specs/recording.md) R29); the Russian one is GigaAM.
+Commit is the largest private bytes of the process and its children at one sample, in MB of 1,048,576 bytes; for a transcription, the process's peak commit. Package energy is the whole processor package, every process on the PC: 10.5 W on average during the quiet intervals, the floor the others stand on; 10.7 W after the window, 10.2 W with it open and 11.9 W (11.4 to 12.7) while recording. A transcription's CPU time is about eight processors' worth of its wall time, spent in nine onnxruntime threads, three sessions of three, and the runner.
 
 ### Wakeups at rest
 
@@ -349,7 +340,7 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 `scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, then takes a screenshot. With `--selected` it clicks nothing and waits for the Notes page with the note already selected, as a window made again after a close shows it. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized, and the script does not use UI Automation. The separate window checks below use UI Automation patterns. The whole check, from `apps/windows/` after `npm run tauri build -- --debug --no-bundle`, with no other Delia running, since a second launch hands over to it:
 
-1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with all seven steps `skipped`, so nothing downloads and no device opens. A model step marked `done` runs again when its model files are missing. Add a `settings.json` of `{"version": 1, "meetingLanguage": "auto", "launchAtLoginRegistered": true}`, so the launch does not add itself to the user's Run key (launch at login above); if that key holds Delia's value turned on, the launch points it at the test build, so save the value first and put it back afterwards.
+1. Point `LOCALAPPDATA` at an empty temporary folder. In its `cloud.lazarev.delia\` put `notes\1762070400000\note.json`, a copy of `shared/fixtures/note/valid/ready-call.json`, and a `setup-state.json` with all six steps `skipped`, so nothing downloads and no device opens. A model step marked `done` runs again when its model files are missing. Add a `settings.json` of `{"version": 1, "launchAtLoginRegistered": true}`, so the launch does not add itself to the user's Run key (launch at login above); if that key holds Delia's value turned on, the launch points it at the test build, so save the value first and put it back afterwards.
 2. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` and start `target\debug\delia.exe --login`, which makes no window and stays in the tray.
 3. Start it a second time: the second copy hands over to the first, which makes and shows its window, and exits.
 4. Find the window through UI Automation by the first copy's process id; its name is `Delia`.

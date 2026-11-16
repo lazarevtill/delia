@@ -6,32 +6,30 @@
 //! (R2 to R9). The completed note is saved before its audio is released (R6), and a failed save keeps the audio
 //! and the note's earlier lines.
 
+use crate::Inner;
 use crate::engines::Decoder;
-use crate::{EngineState, Inner};
 use delia_audio::{SAMPLE_RATE, read_wav_range, wav_len};
-use delia_core::language::{heard_enough, sounds_russian};
 use delia_core::log::log;
-use delia_core::note::{ErrorCode, Language, NoteStatus, SourceKind, VoicePrint};
+use delia_core::note::{ErrorCode, NoteStatus, SourceKind, VoicePrint};
 use delia_core::pipeline::{Pipeline, PipelineEffect as Fx, PipelineEvent as Ev};
 use delia_core::transcript::{TimedWord, Turn, build, build_room};
 use delia_core::voice::{centroid, quantize_q15};
-use delia_speech::{Chunk, EngineKind, plan_chunks_from, transcript_params};
-use std::collections::HashMap;
+use delia_speech::{Chunk, plan_chunks_from, transcript_params};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
-/// A note to run: from `stop`, again after a failure, or again from its kept audio with another engine.
+/// A note to run: from `stop`, again after a failure, or again from its kept audio.
 pub(crate) enum Job {
     Stop(String),
     Retry(String),
-    /// R32: (id, the language whose engine the new run uses).
-    Retranscribe(String, delia_core::note::Language),
+    /// R32: a ready note transcribed again.
+    Retranscribe(String),
 }
 
 impl Job {
     pub(crate) fn id(&self) -> &str {
         match self {
-            Job::Stop(id) | Job::Retry(id) | Job::Retranscribe(id, _) => id,
+            Job::Stop(id) | Job::Retry(id) | Job::Retranscribe(id) => id,
         }
     }
 }
@@ -65,13 +63,11 @@ pub struct Progress {
 }
 
 /// The audio plan of one run: each source that has a WAV, with its chunks and length. A source's position in the
-/// plan is not its kind: with the microphone's WAV gone, the computer's sound is source 0. While Auto may still
-/// switch to GigaAM, its chunks are planned too, in a second pass over the file.
+/// plan is not its kind: with the microphone's WAV gone, the computer's sound is source 0.
 #[derive(Default)]
 struct Plan {
     kinds: Vec<SourceKind>,
     chunks: Vec<Vec<Chunk>>,
-    gigaam_chunks: Vec<Vec<Chunk>>,
     totals_ms: Vec<u64>,
 }
 
@@ -96,9 +92,6 @@ enum Voices {
 struct RunState {
     decoder: Option<Arc<dyn Decoder>>,
     words: [Vec<TimedWord>; 2],
-    /// R29: the words Auto's detection heard, by microphone chunk, which the run takes when it stays on Parakeet
-    /// instead of decoding those chunks again.
-    detected: HashMap<usize, Vec<TimedWord>>,
     voices: Option<Voices>,
 }
 
@@ -114,18 +107,6 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
         (inner.emit)(crate::NotesEvent::Changed(id.to_string()));
         return;
     }
-    // R29, R32: the run uses the chosen language, and the note takes it, so a Retry after a failure uses it too.
-    if let Job::Retranscribe(_, language) = &job {
-        inner.update(id, |note| {
-            let changed = note.language != *language;
-            note.language = *language;
-            changed
-        });
-    }
-    let mut kind = match &job {
-        Job::Retranscribe(_, language) => EngineKind::for_language(*language),
-        _ => EngineKind::for_language(note.language),
-    };
     let mut pipeline = Pipeline::new(match &job {
         Job::Retranscribe(..) => NoteStatus::Recording,
         _ => note.status,
@@ -138,7 +119,6 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
     let mut state = RunState {
         decoder: None,
         words: [Vec::new(), Vec::new()],
-        detected: HashMap::new(),
         voices: None,
     };
     loop {
@@ -157,9 +137,9 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
                     inner.set_failed(id, code, &detail);
                     None
                 }
-                Fx::PrepareAudio => prepare(inner, id, &mut kind, &mut plan, &mut state),
+                Fx::PrepareAudio => prepare(inner, id, &mut plan),
                 Fx::Decode { source, chunk } => {
-                    let step = decode(inner, id, kind, source, chunk, &plan, &mut state);
+                    let step = decode(inner, id, source, chunk, &plan, &mut state);
                     let done_ms = plan
                         .chunks
                         .get(source)
@@ -202,24 +182,12 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
 }
 
 /// R2: the WAVs are planned into chunks, one chunk's worth read at a time, and a missing end time becomes the start plus the
-/// longest WAV (R22). R29: Auto on Parakeet, with GigaAM installed or downloading, reads the microphone's first speech
-/// and switches the run to GigaAM when it is mostly Cyrillic, waiting for GigaAM while it downloads. R30: with the
-/// engine missing, the note waits for it and the run ends.
-fn prepare(
-    inner: &Inner,
-    id: &str,
-    kind: &mut EngineKind,
-    plan: &mut Plan,
-    state: &mut RunState,
-) -> Option<Ev> {
-    if inner.engine_or_wait(id, *kind, false) != EngineState::Installed {
+/// longest WAV (R22). R30: with the engine missing, the note waits for it and the run ends.
+fn prepare(inner: &Inner, id: &str, plan: &mut Plan) -> Option<Ev> {
+    if !inner.engine_or_wait(id) {
         return None;
     }
     let note = inner.note(id)?;
-    let detect = note.language == Language::Auto
-        && *kind == EngineKind::Parakeet
-        && (inner.engines.installed(EngineKind::GigaAm)
-            || inner.engines.downloading(EngineKind::GigaAm));
     let mut longest_ms = 0;
     *plan = Plan::default();
     for source_kind in [SourceKind::Microphone, SourceKind::System] {
@@ -229,15 +197,8 @@ fn prepare(
         }
         // Planned one chunk's worth at a time, as decoding reads it: a long call is never held whole.
         let read = |offset, len| read_wav_range(&path, offset, len);
-        let planned = wav_len(&path).and_then(|total| {
-            let chunks = plan_chunks_from(total, *kind, read)?;
-            let gigaam = match detect {
-                true => plan_chunks_from(total, EngineKind::GigaAm, read)?,
-                false => Vec::new(),
-            };
-            Ok((total, chunks, gigaam))
-        });
-        let (total, chunks, gigaam) = match planned {
+        let planned = wav_len(&path).and_then(|total| Ok((total, plan_chunks_from(total, read)?)));
+        let (total, chunks) = match planned {
             Ok(planned) => planned,
             Err(e) => {
                 return Some(Ev::StepFailed {
@@ -251,31 +212,7 @@ fn prepare(
         plan.kinds.push(source_kind);
         plan.totals_ms.push(ms);
         plan.chunks.push(chunks);
-        if detect {
-            plan.gigaam_chunks.push(gigaam);
-        }
     }
-    let russian = match detect {
-        true => match first_speech_is_russian(inner, id, plan, state) {
-            Ok(russian) => russian,
-            Err(failed) => return Some(failed),
-        },
-        false => false,
-    };
-    if russian {
-        match inner.engine_or_wait(id, EngineKind::GigaAm, true) {
-            EngineState::Installed => {
-                *kind = EngineKind::GigaAm;
-                state.decoder = None;
-                state.detected.clear();
-                plan.chunks = std::mem::take(&mut plan.gigaam_chunks);
-            }
-            // Detection runs again when GigaAM lands, or stops downloading.
-            EngineState::Waiting => return None,
-            EngineState::Missing => {}
-        }
-    }
-    plan.gigaam_chunks.clear();
     if note.end_ms.is_none() {
         inner.set_end(id, note.start_ms + longest_ms as i64);
     }
@@ -290,82 +227,10 @@ fn prepare(
     })
 }
 
-/// R29: Parakeet reads the microphone's chunks in order until the words it hears span `detectSeconds`, and the
-/// letters of the words within that span decide. Its decoder and the words of each chunk it read stay in the run,
-/// for the run itself when it stays on Parakeet, and each chunk reports progress (R2). A decoder that does not load,
-/// or a chunk that can't be read or decoded, fails the run as it would in the run itself (R6, R7), so the words read
-/// before it never decide the engine.
-fn first_speech_is_russian(
-    inner: &Inner,
-    id: &str,
-    plan: &Plan,
-    state: &mut RunState,
-) -> Result<bool, Ev> {
-    let Some(mic) = plan.kinds.iter().position(|k| *k == SourceKind::Microphone) else {
-        return Ok(false);
-    };
-    // A detail is only what the OS said: the window words the error from its code, in the user's language.
-    let decode_failed = || Ev::StepFailed {
-        code: ErrorCode::DecodeFailed,
-        detail: String::new(),
-    };
-    if state.decoder.is_none() {
-        match inner.shared_decoder(EngineKind::Parakeet) {
-            Ok(found) => state.decoder = Some(found),
-            // The reason can name the model's files: the log holds none of it.
-            Err(_) => {
-                log("could not create the decoder", &[]);
-                return Err(decode_failed());
-            }
-        }
-    }
-    let decoder = state.decoder.as_ref().expect("just built");
-    let (detect_seconds, cyrillic_share) = delia_speech::auto_routing();
-    let path = inner.store.audio_path(id, SourceKind::Microphone);
-    let mut words: Vec<TimedWord> = Vec::new();
-    for (index, chunk) in plan.chunks[mic].iter().enumerate() {
-        if chunk.silent {
-            continue;
-        }
-        let audio = match read_wav_range(&path, chunk.offset, chunk.len) {
-            Ok(audio) if audio.len() == chunk.len => audio,
-            Ok(_) => {
-                log(
-                    "a chunk of the microphone is past the end of its WAV",
-                    &[("chunk", &index)],
-                );
-                return Err(Ev::StepFailed {
-                    code: ErrorCode::AudioUnreadable,
-                    detail: String::new(),
-                });
-            }
-            Err(e) => {
-                return Err(Ev::StepFailed {
-                    code: ErrorCode::AudioUnreadable,
-                    detail: crate::os_detail("could not read a chunk of the microphone", &e),
-                });
-            }
-        };
-        let Some(found) = decoder.decode(&audio, chunk.offset as f64 / f64::from(SAMPLE_RATE))
-        else {
-            return Err(decode_failed());
-        };
-        words.extend(found.iter().cloned());
-        state.detected.insert(index, found);
-        let done_ms = (chunk.offset + chunk.len) as u64 * 1000 / u64::from(SAMPLE_RATE);
-        inner.progress(id, ProgressStage::Microphone, done_ms, plan.totals_ms[mic]);
-        if heard_enough(&words, detect_seconds) {
-            break;
-        }
-    }
-    Ok(sounds_russian(&words, detect_seconds, cyrillic_share))
-}
-
 /// R3, R4, R7: one chunk read and decoded, and its words kept.
 fn decode(
     inner: &Inner,
     id: &str,
-    kind: EngineKind,
     source: usize,
     chunk: usize,
     plan: &Plan,
@@ -389,13 +254,6 @@ fn decode(
         return Some(missing());
     };
     debug_assert!(!part.silent, "the pipeline never decodes a silent chunk");
-    if source_kind == SourceKind::Microphone
-        && let Some(found) = state.detected.remove(&chunk)
-    {
-        // R29: Auto's detection already decoded this chunk with the engine the run stayed on.
-        state.words[slot(source_kind)].extend(found);
-        return Some(Ev::ChunkDone { source, chunk });
-    }
     let audio = match read_wav_range(
         &inner.store.audio_path(id, source_kind),
         part.offset,
@@ -420,7 +278,7 @@ fn decode(
         }
     };
     if state.decoder.is_none() {
-        match inner.shared_decoder(kind) {
+        match inner.shared_decoder() {
             Ok(found) => state.decoder = Some(found),
             // The reason can name the model's files: the log holds none of it.
             Err(_) => {

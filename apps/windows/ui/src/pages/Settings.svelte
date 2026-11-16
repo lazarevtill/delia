@@ -31,8 +31,6 @@
     onAction: (action: Action, id: string) => void;
   } = $props();
 
-  let meetingLanguage = $state("auto");
-  let error = $state<string | null>(null);
   // Launch at login as Windows has it (setup R19): `on`, `off` or `windowsOff`; null until read.
   let login = $state<string | null>(null);
   let loginError = $state<string | null>(null);
@@ -50,14 +48,6 @@
   let detect = $state<boolean | null>(null);
   let record = $state<boolean | null>(null);
   let detectionError = $state<string | null>(null);
-
-  async function load() {
-    try {
-      meetingLanguage = await invoke<string>("settings_get");
-    } catch (e) {
-      error = String(e);
-    }
-  }
 
   // R40: the pill appears or goes at once. Changes are saved in the order clicked, and the switch then shows what is
   // saved; a choice that could not be saved is shown.
@@ -164,7 +154,6 @@
   // Read again each time the page is shown, when the window comes back, as from Windows' own switch, and when setup
   // registers Delia while the page is open (`login-changed`).
   onMount(() => {
-    void load();
     void pillSaved.refresh();
     void detectSaved.refresh();
     void recordSaved.refresh();
@@ -214,39 +203,9 @@
       loginError = String(e);
     }
   }
-
-  // A setting that could not be saved is shown and the saved one is read back, so the page never shows a choice
-  // that the next launch would not have.
-  async function choose(language: string) {
-    meetingLanguage = language;
-    error = null;
-    try {
-      await invoke("settings_set_meeting_language", { language });
-    } catch (e) {
-      error = String(e);
-      await load();
-    }
-  }
 </script>
 
 <h1>{S.pageSettings()}</h1>
-<section>
-  <fieldset>
-    <legend>{S.settingsMeetingLanguage()}</legend>
-    <label>
-      <input type="radio" name="meeting-language" value="auto" checked={meetingLanguage === "auto"} onchange={() => choose("auto")} />
-      {S.settingsMeetingLanguageAuto()}
-    </label>
-    <label>
-      <input type="radio" name="meeting-language" value="ru" checked={meetingLanguage === "ru"} onchange={() => choose("ru")} />
-      {S.settingsMeetingLanguageRu()}
-    </label>
-  </fieldset>
-  <p class="detail">{S.settingsMeetingLanguageDetail()}</p>
-  {#if error}
-    <p class="error" role="alert">{error}</p>
-  {/if}
-</section>
 <section>
   <label>
     <input
@@ -363,17 +322,6 @@
     border: 1px solid var(--delia-muted);
     border-radius: 4px;
     font: inherit;
-  }
-  fieldset {
-    margin: 0;
-    padding: 0;
-    border: none;
-  }
-  legend {
-    margin: 0 0 12px;
-    padding: 0;
-    font-size: 16px;
-    font-weight: 600;
   }
   h2 {
     margin: 0 0 12px;

@@ -1,25 +1,22 @@
 // Spec: docs/specs/recording.md
 // Spec: docs/specs/shortcuts.md
 // Spec: docs/specs/detection.md
-//! The user's settings in `settings.json` (R28): the meeting language, whether launch at login was registered once
-//! (setup R18), the global Record/Stop combination (shortcuts R2), whether the floating pill shows (R40), and whether
+//! The user's settings in `settings.json` (R28): whether launch at login was registered once (setup R18), the global Record/Stop combination (shortcuts R2), whether the floating pill shows (R40), and whether
 //! meetings are detected and recorded by themselves (detection R6). A bad
 //! file is moved aside and the defaults apply; while another program holds the file at launch, the defaults apply and
 //! this launch saves nothing.
 
 use crate::DataDir;
 use crate::json_file::{read_or_set_aside, write_json};
-use delia_core::note::Language;
 use delia_core::shortcut::Shortcut;
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "settings.json";
 
-/// The user's settings. Default: Auto, launch at login not registered yet, the combination of
+/// The user's settings. Default: launch at login not registered yet, the combination of
 /// `shared/config/shortcuts.json`, the pill shown, and meetings detected but never recorded without a click.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    pub meeting_language: Language,
     /// Setup R18: Delia registered launch at login once, or the user chose it in Settings, so Delia never adds it again.
     pub launch_at_login_registered: bool,
     /// Shortcuts R2: the global combination for Record and Stop.
@@ -38,7 +35,6 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
-            meeting_language: Language::Auto,
             launch_at_login_registered: false,
             record_shortcut: default_record_shortcut(),
             show_pill: true,
@@ -68,11 +64,11 @@ pub fn default_record_shortcut() -> Shortcut {
         .expect("the default is a combination (shortcuts R1); a test reads it")
 }
 
+/// Fields this version does not know, as `meetingLanguage` of an earlier one, are ignored: the rest of the file is read.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct File {
     version: i64,
-    meeting_language: String,
     /// Missing in a file written before the field: not registered yet.
     #[serde(default)]
     launch_at_login_registered: bool,
@@ -99,9 +95,9 @@ fn shown() -> bool {
 /// one another program holds gives the defaults marked `unreadable`, which `save_settings` refuses (R28).
 pub fn load_settings(dir: &DataDir) -> Settings {
     read_or_set_aside(&dir.root().join(FILE), |bytes| {
-        let file = serde_json::from_slice::<File>(bytes).ok()?;
-        let meeting_language =
-            Language::parse(&file.meeting_language).filter(|_| file.version == 1)?;
+        let file = serde_json::from_slice::<File>(bytes)
+            .ok()
+            .filter(|file| file.version == 1)?;
         // Shortcuts R2: a combination this version cannot read, as a newer one may write, is the default, and the file
         // stays, so its other settings, launch at login's record among them (setup R18), are kept.
         let record_shortcut = match file.record_shortcut {
@@ -115,7 +111,6 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             }),
         };
         Some(Settings {
-            meeting_language,
             launch_at_login_registered: file.launch_at_login_registered,
             record_shortcut,
             show_pill: file.show_pill,
@@ -146,7 +141,6 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
     }
     let file = File {
         version: 1,
-        meeting_language: settings.meeting_language.as_str().to_string(),
         launch_at_login_registered: settings.launch_at_login_registered,
         record_shortcut: Some(settings.record_shortcut.text().into()),
         show_pill: settings.show_pill,
@@ -160,7 +154,6 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
 mod tests {
     use super::{Settings, default_record_shortcut, load_settings, save_settings};
     use crate::DataDir;
-    use delia_core::note::Language;
     use delia_core::shortcut::Shortcut;
     use std::path::PathBuf;
 
@@ -176,41 +169,20 @@ mod tests {
     #[test]
     fn settings_default_save_reload_and_bad_file_moved_aside() {
         let dir = dir("roundtrip");
-        assert_eq!(
-            load_settings(&dir),
-            Settings {
-                meeting_language: Language::Auto,
-                ..Settings::default()
-            }
-        );
-        save_settings(
-            &dir,
-            &Settings {
-                meeting_language: Language::Russian,
-                ..Settings::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(
-            load_settings(&dir),
-            Settings {
-                meeting_language: Language::Russian,
-                ..Settings::default()
-            }
-        );
+        assert_eq!(load_settings(&dir), Settings::default());
+        let chosen = Settings {
+            launch_at_login_registered: true,
+            ..Settings::default()
+        };
+        save_settings(&dir, &chosen).unwrap();
+        assert_eq!(load_settings(&dir), chosen);
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"meetingLanguage\": \"ru\",\n  \"launchAtLoginRegistered\": false,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
-        assert_eq!(
-            load_settings(&dir),
-            Settings {
-                meeting_language: Language::Auto,
-                ..Settings::default()
-            }
-        );
+        assert_eq!(load_settings(&dir), Settings::default());
         assert!(dir.root().join("settings.json.bad").is_file());
         assert!(!dir.root().join("settings.json").exists());
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
@@ -226,8 +198,7 @@ mod tests {
         )
         .unwrap();
         let older = load_settings(&dir);
-        assert_eq!(older.meeting_language, Language::Russian);
-        assert!(!older.launch_at_login_registered);
+        assert_eq!(older, Settings::default());
         save_settings(
             &dir,
             &Settings {
@@ -237,7 +208,53 @@ mod tests {
         )
         .unwrap();
         assert!(load_settings(&dir).launch_at_login_registered);
-        assert_eq!(load_settings(&dir).meeting_language, Language::Russian);
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: recording R28
+    #[test]
+    fn a_file_with_the_meeting_language_of_an_earlier_version_keeps_every_other_setting() {
+        let dir = dir("meeting-language");
+        let path = dir.root().join("settings.json");
+        // The file an earlier version wrote, with the language Settings no longer offers.
+        std::fs::write(
+            &path,
+            "{\"version\": 1, \"meetingLanguage\": \"ru\", \"launchAtLoginRegistered\": true, \"recordShortcut\": \"Ctrl+Shift+F5\", \"showPill\": false, \"detectMeetings\": false, \"recordMeetings\": true}",
+        )
+        .unwrap();
+        let older = load_settings(&dir);
+        assert_eq!(
+            older,
+            Settings {
+                launch_at_login_registered: true,
+                record_shortcut: Shortcut::parse("Ctrl+Shift+F5").unwrap(),
+                show_pill: false,
+                detect_meetings: false,
+                record_meetings: true,
+                unreadable: false,
+            }
+        );
+        assert!(!dir.root().join("settings.json.bad").exists());
+        // The next save drops the language and keeps the rest.
+        save_settings(&dir, &older).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("meetingLanguage"), "{text}");
+        assert_eq!(load_settings(&dir), older);
+        // Any language an earlier version could write, or none at all, reads the same.
+        for language in ["\"auto\"", "\"ru\"", "\"xx\""] {
+            std::fs::write(
+                &path,
+                format!("{{\"version\": 1, \"meetingLanguage\": {language}, \"launchAtLoginRegistered\": true}}"),
+            )
+            .unwrap();
+            assert!(load_settings(&dir).launch_at_login_registered, "{language}");
+        }
+        std::fs::write(&path, "{\"version\": 1}").unwrap();
+        assert_eq!(load_settings(&dir), Settings::default());
+        // A version this one does not know is still a bad file.
+        std::fs::write(&path, "{\"version\": 2, \"launchAtLoginRegistered\": true}").unwrap();
+        assert_eq!(load_settings(&dir), Settings::default());
+        assert!(dir.root().join("settings.json.bad").is_file());
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 
@@ -264,7 +281,6 @@ mod tests {
         .unwrap();
         let older = load_settings(&dir);
         assert_eq!(older.record_shortcut, default_record_shortcut());
-        assert_eq!(older.meeting_language, Language::Russian);
         assert!(older.launch_at_login_registered);
         let chosen = Shortcut::parse("Ctrl+Shift+F5").unwrap();
         save_settings(
@@ -307,7 +323,6 @@ mod tests {
             assert_eq!(
                 settings,
                 Settings {
-                    meeting_language: Language::Russian,
                     launch_at_login_registered: true,
                     record_shortcut: default_record_shortcut(),
                     show_pill: true,
@@ -423,7 +438,7 @@ mod tests {
         save_settings(
             &dir,
             &Settings {
-                meeting_language: Language::Russian,
+                show_pill: false,
                 ..Settings::default()
             },
         )
@@ -451,11 +466,7 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), saved);
         drop(other);
         assert!(!dir.root().join("settings.json.bad").exists());
-        assert_eq!(
-            load_settings(&dir).meeting_language,
-            Language::Russian,
-            "the file is still there"
-        );
+        assert!(!load_settings(&dir).show_pill, "the file is still there");
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 }

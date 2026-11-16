@@ -4,10 +4,11 @@
 // measurement itself is opt-in. It loads, plans, reads and decodes through Delia's own engine code.
 
 use delia_audio::{SAMPLE_RATE, read_wav_range};
-use delia_core::note::Language;
 use delia_core::text::{normalized_words, word_distance};
 use delia_core::transcript::TimedWord;
-use delia_speech::{EngineKind, Recognizer, plan_chunks_from, plan_chunks_up_to, threads};
+use delia_speech::{
+    Recognizer, max_chunk_seconds, model_set, plan_chunks_from, plan_chunks_up_to, threads,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +34,6 @@ fn speech_config() -> Value {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Request {
-    engine: String,
     mode: String,
     output: PathBuf,
     wav: Option<PathBuf>,
@@ -48,16 +48,11 @@ struct Request {
 }
 
 impl Request {
-    /// The request and its engine, or why it is refused: `load` takes no input; `transcribe` takes one WAV, with or
-    /// without its reference, or one meeting manifest; every path is absolute.
-    fn parse(json: &str) -> Result<(Request, EngineKind), String> {
+    /// The request, or why it is refused: `load` takes no input; `transcribe` takes one WAV, with or without its
+    /// reference, or one meeting manifest; every path is absolute.
+    fn parse(json: &str) -> Result<Request, String> {
         let request: Request =
             serde_json::from_str(json).map_err(|e| format!("the request: {e}"))?;
-        let kind = match request.engine.as_str() {
-            "parakeet" => EngineKind::Parakeet,
-            "gigaam" => EngineKind::GigaAm,
-            other => return Err(format!("the engine is parakeet or gigaam, not {other}")),
-        };
         let inputs = match request.mode.as_str() {
             "load" => {
                 request.wav.is_none() && request.reference.is_none() && request.manifest.is_none()
@@ -89,7 +84,7 @@ impl Request {
         {
             return Err(format!("every path is absolute: {}", path.display()));
         }
-        Ok((request, kind))
+        Ok(request)
     }
 }
 
@@ -238,17 +233,6 @@ fn load_set(manifest: &Path) -> Result<Vec<MeetingInput>, String> {
         });
     }
     Ok(set)
-}
-
-/// The items `kind` decodes: Parakeet every one, as the Mac compares it on every language; GigaAM those whose
-/// language Delia routes to it (speech R8).
-fn routed(set: Vec<MeetingInput>, kind: EngineKind) -> Vec<MeetingInput> {
-    set.into_iter()
-        .filter(|input| {
-            let language = Language::parse(&input.item.language).unwrap_or(Language::Auto);
-            kind == EngineKind::Parakeet || EngineKind::for_language(language) == kind
-        })
-        .collect()
 }
 
 /// The word errors by kind, from one minimum-edit alignment of the hypothesis with the reference.
@@ -485,7 +469,7 @@ fn write_new(path: &Path, result: &Value) -> Result<(), String> {
 }
 
 /// One measurement: the inputs checked, then the engine loaded and warmed up, then the mode's work timed.
-fn run(request: &Request, kind: EngineKind) -> Result<Value, String> {
+fn run(request: &Request) -> Result<Value, String> {
     if request.output.exists() {
         return Err("the output exists: a result is never replaced".into());
     }
@@ -506,9 +490,9 @@ fn run(request: &Request, kind: EngineKind) -> Result<Value, String> {
     // Every input is checked before a model loads.
     let set = match &request.manifest {
         Some(manifest) => {
-            let set = routed(load_set(manifest)?, kind);
+            let set = load_set(manifest)?;
             if set.is_empty() {
-                return Err(format!("no item of the set is for {}", request.engine));
+                return Err("the set has no item".into());
             }
             set
         }
@@ -532,8 +516,8 @@ fn run(request: &Request, kind: EngineKind) -> Result<Value, String> {
     let load = || -> Result<(Recognizer, f64, f64), String> {
         let started = Instant::now();
         let recognizer = match &request.set_dir {
-            Some(dir) => Recognizer::load_dir(dir, kind),
-            None => Recognizer::load(&models, kind),
+            Some(dir) => Recognizer::load_dir(dir),
+            None => Recognizer::load(&models),
         }
         .map_err(|e| format!("{e:?}"))?;
         let load_seconds = started.elapsed().as_secs_f64();
@@ -542,20 +526,17 @@ fn run(request: &Request, kind: EngineKind) -> Result<Value, String> {
         Ok((recognizer, load_seconds, started.elapsed().as_secs_f64()))
     };
 
-    let max_chunk_seconds = request
-        .max_chunk_seconds
-        .unwrap_or_else(|| kind.max_chunk_seconds());
+    let chunk_seconds = request.max_chunk_seconds.unwrap_or_else(max_chunk_seconds);
     let wall = Instant::now();
     let mut result = json!({
-        "engine": request.engine,
         "mode": request.mode,
-        "set": request.set_dir.is_none().then(|| kind.set()),
-        "setDir": request.set_dir.clone().unwrap_or_else(|| models.join(kind.set())),
+        "set": request.set_dir.is_none().then(model_set),
+        "setDir": request.set_dir.clone().unwrap_or_else(|| models.join(model_set())),
         "manifestChecked": request.set_dir.is_none(),
         "threads": threads(configured, available),
         "logicalProcessors": available,
-        "maxChunkSeconds": max_chunk_seconds,
-        "configuredMaxChunkSeconds": kind.max_chunk_seconds(),
+        "maxChunkSeconds": chunk_seconds,
+        "configuredMaxChunkSeconds": max_chunk_seconds(),
         "minDecodeSeconds": min_decode_seconds,
         "memorySource": "GetProcessMemoryInfo: PeakPagefileUsage and PrivateUsage (commit charge), PeakWorkingSetSize",
         "context": request.context,
@@ -578,7 +559,7 @@ fn run(request: &Request, kind: EngineKind) -> Result<Value, String> {
         let (mut decode_seconds, mut decode_cpu_seconds) = (0.0, 0.0);
         let mut decode = |wav: &Path, total: usize| -> Result<Vec<TimedWord>, String> {
             let (cpu, started) = (cpu_seconds(), Instant::now());
-            let words = transcribe_wav(wav, total, max_chunk_seconds, |chunk, offset| {
+            let words = transcribe_wav(wav, total, chunk_seconds, |chunk, offset| {
                 recognizer.decode(chunk, offset)
             })?;
             decode_seconds += started.elapsed().as_secs_f64();
@@ -650,8 +631,8 @@ fn speech_bench() {
     );
     let json =
         std::env::var("DELIA_BENCH").expect("DELIA_BENCH: run it through tools/speech-bench.py");
-    let (request, kind) = Request::parse(&json).unwrap_or_else(|e| panic!("{e}"));
-    let result = run(&request, kind).unwrap_or_else(|e| panic!("{e}"));
+    let request = Request::parse(&json).unwrap_or_else(|e| panic!("{e}"));
+    let result = run(&request).unwrap_or_else(|e| panic!("{e}"));
     write_new(&request.output, &result).unwrap_or_else(|e| panic!("{e}"));
 }
 
@@ -717,7 +698,7 @@ fn every_meeting_uses_delias_exact_chunks_and_every_reference_is_scored() {
     // spec: speech R2 R3
     let f = Fixture::new("chunks");
     // Longer than one Parakeet chunk, so the plan cuts it.
-    let seconds = EngineKind::Parakeet.max_chunk_seconds() as usize + 3;
+    let seconds = max_chunk_seconds() as usize + 3;
     let pcm: Vec<i16> = (0..seconds * SAMPLE_RATE as usize)
         .map(|i| ((i * 7919) % 2001) as i16 - 1000)
         .collect();
@@ -734,7 +715,7 @@ fn every_meeting_uses_delias_exact_chunks_and_every_reference_is_scored() {
         let words = transcribe_wav(
             &input.wav,
             input.samples,
-            EngineKind::Parakeet.max_chunk_seconds(),
+            max_chunk_seconds(),
             |chunk, offset| {
                 calls.push((chunk.to_vec(), offset));
                 let word = answers.next()?;
@@ -749,7 +730,7 @@ fn every_meeting_uses_delias_exact_chunks_and_every_reference_is_scored() {
         texts.insert(input.item.id.clone(), text(&words));
     }
     let read = |offset, len| read_wav_range(&set[0].wav, offset, len);
-    let expected: Vec<_> = plan_chunks_from(set[0].samples, EngineKind::Parakeet, read)
+    let expected: Vec<_> = plan_chunks_from(set[0].samples, read)
         .unwrap()
         .into_iter()
         .filter(|chunk| !chunk.silent)
@@ -797,13 +778,11 @@ fn a_chunk_length_given_to_the_bench_plans_delias_chunks_at_that_length() {
     f.save(&[f.item("a", "en", "one", &pcm)]);
     let set = load_set(&f.manifest()).unwrap();
     let read = |offset, len| read_wav_range(&set[0].wav, offset, len);
-    for kind in [EngineKind::Parakeet, EngineKind::GigaAm] {
-        assert_eq!(
-            plan_chunks_up_to(set[0].samples, kind.max_chunk_seconds(), read).unwrap(),
-            plan_chunks_from(set[0].samples, kind, read).unwrap(),
-            "the configured length plans as the product plans"
-        );
-    }
+    assert_eq!(
+        plan_chunks_up_to(set[0].samples, max_chunk_seconds(), read).unwrap(),
+        plan_chunks_from(set[0].samples, read).unwrap(),
+        "the configured length plans as the product plans"
+    );
     for seconds in [14.96_f64, 20.0] {
         let mut calls = Vec::new();
         transcribe_wav(&set[0].wav, set[0].samples, seconds, |chunk, offset| {
@@ -1000,7 +979,7 @@ fn a_failed_decode_fails_the_run_and_a_result_is_never_replaced() {
     let f = Fixture::new("failed");
     f.save(&[f.item("a", "ru", "one", &[1, 2, 3, 4, 5])]);
     let set = load_set(&f.manifest()).unwrap();
-    let seconds = EngineKind::GigaAm.max_chunk_seconds();
+    let seconds = max_chunk_seconds();
     assert!(transcribe_wav(&set[0].wav, set[0].samples, seconds, |_, _| None).is_err());
     let output = f.0.join("result.json");
     std::fs::write(&output, "keep").unwrap();
@@ -1019,10 +998,9 @@ fn a_failed_decode_fails_the_run_and_a_result_is_never_replaced() {
 fn requests_refuse_incompatible_inputs_and_relative_paths() {
     let dir = std::env::temp_dir();
     let path = |name: &str| json!(dir.join(name));
-    let base = json!({"engine": "parakeet", "mode": "transcribe", "output": path("out.json"),
-                      "manifest": path("manifest.json")});
+    let base = json!({"mode": "transcribe", "output": path("out.json"), "manifest": path("manifest.json")});
     let parse = |request: &Value| Request::parse(&request.to_string());
-    assert_eq!(parse(&base).unwrap().1, EngineKind::Parakeet);
+    assert!(parse(&base).is_ok());
     let with = |key: &str, value: Value| {
         let mut request = base.clone();
         request[key] = value;
@@ -1033,7 +1011,7 @@ fn requests_refuse_incompatible_inputs_and_relative_paths() {
         ("wav", path("a.wav")),
         ("hour", json!(true)),
         ("variant", json!("ultra")),
-        ("engine", json!("whisper")),
+        ("engine", json!("parakeet")),
         ("mode", json!("placement")),
     ] {
         assert!(parse(&with(key, value.clone())).is_err(), "{key} = {value}");
@@ -1049,21 +1027,21 @@ fn requests_refuse_incompatible_inputs_and_relative_paths() {
         "a relative set folder"
     );
     assert!(parse(&with("setDir", path("candidate"))).is_ok());
-    let (overridden, _) = parse(&with("maxChunkSeconds", json!(14.96))).unwrap();
+    let overridden = parse(&with("maxChunkSeconds", json!(14.96))).unwrap();
     assert_eq!(overridden.max_chunk_seconds, Some(14.96));
-    assert_eq!(parse(&base).unwrap().0.max_chunk_seconds, None);
+    assert_eq!(parse(&base).unwrap().max_chunk_seconds, None);
     for value in [json!(0), json!(-20), json!("20")] {
         assert!(
             parse(&with("maxChunkSeconds", value.clone())).is_err(),
             "maxChunkSeconds = {value}"
         );
     }
-    let single = json!({"engine": "gigaam", "mode": "transcribe", "output": path("out.json"), "wav": path("a.wav")});
-    assert_eq!(parse(&single).unwrap().1, EngineKind::GigaAm);
+    let single = json!({"mode": "transcribe", "output": path("out.json"), "wav": path("a.wav")});
+    assert!(parse(&single).is_ok());
     let mut referenced = single.clone();
     referenced["reference"] = path("a.txt");
     assert!(parse(&referenced).is_ok());
-    let load = json!({"engine": "parakeet", "mode": "load", "output": path("out.json")});
+    let load = json!({"mode": "load", "output": path("out.json")});
     assert!(parse(&load).is_ok());
     let mut loaded = load.clone();
     loaded["wav"] = path("a.wav");
@@ -1071,24 +1049,6 @@ fn requests_refuse_incompatible_inputs_and_relative_paths() {
     let mut nothing = single;
     nothing.as_object_mut().unwrap().remove("wav");
     assert!(parse(&nothing).is_err(), "transcribe needs an input");
-}
-
-#[test]
-fn gigaam_takes_only_the_items_delia_routes_to_it() {
-    // spec: speech R8
-    let f = Fixture::new("routed");
-    f.save(&[
-        f.item("en-a", "en", "one", &[1, 2, 3]),
-        f.item("ru-a", "ru", "один", &[1, 2, 3]),
-    ]);
-    let ids = |kind| {
-        routed(load_set(&f.manifest()).unwrap(), kind)
-            .into_iter()
-            .map(|i| i.item.id)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(ids(EngineKind::Parakeet), ["en-a", "ru-a"]);
-    assert_eq!(ids(EngineKind::GigaAm), ["ru-a"]);
 }
 
 #[test]

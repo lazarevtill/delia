@@ -2,7 +2,7 @@
 """The Windows speech bench: one measurement per process through the opt-in test `speech_bench` of delia-speech,
 built once in release; `report` prints the results as tables. See docs/development/hardware-tests.md.
 
-  python tools/speech-bench.py run --engine parakeet|gigaam --mode load|transcribe --output <json>
+  python tools/speech-bench.py run --mode load|transcribe --output <json>
       [--wav <wav> [--reference <txt>] | --manifest <manifest.json>] [--set-dir <folder>] [--max-chunk-seconds <s>]
   python tools/speech-bench.py report <json>...
 """
@@ -65,7 +65,7 @@ def request(args):
                "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                "inputs": {str(path): sha256(path) for path in inputs}}
     names = {"set_dir": "setDir"}
-    body = dict({"engine": args.engine, "mode": args.mode, "context": context},
+    body = dict({"mode": args.mode, "context": context},
                 **{names.get(key, key): str(path) for key, path in paths.items()})
     if args.max_chunk_seconds is not None:
         body["maxChunkSeconds"] = args.max_chunk_seconds
@@ -89,14 +89,14 @@ def pct(errors, words):
 def report(paths):
     """Markdown tables: one row per run, then each meeting run's languages and items."""
     results = [(Path(p).name, json.loads(Path(p).read_text(encoding="utf-8"))) for p in paths]
-    out = ["| Run | Engine | Set | Mode | Chunk s | Load s | Ready s | Audio s | Decode s | Real-time factor "
+    out = ["| Run | Set | Mode | Chunk s | Load s | Ready s | Audio s | Decode s | Real-time factor "
            "| Decode CPU s | Process CPU s | Peak private MB | WER |",
-           "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+           "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
     for name, r in results:
         timed = r["mode"] == "transcribe"
         wer = pct(r["wordErrors"], r["referenceWords"]) if "wordErrors" in r else (
             f"mean {100 * r['threeLanguageMean']:.2f} %" if r.get("threeLanguageMean") is not None else "")
-        cells = [name, r["engine"], r["set"] or f"{r['setDir']} (explicit folder)", r["mode"],
+        cells = [name, r["set"] or f"{r['setDir']} (explicit folder)", r["mode"],
                  f"{r['maxChunkSeconds']:g}", f"{r['loadSeconds']:.2f}", f"{r['readySeconds']:.2f}",
                  f"{r['audioSeconds']:.1f}" if timed else "", f"{r['decodeSeconds']:.2f}" if timed else "",
                  f"{r['realTimeFactor']:.1f}" if timed else "", f"{r['decodeCpuSeconds']:.2f}" if timed else "",
@@ -123,7 +123,6 @@ def main(argv):
     parser = argparse.ArgumentParser(description="The Windows speech bench (docs/development/hardware-tests.md).")
     sub = parser.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run", help="one measurement in its own process")
-    r.add_argument("--engine", choices=("parakeet", "gigaam"), required=True)
     r.add_argument("--mode", choices=("load", "transcribe"), required=True)
     r.add_argument("--output", required=True, help="the result JSON, which must not exist")
     r.add_argument("--wav")

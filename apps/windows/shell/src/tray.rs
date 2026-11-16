@@ -555,7 +555,6 @@ fn primary_scale(app: &AppHandle) -> f64 {
 pub(crate) fn run(app: &AppHandle, command: Command) {
     let notes_state = app.state::<NotesState>();
     let notes = Arc::clone(&notes_state.notes);
-    let language = notes_state.settings.lock().unwrap().meeting_language;
     let action: fn(&delia_notes::Notes) -> Result<(), ActionError> = match command {
         Command::Open => return crate::show_main(app),
         Command::Quit => return crate::quit(app),
@@ -571,7 +570,7 @@ pub(crate) fn run(app: &AppHandle, command: Command) {
         Command::Record => {
             tauri::async_runtime::spawn_blocking(move || {
                 // Record anywhere but on an open draft makes a new note (note R14).
-                if let Err(text) = notes::record(&notes, language, None) {
+                if let Err(text) = notes::record(&notes, None) {
                     crate::error_dialog(&text);
                 }
             });

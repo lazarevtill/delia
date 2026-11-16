@@ -8,16 +8,15 @@ use crate::export;
 use crate::strings::s;
 use delia_core::log::log;
 use delia_core::markdown::MarkdownLabels;
-use delia_core::note::{Language, NoteHeader};
+use delia_core::note::NoteHeader;
 use delia_notes::{
     ActionError, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError,
     SystemRequired,
 };
-use delia_speech::EngineKind;
 use delia_store::DataDir;
 use delia_store::note_file::write_note;
 use delia_store::notes::NoteStore;
-use delia_store::settings::{Settings, load_settings, save_settings};
+use delia_store::settings::{Settings, load_settings};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -57,18 +56,12 @@ pub fn open(
             crate::detection::recorder(&status);
             crate::tray::recorder(&handle, status);
         }
-        NotesEvent::NeedsEngine(kind) => handle.state::<crate::setup::Setup>().prefer(kind),
+        NotesEvent::NeedsEngine => handle.state::<crate::setup::Setup>().prefer(),
     });
     let settings = load_settings(&data_dir);
     let notes = Arc::new(Notes::open(
         store,
-        Arc::new(SpeechEngines {
-            models_dir,
-            downloading: Box::new({
-                let app = app.clone();
-                move |kind| app.state::<crate::setup::Setup>().downloading(kind)
-            }),
-        }),
+        Arc::new(SpeechEngines { models_dir }),
         Arc::new(SystemRequired::new(&s::record_awake())),
         Labels {
             me: s::notes_speaker_me(),
@@ -105,9 +98,9 @@ struct NoteListItem {
     end_ms: Option<i64>,
     start_local: String,
     status: String,
-    /// R32: the note's audio is still in its folder, ready for another engine.
+    /// R32: the note's audio is still in its folder, ready to be transcribed again.
     audio_kept: bool,
-    /// R30: the setup step of the engine the note waits for, while it does.
+    /// R30: the setup step of the engine, while the note waits for it.
     waiting_for: Option<&'static str>,
 }
 
@@ -195,7 +188,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     }
 }
 
-fn list_item(note: &NoteHeader, audio_kept: bool, waiting: Option<EngineKind>) -> NoteListItem {
+fn list_item(note: &NoteHeader, audio_kept: bool, waiting: bool) -> NoteListItem {
     NoteListItem {
         id: note.id.clone(),
         title: note.title.clone(),
@@ -204,7 +197,7 @@ fn list_item(note: &NoteHeader, audio_kept: bool, waiting: Option<EngineKind>) -
         start_local: note.start_local.clone(),
         status: note.status.as_str().into(),
         audio_kept,
-        waiting_for: waiting.map(crate::setup::engine_step),
+        waiting_for: waiting.then(crate::setup::engine_step),
     }
 }
 
@@ -251,11 +244,6 @@ pub fn export_file_name(title: &str) -> String {
     format!("{name}.md")
 }
 
-/// A language the window sent: `auto` or `ru`.
-fn parse_language(text: &str) -> Result<Language, String> {
-    Language::parse(text).ok_or_else(|| s::error_unexpected(text))
-}
-
 /// What the window and the tray say when a note action is refused.
 pub(crate) fn action_error(error: ActionError) -> String {
     match error {
@@ -263,16 +251,8 @@ pub(crate) fn action_error(error: ActionError) -> String {
         ActionError::NotRecording => s::record_error_not_recording(),
         ActionError::NoAudio => s::record_error_no_audio(),
         ActionError::Changed => s::notes_error_changed(),
-        ActionError::ModelMissing(kind) => needs_text(kind),
+        ActionError::ModelMissing => s::record_needs_model(),
         ActionError::SaveFailed(detail) => s::notes_error_save_failed(&detail),
-    }
-}
-
-/// R30: what a language change or Re-transcribe says when the engine of the chosen language is not installed.
-fn needs_text(kind: EngineKind) -> String {
-    match kind {
-        EngineKind::Parakeet => s::record_needs_model(),
-        EngineKind::GigaAm => s::record_needs_gigaam(),
     }
 }
 
@@ -290,59 +270,6 @@ fn start_error(error: StartError) -> String {
     }
 }
 
-#[tauri::command(async)]
-pub fn settings_get(state: State<NotesState>) -> String {
-    state
-        .settings
-        .lock()
-        .unwrap()
-        .meeting_language
-        .as_str()
-        .into()
-}
-
-/// R28: writes the meeting language; the next recording takes it (R29).
-#[tauri::command(async)]
-pub fn settings_set_meeting_language(
-    state: State<NotesState>,
-    language: String,
-) -> Result<(), String> {
-    let language = parse_language(&language)?;
-    let mut settings = state.settings.lock().unwrap();
-    set_meeting_language(&mut settings, &state.data_dir, language)
-        .map_err(|e| s::settings_error_save(&e.to_string()))
-}
-
-/// R28: the settings with the new language are saved first and only then taken, so a failed save leaves the
-/// language that the next launch reads.
-fn set_meeting_language(
-    settings: &mut Settings,
-    dir: &DataDir,
-    language: Language,
-) -> std::io::Result<()> {
-    let mut changed = settings.clone();
-    changed.meeting_language = language;
-    save_settings(dir, &changed)?;
-    *settings = changed;
-    Ok(())
-}
-
-/// R29: a note's language, while it is recording or failed.
-#[tauri::command]
-pub async fn notes_set_language(
-    state: State<'_, NotesState>,
-    id: String,
-    language: String,
-) -> Result<(), String> {
-    let language = parse_language(&language)?;
-    let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || {
-        notes.set_language(&id, language).map_err(action_error)
-    })
-    .await
-    .map_err(join_error)?
-}
-
 /// Note R11: saves a note's My notes, in any state of the note.
 #[tauri::command]
 pub async fn notes_set_my_notes(
@@ -358,7 +285,7 @@ pub async fn notes_set_my_notes(
     .map_err(join_error)?
 }
 
-/// The list, from the notes' headers (note R15), with each note's audio and the engine it waits for.
+/// The list, from the notes' headers (note R15), with each note's audio and whether it waits for the engine.
 #[tauri::command(async)]
 pub fn notes_list(state: State<NotesState>) -> ListAnswer {
     let (notes, unreadable) = state.notes.list();
@@ -402,47 +329,33 @@ pub async fn notes_start(
     into: Option<String>,
 ) -> Result<String, String> {
     let notes = Arc::clone(&state.notes);
-    let language = state.settings.lock().unwrap().meeting_language;
-    tauri::async_runtime::spawn_blocking(move || record(&notes, language, into.as_deref()))
+    tauri::async_runtime::spawn_blocking(move || record(&notes, into.as_deref()))
         .await
         .map_err(join_error)?
 }
 
-/// The one Record of the window and the tray (R25, R37): a recording in `language`, into the draft `into` names when
-/// it is one, else into a new note (note R14). It blocks while the devices open.
-pub(crate) fn record(
-    notes: &Notes,
-    language: Language,
-    into: Option<&str>,
-) -> Result<String, String> {
+/// The one Record of the window and the tray (R25, R37): a recording into the draft `into` names when it is one, else
+/// into a new note (note R14). It blocks while the devices open.
+pub(crate) fn record(notes: &Notes, into: Option<&str>) -> Result<String, String> {
     let (title, stamp) = titled_now();
-    notes
-        .start(title, stamp, language, into)
-        .map_err(start_error)
+    notes.start(title, stamp, into).map_err(start_error)
 }
 
 /// Detection R5: a recording in a new note named after the meeting app and the local start time, as the tray's
 /// Record makes one otherwise. It blocks while the devices open.
-pub(crate) fn record_meeting(
-    notes: &Notes,
-    language: Language,
-    app: &str,
-) -> Result<String, String> {
+pub(crate) fn record_meeting(notes: &Notes, app: &str) -> Result<String, String> {
     let stamp = local_stamp();
     let title = s::notes_title_app(app, stamp.get(5..).unwrap_or(&stamp));
-    notes
-        .start(title, stamp, language, None)
-        .map_err(start_error)
+    notes.start(title, stamp, None).map_err(start_error)
 }
 
 /// Note R14, setup R13: the draft the first window of a first run opens on; `None`, logged, when it can't be made.
 pub fn first_run_draft(app: &AppHandle) -> Option<String> {
     let state = app.state::<NotesState>();
-    let language = state.settings.lock().unwrap().meeting_language;
     let (title, stamp) = titled_now();
     state
         .notes
-        .draft(title, stamp, language)
+        .draft(title, stamp)
         // The draft's own failure is logged where it happened, with its code.
         .inspect_err(|_| log("the first run opens on Setup: no draft", &[]))
         .ok()
@@ -482,20 +395,13 @@ pub async fn notes_retry(state: State<'_, NotesState>, id: String) -> Result<(),
         .map_err(join_error)?
 }
 
-/// R32: transcribes a ready note again with the engine of the chosen language.
+/// R32: transcribes a ready note again from its kept audio.
 #[tauri::command]
-pub async fn notes_retranscribe(
-    state: State<'_, NotesState>,
-    id: String,
-    language: String,
-) -> Result<(), String> {
-    let language = parse_language(&language)?;
+pub async fn notes_retranscribe(state: State<'_, NotesState>, id: String) -> Result<(), String> {
     let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || {
-        notes.retranscribe(&id, language).map_err(action_error)
-    })
-    .await
-    .map_err(join_error)?
+    tauri::async_runtime::spawn_blocking(move || notes.retranscribe(&id).map_err(action_error))
+        .await
+        .map_err(join_error)?
 }
 
 /// The Markdown export (note R9): ask where with the Save As dialog, which confirms before overwriting; cancelling
@@ -547,16 +453,9 @@ pub async fn notes_status(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Changed, SourceView, StatusView, export_file_name, list_item, progress_view,
-        set_meeting_language,
-    };
-    use delia_core::note::Language;
+    use super::{Changed, SourceView, StatusView, export_file_name, list_item, progress_view};
     use delia_notes::{Progress, ProgressStage};
-    use delia_speech::EngineKind;
-    use delia_store::DataDir;
     use delia_store::note_file::parse_note;
-    use delia_store::settings::{Settings, load_settings};
 
     // The three events the window listens to keep the shapes its code reads (ui/src/lib/note-file.ts).
     #[test]
@@ -604,44 +503,15 @@ mod tests {
 
     // spec: recording R30
     #[test]
-    fn a_waiting_note_names_the_setup_step_of_its_engine() {
+    fn a_waiting_note_names_the_setup_step_of_the_engine() {
         let note = parse_note(include_bytes!(
             "../../../../shared/fixtures/note/valid/recording.json"
         ))
         .unwrap()
         .header();
         let item = |waiting| serde_json::to_value(list_item(&note, true, waiting)).unwrap();
-        assert_eq!(item(Some(EngineKind::GigaAm))["waitingFor"], "model-gigaam");
-        assert_eq!(
-            item(Some(EngineKind::Parakeet))["waitingFor"],
-            "model-parakeet"
-        );
-        assert!(item(None)["waitingFor"].is_null());
-    }
-
-    // spec: recording R28
-    #[test]
-    fn a_language_that_could_not_be_saved_is_not_taken() {
-        let root =
-            std::env::temp_dir().join(format!("delia-shell-settings-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let dir = DataDir::at(root.clone()).unwrap();
-        let mut settings = Settings::default();
-
-        set_meeting_language(&mut settings, &dir, Language::Russian).unwrap();
-        assert_eq!(settings.meeting_language, Language::Russian);
-        assert_eq!(load_settings(&dir), settings);
-
-        // A folder in the file's place: the save fails.
-        std::fs::remove_file(root.join("settings.json")).unwrap();
-        std::fs::create_dir(root.join("settings.json")).unwrap();
-        assert!(set_meeting_language(&mut settings, &dir, Language::Auto).is_err());
-        assert_eq!(
-            settings.meeting_language,
-            Language::Russian,
-            "memory keeps the saved choice"
-        );
-        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(item(true)["waitingFor"], "model-parakeet");
+        assert!(item(false)["waitingFor"].is_null());
     }
 
     #[test]

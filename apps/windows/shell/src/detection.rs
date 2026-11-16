@@ -186,14 +186,13 @@ fn record(app: &AppHandle, meeting: &str, generation: u64, automatic: bool) {
     } else {
         None
     };
-    let language = {
+    {
         let settings = state.settings.lock().unwrap();
         if fence.is_some() && !(settings.detect_meetings && settings.record_meetings) {
             return;
         }
-        settings.meeting_language
-    };
-    let started = notes::record_meeting(&state.notes, language, meeting);
+    }
+    let started = notes::record_meeting(&state.notes, meeting);
     drop(fence);
     match started {
         // A runner turned off, or started again, while the devices opened takes no recording: it stays the user's.

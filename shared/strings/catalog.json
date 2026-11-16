@@ -647,13 +647,6 @@
         "windows"
       ]
     },
-    "setup.step.model-gigaam": {
-      "en": "Downloading the Russian speech model",
-      "ru": "Загрузка модели для русской речи",
-      "platforms": [
-        "windows"
-      ]
-    },
     "setup.step.model-diarizer": {
       "en": "Downloading the voice separation model",
       "ru": "Загрузка модели разделения голосов",
@@ -673,34 +666,6 @@
       "ru": "Подготовка Delia к различению голосов",
       "platforms": [
         "mac"
-      ]
-    },
-    "settings.meeting-language": {
-      "en": "Meeting language",
-      "ru": "Язык встреч",
-      "platforms": [
-        "windows"
-      ]
-    },
-    "settings.meeting-language.auto": {
-      "en": "Auto (Parakeet)",
-      "ru": "Авто (Parakeet)",
-      "platforms": [
-        "windows"
-      ]
-    },
-    "settings.meeting-language.ru": {
-      "en": "Russian (GigaAM)",
-      "ru": "Русский (GigaAM)",
-      "platforms": [
-        "windows"
-      ]
-    },
-    "settings.meeting-language.detail": {
-      "en": "Russian uses GigaAM: about twice as accurate on Russian, but it cannot transcribe English.",
-      "ru": "Для русского используется GigaAM: на русском она примерно вдвое точнее, но английский не распознаёт.",
-      "platforms": [
-        "windows"
       ]
     },
     "settings.launch-at-login": {
@@ -864,32 +829,14 @@
     },
     "notes.language": {
       "en": "Language",
-      "ru": "Язык"
-    },
-    "record.needs-gigaam": {
-      "en": "The Russian model has not downloaded yet.",
-      "ru": "Модель для русского ещё не загрузилась.",
+      "ru": "Язык",
       "platforms": [
-        "windows"
+        "mac"
       ]
     },
     "notes.action.retranscribe": {
       "en": "Re-transcribe",
       "ru": "Переписать",
-      "platforms": [
-        "windows"
-      ]
-    },
-    "notes.retranscribe.auto": {
-      "en": "Auto (Parakeet)",
-      "ru": "Авто (Parakeet)",
-      "platforms": [
-        "windows"
-      ]
-    },
-    "notes.retranscribe.ru": {
-      "en": "Russian (GigaAM)",
-      "ru": "Русский (GigaAM)",
       "platforms": [
         "windows"
       ]

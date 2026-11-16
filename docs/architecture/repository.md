@@ -45,10 +45,10 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 
 | Area | Contents and readers |
 |---|---|
-| `shared/config` | Thirteen JSON files, including `models-mac.json`, `mac-capture-checks.json` and `notes.json`, plus the hash-pinned GigaAM reference wheel requirements. [Shared configuration](configuration.md) lists each reader, speech defaults and energy settings. |
+| `shared/config` | Twenty-two JSON files, including `models-mac.json`, `mac-capture-checks.json`, `notes.json` and `gigaam-reference-models.json`, plus the hash-pinned GigaAM reference wheel requirements. [Shared configuration](configuration.md) lists each reader, speech defaults and energy settings. |
 | `shared/strings/catalog.json` | English and Russian text. Generates TypeScript, Rust and Swift accessors. [Strings](../development/strings.md). |
 | `shared/fixtures/setup` | Setup traces and version comparisons, read by Rust and Swift tests. [Guided setup](../specs/setup.md). |
-| `shared/fixtures/recording` | Pipeline traces, Auto language decisions and retention ordering. [Recording](../specs/recording.md). |
+| `shared/fixtures/recording` | Pipeline traces, the Mac's language labels and retention ordering. [Recording](../specs/recording.md). |
 | `shared/fixtures/mac-capture` | Pure timeline alignment cases replayed by Mac tests, with Windows pending. [Recording](../specs/recording.md). |
 | `shared/fixtures/mac-live` | Where a Mac live window closes, replayed by Mac tests, with Windows pending. [Recording](../specs/recording.md). |
 | `shared/fixtures/mac-note` | Mac header/body note envelope fixtures replayed by Mac tests, with Windows pending. [Note file](../specs/note.md#mac-envelope). |

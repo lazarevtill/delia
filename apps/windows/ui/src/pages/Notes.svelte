@@ -54,7 +54,6 @@
   let error = $state<string | null>(null);
   /** Where the last export was saved, shown only with the note it was made from. */
   let exported = $state<{ id: string; text: string } | null>(null);
-  let retranscribeLanguage = $state("auto");
 
   // One action at a time. Buttons are aria-disabled while one runs, not disabled, so keyboard focus stays on them.
   async function act(action: () => Promise<void>) {
@@ -72,29 +71,12 @@
     }
   }
 
-  function retranscribe(id: string, language: string) {
-    void act(() => invoke("notes_retranscribe", { id, language }));
+  function retranscribe(id: string) {
+    void act(() => invoke("notes_retranscribe", { id }));
   }
 
   function retry(id: string) {
     void act(() => invoke("notes_retry", { id }));
-  }
-
-  // R29: a recording or failed note's language can change; the next run uses it. A change that is refused, or made
-  // while another action runs, puts the select back on the note's language.
-  function setLanguage(id: string, select: HTMLSelectElement, current: string) {
-    if (pending) {
-      select.value = current;
-      return;
-    }
-    void act(async () => {
-      try {
-        await invoke("notes_set_language", { id, language: select.value });
-      } catch (e) {
-        select.value = current;
-        throw e;
-      }
-    });
   }
 
   function exportNote(id: string) {
@@ -216,19 +198,6 @@
           <button type="button" onclick={() => act(() => invoke(command))} aria-disabled={pending}>{label}</button>
         </p>
       {/if}
-      {#if detail.status === "recording" || detail.status === "failed"}
-        <label class="language">
-          {S.notesLanguage()}
-          <select
-            value={detail.language}
-            onchange={(event) => setLanguage(detail.id, event.currentTarget, detail.language)}
-            aria-disabled={pending}
-          >
-            <option value="auto">{S.notesRetranscribeAuto()}</option>
-            <option value="ru">{S.notesRetranscribeRu()}</option>
-          </select>
-        </label>
-      {/if}
       {#each noteWarnings(detail) as warning (warning.kind + warning.code)}
         <p class="warning">{warningLabel(warning.kind, warning.code)}</p>
       {/each}
@@ -294,15 +263,9 @@
         </button>
       {/if}
       {#if detail.status === "ready" && list.notes.find((n) => n.id === detail.id)?.audioKept}
-        <div class="retranscribe">
-          <button type="button" onclick={() => retranscribe(detail.id, retranscribeLanguage)} aria-disabled={pending}>
-            {S.notesActionRetranscribe()}
-          </button>
-          <select aria-label={S.notesLanguage()} bind:value={retranscribeLanguage}>
-            <option value="auto">{S.notesRetranscribeAuto()}</option>
-            <option value="ru">{S.notesRetranscribeRu()}</option>
-          </select>
-        </div>
+        <button type="button" class="retranscribe" onclick={() => retranscribe(detail.id)} aria-disabled={pending}>
+          {S.notesActionRetranscribe()}
+        </button>
       {/if}
       {#if exported !== null && exported.id === detail.id}
         <p class="exported" role="status">{exported.text}</p>
@@ -422,8 +385,7 @@
     cursor: pointer;
   }
   /* While an action runs (`pending`); after the buttons' own rules, which it overrides. */
-  button[aria-disabled="true"],
-  select[aria-disabled="true"] {
+  button[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
   }
@@ -445,8 +407,7 @@
     button.export {
       border: 1px solid ButtonText;
     }
-    button[aria-disabled="true"],
-    select[aria-disabled="true"] {
+    button[aria-disabled="true"] {
       opacity: 1;
       color: GrayText;
       border-color: GrayText;

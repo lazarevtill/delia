@@ -155,7 +155,6 @@ fn open(
         store,
         Arc::new(SpeechEngines {
             models_dir: root.join("no-models"),
-            downloading: Box::new(|_| false),
         }),
         Arc::new(SystemRequired::new("Delia scale test")),
         Labels {
@@ -274,10 +273,7 @@ fn a_thousand_hour_long_notes_load_and_list_within_their_bounds() {
     let watch = Instant::now();
     let ((list, unreadable), asked) = asked_by(|| notes.list());
     let kept = list.iter().filter(|n| notes.audio_kept(&n.id)).count();
-    let waiting = list
-        .iter()
-        .filter(|n| notes.waiting(&n.id).is_some())
-        .count();
+    let waiting = list.iter().filter(|n| notes.waiting(&n.id)).count();
     let list_ms = watch.elapsed().as_millis();
     eprintln!("list: {list_ms} ms, {asked} bytes asked for by the headers");
 
