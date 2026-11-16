@@ -12,6 +12,7 @@ use delia_core::log::log;
 use delia_notes::{ActionError, RecorderStatus};
 use delia_store::settings::save_settings;
 use serde::Deserialize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -81,6 +82,14 @@ enum Wake {
 /// The running detection's channel, while it runs.
 static RUNNER: Mutex<Option<Sender<Wake>>> = Mutex::new(None);
 
+/// The runner of now: each start and each stop takes the next number, so an automatic start of an older runner is
+/// refused (R6).
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Held by an automatic start from its check to its recording, and by turning detection or `recordMeetings` off, so
+/// the off waits for a start already past its check and a start after it is refused.
+static STARTING: Mutex<()> = Mutex::new(());
+
 /// The recorder's newest recording and whether it is paused, as its reports say.
 static RECORDING: Mutex<Option<(String, bool)>> = Mutex::new(None);
 
@@ -99,25 +108,29 @@ pub(crate) fn follow(app: &AppHandle) {
         .lock()
         .unwrap()
         .detect_meetings;
+    let starting = STARTING.lock().unwrap();
     let mut runner = RUNNER.lock().unwrap();
     match (on, runner.is_some()) {
         (true, false) => {
             let (sender, receiver) = channel();
             let handle = app.clone();
             let waker = sender.clone();
+            let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
             match std::thread::Builder::new()
                 .name("meeting detection".into())
-                .spawn(move || run(&handle, &receiver, waker))
+                .spawn(move || run(&handle, &receiver, waker, generation))
             {
                 Ok(_) => *runner = Some(sender),
                 Err(e) => log("meeting detection could not start", &[("error", &e)]),
             }
         }
         (false, true) => {
+            GENERATION.fetch_add(1, Ordering::SeqCst);
             if let Some(sender) = runner.take() {
                 let _ = sender.send(Wake::Quit);
             }
             drop(runner);
+            drop(starting);
             crate::island::prompt(app, None);
         }
         _ => {}
@@ -141,13 +154,33 @@ pub(crate) fn recorder(status: &RecorderStatus) {
 /// R5: the prompt's Record, off the main thread, as the tray's Record runs.
 pub(crate) fn record_prompted(app: &AppHandle, meeting: String) {
     let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting));
+    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting, None));
 }
 
-/// R5: a recording of `meeting` in a note named after it, which then belongs to it; one refused says why.
-fn record(app: &AppHandle, meeting: &str) {
+/// R4: the automatic start of runner `generation`, off the main thread.
+fn record_automatically(app: &AppHandle, meeting: String, generation: u64) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting, Some(generation)));
+}
+
+/// R5: a recording of `meeting` in a note named after it, which then belongs to it; one refused says why. An
+/// automatic start records only while its runner is the running one and `recordMeetings` is on, checked and started
+/// under `STARTING` (R6).
+fn record(app: &AppHandle, meeting: &str, automatic: Option<u64>) {
     let state = app.state::<NotesState>();
-    let language = state.settings.lock().unwrap().meeting_language;
+    let _starting = automatic.map(|_| STARTING.lock().unwrap());
+    let (language, allowed) = {
+        let settings = state.settings.lock().unwrap();
+        let allowed = automatic.is_none_or(|generation| {
+            generation == GENERATION.load(Ordering::SeqCst)
+                && settings.detect_meetings
+                && settings.record_meetings
+        });
+        (settings.meeting_language, allowed)
+    };
+    if !allowed {
+        return;
+    }
     match notes::record_meeting(&state.notes, language, meeting) {
         Ok(note) => wake(Wake::Owns {
             app: meeting.to_string(),
@@ -159,7 +192,7 @@ fn record(app: &AppHandle, meeting: &str) {
 
 /// The runner: reads the sessions when the watch says they may have changed, steps the detector, does what it asks,
 /// and waits until the next wake or the detector's next moment (R7).
-fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>) {
+fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generation: u64) {
     let waker: Waker = Arc::new(move || {
         let _ = sender.send(Wake::Sessions);
     });
@@ -200,8 +233,8 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>) {
         );
         match action {
             Some(Action::Prompt(meeting)) => crate::island::prompt(app, Some(meeting)),
-            Some(Action::Start(meeting)) => record_prompted(app, meeting),
-            Some(Action::Stop) => stop(app),
+            Some(Action::Start(meeting)) => record_automatically(app, meeting, generation),
+            Some(Action::Stop(note)) => stop(app, note),
             None => {}
         }
         let first = match detector.next(&rules) {
@@ -231,11 +264,11 @@ fn refused(error: &windows::core::Error) {
     RUNNER.lock().unwrap().take();
 }
 
-/// R5: the owned recording ends with its meeting, as Stop does.
-fn stop(app: &AppHandle) {
+/// R5: the owned recording ends with its meeting, as Stop does, only while it is that note's and not paused.
+fn stop(app: &AppHandle, note: String) {
     let notes = Arc::clone(&app.state::<NotesState>().notes);
-    tauri::async_runtime::spawn_blocking(move || match notes.stop() {
-        Ok(()) | Err(ActionError::NotRecording) => {}
+    tauri::async_runtime::spawn_blocking(move || match notes.stop_running(&note) {
+        Ok(_) | Err(ActionError::NotRecording) => {}
         Err(e) => crate::error_dialog(&notes::action_error(e)),
     });
 }
@@ -275,6 +308,8 @@ pub fn detection_set(
 #[tauri::command(async)]
 pub fn record_meetings_set(state: tauri::State<NotesState>, on: bool) -> Result<(), String> {
     save(&state, |settings| settings.record_meetings = on)?;
+    // An automatic start past its check finishes first; the next one reads the switch.
+    drop(STARTING.lock().unwrap());
     wake(Wake::Changed);
     Ok(())
 }

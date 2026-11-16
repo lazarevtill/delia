@@ -46,8 +46,8 @@ pub enum Action {
     Prompt(String),
     /// R4: a recording for this app's episode, with no question.
     Start(String),
-    /// R5: the recording this detector owns ends with its app's episode.
-    Stop,
+    /// R5: the recording of this note, which this detector owns, ends with its app's episode.
+    Stop(String),
 }
 
 /// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, and
@@ -86,6 +86,18 @@ impl Detector {
         recording: Option<(&str, bool)>,
         automatic: bool,
     ) -> Option<Action> {
+        // R2: let go for `grace_ms`, the episode is over, also when the moment passed unseen and the app holds the
+        // microphone again now, which is then a new episode.
+        let mut ended = Vec::new();
+        self.episodes.retain(|app, episode| {
+            let over = episode
+                .left
+                .is_some_and(|left| now >= left + rules.grace_ms);
+            if over {
+                ended.push(app.clone());
+            }
+            !over
+        });
         for &app in holding {
             self.episodes
                 .entry(app.to_string())
@@ -101,17 +113,6 @@ impl Detector {
                 episode.left = Some(now);
             }
         }
-        // R2: let go for `grace_ms`, the episode is over.
-        let mut ended = Vec::new();
-        self.episodes.retain(|app, episode| {
-            let over = episode
-                .left
-                .is_some_and(|left| now >= left + rules.grace_ms);
-            if over {
-                ended.push(app.clone());
-            }
-            !over
-        });
         // R5: the owned recording stops with its app's episode, unless paused; one that ended, or another running, is
         // no one's.
         if let Some(owner) = &mut self.owner {
@@ -119,9 +120,10 @@ impl Detector {
                 Some((running, paused)) if running == owner.note => {
                     owner.seen = true;
                     if ended.contains(&owner.app) {
+                        let note = owner.note.clone();
                         self.owner = None;
                         if !paused {
-                            return Some(Action::Stop);
+                            return Some(Action::Stop(note));
                         }
                     }
                 }

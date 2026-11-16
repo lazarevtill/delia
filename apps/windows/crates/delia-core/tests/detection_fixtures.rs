@@ -107,7 +107,7 @@ fn spelled(action: Option<Action>) -> Option<String> {
     action.map(|action| match action {
         Action::Prompt(app) => format!("prompt {app}"),
         Action::Start(app) => format!("start {app}"),
-        Action::Stop => "stop".to_string(),
+        Action::Stop(note) => format!("stop {note}"),
     })
 }
 
