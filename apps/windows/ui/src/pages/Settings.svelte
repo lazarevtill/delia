@@ -46,6 +46,10 @@
   // Whether the floating pill shows (recording R40); null until read.
   let pill = $state<boolean | null>(null);
   let pillError = $state<string | null>(null);
+  // Whether meetings are detected, and recorded with no question (detection R6); null until read.
+  let detect = $state<boolean | null>(null);
+  let record = $state<boolean | null>(null);
+  let detectionError = $state<string | null>(null);
 
   async function load() {
     try {
@@ -67,6 +71,32 @@
   function switchPill(on: boolean) {
     pillError = null;
     void pillSaved.change(on);
+  }
+
+  // Detection R6: each switch saves in the order clicked, as the pill's does; Record meetings automatically acts only
+  // while detection is on, so it shows off and disabled while detection is off.
+  const switches = () => invoke<{ detect: boolean; record: boolean }>("detection_get");
+  const detectSaved = pillSwitch(
+    () => switches().then((saved) => saved.detect),
+    (on) => invoke("detection_set", { on }),
+    (on) => (detect = on),
+    (e) => (detectionError = e),
+  );
+  const recordSaved = pillSwitch(
+    () => switches().then((saved) => saved.record),
+    (on) => invoke("record_meetings_set", { on }),
+    (on) => (record = on),
+    (e) => (detectionError = e),
+  );
+
+  function switchDetect(on: boolean) {
+    detectionError = null;
+    void detectSaved.change(on);
+  }
+
+  function switchRecord(on: boolean) {
+    detectionError = null;
+    void recordSaved.change(on);
   }
 
   let followed: FollowedLogin | null = null;
@@ -136,6 +166,8 @@
   onMount(() => {
     void load();
     void pillSaved.refresh();
+    void detectSaved.refresh();
+    void recordSaved.refresh();
     void loadShortcut();
     let gone = false;
     const refresh = () => {
@@ -247,6 +279,35 @@
   </label>
   {#if pillError}
     <p class="error" role="alert">{pillError}</p>
+  {/if}
+</section>
+<section>
+  <label>
+    <input
+      type="checkbox"
+      role="switch"
+      aria-describedby="detect-meetings-detail"
+      checked={detect === true}
+      disabled={detect === null}
+      onchange={(event) => switchDetect(event.currentTarget.checked)}
+    />
+    {S.settingsDetectMeetings()}
+  </label>
+  <p class="detail" id="detect-meetings-detail">{S.settingsDetectMeetingsDetail()}</p>
+  <label>
+    <input
+      type="checkbox"
+      role="switch"
+      aria-describedby="record-meetings-detail"
+      checked={detect === true && record === true}
+      disabled={detect !== true || record === null}
+      onchange={(event) => switchRecord(event.currentTarget.checked)}
+    />
+    {S.settingsRecordMeetings()}
+  </label>
+  <p class="detail" id="record-meetings-detail">{S.settingsRecordMeetingsDetail()}</p>
+  {#if detectionError}
+    <p class="error" role="alert">{detectionError}</p>
   {/if}
 </section>
 <section>

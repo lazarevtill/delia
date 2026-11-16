@@ -139,10 +139,14 @@ pub(crate) enum Command {
     Open,
     LastNote,
     Quit,
+    /// The pill's meeting prompt: Record for the meeting it offers (detection R5); never in the menu.
+    RecordMeeting,
+    /// The pill's meeting prompt: Not now (detection R4); never in the menu.
+    NotNow,
 }
 
 impl Command {
-    pub(crate) const ALL: [Command; 7] = [
+    pub(crate) const ALL: [Command; 9] = [
         Command::Record,
         Command::Stop,
         Command::Pause,
@@ -150,6 +154,8 @@ impl Command {
         Command::Open,
         Command::LastNote,
         Command::Quit,
+        Command::RecordMeeting,
+        Command::NotNow,
     ];
 
     fn id(self) -> &'static str {
@@ -161,6 +167,8 @@ impl Command {
             Command::Open => "open",
             Command::LastNote => "lastNote",
             Command::Quit => "quit",
+            Command::RecordMeeting => "recordMeeting",
+            Command::NotNow => "notNow",
         }
     }
 }
@@ -249,6 +257,8 @@ fn label(entry: &Entry) -> String {
             Command::Open => s::tray_open(),
             Command::LastNote => s::tray_last_note(),
             Command::Quit => s::tray_quit(),
+            Command::RecordMeeting => s::record_start(),
+            Command::NotNow => s::detection_dismiss(),
         },
         Entry::Elapsed { ms, paused: false } => s::tray_recording(&clock(*ms)),
         Entry::Elapsed { ms, paused: true } => s::tray_paused(&clock(*ms)),
@@ -549,6 +559,8 @@ pub(crate) fn run(app: &AppHandle, command: Command) {
     let action: fn(&delia_notes::Notes) -> Result<(), ActionError> = match command {
         Command::Open => return crate::show_main(app),
         Command::Quit => return crate::quit(app),
+        // The pill runs its prompt's buttons itself.
+        Command::RecordMeeting | Command::NotNow => return,
         Command::LastNote => {
             let last = app.state::<Tray>().state.lock().unwrap().1.clone();
             if let Some(id) = last {

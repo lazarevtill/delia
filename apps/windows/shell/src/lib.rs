@@ -1,6 +1,7 @@
 //! The Windows app shell (design 6.2, 7.9, 7.11): startup, the main window, the tray and the guided setup.
 //! Tauri commands only parse input, call a module and return.
 
+mod detection;
 mod export;
 mod island;
 mod login;
@@ -78,6 +79,9 @@ pub fn run() {
             shortcuts::shortcut_capture,
             island::pill_get,
             island::pill_set,
+            detection::detection_get,
+            detection::detection_set,
+            detection::record_meetings_set,
         ])
         .on_window_event(|window, event| match event {
             // Closing destroys the window and its WebView2, which hold about 170 MB even hidden; Delia stays in the
@@ -172,6 +176,8 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
         .map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;
     // The pill, while its switch is on (recording R40).
     island::start(app.handle());
+    // Meeting detection, while its switch is on (detection R6).
+    detection::follow(app.handle());
     // A launch at which the window opens shows it on the first run's draft (setup R13). A launch at login makes
     // neither the window nor a draft (R18); the first Open does.
     if opens_at_launch(complete, &std::env::args().collect::<Vec<_>>()) {

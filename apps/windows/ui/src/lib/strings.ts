@@ -328,6 +328,11 @@ export const S = {
     const ru = "Звонок · {0}";
     return fill(pick(en, ru), [a0]);
   },
+  notesTitleApp(a0: string, a1: string): string {
+    const en = "{0} · {1}";
+    const ru = "{0} · {1}";
+    return fill(pick(en, ru), [a0, a1]);
+  },
   notesSpeakerMe(): string {
     const en = "Me";
     const ru = "Я";
@@ -568,6 +573,26 @@ export const S = {
     const ru = "Показывать плавающую панель у правого края экрана";
     return pick(en, ru);
   },
+  settingsDetectMeetings(): string {
+    const en = "Detect meetings";
+    const ru = "Замечать встречи";
+    return pick(en, ru);
+  },
+  settingsDetectMeetingsDetail(): string {
+    const en = "Offer to record when a meeting app starts using the microphone.";
+    const ru = "Предлагать запись, когда приложение для встреч начинает использовать микрофон.";
+    return pick(en, ru);
+  },
+  settingsRecordMeetings(): string {
+    const en = "Record meetings automatically";
+    const ru = "Записывать встречи автоматически";
+    return pick(en, ru);
+  },
+  settingsRecordMeetingsDetail(): string {
+    const en = "Starts recording without asking in meeting apps; a meeting in a browser always asks.";
+    const ru = "Запись начинается без вопроса в приложениях для встреч; встреча в браузере всегда спрашивает.";
+    return pick(en, ru);
+  },
   settingsLaunchAtLoginOpen(): string {
     const en = "Open Startup apps";
     const ru = "Открыть автозагрузку";
@@ -726,6 +751,16 @@ export const S = {
   islandNotesReady(): string {
     const en = "Notes ready";
     const ru = "Заметки готовы";
+    return pick(en, ru);
+  },
+  detectionPrompt(a0: string): string {
+    const en = "Meeting detected · {0}";
+    const ru = "Обнаружена встреча · {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  detectionDismiss(): string {
+    const en = "Not now";
+    const ru = "Не сейчас";
     return pick(en, ru);
   },
 };

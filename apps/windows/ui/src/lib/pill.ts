@@ -1,4 +1,5 @@
-// The Settings switch of the pill (docs/specs/recording.md R40): each change is saved in its turn, in the order the
+// A Settings switch saved through the shell, the pill's (docs/specs/recording.md R40) and detection's two
+// (docs/specs/detection.md R6): each change is saved in its turn, in the order the
 // switch was clicked, as the shortcut's commands are (`captureCommands`), and after the newest one the switch shows
 // what is saved, as the launch at login switch does (`followLogin`). A quick second click never loses to the first,
 // and neither an older change's failure nor a read that lands late replaces a newer choice.

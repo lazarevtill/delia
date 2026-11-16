@@ -1,7 +1,9 @@
 // Spec: docs/specs/recording.md
 // Spec: docs/specs/shortcuts.md
+// Spec: docs/specs/detection.md
 //! The user's settings in `settings.json` (R28): the meeting language, whether launch at login was registered once
-//! (setup R18), the global Record/Stop combination (shortcuts R2) and whether the floating pill shows (R40). A bad
+//! (setup R18), the global Record/Stop combination (shortcuts R2), whether the floating pill shows (R40), and whether
+//! meetings are detected and recorded by themselves (detection R6). A bad
 //! file is moved aside and the defaults apply; while another program holds the file at launch, the defaults apply and
 //! this launch saves nothing.
 
@@ -14,7 +16,7 @@ use serde::{Deserialize, Serialize};
 const FILE: &str = "settings.json";
 
 /// The user's settings. Default: Auto, launch at login not registered yet, the combination of
-/// `shared/config/shortcuts.json`, and the pill shown.
+/// `shared/config/shortcuts.json`, the pill shown, and meetings detected but never recorded without a click.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub meeting_language: Language,
@@ -24,6 +26,10 @@ pub struct Settings {
     pub record_shortcut: Shortcut,
     /// Recording R40: the floating pill shows.
     pub show_pill: bool,
+    /// Detection R6: a meeting app on the microphone is offered.
+    pub detect_meetings: bool,
+    /// Detection R6: a meeting app's offer records with no question, while detection is on.
+    pub record_meetings: bool,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -36,6 +42,8 @@ impl Default for Settings {
             launch_at_login_registered: false,
             record_shortcut: default_record_shortcut(),
             show_pill: true,
+            detect_meetings: true,
+            record_meetings: false,
             unreadable: false,
         }
     }
@@ -75,6 +83,12 @@ struct File {
     /// Missing in a file written before the field: shown.
     #[serde(default = "shown")]
     show_pill: bool,
+    /// Missing in a file written before the field: on.
+    #[serde(default = "shown")]
+    detect_meetings: bool,
+    /// Missing in a file written before the field: off.
+    #[serde(default)]
+    record_meetings: bool,
 }
 
 fn shown() -> bool {
@@ -105,6 +119,8 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             launch_at_login_registered: file.launch_at_login_registered,
             record_shortcut,
             show_pill: file.show_pill,
+            detect_meetings: file.detect_meetings,
+            record_meetings: file.record_meetings,
             unreadable: false,
         })
     })
@@ -134,6 +150,8 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         launch_at_login_registered: settings.launch_at_login_registered,
         record_shortcut: Some(settings.record_shortcut.text().into()),
         show_pill: settings.show_pill,
+        detect_meetings: settings.detect_meetings,
+        record_meetings: settings.record_meetings,
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -183,7 +201,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"meetingLanguage\": \"ru\",\n  \"launchAtLoginRegistered\": false,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true\n}\n"
+            "{\n  \"version\": 1,\n  \"meetingLanguage\": \"ru\",\n  \"launchAtLoginRegistered\": false,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(
@@ -293,6 +311,8 @@ mod tests {
                     launch_at_login_registered: true,
                     record_shortcut: default_record_shortcut(),
                     show_pill: true,
+                    detect_meetings: true,
+                    record_meetings: false,
                     unreadable: false,
                 },
                 "{value}"
@@ -340,6 +360,43 @@ mod tests {
             load_settings(&dir),
             Settings {
                 show_pill: false,
+                ..older
+            }
+        );
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: detection R6
+    #[test]
+    fn the_detection_switches_are_saved_and_a_file_without_them_detects_but_never_records_alone() {
+        let dir = dir("detection");
+        // The file of every launch before the switches.
+        std::fs::write(
+            dir.root().join("settings.json"),
+            "{\"version\": 1, \"meetingLanguage\": \"ru\", \"launchAtLoginRegistered\": true, \"showPill\": false}",
+        )
+        .unwrap();
+        let older = load_settings(&dir);
+        assert!(older.detect_meetings);
+        assert!(!older.record_meetings);
+        assert!(!older.show_pill);
+        save_settings(
+            &dir,
+            &Settings {
+                detect_meetings: false,
+                record_meetings: true,
+                ..older.clone()
+            },
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
+        assert!(text.contains("\"detectMeetings\": false"), "{text}");
+        assert!(text.contains("\"recordMeetings\": true"), "{text}");
+        assert_eq!(
+            load_settings(&dir),
+            Settings {
+                detect_meetings: false,
+                record_meetings: true,
                 ..older
             }
         );

@@ -987,9 +987,35 @@ impl Notes {
             let mut slot = self.inner.recorder.lock().unwrap();
             slot.take()
         };
-        let Some(mut live) = live else {
+        let Some(live) = live else {
             return Err(ActionError::NotRecording);
         };
+        self.end(live, asked, end_ms);
+        Ok(())
+    }
+
+    /// Detection R5: Stop for the recording of `id` only while it runs: one of another note, or paused, is left as it
+    /// is (`Ok(false)`). The check and the stop share the recorder's lock, so a Pause or another Record in between is
+    /// never stopped.
+    pub fn stop_running(&self, id: &str) -> Result<bool, ActionError> {
+        let (asked, end_ms) = (Instant::now(), delia_store::now_ms());
+        let live = {
+            let mut slot = self.inner.recorder.lock().unwrap();
+            match slot.as_ref() {
+                None => return Err(ActionError::NotRecording),
+                Some(live) if live.recorder.id != id || live.recorder.paused() => return Ok(false),
+                Some(_) => slot.take(),
+            }
+        };
+        if let Some(live) = live {
+            self.end(live, asked, end_ms);
+        }
+        Ok(true)
+    }
+
+    /// Ends a recording taken out of the recorder's slot at Stop's instant: its devices, its watch and live threads,
+    /// its note saved processing, and its transcript queued.
+    fn end(&self, mut live: Live, asked: Instant, end_ms: i64) {
         let _ = live.wake.send(());
         let _ = live.live_wake.send(());
         let statuses = live.recorder.stop_tracks(asked);
@@ -1005,7 +1031,6 @@ impl Notes {
             .update(&id, |note| pin_stop(note, end_ms, sources));
         self.inner.queue(runner::Job::Stop(id));
         (self.inner.emit)(NotesEvent::Recorder(RecorderStatus::default()));
-        Ok(())
     }
 
     /// R36: closes both devices; the recording keeps its note and its timeline, and Stop still ends it. Pause while
@@ -1593,6 +1618,35 @@ mod tests {
         assert_eq!(power.counts(), (1, 1), "Stop, as Quit while recording");
         assert_eq!(notes.stop(), Err(ActionError::NotRecording));
         assert_eq!(power.counts(), (1, 1), "a second Stop ends nothing more");
+        assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: detection R5
+    #[test]
+    fn detections_stop_ends_only_its_own_recording_while_it_runs() {
+        let (root, notes, _) = counted_notes(
+            "stop-running",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        assert_eq!(notes.stop_running("n1"), Err(ActionError::NotRecording));
+        let id = recording_in_slot(&notes);
+        assert_eq!(
+            notes.stop_running("another"),
+            Ok(false),
+            "another note's recording"
+        );
+        notes.pause().unwrap();
+        assert_eq!(notes.stop_running(&id), Ok(false), "a paused one");
+        assert_eq!(notes.status().recording.as_deref(), Some(id.as_str()));
+        notes.stop().unwrap();
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        let id = recording_in_slot(&notes);
+        assert_eq!(notes.stop_running(&id), Ok(true));
+        assert_eq!(notes.status().recording, None);
         assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
