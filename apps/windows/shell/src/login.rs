@@ -118,6 +118,11 @@ fn switch(
             save_settings(dir, &changed)?;
             *settings = changed;
         }
+        // The user's own choice: the uninstaller's mark may no longer register Delia again once setup completes.
+        match std::fs::remove_file(dir.root().join(REMOVED_MARK)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
         if on {
             write(keys, name, command)?;
         } else {
@@ -494,6 +499,31 @@ mod tests {
                 assert!(read_both(&keys.keys, &name).unwrap().0.is_none());
             }
         }
+    }
+
+    // spec: setup R18 R19
+    #[test]
+    fn the_switch_takes_the_uninstallers_mark_away_so_setup_never_undoes_the_users_choice() {
+        let keys = TestKeys::new();
+        let dir = data_dir("uninstall-mark-switch");
+        let name = value_name();
+        let exe = command(Path::new(r"C:\Users\a\AppData\Local\Delia\delia.exe"));
+        let mark = dir.root().join(REMOVED_MARK);
+        std::fs::write(&mark, b"").unwrap();
+        let mut settings = Settings {
+            launch_at_login_registered: true,
+            ..Settings::default()
+        };
+        // Reinstalled, setup not complete yet: the user turns it on, then off.
+        for on in [true, false] {
+            switch(&keys.keys, &name, &exe, on, &mut settings, &dir, &mut || {}).unwrap();
+        }
+        assert!(!mark.exists(), "the switch took the mark");
+        assert!(!settle(&keys.keys, &name, &exe, &mut settings, &dir).unwrap());
+        assert!(
+            read_both(&keys.keys, &name).unwrap().0.is_none(),
+            "still off"
+        );
     }
 
     // spec: setup R18
