@@ -21,7 +21,7 @@ struct MainWindow: View {
                     Group {
                         switch library.selection ?? .page(.home) {
                         case .page(.home): HomePage(runtime: runtime, library: library)
-                        case .page(.notes): NotesPage(library: library)
+                        case .page(.notes): NotesPage(library: library, recording: runtime.feed.summary?.noteID)
                         case .note: NotePage(runtime: runtime, library: library)
                         }
                     }

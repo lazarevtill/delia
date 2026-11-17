@@ -1841,6 +1841,14 @@
         "mac"
       ]
     },
+    "note.changed": {
+      "en": "This note changed in the meantime; try again.",
+      "ru": "Заметка за это время изменилась; попробуйте ещё раз.",
+      "es": "Esta nota cambió mientras tanto; inténtalo de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "note.action.failed": {
       "en": "Delia couldn't do that just now; try again in a moment.",
       "ru": "Delia не смогла сделать это сейчас; попробуйте ещё раз чуть позже.",
@@ -2410,6 +2418,14 @@
       "en": "Try again",
       "ru": "Попробовать снова",
       "es": "Volver a intentar",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.status.waiting": {
+      "en": "Waiting to be finished",
+      "ru": "Ждёт завершения",
+      "es": "Pendiente de terminar",
       "platforms": [
         "mac"
       ]
