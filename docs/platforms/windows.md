@@ -212,10 +212,16 @@ The window talks to the recorder, the notes and the settings through these comma
 | `ask_send(question)` | Sends a question and the calls that fit to the chosen engine and gives its answer and the calls it used (R3, R4). |
 | `mcp_get()` | The AI apps switch and the setup texts with the path of `delia-mcp.exe` ([Local MCP server](../specs/mcp.md) R1). |
 | `mcp_set(on)` | Saves the AI apps switch first, then takes it (R1). |
+| `calendar_get()` | The calendar: `{"clientId", "connected", "signingIn", "events", "error"}`, the saved client's ID, never its secret, each event as `{"id", "title", "startMs", "endMs", "conference", "attendees", "agenda"}`, and the last failure's words or null ([Calendar](../specs/calendar.md) R9). |
+| `calendar_set_client(id, secret)` | Saves the user's Google client in Credential Manager, both trimmed, or removes it when both are empty; refused while a calendar is connected or signing in, or with one of the two empty (R9). |
+| `calendar_connect()` | Signs in in the browser with the saved client, keeps the refresh token and starts the reads; returns when the sign-in ends, with its failure's words in `error` (R7, R9). |
+| `calendar_cancel()` | Ends the sign-in under way (R7). |
+| `calendar_disconnect()` | Removes the refresh token on this computer, then revokes it at Google (R9). |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
 
 | Event | Payload |
 |---|---|
+| `calendar-changed` | No payload: the calendar's sign-in, connection, events or failure changed; ask `calendar_get` ([Calendar](../specs/calendar.md) R9). |
 | `summary-changed` | The note's id, when one of its summary runs starts and when it ends; ask `notes_summary` for what it is now (R14). |
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). |

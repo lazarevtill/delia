@@ -1470,6 +1470,126 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn calendar_page_done() -> String {
+        let en = "Delia is connected to your Google Calendar. You can close this tab.";
+        let ru = "Delia подключена к вашему Google Календарю. Эту вкладку можно закрыть.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_page_failed() -> String {
+        let en = "Delia was not connected to your Google Calendar. You can close this tab and try again in Delia.";
+        let ru = "Delia не подключена к Google Календарю. Закройте вкладку и попробуйте ещё раз в Delia.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_no_client() -> String {
+        let en = "Add your Google client first.";
+        let ru = "Сначала добавьте клиент Google.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_client() -> String {
+        let en = "Enter both the client ID and its secret.";
+        let ru = "Введите и ID клиента, и его секрет.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_connected() -> String {
+        let en = "Disconnect the calendar first.";
+        let ru = "Сначала отключите календарь.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_running() -> String {
+        let en = "A sign-in is already open in your browser.";
+        let ru = "Вход уже открыт в браузере.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_key(a0: &str) -> String {
+        let en = "Windows could not keep the calendar's sign-in: {0}";
+        let ru = "Windows не удалось сохранить вход в календарь: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn calendar_error_timed_out() -> String {
+        let en = "The sign-in took too long. Try again.";
+        let ru = "Вход занял слишком много времени. Попробуйте ещё раз.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_denied() -> String {
+        let en = "Google did not allow the calendar to connect.";
+        let ru = "Google не разрешил подключить календарь.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_browser() -> String {
+        let en = "Windows could not open your browser.";
+        let ru = "Windows не удалось открыть браузер.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_listen() -> String {
+        let en = "Delia could not wait for Google's answer on this computer.";
+        let ru = "Delia не смогла дождаться ответа Google на этом компьютере.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_revoked() -> String {
+        let en = "Google no longer lets Delia read the calendar. Connect it again.";
+        let ru = "Google больше не разрешает Delia читать календарь. Подключите его снова.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_refused() -> String {
+        let en = "Google refused the client. Check its ID and secret.";
+        let ru = "Google отклонил клиент. Проверьте его ID и секрет.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_invalid() -> String {
+        let en = "Google gave an answer Delia cannot read.";
+        let ru = "Google дал ответ, который Delia не может прочитать.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_unauthorized() -> String {
+        let en = "Google refused to show the calendar.";
+        let ru = "Google отказался показать календарь.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_status(a0: &str) -> String {
+        let en = "Google answered with an error ({0}).";
+        let ru = "Google ответил ошибкой ({0}).";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn calendar_error_timeout() -> String {
+        let en = "Google did not answer in time.";
+        let ru = "Google не ответил вовремя.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_too_large() -> String {
+        let en = "The calendar's answer is too large.";
+        let ru = "Ответ календаря слишком большой.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_network() -> String {
+        let en = "Delia could not reach Google. Check the connection.";
+        let ru = "Delia не смогла связаться с Google. Проверьте подключение.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_error_revoke() -> String {
+        let en = "The calendar is disconnected on this computer, but Google could not be told. You can remove Delia's access in your Google account.";
+        let ru = "Календарь отключён на этом компьютере, но сообщить об этом Google не удалось. Доступ Delia можно убрать в аккаунте Google.";
+        pick(en, ru).to_string()
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

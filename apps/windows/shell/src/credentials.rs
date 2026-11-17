@@ -1,7 +1,8 @@
 // Spec: docs/specs/summary.md
 //! Summary R9: a summary engine's key in Windows' Credential Manager, a generic credential named after the engine and
-//! the app's identifier, kept on this computer, with the host it was saved for as its user name (R12). Nothing else
-//! holds the key: not the settings, the log, an error or the page.
+//! the app's identifier, kept on this computer, with the host it was saved for as its user name (R12). Calendar R9
+//! keeps the calendar's client secret and refresh token the same way. Nothing else holds them: not the settings, the
+//! log, an error or the page.
 
 use crate::system::wide;
 use std::io;
@@ -13,7 +14,12 @@ use windows_sys::Win32::Security::Credentials::{
 
 /// R9: the credential that holds the key of the engine `preset`: `summary-<preset>.<identifier>`.
 pub(crate) fn target(preset: &str) -> String {
-    format!("summary-{preset}.{}", crate::login::value_name())
+    named(&format!("summary-{preset}"))
+}
+
+/// The credential `<name>.<identifier>`.
+pub(crate) fn named(name: &str) -> String {
+    format!("{name}.{}", crate::login::value_name())
 }
 
 /// R9, R12: a saved key and the host it was saved for. It holds the key, so it is never formatted: it has no `Debug`.

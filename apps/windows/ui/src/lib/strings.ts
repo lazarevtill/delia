@@ -1203,4 +1203,104 @@ export const S = {
     const ru = "Скопировано";
     return pick(en, ru);
   },
+  calendarPageDone(): string {
+    const en = "Delia is connected to your Google Calendar. You can close this tab.";
+    const ru = "Delia подключена к вашему Google Календарю. Эту вкладку можно закрыть.";
+    return pick(en, ru);
+  },
+  calendarPageFailed(): string {
+    const en = "Delia was not connected to your Google Calendar. You can close this tab and try again in Delia.";
+    const ru = "Delia не подключена к Google Календарю. Закройте вкладку и попробуйте ещё раз в Delia.";
+    return pick(en, ru);
+  },
+  calendarErrorNoClient(): string {
+    const en = "Add your Google client first.";
+    const ru = "Сначала добавьте клиент Google.";
+    return pick(en, ru);
+  },
+  calendarErrorClient(): string {
+    const en = "Enter both the client ID and its secret.";
+    const ru = "Введите и ID клиента, и его секрет.";
+    return pick(en, ru);
+  },
+  calendarErrorConnected(): string {
+    const en = "Disconnect the calendar first.";
+    const ru = "Сначала отключите календарь.";
+    return pick(en, ru);
+  },
+  calendarErrorRunning(): string {
+    const en = "A sign-in is already open in your browser.";
+    const ru = "Вход уже открыт в браузере.";
+    return pick(en, ru);
+  },
+  calendarErrorKey(a0: string): string {
+    const en = "Windows could not keep the calendar's sign-in: {0}";
+    const ru = "Windows не удалось сохранить вход в календарь: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  calendarErrorTimedOut(): string {
+    const en = "The sign-in took too long. Try again.";
+    const ru = "Вход занял слишком много времени. Попробуйте ещё раз.";
+    return pick(en, ru);
+  },
+  calendarErrorDenied(): string {
+    const en = "Google did not allow the calendar to connect.";
+    const ru = "Google не разрешил подключить календарь.";
+    return pick(en, ru);
+  },
+  calendarErrorBrowser(): string {
+    const en = "Windows could not open your browser.";
+    const ru = "Windows не удалось открыть браузер.";
+    return pick(en, ru);
+  },
+  calendarErrorListen(): string {
+    const en = "Delia could not wait for Google's answer on this computer.";
+    const ru = "Delia не смогла дождаться ответа Google на этом компьютере.";
+    return pick(en, ru);
+  },
+  calendarErrorRevoked(): string {
+    const en = "Google no longer lets Delia read the calendar. Connect it again.";
+    const ru = "Google больше не разрешает Delia читать календарь. Подключите его снова.";
+    return pick(en, ru);
+  },
+  calendarErrorRefused(): string {
+    const en = "Google refused the client. Check its ID and secret.";
+    const ru = "Google отклонил клиент. Проверьте его ID и секрет.";
+    return pick(en, ru);
+  },
+  calendarErrorInvalid(): string {
+    const en = "Google gave an answer Delia cannot read.";
+    const ru = "Google дал ответ, который Delia не может прочитать.";
+    return pick(en, ru);
+  },
+  calendarErrorUnauthorized(): string {
+    const en = "Google refused to show the calendar.";
+    const ru = "Google отказался показать календарь.";
+    return pick(en, ru);
+  },
+  calendarErrorStatus(a0: string): string {
+    const en = "Google answered with an error ({0}).";
+    const ru = "Google ответил ошибкой ({0}).";
+    return fill(pick(en, ru), [a0]);
+  },
+  calendarErrorTimeout(): string {
+    const en = "Google did not answer in time.";
+    const ru = "Google не ответил вовремя.";
+    return pick(en, ru);
+  },
+  calendarErrorTooLarge(): string {
+    const en = "The calendar's answer is too large.";
+    const ru = "Ответ календаря слишком большой.";
+    return pick(en, ru);
+  },
+  calendarErrorNetwork(): string {
+    const en = "Delia could not reach Google. Check the connection.";
+    const ru = "Delia не смогла связаться с Google. Проверьте подключение.";
+    return pick(en, ru);
+  },
+  calendarErrorRevoke(): string {
+    const en = "The calendar is disconnected on this computer, but Google could not be told. You can remove Delia's access in your Google account.";
+    const ru = "Календарь отключён на этом компьютере, но сообщить об этом Google не удалось. Доступ Delia можно убрать в аккаунте Google.";
+    return pick(en, ru);
+  },
 };

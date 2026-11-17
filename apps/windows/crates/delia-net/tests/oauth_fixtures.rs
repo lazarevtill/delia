@@ -1,7 +1,10 @@
 // Spec: docs/specs/calendar.md
-// Replays shared/fixtures/calendar/oauth.json through the Google sign-in's pure rules.
+// Replays shared/fixtures/calendar/oauth.json and read.json through the Google sign-in's and reads' pure rules.
 
-use delia_net::google::{Token, auth_url, base64url, challenge, read_redirect, token_answer};
+use delia_net::google::{
+    Client, Token, Window, auth_url, base64url, challenge, events_url, exchange_form,
+    read_redirect, refresh_form, revoke_form, token_answer,
+};
 use serde_json::Value;
 
 fn fixture() -> Value {
@@ -9,6 +12,39 @@ fn fixture() -> Value {
         "../../../../../shared/fixtures/calendar/oauth.json"
     ))
     .unwrap()
+}
+
+// spec: calendar R7
+// spec: calendar R8
+#[test]
+fn every_read_address_and_token_form_matches_the_fixture() {
+    let f: Value = serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/calendar/read.json"
+    ))
+    .unwrap();
+    let events = f["eventsUrl"].as_str().unwrap();
+    for case in f["reads"].as_array().unwrap() {
+        let window = Window {
+            from_ms: case["fromMs"].as_i64().unwrap(),
+            to_ms: case["toMs"].as_i64().unwrap(),
+            max: case["max"].as_u64().unwrap() as u32,
+        };
+        assert_eq!(events_url(events, &window), case["url"].as_str().unwrap());
+    }
+    let s = |case: &Value, k: &str| case[k].as_str().unwrap().to_string();
+    let e = &f["exchange"];
+    let client = Client {
+        id: &s(e, "clientId"),
+        secret: &s(e, "clientSecret"),
+    };
+    assert_eq!(
+        exchange_form(&s(e, "code"), &client, &s(e, "redirect"), &s(e, "verifier")),
+        s(e, "form")
+    );
+    let r = &f["refresh"];
+    assert_eq!(refresh_form(&client, &s(r, "refresh")), s(r, "form"));
+    let v = &f["revoke"];
+    assert_eq!(revoke_form(&s(v, "token")), s(v, "form"));
 }
 
 // spec: calendar R5
