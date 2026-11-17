@@ -1,0 +1,59 @@
+{
+  "rules": ["R11"],
+  "list": [
+    {
+      "name": "the meetings of the day that have not ended, by start",
+      "nowMs": 36000000,
+      "dayEndMs": 86400000,
+      "events": [
+        {"id": "later", "startMs": 43200000, "endMs": 46800000},
+        {"id": "ended", "startMs": 28800000, "endMs": 32400000},
+        {"id": "now", "startMs": 34200000, "endMs": 37800000},
+        {"id": "tomorrow", "startMs": 90000000, "endMs": 93600000},
+        {"id": "ends at now", "startMs": 32400000, "endMs": 36000000},
+        {"id": "starts at midnight", "startMs": 86400000, "endMs": 90000000}
+      ],
+      "ids": ["now", "later"]
+    },
+    {
+      "name": "none",
+      "nowMs": 36000000,
+      "dayEndMs": 86400000,
+      "events": [],
+      "ids": []
+    }
+  ],
+  "next": [
+    {
+      "name": "the soonest end of a meeting under way",
+      "nowMs": 36000000,
+      "dayEndMs": 86400000,
+      "shown": [
+        {"id": "now", "startMs": 34200000, "endMs": 37800000},
+        {"id": "later", "startMs": 43200000, "endMs": 46800000}
+      ],
+      "next": 37800000
+    },
+    {
+      "name": "the start of the next meeting",
+      "nowMs": 36000000,
+      "dayEndMs": 86400000,
+      "shown": [{"id": "later", "startMs": 43200000, "endMs": 46800000}],
+      "next": 43200000
+    },
+    {
+      "name": "midnight with nothing shown",
+      "nowMs": 36000000,
+      "dayEndMs": 86400000,
+      "shown": [],
+      "next": 86400000
+    },
+    {
+      "name": "midnight before a meeting's end tomorrow",
+      "nowMs": 41400000,
+      "dayEndMs": 86400000,
+      "shown": [{"id": "late", "startMs": 39600000, "endMs": 90000000}],
+      "next": 86400000
+    }
+  ]
+}

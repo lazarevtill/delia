@@ -1,0 +1,30 @@
+{
+  "rules": ["R4"],
+  "limits": {"maxAttendees": 3, "maxNameChars": 10, "maxAgendaChars": 12},
+  "cases": [
+    {
+      "name": "a new note takes the event's people by R1's rules, its agenda cut to the cap, and the event",
+      "file": {"attendees": [], "agenda": null, "event": null},
+      "event": {"id": "e1", "startMs": 1794992400000, "endMs": 1794994200000, "attendees": [" Ana ", "", "ana", "Боб", "Bartholomew Q", "Cy", "Dee"], "agenda": "Plan Q4 roadmap now"},
+      "expected": {"attendees": ["Ana", "Боб", "Cy"], "agenda": "Plan Q4 road", "event": {"id": "e1", "startMs": 1794992400000, "endMs": 1794994200000}}
+    },
+    {
+      "name": "people and an agenda the user gave a draft stay",
+      "file": {"attendees": ["Me"], "agenda": "Mine", "event": null},
+      "event": {"id": "e2", "startMs": 1794992400000, "endMs": 1794994200000, "attendees": ["Ana"], "agenda": "Theirs"},
+      "expected": {"attendees": ["Me"], "agenda": "Mine", "event": {"id": "e2", "startMs": 1794992400000, "endMs": 1794994200000}}
+    },
+    {
+      "name": "a blank agenda and no people bring nothing but the event",
+      "file": {"attendees": [], "agenda": null, "event": null},
+      "event": {"id": "e3", "startMs": 1794992400000, "endMs": 1794994200000, "attendees": [], "agenda": "  \n "},
+      "expected": {"attendees": [], "agenda": null, "event": {"id": "e3", "startMs": 1794992400000, "endMs": 1794994200000}}
+    },
+    {
+      "name": "the event replaces an earlier one",
+      "file": {"attendees": [], "agenda": null, "event": {"id": "old", "startMs": 1, "endMs": 2}},
+      "event": {"id": "e4", "startMs": 1794992400000, "endMs": 1794994200000, "attendees": ["Ana"], "agenda": ""},
+      "expected": {"attendees": ["Ana"], "agenda": null, "event": {"id": "e4", "startMs": 1794992400000, "endMs": 1794994200000}}
+    }
+  ]
+}

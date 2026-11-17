@@ -18,3 +18,20 @@ export type CalendarView = {
   events: EventView[];
   error: string | null;
 };
+
+/** R11: the end of the local day of `ms`, the next local midnight. */
+export function nextMidnight(ms: number): number {
+  const day = new Date(ms);
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+}
+
+/** R11: the events of the day that ends at `dayEndMs` that have not ended at `nowMs`, by start. */
+export function todaysMeetings(events: EventView[], nowMs: number, dayEndMs: number): EventView[] {
+  return events.filter((e) => e.endMs > nowMs && e.startMs < dayEndMs).sort((a, b) => a.startMs - b.startMs);
+}
+
+/** R11: when the list of `shown` changes next by itself: a meeting starting or ending, else the day's end. */
+export function nextChange(shown: EventView[], nowMs: number, dayEndMs: number): number {
+  const moments = shown.flatMap((e) => [e.startMs, e.endMs]).filter((ms) => ms > nowMs);
+  return Math.min(dayEndMs, ...moments);
+}

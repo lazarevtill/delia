@@ -140,3 +140,36 @@ fn a_file_the_reader_would_refuse_is_never_saved() {
         "the earlier file stays"
     );
 }
+
+// spec: people R4
+#[test]
+fn a_calendar_event_fills_only_what_the_file_does_not_hold() {
+    use delia_store::meeting_file::{FromEvent, Limits, with_event};
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/people/event.json"
+    ))
+    .unwrap();
+    let limits: Limits = serde_json::from_value(fixture["limits"].clone()).unwrap();
+    let file = |v: &serde_json::Value| MeetingFile {
+        attendees: serde_json::from_value(v["attendees"].clone()).unwrap(),
+        agenda: v["agenda"].as_str().map(str::to_string),
+        event: serde_json::from_value::<Option<EventRef>>(v["event"].clone()).unwrap(),
+    };
+    for case in fixture["cases"].as_array().unwrap() {
+        let e = &case["event"];
+        let attendees: Vec<String> = serde_json::from_value(e["attendees"].clone()).unwrap();
+        let event = FromEvent {
+            id: e["id"].as_str().unwrap(),
+            start_ms: e["startMs"].as_i64().unwrap(),
+            end_ms: e["endMs"].as_i64().unwrap(),
+            attendees: &attendees,
+            agenda: e["agenda"].as_str().unwrap(),
+        };
+        assert_eq!(
+            with_event(&file(&case["file"]), &event, &limits),
+            file(&case["expected"]),
+            "{}",
+            case["name"]
+        );
+    }
+}

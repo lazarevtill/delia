@@ -2624,6 +2624,48 @@
       "platforms": [
         "windows"
       ]
+    },
+    "calendar.meetings": {
+      "en": "Today's meetings",
+      "ru": "Встречи сегодня",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.meetings-none": {
+      "en": "No more meetings today.",
+      "ru": "Сегодня встреч больше нет.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.meeting-time": {
+      "en": "{0}–{1}",
+      "ru": "{0}–{1}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.meeting-now": {
+      "en": "Now",
+      "ru": "Сейчас",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.meeting-call": {
+      "en": "Video call",
+      "ru": "Видеозвонок",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.meeting-record": {
+      "en": "Record {0}",
+      "ru": "Записать «{0}»",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

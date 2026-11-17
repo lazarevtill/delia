@@ -6,7 +6,7 @@
 use crate::credentials;
 use crate::strings::s;
 use crate::system::open_uri;
-use delia_core::calendar::Event;
+use delia_core::calendar::{Event, taken};
 use delia_core::log::log;
 use delia_net::Http;
 use delia_net::calendar::EventLimits;
@@ -29,6 +29,7 @@ use windows_sys::Win32::Security::Cryptography::{
 #[serde(rename_all = "camelCase")]
 struct Config {
     google: Endpoints,
+    lead_minutes: i64,
     refresh_minutes: u64,
     max_attendees: usize,
     max_agenda_chars: usize,
@@ -533,6 +534,22 @@ pub async fn calendar_disconnect(
     view(&state)
 }
 
+/// R10: the event a recording takes: the one `id` names, else the one R2 chooses now; none while no calendar is
+/// connected, or when the event named is no longer among the last read's.
+pub(crate) fn event_for(app: &AppHandle, id: Option<&str>) -> Option<Event> {
+    let state = app.try_state::<CalendarState>()?;
+    let inner = state.lock();
+    recording_event(&inner, id, now_ms())
+}
+
+fn recording_event(inner: &Inner, id: Option<&str>, now_ms: i64) -> Option<Event> {
+    let lead = config().lead_minutes * 60_000;
+    inner
+        .connected
+        .then(|| taken(&inner.events, id, now_ms, lead).cloned())
+        .flatten()
+}
+
 /// R9: starts the reading thread while a calendar is connected and none runs; wakes the one that runs.
 pub(crate) fn start(app: &AppHandle) {
     let state = app.state::<CalendarState>();
@@ -902,6 +919,25 @@ mod tests {
         };
         revoke_ended(&mut inner, false);
         assert_eq!((inner.revoking, inner.error), (0, None));
+    }
+
+    // spec: calendar R10
+    #[test]
+    fn a_recording_takes_an_event_only_while_a_calendar_is_connected() {
+        let mut inner = Inner {
+            connected: true,
+            events: vec![event("now")],
+            ..Inner::default()
+        };
+        let id = |e: Option<Event>| e.map(|e| e.id);
+        assert_eq!(
+            id(recording_event(&inner, Some("now"), 0)),
+            Some("now".into())
+        );
+        assert_eq!(id(recording_event(&inner, None, 0)), Some("now".into()));
+        inner.connected = false;
+        assert_eq!(id(recording_event(&inner, Some("now"), 0)), None);
+        assert_eq!(id(recording_event(&inner, None, 0)), None);
     }
 
     // spec: calendar R7

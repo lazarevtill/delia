@@ -79,6 +79,48 @@ impl Side for MeetingFile {
     }
 }
 
+/// R4: what the calendar event a recording took brings to its meeting file.
+pub struct FromEvent<'a> {
+    pub id: &'a str,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub attendees: &'a [String],
+    pub agenda: &'a str,
+}
+
+/// R4: `file` with the event a recording took: the event's people when the file has none, by R1's rules (each
+/// without its leading and trailing whitespace, blank ones, repeats ignoring case and ones longer than `maxNameChars`
+/// dropped, the first `maxAttendees`), its agenda when the file has none (none when blank, else its first
+/// `maxAgendaChars` characters), and the event itself.
+pub fn with_event(file: &MeetingFile, event: &FromEvent, limits: &Limits) -> MeetingFile {
+    let attendees = if file.attendees.is_empty() {
+        let mut kept: Vec<String> = Vec::new();
+        for name in event.attendees.iter().map(|n| n.trim()) {
+            let repeat = kept.iter().any(|k| k.to_lowercase() == name.to_lowercase());
+            if !name.is_empty() && !repeat && name.chars().count() <= limits.max_name_chars {
+                kept.push(name.to_string());
+            }
+        }
+        kept.truncate(limits.max_attendees);
+        kept
+    } else {
+        file.attendees.clone()
+    };
+    let agenda = file.agenda.clone().or_else(|| {
+        (!event.agenda.trim().is_empty())
+            .then(|| event.agenda.chars().take(limits.max_agenda_chars).collect())
+    });
+    MeetingFile {
+        attendees,
+        agenda,
+        event: Some(EventRef {
+            id: event.id.to_string(),
+            start_ms: event.start_ms,
+            end_ms: event.end_ms,
+        }),
+    }
+}
+
 /// R1: at most `maxAttendees` names, each not blank, without leading or trailing whitespace, at most `maxNameChars`
 /// characters and different from the others ignoring case; an agenda that is not blank and at most `maxAgendaChars`
 /// characters; an event with an id that ends after it starts.
