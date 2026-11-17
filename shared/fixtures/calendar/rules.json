@@ -1,0 +1,243 @@
+{
+  "rules": [
+    "R2",
+    "R3",
+    "R4"
+  ],
+  "choice": [
+    {
+      "name": "a call with a link wins over a free-time block around it",
+      "leadMinutes": 10,
+      "nowMs": 900000,
+      "events": [
+        {
+          "id": "focus",
+          "title": "focus",
+          "startMs": 0,
+          "endMs": 3600000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "sync",
+          "title": "sync",
+          "startMs": 600000,
+          "endMs": 2400000,
+          "conference": true,
+          "attendees": [],
+          "agenda": ""
+        }
+      ],
+      "chosen": "sync"
+    },
+    {
+      "name": "the start closest to now, also one still ahead within the lead",
+      "leadMinutes": 10,
+      "nowMs": 2880000,
+      "events": [
+        {
+          "id": "old",
+          "title": "old",
+          "startMs": 0,
+          "endMs": 7200000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "next",
+          "title": "next",
+          "startMs": 3000000,
+          "endMs": 6000000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        }
+      ],
+      "chosen": "next"
+    },
+    {
+      "name": "an event further ahead than the lead is not taken",
+      "leadMinutes": 10,
+      "nowMs": 2880000,
+      "events": [
+        {
+          "id": "later",
+          "title": "later",
+          "startMs": 4800000,
+          "endMs": 6000000,
+          "conference": true,
+          "attendees": [],
+          "agenda": ""
+        }
+      ],
+      "chosen": null
+    },
+    {
+      "name": "the end is not part of the event",
+      "leadMinutes": 10,
+      "nowMs": 3600000,
+      "events": [
+        {
+          "id": "over",
+          "title": "over",
+          "startMs": 0,
+          "endMs": 3600000,
+          "conference": true,
+          "attendees": [],
+          "agenda": ""
+        }
+      ],
+      "chosen": null
+    },
+    {
+      "name": "the same distance: the earlier start",
+      "leadMinutes": 10,
+      "nowMs": 1800000,
+      "events": [
+        {
+          "id": "after",
+          "title": "after",
+          "startMs": 2100000,
+          "endMs": 3600000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "before",
+          "title": "before",
+          "startMs": 1500000,
+          "endMs": 3600000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        }
+      ],
+      "chosen": "before"
+    },
+    {
+      "name": "no event",
+      "leadMinutes": 10,
+      "nowMs": 0,
+      "events": [],
+      "chosen": null
+    }
+  ],
+  "headsUp": [
+    {
+      "name": "events starting within the heads-up, in start order, each once",
+      "headsUpMinutes": 2,
+      "nowMs": 3540000,
+      "warned": [
+        "done"
+      ],
+      "events": [
+        {
+          "id": "later",
+          "title": "later",
+          "startMs": 3660000,
+          "endMs": 5400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "sooner",
+          "title": "sooner",
+          "startMs": 3600000,
+          "endMs": 5400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "done",
+          "title": "done",
+          "startMs": 3600000,
+          "endMs": 5400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "far",
+          "title": "far",
+          "startMs": 3720000,
+          "endMs": 5400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        },
+        {
+          "id": "started",
+          "title": "started",
+          "startMs": 3540000,
+          "endMs": 5400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        }
+      ],
+      "due": [
+        "sooner",
+        "later"
+      ]
+    },
+    {
+      "name": "an event that started already gets none",
+      "headsUpMinutes": 2,
+      "nowMs": 3600000,
+      "warned": [],
+      "events": [
+        {
+          "id": "now",
+          "title": "now",
+          "startMs": 3600000,
+          "endMs": 5400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        }
+      ],
+      "due": []
+    },
+    {
+      "name": "exactly the heads-up before its start",
+      "headsUpMinutes": 2,
+      "nowMs": 3480000,
+      "warned": [],
+      "events": [
+        {
+          "id": "edge",
+          "title": "edge",
+          "startMs": 3600000,
+          "endMs": 5400000,
+          "conference": false,
+          "attendees": [],
+          "agenda": ""
+        }
+      ],
+      "due": [
+        "edge"
+      ]
+    }
+  ],
+  "titles": [
+    {
+      "name": "the title Record gave becomes the event's",
+      "current": "Call · 11-18 10:00",
+      "given": "Call · 11-18 10:00",
+      "event": "Weekly sync",
+      "title": "Weekly sync"
+    },
+    {
+      "name": "a title the user typed stays, also one typed while the lookup ran",
+      "current": "Hiring loop",
+      "given": "Call · 11-18 10:00",
+      "event": "Weekly sync",
+      "title": null
+    }
+  ]
+}

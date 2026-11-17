@@ -1,0 +1,100 @@
+// Spec: docs/specs/calendar.md
+// Replays shared/fixtures/calendar/time.json and rules.json through the calendar rules.
+
+use delia_core::calendar::{Event, choose, heads_up, parse_time, titled};
+use serde_json::Value;
+
+fn fixture(text: &str) -> Value {
+    serde_json::from_str(text).unwrap()
+}
+
+fn events(value: &Value) -> Vec<Event> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| Event {
+            id: e["id"].as_str().unwrap().to_string(),
+            title: e["title"].as_str().unwrap().to_string(),
+            start_ms: e["startMs"].as_i64().unwrap(),
+            end_ms: e["endMs"].as_i64().unwrap(),
+            conference: e["conference"].as_bool().unwrap(),
+            attendees: Vec::new(),
+            agenda: String::new(),
+        })
+        .collect()
+}
+
+// spec: calendar R1
+#[test]
+fn time_fixtures_match() {
+    let fixture = fixture(include_str!(
+        "../../../../../shared/fixtures/calendar/time.json"
+    ));
+    for case in fixture["cases"].as_array().unwrap() {
+        let text = case["text"].as_str().unwrap();
+        assert_eq!(parse_time(text), case["ms"].as_i64(), "{text:?}");
+    }
+}
+
+// spec: calendar R2
+#[test]
+fn choice_fixtures_match() {
+    let fixture = fixture(include_str!(
+        "../../../../../shared/fixtures/calendar/rules.json"
+    ));
+    for case in fixture["choice"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let events = events(&case["events"]);
+        let lead = case["leadMinutes"].as_i64().unwrap() * 60_000;
+        let chosen = choose(&events, case["nowMs"].as_i64().unwrap(), lead).map(|e| e.id.as_str());
+        assert_eq!(chosen, case["chosen"].as_str(), "{name}");
+    }
+}
+
+// spec: calendar R3
+#[test]
+fn heads_up_fixtures_match() {
+    let fixture = fixture(include_str!(
+        "../../../../../shared/fixtures/calendar/rules.json"
+    ));
+    for case in fixture["headsUp"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let events = events(&case["events"]);
+        let warned: Vec<String> = case["warned"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w.as_str().unwrap().to_string())
+            .collect();
+        let ahead = case["headsUpMinutes"].as_i64().unwrap() * 60_000;
+        let due: Vec<&str> = heads_up(&events, case["nowMs"].as_i64().unwrap(), ahead, &warned)
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect();
+        let expected: Vec<&str> = case["due"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d.as_str().unwrap())
+            .collect();
+        assert_eq!(due, expected, "{name}");
+    }
+}
+
+// spec: calendar R4
+#[test]
+fn title_fixtures_match() {
+    let fixture = fixture(include_str!(
+        "../../../../../shared/fixtures/calendar/rules.json"
+    ));
+    for case in fixture["titles"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let title = titled(
+            case["current"].as_str().unwrap(),
+            case["given"].as_str().unwrap(),
+            case["event"].as_str().unwrap(),
+        );
+        assert_eq!(title, case["title"].as_str(), "{name}");
+    }
+}

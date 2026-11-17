@@ -1,0 +1,15 @@
+{
+  "google": {
+    "authUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+    "tokenUrl": "https://oauth2.googleapis.com/token",
+    "revokeUrl": "https://oauth2.googleapis.com/revoke",
+    "eventsUrl": "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+    "scope": "https://www.googleapis.com/auth/calendar.events.readonly"
+  },
+  "leadMinutes": 10,
+  "headsUpMinutes": 2,
+  "refreshMinutes": 10,
+  "maxAttendees": 30,
+  "maxAgendaChars": 2000,
+  "conferenceHosts": ["meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "webex.com"]
+}

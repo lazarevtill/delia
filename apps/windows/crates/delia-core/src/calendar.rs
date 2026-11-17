@@ -1,0 +1,136 @@
+// Spec: docs/specs/calendar.md
+//! The calendar's pure rules (R1 to R4): reading an event's time, the event a recording takes, which events get a
+//! heads-up, and when a recording takes the event's title.
+
+/// A timed event the user goes to, as read from a calendar (R1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub id: String,
+    pub title: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    /// Whether it has a conference link.
+    pub conference: bool,
+    pub attendees: Vec<String>,
+    pub agenda: String,
+}
+
+/// R1: an RFC 3339 date and time with its offset, as `2026-11-18T10:00:00+01:00` or `…Z`, with an optional fraction,
+/// in milliseconds since 1970; none for a date alone, a time without an offset, or a value out of range.
+pub fn parse_time(text: &str) -> Option<i64> {
+    let b = text.as_bytes();
+    let digits = |from: usize, len: usize| -> Option<i64> {
+        let part = b.get(from..from + len)?;
+        part.iter()
+            .all(u8::is_ascii_digit)
+            .then(|| part.iter().fold(0, |n, d| n * 10 + i64::from(d - b'0')))
+    };
+    if b.len() < 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !matches!(b[10], b'T' | b't')
+        || b[13] != b':'
+        || b[16] != b':'
+    {
+        return None;
+    }
+    let (year, month, day) = (digits(0, 4)?, digits(5, 2)?, digits(8, 2)?);
+    let (hour, minute, second) = (digits(11, 2)?, digits(14, 2)?, digits(17, 2)?);
+    let mut at = 19;
+    let mut millis = 0;
+    if b[at] == b'.' {
+        let start = at + 1;
+        at = start;
+        while b.get(at).is_some_and(u8::is_ascii_digit) {
+            at += 1;
+        }
+        if at == start {
+            return None;
+        }
+        // The first three digits are milliseconds; finer ones are dropped.
+        millis = (start..start + 3).fold(0, |n, i| {
+            n * 10
+                + b.get(i)
+                    .filter(|_| i < at)
+                    .map_or(0, |d| i64::from(d - b'0'))
+        });
+    }
+    let offset = match b.get(at..)? {
+        [b'Z' | b'z'] => 0,
+        [sign @ (b'+' | b'-'), _, _, b':', _, _] => {
+            let (h, m) = (digits(at + 1, 2)?, digits(at + 4, 2)?);
+            if h > 23 || m > 59 {
+                return None;
+            }
+            (h * 60 + m) * if *sign == b'-' { -1 } else { 1 }
+        }
+        _ => return None,
+    };
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let days_in_month = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    if !(1..=12).contains(&month) || day < 1 || day > days_in_month[(month - 1) as usize] {
+        return None;
+    }
+    if hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second
+        - offset * 60;
+    Some(seconds * 1_000 + millis)
+}
+
+/// Days since 1970-01-01 of a proleptic Gregorian date (Howard Hinnant's `days_from_civil`).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// R2: the event a recording at `now_ms` takes: one under way or starting within `lead_ms`, `start − lead ≤ now < end`;
+/// one with a conference link first, then the start closest to now, then the earlier start.
+pub fn choose(events: &[Event], now_ms: i64, lead_ms: i64) -> Option<&Event> {
+    events
+        .iter()
+        .filter(|e| e.start_ms - lead_ms <= now_ms && now_ms < e.end_ms)
+        .min_by_key(|e| (!e.conference, (e.start_ms - now_ms).abs(), e.start_ms))
+}
+
+/// R3: the events that get a heads-up at `now_ms`: those starting within `ahead_ms`, `start − ahead ≤ now < start`, not
+/// warned of already, by start.
+pub fn heads_up<'a>(
+    events: &'a [Event],
+    now_ms: i64,
+    ahead_ms: i64,
+    warned: &[String],
+) -> Vec<&'a Event> {
+    let mut due: Vec<&Event> = events
+        .iter()
+        .filter(|e| e.start_ms - ahead_ms <= now_ms && now_ms < e.start_ms)
+        .filter(|e| !warned.contains(&e.id))
+        .collect();
+    due.sort_by_key(|e| e.start_ms);
+    due
+}
+
+/// R4: the title a recording takes from its event: the event's, only while the recording still has the title Record
+/// gave it (`given`); a title the user typed, before or while the event was looked up, stays.
+pub fn titled<'a>(current: &str, given: &str, event_title: &'a str) -> Option<&'a str> {
+    (current == given).then_some(event_title)
+}
