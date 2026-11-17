@@ -1448,4 +1448,14 @@ export const S = {
     const ru = "Этой встречи больше нет в календаре.";
     return pick(en, ru);
   },
+  briefQuestion(): string {
+    const en = "Brief me for this meeting from my earlier calls with its people: what we discussed, what was decided, and what is still open.";
+    const ru = "Подготовь меня к этой встрече по моим прошлым звонкам с её участниками: что мы обсуждали, что решили и что ещё не закрыто.";
+    return pick(en, ru);
+  },
+  briefMeeting(): string {
+    const en = "Meeting";
+    const ru = "Встреча";
+    return pick(en, ru);
+  },
 };

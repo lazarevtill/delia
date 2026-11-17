@@ -2722,6 +2722,20 @@
       "platforms": [
         "windows"
       ]
+    },
+    "brief.question": {
+      "en": "Brief me for this meeting from my earlier calls with its people: what we discussed, what was decided, and what is still open.",
+      "ru": "Подготовь меня к этой встрече по моим прошлым звонкам с её участниками: что мы обсуждали, что решили и что ещё не закрыто.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "brief.meeting": {
+      "en": "Meeting",
+      "ru": "Встреча",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

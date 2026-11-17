@@ -1764,6 +1764,18 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn brief_question() -> String {
+        let en = "Brief me for this meeting from my earlier calls with its people: what we discussed, what was decided, and what is still open.";
+        let ru = "Подготовь меня к этой встрече по моим прошлым звонкам с её участниками: что мы обсуждали, что решили и что ещё не закрыто.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn brief_meeting() -> String {
+        let en = "Meeting";
+        let ru = "Встреча";
+        pick(en, ru).to_string()
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

@@ -29,15 +29,6 @@ struct Config {
     share: f64,
     max_question_chars: usize,
     labels: LabelsJson,
-    brief: BriefJson,
-}
-
-/// R5: the words of a brief's question.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BriefJson {
-    question: String,
-    meeting: String,
 }
 
 #[derive(Deserialize)]
@@ -285,10 +276,11 @@ fn brief_of(
     let Some(event) = crate::calendar::event_for(app, Some(event)) else {
         return Err(s::brief_error_gone());
     };
-    let (b, l) = (&CONFIG.brief, &CONFIG.labels);
+    // The brief's own words in the language of Windows' display, so the engine answers in it (`system`).
+    let (words, meeting, l) = (s::brief_question(), s::brief_meeting(), &CONFIG.labels);
     let labels = BriefLabels {
-        brief: &b.question,
-        meeting: &b.meeting,
+        brief: &words,
+        meeting: &meeting,
         people: &l.people,
         agenda: &l.agenda,
     };

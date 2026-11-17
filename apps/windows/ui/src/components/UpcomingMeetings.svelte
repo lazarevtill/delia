@@ -66,20 +66,22 @@
   let sending = $state(false);
   let copied = $state(false);
 
-  // Reads what Send would carry for the open brief; a failure is said, and a read for a brief closed meanwhile is
-  // dropped.
+  // Reads what Send would carry for the open brief; a failure is said. Only the newest read shows: one for a brief
+  // closed or switched meanwhile, or overtaken by a later read, is dropped.
+  let reads = 0;
   async function planBrief(id: string) {
+    const read = ++reads;
     try {
       const [next, engines] = await Promise.all([
         invoke<AskPlan>("brief_plan", { event: id }),
         invoke<EnginesView>("summary_engines"),
       ]);
-      if (briefing === id) {
+      if (briefing === id && read === reads) {
         plan = next;
         host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
       }
     } catch (e) {
-      if (briefing === id) {
+      if (briefing === id && read === reads) {
         briefError = String(e);
       }
     }
@@ -132,6 +134,7 @@
   }
 
   function closeBrief() {
+    reads++;
     briefing = null;
     plan = null;
     answer = null;
