@@ -71,7 +71,7 @@ Anti-goals: Delia fails even if it works when any of these happens.
 - **Russian:** transcribed by the same multilingual model as every other language (§7.8).
 - **Spanish:** transcribed by the same multilingual model (§7.8).
 - **NPU on Windows** through OpenVINO, accepted by a tolerance rule (§7.8).
-- **Interface languages:** English and Russian until the first release.
+- **Interface languages:** English, Russian and Spanish (Spanish added by the owner, 2026-11-17).
 - **Bluedot's paid features** (2026-11-17): everything Bluedot's paid plans offer that a local, single-user app can do comes to Delia (`plans/2026-11-17-bluedot-parity.md`).
 
 **Structure:**

@@ -9,10 +9,10 @@ from delialib import strings
 
 class MacStrings(unittest.TestCase):
     def test_mac_only_entry_keeps_both_windows_outputs_unchanged(self):
-        catalog = {'languages': ['en', 'ru'], 'strings': {'record.start': {'en': 'Record', 'ru': 'Записать'}}}
+        catalog = {'languages': ['en', 'ru', 'es'], 'strings': {'record.start': {'en': 'Record', 'ru': 'Записать', 'es': 'Grabar'}}}
         before = strings._render(catalog)
         extended = copy.deepcopy(catalog)
-        extended['strings']['capture.mic-usage'] = {'en': 'Microphone', 'ru': 'Микрофон', 'platforms': ['mac']}
+        extended['strings']['capture.mic-usage'] = {'en': 'Microphone', 'ru': 'Микрофон', 'es': 'Micrófono', 'platforms': ['mac']}
         self.assertEqual(strings._problems(extended), [])
         after = strings._render(extended)
         self.assertEqual(after[strings.RUST], before[strings.RUST])
@@ -20,8 +20,8 @@ class MacStrings(unittest.TestCase):
         self.assertIn('captureMicUsage', after[strings.SWIFT])
 
     def test_mac_only_catalog_keeps_the_empty_rust_prelude(self):
-        catalog = {'languages': ['en', 'ru'], 'strings': {
-            'capture.mic-usage': {'en': 'Microphone', 'ru': 'Микрофон', 'platforms': ['mac']},
+        catalog = {'languages': ['en', 'ru', 'es'], 'strings': {
+            'capture.mic-usage': {'en': 'Microphone', 'ru': 'Микрофон', 'es': 'Micrófono', 'platforms': ['mac']},
         }}
         self.assertEqual(strings._problems(catalog), [])
         output = strings._render(catalog)
@@ -32,8 +32,8 @@ class MacStrings(unittest.TestCase):
         self.assertIn('captureMicUsage', output[strings.SWIFT])
 
     def test_windows_only_catalog_keeps_the_empty_swift_prelude(self):
-        catalog = {'languages': ['en', 'ru'], 'strings': {
-            'record.start': {'en': 'Record', 'ru': 'Записать', 'platforms': ['windows']},
+        catalog = {'languages': ['en', 'ru', 'es'], 'strings': {
+            'record.start': {'en': 'Record', 'ru': 'Записать', 'es': 'Grabar', 'platforms': ['windows']},
         }}
         self.assertEqual(strings._problems(catalog), [])
         output = strings._render(catalog)
@@ -47,8 +47,8 @@ class MacStrings(unittest.TestCase):
     def test_single_platform_catalogs_generate_parseable_swift(self):
         for platform in ('mac', 'windows'):
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as folder:
-                catalog = {'languages': ['en', 'ru'], 'strings': {
-                    'record.start': {'en': 'Record', 'ru': 'Записать', 'platforms': [platform]},
+                catalog = {'languages': ['en', 'ru', 'es'], 'strings': {
+                    'record.start': {'en': 'Record', 'ru': 'Записать', 'es': 'Grabar', 'platforms': [platform]},
                 }}
                 path = Path(folder) / 'Strings.swift'
                 path.write_text(strings._render(catalog)[strings.SWIFT], encoding='utf-8', newline='\n')

@@ -1,5 +1,5 @@
 {
   "words": ["model", "models", "device", "devices", "input", "inputs", "wav", "diarizer", "diarization", "asr", "chunk", "chunks", "codec", "codecs", "disk", "disks", "markdown"],
-  "stems": ["модел", "устройств", "диариз", "чанк", "кодек", "диск"],
+  "stems": ["модел", "устройств", "диариз", "чанк", "кодек", "диск", "modelo", "dispositiv", "diariz", "códec", "disco", "fragmento"],
   "code": "[a-z]+(?:-[a-z]+)+"
 }

@@ -14,9 +14,9 @@ from delialib import docs, strings  # noqa: E402
 
 TS, RUST, SWIFT = strings.GENERATED
 SAMPLE = {
-    "tray.open": {"en": "Open Delia", "ru": "Открыть Delia"},
-    "setup.progress": {"en": "{0} of {1} done", "ru": "Готово {0} из {1}"},
-    "setup.step.os-version": {"en": "Checking the system version", "ru": "Проверка версии системы"},
+    "tray.open": {"en": "Open Delia", "ru": "Открыть Delia", "es": "Abrir Delia"},
+    "setup.progress": {"en": "{0} of {1} done", "ru": "Готово {0} из {1}", "es": "{0} de {1} listos"},
+    "setup.step.os-version": {"en": "Checking the system version", "ru": "Проверка версии системы", "es": "Comprobando la versión del sistema"},
 }
 
 
@@ -33,7 +33,7 @@ class StringsTree(unittest.TestCase):
             f.write(text)
 
     def catalog(self, entries=SAMPLE):
-        text = json.dumps({"languages": ["en", "ru"], "strings": entries}, ensure_ascii=False, indent=2)
+        text = json.dumps({"languages": ["en", "ru", "es"], "strings": entries}, ensure_ascii=False, indent=2)
         self.write(strings.CATALOG, text + "\n")
 
     def generate(self, entries=SAMPLE):
@@ -92,7 +92,7 @@ class Generated(StringsTree):
         self.assertEqual(strings.check(self.root), [])
 
     def test_texts_are_quoted_for_all_three_languages(self):
-        entries = {"error.quote": {"en": 'Say "hi" \\ it\'s {0}', "ru": 'Скажи "привет" \\ {0}'}}
+        entries = {"error.quote": {"en": 'Say "hi" \\ it\'s {0}', "ru": 'Скажи "привет" \\ {0}', "es": 'Di "hola" \\ {0}'}}
         self.generate(entries)
         for rel in strings.GENERATED:
             self.assertIn('"Say \\"hi\\" \\\\ it\'s {0}"', self.read(rel).decode("utf-8"), rel)
@@ -101,7 +101,7 @@ class Generated(StringsTree):
         self.generate()
         for rel in strings.GENERATED:
             (self.root / rel).unlink()
-        self.catalog({"tray.open": {"en": "Open Delia"}})
+        self.catalog({"tray.open": {"en": "Open Delia", "es": "Abrir Delia"}})
         self.assertEqual(len(strings.write(self.root)), 1)
         self.assertFalse(any((self.root / rel).exists() for rel in strings.GENERATED))
 
@@ -174,15 +174,15 @@ class CatalogRules(StringsTree):
         return strings.check(self.root)
 
     def test_placeholder_mismatch_is_reported(self):
-        errors = self.errors({"setup.progress": {"en": "{0} of {1} done", "ru": "Готово"}})
+        errors = self.errors({"setup.progress": {"en": "{0} of {1} done", "ru": "Готово {0} из {1}", "es": "Listo"}})
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("setup.progress", errors[0])
-        self.generate({"a.c": {"en": "{0} {0}", "ru": "{0}"}})  # a repeat is one argument
+        self.generate({"a.c": {"en": "{0} {0}", "ru": "{0}", "es": "{0}"}})  # a repeat is one argument
         self.write("apps/windows/ui/src/lib/users.ts", "const t = [S.aC(a)];" + chr(10))
         self.assertEqual(strings.check(self.root), [])
 
     def test_missing_language_is_reported(self):
-        errors = self.errors({"tray.open": {"en": "Open Delia"}, "tray.quit": {"en": "Quit", "ru": ""}})
+        errors = self.errors({"tray.open": {"en": "Open Delia", "es": "Abrir Delia"}, "tray.quit": {"en": "Quit", "ru": "", "es": "Salir"}})
         self.assertEqual(len(errors), 2, errors)
         self.assertIn("tray.open", errors[0])
         self.assertIn("ru", errors[0])
@@ -190,24 +190,24 @@ class CatalogRules(StringsTree):
 
     def test_a_lone_surrogate_is_an_error_line_not_a_crash(self):
         # JSON's \ud800 escape is half of a pair; UTF-8 cannot hold it alone.
-        catalog = {"languages": ["en", "ru"], "strings": {"tray.open": {"en": "Open \ud800", "ru": "Открыть"}}}
+        catalog = {"languages": ["en", "ru", "es"], "strings": {"tray.open": {"en": "Open \ud800", "ru": "Открыть", "es": "Abrir"}}}
         self.write(strings.CATALOG, json.dumps(catalog) + "\n")
         self.assertEqual(strings.write(self.root), ["tray.open: the en text is not Unicode text: a lone surrogate"])
         errors = strings.check(self.root)
         self.assertEqual(errors, ["tray.open: the en text is not Unicode text: a lone surrogate"])
 
     def test_bad_placeholders_are_reported(self):
-        errors = self.errors({"a.b": {"en": "{1} only", "ru": "{1}"}, "a.c": {"en": "{ 0 }", "ru": "{0}"}})
-        self.assertEqual(len(errors), 3, errors)  # a skipped index in both languages, and a stray brace
+        errors = self.errors({"a.b": {"en": "{1} only", "ru": "{1}", "es": "{1}"}, "a.c": {"en": "{ 0 }", "ru": "{0}", "es": "{0}"}})
+        self.assertEqual(len(errors), 4, errors)  # a skipped index in all three languages, and a stray brace
         self.assertTrue(all(e.startswith(("a.b", "a.c")) for e in errors), errors)
 
     def test_bad_keys_are_reported(self):
-        entry = {"en": "x", "ru": "x"}
+        entry = {"en": "x", "ru": "x", "es": "x"}
         errors = self.errors({"Tray.Open": entry, "tray_open": entry, "a-b.c": entry, "a.b-c": entry, "lang": entry})
         self.assertEqual(len(errors), 4, errors)  # two bad keys, one clash, one reserved helper name
 
     def test_duplicate_json_key_and_bad_json_are_reported(self):
-        self.write(strings.CATALOG, '{"languages": ["en", "ru"], "strings": {"a.b": {"en": "x", "ru": "x"}, "a.b": {"en": "y", "ru": "y"}}}\n')
+        self.write(strings.CATALOG, '{"languages": ["en", "ru", "es"], "strings": {"a.b": {"en": "x", "ru": "x", "es": "x"}, "a.b": {"en": "y", "ru": "y", "es": "y"}}}\n')
         errors = strings.check(self.root)
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("a.b", errors[0])

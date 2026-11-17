@@ -6,7 +6,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[3]
 catalog = json.loads((root / 'shared/strings/catalog.json').read_text())['strings']
 keys = {'NSMicrophoneUsageDescription': 'capture.mic-usage', 'NSAudioCaptureUsageDescription': 'capture.system-usage'}
-for language in ('en', 'ru'):
+for language in json.loads((root / 'shared/strings/catalog.json').read_text())['languages']:
     folder = root / 'apps/mac/App/Generated' / (language + '.lproj')
     folder.mkdir(parents=True, exist_ok=True)
     text = ''.join(json.dumps(key) + ' = ' + json.dumps(catalog[value][language], ensure_ascii=False) + ';\n' for key, value in keys.items())
