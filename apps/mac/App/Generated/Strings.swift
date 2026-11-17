@@ -452,6 +452,30 @@ enum S {
         return pick(en, ru)
     }
 
+    static func settingsDetectMeetings() -> String {
+        let en = "Detect meetings"
+        let ru = "Замечать встречи"
+        return pick(en, ru)
+    }
+
+    static func settingsDetectMeetingsDetail() -> String {
+        let en = "Offer to record when a meeting app starts using the microphone."
+        let ru = "Предлагать запись, когда приложение для встреч начинает использовать микрофон."
+        return pick(en, ru)
+    }
+
+    static func settingsRecordMeetings() -> String {
+        let en = "Record meetings automatically"
+        let ru = "Записывать встречи автоматически"
+        return pick(en, ru)
+    }
+
+    static func settingsRecordMeetingsDetail() -> String {
+        let en = "Starts recording without asking in meeting apps; a meeting in a browser always asks."
+        let ru = "Запись начинается без вопроса в приложениях для встреч; встреча в браузере всегда спрашивает."
+        return pick(en, ru)
+    }
+
     static func settingsLaunchAtLoginMacOff() -> String {
         let en = "Delia is turned off in Login Items; turn it on there to start Delia when you sign in."
         let ru = "Delia отключена в объектах входа; включите её там, чтобы Delia запускалась при входе в систему."

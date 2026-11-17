@@ -695,31 +695,19 @@
     },
     "settings.detect-meetings": {
       "en": "Detect meetings",
-      "ru": "Замечать встречи",
-      "platforms": [
-        "windows"
-      ]
+      "ru": "Замечать встречи"
     },
     "settings.detect-meetings.detail": {
       "en": "Offer to record when a meeting app starts using the microphone.",
-      "ru": "Предлагать запись, когда приложение для встреч начинает использовать микрофон.",
-      "platforms": [
-        "windows"
-      ]
+      "ru": "Предлагать запись, когда приложение для встреч начинает использовать микрофон."
     },
     "settings.record-meetings": {
       "en": "Record meetings automatically",
-      "ru": "Записывать встречи автоматически",
-      "platforms": [
-        "windows"
-      ]
+      "ru": "Записывать встречи автоматически"
     },
     "settings.record-meetings.detail": {
       "en": "Starts recording without asking in meeting apps; a meeting in a browser always asks.",
-      "ru": "Запись начинается без вопроса в приложениях для встреч; встреча в браузере всегда спрашивает.",
-      "platforms": [
-        "windows"
-      ]
+      "ru": "Запись начинается без вопроса в приложениях для встреч; встреча в браузере всегда спрашивает."
     },
     "settings.launch-at-login.open": {
       "en": "Open Startup apps",

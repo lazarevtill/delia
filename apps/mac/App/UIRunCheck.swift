@@ -319,14 +319,16 @@ struct UICheckConfig: Decodable {
         guard let w = window() else { throw UICheckFailure.step("settings-sidebar") }
         try require(pressAccessibilityElement(w, label: S.pageSettings()), "settings-sidebar")
         let settings = try await settingsOpened()
-        let texts = [S.settingsRecording(), S.recordSourceMicrophone(), S.settingsCallSound(), S.settingsShortcutSection(), S.settingsShortcut(),
+        let texts = [S.settingsRecording(), S.recordSourceMicrophone(), S.settingsCallSound(), S.settingsDetectMeetings(), S.settingsDetectMeetingsDetail(),
+                     S.settingsRecordMeetings(), S.settingsRecordMeetingsDetail(), S.settingsShortcutSection(), S.settingsShortcut(),
                      runtime.recordShortcut.display, S.settingsShortcutDetail(), S.settingsShortcutHint(), S.settingsGeneral(), S.settingsLaunchAtLogin(),
                      S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsTroubleshooting()]
         try await until("settings") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         let all = read(accessibilityNodes(settings))
         try require(!UIRunCheckRules.shows(all, S.setupStepOsVersion()) && !UIRunCheckRules.shows(all, S.setupActionSkip()), "settings-closed")
         // Each control has the label VoiceOver reads.
-        let controls = [("AXCheckBox", S.settingsLaunchAtLogin()), ("AXCheckBox", S.settingsCallSound()), ("AXPopUpButton", S.recordSourceMicrophone()),
+        let controls = [("AXCheckBox", S.settingsLaunchAtLogin()), ("AXCheckBox", S.settingsCallSound()), ("AXCheckBox", S.settingsDetectMeetings()),
+                        ("AXCheckBox", S.settingsRecordMeetings()), ("AXPopUpButton", S.recordSourceMicrophone()),
                         ("AXTextField", S.settingsShortcut())]
         try require(controls.allSatisfy { role, label in all.contains { $0.role == role && $0.label == label } }, "settings-labels")
         try accessibilityTree(settings).write(to: report.appending(path: "settings-tree.txt"), atomically: true, encoding: .utf8)
