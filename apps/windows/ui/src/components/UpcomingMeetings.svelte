@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { type CalendarView, nextChange, todaysMeetings } from "../lib/calendar.ts";
+  import { type CalendarView, nextChange, nextMidnight, todaysMeetings } from "../lib/calendar.ts";
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
   import { latestRead } from "../lib/summary.ts";
@@ -18,7 +18,7 @@
 
   let view = $state<CalendarView | null>(null);
   let now = $state(Date.now());
-  const meetings = $derived(view?.connected ? todaysMeetings(view.events, now) : []);
+  const meetings = $derived(view?.connected ? todaysMeetings(view.events, now, nextMidnight(now)) : []);
   const recording = $derived(status.recording !== null);
   const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
@@ -44,8 +44,9 @@
     if (!view?.connected) {
       return;
     }
-    const at = nextChange(meetings, now);
-    const timer = setTimeout(() => (now = Date.now()), Math.max(0, at - Date.now()) + 50);
+    // A timer that fires a little early finds the same moment next and waits the rest.
+    const at = nextChange(meetings, now, nextMidnight(now));
+    const timer = setTimeout(() => (now = Date.now()), Math.max(0, at - Date.now()));
     return () => clearTimeout(timer);
   });
 
