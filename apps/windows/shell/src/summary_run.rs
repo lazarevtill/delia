@@ -10,6 +10,7 @@ use crate::summary::{self, Engine};
 use delia_core::log::log;
 use delia_core::note::{Note, NoteStatus};
 use delia_core::summary::{Input, Labels, Line, Plan, PlanError, Prompt, from_parts, plan, tick};
+use delia_store::meeting_file::MeetingFile;
 use delia_store::notes::NoteStore;
 use delia_store::summary_file::{Answer, Loaded, Summary, SummaryFile};
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,8 @@ struct PromptJson {
 #[serde(rename_all = "camelCase")]
 struct LabelsJson {
     title: String,
+    attendees: String,
+    agenda: String,
     my_notes: String,
     summary: String,
     transcript: String,
@@ -71,6 +74,8 @@ fn prompt() -> Prompt<'static> {
         part_system: &p.part_system,
         labels: Labels {
             title: &p.labels.title,
+            attendees: &p.labels.attendees,
+            agenda: &p.labels.agenda,
             my_notes: &p.labels.my_notes,
             summary: &p.labels.summary,
             transcript: &p.labels.transcript,
@@ -230,6 +235,11 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
         Loaded::None => None,
     };
     let summary_text = carried(&kind, saved);
+    // People R1: the call's people and agenda go with the title; a file that cannot be read gives none.
+    let meeting = match store.load_meeting(&id) {
+        Ok(Loaded::File(file)) => file,
+        _ => MeetingFile::default(),
+    };
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut runs = RUNS.lock().unwrap();
@@ -260,6 +270,7 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
                         &engine,
                         key.as_ref(),
                         &note,
+                        &meeting,
                         summary_text.as_deref(),
                         instructions,
                         &cancel,
@@ -281,12 +292,15 @@ fn run(
     engine: &Engine,
     key: Option<&credentials::Saved>,
     note: &Note,
+    meeting: &MeetingFile,
     summary_text: Option<&str>,
     instructions: &str,
     cancel: &AtomicBool,
 ) -> Result<String, (&'static str, String)> {
     let input = Input {
         title: &note.title,
+        attendees: &meeting.attendees,
+        agenda: meeting.agenda.as_deref(),
         my_notes: &note.my_notes,
         lines: note
             .lines
@@ -504,6 +518,7 @@ mod tests {
     use super::{CONFIG, Kind, RUNS, Run, carried, may_commit, run, tick_saved, unchanged};
     use crate::summary::{edited, engine};
     use delia_core::note::{Language, Line, Note, NoteStatus, Speaker};
+    use delia_store::meeting_file::MeetingFile;
     use delia_store::settings::Settings;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
@@ -597,6 +612,7 @@ mod tests {
             &local(&url),
             None,
             &note(2, "Let's ship."),
+            &MeetingFile::default(),
             None,
             general,
             &AtomicBool::new(false),
@@ -619,6 +635,7 @@ mod tests {
             &local(&url),
             None,
             &long,
+            &MeetingFile::default(),
             None,
             general,
             &AtomicBool::new(false),
@@ -648,6 +665,7 @@ mod tests {
             &local(&url),
             None,
             &note(300, &"word ".repeat(19)),
+            &MeetingFile::default(),
             None,
             general,
             &AtomicBool::new(true),
@@ -665,6 +683,7 @@ mod tests {
             &local(&url),
             None,
             &note(1, "Send it."),
+            &MeetingFile::default(),
             Some("Ship on Friday."),
             actions,
             &AtomicBool::new(false),

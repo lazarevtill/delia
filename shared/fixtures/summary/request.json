@@ -9,6 +9,8 @@
     "partSystem": "Write notes on this part.",
     "labels": {
       "title": "Title",
+      "attendees": "Attendees",
+      "agenda": "Agenda",
       "myNotes": "My notes",
       "summary": "Summary",
       "transcript": "Transcript",
@@ -443,6 +445,61 @@
         ],
         "final": {
           "error": "tooLong"
+        }
+      }
+    },
+    {
+      "name": "attendees-and-agenda",
+      "rules": [
+        "R1"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Release planning",
+        "attendees": [
+          "Ana Ruiz",
+          "Боб"
+        ],
+        "agenda": "\n  Ship date\nBudget  \n",
+        "myNotes": "Ship Friday",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Let's ship on Friday."
+          }
+        ],
+        "summary": null
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nWrite the notes.",
+          "user": "Title: Release planning\n\nAttendees: Ana Ruiz, Боб\n\nAgenda:\nShip date\nBudget\n\nMy notes:\nShip Friday\n\nTranscript:\nMe (0:00): Let's ship on Friday."
+        }
+      }
+    },
+    {
+      "name": "no-attendees-and-a-blank-agenda-add-nothing",
+      "rules": [
+        "R1"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Release planning",
+        "attendees": [],
+        "agenda": " \n ",
+        "myNotes": "Ship Friday",
+        "lines": [],
+        "summary": null
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nWrite the notes.",
+          "user": "Title: Release planning\n\nMy notes:\nShip Friday"
         }
       }
     }

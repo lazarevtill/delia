@@ -1129,8 +1129,8 @@ pub mod s {
     }
 
     pub fn summary_settings_detail() -> String {
-        let en = "Delia sends a note's title, your notes and its transcript only to the engine you choose, and only when you click.";
-        let ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку только выбранному сервису и только по нажатию.";
+        let en = "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose, and only when you click.";
+        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису и только по нажатию.";
         pick(en, ru).to_string()
     }
 
@@ -1279,8 +1279,8 @@ pub mod s {
     }
 
     pub fn summary_sends(a0: &str) -> String {
-        let en = "Sends the title, your notes and the transcript to {0}.";
-        let ru = "Отправит заголовок, ваши заметки и расшифровку на {0}.";
+        let en = "Sends the title, the people, the agenda, your notes and the transcript to {0}.";
+        let ru = "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на {0}.";
         fill(pick(en, ru), &[a0])
     }
 
