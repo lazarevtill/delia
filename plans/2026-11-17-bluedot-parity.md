@@ -65,7 +65,7 @@ Not applicable to a local app with no account: the meeting bot (a design non-goa
 11. **Ask about this call; times that open the transcript:** the note page's Ask sends only this call; the summary's and answers' `(m:ss)` times become buttons that scroll to and mark that line, and seek the player.
 12. **Follow-up email in the mail app:** Open in mail opens a `mailto:` with the subject and body of the follow-up email and the people's addresses the calendar gave.
 13. **Collections:** the user's collections in `collections.json`; a note belongs to at most one; the list filters by collection; rules (title contains, a person's email domain or address) put a new note in a collection, first match wins; a collection may name its template.
-14. **Custom vocabulary:** terms the user adds; sherpa-onnx's hotwords if the Parakeet TDT decoder takes them, else replacements applied to the final transcript (heard → written), decided by a spike written to `_prive/`.
+14. **Custom vocabulary:** terms the user adds, as replacements applied to the final transcript (heard → written), [Vocabulary](../docs/specs/vocabulary.md). The spike found that the decoder takes sherpa-onnx's hotwords only with `modified_beam_search` for every call and a `bpe.vocab` derived from the model's tokens, and that a spelling the model does not hear needs a score that changes correctly heard words; switching every transcription to beam search is the owner's decision.
 15. **Ready notification:** a Windows notification when a note is ready, opening it on a click; a setting.
 16. **Video:** its own plan, `plans/2026-11-17-video-recording.md`: screen or window capture with Windows.Graphics.Capture, encoding with Media Foundation, kept under the retention budget, shown beside the transcript.
 

@@ -55,6 +55,8 @@ pub struct RecorderStatus {
 /// while the engine is not installed, whose download then goes first (R30, setup R17).
 pub enum NotesEvent {
     Changed(String),
+    /// A run saved the note as ready (collections R3).
+    Ready(String),
     Progress(Progress),
     Recorder(RecorderStatus),
     NeedsEngine,
@@ -84,6 +86,12 @@ pub enum ActionError {
     ModelMissing,
     /// The note could not be saved and stays as it was; what Windows said, or empty.
     SaveFailed(String),
+}
+
+/// What the notes open with: the audio budget (R31) and the user's vocabulary (vocabulary R3).
+struct Opening {
+    retention_bytes: u64,
+    vocabulary: Vec<(String, String)>,
 }
 
 /// Note R17: why a note was not moved to the Recycle Bin.
@@ -157,6 +165,8 @@ struct Inner {
     /// R31: the most kept audio of finished notes, in bytes.
     /// R31: the audio budget and the days a ready note's audio is kept, if the user set them.
     retention: Mutex<(u64, Option<u32>)>,
+    /// Vocabulary R3: each word or phrase as heard, and as the user writes it.
+    vocabulary: Mutex<Vec<(String, String)>>,
     emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     /// Every note, newest first (note R7). A note that is not held whole is read from its file under this lock, so no
     /// save lands between the read and a change.
@@ -579,12 +589,36 @@ impl Notes {
         retention_bytes: u64,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     ) -> Notes {
-        Notes::open_with(
+        Notes::open_with_vocabulary(
             store,
             engines,
             power,
             labels,
             retention_bytes,
+            Vec::new(),
+            emit,
+        )
+    }
+
+    /// `Notes::open` with the user's vocabulary in place before the launch's first run (vocabulary R3).
+    pub fn open_with_vocabulary(
+        store: NoteStore,
+        engines: Arc<dyn Engines>,
+        power: Arc<dyn Power>,
+        labels: Labels,
+        retention_bytes: u64,
+        vocabulary: Vec<(String, String)>,
+        emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
+    ) -> Notes {
+        Notes::open_with(
+            store,
+            engines,
+            power,
+            labels,
+            Opening {
+                retention_bytes,
+                vocabulary,
+            },
             emit,
             Recorder::start,
         )
@@ -596,10 +630,14 @@ impl Notes {
         engines: Arc<dyn Engines>,
         power: Arc<dyn Power>,
         labels: Labels,
-        retention_bytes: u64,
+        opening: Opening,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
         open: Open,
     ) -> Notes {
+        let Opening {
+            retention_bytes,
+            vocabulary,
+        } = opening;
         let listing = store.list();
         if let Some(e) = &listing.folder_error {
             log("could not read the notes folder", &[("error", e)]);
@@ -665,6 +703,7 @@ impl Notes {
             open,
             labels,
             retention: Mutex::new((retention_bytes, None)),
+            vocabulary: Mutex::new(vocabulary),
             emit,
             notes: Mutex::new(kept),
             unreadable,
@@ -755,6 +794,70 @@ impl Notes {
         notes.insert(0, Held::new(draft, true));
         drop(notes);
         (self.inner.emit)(NotesEvent::Changed(id.clone()));
+        Ok(id)
+    }
+
+    /// Import R3: a new note from an imported file's sound, already written to `audio`, a temp file of
+    /// `NoteStore::import_temp`: its folder is made, its note saved as processing with the computer's sound as its one
+    /// source, the sound moved in as that source's WAV, and it is transcribed as a stopped recording is. It takes its
+    /// place in the list by its start. On any failure nothing is left behind, the temp file included, and the answer is
+    /// what Windows said.
+    pub fn import(
+        &self,
+        title: String,
+        start_ms: i64,
+        start_local: String,
+        audio: &Path,
+        length_ms: u64,
+    ) -> Result<String, String> {
+        let store = &self.inner.store;
+        let id = match store.create(start_ms) {
+            Ok(id) => id,
+            Err(e) => {
+                let _ = std::fs::remove_file(audio);
+                return Err(os_detail("could not make an imported note", &e));
+            }
+        };
+        let note = Note {
+            id: id.clone(),
+            title,
+            start_ms,
+            end_ms: Some(start_ms.saturating_add(i64::try_from(length_ms).unwrap_or(i64::MAX))),
+            start_local,
+            status: NoteStatus::Processing,
+            language: delia_core::note::Language::Auto,
+            error: None,
+            my_notes: String::new(),
+            sources: vec![SourceInfo {
+                kind: SourceKind::System,
+                devices: Vec::new(),
+                received: true,
+                peak_permille: 0,
+                warnings: Vec::new(),
+            }],
+            speakers: Vec::new(),
+            lines: Vec::new(),
+        };
+        let placed = store
+            .save(&note)
+            .and_then(|()| std::fs::rename(audio, store.audio_path(&id, SourceKind::System)));
+        if let Err(e) = placed {
+            let _ = std::fs::remove_file(audio);
+            let _ = store.delete(&id);
+            return Err(os_detail("could not save an imported note", &e));
+        }
+        {
+            let mut notes = self.inner.notes.lock().unwrap();
+            // Newest first, as the store lists them (R7).
+            let key = (start_ms, id.len(), id.as_str());
+            let at = notes
+                .iter()
+                .position(|n| (n.header.start_ms, n.header.id.len(), n.header.id.as_str()) < key)
+                .unwrap_or(notes.len());
+            notes.insert(at, Held::new(note, true));
+        }
+        (self.inner.emit)(NotesEvent::Changed(id.clone()));
+        self.inner.queue(runner::Job::Stop(id.clone()));
         Ok(id)
     }
 
@@ -1127,6 +1230,11 @@ impl Notes {
         self.inner.queue(runner::Job::Sweep);
     }
 
+    /// Vocabulary R3: the user's vocabulary, which every run saving a note ready from now on writes its lines by.
+    pub fn set_vocabulary(&self, entries: Vec<(String, String)>) {
+        *self.inner.vocabulary.lock().unwrap() = entries;
+    }
+
     /// R32: whether the note's audio is still in its folder, every source of it, ready to be transcribed again.
     pub fn audio_kept(&self, id: &str) -> bool {
         self.inner.audio_kept(id)
@@ -1255,8 +1363,9 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::{
-        ActionError, Begun, Decoder, Engines, Held, Labels, Live, Notes, Open, Power, Recorder,
-        SpeechEngines, StartError, TrashError, add_live_line, opened_sources, pin_stop, runner,
+        ActionError, Begun, Decoder, Engines, Held, Labels, Live, Notes, Open, Opening, Power,
+        Recorder, SpeechEngines, StartError, TrashError, add_live_line, opened_sources, pin_stop,
+        runner,
     };
     use delia_audio::{TrackStatus, WavWriter};
     use delia_core::note::{CaptureWarning, Language, Line, Note, NoteStatus, SourceKind};
@@ -1536,7 +1645,10 @@ mod tests {
                 person: "Person {0}".into(),
                 others: "Others".into(),
             },
-            u64::MAX,
+            Opening {
+                retention_bytes: u64::MAX,
+                vocabulary: Vec::new(),
+            },
             Arc::new(|_| ()),
             open,
         );

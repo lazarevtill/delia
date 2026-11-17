@@ -58,10 +58,11 @@ pub fn open(
             crate::detection::recorder(&status);
             crate::tray::recorder(&handle, status);
         }
+        NotesEvent::Ready(id) => crate::collections::became_ready(&handle, &id),
         NotesEvent::NeedsEngine => handle.state::<crate::setup::Setup>().prefer(),
     });
     let settings = load_settings(&data_dir);
-    let notes = Arc::new(Notes::open(
+    let notes = Arc::new(Notes::open_with_vocabulary(
         store,
         Arc::new(SpeechEngines { models_dir }),
         Arc::new(SystemRequired::new(&s::record_awake())),
@@ -71,6 +72,8 @@ pub fn open(
             others: s::notes_speaker_others(),
         },
         crate::retention::budget(&settings),
+        // Vocabulary R3: in place before the launch's first run.
+        crate::vocabulary::saved(&data_dir),
         emit,
     ));
     // Recording R43: audio older than the days kept goes at launch too, unless the settings could not be read.
@@ -202,6 +205,46 @@ fn list_item(note: &NoteHeader, waiting: bool) -> NoteListItem {
         status: note.status.as_str().into(),
         waiting_for: waiting.then(crate::setup::engine_step),
     }
+}
+
+/// Import R2: `YYYY-MM-DD HH:MM` of `ms` since 1970 in the computer's local time, by the time zone's rules of that
+/// year, daylight saving time included; the UTC time when Windows cannot convert it.
+pub fn local_stamp_at(ms: i64) -> String {
+    use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows_sys::Win32::System::Time::{
+        DYNAMIC_TIME_ZONE_INFORMATION, FileTimeToSystemTime, GetDynamicTimeZoneInformation,
+        SystemTimeToTzSpecificLocalTimeEx,
+    };
+    // FILETIME counts 100 ns from 1601; 1970 is 11 644 473 600 s later.
+    let ticks = (ms.max(0) as u64 + 11_644_473_600_000) * 10_000;
+    let file = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    let blank = SYSTEMTIME {
+        wYear: 0,
+        wMonth: 0,
+        wDayOfWeek: 0,
+        wDay: 0,
+        wHour: 0,
+        wMinute: 0,
+        wSecond: 0,
+        wMilliseconds: 0,
+    };
+    let (mut utc, mut local) = (blank, blank);
+    // SAFETY: `file` is a valid FILETIME; `zone`, `utc` and `local` are out parameters the calls fill, and the
+    // dynamic zone makes the conversion take the rules of the year it converts.
+    let converted = unsafe {
+        let mut zone: DYNAMIC_TIME_ZONE_INFORMATION = std::mem::zeroed();
+        GetDynamicTimeZoneInformation(&mut zone) != u32::MAX
+            && FileTimeToSystemTime(&file, &mut utc) != 0
+            && SystemTimeToTzSpecificLocalTimeEx(&zone, &utc, &mut local) != 0
+    };
+    let t = if converted { local } else { utc };
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute
+    )
 }
 
 /// `YYYY-MM-DD HH:MM` in the computer's local time, from `GetLocalTime`.
@@ -562,7 +605,20 @@ pub async fn notes_export(
         };
         let summary =
             saved_summary(notes.store(), &id).map_err(|e| s::notes_error_export(&e.to_string()))?;
-        let text = delia_core::markdown::markdown(&note, summary.as_deref(), &labels);
+        // Marks R3: the lines the user highlighted, after the summary.
+        let marks = crate::marks::exported(notes.store(), &id)
+            .map_err(|e| s::notes_error_export(&e.to_string()))?;
+        let marks: Vec<(&str, u64, Option<&str>)> = marks
+            .iter()
+            .map(|m| (m.line.as_str(), m.start_ms, m.comment.as_deref()))
+            .collect();
+        let text = delia_core::markdown::markdown_marked(
+            &note,
+            summary.as_deref(),
+            &marks,
+            &s::export_highlights(),
+            &labels,
+        );
         let name = export_file_name(&note.title);
         let chosen = export::choose_path(
             owner,

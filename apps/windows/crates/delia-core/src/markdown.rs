@@ -13,6 +13,19 @@ pub struct MarkdownLabels<'a> {
 
 /// The note as Markdown, exactly as the algorithm in the spec builds it, with the note's saved summary when it has one.
 pub fn markdown(note: &Note, summary: Option<&str>, labels: &MarkdownLabels) -> String {
+    markdown_marked(note, summary, &[], "", labels)
+}
+
+/// The note as `markdown` writes it, with the lines the user highlighted, each by its id and start with its comment,
+/// under `highlights` after the summary, in the transcript's order; a mark of a line the note no longer has, by both,
+/// is left out (docs/specs/marks.md R3).
+pub fn markdown_marked(
+    note: &Note,
+    summary: Option<&str>,
+    marks: &[(&str, u64, Option<&str>)],
+    highlights: &str,
+    labels: &MarkdownLabels,
+) -> String {
     let mut out = format!(
         "# {}\n\n_{} · {} {}_",
         note.title,
@@ -31,15 +44,46 @@ pub fn markdown(note: &Note, summary: Option<&str>, labels: &MarkdownLabels) -> 
     if let Some(text) = summary.and_then(trimmed_notes) {
         out += &format!("\n## {}\n\n{}\n", labels.summary, nested(text));
     }
+    let name = |speaker: &str| {
+        // A note read from a file always names a known speaker (R3); a note built in code may not.
+        note.speakers
+            .iter()
+            .find(|s| s.id == speaker)
+            .map_or(speaker.to_string(), |s| s.name.clone())
+    };
+    let marked: Vec<String> = note
+        .lines
+        .iter()
+        .filter_map(|line| {
+            let (_, _, comment) = marks
+                .iter()
+                .find(|(id, start, _)| *id == line.id && *start == line.start_ms)?;
+            let mut item = format!(
+                "- **{}** ({}): {}",
+                name(&line.speaker),
+                clock(line.start_ms),
+                line.text
+            );
+            if let Some(comment) = comment {
+                item += &format!(" — {comment}");
+            }
+            Some(item)
+        })
+        .collect();
+    if !marked.is_empty() {
+        out += &format!("\n## {highlights}\n\n{}\n", marked.join("\n"));
+    }
     if !note.lines.is_empty() {
         let lines: Vec<String> = note
             .lines
             .iter()
             .map(|line| {
-                let speaker = note.speakers.iter().find(|s| s.id == line.speaker);
-                // A note read from a file always names a known speaker (R3); a note built in code may not.
-                let name = speaker.map_or(line.speaker.as_str(), |s| s.name.as_str());
-                format!("**{name}** ({}): {}", clock(line.start_ms), line.text)
+                format!(
+                    "**{}** ({}): {}",
+                    name(&line.speaker),
+                    clock(line.start_ms),
+                    line.text
+                )
             })
             .collect();
         out += &format!("\n## {}\n\n{}\n", labels.transcript, lines.join("\n\n"));

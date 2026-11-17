@@ -3,9 +3,11 @@
 //! note file and the note store (docs/specs/note.md).
 
 pub(crate) mod atomic;
+pub mod collections_file;
 mod data_dir;
 mod disk;
 mod json_file;
+pub mod marks_file;
 pub mod meeting_file;
 pub mod note_file;
 pub mod notes;
@@ -13,6 +15,7 @@ pub mod settings;
 mod setup_state;
 pub mod summary_file;
 pub mod templates_file;
+pub mod vocabulary_file;
 
 pub use atomic::{remove_stale_temps, write_atomic};
 pub use data_dir::DataDir;

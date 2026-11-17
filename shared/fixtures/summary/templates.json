@@ -216,6 +216,9 @@
     {"name": "a default that was deleted", "builtIn": ["general", "one-on-one", "standup"], "custom": ["custom-1"], "default": "custom-9", "saved": null, "start": "general"},
     {"name": "the saved summary's template over the default", "builtIn": ["general", "one-on-one", "standup"], "custom": ["custom-1"], "default": "custom-1", "saved": "one-on-one", "start": "one-on-one"},
     {"name": "a saved summary's template that was deleted: the default", "builtIn": ["general", "one-on-one", "standup"], "custom": ["custom-1"], "default": "custom-1", "saved": "custom-2", "start": "custom-1"},
-    {"name": "both deleted: the first built-in", "builtIn": ["general", "one-on-one", "standup"], "custom": [], "default": "custom-1", "saved": "custom-2", "start": "general"}
+    {"name": "both deleted: the first built-in", "builtIn": ["general", "one-on-one", "standup"], "custom": [], "default": "custom-1", "saved": "custom-2", "start": "general"},
+    {"name": "the template of the note's collection over the default", "builtIn": ["general", "one-on-one", "standup"], "custom": ["custom-1", "custom-2"], "default": "custom-1", "saved": null, "collection": "custom-2", "start": "custom-2"},
+    {"name": "the saved summary's template over the collection's", "builtIn": ["general", "one-on-one", "standup"], "custom": ["custom-2"], "default": null, "saved": "standup", "collection": "custom-2", "start": "standup"},
+    {"name": "a collection's template that was deleted: the default", "builtIn": ["general", "one-on-one", "standup"], "custom": ["custom-1"], "default": "custom-1", "saved": null, "collection": "custom-9", "start": "custom-1"}
   ]
 }

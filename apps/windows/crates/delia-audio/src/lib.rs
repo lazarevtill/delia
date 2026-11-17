@@ -5,6 +5,7 @@
 
 mod capture;
 mod device;
+mod import;
 mod live;
 pub mod mix;
 mod probe;
@@ -22,6 +23,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 pub use capture::OpenError;
 pub use cpal::Device;
 pub use device::default_device;
+pub use import::{ImportError, import_file};
 pub use probe::{Probe, probe};
 pub use resample::Resampler;
 pub use sessions::{SessionWatch, Waker};

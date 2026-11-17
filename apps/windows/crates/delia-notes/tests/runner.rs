@@ -1711,3 +1711,144 @@ fn audio_older_than_the_days_kept_goes_whatever_the_budget() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+// spec: collections R3
+#[test]
+fn a_note_saved_ready_is_heard_once_as_ready() {
+    let (root, store) = temp_store("ready-event");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let ready = Arc::clone(&heard);
+    let notes = Notes::open(
+        store,
+        FakeEngines::new(),
+        Arc::new(SystemRequired::new("Delia test")),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        u64::MAX,
+        Arc::new(move |event| {
+            if let NotesEvent::Ready(id) = event {
+                ready.lock().unwrap().push(id);
+            }
+        }),
+    );
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
+    assert_eq!(*heard.lock().unwrap(), vec![id.clone()]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: import R3
+#[test]
+fn an_imported_file_is_a_note_in_its_place_transcribed_as_the_others() {
+    let (root, store) = temp_store("import");
+    for (start, end) in [(5_000, 6_000), (1_000, 2_000)] {
+        let id = store.create(start).unwrap();
+        let mut ready = note(&id, NoteStatus::Ready);
+        ready.end_ms = Some(end);
+        ready.speakers = vec![me_speaker()];
+        store.save(&ready).unwrap();
+    }
+    let temp = store.import_temp().unwrap();
+    write_wav(&temp, 2.0, 0.1);
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    let id = notes
+        .import(
+            "Team sync".into(),
+            3_000,
+            "2026-11-02 10:00".into(),
+            &temp,
+            2_000,
+        )
+        .unwrap();
+    assert!(!temp.exists(), "the sound moved into the note");
+    // An old file's note goes between the notes around its start, as the next launch lists them.
+    let listed: Vec<String> = notes.list().0.into_iter().map(|n| n.id).collect();
+    assert_eq!(
+        listed,
+        vec!["5000".to_string(), id.clone(), "1000".to_string()]
+    );
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready, "{done:?}");
+    assert_eq!(
+        (done.title.as_str(), done.start_ms, done.end_ms),
+        ("Team sync", 3_000, Some(5_000))
+    );
+    assert_eq!(done.sources.len(), 1);
+    assert_eq!(done.sources[0].kind, SourceKind::System);
+    assert!(
+        !done.lines.is_empty() && done.lines.iter().all(|l| l.speaker != "me"),
+        "{:?}",
+        done.lines
+    );
+    assert!(
+        notes.audio_kept(&id),
+        "its sound is kept as a recording's is"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: import R4
+#[test]
+fn an_import_that_cannot_be_placed_leaves_nothing_behind() {
+    let (root, store) = temp_store("import-failed");
+    let notes = open(store, FakeEngines::new());
+    let missing = root.join("import.wav.1.1.tmp");
+    assert!(
+        notes
+            .import(
+                "Gone".into(),
+                3_000,
+                "2026-11-02 10:00".into(),
+                &missing,
+                1_000
+            )
+            .is_err()
+    );
+    assert!(notes.list().0.is_empty());
+    assert!(!root.join("3000").exists(), "no folder is left");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: vocabulary R3
+#[test]
+fn a_note_saved_ready_is_written_by_the_users_vocabulary() {
+    let (root, store) = temp_store("vocabulary");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // The fake decoder hears "hello" in loud audio.
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.3);
+    // The note queued at launch is written by the vocabulary the notes open with.
+    let notes = Notes::open_with_vocabulary(
+        store,
+        FakeEngines::new(),
+        Arc::new(SystemRequired::new("Delia test")),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        u64::MAX,
+        vec![("HELLO".into(), "Hallo".into())],
+        Arc::new(|_| ()),
+    );
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert!(!done.lines.is_empty());
+    assert!(
+        done.lines
+            .iter()
+            .all(|l| l.text.contains("Hallo") && !l.text.contains("hello")),
+        "{:?}",
+        done.lines
+    );
+    let _ = std::fs::remove_dir_all(root);
+}

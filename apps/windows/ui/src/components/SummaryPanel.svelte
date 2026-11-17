@@ -21,8 +21,9 @@
   import { mailDraft } from "../lib/mailto.ts";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
+  import { type CollectionsView, collectionTemplate } from "../lib/collections.ts";
 
-  let { id }: { id: string } = $props();
+  let { id, ontime }: { id: string; ontime?: (ms: number) => void } = $props();
 
   let view = $state<SummaryView | null>(null);
   let host = $state<string | null>(null);
@@ -44,6 +45,8 @@
       // The user's templates only add to the picker: a read that fails leaves the summary, its answers and its run
       // shown, with the picker as it was.
       invoke<TemplatesView>("summary_templates").catch(() => null),
+      // Collections R4: the note's collection may name the template its summary starts at.
+      invoke<CollectionsView>("collections_get").catch(() => null),
     ]),
   );
 
@@ -53,7 +56,7 @@
       if (answer === null) {
         return;
       }
-      const [summary, engines, templates] = answer;
+      const [summary, engines, templates, collections] = answer;
       view = summary;
       host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
       if (templates !== null) {
@@ -66,6 +69,7 @@
         summary.summary,
         known?.ids ?? null,
         known?.chosenDefault ?? null,
+        collectionTemplate(collections, id),
       ));
     } catch (e) {
       error = String(e);
@@ -141,10 +145,12 @@
       }
     });
     const templatesChanged = listen("templates-changed", () => void load());
-    void Promise.all([stop, templatesChanged]).then(() => load());
+    const collectionsChanged = listen("collections-changed", () => void load());
+    void Promise.all([stop, templatesChanged, collectionsChanged]).then(() => load());
     return () => {
       void stop.then((unlisten) => unlisten());
       void templatesChanged.then((unlisten) => unlisten());
+      void collectionsChanged.then((unlisten) => unlisten());
     };
   });
 </script>
@@ -195,7 +201,7 @@
     {#if view.summary}
       {@const { text, createdMs } = view.summary}
       <div class="answer">
-        <Markdown {text} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
+        <Markdown {text} {ontime} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
         <button type="button" onclick={() => copy("summary", text)}>
           {copied === "summary" ? S.summaryCopied() : S.summaryCopy()}
         </button>
@@ -220,7 +226,7 @@
         {@const { text, createdMs } = view.followUps[kind]}
         <div class="answer">
           <h4 class="title">{followUpName(kind)}</h4>
-          <Markdown {text} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
+          <Markdown {text} {ontime} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
           <button type="button" onclick={() => copy(kind, text)}>
             {copied === kind ? S.summaryCopied() : S.summaryCopy()}
           </button>

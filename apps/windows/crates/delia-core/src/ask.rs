@@ -57,6 +57,8 @@ pub struct Building<'a> {
     max_chars: usize,
     taken: usize,
     full: bool,
+    /// R6: a call's transcript goes with its summary.
+    whole: bool,
 }
 
 /// R1, R2: a request for `question` within `max_chars` characters; none when the question alone is longer.
@@ -74,6 +76,7 @@ pub fn begin<'a>(
         max_chars,
         taken: 0,
         full: false,
+        whole: false,
     })
 }
 
@@ -87,7 +90,7 @@ impl Building<'_> {
         if !has_something(call) {
             return Offer::Passed;
         }
-        let block = block(self.labels, self.taken + 1, call);
+        let block = block(self.labels, self.taken + 1, call, self.whole);
         let grown = self.length + 2 + block.chars().count();
         if grown > self.max_chars {
             self.full = true;
@@ -123,6 +126,17 @@ pub fn ask(labels: &AskLabels, question: &str, calls: &[Call], max_chars: usize)
     Some(building.finish(left))
 }
 
+/// R6: the request for `question` about `call` alone: its block with its summary and its transcript when that fits,
+/// else as R1 and R2 build it.
+pub fn ask_one(labels: &AskLabels, question: &str, call: &Call, max_chars: usize) -> Option<Asked> {
+    let mut building = begin(labels, question, max_chars)?;
+    building.whole = true;
+    if building.offer(call) == Offer::Carried {
+        return Some(building.finish(0));
+    }
+    ask(labels, question, std::slice::from_ref(call), max_chars)
+}
+
 /// R1: a call says something when it has a summary, My notes or a transcript line.
 pub fn has_something(call: &Call) -> bool {
     call.summary.is_some_and(|s| !s.trim().is_empty())
@@ -130,8 +144,9 @@ pub fn has_something(call: &Call) -> bool {
         || !call.lines.is_empty()
 }
 
-/// R1: one call: its header, then its people, agenda, My notes, and its summary, or its transcript when it has none.
-fn block(labels: &AskLabels, n: usize, call: &Call) -> String {
+/// R1: one call: its header, then its people, agenda, My notes, and its summary, or its transcript when it has none;
+/// R6: with `whole`, its summary and then its transcript.
+fn block(labels: &AskLabels, n: usize, call: &Call, whole: bool) -> String {
     let mut out = vec![format!(
         "{}: {} ({}, {} {})",
         labels.call.replace("{0}", &n.to_string()),
@@ -149,17 +164,17 @@ fn block(labels: &AskLabels, n: usize, call: &Call) -> String {
     if let Some(notes) = trimmed_notes(call.my_notes) {
         out.push(format!("{}:\n{notes}", labels.my_notes));
     }
-    match call.summary.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(summary) => out.push(format!("{}:\n{summary}", labels.summary)),
-        None if !call.lines.is_empty() => {
-            let lines: Vec<String> = call
-                .lines
-                .iter()
-                .map(|l| format!("{} ({}): {}", l.speaker, clock(l.start_ms), l.text))
-                .collect();
-            out.push(format!("{}:\n{}", labels.transcript, lines.join("\n")));
-        }
-        None => {}
+    let summary = call.summary.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(summary) = summary {
+        out.push(format!("{}:\n{summary}", labels.summary));
+    }
+    if (summary.is_none() || whole) && !call.lines.is_empty() {
+        let lines: Vec<String> = call
+            .lines
+            .iter()
+            .map(|l| format!("{} ({}): {}", l.speaker, clock(l.start_ms), l.text))
+            .collect();
+        out.push(format!("{}:\n{}", labels.transcript, lines.join("\n")));
     }
     out.join("\n")
 }

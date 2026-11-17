@@ -1,0 +1,159 @@
+{
+  "rules": [
+    "R3"
+  ],
+  "cases": [
+    {
+      "name": "the title holds the text, ignoring case",
+      "collections": [
+        {
+          "id": "collection-1",
+          "rules": [
+            {
+              "kind": "title",
+              "text": "Demo"
+            }
+          ]
+        }
+      ],
+      "title": "Product demo with Acme",
+      "people": [],
+      "expected": "collection-1"
+    },
+    {
+      "name": "ё and е are one letter, as search takes them",
+      "collections": [
+        {
+          "id": "collection-1",
+          "rules": [
+            {
+              "kind": "title",
+              "text": "ежегодный"
+            }
+          ]
+        }
+      ],
+      "title": "Ёжегодный обзор",
+      "people": [],
+      "expected": "collection-1"
+    },
+    {
+      "name": "a person is one of the call's people, ignoring case",
+      "collections": [
+        {
+          "id": "collection-1",
+          "rules": [
+            {
+              "kind": "person",
+              "text": "ana ruiz"
+            }
+          ]
+        }
+      ],
+      "title": "Sync",
+      "people": [
+        "Ana Ruiz",
+        "Bob"
+      ],
+      "expected": "collection-1"
+    },
+    {
+      "name": "a person rule needs the whole name",
+      "collections": [
+        {
+          "id": "collection-1",
+          "rules": [
+            {
+              "kind": "person",
+              "text": "Ana"
+            }
+          ]
+        }
+      ],
+      "title": "Sync",
+      "people": [
+        "Ana Ruiz"
+      ],
+      "expected": null
+    },
+    {
+      "name": "an @ rule is the domain of a person's address, or one under it",
+      "collections": [
+        {
+          "id": "collection-1",
+          "rules": [
+            {
+              "kind": "person",
+              "text": "@acme.com"
+            }
+          ]
+        }
+      ],
+      "title": "Sync",
+      "people": [
+        "ana@eu.acme.com"
+      ],
+      "expected": "collection-1"
+    },
+    {
+      "name": "a domain that only ends alike is another",
+      "collections": [
+        {
+          "id": "collection-1",
+          "rules": [
+            {
+              "kind": "person",
+              "text": "@acme.com"
+            }
+          ]
+        }
+      ],
+      "title": "Sync",
+      "people": [
+        "bob@notacme.com",
+        "acme.com"
+      ],
+      "expected": null
+    },
+    {
+      "name": "the first collection in the user's order wins",
+      "collections": [
+        {
+          "id": "collection-2",
+          "rules": [
+            {
+              "kind": "title",
+              "text": "sync"
+            }
+          ]
+        },
+        {
+          "id": "collection-1",
+          "rules": [
+            {
+              "kind": "title",
+              "text": "weekly"
+            }
+          ]
+        }
+      ],
+      "title": "Weekly sync",
+      "people": [],
+      "expected": "collection-2"
+    },
+    {
+      "name": "a collection without rules takes nothing",
+      "collections": [
+        {
+          "id": "collection-1",
+          "rules": []
+        }
+      ],
+      "title": "Anything",
+      "people": [
+        "Ana"
+      ],
+      "expected": null
+    }
+  ]
+}

@@ -5,6 +5,12 @@
   "calendar": [
     "mac"
   ],
+  "collections": [
+    "mac"
+  ],
+  "import": [
+    "mac"
+  ],
   "mac-capture": [
     "windows"
   ],
@@ -16,6 +22,9 @@
   ],
   "mac-transcript": [
     "windows"
+  ],
+  "marks": [
+    "mac"
   ],
   "mascot": [
     "mac"
@@ -39,6 +48,9 @@
     "mac"
   ],
   "summary": [
+    "mac"
+  ],
+  "vocabulary": [
     "mac"
   ],
   "webhook": [
