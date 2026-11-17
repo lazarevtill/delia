@@ -50,6 +50,8 @@ struct IslandActions {
     @ObservationIgnored private var cardSent = false
     /// The island's outline in its panel's coordinates, which the view draws and the pointer is tracked in; nil while hidden.
     private(set) var outline: IslandGeometry?
+    /// How often the island has closed, so the view draws each closed shape afresh, with nothing left of the opening spring.
+    private(set) var closings = 0
 
     init(presence: PresenceConfig, actions: IslandActions, makeView: @escaping (IslandController) -> AnyView) {
         self.presence = presence; self.actions = actions; self.makeView = makeView
@@ -194,19 +196,21 @@ struct IslandActions {
         if chosen == nil { chosen = chooseScreen(pointer: phase == .rest ? nil : pointer(), screens: all) }
         guard let chosen, let form else { return }
         screen = chosen
-        // The panel holds both forms of the state, so the shape springs inside it; only the shape takes the pointer.
-        let frame = islandPanelFrame(phase, on: chosen, sizes: presence.island)
+        // Open, the panel holds both forms, so the shape springs open inside it; closed, it is the closed form at once, so
+        // it takes no click and hides nothing beyond what it draws. Only the drawn outline takes the pointer.
+        let frame = islandPanelFrame(phase, open: hoverCardVisible, on: chosen, sizes: presence.island)
         var shape = islandGeometry(form, on: chosen, sizes: presence.island)
         shape.rect = shape.rect.offsetBy(dx: -frame.minX, dy: -frame.minY)
         if outline != shape { outline = shape }
-        (panel.contentView as? IslandHostView)?.hoverRect = shape.rect
         panel.setFrame(frame, display: true)
+        (panel.contentView as? IslandHostView)?.outline = shape
     }
     /// The island opens or closes: its shape and the pointer's area change with it, and the app hears of each change once.
     private func cardChanged() {
         let now = hoverCardVisible
         guard now != cardSent else { return }
         cardSent = now
+        if !now { closings += 1 }
         place(keepScreen: true)
         hoverCardChanged(now)
     }

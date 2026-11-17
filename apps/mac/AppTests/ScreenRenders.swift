@@ -196,7 +196,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 // open, the peek at rest, recording, paused and notes ready, over a light and a dark stand-in desktop whose menu bar has a
 // menu left of the notch and icons right of it, with the hardware notch drawn above everything, as the hardware hides
 // what is under it, as `island-<state>[-open]-<scheme>.png`. The island's own panel is placed off screen; its real view is
-// drawn in a window of the test process, with stand-in levels, so nothing records. `DELIA_SCREENS_LANG=ru` as above.
+// drawn in a window of the test process, with stand-in levels, so nothing records. `DELIA_SCREENS_LANG=ru` or `es` as above.
 @MainActor @Test(.timeLimit(.minutes(3))) func renderTheIslandForAPersonToLookAt() async throws {
     guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
     if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] { // as above, never saved
@@ -207,7 +207,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     defer { try? FileManager.default.removeItem(at: root) }
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let rt = try await runtime(root, "island")
-    let language = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "-ru" : ""
+    let language = Locale.preferredLanguages.first.map { $0.hasPrefix("en") ? "" : "-" + $0.prefix(2) } ?? ""
     let builtIn = AudioDevice(uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone", transport: "bltn", inputStreams: 1, aggregate: false)
     let microphones = MicrophoneList(limit: 4, read: { AudioDevices(all: [builtIn], defaultInput: builtIn) })
     let p = rt.mascot.presence // notes ready stays until it is drawn
@@ -224,7 +224,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     let start = Int64(Date().timeIntervalSince1970 * 1000) - 65_000, line = "Great. Then the only open question is the pricing page."
     func shoot(_ name: String) async throws {
         island.visibilityChanged(true)
-        let frame = islandPanelFrame(island.phase, on: screen, sizes: presence.island)
+        let frame = islandPanelFrame(island.phase, open: island.hoverCardVisible, on: screen, sizes: presence.island)
         for (scheme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let light = scheme == "light"
             let view = ZStack(alignment: .top) {

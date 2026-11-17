@@ -12,16 +12,13 @@ struct IslandView: View {
     let colours: BrandColours
     /// The chosen microphone's line on the open resting island.
     var microphone: MicrophoneLine? = nil
-    /// Tests render Increase Contrast and Reduce Motion through these; the app reads the accessibility settings. A window
-    /// off screen never runs an animation's frames, and until a spring has run them it holds back the next changes.
+    /// Tests render Increase Contrast through this; the app reads the accessibility setting.
     var increasedContrast: Bool? = nil
-    var reducedMotion: Bool? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var sizes: IslandSizes { island.presence.island }
     private var strong: Bool { increasedContrast ?? (contrast == .increased) }
-    private var still: Bool { reducedMotion ?? reduceMotion }
     private var secondary: Color { strong ? .white : Color(white: 0.55) }
     private var red: Color { hexColor(colours.tokens.dark.recording) }
     private var spring: Animation { .spring(response: Double(sizes.springResponseMs) / 1000, dampingFraction: sizes.springDamping) }
@@ -43,17 +40,19 @@ struct IslandView: View {
 
     var body: some View {
         if let outline = island.outline, let form = island.form {
-            // Width, height and corners spring together as one shape; under Reduce Motion it changes at once. Only the shape
-            // and its mask animate, so the content that leaves goes at once, and with it a closed card's work (its
-            // microphone read, its clocks).
-            let shape = IslandShape(outline), motion = still ? nil : spring
+            // Opening, width, height and corners spring together as one shape. Closing, and under Reduce Motion, it changes
+            // at once, as the panel shrinks to it, so nothing outside the closed island takes a click. Only the shape and its
+            // mask animate, so the content that leaves goes at once, and with it a closed card's work (its microphone
+            // read, its clocks).
+            let opening = form == .open || form == .openRecording
+            let shape = IslandShape(outline), motion = reduceMotion || !opening ? nil : spring
             ZStack(alignment: .top) {
-                shape.fill(Color.black).animation(motion, value: outline)
+                shape.fill(Color.black).animation(motion, value: outline).id(island.closings)
                 Group {
-                    if form == .open || form == .openRecording { open(outline) } else { small(outline) }
+                    if opening { open(outline) } else { small(outline) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .mask { shape.animation(motion, value: outline) }
+                .mask { shape.animation(motion, value: outline).id(island.closings) }
             }
             .environment(\.colorScheme, .dark) // always dark, whatever the system appearance
         }
@@ -61,7 +60,7 @@ struct IslandView: View {
 
     /// New content fades in, with the spring or, under Reduce Motion, a short fade, which is then all that moves.
     private var arrival: AnyTransition {
-        .asymmetric(insertion: .opacity.animation(still ? .easeOut(duration: Double(island.presence.hoverCardTransitionMs) / 1000) : spring),
+        .asymmetric(insertion: .opacity.animation(reduceMotion ? .easeOut(duration: Double(island.presence.hoverCardTransitionMs) / 1000) : spring),
                     removal: .identity)
     }
 

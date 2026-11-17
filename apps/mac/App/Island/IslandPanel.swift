@@ -1,7 +1,7 @@
 // The notch island's window (Mac design 6): a borderless, non-activating panel that never becomes key, on every
 // Space and over full-screen apps, with its own tracking area so hovering works without the panel being key. It is not
 // opaque and leaves `ignoresMouseEvents` unset, so the window server sends its clear pixels' clicks to the window
-// below: around the island's shape, which springs inside it (recording R42).
+// below. It is the size of the island's closed form, and grows to hold the open form only while open (recording R42).
 
 import AppKit
 import SwiftUI
@@ -27,11 +27,11 @@ final class IslandHostingView: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Hosts the SwiftUI island and reports the pointer entering and leaving its shape, whichever window is key.
+/// Hosts the SwiftUI island and reports the pointer entering and leaving its drawn outline, whichever window is key.
 final class IslandHostView: NSView {
     var hoverChanged: (Bool) -> Void = { _ in }
-    /// The island's shape in this view's coordinates, where the pointer counts as over it; none until it is placed.
-    var hoverRect: NSRect? { didSet { if hoverRect != oldValue { updateTrackingAreas() } } }
+    /// The island's outline in this view's coordinates, the one the view draws; none until it is placed.
+    var outline: IslandGeometry? { didSet { if outline != oldValue { updateTrackingAreas() } } }
     private var tracking: NSTrackingArea?
     init(_ content: NSView) {
         super.init(frame: .zero)
@@ -41,18 +41,23 @@ final class IslandHostView: NSView {
                                      content.topAnchor.constraint(equalTo: topAnchor), content.bottomAnchor.constraint(equalTo: bottomAnchor)])
     }
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
+    /// Whether `point`, in this view's coordinates, is on the drawn outline: its ears are, its clear corners are not.
+    func covers(_ point: NSPoint) -> Bool {
+        guard let outline else { return false }
+        return IslandShape(outline).path(in: bounds).contains(CGPoint(x: point.x, y: bounds.maxY - point.y)) // the shape's y runs down
+    }
+    /// One area over the outline's bounds, ears included, which also reports moves, so the outline itself decides.
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
         tracking = nil
-        guard let rect = hoverRect else { return }
-        // A pointer already inside the new shape is told when it leaves; one outside, when it enters.
-        let inside = window.map { rect.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false
-        let area = NSTrackingArea(rect: rect, options: inside ? [.mouseEnteredAndExited, .activeAlways, .assumeInside] : [.mouseEnteredAndExited, .activeAlways],
+        guard let outline else { return }
+        let area = NSTrackingArea(rect: outline.rect.insetBy(dx: -outline.ear, dy: 0), options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways],
                                   owner: self, userInfo: nil)
         addTrackingArea(area); tracking = area
     }
-    override func mouseEntered(with event: NSEvent) { hoverChanged(true) }
+    override func mouseEntered(with event: NSEvent) { hoverChanged(covers(convert(event.locationInWindow, from: nil))) }
+    override func mouseMoved(with event: NSEvent) { hoverChanged(covers(convert(event.locationInWindow, from: nil))) }
     override func mouseExited(with event: NSEvent) { hoverChanged(false) }
 }
 
@@ -140,10 +145,10 @@ func islandGeometry(_ form: IslandForm, on screen: ScreenInfo, sizes: IslandSize
                           ear: small ? sizes.earPoints : 0, top: small ? 0 : sizes.earPoints, bottom: small ? sizes.cornerPoints : sizes.openCornerPoints)
 }
 
-/// The panel for a state: its closed and open forms with their ears, so the island grows and shrinks inside it; none
-/// while hidden.
-func islandPanelFrame(_ phase: IslandController.Phase, on screen: ScreenInfo, sizes: IslandSizes) -> CGRect {
-    [false, true].compactMap { islandForm(phase, open: $0) }.reduce(CGRect.null) { frame, form in
+/// The panel for a state: its closed form with its ears, and while open its open form too, so the island springs open
+/// inside it; none while hidden. Closed, the panel is no larger than what it draws, so being covered is seen as covered.
+func islandPanelFrame(_ phase: IslandController.Phase, open: Bool, on screen: ScreenInfo, sizes: IslandSizes) -> CGRect {
+    (open ? [false, true] : [false]).compactMap { islandForm(phase, open: $0) }.reduce(CGRect.null) { frame, form in
         let outline = islandGeometry(form, on: screen, sizes: sizes)
         return frame.union(outline.rect.insetBy(dx: -outline.ear, dy: 0))
     }

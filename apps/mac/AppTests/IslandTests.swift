@@ -35,7 +35,7 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
 
 // spec: recording R40 R42: the Mac island is one shape out of the top of the screen: the rect of its body, with ears
 // while small and convex top corners when open, on a screen with a notch and as a pill at the top centre of one without;
-// its panel holds both forms of its state, ears included; and its screen
+// its panel is the closed form with its ears, and only while open holds the open form too; and its screen
 @Test func theIslandsShapeGrowsOutOfTheNotch() {
     #expect(islandGeometry(.peek, on: notched, sizes: sizes) == IslandGeometry(rect: CGRect(x: 618, y: 950, width: 276, height: 32), ear: 14, top: 0, bottom: 14))
     #expect(islandGeometry(.compact, on: notched, sizes: sizes) == IslandGeometry(rect: CGRect(x: 580, y: 950, width: 352, height: 32), ear: 14, top: 0, bottom: 14))
@@ -51,13 +51,17 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     // Open is never narrower than compact, under a wide notch too.
     let wide = ScreenInfo(id: 5, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGRect(x: 556, y: 950, width: 400, height: 32), builtin: true)
     #expect(islandGeometry(.open, on: wide, sizes: sizes).rect == CGRect(x: 480, y: 816, width: 552, height: 166))
-    // The panel holds the state's closed and open forms with their ears, so the shape springs inside it.
-    #expect(islandPanelFrame(.rest, on: notched, sizes: sizes) == CGRect(x: 526, y: 816, width: 460, height: 166))
+    // The panel is the closed form with its ears; only while open does it hold the open form too, so the shape springs open
+    // inside it, and when it closes the panel is small again at once.
     let recording = IslandController.Phase.recording(RecordingSummary(noteID: "r", startMs: 0))
-    #expect(islandPanelFrame(recording, on: notched, sizes: sizes) == CGRect(x: 526, y: 786, width: 460, height: 196))
-    #expect(islandPanelFrame(recording, on: wide, sizes: sizes) == CGRect(x: 466, y: 786, width: 580, height: 196))
-    #expect(islandPanelFrame(.ready(noteID: "n"), on: plain, sizes: sizes) == CGRect(x: 2562, y: 1274, width: 460, height: 166))
-    #expect(islandPanelFrame(.hidden, on: notched, sizes: sizes).isNull)
+    #expect(islandPanelFrame(.rest, open: false, on: notched, sizes: sizes) == CGRect(x: 604, y: 950, width: 304, height: 32))
+    #expect(islandPanelFrame(.rest, open: true, on: notched, sizes: sizes) == CGRect(x: 526, y: 816, width: 460, height: 166))
+    #expect(islandPanelFrame(recording, open: false, on: notched, sizes: sizes) == CGRect(x: 566, y: 950, width: 380, height: 32))
+    #expect(islandPanelFrame(recording, open: true, on: notched, sizes: sizes) == CGRect(x: 526, y: 786, width: 460, height: 196))
+    #expect(islandPanelFrame(recording, open: true, on: wide, sizes: sizes) == CGRect(x: 466, y: 786, width: 580, height: 196))
+    #expect(islandPanelFrame(.ready(noteID: "n"), open: false, on: plain, sizes: sizes) == CGRect(x: 2698, y: 1416, width: 188, height: 24))
+    #expect(islandPanelFrame(.ready(noteID: "n"), open: true, on: plain, sizes: sizes) == CGRect(x: 2562, y: 1274, width: 460, height: 166))
+    #expect(islandPanelFrame(.hidden, open: false, on: notched, sizes: sizes).isNull)
     #expect(chooseScreen(pointer: CGPoint(x: 2000, y: 100), screens: [notched, plain])?.id == 2)
     #expect(chooseScreen(pointer: nil, screens: [plain, notched])?.id == 1)
     #expect(chooseScreen(pointer: nil, screens: [plain])?.id == 2)
@@ -79,6 +83,23 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     #expect(open.contains(CGPoint(x: 230, y: 0.5)) && open.contains(CGPoint(x: 1, y: 80)))
     #expect(!open.contains(CGPoint(x: 1, y: 1)) && !open.contains(CGPoint(x: 459, y: 1))) // convex top corners
     #expect(!open.contains(CGPoint(x: 3, y: 163)) && open.contains(CGPoint(x: 22, y: 163))) // its bottom corners
+}
+
+// spec: recording R42: the pointer is over the island only on its drawn outline: its ears count, the clear corners under
+// them and the open island's round corners do not; the tracking area covers the ears, and reports moves inside it too
+@MainActor @Test func thePointerCountsOnlyOverTheDrawnOutline() {
+    let host = IslandHostView(NSView())
+    host.frame = CGRect(x: 0, y: 0, width: 304, height: 32) // the peek's panel, ears included
+    host.outline = IslandGeometry(rect: CGRect(x: 14, y: 0, width: 276, height: 32), ear: 14, top: 0, bottom: 14)
+    // In AppKit's coordinates, y up: the screen's top edge is at y 32.
+    #expect(host.covers(NSPoint(x: 12, y: 31)) && host.covers(NSPoint(x: 292, y: 31))) // the ears, at the top edge
+    #expect(!host.covers(NSPoint(x: 2, y: 20)) && !host.covers(NSPoint(x: 302, y: 20))) // under them, clear
+    #expect(!host.covers(NSPoint(x: 15, y: 1)) && host.covers(NSPoint(x: 152, y: 16))) // a round bottom corner, and the middle
+    #expect(host.trackingAreas.map(\.rect) == [host.bounds] && host.trackingAreas.allSatisfy { $0.options.contains(.mouseMoved) })
+    host.frame = CGRect(x: 0, y: 0, width: 460, height: 166)
+    host.outline = IslandGeometry(rect: CGRect(x: 0, y: 0, width: 460, height: 166), ear: 0, top: 14, bottom: 22)
+    #expect(!host.covers(NSPoint(x: 1, y: 165)) && !host.covers(NSPoint(x: 3, y: 3)) && host.covers(NSPoint(x: 230, y: 165))) // round corners
+    #expect(host.trackingAreas.map(\.rect) == [host.bounds])
 }
 
 // spec: recording R40: on the Mac, recording wins over notes-ready, a new recording chooses its screen again while the
@@ -392,9 +413,10 @@ private func coral(_ p: [UInt8]) -> Bool { p[3] == 255 && p[0] > 200 && p[1] > 1
 }
 
 // spec: recording R42: on the Mac, the window server sends the resting island only the pointer over its peek; beside and
-// under the peek, though inside its panel, a click reaches the window below. Open, the whole panel takes it, its menu-bar
-// row too. Read with `windowNumber(at:)`, the window a mouse-down there would hit, on a stand-in notch on the main screen;
-// no event is sent. A locked screen covers every window, so then the hits cannot be read and only the drawing above holds.
+// under it a click reaches the window below. Open, the whole panel takes it, its menu-bar row too, and once the pointer
+// leaves, the next click beside or under the peek is not Delia's. Read with `windowNumber(at:)`, the window a mouse-down
+// there would hit, on a stand-in notch on the main screen; no event is sent. A locked screen covers every window, so then
+// the hits cannot be read and only the drawing above holds.
 @MainActor @Test(.timeLimit(.minutes(1))) func theRestingIslandTakesOnlyThePointerOverItsShape() async throws {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let (art, colours) = try brand()
@@ -407,8 +429,8 @@ private func coral(_ p: [UInt8]) -> Bool { p[3] == 255 && p[0] > 200 && p[1] > 1
     island.keepAtRest(true)
     defer { island.keepAtRest(false) }
     island.visibilityChanged(true)
-    let frame = islandPanelFrame(.rest, on: screen, sizes: sizes)
-    let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.frame == frame }) // this island's, not another test's
+    let closed = islandPanelFrame(.rest, open: false, on: screen, sizes: sizes), open = islandPanelFrame(.rest, open: true, on: screen, sizes: sizes)
+    let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.frame == closed }) // this island's, not another test's
     func hits(_ x: CGFloat, _ y: CGFloat) -> Bool {
         panel.displayIfNeeded()
         return NSWindow.windowNumber(at: NSPoint(x: x, y: y), belowWindowWithWindowNumber: 0) == panel.windowNumber
@@ -416,15 +438,31 @@ private func coral(_ p: [UInt8]) -> Bool { p[3] == 255 && p[0] > 200 && p[1] > 1
     // The test process's occlusion state is not kept up to date, so the lock is read from the session.
     guard (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool != true else { return }
     try await until { hits(notch.midX, notch.midY) } // once the window server has its pixels
-    let besidePeek = stride(from: frame.minX + 2, through: notch.minX - 42, by: 4).map { (x: $0, y: notch.midY) }
-        + stride(from: notch.maxX + 42, through: frame.maxX - 2, by: 4).map { (x: $0, y: notch.midY) }
-    let underPeek = stride(from: frame.minX + 30, through: frame.maxX - 30, by: 20).map { (x: $0, y: notch.minY - 60) }
+    let besidePeek = stride(from: open.minX + 2, through: notch.minX - 42, by: 4).map { (x: $0, y: notch.midY) }
+        + stride(from: notch.maxX + 42, through: open.maxX - 2, by: 4).map { (x: $0, y: notch.midY) }
+    let underPeek = stride(from: open.minX + 30, through: open.maxX - 30, by: 20).map { (x: $0, y: notch.minY - 60) }
     #expect(hits(notch.midX, notch.midY) && hits(notch.minX - 19, notch.midY)) // the notch and the mascot's band
     #expect(!besidePeek.contains { hits($0.x, $0.y) } && !underPeek.contains { hits($0.x, $0.y) })
     island.pointerInside(true)
+    #expect(panel.frame == open)
     try await until { besidePeek.allSatisfy { hits($0.x, $0.y) } && underPeek.allSatisfy { hits($0.x, $0.y) } } // once it has sprung open
     #expect(besidePeek.allSatisfy { hits($0.x, $0.y) } && underPeek.allSatisfy { hits($0.x, $0.y) })
-    #expect(!hits(frame.minX - 8, notch.midY) && !hits(frame.maxX + 8, notch.midY)) // beside the open panel: what is below
+    #expect(!hits(open.minX - 8, notch.midY) && !hits(open.maxX + 8, notch.midY)) // beside the open panel: what is below
+    // Closing gives the clicks back at once, with no spring: the panel is the closed form, and the window server has it and
+    // its clear pixels by its next turn, long before a spring of `springResponseMs` could have closed.
+    let shut = ContinuousClock.now
+    island.pointerInside(false)
+    #expect(panel.frame == closed)
+    func closedNow() -> Bool { !(besidePeek + underPeek).contains { hits($0.x, $0.y) } && hits(notch.midX, notch.midY) }
+    while !closedNow(), ContinuousClock.now < shut + .milliseconds(100) { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(closedNow(), "\(ContinuousClock.now - shut)")
+    // And it stays closed: nothing of the opening spring carries on past the close.
+    var reopened: [Duration] = []
+    while ContinuousClock.now < shut + .milliseconds(2 * sizes.springResponseMs) {
+        if !closedNow() { reopened.append(ContinuousClock.now - shut) }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(reopened.isEmpty, "\(reopened)")
 }
 
 /// A microphone reader the test holds, as a slow sound system: each read takes up to 400 ms and stops early once its
@@ -457,8 +495,7 @@ private final class SlowReads: @unchecked Sendable {
     let reads = SlowReads(AudioDevices(all: [builtIn], defaultInput: builtIn))
     let list = MicrophoneList(limit: 4, read: { reads.read() })
     let island = IslandController(presence: presence, actions: IslandActions(),
-        makeView: { AnyView(IslandView(island: $0, art: art, colours: colours, microphone: MicrophoneLine(list: list, settings: settings),
-                                       reducedMotion: true)) }) // off screen, without the spring whose frames never run there
+        makeView: { AnyView(IslandView(island: $0, art: art, colours: colours, microphone: MicrophoneLine(list: list, settings: settings))) })
     island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)] }
     island.pointer = { nil }
     island.keepAtRest(true)
@@ -474,6 +511,46 @@ private final class SlowReads: @unchecked Sendable {
     island.pointerInside(true)
     try await until { list.devices.all == [builtIn] }
     #expect(list.devices.all == [builtIn] && reads.counts.most == 1)
+}
+
+// spec: recording R42: on the Mac, with the spring and frames drawn on screen, the pointer leaving or the island being
+// covered while it springs open ends the open island's microphone read at once, and nothing of it runs after: no read
+// ends, none starts, nothing is shown and nothing is scheduled. A stand-in notch on the main screen, a slow reader, no
+// input; a locked screen draws no frames, so then only the off-screen test above holds.
+@MainActor @Test(.timeLimit(.minutes(1))) func leavingOrCoveringTheIslandWhileItSpringsOpenEndsItsWork() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let settings = try AppRuntime(dir: dir).appSettings, (art, colours) = try brand()
+    let builtIn = AudioDevice(uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone", transport: "bltn", inputStreams: 1, aggregate: false)
+    let reads = SlowReads(AudioDevices(all: [builtIn], defaultInput: builtIn))
+    let list = MicrophoneList(limit: 4, read: { reads.read() })
+    let island = IslandController(presence: presence, actions: IslandActions(),
+        makeView: { AnyView(IslandView(island: $0, art: art, colours: colours, microphone: MicrophoneLine(list: list, settings: settings))) })
+    let main = try #require(NSScreen.screens.first).frame
+    // Clear of the stand-in notch of the test above, which may run at the same time.
+    island.screens = { [ScreenInfo(id: 1, frame: main, notch: CGRect(x: main.minX + 900, y: main.minY + 300, width: 200, height: 32), builtin: true)] }
+    island.pointer = { nil }
+    island.keepAtRest(true)
+    defer { island.keepAtRest(false) }
+    island.visibilityChanged(true)
+    guard (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool != true else { return }
+    // The pointer leaves while it springs open: the read its open card started is cancelled.
+    island.pointerInside(true)
+    try await until { reads.counts.started == 1 }
+    island.pointerInside(false)
+    try await until { reads.counts.running == 0 && !list.scanning }
+    #expect(reads.counts.cancelled == 1 && !list.scanning, "\(reads.counts)")
+    // It is covered while it springs open: the same.
+    island.pointerInside(true)
+    try await until { reads.counts.started == 2 }
+    island.visibilityChanged(false)
+    try await until { reads.counts.running == 0 && !list.scanning }
+    #expect(reads.counts.cancelled == 2 && !island.hoverCardVisible, "\(reads.counts)")
+    // Longer than a read and the spring: nothing ended, started or showed after.
+    try await Task.sleep(for: .milliseconds(900))
+    let after = reads.counts
+    #expect(after.started == 2 && after.running == 0 && after.cancelled == 2 && list.devices == AudioDevices() && !list.scanning
+            && !island.scheduled, "\(after)")
 }
 
 // spec: recording R42: on the Mac, a Record from the resting card that fails shows the window once, on Home, where Home
