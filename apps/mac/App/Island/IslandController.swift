@@ -1,6 +1,6 @@
 // What the island shows and when (Mac design 6): recording, then notes-ready, then at rest at the notch (recording R42),
-// or hidden with the view tree removed while rest is off. The app feeds it state; it never starts anything by itself
-// (recording R26).
+// or hidden with the view tree removed while rest is off; each in its form, open under the pointer. The app feeds it
+// state; it never starts anything by itself (recording R26).
 
 import AppKit
 import DeliaAudio
@@ -14,7 +14,7 @@ struct IslandActions {
     var resume: () -> Void = {}
     /// Opens the note with this id in the window; nil opens the window as it is.
     var open: (String?) -> Void = { _ in }
-    /// The resting card's Record: the app's own Record, as Home's (recording R25, R26).
+    /// The open resting island's Record: the app's own Record, as Home's (recording R25, R26).
     var record: () -> Void = {}
 }
 
@@ -48,16 +48,19 @@ struct IslandActions {
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var screenObserver: NSObjectProtocol?
     @ObservationIgnored private var cardSent = false
-    // Layout sizes of the brand art, in points; the timings are configuration.
-    let side: CGFloat = 76, pillGap: CGFloat = 8, pillHeight: CGFloat = 24, cardHeight: CGFloat = 132
+    /// The island's outline in its panel's coordinates, which the view draws and the pointer is tracked in; nil while hidden.
+    private(set) var outline: IslandGeometry?
 
     init(presence: PresenceConfig, actions: IslandActions, makeView: @escaping (IslandController) -> AnyView) {
         self.presence = presence; self.actions = actions; self.makeView = makeView
     }
     var hasPanel: Bool { panel != nil }
     var recording: RecordingSummary? { if case .recording(let s) = phase { s } else { nil } }
-    var hoverCardVisible: Bool { hovering && visible && (recording != nil || phase == .rest) }
-    /// The mascot may move only while she shows: at rest only in the open card (recording R42).
+    var hoverCardVisible: Bool { hovering && visible && phase != .hidden }
+    var form: IslandForm? { islandForm(phase, open: hoverCardVisible) }
+    /// The top row: the notch, or its stand-in on a screen without one.
+    var row: CGRect? { screen.map { islandRow(on: $0, sizes: presence.island) } }
+    /// The mascot may move only while she shows: at rest, a still drawing in the peek until the island opens (recording R42).
     var mascotVisible: Bool { visible && (phase != .rest || hoverCardVisible) }
     /// A level read or a hide is pending; never at rest.
     var scheduled: Bool { levelTask != nil || hideTask != nil }
@@ -111,7 +114,7 @@ struct IslandActions {
         watchScreens()
         if phase == .hidden || phase == .rest { hide() }
     }
-    /// The resting card's Record; hovering alone never calls it (recording R26).
+    /// The open resting island's Record; hovering alone never calls it (recording R26).
     func record() { if phase == .rest { actions.record() } }
     /// Pause while running or resuming (a Pause wins over a Resume still reopening), Resume only while paused.
     func togglePause() {
@@ -165,7 +168,7 @@ struct IslandActions {
         observers.removeAll()
         panel?.orderOut(nil)
         panel?.contentView = nil
-        panel = nil; screen = nil; sources = []; levelsUnavailable = false
+        panel = nil; screen = nil; outline = nil; sources = []; levelsUnavailable = false
         hovering = false; visible = false
         watchScreens()
         cardChanged()
@@ -189,14 +192,17 @@ struct IslandActions {
         var chosen: ScreenInfo?
         if keepScreen, phase != .rest, let id = screen?.id { chosen = all.first { $0.id == id } }
         if chosen == nil { chosen = chooseScreen(pointer: phase == .rest ? nil : pointer(), screens: all) }
-        guard let chosen else { return }
+        guard let chosen, let form else { return }
         screen = chosen
-        let frame = phase == .rest && !hoverCardVisible ? chosen.notch ?? .zero
-            : islandFrame(on: chosen, side: side, pillGap: pillGap, pillHeight: pillHeight, cardHeight: hoverCardVisible ? cardHeight : 0,
-                          cardWidth: presence.hoverCardMinWidthPoints)
+        // The panel holds both forms of the state, so the shape springs inside it; only the shape takes the pointer.
+        let frame = islandPanelFrame(phase, on: chosen, sizes: presence.island)
+        var shape = islandGeometry(form, on: chosen, sizes: presence.island)
+        shape.rect = shape.rect.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        if outline != shape { outline = shape }
+        (panel.contentView as? IslandHostView)?.hoverRect = shape.rect
         panel.setFrame(frame, display: true)
     }
-    /// The card opens or closes: the panel grows or shrinks with it, and the app hears of each change once.
+    /// The island opens or closes: its shape and the pointer's area change with it, and the app hears of each change once.
     private func cardChanged() {
         let now = hoverCardVisible
         guard now != cardSent else { return }

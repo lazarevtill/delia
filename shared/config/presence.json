@@ -9,7 +9,7 @@
   "readyHideMs": 4000,
   "hoverCardTransitionMs": 150,
   "readyFadeMs": 600,
-  "mascotPoints": 24,
-  "hoverCardMinWidthPoints": 280,
+  "mascotPoints": 22,
+  "island": {"peekSidePoints": 38, "compactSidePoints": 76, "pillGapPoints": 8, "pillHeightPoints": 24, "openWidthPoints": 460, "openHeightPoints": 166, "recordingOpenHeightPoints": 204, "earPoints": 14, "cornerPoints": 14, "openCornerPoints": 22, "springResponseMs": 500, "springDamping": 0.72, "cardMascotPoints": 56, "cardCornerPoints": 20, "cardPaddingPoints": 16, "cardInsetPoints": 10},
   "pill": {"restLengthDip": 44, "restThicknessDip": 8, "restAlpha": 0.28, "restOutlineDip": 1.2, "restOutlineAlpha": 0.42, "openThicknessDip": 34, "openAlpha": 0.94, "openOutlineDip": 1, "openOutlineAlpha": 0.16, "edgeDip": 2, "zoneDip": 14, "gapDip": 4, "buttonDip": 28, "hoverAlpha": 0.14, "pressedAlpha": 0.24, "iconDip": 15, "strokeDip": 2, "dotDip": 8, "mascotDip": 22, "clockDip": 10, "stopDip": 22, "stopAlpha": 0.16, "stopSquareDip": 8, "stopCornerDip": 2, "closeGraceMs": 250, "openMs": 180, "cardWidthDip": 240, "cardPaddingDip": 10, "cardTextDip": 11, "cardLevelDip": 3, "cardRowGapDip": 6, "cardLiveLines": 3}
 }

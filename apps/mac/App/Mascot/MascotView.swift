@@ -1,5 +1,5 @@
 // The mascot in a Canvas under a TimelineView that runs only while she turns and is visible (Mac design 6), with depth:
-// a top light, a soft highlight and a small shadow under her (docs/brand/identity.md).
+// a top light, a soft highlight, a small shadow under her and, where her caller asks, a glow (docs/brand/identity.md).
 // Her clocks are in MascotMotion; this file only draws.
 
 import SwiftUI
@@ -12,6 +12,8 @@ struct MascotView: View {
     /// False while the panel is occluded; then nothing is scheduled.
     let visible: Bool
     let label: String
+    /// A soft glow in her coral behind her, for her larger appearances on dark.
+    var glow = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var motion = MascotMotion()
 
@@ -22,6 +24,17 @@ struct MascotView: View {
             // Equatable, so a level the wave's cap holds back does not redraw her; the date matters only while she turns.
             MascotDrawing(art: art, colours: colours, presence: presence, pose: motion.pose(state), blinking: motion.blinking,
                           finished: finished, now: spinning ? context.date : .distantPast).equatable()
+        }
+        .background {
+            if glow {
+                GeometryReader { g in
+                    let coral = hexColor(colours.tokens.brand.coral)
+                    RadialGradient(stops: [.init(color: coral.opacity(0.3), location: 0), .init(color: coral.opacity(0.1), location: 0.45),
+                                           .init(color: coral.opacity(0), location: 1)], center: .center, startRadius: 0, endRadius: g.size.width * 0.75)
+                        .frame(width: g.size.width * 1.5, height: g.size.height * 1.5).position(x: g.size.width / 2, y: g.size.height * 0.6)
+                }
+                .allowsHitTesting(false)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)

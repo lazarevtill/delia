@@ -1750,6 +1750,13 @@
       "en": "Notes ready",
       "ru": "Заметки готовы"
     },
+    "island.rest-ready": {
+      "en": "Ready to record",
+      "ru": "Готова к записи",
+      "platforms": [
+        "mac"
+      ]
+    },
     "detection.prompt": {
       "en": "Meeting detected · {0}",
       "ru": "Обнаружена встреча · {0}",

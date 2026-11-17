@@ -872,6 +872,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func islandRestReady() -> String {
+        let en = "Ready to record"
+        let ru = "Готова к записи"
+        return pick(en, ru)
+    }
+
     static func islandMascotRecording() -> String {
         let en = "Delia is recording"
         let ru = "Delia записывает"

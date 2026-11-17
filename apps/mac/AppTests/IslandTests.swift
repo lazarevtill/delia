@@ -8,9 +8,13 @@ import Testing
 
 private let notched = ScreenInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGRect(x: 656, y: 950, width: 200, height: 32), builtin: true)
 private let plain = ScreenInfo(id: 2, frame: CGRect(x: 1512, y: 0, width: 2560, height: 1440), notch: nil, builtin: false)
+private let sizes = IslandSizes(peekSidePoints: 38, compactSidePoints: 76, pillGapPoints: 8, pillHeightPoints: 24, openWidthPoints: 460,
+                                openHeightPoints: 166, recordingOpenHeightPoints: 196, earPoints: 14, cornerPoints: 14, openCornerPoints: 22,
+                                springResponseMs: 500, springDamping: 0.72, cardMascotPoints: 56, cardCornerPoints: 20, cardPaddingPoints: 16,
+                                cardInsetPoints: 10)
 private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMinMs: 5000, blinkMaxMs: 8000, blinkMs: 120, readySpinMs: 1,
                                       readyCheckMs: 2, readyHideMs: 40, hoverCardTransitionMs: 150, readyFadeMs: 600, mascotPoints: 24,
-                                      hoverCardMinWidthPoints: 280)
+                                      island: sizes)
 
 /// Waits for `done`, up to 20 s, so a loaded host only waits longer; the expectation after it says what is missing.
 @MainActor private func until(_ done: () -> Bool) async throws {
@@ -18,24 +22,62 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     while !done(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
 }
 
-// spec: recording R40: the Mac island's screen, and its shape with and without a notch
-@Test func placementUsesThePointerThenTheBuiltinThenTheMenuBarDisplay() {
-    #expect(islandFrame(on: notched, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 0) == CGRect(x: 580, y: 950, width: 352, height: 32))
-    #expect(islandFrame(on: notched, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 132) == CGRect(x: 580, y: 818, width: 352, height: 164))
-    #expect(islandFrame(on: plain, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 0) == CGRect(x: 2712, y: 1416, width: 160, height: 24))
-    // The open card is at least `hoverCardMinWidthPoints` wide, about the same centre; the notch's is wider already.
-    #expect(islandFrame(on: plain, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 132, cardWidth: 280) == CGRect(x: 2652, y: 1284, width: 280, height: 156))
-    #expect(islandFrame(on: plain, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 0, cardWidth: 280).width == 160)
-    #expect(islandFrame(on: notched, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 132, cardWidth: 280) == CGRect(x: 580, y: 818, width: 352, height: 164))
+// spec: recording R40 R42: the Mac island's form for each state: the peek at rest, compact while recording or with notes
+// ready, and open under the pointer, a recording's taller
+@Test func eachStateOfTheIslandHasItsForm() {
+    let recording = IslandController.Phase.recording(RecordingSummary(noteID: "r", startMs: 0))
+    #expect(islandForm(.hidden, open: false) == nil && islandForm(.hidden, open: true) == nil)
+    #expect(islandForm(.rest, open: false) == .peek && islandForm(.rest, open: true) == .open)
+    #expect(islandForm(recording, open: false) == .compact && islandForm(recording, open: true) == .openRecording)
+    #expect(islandForm(.ready(noteID: "n"), open: false) == .compact && islandForm(.ready(noteID: "n"), open: true) == .open)
+}
+
+// spec: recording R40 R42: the Mac island is one shape out of the top of the screen: the rect of its body, with ears
+// while small and convex top corners when open, on a screen with a notch and as a pill at the top centre of one without;
+// its panel holds both forms of its state, ears included; and its screen
+@Test func theIslandsShapeGrowsOutOfTheNotch() {
+    #expect(islandGeometry(.peek, on: notched, sizes: sizes) == IslandGeometry(rect: CGRect(x: 618, y: 950, width: 276, height: 32), ear: 14, top: 0, bottom: 14))
+    #expect(islandGeometry(.compact, on: notched, sizes: sizes) == IslandGeometry(rect: CGRect(x: 580, y: 950, width: 352, height: 32), ear: 14, top: 0, bottom: 14))
+    #expect(islandGeometry(.open, on: notched, sizes: sizes) == IslandGeometry(rect: CGRect(x: 526, y: 816, width: 460, height: 166), ear: 0, top: 14, bottom: 22))
+    #expect(islandGeometry(.openRecording, on: notched, sizes: sizes) == IslandGeometry(rect: CGRect(x: 526, y: 786, width: 460, height: 196), ear: 0, top: 14, bottom: 22))
+    // Without a notch: a pill of the gap's width at the top centre, `pillHeightPoints` high whatever the menu bar's height.
+    #expect(islandGeometry(.compact, on: plain, sizes: sizes) == IslandGeometry(rect: CGRect(x: 2712, y: 1416, width: 160, height: 24), ear: 14, top: 0, bottom: 14))
+    #expect(islandGeometry(.open, on: plain, sizes: sizes).rect == CGRect(x: 2562, y: 1274, width: 460, height: 166))
+    let negative = ScreenInfo(id: 3, frame: CGRect(x: -2560, y: -300, width: 2560, height: 1440), notch: nil, builtin: false)
+    #expect(islandGeometry(.compact, on: negative, sizes: sizes).rect == CGRect(x: -1360, y: 1116, width: 160, height: 24))
+    let flatNotch = ScreenInfo(id: 4, frame: CGRect(x: 0, y: 0, width: 100, height: 100), notch: CGRect(x: 40, y: 100, width: 20, height: 0), builtin: true)
+    #expect(islandGeometry(.compact, on: flatNotch, sizes: sizes).rect.height == 24)
+    // Open is never narrower than compact, under a wide notch too.
+    let wide = ScreenInfo(id: 5, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGRect(x: 556, y: 950, width: 400, height: 32), builtin: true)
+    #expect(islandGeometry(.open, on: wide, sizes: sizes).rect == CGRect(x: 480, y: 816, width: 552, height: 166))
+    // The panel holds the state's closed and open forms with their ears, so the shape springs inside it.
+    #expect(islandPanelFrame(.rest, on: notched, sizes: sizes) == CGRect(x: 526, y: 816, width: 460, height: 166))
+    let recording = IslandController.Phase.recording(RecordingSummary(noteID: "r", startMs: 0))
+    #expect(islandPanelFrame(recording, on: notched, sizes: sizes) == CGRect(x: 526, y: 786, width: 460, height: 196))
+    #expect(islandPanelFrame(recording, on: wide, sizes: sizes) == CGRect(x: 466, y: 786, width: 580, height: 196))
+    #expect(islandPanelFrame(.ready(noteID: "n"), on: plain, sizes: sizes) == CGRect(x: 2562, y: 1274, width: 460, height: 166))
+    #expect(islandPanelFrame(.hidden, on: notched, sizes: sizes).isNull)
     #expect(chooseScreen(pointer: CGPoint(x: 2000, y: 100), screens: [notched, plain])?.id == 2)
     #expect(chooseScreen(pointer: nil, screens: [plain, notched])?.id == 1)
     #expect(chooseScreen(pointer: nil, screens: [plain])?.id == 2)
     #expect(chooseScreen(pointer: nil, screens: []) == nil)
-    let negative = ScreenInfo(id: 3, frame: CGRect(x: -2560, y: -300, width: 2560, height: 1440), notch: nil, builtin: false)
-    #expect(islandFrame(on: negative, side: 76, pillGap: 8, pillHeight: 24, cardHeight: 0) == CGRect(x: -1360, y: 1116, width: 160, height: 24))
-    let flatNotch = ScreenInfo(id: 4, frame: CGRect(x: 0, y: 0, width: 100, height: 100), notch: CGRect(x: 40, y: 100, width: 20, height: 0), builtin: true)
-    #expect(islandFrame(on: flatNotch, side: 10, pillGap: 4, pillHeight: 24, cardHeight: 0).height == 24)
     #expect(chooseScreen(pointer: CGPoint(x: -100, y: 100), screens: [negative])?.id == 3)
+}
+
+// spec: recording R42: the island's outline, drawn: ears that flare into the screen's top edge while small, and convex top
+// corners and rounder bottom ones when open, centred at the top of the panel
+@Test func theIslandsOutlineHasItsEarsAndCorners() {
+    let panel = CGRect(x: 0, y: 0, width: 460, height: 166)
+    let peek = IslandShape(IslandGeometry(rect: CGRect(x: 0, y: 0, width: 276, height: 32), ear: 14, top: 0, bottom: 14)).path(in: panel)
+    let left = (460 - 276) / 2.0, right = left + 276
+    #expect(peek.contains(CGPoint(x: left - 2, y: 0.5)) && peek.contains(CGPoint(x: right + 2, y: 0.5))) // the ears, at the top edge
+    #expect(!peek.contains(CGPoint(x: left - 2, y: 12)) && !peek.contains(CGPoint(x: right + 2, y: 12))) // under them, clear
+    #expect(peek.contains(CGPoint(x: left + 2, y: 16)) && !peek.contains(CGPoint(x: left + 1, y: 31))) // a rounded bottom corner
+    #expect(!peek.contains(CGPoint(x: 230, y: 40))) // nothing under it
+    let open = IslandShape(IslandGeometry(rect: CGRect(x: 0, y: 0, width: 460, height: 166), ear: 0, top: 14, bottom: 22)).path(in: panel)
+    #expect(open.contains(CGPoint(x: 230, y: 0.5)) && open.contains(CGPoint(x: 1, y: 80)))
+    #expect(!open.contains(CGPoint(x: 1, y: 1)) && !open.contains(CGPoint(x: 459, y: 1))) // convex top corners
+    #expect(!open.contains(CGPoint(x: 3, y: 163)) && open.contains(CGPoint(x: 22, y: 163))) // its bottom corners
 }
 
 // spec: recording R40: on the Mac, recording wins over notes-ready, a new recording chooses its screen again while the
@@ -77,10 +119,10 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     #expect(hover.isEmpty)
 }
 
-// spec: recording R34 R36 R40: on the Mac, the hover card opens only on a visible recording island and is live demand
-// while open; Pause is offered while running and resuming, Resume only while paused; levels are read only while the
-// island is visible and recording, and nothing is read or scheduled once it hides. Hover and visibility come through
-// the island's own inputs, never real pointer events.
+// spec: recording R34 R36 R40: on the Mac, the hover card opens only on a visible island and is live demand while
+// open; Pause is offered while running and resuming, Resume only while paused; levels are read only while the island is
+// visible and recording, and nothing is read or scheduled once it hides. Hover and visibility come through the island's
+// own inputs, never real pointer events.
 @MainActor @Test(.timeLimit(.minutes(1))) func hoverCardIsLiveDemandAndLevelsAreReadOnlyWhileVisible() async throws {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     var calls: [String] = [], hover: [Bool] = [], reads = 0
@@ -116,7 +158,7 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     try await Task.sleep(for: .milliseconds(40))
     #expect(reads == rest)
     island.showReady(noteID: "n"); island.visibilityChanged(true); island.pointerInside(true)
-    #expect(!island.hoverCardVisible && hover == [true, false, true, false]) // notes-ready has no card
+    #expect(island.hoverCardVisible && hover == [true, false, true, false, true]) // notes-ready's card, with Open note
     island.hide()
 }
 
@@ -311,10 +353,13 @@ private func brand() throws -> (MascotArtSet, BrandColours) {
     return (MascotArtSet(base: try read("delia-base"), recording: try read("delia-recording"), ready: try read("delia-ready")), colours)
 }
 
-// spec: recording R42: on the Mac, at rest the island draws only the notch's black; with its card open the menu-bar
-// row beside the notch stays empty, not even the mascot, who sits in the card beside Record, and nothing of her is
-// behind the notch
-@MainActor @Test(.timeLimit(.minutes(1))) func theRestingIslandDrawsOnlyTheNotchAndTheCardWithTheMascotInIt() throws {
+/// Her coral, with or without her top light.
+private func coral(_ p: [UInt8]) -> Bool { p[3] == 255 && p[0] > 200 && p[1] > 110 && p[2] < 175 && p[0] > p[2] + 50 }
+
+// spec: recording R42: on the Mac, at rest the island is the notch a little wider, flaring into the screen's top edge,
+// black with the mascot in it left of the notch, and nothing is drawn outside that shape; hovered, it is one black panel
+// across the menu-bar row with her in its dark card
+@MainActor @Test(.timeLimit(.minutes(1))) func theRestingIslandIsThePeekThenOnePanel() throws {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let (art, colours) = try brand()
     let offScreen = ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)
@@ -323,40 +368,46 @@ private func brand() throws -> (MascotArtSet, BrandColours) {
     island.keepAtRest(true)
     defer { island.keepAtRest(false) }
     island.visibilityChanged(true)
-    func render(_ width: CGFloat, _ height: CGFloat) throws -> CGImage {
-        try #require(ImageRenderer(content: IslandView(island: island, art: art, colours: colours, forceOpaque: true).frame(width: width, height: height)).cgImage)
+    // The panel is 460 by 166; the peek, 276 by 32, is centred at its top, from x 92.
+    func render() throws -> CGImage {
+        try #require(ImageRenderer(content: IslandView(island: island, art: art, colours: colours).frame(width: 460, height: 166)).cgImage)
     }
-    let rest = try render(200, 32)
-    #expect(pixel(rest, x: 100, y: 12) == [0, 0, 0, 255]) // the notch's own black, which takes the pointer
-    #expect(pixel(rest, x: 0, y: 31)[3] == 0) // inside the hardware's rounded corner
+    let rest = try render()
+    #expect(pixel(rest, x: 230, y: 12) == [0, 0, 0, 255]) // the notch's black
+    #expect((92..<130).contains { x in (2..<30).contains { y in coral(pixel(rest, x: x, y: y)) } }) // her, left of the notch
+    #expect(pixel(rest, x: 90, y: 2) == [0, 0, 0, 255] && pixel(rest, x: 370, y: 2) == [0, 0, 0, 255]) // the ears
+    #expect(pixel(rest, x: 90, y: 12)[3] == 0 && pixel(rest, x: 93, y: 31)[3] == 0) // under an ear, and a bottom corner
+    let outside = (0..<460).flatMap { x in (33..<166).map { y in pixel(rest, x: x, y: y) } } + (0..<80).map { pixel(rest, x: $0, y: 16) }
+    #expect(outside.allSatisfy { $0[3] == 0 }) // nothing beside or under the peek
     island.pointerInside(true)
     #expect(island.hoverCardVisible)
-    let open = try render(352, 164)
-    let beside = (0..<32).flatMap { y in (Array(0..<76) + Array(276..<352)).map { x in pixel(open, x: x, y: y) } }
-    #expect(beside.allSatisfy { $0[3] == 0 }) // the menu-bar row beside the notch: nothing drawn, not even her
-    let behind = (94..<258).flatMap { x in (2..<30).map { y in pixel(open, x: x, y: y) } }
-    #expect(behind.allSatisfy { $0 == [0, 0, 0, 255] }) // nothing of her behind the notch
-    let card = (32..<164).flatMap { y in (0..<352).map { x in pixel(open, x: x, y: y) } }
-    #expect(card.contains { $0[3] == 255 && $0[0] > 200 && $0[1] > 120 && $0[2] < 170 }) // her coral, in the card
-    #expect(pixel(open, x: 4, y: 150) == [0, 0, 0, 255]) // the card
+    let open = try render()
+    let row = (16..<444).flatMap { x in (1..<31).map { y in pixel(open, x: x, y: y) } }
+    #expect(row.allSatisfy { $0 == [0, 0, 0, 255] }) // the menu-bar row is the panel's own black
+    #expect((10..<120).contains { x in (32..<156).contains { y in coral(pixel(open, x: x, y: y)) } }) // her, in the card
+    let card = pixel(open, x: 440, y: 150)
+    #expect(card[3] == 255 && (20...36).contains(card[0])) // the card's dark grey
+    #expect(pixel(open, x: 4, y: 160)[3] == 0 && pixel(open, x: 1, y: 1)[3] == 0) // the panel's round corners
 }
 
-// spec: recording R42: on the Mac, the window server sends the resting island only the pointer over the notch and its
-// open card; beside the notch a click reaches the menu bar. Read with `windowNumber(at:)`, the window a mouse-down there
-// would hit, on a stand-in notch on the main screen; no event is sent. A locked screen covers every window, so then the
-// hits cannot be read and only the drawing above holds.
-@MainActor @Test(.timeLimit(.minutes(1))) func theRestingIslandLetsClicksBesideTheNotchThrough() async throws {
+// spec: recording R42: on the Mac, the window server sends the resting island only the pointer over its peek; beside and
+// under the peek, though inside its panel, a click reaches the window below. Open, the whole panel takes it, its menu-bar
+// row too. Read with `windowNumber(at:)`, the window a mouse-down there would hit, on a stand-in notch on the main screen;
+// no event is sent. A locked screen covers every window, so then the hits cannot be read and only the drawing above holds.
+@MainActor @Test(.timeLimit(.minutes(1))) func theRestingIslandTakesOnlyThePointerOverItsShape() async throws {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let (art, colours) = try brand()
     let main = try #require(NSScreen.screens.first).frame
     let notch = CGRect(x: main.minX + 300, y: main.minY + 300, width: 200, height: 32)
+    let screen = ScreenInfo(id: 1, frame: main, notch: notch, builtin: true)
     let island = IslandController(presence: presence, actions: IslandActions(),
-                                  makeView: { AnyView(IslandView(island: $0, art: art, colours: colours, forceOpaque: true)) })
-    island.screens = { [ScreenInfo(id: 1, frame: main, notch: notch, builtin: true)] }; island.pointer = { nil }
+                                  makeView: { AnyView(IslandView(island: $0, art: art, colours: colours)) })
+    island.screens = { [screen] }; island.pointer = { nil }
     island.keepAtRest(true)
     defer { island.keepAtRest(false) }
     island.visibilityChanged(true)
-    let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.frame == notch }) // this island's, not another test's
+    let frame = islandPanelFrame(.rest, on: screen, sizes: sizes)
+    let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.frame == frame }) // this island's, not another test's
     func hits(_ x: CGFloat, _ y: CGFloat) -> Bool {
         panel.displayIfNeeded()
         return NSWindow.windowNumber(at: NSPoint(x: x, y: y), belowWindowWithWindowNumber: 0) == panel.windowNumber
@@ -364,13 +415,15 @@ private func brand() throws -> (MascotArtSet, BrandColours) {
     // The test process's occlusion state is not kept up to date, so the lock is read from the session.
     guard (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool != true else { return }
     try await until { hits(notch.midX, notch.midY) } // once the window server has its pixels
-    #expect(hits(notch.midX, notch.midY))
+    let besidePeek = stride(from: frame.minX + 2, through: notch.minX - 42, by: 4).map { (x: $0, y: notch.midY) }
+        + stride(from: notch.maxX + 42, through: frame.maxX - 2, by: 4).map { (x: $0, y: notch.midY) }
+    let underPeek = stride(from: frame.minX + 30, through: frame.maxX - 30, by: 20).map { (x: $0, y: notch.minY - 60) }
+    #expect(hits(notch.midX, notch.midY) && hits(notch.minX - 19, notch.midY)) // the notch and the mascot's band
+    #expect(!besidePeek.contains { hits($0.x, $0.y) } && !underPeek.contains { hits($0.x, $0.y) })
     island.pointerInside(true)
-    try await until { hits(notch.midX, notch.minY - 60) }
-    // The notch and the card take it; anywhere in the row beside the notch the menu bar does.
-    let row = stride(from: notch.minX - 74, through: notch.minX - 2, by: 4).map { (x: $0, y: notch.midY) }
-        + stride(from: notch.maxX + 2, through: notch.maxX + 74, by: 4).map { (x: $0, y: notch.midY) }
-    #expect(hits(notch.midX, notch.midY) && hits(notch.midX, notch.minY - 60) && !row.contains { hits($0.x, $0.y) })
+    try await until { besidePeek.allSatisfy { hits($0.x, $0.y) } && underPeek.allSatisfy { hits($0.x, $0.y) } } // once it has sprung open
+    #expect(besidePeek.allSatisfy { hits($0.x, $0.y) } && underPeek.allSatisfy { hits($0.x, $0.y) })
+    #expect(!hits(frame.minX - 8, notch.midY) && !hits(frame.maxX + 8, notch.midY)) // beside the open panel: what is below
 }
 
 /// A microphone reader the test holds, as a slow sound system: each read takes up to 400 ms and stops early once its
@@ -403,7 +456,8 @@ private final class SlowReads: @unchecked Sendable {
     let reads = SlowReads(AudioDevices(all: [builtIn], defaultInput: builtIn))
     let list = MicrophoneList(limit: 4, read: { reads.read() })
     let island = IslandController(presence: presence, actions: IslandActions(),
-        makeView: { AnyView(IslandView(island: $0, art: art, colours: colours, microphone: MicrophoneLine(list: list, settings: settings))) })
+        makeView: { AnyView(IslandView(island: $0, art: art, colours: colours, microphone: MicrophoneLine(list: list, settings: settings),
+                                       reducedMotion: true)) }) // off screen, without the spring whose frames never run there
     island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)] }
     island.pointer = { nil }
     island.keepAtRest(true)
@@ -458,27 +512,22 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
     return data
 }
 
-// spec: recording R40: the Mac island renders dark with the material, and opaque black under Reduce Transparency and
-// Increase Contrast; both branches of the open hover card are rendered here, not only compiled
-@MainActor @Test(.timeLimit(.minutes(1))) func islandRendersWithTheMaterialAndWithTheOpaqueFallback() throws {
+// spec: recording R40: the Mac island is always dark, with no material; under Increase Contrast its card's border is
+// stronger; both branches of the open card are rendered here, not only compiled
+@MainActor @Test(.timeLimit(.minutes(1))) func theIslandsCardHasAStrongerBorderUnderIncreaseContrast() throws {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    let colours = try JSONDecoder().decode(BrandColours.self, from: Data(contentsOf: root.appending(path: "shared/brand/tokens/delia-colours.json")))
-    func read(_ name: String) throws -> MascotArt { try MascotArt.parse(try String(contentsOf: root.appending(path: "shared/brand/mascot/\(name).svg"), encoding: .utf8)) }
-    let art = MascotArtSet(base: try read("delia-base"), recording: try read("delia-recording"), ready: try read("delia-ready"))
+    let (art, colours) = try brand()
     let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(EmptyView()) })
+    island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)] }
+    island.pointer = { nil }
     island.showRecording(RecordingSummary(noteID: "r", startMs: 0, newestLine: "line"))
     defer { island.hide() }
     island.visibilityChanged(true); island.pointerInside(true)
     #expect(island.hoverCardVisible)
-    let height = (island.screen?.notch?.height ?? island.pillHeight) + island.cardHeight
-    func render(_ opaque: Bool) -> CGImage? {
-        ImageRenderer(content: IslandView(island: island, art: art, colours: colours, forceOpaque: opaque).frame(width: 352, height: height)).cgImage
+    func render(_ strong: Bool) -> CGImage? {
+        ImageRenderer(content: IslandView(island: island, art: art, colours: colours, increasedContrast: strong).frame(width: 460, height: 196)).cgImage
     }
-    let material = try #require(render(false)), fallback = try #require(render(true))
-    #expect(material.width == fallback.width && material.height == fallback.height)
-    // Low in the card, clear of its text and buttons: opaque black only in the fallback.
-    let x = 176, y = Int(height) - 4
-    #expect(pixel(fallback, x: x, y: y) == [0, 0, 0, 255])
-    #expect(pixel(material, x: x, y: y) != [0, 0, 0, 255])
+    let plain = try #require(render(false)), strong = try #require(render(true))
+    // The card's left edge, 10 points in, halfway down.
+    #expect(pixel(plain, x: 10, y: 110)[3] == 255 && Int(pixel(strong, x: 10, y: 110)[0]) > Int(pixel(plain, x: 10, y: 110)[0]) + 40)
 }
