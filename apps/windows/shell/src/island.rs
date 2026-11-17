@@ -1842,8 +1842,37 @@ trait Surface {
     fn update(&mut self, model: Option<&Model>);
     /// Notes ready, for the note `id`.
     fn ready(&mut self, id: &str);
-    /// A meeting app's prompt (detection R4), or none.
-    fn prompt(&mut self, app: Option<&str>);
+    /// An offer to record (detection R4, calendar R12), or a meeting app's taken away.
+    fn prompt(&mut self, offer: Option<&Offer>);
+}
+
+/// What the pill offers to record: a meeting app on the microphone (detection R4) or a calendar event about to start
+/// (calendar R12).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Offer {
+    Meeting(String),
+    /// The event's id and the line the pill shows.
+    Event {
+        id: String,
+        line: String,
+    },
+}
+
+impl Offer {
+    fn line(&self) -> String {
+        match self {
+            Offer::Meeting(app) => s::detection_prompt(app),
+            Offer::Event { line, .. } => line.clone(),
+        }
+    }
+
+    /// How long the offer shows.
+    fn shown_ms(&self) -> u32 {
+        match self {
+            Offer::Meeting(_) => crate::detection::prompt_ms(),
+            Offer::Event { .. } => crate::calendar::heads_up_ms(),
+        }
+    }
 }
 
 /// The pill, on the main thread: its window while `showPill` is on, and the recorder's newest report.
@@ -1874,10 +1903,10 @@ impl<S: Surface> Island<S> {
         }
     }
 
-    /// A meeting app's offer, or its end: the window shows it or takes it away; with no window, nothing.
-    fn prompt(&mut self, app: Option<&str>) {
+    /// An offer, or a meeting app's end: the window shows it or takes it away; with no window, nothing.
+    fn prompt(&mut self, offer: Option<&Offer>) {
         if let Some(surface) = &mut self.surface {
-            surface.prompt(app);
+            surface.prompt(offer);
         }
     }
 
@@ -1900,8 +1929,8 @@ struct Pending {
     on: Option<bool>,
     /// A note whose run ended ready.
     ready: Option<String>,
-    /// A meeting app's prompt, `Some(None)` to take it away.
-    prompt: Option<Option<String>>,
+    /// An offer to record, `Some(None)` to take a meeting app's away.
+    prompt: Option<Option<Offer>>,
 }
 
 static PENDING: Mutex<Pending> = Mutex::new(Pending {
@@ -1945,8 +1974,8 @@ fn follow(app: &AppHandle) {
                 if let Some(id) = pending.ready {
                     island.ready(&id);
                 }
-                if let Some(app) = pending.prompt {
-                    island.prompt(app.as_deref());
+                if let Some(offer) = pending.prompt {
+                    island.prompt(offer.as_ref());
                 }
             }
         });
@@ -2056,16 +2085,17 @@ pub(crate) fn recorder(app: &AppHandle, status: &RecorderStatus) {
     follow(app);
 }
 
-/// Detection R4: the prompt for a meeting app, or `None` to take it away.
-pub(crate) fn prompt(app: &AppHandle, offer: Option<String>) {
+/// Detection R4, calendar R12: an offer to record, or `None` to take a meeting app's away; a calendar event's stays
+/// until its time is up or a click.
+pub(crate) fn prompt(app: &AppHandle, offer: Option<Offer>) {
     PENDING.lock().unwrap().prompt = Some(offer);
     follow(app);
 }
 
-/// The prompt's card: "Meeting detected · Zoom" and Record.
-fn prompt_card(app: &str) -> Card {
+/// The prompt's card: "Meeting detected · Zoom", or a calendar event's line, and Record.
+fn prompt_card(offer: &Offer) -> Card {
     Card {
-        line: Some(s::detection_prompt(app)),
+        line: Some(offer.line()),
         sources: Vec::new(),
         warnings: Vec::new(),
         button: Command::RecordMeeting,
@@ -2178,8 +2208,8 @@ struct State {
     description: String,
     /// What UI Automation was last told: the pill shows more than its bar, the card while recording.
     shows_more: bool,
-    /// A meeting app's prompt: its app, and whether its time is up, so it goes once the pointer leaves.
-    prompt: Option<(String, bool)>,
+    /// An offer to record, and whether its time is up, so it goes once the pointer leaves.
+    prompt: Option<(Offer, bool)>,
 }
 
 impl State {
@@ -2224,7 +2254,7 @@ impl State {
                         self.line.as_ref().map(|(_, line)| line.clone()),
                     ))
                 }
-                (Look::Prompt, Some((app, _))) => Some(prompt_card(app)),
+                (Look::Prompt, Some((offer, _))) => Some(prompt_card(offer)),
                 _ => None,
             },
         }
@@ -2414,8 +2444,8 @@ impl Surface for Window {
         redraw(self.hwnd);
     }
 
-    fn prompt(&mut self, app: Option<&str>) {
-        self.show_prompt(app);
+    fn prompt(&mut self, offer: Option<&Offer>) {
+        self.show_prompt(offer);
     }
 
     fn ready(&mut self, id: &str) {
@@ -2436,25 +2466,36 @@ impl Surface for Window {
 }
 
 impl Window {
-    /// Shows the prompt for `app`, or takes it away.
-    fn show_prompt(&mut self, app: Option<&str>) {
+    /// Shows `offer`, or takes a meeting app's away; a calendar event's stays until its time is up or a click.
+    fn show_prompt(&mut self, offer: Option<&Offer>) {
         let Some(state) = state_of(self.hwnd) else {
             return;
         };
-        match state.try_borrow_mut() {
-            Ok(mut state) => state.prompt = app.map(|app| (app.to_string(), false)),
+        let shown_ms = match state.try_borrow_mut() {
+            Ok(mut state) => {
+                if keeps(state.prompt.as_ref().map(|(shown, _)| shown), offer) {
+                    return;
+                }
+                state.prompt = offer.map(|offer| (offer.clone(), false));
+                offer.map(Offer::shown_ms)
+            }
             Err(_) => return,
-        }
+        };
         // SAFETY: a timer of this live window, on its thread; a later prompt starts it again.
         unsafe {
-            if app.is_some() {
-                SetTimer(Some(self.hwnd), PROMPT, crate::detection::prompt_ms(), None);
+            if let Some(ms) = shown_ms {
+                SetTimer(Some(self.hwnd), PROMPT, ms, None);
             } else {
                 let _ = KillTimer(Some(self.hwnd), PROMPT);
             }
         }
         redraw(self.hwnd);
     }
+}
+
+/// Calendar R12: a meeting app's end (`None`) leaves a calendar event's heads-up in place.
+fn keeps(shown: Option<&Offer>, offer: Option<&Offer>) -> bool {
+    offer.is_none() && matches!(shown, Some(Offer::Event { .. }))
 }
 
 /// The prompt's time is up: it goes, or, with the pointer over the pill or UI Automation's Expand, once they leave.
@@ -3204,7 +3245,8 @@ unsafe extern "system" fn window_proc(
                 .and_then(|cell| cell.try_borrow().ok())
                 .map(|state| state.app.clone());
             if let (Some(app), Some(&command)) = (app, Command::ALL.get(wparam.0)) {
-                // The prompt's own buttons: Record records its meeting, Not now takes it away (detection R4, R5).
+                // The prompt's own buttons: Record records its meeting or event, Not now takes it away (detection R4,
+                // R5, calendar R12).
                 if matches!(command, Command::RecordMeeting | Command::NotNow) {
                     let offer = state_of(hwnd)
                         .and_then(|cell| cell.try_borrow_mut().ok())
@@ -3213,8 +3255,14 @@ unsafe extern "system" fn window_proc(
                     unsafe {
                         let _ = KillTimer(Some(hwnd), PROMPT);
                     }
-                    if let (Command::RecordMeeting, Some((meeting, _))) = (command, offer) {
-                        crate::detection::record_prompted(&app, meeting);
+                    match (command, offer) {
+                        (Command::RecordMeeting, Some((Offer::Meeting(meeting), _))) => {
+                            crate::detection::record_prompted(&app, meeting);
+                        }
+                        (Command::RecordMeeting, Some((Offer::Event { id, .. }, _))) => {
+                            crate::calendar::record_event(&app, id);
+                        }
+                        _ => {}
                     }
                     redraw(hwnd);
                     return LRESULT(0);
@@ -3602,6 +3650,7 @@ mod tests {
         model, motion_timers, name, palette, render, shown, size, spring, springing, timings,
         toggle, wave_step,
     };
+    use super::{Offer, keeps};
     use crate::strings::s;
     use delia_audio::TrackStatus;
     use delia_core::note::{CaptureWarning, SourceKind};
@@ -4389,10 +4438,13 @@ mod tests {
             self.log.borrow_mut().push(format!("ready {id}"));
         }
 
-        fn prompt(&mut self, app: Option<&str>) {
-            self.log
-                .borrow_mut()
-                .push(format!("prompt {}", app.unwrap_or("none")));
+        fn prompt(&mut self, offer: Option<&Offer>) {
+            let name = match offer {
+                Some(Offer::Meeting(app)) => app.clone(),
+                Some(Offer::Event { id, .. }) => id.clone(),
+                None => "none".into(),
+            };
+            self.log.borrow_mut().push(format!("prompt {name}"));
         }
     }
 
@@ -4734,14 +4786,16 @@ mod tests {
             (
                 "prompt",
                 Scene {
-                    card: Some(super::prompt_card("Zoom")),
+                    card: Some(super::prompt_card(&super::Offer::Meeting("Zoom".into()))),
                     ..scene(Look::Prompt, None, None, false, 192)
                 },
             ),
             (
                 "contrast-prompt",
                 Scene {
-                    card: Some(super::prompt_card("Microsoft Teams")),
+                    card: Some(super::prompt_card(&super::Offer::Meeting(
+                        "Microsoft Teams".into(),
+                    ))),
                     ..scene(Look::Prompt, None, Some(Command::RecordMeeting), true, 192)
                 },
             ),
@@ -4898,5 +4952,22 @@ mod tests {
             }
         }
         !crc
+    }
+
+    // spec: calendar R12
+    #[test]
+    fn a_meeting_apps_end_takes_its_own_prompt_away_and_leaves_a_heads_up() {
+        let meeting = Offer::Meeting("Zoom".into());
+        let event = Offer::Event {
+            id: "e1".into(),
+            line: "Starting soon · Sync".into(),
+        };
+        assert!(keeps(Some(&event), None));
+        assert!(!keeps(Some(&meeting), None));
+        assert!(!keeps(None, None));
+        assert!(
+            !keeps(Some(&event), Some(&meeting)),
+            "a new offer replaces it"
+        );
     }
 }
