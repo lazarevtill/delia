@@ -43,6 +43,8 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/Mascot/MascotView.swift', 'apps/mac/App/Island/IslandPanel.swift',
                      'apps/mac/App/Island/IslandController.swift', 'apps/mac/App/Island/IslandView.swift',
                      'apps/mac/AppTests/IslandTests.swift',
+                     # Meeting detection, its runner and its tests.
+                     'apps/mac/App/MeetingDetection.swift', 'apps/mac/AppTests/MeetingDetectionTests.swift',
                      # The UI check's own assertions and the accessibility reader it uses.
                      'apps/mac/App/UIRunCheckRules.swift', 'apps/mac/App/WindowSnapshot.swift', 'apps/mac/AppTests/UIRunCheckTests.swift',
                      'apps/mac/AppTests/ControllerHardwareTests.swift']:
