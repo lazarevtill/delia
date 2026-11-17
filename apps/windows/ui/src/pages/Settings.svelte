@@ -17,6 +17,7 @@
   import StepList from "../lib/StepList.svelte";
   import CalendarSettings from "../components/CalendarSettings.svelte";
   import McpServer from "../components/McpServer.svelte";
+  import WebhookSettings from "../components/WebhookSettings.svelte";
   import RetentionSettings from "../components/RetentionSettings.svelte";
   import SummaryEngines from "../components/SummaryEngines.svelte";
   import SummaryTemplates from "../components/SummaryTemplates.svelte";
@@ -344,6 +345,7 @@
   <SummaryTemplates />
 </section>
 <section>
+  <WebhookSettings />
   <RetentionSettings />
 </section>
 <section>

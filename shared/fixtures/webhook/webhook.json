@@ -1,0 +1,233 @@
+{
+  "rules": [
+    "R1",
+    "R2"
+  ],
+  "minutesLabel": "min",
+  "urls": [
+    {
+      "text": " https://hooks.slack.com/services/T0/B0/xyz ",
+      "expected": {
+        "url": "https://hooks.slack.com/services/T0/B0/xyz",
+        "host": "hooks.slack.com"
+      }
+    },
+    {
+      "text": "HTTPS://hooks.zapier.com/hooks/catch/1/abc/",
+      "expected": {
+        "url": "https://hooks.zapier.com/hooks/catch/1/abc/",
+        "host": "hooks.zapier.com"
+      }
+    },
+    {
+      "text": "https://example.com/hook?token=abc",
+      "expected": {
+        "url": "https://example.com/hook?token=abc",
+        "host": "example.com"
+      }
+    },
+    {
+      "text": "http://localhost:5678/webhook/x",
+      "expected": {
+        "url": "http://localhost:5678/webhook/x",
+        "host": "localhost"
+      }
+    },
+    {
+      "text": "http://192.168.1.20/hook",
+      "expected": {
+        "url": "http://192.168.1.20/hook",
+        "host": "192.168.1.20"
+      }
+    },
+    {
+      "text": "http://example.com/hook",
+      "expected": {
+        "error": "insecure"
+      }
+    },
+    {
+      "text": "ftp://example.com/hook",
+      "expected": {
+        "error": "scheme"
+      }
+    },
+    {
+      "text": "https://user:pass@example.com/hook",
+      "expected": {
+        "error": "userinfo"
+      }
+    },
+    {
+      "text": "https://example.com/hook#part",
+      "expected": {
+        "error": "query"
+      }
+    },
+    {
+      "text": "not a url",
+      "expected": {
+        "error": "invalid"
+      }
+    }
+  ],
+  "payloads": [
+    {
+      "name": "JSON carries every field",
+      "call": {
+        "title": "Release planning",
+        "start": "2025-11-02 11:00",
+        "startMs": 1762070400000,
+        "minutes": 63,
+        "people": [
+          "Ana Ruiz"
+        ],
+        "agenda": "Ship",
+        "myNotes": "Release on Friday",
+        "summary": "## Summary\nShip on Friday.",
+        "lines": [
+          {
+            "speaker": "Me",
+            "start": "1:21",
+            "startMs": 81000,
+            "text": "We ship on Friday."
+          }
+        ]
+      },
+      "format": "json",
+      "slackChars": 3000,
+      "expected": {
+        "title": "Release planning",
+        "start": "2025-11-02 11:00",
+        "startMs": 1762070400000,
+        "minutes": 63,
+        "people": [
+          "Ana Ruiz"
+        ],
+        "agenda": "Ship",
+        "myNotes": "Release on Friday",
+        "summary": "## Summary\nShip on Friday.",
+        "transcript": [
+          {
+            "speaker": "Me",
+            "start": "1:21",
+            "startMs": 81000,
+            "text": "We ship on Friday."
+          }
+        ]
+      }
+    },
+    {
+      "name": "Slack carries the title, start, length and summary",
+      "call": {
+        "title": "Release planning",
+        "start": "2025-11-02 11:00",
+        "startMs": 1762070400000,
+        "minutes": 63,
+        "people": [
+          "Ana Ruiz"
+        ],
+        "agenda": "Ship",
+        "myNotes": "Release on Friday",
+        "summary": "## Summary\nShip on Friday.",
+        "lines": [
+          {
+            "speaker": "Me",
+            "start": "1:21",
+            "startMs": 81000,
+            "text": "We ship on Friday."
+          }
+        ]
+      },
+      "format": "slack",
+      "slackChars": 3000,
+      "expected": {
+        "text": "*Release planning*\n2025-11-02 11:00 · 63 min\n\n## Summary\nShip on Friday."
+      }
+    },
+    {
+      "name": "Slack without a summary carries no notes",
+      "call": {
+        "title": "Release planning",
+        "start": "2025-11-02 11:00",
+        "startMs": 1762070400000,
+        "minutes": 63,
+        "people": [
+          "Ana Ruiz"
+        ],
+        "agenda": "Ship",
+        "myNotes": "Release on Friday",
+        "summary": null,
+        "lines": [
+          {
+            "speaker": "Me",
+            "start": "1:21",
+            "startMs": 81000,
+            "text": "We ship on Friday."
+          }
+        ]
+      },
+      "format": "slack",
+      "slackChars": 3000,
+      "expected": {
+        "text": "*Release planning*\n2025-11-02 11:00 · 63 min"
+      }
+    },
+    {
+      "name": "Slack is cut to slackChars with …",
+      "call": {
+        "title": "Release planning",
+        "start": "2025-11-02 11:00",
+        "startMs": 1762070400000,
+        "minutes": 63,
+        "people": [
+          "Ana Ruiz"
+        ],
+        "agenda": "Ship",
+        "myNotes": "Release on Friday",
+        "summary": "## Summary\nShip on Friday.",
+        "lines": [
+          {
+            "speaker": "Me",
+            "start": "1:21",
+            "startMs": 81000,
+            "text": "We ship on Friday."
+          }
+        ]
+      },
+      "format": "slack",
+      "slackChars": 20,
+      "expected": {
+        "text": "*Release planning*\n…"
+      }
+    },
+    {
+      "name": "Slack's control characters in the call are escaped",
+      "call": {
+        "title": "R&D <!channel>",
+        "start": "2025-11-02 11:00",
+        "startMs": 1762070400000,
+        "minutes": 63,
+        "people": [
+          "Ana Ruiz"
+        ],
+        "agenda": "Ship",
+        "myNotes": "Release on Friday",
+        "summary": "Ping <@U123> & ship",
+        "lines": [
+          {
+            "speaker": "Me",
+            "start": "1:21",
+            "startMs": 81000,
+            "text": "We ship on Friday."
+          }
+        ]
+      },
+      "format": "slack",
+      "slackChars": 3000,
+      "expected": {
+        "text": "*R&amp;D &lt;!channel&gt;*\n2025-11-02 11:00 · 63 min\n\nPing &lt;@U123&gt; &amp; ship"
+      }
+    }
+  ]
+}
