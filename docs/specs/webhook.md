@@ -1,6 +1,6 @@
 # Webhook
 
-A call sent, on a click, to an address the user set, such as a Zapier, Make or Slack webhook: the address and the body in `apps/windows/crates/delia-net/src/webhook.rs`, the sending through `send` of `apps/windows/crates/delia-net/src/summary.rs`, the commands in `apps/windows/shell/src/webhook.rs`, Settings' section in `apps/windows/ui/src/components/WebhookSettings.svelte`, the note page's Send in `apps/windows/ui/src/components/WebhookSend.svelte`, the limits in `shared/config/webhook.json` and the fixtures in `shared/fixtures/webhook/`.
+A call sent, on a click, to an address the user set, such as a Zapier, Make or Slack webhook: the address and the body in `apps/windows/crates/delia-net/src/webhook.rs`, the sending through `send` of `apps/windows/crates/delia-net/src/summary.rs`, the commands in `apps/windows/shell/src/webhook.rs`, Settings' section in `apps/windows/ui/src/components/WebhookSettings.svelte`, the note page's Send in `apps/windows/ui/src/components/WebhookSend.svelte`, the Mac's address and body in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Webhook.swift` and its POST in `apps/mac/Packages/DeliaKit/Sources/DeliaNet/Webhook.swift`, the limits in `shared/config/webhook.json` and the fixtures in `shared/fixtures/webhook/`.
 
 ## What the user sees
 
@@ -26,8 +26,9 @@ A call sent, on a click, to an address the user set, such as a Zapier, Make or S
 
 ## Fixtures
 
-`shared/fixtures/webhook/webhook.json`, replayed by the Windows tests; the Mac has it pending: `{"rules", "minutesLabel", "urls": [{"text", "expected": {"url", "host"} | {"error"}}], "payloads": [{"name", "call", "format", "slackChars", "expected"}]}`.
+`shared/fixtures/webhook/webhook.json`, replayed by the Windows tests and the Mac's DeliaCore tests: `{"rules", "minutesLabel", "urls": [{"text", "expected": {"url", "host"} | {"error"}}], "payloads": [{"name", "call", "format", "slackChars", "expected"}]}`.
 
 ## Code
 
 - Windows: R1's address and R2's body in `webhook_url`, `webhook_host` and `payload` of `apps/windows/crates/delia-net/src/webhook.rs`, tested against the fixture in `apps/windows/crates/delia-net/tests/webhook_fixtures.rs`; the commands `webhook_get`, `webhook_set`, `webhook_clear`, `webhook_test` and `notes_webhook` in `apps/windows/shell/src/webhook.rs`, with the address in Credential Manager through `apps/windows/shell/src/credentials.rs`, behind `Keys`, which the tests keep in memory so they never write the user's Credential Manager; the setting in `apps/windows/crates/delia-store/src/settings.rs`.
+- Mac: R1's address in `webhookURL`, `webhookHost` and `isLocalHost`, R2's and R3's bodies in `webhookBody` and `webhookTestBody` of `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Webhook.swift`, tested against the fixture in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/WebhookTests.swift`, with the length in minutes from `callMinutes` in `Markdown.swift`, as the export counts it; R4's POST in `postWebhook` of `apps/mac/Packages/DeliaKit/Sources/DeliaNet/Webhook.swift`, through an ephemeral URLSession that follows no redirect, sends no cookie, credential or language, goes around a proxy for this computer or the user's own network and bounds the whole request by `requestSeconds` and the answer by `maxAnswerBytes`, tested against `loopback.py` on 127.0.0.1 in `apps/mac/Packages/DeliaKit/Tests/DeliaNetTests/WebhookPostTests.swift`.
