@@ -37,6 +37,8 @@ pub struct Settings {
     pub summary_template: Option<String>,
     /// Mcp R1: the local MCP server may answer AI apps; off until the user turns it on.
     pub mcp_server: bool,
+    /// Fillers R2: transcripts are shown and exported without filler words; on until the user turns it off.
+    pub hide_fillers: bool,
     /// R43: the audio budget in gigabytes the user chose; none for `audioRetentionBytes`.
     pub audio_budget_gb: Option<u32>,
     /// R43: the days a ready note's audio is kept; none for no limit.
@@ -58,6 +60,7 @@ impl Default for Settings {
             summary_engines: BTreeMap::new(),
             summary_template: None,
             mcp_server: false,
+            hide_fillers: true,
             audio_budget_gb: None,
             keep_audio_days: None,
             unreadable: false,
@@ -147,6 +150,9 @@ struct File {
     /// Missing in a file written before the field: off.
     #[serde(default)]
     mcp_server: bool,
+    /// Missing in a file written before the field: on.
+    #[serde(default = "shown")]
+    hide_fillers: bool,
     /// Missing in a file written before the field, or not a whole number this version reads: the default budget.
     #[serde(default)]
     audio_budget_gb: Option<serde_json::Value>,
@@ -190,6 +196,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
                 .summary_template
                 .and_then(|v| v.as_str().map(str::to_string)),
             mcp_server: file.mcp_server,
+            hide_fillers: file.hide_fillers,
             audio_budget_gb: offered(file.audio_budget_gb, &RETENTION.budget_choices_gb),
             keep_audio_days: offered(file.keep_audio_days, &RETENTION.keep_days_choices),
             unreadable: false,
@@ -226,6 +233,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         summary_engines: settings.summary_engines.clone(),
         summary_template: settings.summary_template.clone().map(Into::into),
         mcp_server: settings.mcp_server,
+        hide_fillers: settings.hide_fillers,
         audio_budget_gb: settings.audio_budget_gb.map(Into::into),
         keep_audio_days: settings.keep_audio_days.map(Into::into),
     };
@@ -270,7 +278,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -358,6 +366,7 @@ mod tests {
                 summary_engines: Default::default(),
                 summary_template: None,
                 mcp_server: false,
+                hide_fillers: true,
                 audio_budget_gb: None,
                 keep_audio_days: None,
                 unreadable: false,
@@ -461,6 +470,7 @@ mod tests {
                     summary_engines: Default::default(),
                     summary_template: None,
                     mcp_server: false,
+                    hide_fillers: true,
                     audio_budget_gb: None,
                     keep_audio_days: None,
                     unreadable: false,
