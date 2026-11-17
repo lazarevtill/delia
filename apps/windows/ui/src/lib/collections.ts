@@ -1,0 +1,30 @@
+// Spec: docs/specs/collections.md
+// The user's collections as `collections_get` gives them (R1 to R5): a note's collection, the list a collection
+// filter leaves, and the template a note's collection gives its summary.
+
+export type Rule = { kind: "title" | "person"; text: string };
+export type Collection = { id: string; name: string; template: string | null; rules: Rule[] };
+export type CollectionsView = { collections: Collection[]; notes: Record<string, string | null>; newer: boolean };
+
+export const NO_COLLECTIONS: CollectionsView = { collections: [], notes: {}, newer: false };
+
+/** R5: the collection note `id` is in, when it is in one that is there. */
+export function collectionOf(view: CollectionsView, id: string): Collection | null {
+  const at = view.notes[id];
+  return view.collections.find((c) => c.id === at) ?? null;
+}
+
+/** R5: the notes the list shows with the collection `filter` chosen, "" for every note. */
+export function inCollection<T extends { id: string }>(notes: readonly T[], view: CollectionsView, filter: string): T[] {
+  return filter === "" ? [...notes] : notes.filter((n) => collectionOf(view, n.id)?.id === filter);
+}
+
+/** R4: the template the summary of note `id` starts at before one is saved: its collection's, if it names one. */
+export function collectionTemplate(view: CollectionsView | null, id: string): string | null {
+  return view === null ? null : (collectionOf(view, id)?.template ?? null);
+}
+
+/** R5: a filter that names a collection no longer there shows every note again. */
+export function keptFilter(view: CollectionsView, filter: string): string {
+  return view.collections.some((c) => c.id === filter) ? filter : "";
+}

@@ -2240,4 +2240,172 @@ export const S = {
     const es = "Enviado.";
     return pick(en, ru, es);
   },
+  collectionsErrorName(): string {
+    const en = "Name the collection.";
+    const ru = "Дайте коллекции название.";
+    const es = "Ponle nombre a la colección.";
+    return pick(en, ru, es);
+  },
+  collectionsErrorNameLong(a0: string): string {
+    const en = "A collection's name can be at most {0} characters.";
+    const ru = "Название коллекции — не длиннее {0} символов.";
+    const es = "El nombre de una colección puede tener como máximo {0} caracteres.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  collectionsErrorNameTaken(): string {
+    const en = "Another collection has that name.";
+    const ru = "Коллекция с таким названием уже есть.";
+    const es = "Ya hay otra colección con ese nombre.";
+    return pick(en, ru, es);
+  },
+  collectionsErrorFull(a0: string): string {
+    const en = "There can be at most {0} collections.";
+    const ru = "Коллекций может быть не больше {0}.";
+    const es = "Puede haber como máximo {0} colecciones.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  collectionsErrorRule(): string {
+    const en = "Each rule needs words to look for.";
+    const ru = "Каждому правилу нужен текст для поиска.";
+    const es = "Cada regla necesita palabras que buscar.";
+    return pick(en, ru, es);
+  },
+  collectionsErrorRuleLong(a0: string): string {
+    const en = "A rule can be at most {0} characters.";
+    const ru = "Правило — не длиннее {0} символов.";
+    const es = "Una regla puede tener como máximo {0} caracteres.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  collectionsErrorRules(a0: string): string {
+    const en = "A collection can have at most {0} rules.";
+    const ru = "У коллекции может быть не больше {0} правил.";
+    const es = "Una colección puede tener como máximo {0} reglas.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  collectionsErrorMissing(): string {
+    const en = "That collection is gone; the page shows what is saved now.";
+    const ru = "Этой коллекции больше нет; на странице то, что сохранено сейчас.";
+    const es = "Esa colección ya no existe; la página muestra lo que está guardado ahora.";
+    return pick(en, ru, es);
+  },
+  collectionsErrorNewer(): string {
+    const en = "A newer version of Delia saved the collections, so this one leaves them as they are.";
+    const ru = "Коллекции сохранила более новая версия Delia, поэтому эта их не меняет.";
+    const es = "Una versión más reciente de Delia guardó las colecciones, así que esta las deja como están.";
+    return pick(en, ru, es);
+  },
+  collectionsErrorSave(a0: string): string {
+    const en = "The collections could not be saved: {0}";
+    const ru = "Не удалось сохранить коллекции: {0}";
+    const es = "No se pudieron guardar las colecciones: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  settingsCollections(): string {
+    const en = "Collections";
+    const ru = "Коллекции";
+    const es = "Colecciones";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsDetail(): string {
+    const en = "Group your calls. A call that becomes ready goes to the first collection with a rule it matches; you can move any call yourself on its page.";
+    const ru = "Группируйте звонки. Готовый звонок попадает в первую коллекцию, правилу которой он подходит; любой звонок можно перенести вручную на его странице.";
+    const es = "Agrupa tus llamadas. Una llamada lista va a la primera colección con una regla que cumpla; puedes mover cualquier llamada tú mismo desde su página.";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsNone(): string {
+    const en = "No collections yet.";
+    const ru = "Коллекций пока нет.";
+    const es = "Todavía no hay colecciones.";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsName(): string {
+    const en = "Name";
+    const ru = "Название";
+    const es = "Nombre";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsAdd(): string {
+    const en = "Add collection";
+    const ru = "Добавить коллекцию";
+    const es = "Añadir colección";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRename(): string {
+    const en = "Rename";
+    const ru = "Переименовать";
+    const es = "Cambiar nombre";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsDelete(): string {
+    const en = "Delete collection";
+    const ru = "Удалить коллекцию";
+    const es = "Eliminar colección";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsTemplate(): string {
+    const en = "Summary template";
+    const ru = "Шаблон сводки";
+    const es = "Plantilla de resumen";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsTemplateDefault(): string {
+    const en = "The default template";
+    const ru = "Шаблон по умолчанию";
+    const es = "La plantilla predeterminada";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRules(): string {
+    const en = "Rules";
+    const ru = "Правила";
+    const es = "Reglas";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRuleTitle(): string {
+    const en = "Title contains";
+    const ru = "Название содержит";
+    const es = "El título contiene";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRulePerson(): string {
+    const en = "Person is (or @domain)";
+    const ru = "Участник (или @домен)";
+    const es = "La persona es (o @dominio)";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRuleAdd(): string {
+    const en = "Add rule";
+    const ru = "Добавить правило";
+    const es = "Añadir regla";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRuleRemove(): string {
+    const en = "Remove rule";
+    const ru = "Удалить правило";
+    const es = "Quitar regla";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRulesSave(): string {
+    const en = "Save rules";
+    const ru = "Сохранить правила";
+    const es = "Guardar reglas";
+    return pick(en, ru, es);
+  },
+  notesCollection(): string {
+    const en = "Collection";
+    const ru = "Коллекция";
+    const es = "Colección";
+    return pick(en, ru, es);
+  },
+  notesCollectionNone(): string {
+    const en = "None";
+    const ru = "Нет";
+    const es = "Ninguna";
+    return pick(en, ru, es);
+  },
+  notesSearchAnyCollection(): string {
+    const en = "Any";
+    const ru = "Любая";
+    const es = "Cualquiera";
+    return pick(en, ru, es);
+  },
 };

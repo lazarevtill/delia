@@ -3,6 +3,7 @@
 
 mod ask;
 mod calendar;
+mod collections;
 mod credentials;
 mod detection;
 mod export;
@@ -82,6 +83,8 @@ pub fn run() {
             search::notes_people,
             notes::notes_insights,
             notes::notes_trash,
+            collections::collections_get,
+            collections::collections_change,
             fillers::fillers_get,
             fillers::fillers_set,
             retention::retention_get,
