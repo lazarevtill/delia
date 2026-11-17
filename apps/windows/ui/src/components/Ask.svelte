@@ -54,6 +54,25 @@
     timer = setTimeout(() => void refresh(), 300);
   }
 
+  // The ready calls the plan was last read for: a live recording's changes leave them as they are, so they read
+  // nothing again; a call that becomes ready, or goes, does.
+  let ready = "";
+  async function noteChanged() {
+    try {
+      const list = await invoke<{ notes: { id: string; status: string }[] }>("notes_list");
+      const now = list.notes
+        .filter((n) => n.status === "ready")
+        .map((n) => n.id)
+        .join(",");
+      if (now !== ready) {
+        ready = now;
+        typed();
+      }
+    } catch {
+      // The plan stays; a click still sends only the calls it named.
+    }
+  }
+
   // R3: only the calls named for the question shown go; a plan not read for it yet is read first and nothing is sent.
   async function send() {
     if (asking || plan === null || plan.taken === 0) {
@@ -93,7 +112,7 @@
   onMount(() => {
     void refresh();
     // A call that finishes, changes or gets its summary while Home is open is named before it can go.
-    const stops = [listen("notes-changed", () => void refresh()), listen("summary-changed", () => void refresh())];
+    const stops = [listen("notes-changed", () => void noteChanged()), listen("summary-changed", typed)];
     return () => {
       clearTimeout(timer);
       for (const stop of stops) {
