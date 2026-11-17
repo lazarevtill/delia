@@ -42,6 +42,7 @@
   import { noteOf } from "../lib/view.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
+  import Import from "../components/Import.svelte";
   import MyNotes, { myNotes } from "../components/MyNotes.svelte";
   import People from "../components/People.svelte";
   import SummaryPanel from "../components/SummaryPanel.svelte";
@@ -341,6 +342,7 @@
 <h1>{S.pageNotes()}</h1>
 <SetupSummary {steps} />
 <RecordControl {status} {micDenied} into={recordInto(detail)} bind:pending bind:error />
+<Import />
 
 <div class="columns">
   <section class="list">
