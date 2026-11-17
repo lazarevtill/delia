@@ -823,6 +823,11 @@ export const S = {
     const ru = "В звонке не больше {0} участников.";
     return fill(pick(en, ru), [a0]);
   },
+  peopleUnsaved(): string {
+    const en = "The call's people could not be saved first";
+    const ru = "Участники звонка не сохранились";
+    return pick(en, ru);
+  },
   peopleErrorNewer(): string {
     const en = "A newer version of Delia wrote this call's people, so this one leaves them as they are.";
     const ru = "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет.";

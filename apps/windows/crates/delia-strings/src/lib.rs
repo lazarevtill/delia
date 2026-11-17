@@ -1014,6 +1014,12 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn people_unsaved() -> String {
+        let en = "The call's people could not be saved first";
+        let ru = "Участники звонка не сохранились";
+        pick(en, ru).to_string()
+    }
+
     pub fn people_error_newer() -> String {
         let en = "A newer version of Delia wrote this call's people, so this one leaves them as they are.";
         let ru = "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет.";

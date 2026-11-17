@@ -276,7 +276,8 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
                         &cancel,
                     )
                 });
-                finish(&worker, &id, &kind, &engine, &note, outcome, began);
+                let asked = Asked { note, meeting };
+                finish(&worker, &id, &kind, &engine, &asked, outcome, began);
             }
         });
     if started.is_err() {
@@ -358,7 +359,7 @@ fn finish(
     id: &str,
     kind: &Kind,
     engine: &Engine,
-    before: &Note,
+    asked: &Asked,
     outcome: Result<String, (&'static str, String)>,
     began: Instant,
 ) {
@@ -366,9 +367,15 @@ fn finish(
     let failure = match outcome {
         Ok(_) if !may_commit(id) => None,
         Ok(text) => {
+            // The people and agenda it was asked with must still be the note's: checked under the lock their writes
+            // take, then the note's under its own, so neither changes between the check and the save.
+            let _meeting = crate::people::MEETING.lock().unwrap();
             let saved = state.notes.while_unchanged(
                 id,
-                |now| unchanged(before, Some(now)),
+                |now| {
+                    unchanged(&asked.note, Some(now))
+                        && meeting_unchanged(state.notes.store(), id, &asked.meeting)
+                },
                 || save(&state, id, kind, engine, text),
             );
             match saved {
@@ -400,6 +407,21 @@ fn unchanged(before: &Note, now: Option<&Note>) -> bool {
             && n.my_notes == before.my_notes
             && n.title == before.title
     })
+}
+
+/// R14: what a run was read with, which must still be the note's when its answer is saved.
+struct Asked {
+    note: Note,
+    meeting: MeetingFile,
+}
+
+/// R14: whether the note's people and agenda are still those a run was asked with, read as the run read them.
+fn meeting_unchanged(store: &NoteStore, id: &str, before: &MeetingFile) -> bool {
+    let now = match store.load_meeting(id) {
+        Ok(Loaded::File(file)) => file,
+        _ => MeetingFile::default(),
+    };
+    now.attendees == before.attendees && now.agenda == before.agenda
 }
 
 /// R10, R15: the summary replaces the note's summary, a follow-up its earlier answer of that kind; the rest stays.
@@ -823,6 +845,42 @@ mod tests {
             std::fs::read(root.join(&id).join("summary.json")).unwrap(),
             before,
             "a refused tick changes nothing"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R14
+    #[test]
+    fn an_answer_is_kept_only_while_the_people_and_agenda_are_those_it_was_asked_with() {
+        use super::meeting_unchanged;
+        use delia_store::notes::NoteStore;
+        let root = std::env::temp_dir().join(format!("delia-run-meeting-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = NoteStore::at(root.clone()).unwrap();
+        let id = store.create(1_763_380_000_000).unwrap();
+        assert!(
+            meeting_unchanged(&store, &id, &MeetingFile::default()),
+            "no file, none asked with"
+        );
+        let asked = MeetingFile {
+            attendees: vec!["Ana Ruiz".into()],
+            agenda: Some("Release".into()),
+            event: None,
+        };
+        store.save_meeting(&id, &asked).unwrap();
+        assert!(meeting_unchanged(&store, &id, &asked));
+        assert!(
+            !meeting_unchanged(&store, &id, &MeetingFile::default()),
+            "people added meanwhile"
+        );
+        let changed = MeetingFile {
+            attendees: vec!["Ana Ruiz".into(), "Bob".into()],
+            ..asked.clone()
+        };
+        store.save_meeting(&id, &changed).unwrap();
+        assert!(
+            !meeting_unchanged(&store, &id, &asked),
+            "a person added during the run"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
