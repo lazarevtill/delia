@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "summary": null,
+  "followUps": {
+    "actions": {
+      "text": "- [ ] Me: send the build by Friday",
+      "preset": "ollama",
+      "model": "llama3",
+      "createdMs": 1763380900000
+    }
+  }
+}
