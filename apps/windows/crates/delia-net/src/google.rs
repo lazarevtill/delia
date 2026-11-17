@@ -408,10 +408,12 @@ pub fn sign_in(
         google,
         &exchange_form(&code, &google.client, &redirect, &verifier),
     )?;
-    match token.refresh {
-        Some(_) => Ok(token),
-        None => Err(FlowError::Token(TokenError::Invalid)),
+    if token.refresh.is_none() {
+        // A grant Delia cannot keep is ended at Google too; revoking its access token ends the grant.
+        let _ = revoke(google, &token.access);
+        return Err(FlowError::Token(TokenError::Invalid));
     }
+    Ok(token)
 }
 
 /// R7: waits for the request that answers the sign-in, serving each connection in turn.
@@ -953,8 +955,10 @@ mod tests {
     // spec: calendar R7
     #[test]
     fn a_sign_in_whose_answer_has_no_refresh_token_fails() {
-        let (endpoints, _) =
-            fake_google(|_| reply("200 OK", r#"{"access_token":"ya29.tok","expires_in":3599}"#));
+        let (endpoints, seen) = fake_google(|path| match path {
+            "/token" => reply("200 OK", r#"{"access_token":"ya29.tok","expires_in":3599}"#),
+            _ => reply("200 OK", ""),
+        });
         let http = Http::loopback();
         let limits = limits(Duration::from_secs(10));
         let google = Google {
@@ -966,6 +970,11 @@ mod tests {
         let (open, _answers) = browser(vec![Visit::Get("/?code=c1&state={state}".into())]);
         let result = sign_in(&google, &RANDOM, &AtomicBool::new(false), &PAGES, open);
         assert_eq!(result.unwrap_err(), FlowError::Token(TokenError::Invalid));
+        // The grant it cannot keep is ended at Google with the access token it got.
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[1].target, "/revoke");
+        assert_eq!(seen[1].body, revoke_form("ya29.tok"));
     }
 
     // spec: calendar R7
