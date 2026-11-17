@@ -6,29 +6,34 @@ import Synchronization
 import Testing
 
 // spec: recording R22
-@Test func recoveryPropagatesProcessingSaveFailureWithoutMarkingAudioUnreadable() async throws {
+@Test func recoveryReportsAFailedSaveAndGoesOnToTheNextNote() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
-    let setup = try NoteStore(dir: dir, headerLimit: 262144)
-    var note = try await setup.create(startMs: 1, title: "test", startLocal: "test")
-    note.header.recorded = [.microphone]
-    note.header.stopSamples = 1; note.header.endMs = 2
-    try await setup.save(note)
-    let folder = try setup.folder(note.header.id)
-    try Data(repeating: 0, count: 46).write(to: folder.appending(path: "mic.wav"))
-    // The exact recording header fits; the longer processing status must fail its save.
-    let limit = try JSONEncoder().encode(note.header).count + 12
-    let store = try NoteStore(dir: dir, headerLimit: limit)
-    do {
-        _ = try await store.recover(length: { _ in 1 }, reconcile: { _, _ in })
-        Issue.record("recovery must propagate the failed processing save")
-    } catch NoteFileError.tooLarge {} catch { Issue.record("wrong error: \(error)") }
-    #expect(try await setup.load(note.header.id) == note, "failed persistence must not become an audio error")
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var notes: [StoredNote] = []
+    for startMs in [Int64(1), 2] {
+        var note = try await store.create(startMs: startMs, title: "test", startLocal: "test")
+        note.header.recorded = [.microphone]
+        note.header.stopSamples = 1; note.header.endMs = startMs + 1
+        try await store.save(note)
+        try Data(repeating: 0, count: 46).write(to: store.folder(note.header.id).appending(path: "mic.wav"))
+        notes.append(note)
+    }
+    // Listed first: a note whose folder cannot be written, so its processing save fails.
+    let blocked = try store.folder(notes[1].header.id)
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: blocked.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path) }
+    let result = try await store.recover(length: { _ in 1 }, reconcile: { _, _ in })
+    #expect(result.failures.map(\.id) == [notes[1].header.id])
+    #expect(result.failures.map(\.code) == ["save-failed"])
+    #expect(result.pending.map(\.id) == [notes[0].header.id], "recovery goes on to the next note")
+    #expect(try await store.load(notes[1].header.id) == notes[1], "failed persistence must not become an audio error")
+    #expect(try await store.load(notes[0].header.id).header.status == .processing)
 }
 
 // spec: note R6
 // spec: recording R22
-@Test func recoveryContinuesPastADamagedNoteButPropagatesALaterSaveFailure() async throws {
+@Test func recoveryReportsADamagedNoteAndALaterSaveFailureWithoutThrowing() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
     let setup = try NoteStore(dir: dir, headerLimit: 262144)
@@ -45,10 +50,10 @@ import Testing
     // Both recording headers fit; the healthy note's longer processing status must fail its save.
     let limit = try JSONEncoder().encode(note.header).count + 12
     let store = try NoteStore(dir: dir, headerLimit: limit)
-    do {
-        _ = try await store.recover(length: { _ in 1 }, reconcile: { _, _ in })
-        Issue.record("recovery must propagate the failed processing save")
-    } catch NoteFileError.tooLarge {} catch { Issue.record("wrong error: \(error)") }
+    let result = try await store.recover(length: { _ in 1 }, reconcile: { _, _ in })
+    #expect(result.failures.map(\.id) == [damaged.header.id, note.header.id])
+    #expect(result.failures.map(\.code) == ["note-invalid", "save-failed"])
+    #expect(result.pending.isEmpty)
     #expect(FileManager.default.fileExists(atPath: file.path + ".bad"))
     #expect(try await setup.load(note.header.id) == note)
 }
@@ -110,18 +115,21 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
     let store = try NoteStore(dir: dir, headerLimit: 262144)
+    // Listed after the overflowing note, which must not keep it from being recovered.
+    var healthy = try await store.create(startMs: 0, title: "test", startLocal: "test")
+    healthy.header.recorded = [.microphone]; healthy.header.stopSamples = 1
+    try await store.save(healthy)
     var note = try await store.create(startMs: startMs, title: "test", startLocal: "test")
     note.header.recorded = [.microphone]; note.header.stopSamples = stopSamples
     try await store.save(note)
-    let folder = try store.folder(note.header.id), wav = Data(repeating: 0, count: 46)
-    try wav.write(to: folder.appending(path: "mic.wav"))
-    do {
-        _ = try await store.recover(length: { _ in 1 }, reconcile: { _, _ in
-            Issue.record("overflow must be rejected before reconciling audio")
-        })
-        Issue.record("unrepresentable recovery end must throw")
-    } catch let error as POSIXError { #expect(error.code == .EOVERFLOW) }
-    catch { Issue.record("wrong error: \(error)") }
+    let id = note.header.id, folder = try store.folder(id), wav = Data(repeating: 0, count: 46)
+    for folder in [try store.folder(healthy.header.id), folder] { try wav.write(to: folder.appending(path: "mic.wav")) }
+    let result = try await store.recover(length: { _ in 1 }, reconcile: { url, _ in
+        if url.deletingLastPathComponent().lastPathComponent == id { Issue.record("overflow must be rejected before reconciling audio") }
+    })
+    #expect(result.failures.map(\.id) == [note.header.id])
+    #expect(result.failures.map(\.code) == ["note-invalid"])
+    #expect(result.pending.map(\.id) == [healthy.header.id], "recovery goes on to the next note")
     #expect(try await store.load(note.header.id) == note)
     #expect(try Data(contentsOf: folder.appending(path: "mic.wav")) == wav)
 }
