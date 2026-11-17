@@ -1,0 +1,75 @@
+{
+  "rules": [
+    "R1"
+  ],
+  "words": [
+    "um",
+    "uh",
+    "hmm",
+    "эм",
+    "хм",
+    "eh"
+  ],
+  "cases": [
+    {
+      "name": "a filler first goes, and the next word takes its capital",
+      "text": "Um, we ship on Friday.",
+      "expected": "We ship on Friday."
+    },
+    {
+      "name": "a filler inside goes with its comma",
+      "text": "We ship, um, on Friday.",
+      "expected": "We ship, on Friday."
+    },
+    {
+      "name": "a filler last gives its full stop to the word before",
+      "text": "We ship on Friday, um.",
+      "expected": "We ship on Friday."
+    },
+    {
+      "name": "a question mark too, in place of the comma before it",
+      "text": "Is it ready, um?",
+      "expected": "Is it ready?"
+    },
+    {
+      "name": "Russian",
+      "text": "Эм, отчёт будет готов к среде.",
+      "expected": "Отчёт будет готов к среде."
+    },
+    {
+      "name": "a word that is not on the list stays",
+      "text": "Ну, это хм сложно.",
+      "expected": "Ну, это сложно."
+    },
+    {
+      "name": "Spanish, with an opening question mark",
+      "text": "Eh, ¿mañana?",
+      "expected": "¿Mañana?"
+    },
+    {
+      "name": "a word that starts like a filler stays",
+      "text": "Umbrella is here.",
+      "expected": "Umbrella is here."
+    },
+    {
+      "name": "a word joined to a filler stays",
+      "text": "Uh-huh, right.",
+      "expected": "Uh-huh, right."
+    },
+    {
+      "name": "only fillers: nothing",
+      "text": "Um. Uh...",
+      "expected": ""
+    },
+    {
+      "name": "white space between words becomes one space",
+      "text": "We  um   ship",
+      "expected": "We ship"
+    },
+    {
+      "name": "no filler: as it is",
+      "text": "We ship on Friday.",
+      "expected": "We ship on Friday."
+    }
+  ]
+}

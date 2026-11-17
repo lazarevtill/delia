@@ -1976,4 +1976,16 @@ export const S = {
     const es = "Cuándo habló {0}";
     return fill(pick(en, ru, es), [a0]);
   },
+  settingsFillers(): string {
+    const en = "Hide filler words in transcripts";
+    const ru = "Скрывать слова-паразиты в расшифровках";
+    const es = "Ocultar muletillas en las transcripciones";
+    return pick(en, ru, es);
+  },
+  settingsFillersDetail(): string {
+    const en = "The transcript and its export leave out um, uh and the like; the saved transcript keeps them.";
+    const ru = "Расшифровка и её экспорт не показывают «э», «эм» и подобные слова; в сохранённой расшифровке они остаются.";
+    const es = "La transcripción y su exportación omiten «eh», «em» y similares; la transcripción guardada las conserva.";
+    return pick(en, ru, es);
+  },
 };

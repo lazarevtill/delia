@@ -200,6 +200,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_resume()` | Resumes the paused recording on the same note and timeline; refused with `record.error.no-audio` when neither source reopens, which leaves it paused, and changes nothing while recording (R36). |
 | `notes_retry(id)` | Runs a failed note again. |
 | `notes_insights(id)` | The speaker insights of a note's transcript, most talk first, `[{"speaker", "talkMs", "share", "words", "wpm", "fast", "longestMs", "questions", "segments"}]` ([Speaker insights](../specs/insights.md) R1). |
+| `fillers_get()`, `fillers_set(on)` | Whether transcripts are shown and exported without filler words, and the switch, saved before it is taken ([Filler words](../specs/fillers.md) R2). |
 | `notes_trash(id)` | Moves a note's folder to the Recycle Bin; refused in words while it records, is being transcribed or has a summary run going, or when the move fails, which deletes nothing ([Note file](../specs/note.md) R17). |
 | `notes_retranscribe(id)` | Transcribes a ready note again from its kept audio (R32); refused with the words of R30 while the engine is not installed. |
 | `summary_key_set(preset, key)`, `summary_key_clear(preset)` | Saving an engine's key in Credential Manager, trimmed, for the host of its base URL now, and removing it ([Summary and follow-ups](../specs/summary.md) R9, R12); another engine name is refused with `error.unexpected`. `summary_engines` says whether each has one. |
@@ -234,6 +235,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `meeting-changed` | `{"id"}`: a recording of a calendar event filled the note's meeting file; a page showing the note's people reads them again unless a change of its own is still to save ([People and the meeting](../specs/people.md) R4). |
 | `calendar-changed` | No payload: the calendar's sign-in, connection, events or failure changed; ask `calendar_get` ([Calendar](../specs/calendar.md) R9). |
 | `templates-changed` | Nothing, when the user's templates or the default template changed; ask `summary_templates` (R19, R20). |
+| `fillers-changed` | The switch's new state: the note page shows the transcript again with or without filler words (R2). |
 | `summary-changed` | The note's id, when one of its summary runs starts and when it ends; ask `notes_summary` for what it is now (R14). |
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). |

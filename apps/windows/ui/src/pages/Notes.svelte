@@ -2,6 +2,7 @@
   // The Notes page (recording R22 to R25, R30, note R9): Record pinned at the top, the list newest first, and the
   // detail of the selected note.
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { onMount, tick } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import {
@@ -25,6 +26,7 @@
     waitingView,
     warningLabel,
   } from "../lib/notes.ts";
+  import { withoutFillers } from "../lib/fillers.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import { noteOf } from "../lib/view.ts";
@@ -60,6 +62,14 @@
 
   let pending = $state(false);
   let error = $state<string | null>(null);
+  // Fillers R2: the transcript is shown without filler words while the switch is on; the saved lines keep them.
+  let hideFillers = $state(true);
+  onMount(() => {
+    void invoke<boolean>("fillers_get").then((on) => (hideFillers = on));
+    const stop = listen<boolean>("fillers-changed", (event) => (hideFillers = event.payload));
+    return () => void stop.then((unlisten) => unlisten());
+  });
+
   /** Where the last export was saved, shown only with the note it was made from. */
   let exported = $state<{ id: string; text: string } | null>(null);
   /** Note R17: the note whose Move to Recycle Bin waits for its one question's answer. */
@@ -274,11 +284,14 @@
             aria-relevant={liveLines(detail) === undefined ? undefined : "additions"}
           >
             {#each detail.lines as line (line.id)}
-              <li>
-                <span class="speaker">{speakerName(detail, line.speaker)}</span>
-                <span class="time">({clock(line.startMs)})</span>
-                <span>{line.text}</span>
-              </li>
+              {@const text = hideFillers ? withoutFillers(line.text) : line.text}
+              {#if text !== ""}
+                <li>
+                  <span class="speaker">{speakerName(detail, line.speaker)}</span>
+                  <span class="time">({clock(line.startMs)})</span>
+                  <span>{text}</span>
+                </li>
+              {/if}
             {/each}
           </ul>
         {/key}

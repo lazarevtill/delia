@@ -36,6 +36,8 @@ pub struct Settings {
     pub summary_template: Option<String>,
     /// Mcp R1: the local MCP server may answer AI apps; off until the user turns it on.
     pub mcp_server: bool,
+    /// Fillers R2: transcripts are shown and exported without filler words; on until the user turns it off.
+    pub hide_fillers: bool,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -53,6 +55,7 @@ impl Default for Settings {
             summary_engines: BTreeMap::new(),
             summary_template: None,
             mcp_server: false,
+            hide_fillers: true,
             unreadable: false,
         }
     }
@@ -119,6 +122,9 @@ struct File {
     /// Missing in a file written before the field: off.
     #[serde(default)]
     mcp_server: bool,
+    /// Missing in a file written before the field: on.
+    #[serde(default = "shown")]
+    hide_fillers: bool,
 }
 
 fn shown() -> bool {
@@ -156,6 +162,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
                 .summary_template
                 .and_then(|v| v.as_str().map(str::to_string)),
             mcp_server: file.mcp_server,
+            hide_fillers: file.hide_fillers,
             unreadable: false,
         })
     })
@@ -190,6 +197,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         summary_engines: settings.summary_engines.clone(),
         summary_template: settings.summary_template.clone().map(Into::into),
         mcp_server: settings.mcp_server,
+        hide_fillers: settings.hide_fillers,
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -232,7 +240,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false,\n  \"hideFillers\": true\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -320,6 +328,7 @@ mod tests {
                 summary_engines: Default::default(),
                 summary_template: None,
                 mcp_server: false,
+                hide_fillers: true,
                 unreadable: false,
             }
         );
@@ -421,6 +430,7 @@ mod tests {
                     summary_engines: Default::default(),
                     summary_template: None,
                     mcp_server: false,
+                    hide_fillers: true,
                     unreadable: false,
                 },
                 "{value}"

@@ -1,0 +1,28 @@
+# Filler words
+
+The filler words a transcript is shown and exported without: the rule in `apps/windows/crates/delia-core/src/fillers.rs` and, for the note page, `apps/windows/ui/src/lib/fillers.ts`, the switch and the export's use in `apps/windows/shell/src/fillers.rs`, the transcript in `apps/windows/ui/src/pages/Notes.svelte`, the switch in `apps/windows/ui/src/pages/Settings.svelte`, the words in `shared/config/fillers.json` and the fixtures in `shared/fixtures/fillers/`.
+
+## What the user sees
+
+- On Windows, Settings has Hide filler words in transcripts, on at first. While it is on, the note page's transcript and the Markdown export leave out "um", "uh", "э", "эм", "eh" and the like, and a line of nothing else; the saved transcript keeps every word, so turning it off shows them again.
+
+## Rules
+
+- **R1** A line without its filler words is its words, the parts between white space, without each one whose letters and digits, its punctuation at either end set apart, are in lower case one of `words` of `shared/config/fillers.json`; the words left are joined by single spaces. A filler's `.`, `!`, `?` or `…` goes to the word before it, in place of a comma, colon or semicolon that word ends with, and is dropped when there is no word before it. A filler that opened the line with a capital gives the capital to the first letter of the first word left. The note page and the export take words out by the same rule and the same fixture.
+- **R2** The switch is a setting, `hideFillers` in `settings.json`, on when the file has none, saved before it is taken ([Recording and transcription](recording.md) R28); the window hears `fillers-changed` with the new state. While it is on, the note page shows each transcript line by R1 and leaves out a line R1 leaves empty, and the Markdown export ([Note file](note.md) R4) takes the lines the same way. The note file, the summary request, Ask anything and the local MCP server read the transcript as it was saved.
+
+## Settings and defaults
+
+`shared/config/fillers.json`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `words` | um, umm, uh, uhh, uhm, er, erm, hmm, mm, mmm, э, ээ, эээ, эм, эмм, хм, мм, ммм, eh, ehm, em, emm | The filler words of every language, in lower case (R1). |
+
+## Fixtures
+
+`shared/fixtures/fillers/fillers.json`, replayed by the Windows tests, the shell's and the page's; the Mac has it pending: `{"rules", "words", "cases": [{"name", "text", "expected"}]}`, with its own short list so a change of the shipped one changes no case.
+
+## Code
+
+- Windows: R1 in `without_fillers` of `apps/windows/crates/delia-core/src/fillers.rs`, tested against the fixture in `apps/windows/crates/delia-core/tests/fillers_fixtures.rs`, and in `withoutFillers` of `apps/windows/ui/src/lib/fillers.ts`, tested against it in `apps/windows/ui/tests/fillers.test.ts`; R2's switch, `fillers_get` and `fillers_set`, and the export's `tidy` in `apps/windows/shell/src/fillers.rs`, read by `notes_export` in `apps/windows/shell/src/notes.rs`; the setting in `apps/windows/crates/delia-store/src/settings.rs`.

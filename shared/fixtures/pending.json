@@ -8,6 +8,9 @@
   "detection": [
     "mac"
   ],
+  "fillers": [
+    "mac"
+  ],
   "insights": [
     "mac"
   ],

@@ -3437,6 +3437,22 @@
       "platforms": [
         "windows"
       ]
+    },
+    "settings.fillers": {
+      "en": "Hide filler words in transcripts",
+      "ru": "Скрывать слова-паразиты в расшифровках",
+      "es": "Ocultar muletillas en las transcripciones",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.fillers.detail": {
+      "en": "The transcript and its export leave out um, uh and the like; the saved transcript keeps them.",
+      "ru": "Расшифровка и её экспорт не показывают «э», «эм» и подобные слова; в сохранённой расшифровке они остаются.",
+      "es": "La transcripción y su exportación omiten «eh», «em» y similares; la transcripción guardada las conserva.",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

@@ -6,6 +6,7 @@ mod calendar;
 mod credentials;
 mod detection;
 mod export;
+mod fillers;
 mod island;
 mod login;
 mod mcp;
@@ -76,6 +77,8 @@ pub fn run() {
             notes::notes_retranscribe,
             notes::notes_insights,
             notes::notes_trash,
+            fillers::fillers_get,
+            fillers::fillers_set,
             notes::notes_audio_kept,
             summary::summary_key_set,
             summary::summary_key_clear,
