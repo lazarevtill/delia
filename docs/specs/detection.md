@@ -2,7 +2,7 @@
 
 Delia noticing a meeting app on the microphone and offering to record it: the detector in `apps/windows/crates/delia-core/src/detection.rs`, the settings in `apps/windows/crates/delia-store/src/settings.rs`, the capture sessions' watch in `apps/windows/crates/delia-audio/src/sessions.rs`, its runner and the Settings commands in `apps/windows/shell/src/detection.rs`, the prompt in `apps/windows/shell/src/island.rs`, the Settings switches in `apps/windows/ui/src/pages/Settings.svelte`, on the Mac the detector in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Detection.swift`, the microphone's watch in `apps/mac/Packages/DeliaKit/Sources/DeliaAudio/MicrophoneWatch.swift`, the runner in `apps/mac/App/MeetingDetection.swift`, the settings in `apps/mac/App/AppSettings.swift` and the switches in `apps/mac/App/Pages/SettingsPage.swift`, the timings and the apps in `shared/config/detection.json` and the fixtures in `shared/fixtures/detection/`.
 
-Windows implements these rules. The Mac follows them too, except for the prompt on the notch island (R4, R8), which [its plan](../../plans/2026-11-16-mac-meeting-detection.md) brings: until then an offer shows nowhere on the Mac, while an automatic start records.
+Windows implements these rules. The Mac follows them too, except for the prompt on the notch island (R4, R8), which is still to come: until then an offer shows nowhere on the Mac, while an automatic start records.
 
 ## What the user sees
 

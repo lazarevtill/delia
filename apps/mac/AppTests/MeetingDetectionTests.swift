@@ -35,15 +35,50 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     }
 }
 
-/// The detection, on a clock the test moves and with a timer that never fires by itself: the test steps it as the
-/// timer would, at `wakeAt`.
+/// The timer's sleep, held by the test: each sleep waits until the test wakes it, or until its task is cancelled.
+private final class Sleeper: @unchecked Sendable {
+    private struct Sleep { let id: Int; let ms: Int; let continuation: CheckedContinuation<Void, Error> }
+    private let lock = NSLock()
+    private var sleeping: [Sleep] = []
+    private var cancelledEarly: Set<Int> = []
+    private var count = 0
+    /// A cancelled sleep stays asleep until woken, as one that missed its cancellation would.
+    var ignoresCancellation = false
+    func sleep(_ ms: Int) async throws {
+        let id = lock.withLock { count += 1; return count }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let cancelled = lock.withLock {
+                    if cancelledEarly.remove(id) != nil { return true }
+                    sleeping.append(Sleep(id: id, ms: ms, continuation: continuation)); return false
+                }
+                if cancelled { continuation.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            let cancelled: Sleep? = lock.withLock {
+                guard !ignoresCancellation else { return nil }
+                guard let index = sleeping.firstIndex(where: { $0.id == id }) else { cancelledEarly.insert(id); return nil }
+                return sleeping.remove(at: index)
+            }
+            cancelled?.continuation.resume(throwing: CancellationError())
+        }
+    }
+    /// How long each sleep still asleep asked for, oldest first.
+    var asleep: [Int] { lock.withLock { sleeping.map(\.ms) } }
+    /// The oldest sleep still asleep wakes.
+    func wakeOldest() { lock.withLock { sleeping.isEmpty ? nil : sleeping.removeFirst() }?.continuation.resume() }
+    /// Every sleep still asleep wakes, oldest first, as its moment came.
+    func wakeAll() { for sleep in lock.withLock({ defer { sleeping = [] }; return sleeping }) { sleep.continuation.resume() } }
+}
+
+/// The detection, on a clock the test moves, with its real timer over a sleep the test wakes.
 @MainActor private final class Rig {
     var clock = 0
-    let watch = FakeWatch(), recorder = FakeRecorder()
+    let watch = FakeWatch(), recorder = FakeRecorder(), sleeper = Sleeper()
     var automatic = false
     lazy var detection: MeetingDetection = {
         let detection = MeetingDetection(rules: meetings, watch: { [watch] in watch.start($0) }, now: { [unowned self] in clock },
-                                         sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
+                                         sleep: { [sleeper] in try await sleeper.sleep($0) })
         recorder.connect(detection)
         detection.automatic = { [unowned self] in automatic }
         return detection
@@ -52,9 +87,9 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     func holding(_ ids: [String], at: Int) async throws {
         clock = at; watch.tell?(ids); try await settled()
     }
-    /// The timer's moment comes.
-    func timer(at: Int) { clock = at; detection.step() }
-    /// The main actor has run what the watch and the recorder handed it.
+    /// The timer's moment comes: its sleep wakes at `at`.
+    func timer(at: Int) async throws { clock = at; sleeper.wakeAll(); try await settled() }
+    /// The main actor has run what the watch, the recorder and the timer handed it.
     func settled() async throws { for _ in 0..<20 { await Task.yield() } }
 }
 
@@ -65,19 +100,28 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     detection.follow(true)
     #expect(rig.watch.starts == 1 && detection.wakeAt == nil, "no episode: only the watch, no timer")
     try await rig.holding(["us.zoom.xos"], at: 0)
-    #expect(detection.wakeAt == 5000 && detection.offer == nil)
-    rig.timer(at: 5000)
-    #expect(detection.offer == "Zoom" && detection.wakeAt == nil, "offered once; nothing waits while Zoom holds the microphone")
+    #expect(detection.wakeAt == 5000 && rig.sleeper.asleep == [5000] && detection.offer == nil)
+    // Another wake before the moment: still one timer, to the same moment.
+    try await rig.holding(["us.zoom.xos", "com.apple.Music"], at: 2000)
+    #expect(rig.sleeper.asleep == [3000] && detection.offer == nil)
+    try await rig.timer(at: 5000)
+    #expect(detection.offer == "Zoom" && detection.wakeAt == nil && rig.sleeper.asleep.isEmpty,
+            "offered once, by the timer; nothing waits while Zoom holds the microphone")
     detection.record()
     #expect(rig.recorder.starts == ["Zoom"] && detection.offer == nil)
     try await rig.settled()
     try await rig.holding([], at: 6000)
-    #expect(detection.wakeAt == 26000 && rig.recorder.stops == 0)
-    rig.timer(at: 26000)
-    #expect(rig.recorder.stops == 1 && rig.recorder.now == nil && detection.wakeAt == nil)
+    #expect(detection.wakeAt == 26000 && rig.sleeper.asleep == [20000] && rig.recorder.stops == 0)
+    // Zoom holds the microphone again: the end's timer is cancelled; letting go again sets one, alone.
+    try await rig.holding(["us.zoom.xos"], at: 10000)
+    #expect(rig.sleeper.asleep.isEmpty && detection.wakeAt == nil)
+    try await rig.holding([], at: 12000)
+    #expect(rig.sleeper.asleep == [20000] && detection.wakeAt == 32000)
+    try await rig.timer(at: 32000)
+    #expect(rig.recorder.stops == 1 && rig.recorder.now == nil && detection.wakeAt == nil && rig.sleeper.asleep.isEmpty)
     // Not now takes the next prompt away; nothing else happens.
-    try await rig.holding(["us.zoom.xos"], at: 30000)
-    rig.timer(at: 35000)
+    try await rig.holding(["us.zoom.xos"], at: 40000)
+    try await rig.timer(at: 45000)
     #expect(detection.offer == "Zoom")
     detection.dismiss()
     #expect(detection.offer == nil && rig.recorder.starts == ["Zoom"])
@@ -89,19 +133,19 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     rig.automatic = true
     detection.follow(true)
     try await rig.holding(["us.zoom.xos"], at: 0)
-    rig.timer(at: 5000)
+    try await rig.timer(at: 5000)
     #expect(rig.recorder.starts == ["Zoom"] && detection.offer == nil, "a native app starts with no question")
     try await rig.settled()
     rig.recorder.now = RunningRecording(id: "r1", paused: true)
     try await rig.settled()
     try await rig.holding([], at: 6000)
-    rig.timer(at: 26000)
+    try await rig.timer(at: 26000)
     #expect(rig.recorder.stops == 0 && rig.recorder.now?.paused == true)
     // Resumed later, its call ending again stops nothing: it is the user's now.
     rig.recorder.now = RunningRecording(id: "r1", paused: false)
     try await rig.holding(["us.zoom.xos"], at: 40000)
     try await rig.holding([], at: 41000)
-    rig.timer(at: 61000)
+    try await rig.timer(at: 61000)
     #expect(rig.recorder.stops == 0)
 }
 
@@ -111,7 +155,7 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     rig.automatic = true
     detection.follow(true)
     try await rig.holding(["com.google.Chrome.helper"], at: 0)
-    rig.timer(at: 5000)
+    try await rig.timer(at: 5000)
     #expect(detection.offer == "Chrome" && rig.recorder.starts.isEmpty)
     rig.recorder.now = RunningRecording(id: "by-hand", paused: false)
     try await rig.settled()
@@ -124,15 +168,18 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     detection.follow(true)
     let late = try #require(rig.watch.tell)
     try await rig.holding(["us.zoom.xos"], at: 0)
-    #expect(detection.armed && detection.wakeAt == 5000)
-    rig.timer(at: 5000)
+    #expect(detection.armed && rig.sleeper.asleep == [5000])
+    try await rig.timer(at: 5000)
     #expect(detection.offer == "Zoom")
+    try await rig.holding([], at: 6000)
+    #expect(rig.sleeper.asleep == [20000])
     detection.follow(false)
     #expect(rig.watch.stops == 1 && detection.offer == nil && !detection.armed && detection.wakeAt == nil)
-    // What the old watch tells after it is dropped; a step does nothing while off.
+    try await rig.settled()
+    #expect(rig.sleeper.asleep.isEmpty, "the timer's sleep is cancelled")
+    // What the old watch tells after it is dropped does nothing.
     late(["us.zoom.xos"]); try await rig.settled()
-    rig.timer(at: 10000)
-    #expect(detection.offer == nil && !detection.armed)
+    #expect(detection.offer == nil && !detection.armed && rig.sleeper.asleep.isEmpty)
     // On again: a new watch, and a new detector that owns nothing.
     detection.follow(true)
     #expect(rig.watch.starts == 2 && detection.armed)
@@ -143,6 +190,22 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     #expect(rig.watch.starts == 2)
     detection.follow(false); detection.follow(true)
     #expect(rig.watch.starts == 3 && detection.armed)
+}
+
+// A timer replaced by a newer one does nothing if its sleep wakes anyway, as one that missed its cancellation would:
+// one timer is ever alive.
+// spec: detection R7
+@MainActor @Test func aReplacedTimerThatWakesAnywayDoesNothing() async throws {
+    let rig = Rig(), detection = rig.detection
+    rig.sleeper.ignoresCancellation = true
+    detection.follow(true)
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    try await rig.holding(["us.zoom.xos", "com.apple.Music"], at: 2000)
+    #expect(rig.sleeper.asleep == [5000, 3000], "the first sleep missed its cancellation")
+    rig.clock = 3000; rig.sleeper.wakeOldest(); try await rig.settled()
+    #expect(rig.sleeper.asleep == [3000] && detection.offer == nil && detection.wakeAt == 5000)
+    try await rig.timer(at: 5000)
+    #expect(detection.offer == "Zoom" && rig.sleeper.asleep.isEmpty)
 }
 
 private func recordingConfig() throws -> CaptureConfig {
@@ -171,23 +234,23 @@ private func recordingConfig() throws -> CaptureConfig {
     connectDetection(detection, recording: controller, library: NotesLibrary(store: store, load: { try await store.load($0) })) {}
     detection.follow(true)
     try await rig.holding(["us.zoom.xos"], at: 0)
-    rig.timer(at: 5000)
+    try await rig.timer(at: 5000)
     detection.record()
     try await until { controller.state == .recording }
     let id = try #require(controller.lastID)
     #expect(try await store.load(id).header.title.hasPrefix(S.notesTitleApp("Zoom", "")))
     try await rig.holding([], at: 6000)
-    rig.timer(at: 26000)
+    try await rig.timer(at: 26000)
     try await until { controller.state == .idle }
     #expect(try await store.load(id).header.status == .processing)
     // The next call's recording, paused when the call ends, keeps recording.
     try await rig.holding(["us.zoom.xos"], at: 30000)
-    rig.timer(at: 35000)
+    try await rig.timer(at: 35000)
     detection.record()
     try await until { controller.state == .recording }
     await controller.pauseForCheck()
     try await rig.holding([], at: 36000)
-    rig.timer(at: 56000)
+    try await rig.timer(at: 56000)
     try await rig.settled()
     #expect(controller.state == .recording && controller.paused)
     controller.stop(); try await until { controller.state == .idle }

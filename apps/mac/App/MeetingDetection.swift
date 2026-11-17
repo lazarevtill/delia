@@ -71,7 +71,7 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
 
     /// The detector at this moment: what the watch last told and the recording now. The timer calls it; so do the
     /// watch and the recording when they change.
-    func step() {
+    private func step() {
         guard on else { return }
         let at = now(), current = running()
         let action = detector.step(rules, now: at, holding: holding, recording: current.map { ($0.id, $0.paused) }, automatic: automatic())
@@ -109,7 +109,8 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
         guard let next = wakeAt else { return }
         let token = generation, sleep = sleep
         timer = Task { [weak self] in
-            guard (try? await sleep(max(0, next - at))) != nil, let self, token == generation else { return }
+            // A timer cancelled or replaced meanwhile does nothing, also if its sleep ended anyway.
+            guard (try? await sleep(max(0, next - at))) != nil, !Task.isCancelled, let self, token == generation else { return }
             timer = nil; step()
         }
     }
