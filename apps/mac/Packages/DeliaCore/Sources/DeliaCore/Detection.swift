@@ -1,0 +1,117 @@
+// Meeting detection's rules (docs/specs/detection.md R1 to R5, and R7's next moment): which meeting apps hold the
+// microphone, their episodes, when one is offered or starts a recording, and when a recording it started stops. The
+// caller gives the time; the detector says what to do now and when it next may have something to do, so nothing runs
+// between. The same rules as Windows' `delia-core/src/detection.rs`, replaying the same fixture.
+
+/// `shared/config/detection.json`.
+public struct DetectionConfig: Decodable, Sendable {
+    public struct App: Decodable, Sendable {
+        public let name: String
+        /// The bundle ids of the app's processes on the Mac (R1).
+        public let mac: [String]
+        public let browser: Bool
+    }
+    public let sustainSeconds: Int
+    public let graceSeconds: Int
+    public let promptSeconds: Int
+    public let apps: [App]
+    /// The Mac's rules: each app's processes named by their bundle ids. An invalid file is a configuration fault.
+    public func macRules() throws -> MeetingRules {
+        guard sustainSeconds > 0, graceSeconds > sustainSeconds, promptSeconds > 0, !apps.isEmpty,
+              apps.allSatisfy({ !$0.name.isEmpty && !$0.mac.isEmpty }) else { throw CaptureRuleError.invalid }
+        return MeetingRules(sustainMs: sustainSeconds * 1000, graceMs: graceSeconds * 1000,
+                            apps: apps.map { MeetingApp(name: $0.name, processes: $0.mac, browser: $0.browser) })
+    }
+}
+
+/// A meeting app: the name the prompt and the note show, the names of its processes, and whether it is a browser, which
+/// is only ever offered (R4).
+public struct MeetingApp: Sendable, Equatable {
+    public let name: String
+    public let processes: [String]
+    public let browser: Bool
+    public init(name: String, processes: [String], browser: Bool) { self.name = name; self.processes = processes; self.browser = browser }
+}
+
+/// The timings in ms and the apps, in the file's order.
+public struct MeetingRules: Sendable, Equatable {
+    public let sustainMs: Int
+    public let graceMs: Int
+    public let apps: [MeetingApp]
+    public init(sustainMs: Int, graceMs: Int, apps: [MeetingApp]) { self.sustainMs = sustainMs; self.graceMs = graceMs; self.apps = apps }
+}
+
+/// R1: the apps holding the microphone, each once and in the rules' order, from the names of the processes that hold
+/// it; a name is compared without regard to case.
+public func meetingAppsHolding(_ rules: MeetingRules, processes: [String]) -> [String] {
+    let held = Set(processes.map { $0.lowercased() })
+    return rules.apps.filter { app in app.processes.contains { held.contains($0.lowercased()) } }.map(\.name)
+}
+
+/// What the detector asks for now.
+public enum MeetingAction: Equatable, Sendable {
+    /// R4: the prompt for this app's episode.
+    case prompt(String)
+    /// R4: a recording for this app's episode, with no question.
+    case start(String)
+    /// R5: the recording with this id, which the detector owns, ends with its app's episode.
+    case stop(String)
+}
+
+/// The episodes open now, and the recording detection started.
+public struct MeetingDetector: Sendable {
+    /// An app's episode (R2): when it started, when the app let go of the microphone if it does not hold it now, and
+    /// whether it was offered (R3).
+    private struct Episode: Sendable { var since: Int; var left: Int?; var offered = false }
+    /// The recording detection started: its app, its id, and whether a step saw it run, as the recorder may report it
+    /// after the start that gave it.
+    private struct Owner: Sendable { let app: String; let recording: String; var seen = false }
+    private var episodes: [String: Episode] = [:]
+    private var owner: Owner?
+    public init() {}
+
+    /// The detector at `now` in ms: the apps holding the microphone, the recording running (its id and whether it is
+    /// paused), and whether `recordMeetings` is on.
+    public mutating func step(_ rules: MeetingRules, now: Int, holding: [String], recording: (id: String, paused: Bool)?,
+                              automatic: Bool) -> MeetingAction? {
+        // R2: let go for `graceMs`, the episode is over, also when the moment passed unseen and the app holds the
+        // microphone again now, which is then a new episode.
+        let ended = episodes.filter { $0.value.left.map { now >= $0 + rules.graceMs } ?? false }.map(\.key)
+        for app in ended { episodes[app] = nil }
+        for app in holding { episodes[app, default: Episode(since: now)].left = nil }
+        for (app, episode) in episodes where episode.left == nil && !holding.contains(app) { episodes[app]?.left = now }
+        // R3: an episode that sees a recording counts as offered, also one that starts in the step that stops it.
+        if recording != nil { for app in episodes.keys { episodes[app]?.offered = true } }
+        // R5: the owned recording stops with its app's episode, unless paused; one that ended, or another running, is
+        // no one's.
+        if let current = owner {
+            if let recording, recording.id == current.recording {
+                owner?.seen = true
+                if ended.contains(current.app) {
+                    owner = nil
+                    if !recording.paused { return .stop(current.recording) }
+                }
+            } else if recording != nil || current.seen {
+                owner = nil
+            }
+        }
+        if recording != nil { return nil }
+        func due(_ episode: Episode) -> Bool { episode.left == nil && !episode.offered && now >= episode.since + rules.sustainMs }
+        guard let first = rules.apps.first(where: { episodes[$0.name].map(due) == true }) else { return nil }
+        // The others due now are covered by this offer.
+        for (app, episode) in episodes where due(episode) { episodes[app]?.offered = true }
+        return automatic && !first.browser ? .start(first.name) : .prompt(first.name)
+    }
+
+    /// R5: the recording with this id belongs to `app`, as the prompt's Record or the automatic start gave it.
+    public mutating func own(_ app: String, recording: String) { owner = Owner(app: app, recording: recording) }
+
+    /// R7: the next moment at which a step may act with nothing else changed: an episode's offer, or its end. nil while
+    /// no episode waits for either.
+    public func next(_ rules: MeetingRules) -> Int? {
+        episodes.values.compactMap { episode in
+            if let left = episode.left { return left + rules.graceMs }
+            return episode.offered ? nil : episode.since + rules.sustainMs
+        }.min()
+    }
+}
