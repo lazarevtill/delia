@@ -31,6 +31,7 @@
   import People from "../components/People.svelte";
   import SummaryPanel from "../components/SummaryPanel.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
+  import SpeakerInsights from "../components/SpeakerInsights.svelte";
 
   let {
     status,
@@ -233,6 +234,7 @@
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
         {#if detail.status === "ready"}
           <SummaryPanel id={detail.id} />
+          <SpeakerInsights note={detail} />
         {/if}
       {/key}
       {#if detail.lines.length === 0 && detail.status === "ready"}

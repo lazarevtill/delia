@@ -23,7 +23,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The note commands hold the Notes of one app, and its settings.
@@ -438,6 +438,59 @@ pub async fn notes_retranscribe(state: State<'_, NotesState>, id: String) -> Res
         .map_err(join_error)?
 }
 
+/// Insights R1: `shared/config/insights.json`.
+static INSIGHTS: LazyLock<delia_core::insights::Limits> = LazyLock::new(|| {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Config {
+        monologue_gap_ms: u64,
+        min_pace_seconds: u64,
+        fast_wpm: u64,
+    }
+    let c: Config = serde_json::from_str(include_str!("../../../../shared/config/insights.json"))
+        .expect("shared/config/insights.json is valid; a test parses it");
+    delia_core::insights::Limits {
+        monologue_gap_ms: c.monologue_gap_ms,
+        min_pace_seconds: c.min_pace_seconds,
+        fast_wpm: c.fast_wpm,
+    }
+});
+
+/// Insights R1: one speaker's insights as the page reads them.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InsightView {
+    speaker: String,
+    talk_ms: u64,
+    share: u64,
+    words: u64,
+    wpm: Option<u64>,
+    fast: bool,
+    longest_ms: u64,
+    questions: u64,
+    segments: Vec<[u64; 2]>,
+}
+
+/// Insights R1: the speaker insights of a note's transcript, most talk first.
+#[tauri::command(async)]
+pub fn notes_insights(state: State<NotesState>, id: String) -> Result<Vec<InsightView>, String> {
+    let note = state.notes.get(&id).ok_or_else(s::notes_error_gone)?;
+    Ok(delia_core::insights::insights(&note.lines, *INSIGHTS)
+        .into_iter()
+        .map(|it| InsightView {
+            speaker: it.speaker,
+            talk_ms: it.talk_ms,
+            share: it.share,
+            words: it.words,
+            wpm: it.wpm,
+            fast: it.fast,
+            longest_ms: it.longest_ms,
+            questions: it.questions,
+            segments: it.segments,
+        })
+        .collect())
+}
+
 /// The Markdown export (note R9): ask where with the Save As dialog, which confirms before overwriting; cancelling
 /// writes no file and never changes the stored note.
 #[tauri::command]
@@ -505,6 +558,12 @@ mod tests {
     use delia_store::note_file::parse_note;
     use delia_store::notes::NoteStore;
     use delia_store::summary_file::{Answer, Summary, SummaryFile};
+
+    // spec: insights R1
+    #[test]
+    fn the_insights_limits_are_read() {
+        assert!(super::INSIGHTS.fast_wpm > 0 && super::INSIGHTS.monologue_gap_ms > 0);
+    }
 
     // spec: summary R17
     #[test]

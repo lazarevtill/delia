@@ -72,6 +72,7 @@ pub fn run() {
             notes::notes_export,
             notes::notes_status,
             notes::notes_retranscribe,
+            notes::notes_insights,
             notes::notes_audio_kept,
             summary::summary_key_set,
             summary::summary_key_clear,
