@@ -45,9 +45,15 @@
     }
   }
 
+  // Only the newest read of the templates shows, whichever answers last.
+  const readTemplates = latestRead(() => invoke<TemplatesView>("summary_templates"));
   function loadTemplates() {
-    invoke<TemplatesView>("summary_templates").then(
-      (answer) => (own = answer.templates),
+    readTemplates().then(
+      (answer) => {
+        if (answer !== null) {
+          own = answer.templates;
+        }
+      },
       () => {},
     );
   }
@@ -71,10 +77,14 @@
       if (change.kind === "add") {
         adding = "";
       }
-      // A saved name or rules take what is saved, not what was typed before the save.
+      // The field saved takes what is saved; what is typed in the collection's other fields stays.
       if (typeof change.id === "string") {
-        delete names[change.id];
-        delete rules[change.id];
+        if (change.kind === "rename") {
+          delete names[change.id];
+        }
+        if (change.kind === "rules") {
+          delete rules[change.id];
+        }
       }
     } catch (e) {
       error = String(e);

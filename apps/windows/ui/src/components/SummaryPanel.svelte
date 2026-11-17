@@ -146,7 +146,7 @@
     });
     const templatesChanged = listen("templates-changed", () => void load());
     const collectionsChanged = listen("collections-changed", () => void load());
-    void Promise.all([stop, templatesChanged]).then(() => load());
+    void Promise.all([stop, templatesChanged, collectionsChanged]).then(() => load());
     return () => {
       void stop.then((unlisten) => unlisten());
       void templatesChanged.then((unlisten) => unlisten());
