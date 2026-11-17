@@ -4,7 +4,7 @@
 
 use crate::notes::{Changed, NotesState};
 use crate::strings::s;
-use delia_core::note::NoteStatus;
+use delia_core::note::{Note, NoteStatus};
 use delia_store::marks_file::{LIMITS, Mark, MarkError, MarksFile};
 use delia_store::notes::NoteStore;
 use delia_store::summary_file::Loaded;
@@ -42,14 +42,25 @@ pub fn notes_marks(state: State<NotesState>, id: String) -> Result<MarksView, St
     })
 }
 
-/// R2: highlights the line `line` of the ready note `id`, with `comment`, or takes its highlight off; saved before the
-/// window hears `marks-changed`.
+/// R2: whether the ready note has the line `line` starting at `start_ms` now, the line the user clicked; one
+/// re-transcribed under the same id since is another line.
+fn has_line(note: &Note, line: &str, start_ms: u64) -> bool {
+    note.status == NoteStatus::Ready
+        && note
+            .lines
+            .iter()
+            .any(|l| l.id == line && l.start_ms == start_ms)
+}
+
+/// R2: highlights the line `line` starting at `start_ms` of the ready note `id`, with `comment`, or takes its highlight
+/// off; saved before the window hears `marks-changed`.
 #[tauri::command(async)]
 pub fn notes_mark(
     app: AppHandle,
     state: State<NotesState>,
     id: String,
     line: String,
+    start_ms: u64,
     marked: bool,
     comment: Option<String>,
 ) -> Result<(), String> {
@@ -57,12 +68,9 @@ pub fn notes_mark(
     let Some(note) = state.notes.get(&id) else {
         return Err(s::notes_error_gone());
     };
-    // A line highlighted is one the ready note has now.
-    let start_ms = match note.lines.iter().find(|l| l.id == line) {
-        Some(found) if note.status == NoteStatus::Ready => found.start_ms,
-        _ if !marked => 0,
-        _ => return Err(s::notes_error_changed()),
-    };
+    if marked && !has_line(&note, &line, start_ms) {
+        return Err(s::notes_error_changed());
+    }
     let store = state.notes.store();
     let before = match store.load_marks(&id) {
         Ok(Loaded::File(file)) => file,
@@ -91,4 +99,28 @@ pub(crate) fn exported(store: &NoteStore, id: &str) -> std::io::Result<Vec<Mark>
         Loaded::File(file) => file.marks,
         Loaded::None | Loaded::Newer => Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_line;
+    use delia_core::note::NoteStatus;
+    use delia_store::note_file::parse_note;
+
+    // spec: marks R2
+    #[test]
+    fn a_highlight_goes_only_on_the_line_clicked_by_its_id_and_start() {
+        let mut note = parse_note(include_bytes!(
+            "../../../../shared/fixtures/note/valid/ready-call.json"
+        ))
+        .unwrap();
+        assert!(has_line(&note, "l1", 75000));
+        assert!(
+            !has_line(&note, "l1", 75001),
+            "a line re-transcribed under the same id"
+        );
+        assert!(!has_line(&note, "l99", 75000));
+        note.status = NoteStatus::Failed;
+        assert!(!has_line(&note, "l1", 75000), "only a ready note's lines");
+    }
 }

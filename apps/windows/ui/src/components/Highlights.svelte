@@ -20,7 +20,7 @@
     marks: Mark[];
     speakerName: (speaker: string) => string;
     onshow: (line: Line) => void;
-    onmark: (line: string, marked: boolean, comment: string | null) => Promise<boolean>;
+    onmark: (line: Line, marked: boolean, comment: string | null) => Promise<boolean>;
   } = $props();
 
   const shown = $derived(highlights(lines, marks));
@@ -63,16 +63,17 @@
               onclick={() => {
                 const sent = draft(line) ?? mark.comment;
                 // The draft goes once it is saved and nothing was typed meanwhile, here or on a page opened since; a
-                // refused one stays to correct.
-                void onmark(line.id, true, sent).then((saved) => {
-                  if (saved && dropSaved(note, line, sent)) {
-                    delete drafts[draftKey(note, line)];
+                // refused one stays to correct. The note is the one shown at the click.
+                const at = note;
+                void onmark(line, true, sent).then((saved) => {
+                  if (saved && dropSaved(at, line, sent)) {
+                    delete drafts[draftKey(at, line)];
                   }
                 });
               }}
               >{S.notesHighlightSave()}</button
             >
-            <button type="button" onclick={() => onmark(line.id, false, null)}>{S.notesUnhighlight()}</button>
+            <button type="button" onclick={() => onmark(line, false, null)}>{S.notesUnhighlight()}</button>
           </div>
         </li>
       {/each}

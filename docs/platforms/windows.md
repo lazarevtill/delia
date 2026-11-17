@@ -238,7 +238,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `calendar_connect()` | Signs in in the browser with the saved client, keeps the refresh token and starts the reads; returns when the sign-in ends, with its failure's words in `error`; refused while a calendar is connected, signing in or being revoked (R7, R9). |
 | `calendar_cancel()` | Ends the sign-in under way (R7). |
 | `calendar_disconnect()` | Cancels a sign-in under way, removes the refresh token on this computer, then revokes it at Google, and returns once the revoke is done (R9). |
-| `notes_marks(id)`, `notes_mark(id, line, marked, comment)` | A ready note's highlights, `{"marks": [{"line", "startMs", "comment"}], "newer"}`, and one line highlighted with its comment or its highlight taken off, saved before `marks-changed` ([Highlights](../specs/marks.md) R1, R2). |
+| `notes_marks(id)`, `notes_mark(id, line, startMs, marked, comment)` | A ready note's highlights, `{"marks": [{"line", "startMs", "comment"}], "newer"}`, and one line, by its id and start, highlighted with its comment or its highlight taken off, saved before `marks-changed` ([Highlights](../specs/marks.md) R1, R2). |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
 | `notes_import_choose()` | Shows the Open dialog and adds the file chosen to the imports; a cancel adds none ([Import audio or video](../specs/import.md) R1). |
 | `import_get()` | Where the imports are, `{"importing", "waiting", "error"}` (R5). |

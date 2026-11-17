@@ -114,10 +114,13 @@
         void loadMarks(detail.id);
       }
     });
-    // A save that fails says why, also on a page opened after the one that asked for it.
+    // A save that fails says why, and one saved is read, also on a page opened while it ran, which may have missed its
+    // `marks-changed` while it started listening.
     const unwatch = markQueue.watch((id, error) => {
       if (error !== null) {
         markError = { note: id, text: error };
+      } else if (detail !== null && detail.id === id) {
+        void loadMarks(id);
       }
     });
     return () => {
@@ -126,15 +129,21 @@
     };
   });
   const shownMarks = $derived(detail !== null && marks.note === detail.id ? marks.view.marks : []);
-  /** R2: highlights the line, with its comment, or takes its highlight off; the note is the one shown at the click.
-   * Whether it was saved comes back. */
-  async function mark(line: string, marked: boolean, comment: string | null): Promise<boolean> {
+  /** R2: highlights the line, by its id and start, with its comment, or takes its highlight off; the note is the one
+   * shown at the click. Whether it was saved comes back. */
+  async function mark(
+    line: { id: string; startMs: number },
+    marked: boolean,
+    comment: string | null,
+  ): Promise<boolean> {
     if (detail === null) {
       return false;
     }
     const id = detail.id;
     markError = null;
-    const saved = await markQueue.run(id, () => invoke("notes_mark", { id, line, marked, comment }));
+    const saved = await markQueue.run(id, () =>
+      invoke("notes_mark", { id, line: line.id, startMs: line.startMs, marked, comment }),
+    );
     // A note opened meanwhile keeps its own read.
     if (detail?.id === id) {
       await loadMarks(id);
@@ -615,7 +624,7 @@
                       class="mark"
                       aria-pressed={starred}
                       aria-label={starred ? S.notesUnhighlight() : S.notesHighlight()}
-                      onclick={() => mark(line.id, !starred, markOf(shownMarks, line)?.comment ?? null)}
+                      onclick={() => mark(line, !starred, markOf(shownMarks, line)?.comment ?? null)}
                       >{starred ? "★" : "☆"}</button
                     >
                   {/if}
