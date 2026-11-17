@@ -5,7 +5,7 @@
 use crate::export;
 use crate::notes::{NotesState, export_file_name};
 use crate::strings::s;
-use delia_audio::mix::{mixed_bytes, mixed_len, write_clip};
+use delia_audio::mix::Tracks;
 use delia_core::note::SourceKind;
 use delia_core::playback::byte_range;
 use serde::Deserialize;
@@ -58,11 +58,13 @@ fn answer(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         return status(StatusCode::NOT_FOUND);
     }
     let store = state.notes.store();
-    let (mic, system) = (
-        store.audio_path(id, SourceKind::Microphone),
-        store.audio_path(id, SourceKind::System),
-    );
-    let Ok(total) = mixed_len(&mic, &system) else {
+    let Ok(tracks) = Tracks::open(
+        &store.audio_path(id, SourceKind::Microphone),
+        &store.audio_path(id, SourceKind::System),
+    ) else {
+        return status(StatusCode::NOT_FOUND);
+    };
+    let Ok(total) = tracks.wav_len() else {
         return status(StatusCode::NOT_FOUND);
     };
     let range = request
@@ -76,7 +78,7 @@ fn answer(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         }
         return response;
     };
-    let Ok(bytes) = mixed_bytes(&mic, &system, start, end) else {
+    let Ok(bytes) = tracks.wav_bytes(start, end) else {
         return status(StatusCode::NOT_FOUND);
     };
     let mut builder = Response::builder()
@@ -129,19 +131,20 @@ pub async fn notes_save_clip(
         else {
             return Ok(None);
         };
-        // The dialog may have stood open while another note's end swept this one's audio.
+        // The tracks are held open first, then the audio is checked to be still kept: the dialog may have stood open
+        // while another note's end swept this one's, and a sweep after this takes nothing from the open tracks.
+        let store = notes.store();
+        let tracks = Tracks::open(
+            &store.audio_path(&id, SourceKind::Microphone),
+            &store.audio_path(&id, SourceKind::System),
+        )
+        .map_err(|e| s::playback_clip_failed(&e.to_string()))?;
         if !notes.audio_kept(&id) {
             return Err(s::playback_gone());
         }
-        let store = notes.store();
-        write_clip(
-            &store.audio_path(&id, SourceKind::Microphone),
-            &store.audio_path(&id, SourceKind::System),
-            start_ms,
-            end_ms,
-            &path,
-        )
-        .map_err(|e| s::playback_clip_failed(&e.to_string()))?;
+        tracks
+            .write_clip(start_ms, end_ms, &path)
+            .map_err(|e| s::playback_clip_failed(&e.to_string()))?;
         Ok(Some(path.to_string_lossy().into_owned()))
     })
     .await

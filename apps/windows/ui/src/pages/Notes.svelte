@@ -84,7 +84,8 @@
     const selection = window.getSelection();
     const chosen = new Set<string>();
     document.querySelectorAll<HTMLElement>("ul.lines li[data-line-id]").forEach((li) => {
-      if (selection !== null && selection.rangeCount > 0 && selection.containsNode(li, true)) {
+      // A click that selected nothing leaves a collapsed selection inside a line, which picks no line.
+      if (selection !== null && !selection.isCollapsed && selection.containsNode(li, true)) {
         chosen.add(li.dataset.lineId ?? "");
       }
     });
