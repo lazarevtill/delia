@@ -1471,8 +1471,8 @@ pub mod s {
     }
 
     pub fn calendar_page_done() -> String {
-        let en = "Delia is connected to your Google Calendar. You can close this tab.";
-        let ru = "Delia подключена к вашему Google Календарю. Эту вкладку можно закрыть.";
+        let en = "Delia has Google's answer. You can close this tab and go back to Delia.";
+        let ru = "Delia получила ответ Google. Закройте эту вкладку и вернитесь в Delia.";
         pick(en, ru).to_string()
     }
 

@@ -2381,8 +2381,8 @@
       ]
     },
     "calendar.page.done": {
-      "en": "Delia is connected to your Google Calendar. You can close this tab.",
-      "ru": "Delia подключена к вашему Google Календарю. Эту вкладку можно закрыть.",
+      "en": "Delia has Google's answer. You can close this tab and go back to Delia.",
+      "ru": "Delia получила ответ Google. Закройте эту вкладку и вернитесь в Delia.",
       "platforms": [
         "windows"
       ]

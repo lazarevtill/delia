@@ -1204,8 +1204,8 @@ export const S = {
     return pick(en, ru);
   },
   calendarPageDone(): string {
-    const en = "Delia is connected to your Google Calendar. You can close this tab.";
-    const ru = "Delia подключена к вашему Google Календарю. Эту вкладку можно закрыть.";
+    const en = "Delia has Google's answer. You can close this tab and go back to Delia.";
+    const ru = "Delia получила ответ Google. Закройте эту вкладку и вернитесь в Delia.";
     return pick(en, ru);
   },
   calendarPageFailed(): string {

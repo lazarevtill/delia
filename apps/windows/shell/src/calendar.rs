@@ -373,10 +373,10 @@ pub async fn calendar_connect(
             with_google(&client, |google| google::revoke(google, &refresh))
         })
         .await;
-        if let Ok(Err(e)) = revoked {
+        if let Ok(Err(e)) = &revoked {
             log("an unkept sign-in's revoke failed", &[("code", &e.code())]);
         }
-        state.lock().revoking -= 1;
+        revoke_ended(&mut state.lock(), matches!(revoked, Ok(Ok(()))));
         changed(&app);
     }
     view(&state)
@@ -400,6 +400,15 @@ fn kept(inner: &mut Inner, token: Token, saved: io::Result<()>) -> Option<String
             inner.woken = true;
             None
         }
+    }
+}
+
+/// R9: the end of a revoke: one that failed, or could not be sent, says so while no calendar is connected, since the
+/// grant it was to end stays at Google and only the user can remove it there.
+fn revoke_ended(inner: &mut Inner, done: bool) {
+    inner.revoking -= 1;
+    if !done && !inner.connected {
+        inner.error = Some(s::calendar_error_revoke());
     }
 }
 
@@ -516,12 +525,7 @@ pub async fn calendar_disconnect(
         if let Ok(Err(e)) = &revoked {
             log("a calendar revoke failed", &[("code", &e.code())]);
         }
-        let mut inner = state.lock();
-        inner.revoking -= 1;
-        if !matches!(revoked, Ok(Ok(()))) && !inner.connected {
-            inner.error = Some(s::calendar_error_revoke());
-        }
-        drop(inner);
+        revoke_ended(&mut state.lock(), matches!(revoked, Ok(Ok(()))));
         changed(&app);
     }
     view(&state)
@@ -865,6 +869,26 @@ mod tests {
             (inner.epoch, inner.access.unwrap().0.as_str()),
             (1, "ya29.tok")
         );
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn a_revoke_that_fails_says_so_while_no_calendar_is_connected() {
+        let mut inner = Inner {
+            revoking: 2,
+            ..Inner::default()
+        };
+        revoke_ended(&mut inner, true);
+        assert_eq!((inner.revoking, inner.error.clone()), (1, None));
+        revoke_ended(&mut inner, false);
+        assert_eq!(inner.revoking, 0);
+        assert_eq!(inner.error, Some(s::calendar_error_revoke()));
+        let mut inner = Inner {
+            revoking: 1,
+            ..connected()
+        };
+        revoke_ended(&mut inner, false);
+        assert_eq!((inner.revoking, inner.error), (0, None));
     }
 
     // spec: calendar R7
