@@ -19,12 +19,18 @@ use tauri::{AppHandle, Manager, State, UriSchemeResponder};
 struct Config {
     scheme: String,
     max_part_bytes: u64,
+    clip_part_seconds: u64,
 }
 
 static CONFIG: LazyLock<Config> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../shared/config/playback.json"))
         .expect("shared/config/playback.json is valid; a test parses it")
 });
+
+/// R4: the samples a clip is mixed and written by at a time.
+fn clip_part() -> usize {
+    (CONFIG.clip_part_seconds * u64::from(delia_audio::SAMPLE_RATE)) as usize
+}
 
 /// R1: the scheme the window asks for a call's audio by.
 pub fn scheme() -> &'static str {
@@ -147,7 +153,7 @@ pub async fn notes_save_clip(
             return Err(s::playback_gone());
         }
         tracks
-            .write_clip(start_ms, end_ms, &path)
+            .write_clip(start_ms, end_ms, clip_part(), &path)
             .map_err(|e| s::playback_clip_failed(&e.to_string()))?;
         Ok(Some(path.to_string_lossy().into_owned()))
     })
@@ -161,6 +167,6 @@ mod tests {
 
     #[test]
     fn the_playback_config_is_read() {
-        assert!(!CONFIG.scheme.is_empty() && CONFIG.max_part_bytes > 0);
+        assert!(!CONFIG.scheme.is_empty() && CONFIG.max_part_bytes > 0 && clip_part() > 0);
     }
 }

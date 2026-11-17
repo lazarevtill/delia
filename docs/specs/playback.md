@@ -21,6 +21,7 @@ Hearing a call's kept recording in the note page and saving a part of it: the by
 |---|---|---|
 | `scheme` | `delia-audio` | The protocol the window asks for a note's audio by (R1); `apps/windows/shell/tauri.conf.json`'s `media-src` names it too, which `python tools/delia.py check` checks. |
 | `maxPartBytes` | 1048576 | The most bytes an open range gets (R1). |
+| `clipPartSeconds` | 10 | The sound a clip is mixed and written by at a time, so a long clip is never held whole (R4). |
 | `speeds` | 1, 1.25, 1.5, 1.75, 2 | The speeds the player offers (R2). |
 
 ## Fixtures
@@ -28,8 +29,9 @@ Hearing a call's kept recording in the note page and saving a part of it: the by
 `shared/fixtures/playback/`, replayed by the Windows tests; the Mac has them pending:
 
 - `ranges.json` (R1): `{"rules", "cases": [{"name", "header", "total", "maxPart", "expected": {"start", "end", "partial"} | null}]}`.
+- `mix.json` (R1, R4): `{"rules", "sampleRate", "mixes": [{"name", "mic", "system", "mixed"}], "clips": [{"name", "mic", "system", "startMs", "endMs", "samples"}]}`: the two tracks' 16-bit samples, a missing one null, the mix of them, and a clip's samples.
 - `player.json` (R2 to R4): `{"rules", "lines", "heard": [{"name", "ms", "line"}], "runs", "next": [{"name", "ms", "next"}], "clips": [{"name", "selected", "clip"}]}`: the line heard at a time, where a speaker's runs go next, and a clip's span.
 
 ## Code
 
-- Windows: the range (R1) in `byte_range` of `apps/windows/crates/delia-core/src/playback.rs`, tested against the fixture in `apps/windows/crates/delia-core/tests/playback_fixtures.rs`; the mix and the clip's WAV (R1, R4) in `apps/windows/crates/delia-audio/src/mix.rs`, tested there; the protocol `serve` and the command `notes_save_clip` in `apps/windows/shell/src/playback.rs`, with the Save As dialog of `apps/windows/shell/src/export.rs`; the line being heard, a speaker's runs and the clip's span (R2 to R4) in `apps/windows/ui/src/lib/player.ts`, tested in `apps/windows/ui/tests/player.test.ts`.
+- Windows: the range (R1) in `byte_range` of `apps/windows/crates/delia-core/src/playback.rs`, tested against the fixture in `apps/windows/crates/delia-core/tests/playback_fixtures.rs`; the mix and the clip's WAV (R1, R4) in `apps/windows/crates/delia-audio/src/mix.rs`, tested there against `mix.json`; the protocol `serve` and the command `notes_save_clip` in `apps/windows/shell/src/playback.rs`, with the Save As dialog of `apps/windows/shell/src/export.rs`; the line being heard, a speaker's runs and the clip's span (R2 to R4) in `apps/windows/ui/src/lib/player.ts`, tested in `apps/windows/ui/tests/player.test.ts`.

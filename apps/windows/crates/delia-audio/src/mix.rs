@@ -110,12 +110,19 @@ impl Tracks {
         Ok(out)
     }
 
-    /// R4: writes the mixed call from `start_ms` to `end_ms` to `out` as a WAV of its own: to a file beside it
-    /// first, which then takes its place, so a write that fails leaves an earlier file at `out` as it was.
-    pub fn write_clip(&self, start_ms: u64, end_ms: u64, out: &Path) -> io::Result<()> {
+    /// R4: writes the mixed call from `start_ms` to `end_ms`, or to its end when that comes sooner, to `out` as a WAV
+    /// of its own, mixed `part` samples at a time so a long clip is never held whole: to a file beside it first, which
+    /// then takes its place, so a write that fails leaves an earlier file at `out` as it was.
+    pub fn write_clip(
+        &self,
+        start_ms: u64,
+        end_ms: u64,
+        part: usize,
+        out: &Path,
+    ) -> io::Result<()> {
         let at = |ms: u64| (ms * u64::from(SAMPLE_RATE) / 1000) as usize;
-        let (first, last) = (at(start_ms), at(end_ms));
-        let samples = self.mixed(first, last.saturating_sub(first))?;
+        let last = at(end_ms).min(self.samples()?);
+        let first = at(start_ms).min(last);
         // Each export its own beside-file, as two saves to one place can overlap.
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -125,12 +132,14 @@ impl Tracks {
         let written = (|| {
             let file = File::create(&temp)?;
             let mut writer = BufWriter::new(&file);
-            write_header(
-                &mut writer,
-                u32::try_from(samples.len()).unwrap_or(u32::MAX),
-            )?;
-            for s in &samples {
-                writer.write_all(&s.to_le_bytes())?;
+            write_header(&mut writer, u32::try_from(last - first).unwrap_or(u32::MAX))?;
+            let mut offset = first;
+            while offset < last {
+                let len = part.max(1).min(last - offset);
+                for s in self.mixed(offset, len)? {
+                    writer.write_all(&s.to_le_bytes())?;
+                }
+                offset += len;
             }
             writer.flush()?;
             drop(writer);
@@ -147,60 +156,127 @@ impl Tracks {
 
 #[cfg(test)]
 mod tests {
-    use super::Tracks;
-    use crate::wav::{WavWriter, read_wav};
-    use std::path::PathBuf;
+    use super::{HEADER, Tracks};
+    use crate::wav::write_header;
+    use serde_json::Value;
+    use std::path::{Path, PathBuf};
 
-    fn wav(dir: &std::path::Path, name: &str, samples: &[f32]) -> PathBuf {
+    /// A track of exactly these samples, or none.
+    fn track(dir: &Path, name: &str, samples: &Value) -> PathBuf {
         let path = dir.join(name);
-        let mut w = WavWriter::create(&path).unwrap();
-        w.write(samples).unwrap();
-        w.finish().unwrap();
+        if let Some(samples) = samples.as_array() {
+            let mut bytes = Vec::new();
+            write_header(&mut bytes, samples.len() as u32).unwrap();
+            for s in samples {
+                bytes.extend((s.as_i64().unwrap() as i16).to_le_bytes());
+            }
+            std::fs::write(&path, bytes).unwrap();
+        }
         path
     }
 
-    // spec: playback R1 R4
-    #[test]
-    fn the_two_tracks_are_heard_as_one_wav_made_on_demand_and_a_clip_of_it() {
-        let dir = std::env::temp_dir().join(format!("delia-mix-{}", std::process::id()));
+    fn samples(bytes: &[u8]) -> Vec<i64> {
+        bytes
+            .chunks(2)
+            .map(|c| i64::from(i16::from_le_bytes([c[0], c[1]])))
+            .collect()
+    }
+
+    fn expected(case: &Value, key: &str) -> Vec<i64> {
+        case[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect()
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("delia-mix-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let mic = wav(&dir, "mic.wav", &[0.25, 0.25, 0.75, 0.0]);
-        let system = wav(&dir, "system.wav", &[0.25, -0.25, 0.75]);
-        let tracks = Tracks::open(&mic, &system).unwrap();
-        // The longer track sets the length; the sum is held within full scale.
-        assert_eq!(tracks.wav_len().unwrap(), 44 + 8);
-        let whole = tracks.wav_bytes(0, 51).unwrap();
-        assert_eq!(&whole[..4], b"RIFF");
-        assert_eq!(u32::from_le_bytes(whole[40..44].try_into().unwrap()), 8);
-        let samples: Vec<i16> = whole[44..]
-            .chunks(2)
-            .map(|c| i16::from_le_bytes([c[0], c[1]]))
-            .collect();
-        // Each track stores 0.25 as 8191 and 0.75 as 24575.
-        assert_eq!(samples, vec![16382, 0, 32767, 0]);
-        // A range that starts and ends inside samples, and one across the header's end, give the same bytes.
-        assert_eq!(tracks.wav_bytes(45, 48).unwrap(), whole[45..=48]);
-        assert_eq!(tracks.wav_bytes(40, 47).unwrap(), whole[40..=47]);
-        // Files deleted after they were opened are still read whole through their handles.
-        std::fs::remove_file(&mic).unwrap();
-        assert_eq!(tracks.wav_bytes(0, 51).unwrap(), whole);
-        // A missing track is silence.
-        let gone = dir.join("gone.wav");
-        let alone = Tracks::open(&system, &gone).unwrap();
-        assert_eq!(alone.wav_len().unwrap(), 44 + 6);
-        // A clip is a WAV of its own; an empty one reads back empty.
-        let clip = dir.join("clip.wav");
-        alone.write_clip(0, 0, &clip).unwrap();
-        assert!(read_wav(&clip).unwrap().is_empty());
-        let long = wav(&dir, "long.wav", &vec![0.5; 16_000]);
-        Tracks::open(&long, &gone)
-            .unwrap()
-            .write_clip(250, 500, &clip)
+        dir
+    }
+
+    const FIXTURE: &str = include_str!("../../../../../shared/fixtures/playback/mix.json");
+
+    // spec: playback R1
+    #[test]
+    fn the_two_tracks_are_heard_as_one_wav_made_on_demand() {
+        let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+        for (n, case) in fixture["mixes"].as_array().unwrap().iter().enumerate() {
+            let dir = folder(&format!("mix-{n}"));
+            let tracks = Tracks::open(
+                &track(&dir, "mic.wav", &case["mic"]),
+                &track(&dir, "system.wav", &case["system"]),
+            )
             .unwrap();
-        let cut = read_wav(&clip).unwrap();
-        assert_eq!(cut.len(), 4000, "a quarter of a second");
-        assert_eq!((cut[0] * 32768.0).round() as i16, 16383);
+            let mixed = expected(case, "mixed");
+            let len = tracks.wav_len().unwrap();
+            assert_eq!(len, HEADER + 2 * mixed.len() as u64, "{}", case["name"]);
+            let whole = tracks.wav_bytes(0, len - 1).unwrap();
+            assert_eq!(&whole[..4], b"RIFF");
+            assert_eq!(samples(&whole[44..]), mixed, "{}", case["name"]);
+            // A range that starts or ends inside a sample, or across the header's end, gives the same bytes.
+            for (start, end) in [(45, len - 2), (40, len - 1)] {
+                if start <= end {
+                    assert_eq!(
+                        tracks.wav_bytes(start, end).unwrap(),
+                        whole[start as usize..=end as usize],
+                        "{}",
+                        case["name"]
+                    );
+                }
+            }
+            drop(tracks);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    // spec: playback R4
+    #[test]
+    fn a_clip_is_a_wav_of_its_own_written_part_by_part() {
+        let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+        for (n, case) in fixture["clips"].as_array().unwrap().iter().enumerate() {
+            let dir = folder(&format!("clip-{n}"));
+            let tracks = Tracks::open(
+                &track(&dir, "mic.wav", &case["mic"]),
+                &track(&dir, "system.wav", &case["system"]),
+            )
+            .unwrap();
+            let (start, end) = (
+                case["startMs"].as_u64().unwrap(),
+                case["endMs"].as_u64().unwrap(),
+            );
+            // Parts of one sample, of a few, and of more than the clip give the same file.
+            for part in [1, 3, 1000] {
+                let clip = dir.join(format!("clip-{part}.wav"));
+                tracks.write_clip(start, end, part, &clip).unwrap();
+                let bytes = std::fs::read(&clip).unwrap();
+                let data_bytes = u32::from_le_bytes(bytes[40..44].try_into().unwrap());
+                let got = samples(&bytes[44..]);
+                assert_eq!(
+                    got,
+                    expected(case, "samples"),
+                    "{} in parts of {part}",
+                    case["name"]
+                );
+                assert_eq!(data_bytes as usize, 2 * got.len(), "{}", case["name"]);
+            }
+            drop(tracks);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    // spec: playback R1
+    #[test]
+    fn tracks_deleted_after_they_were_opened_are_still_read_whole() {
+        let dir = folder("deleted");
+        let mic = track(&dir, "mic.wav", &serde_json::json!([1, 2, 3]));
+        let tracks = Tracks::open(&mic, &dir.join("system.wav")).unwrap();
+        let whole = tracks.wav_bytes(0, 49).unwrap();
+        std::fs::remove_file(&mic).unwrap();
+        assert_eq!(tracks.wav_bytes(0, 49).unwrap(), whole);
         drop(tracks);
         let _ = std::fs::remove_dir_all(dir);
     }
