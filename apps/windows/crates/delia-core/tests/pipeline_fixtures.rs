@@ -290,7 +290,7 @@ fn retention(text: &str) {
             })
             .collect();
         let mut swept = Vec::new();
-        while let Some(id) = next_to_sweep(&notes, case.budget).map(str::to_string) {
+        while let Some(id) = next_to_sweep(&notes, case.budget, None).map(str::to_string) {
             let note = notes.iter_mut().find(|n| n.id == id).unwrap();
             note.bytes = 0;
             swept.push(id);

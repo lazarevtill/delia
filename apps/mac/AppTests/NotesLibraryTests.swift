@@ -1,3 +1,4 @@
+@testable import DeliaAudio
 import DeliaCore
 import DeliaStore
 import Foundation
@@ -66,11 +67,13 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     var note = StoredNote(header: NoteHeader(id: "r", title: "", startMs: 10, startLocal: "2026-11-06 09:00"))
     note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true), NoteSpeaker(id: "others", name: "Others", color: 1, isMe: false)]
     note.body.lines = [NoteLine(id: "live-microphone-0", speaker: "me", startMs: 5000, endMs: 6000, text: "newest"), NoteLine(id: "live-system-0", speaker: "others", startMs: 1000, endMs: 2000, text: "older")]
-    feed.noteChanged(note)
+    feed.noteChanged(note, starts: false)
+    #expect(feed.summary == nil, "only the recording controller starts the feed")
+    feed.noteChanged(note, starts: true)
     #expect(feed.summary == RecordingSummary(noteID: "r", startMs: 10, pauseState: .running, newestLine: "newest"))
     feed.pauseStateChanged(.resuming); #expect(feed.summary?.paused == false && feed.summary?.pauseState == .resuming)
     feed.pauseStateChanged(.paused); #expect(feed.summary?.paused == true)
-    note.header.status = .processing; feed.noteChanged(note); #expect(feed.summary == nil)
+    note.header.status = .processing; feed.noteChanged(note, starts: false); #expect(feed.summary == nil)
 }
 
 // The app's composition: the controller's and the transcription's publications reach the list and the feed, the
@@ -92,6 +95,68 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     #expect(runtime.transcription.transcript.noteID == "5" && runtime.transcription.transcript.transcriptionPending)
     runtime.library.noteRemoved("5")
     #expect(runtime.library.rows.isEmpty && runtime.library.selected == nil)
+}
+
+/// A launch whose recovery could not save its one recording note, which stays recording on disk, and its id.
+@MainActor private func launchWithANoteLeftRecording(_ runtime: AppRuntime) async throws -> (id: String, folder: URL) {
+    let store = runtime.recording.store
+    var note = try await store.create(startMs: 1, title: "left", startLocal: "2026-11-06 09:00")
+    note.header.recorded = [.microphone]; try await store.save(note)
+    let folder = try store.folder(note.header.id)
+    try Data(repeating: 0, count: 46).write(to: folder.appending(path: "mic.wav"))
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path) // no save can land
+    try await runtime.recording.launch()
+    try #require(runtime.recording.notice == .recoveryFailed && runtime.recording.pending.isEmpty)
+    await runtime.library.reload()
+    return (note.header.id, folder)
+}
+/// Opens `id` and waits for the selection's read of it, which the transcription publishes again.
+@MainActor private func openAndRead(_ runtime: AppRuntime, _ id: String) async throws -> StoredNote {
+    var read: StoredNote?
+    let published = runtime.transcription.noteSaved
+    runtime.transcription.noteSaved = { published($0); if $0.header.id == id { read = $0 } }
+    await runtime.library.select(id)
+    for _ in 0..<2000 where read == nil { try await Task.sleep(for: .milliseconds(5)) }
+    return try #require(read)
+}
+
+// A note a failed launch recovery left recording is no recording: opened, it never fills the recording feed, which the
+// island follows, and it reads as waiting, with no Stop or Pause (recording R22).
+// spec: recording R22 R40
+@MainActor @Test(.timeLimit(.minutes(1))) func aNoteLeftRecordingByAFailedRecoveryNeverShowsAsARecording() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir)
+    let left = try await launchWithANoteLeftRecording(runtime)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: left.folder.path) }
+    let read = try await openAndRead(runtime, left.id)
+    #expect(read.header.status == .recording, "kept on disk for the next launch")
+    #expect(runtime.feed.summary == nil && runtime.liveVisibility.recordingNoteID == nil)
+    #expect(runtime.island.recording == nil && !runtime.island.scheduled)
+    #expect(statusText(read.header, recording: runtime.feed.summary?.noteID) == S.notesStatusWaiting())
+    #expect(runtime.recording.state == .idle, "the page offers no Stop or Pause: only a draft or the recording in progress does")
+}
+
+// The same note opened while a recording runs leaves that recording's feed alone.
+// spec: recording R22 R40
+@MainActor @Test(.timeLimit(.minutes(1))) func aNoteLeftRecordingNeverReplacesTheRecordingInProgress() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), controller = runtime.recording
+    let left = try await launchWithANoteLeftRecording(runtime)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: left.folder.path) }
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening { source, _, _, _ in try controllerHandle(source, sounding: true) } }
+    controller.record()
+    for _ in 0..<2000 where controller.state != .recording { try await Task.sleep(for: .milliseconds(5)) }
+    let active = try #require(controller.lastID)
+    #expect(runtime.feed.summary?.noteID == active)
+    let read = try await openAndRead(runtime, left.id)
+    #expect(runtime.feed.summary?.noteID == active && runtime.liveVisibility.recordingNoteID == active)
+    #expect(statusText(read.header, recording: runtime.feed.summary?.noteID) == S.notesStatusWaiting())
+    let recording = try await controller.store.load(active)
+    #expect(statusText(recording.header, recording: runtime.feed.summary?.noteID) == S.notesStatusRecording())
+    controller.stop()
+    for _ in 0..<2000 where controller.state != .idle { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(runtime.feed.summary == nil)
 }
 
 // The listing keeps what was published while it ran: a newer status, a new note and a removal win over its result.

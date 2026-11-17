@@ -388,7 +388,6 @@ private func compose(settings:Data,speech:Data,manifest:Data) throws->RunParamet
         (try edited(settings){nested(&$0,"diarization"){$0["fragmentShare"]=2}},speech,manifest),
         (try edited(settings){$0["threads"]=0},speech,manifest),
         (try edited(settings){$0["variant"]="v3"},speech,manifest),
-        (try edited(settings){$0["retentionBytes"]=(-1)},speech,manifest),
         (try edited(settings){$0["diarizerSet"]="absent"},speech,manifest),
         (settings,try edited(speech){nested(&$0,"transcript"){$0["echoShare"]=1.5}},manifest),
         (settings,try edited(speech){nested(&$0,"transcript"){$0["pauseSeconds"]=0}},manifest),

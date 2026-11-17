@@ -1841,6 +1841,14 @@
         "mac"
       ]
     },
+    "note.changed": {
+      "en": "This note changed in the meantime; try again.",
+      "ru": "Заметка за это время изменилась; попробуйте ещё раз.",
+      "es": "Esta nota cambió mientras tanto; inténtalo de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "note.action.failed": {
       "en": "Delia couldn't do that just now; try again in a moment.",
       "ru": "Delia не смогла сделать это сейчас; попробуйте ещё раз чуть позже.",
@@ -2410,6 +2418,14 @@
       "en": "Try again",
       "ru": "Попробовать снова",
       "es": "Volver a intentar",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.status.waiting": {
+      "en": "Waiting to be finished",
+      "ru": "Ждёт завершения",
+      "es": "Pendiente de terminar",
       "platforms": [
         "mac"
       ]
@@ -3498,6 +3514,86 @@
       "en": "The search is too long: at most {0} characters.",
       "ru": "Запрос слишком длинный: не больше {0} символов.",
       "es": "La búsqueda es demasiado larga: como máximo {0} caracteres.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.open-mail": {
+      "en": "Open in mail app",
+      "ru": "Открыть в почте",
+      "es": "Abrir en el correo",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.open-mail.long": {
+      "en": "The email is too long for a mail link: its text is on the clipboard to paste.",
+      "ru": "Письмо слишком длинное для почтовой ссылки: его текст скопирован, вставьте его.",
+      "es": "El correo es demasiado largo para un enlace: su texto está en el portapapeles para pegarlo.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention": {
+      "en": "Recordings' audio",
+      "ru": "Аудио записей",
+      "es": "Audio de las grabaciones",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.detail": {
+      "en": "Delia keeps each call's audio so you can play it or transcribe it again; when a limit is reached, the oldest audio goes first. Notes and transcripts always stay.",
+      "ru": "Delia хранит аудио звонков, чтобы их можно было прослушать или расшифровать заново; когда предел достигнут, первым удаляется самое старое аудио. Заметки и расшифровки остаются всегда.",
+      "es": "Delia guarda el audio de cada llamada para que puedas escucharlo o transcribirlo de nuevo; cuando se alcanza un límite, se borra primero el más antiguo. Las notas y transcripciones siempre se quedan.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.budget": {
+      "en": "Keep up to",
+      "ru": "Хранить не больше",
+      "es": "Guardar hasta",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.default": {
+      "en": "{0} (default)",
+      "ru": "{0} (по умолчанию)",
+      "es": "{0} (predeterminado)",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.gb": {
+      "en": "{0} GB",
+      "ru": "{0} ГБ",
+      "es": "{0} GB",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.days": {
+      "en": "Delete audio older than",
+      "ru": "Удалять аудио старше",
+      "es": "Borrar el audio de más de",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.never": {
+      "en": "Never",
+      "ru": "Никогда",
+      "es": "Nunca",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.days-count": {
+      "en": "{0} days",
+      "ru": "{0} дней",
+      "es": "{0} días",
       "platforms": [
         "windows"
       ]

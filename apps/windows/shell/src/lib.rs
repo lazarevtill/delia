@@ -13,6 +13,7 @@ mod notes;
 mod people;
 mod permissions;
 mod recycle;
+mod retention;
 mod search;
 mod setup;
 mod shortcuts;
@@ -80,6 +81,8 @@ pub fn run() {
             search::notes_people,
             notes::notes_insights,
             notes::notes_trash,
+            retention::retention_get,
+            retention::retention_set,
             notes::notes_audio_kept,
             summary::summary_key_set,
             summary::summary_key_clear,
@@ -90,6 +93,7 @@ pub fn run() {
             webhook::webhook_clear,
             webhook::webhook_test,
             webhook::notes_webhook,
+            summary::summary_open_mail,
             templates::summary_templates,
             templates::summary_template_add,
             templates::summary_template_edit,

@@ -368,10 +368,6 @@ public actor CaptureSession {
         for source in CaptureSource.allCases { await closeAttached(source) }
         writer.park(true)
     }
-    public func pause() async {
-        await enter(); defer { leave() }
-        guard active, !paused || reopening else { return }; paused = true; await suspendLocked()
-    }
     /// `tick` is the Pause's instant, read at the click (R36): once both producers are quiet, both WAVs and their live
     /// tails end there, so audio a device delivered after the click, as while a Resume was still reopening, goes. A cut
     /// that fails is thrown and kept: Resume and Stop retry it first.

@@ -14,7 +14,7 @@ public struct TranscriptionSettings:Decodable,Sendable {
     public let variant:String,diarizerSet:String,fingerprint:String,activityReason:String
     public let live:LiveParameters,diarization:DiarizationParameters
     public let threads:Int,clusterDistance:Double
-    public let retentionBytes:Int64,diarizerAccepted:Bool
+    public let diarizerAccepted:Bool
     private struct SpeechFields:Decodable {
         struct Auto:Decodable{let detectSeconds:Double,cyrillicShare:Double}
         struct Diarizer:Decodable{let callWords:Int,roomWords:Int}
@@ -41,7 +41,7 @@ public struct TranscriptionSettings:Decodable,Sendable {
         guard maxChunk.isFinite,maxChunk>0,maxChunk*Double(sampleRate)<=Double(ParakeetEngine.maxSamples),
               [config.cut.quietWindowSeconds,config.cut.searchSeconds].allSatisfy({$0.isFinite && $0>0 && $0<=maxChunk}) else {throw LiveRuleError.config}
         let manifest=try ModelManifest(json:manifestData),t=fields.transcript,plan=config.chunkPlan(.parakeet)
-        guard let selected=config.parakeetVariant,variant=="ultra",retentionBytes>=0,
+        guard let selected=config.parakeetVariant,variant=="ultra",
               [t.pauseSeconds,t.maxLineSeconds,t.assignWithinSeconds,t.echoMarginSeconds,t.echoMarginOneWordSeconds].allSatisfy({$0.isFinite && $0>0}),
               (0...1).contains(t.echoShare),
               fields.auto.detectSeconds.isFinite,fields.auto.detectSeconds>0,(0...1).contains(fields.auto.cyrillicShare),

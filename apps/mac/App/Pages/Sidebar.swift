@@ -25,10 +25,11 @@ struct Sidebar: View {
 /// One note in a list: its title, then its local start time and status.
 struct NoteRow: View {
     let row: ListedNote
+    let recording: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(row.header.title).lineLimit(1)
-            Text(String(row.header.startLocal.suffix(5)) + " · " + statusText(row.header)).font(.caption).foregroundStyle(.secondary)
+            Text(String(row.header.startLocal.suffix(5)) + " · " + statusText(row.header, recording: recording)).font(.caption).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }
@@ -47,9 +48,11 @@ extension View {
     }
 }
 
-func statusText(_ header: NoteHeader) -> String {
+/// `recording` is the recording in progress, the feed's note: another note saved recording, as one a failed launch
+/// recovery left for the next launch (recording R22), is waiting to be finished.
+func statusText(_ header: NoteHeader, recording: String?) -> String {
     switch header.status {
-    case .recording: S.notesStatusRecording()
+    case .recording: header.id == recording ? S.notesStatusRecording() : S.notesStatusWaiting()
     case .processing: S.notesStatusWriting()
     case .ready: isDraft(header) ? S.notesStatusDraft() : S.notesStatusReady()
     case .failed: S.notesStatusFailed()

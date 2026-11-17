@@ -11,6 +11,7 @@ use crate::json_file::{read_or_set_aside, write_json};
 use delia_core::shortcut::Shortcut;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 const FILE: &str = "settings.json";
 
@@ -38,6 +39,10 @@ pub struct Settings {
     pub mcp_server: bool,
     /// Webhook R1: what the webhook gets, `json` or `slack`; none for JSON.
     pub webhook_format: Option<String>,
+    /// R43: the audio budget in gigabytes the user chose; none for `audioRetentionBytes`.
+    pub audio_budget_gb: Option<u32>,
+    /// R43: the days a ready note's audio is kept; none for no limit.
+    pub keep_audio_days: Option<u32>,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -56,6 +61,8 @@ impl Default for Settings {
             summary_template: None,
             mcp_server: false,
             webhook_format: None,
+            audio_budget_gb: None,
+            keep_audio_days: None,
             unreadable: false,
         }
     }
@@ -86,6 +93,27 @@ pub fn default_record_shortcut() -> Shortcut {
             .expect("shared/config/shortcuts.json holds recordStop.windows; a test reads it");
     Shortcut::parse(&config.record_stop.windows)
         .expect("the default is a combination (shortcuts R1); a test reads it")
+}
+
+/// `shared/config/retention.json`: the budgets and the days kept the user may choose (recording R43).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetentionChoices {
+    pub budget_choices_gb: Vec<u32>,
+    pub keep_days_choices: Vec<u32>,
+}
+
+pub static RETENTION: LazyLock<RetentionChoices> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../shared/config/retention.json"))
+        .expect("shared/config/retention.json is valid; a test reads it")
+});
+
+/// R43: a value the file holds, when it is one of `choices`; anything else is none.
+fn offered(value: Option<serde_json::Value>, choices: &[u32]) -> Option<u32> {
+    value
+        .and_then(|v| v.as_u64())
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| choices.contains(n))
 }
 
 /// Fields this version does not know, as `meetingLanguage` of an earlier one, are ignored: the rest of the file is read.
@@ -125,6 +153,12 @@ struct File {
     /// Missing in a file written before the field, or not text: JSON.
     #[serde(default)]
     webhook_format: Option<serde_json::Value>,
+    /// Missing in a file written before the field, or not a whole number this version reads: the default budget.
+    #[serde(default)]
+    audio_budget_gb: Option<serde_json::Value>,
+    /// Missing in a file written before the field, or not a whole number this version reads: no limit.
+    #[serde(default)]
+    keep_audio_days: Option<serde_json::Value>,
 }
 
 fn shown() -> bool {
@@ -165,6 +199,8 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             webhook_format: file
                 .webhook_format
                 .and_then(|v| v.as_str().map(str::to_string)),
+            audio_budget_gb: offered(file.audio_budget_gb, &RETENTION.budget_choices_gb),
+            keep_audio_days: offered(file.keep_audio_days, &RETENTION.keep_days_choices),
             unreadable: false,
         })
     })
@@ -200,6 +236,8 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         summary_template: settings.summary_template.clone().map(Into::into),
         mcp_server: settings.mcp_server,
         webhook_format: settings.webhook_format.clone().map(Into::into),
+        audio_budget_gb: settings.audio_budget_gb.map(Into::into),
+        keep_audio_days: settings.keep_audio_days.map(Into::into),
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -242,7 +280,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false,\n  \"webhookFormat\": null\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -331,6 +369,8 @@ mod tests {
                 summary_template: None,
                 mcp_server: false,
                 webhook_format: None,
+                audio_budget_gb: None,
+                keep_audio_days: None,
                 unreadable: false,
             }
         );
@@ -433,6 +473,8 @@ mod tests {
                     summary_template: None,
                     mcp_server: false,
                     webhook_format: None,
+                    audio_budget_gb: None,
+                    keep_audio_days: None,
                     unreadable: false,
                 },
                 "{value}"
@@ -572,6 +614,30 @@ mod tests {
         drop(other);
         assert!(!dir.root().join("settings.json.bad").exists());
         assert!(!load_settings(&dir).show_pill, "the file is still there");
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: recording R43
+    #[test]
+    fn a_retention_choice_the_config_does_not_offer_is_read_as_none() {
+        let dir = dir("retention-choices");
+        let file = dir.root().join("settings.json");
+        let read = |budget: &str, days: &str| {
+            std::fs::write(
+                &file,
+                format!(
+                    "{{\"version\": 1, \"audioBudgetGb\": {budget}, \"keepAudioDays\": {days}}}"
+                ),
+            )
+            .unwrap();
+            let settings = load_settings(&dir);
+            (settings.audio_budget_gb, settings.keep_audio_days)
+        };
+        assert_eq!(read("5", "30"), (Some(5), Some(30)));
+        // A budget of nothing would sweep every ready note's audio at launch.
+        assert_eq!(read("0", "0"), (None, None));
+        assert_eq!(read("3", "31"), (None, None));
+        assert_eq!(read("\"5\"", "-7"), (None, None));
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 
