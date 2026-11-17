@@ -473,6 +473,20 @@ mod tests {
 
     // spec: summary R8
     #[test]
+    fn an_answer_at_the_cap_or_below_is_taken() {
+        for length in [999, 1000] {
+            let (url, _) = engine(reply("200 OK", "", &vec![b'x'; length]), Duration::ZERO);
+            let answer = send(&request(format!("{url}/v1/messages")), &LIMITS);
+            assert_eq!(
+                answer.map(|(_, body)| body.len()),
+                Ok(length),
+                "{length} bytes"
+            );
+        }
+    }
+
+    // spec: summary R8
+    #[test]
     fn plain_http_to_a_host_outside_the_users_network_is_never_sent() {
         assert_eq!(
             send(

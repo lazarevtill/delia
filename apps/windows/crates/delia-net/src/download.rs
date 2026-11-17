@@ -147,11 +147,15 @@ impl Http {
         }
         let mut response = request.send(body)?;
         let status = response.status().as_u16();
+        // ureq's limit fails a body of exactly the limit, so the read may take one byte more and the length decides.
         let bytes = response
             .body_mut()
             .with_config()
-            .limit(max_bytes)
+            .limit(max_bytes.saturating_add(1))
             .read_to_vec()?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(ureq::Error::BodyExceedsLimit(max_bytes));
+        }
         Ok((status, bytes))
     }
 }
