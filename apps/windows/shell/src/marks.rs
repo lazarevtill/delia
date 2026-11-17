@@ -52,6 +52,13 @@ fn has_line(note: &Note, line: &str, start_ms: u64) -> bool {
             .any(|l| l.id == line && l.start_ms == start_ms)
 }
 
+/// R2: the marks of lines the note has now, by id and start; those of lines gone since, which the page no longer
+/// shows, go, so they fill no limit.
+fn live(note: &Note, mut file: MarksFile) -> MarksFile {
+    file.marks.retain(|m| has_line(note, &m.line, m.start_ms));
+    file
+}
+
 /// R2: highlights the line `line` starting at `start_ms` of the ready note `id`, with `comment`, or takes its highlight
 /// off; saved before the window hears `marks-changed`.
 #[tauri::command(async)]
@@ -78,6 +85,7 @@ pub fn notes_mark(
         Ok(Loaded::Newer) => return Err(s::marks_error_newer()),
         Err(e) => return Err(s::marks_error_save(&e.to_string())),
     };
+    let before = if marked { live(&note, before) } else { before };
     let after = before
         .changed(&line, start_ms, marked, comment.as_deref())
         .map_err(|e| match e {
@@ -103,8 +111,9 @@ pub(crate) fn exported(store: &NoteStore, id: &str) -> std::io::Result<Vec<Mark>
 
 #[cfg(test)]
 mod tests {
-    use super::has_line;
+    use super::{has_line, live};
     use delia_core::note::NoteStatus;
+    use delia_store::marks_file::{Mark, MarksFile};
     use delia_store::note_file::parse_note;
 
     // spec: marks R2
@@ -122,5 +131,23 @@ mod tests {
         assert!(!has_line(&note, "l99", 75000));
         note.status = NoteStatus::Failed;
         assert!(!has_line(&note, "l1", 75000), "only a ready note's lines");
+    }
+
+    // spec: marks R2
+    #[test]
+    fn a_highlight_change_drops_the_marks_of_lines_gone_so_they_fill_no_limit() {
+        let note = parse_note(include_bytes!(
+            "../../../../shared/fixtures/note/valid/ready-call.json"
+        ))
+        .unwrap();
+        let mark = |line: &str, start_ms| Mark {
+            line: line.into(),
+            start_ms,
+            comment: None,
+        };
+        let file = MarksFile {
+            marks: vec![mark("l1", 1), mark("l1", 75000), mark("l99", 0)],
+        };
+        assert_eq!(live(&note, file).marks, vec![mark("l1", 75000)]);
     }
 }

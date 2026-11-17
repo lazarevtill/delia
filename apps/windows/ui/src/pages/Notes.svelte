@@ -863,7 +863,7 @@
     padding: 0 4px 0 0;
     border: none;
     background: none;
-    color: var(--delia-peach);
+    color: var(--delia-accent);
     font: inherit;
     cursor: pointer;
   }
