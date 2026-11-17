@@ -543,7 +543,7 @@ struct UICheckConfig: Decodable {
 
     /// A search set on Notes narrows the list and shows in the toolbar's field; closing the window lets the kept text go,
     /// and the window opened again, as the menu bar's Open Delia opens it, shows the same field, value and all, and the
-    /// same list; Clear brings every note back (search R1, R2).
+    /// same list, and searches again; Clear brings every note back (search R1, R2).
     private func search() async throws {
         let query = "renamed", found = "Synthetic renamed", other = "Synthetic warnings"
         show()
@@ -557,6 +557,7 @@ struct UICheckConfig: Decodable {
         try require(runtime.search.cachedBytes == 0, "search-released")
         show()
         try await until("search-reopen") { let all = nodes(); return UIRunCheckRules.shows(all, found) && !UIRunCheckRules.shows(all, other) && field() }
+        try await until("search-again") { runtime.search.cachedBytes > 0 } // the window's return searched again
         if let w = window() { try windowImage(w).write(to: report.appending(path: "search.png")) }
         runtime.search.clear()
         try await until("search-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }

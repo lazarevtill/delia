@@ -327,6 +327,7 @@ private struct TrayLabel: View {
         if window == nil {
             let w = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: AppRuntime.shared, library: AppRuntime.shared.library)))
             w.delegate = self; w.center(); window = w
+            AppRuntime.shared.search.resume() // the list shows again, searched again
         }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
@@ -349,7 +350,7 @@ private struct TrayLabel: View {
     func windowWillClose(_ notification: Notification) {
         AppRuntime.shared.ui.windowOnScreen = false
         AppRuntime.shared.viewport.close() // the views' teardown is not where the reader is
-        AppRuntime.shared.search.release() // no text is held for a search nobody sees
+        AppRuntime.shared.search.suspend() // nothing searches, and no text is held, for a list nobody sees
         Task { await AppRuntime.shared.saver.flush() } // the note page's text goes to disk with the window
         window?.contentView = nil; window = nil
         leaveDockIfNoWindowIsOpen(closing: notification.object as? NSWindow)

@@ -182,13 +182,40 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
     let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: one * 2),
                             read: { try store.read($0) })
     search.query = "ship"; await search.run()
-    #expect(search.matches == ["1", "2", "3"] && search.cachedBytes > 0 && search.cachedBytes <= one * 2)
+    // The scan itself keeps no more than the budget: a text that does not fit goes once it is matched.
+    #expect(search.matches == ["1", "2", "3"] && search.cachedBytes > 0 && search.cachedBytes <= one * 2 && search.lastScanBytes <= one * 2)
     await search.run() // a note past the budget is read again, and still found
-    #expect(search.matches == ["1", "2", "3"] && search.cachedBytes <= one * 2)
-    search.release() // the window closed: the text goes, the search and what it shows stay
+    #expect(search.matches == ["1", "2", "3"] && search.cachedBytes <= one * 2 && search.lastScanBytes <= one * 2)
+    search.suspend() // the window closed: the text goes, the search and what it shows stay
     #expect(search.cachedBytes == 0 && search.query == "ship" && search.matches == ["1", "2", "3"])
+    search.resume()
     await search.run()
     #expect(search.cachedBytes > 0)
     search.clear(); await search.run()
     #expect(search.cachedBytes == 0 && search.matches == nil)
+}
+
+// While the window is closed nothing searches: not a search typed just before the close, nor one a change would start;
+// the query and what the list shows stay, and the window's return searches again.
+// spec: search R2
+@MainActor @Test(.timeLimit(.minutes(1))) func nothingSearchesWhileTheWindowIsClosedAndItsReturnSearchesAgain() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("Kickoff one", "2026-11-16 09:00", ""), ("Plan", "2026-11-16 10:00", "")])
+    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 30, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20),
+                            read: { try store.read($0) })
+    // Typed, then the window closes within the delay.
+    search.query = "kickoff"; search.suspend()
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(search.matches == nil && search.cachedBytes == 0)
+    search.resume()
+    for _ in 0..<200 where search.matches != ["1"] { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(search.matches == ["1"] && search.cachedBytes > 0)
+    // A note renamed while the window is closed, as a run that ends changes its status.
+    search.suspend()
+    library.noteChanged(try await store.update("2") { $0.header.title = "Kickoff two" })
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(search.matches == ["1"] && search.cachedBytes == 0 && search.query == "kickoff")
+    search.resume()
+    for _ in 0..<200 where search.matches != ["1", "2"] { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(search.matches == ["1", "2"])
 }
