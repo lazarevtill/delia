@@ -108,9 +108,13 @@
     error = null;
     mailNote = null;
     try {
+      // The people as the page shows them: changes still saving go first.
+      if (!(await peopleQueue.saved(id))) {
+        throw S.peopleUnsaved();
+      }
       const meeting = await invoke<{ attendees: string[] }>("notes_meeting", { id });
       const draft = mailDraft(text, meeting.attendees);
-      if (draft.bodyLeftOut) {
+      if (draft.cut) {
         await navigator.clipboard.writeText(text);
         mailNote = S.summaryOpenMailLong();
       }

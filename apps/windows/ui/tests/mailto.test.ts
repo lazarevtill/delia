@@ -5,7 +5,7 @@ import { mailDraft } from "../src/lib/mailto.ts";
 import fixture from "../../../../shared/fixtures/summary/mailto.json" with { type: "json" };
 
 // spec: summary R21
-test("the email's subject, body and the people's addresses make one mail link, the body left out when too long", () => {
+test("the email's subject, body and the people's addresses make one mail link, cut down until it fits", () => {
   for (const c of fixture.cases) {
     assert.deepEqual(mailDraft(c.text, c.people, c.maxChars, fixture.subjectLabels), c.expected, c.name);
   }
