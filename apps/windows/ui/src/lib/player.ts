@@ -1,0 +1,112 @@
+// Spec: docs/specs/playback.md
+// The note page's player (R2 to R4): where a call's audio is asked for, the line being heard, a speaker's runs played
+// in turn, the lines a selection covers, and the one player the page has.
+import config from "../../../../../shared/config/playback.json" with { type: "json" };
+
+export const SPEEDS: number[] = config.speeds;
+
+/** R1: the address the window asks the shell for the note's mixed audio. */
+export function audioUrl(id: string): string {
+  return `http://${config.scheme}.localhost/${encodeURIComponent(id)}`;
+}
+
+/** R2: the line being heard at `ms`: the last line that started at or before it and has not ended, else none. */
+export function lineAt(lines: readonly { id: string; startMs: number; endMs: number }[], ms: number): string | null {
+  let found: string | null = null;
+  for (const line of lines) {
+    if (line.startMs <= ms && ms < line.endMs) {
+      found = line.id;
+    }
+  }
+  return found;
+}
+
+/** R3: where a speaker's playback goes at `ms`: on (null) inside one of their runs, to the next run's start, or
+ * "stop" after the last. */
+export function nextRun(runs: readonly [number, number][], ms: number): number | "stop" | null {
+  if (runs.some(([start, end]) => start <= ms && ms < end)) {
+    return null;
+  }
+  const next = runs.find(([start]) => start > ms);
+  return next === undefined ? "stop" : next[0];
+}
+
+/** R4: the part of the call the selected lines span, from the first's start to the last's end, in the lines'
+ * order; none without a selected line. */
+export function clipRange(
+  lines: readonly { id: string; startMs: number; endMs: number }[],
+  selected: ReadonlySet<string>,
+): { startMs: number; endMs: number } | null {
+  const chosen = lines.filter((line) => selected.has(line.id));
+  if (chosen.length === 0) {
+    return null;
+  }
+  return {
+    startMs: Math.min(...chosen.map((l) => l.startMs)),
+    endMs: Math.max(...chosen.map((l) => l.endMs)),
+  };
+}
+
+/** The page's one player: the audio element that plays the shown note, a speaker's runs it plays in turn, and who
+ * hears where it is. */
+class Player {
+  #audio: HTMLAudioElement | null = null;
+  #runs: [number, number][] | null = null;
+  #listeners = new Set<(ms: number) => void>();
+
+  attach(audio: HTMLAudioElement | null): void {
+    this.#audio = audio;
+    this.#runs = null;
+  }
+
+  get ready(): boolean {
+    return this.#audio !== null;
+  }
+
+  /** R2: plays from `ms`; a speaker's runs stop playing in turn. */
+  playFrom(ms: number): void {
+    this.#runs = null;
+    this.#start(ms);
+  }
+
+  /** R3: plays a speaker's runs in turn, from the first. */
+  playRuns(runs: [number, number][]): void {
+    if (runs.length === 0) {
+      return;
+    }
+    this.#runs = runs;
+    this.#start(runs[0][0]);
+  }
+
+  /** The element's time moved: listeners hear it, and a speaker's runs jump to the next or stop. */
+  heard(ms: number): void {
+    if (this.#runs !== null && this.#audio !== null) {
+      const next = nextRun(this.#runs, ms);
+      if (next === "stop") {
+        this.#runs = null;
+        this.#audio.pause();
+      } else if (next !== null) {
+        this.#audio.currentTime = next / 1000;
+      }
+    }
+    for (const listener of this.#listeners) {
+      listener(ms);
+    }
+  }
+
+  /** Hears where the player is; the returned function stops hearing. */
+  listen(listener: (ms: number) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #start(ms: number): void {
+    if (this.#audio === null) {
+      return;
+    }
+    this.#audio.currentTime = ms / 1000;
+    void this.#audio.play().catch(() => {});
+  }
+}
+
+export const player = new Player();

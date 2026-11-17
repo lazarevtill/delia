@@ -2004,6 +2004,60 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn playback_player() -> String {
+        let en = "Recording";
+        let ru = "Запись";
+        pick(en, ru).to_string()
+    }
+
+    pub fn playback_speed() -> String {
+        let en = "Speed";
+        let ru = "Скорость";
+        pick(en, ru).to_string()
+    }
+
+    pub fn playback_seek(a0: &str) -> String {
+        let en = "Play from {0}";
+        let ru = "Воспроизвести с {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn playback_play_speaker(a0: &str) -> String {
+        let en = "Play {0}'s lines";
+        let ru = "Прослушать реплики: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn playback_clip() -> String {
+        let en = "Save clip";
+        let ru = "Сохранить фрагмент";
+        pick(en, ru).to_string()
+    }
+
+    pub fn playback_clip_select() -> String {
+        let en = "Select lines of the transcript, then save them as a clip.";
+        let ru = "Выделите строки расшифровки, затем сохраните их как фрагмент.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn playback_clip_saved(a0: &str) -> String {
+        let en = "Clip saved to {0}";
+        let ru = "Фрагмент сохранён: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn playback_clip_failed(a0: &str) -> String {
+        let en = "The clip could not be saved: {0}";
+        let ru = "Не удалось сохранить фрагмент: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn playback_gone() -> String {
+        let en = "This call's recording is no longer kept.";
+        let ru = "Запись этого звонка больше не хранится.";
+        pick(en, ru).to_string()
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

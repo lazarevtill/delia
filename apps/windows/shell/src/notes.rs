@@ -555,8 +555,13 @@ pub async fn notes_export(
             saved_summary(notes.store(), &id).map_err(|e| s::notes_error_export(&e.to_string()))?;
         let text = delia_core::markdown::markdown(&note, summary.as_deref(), &labels);
         let name = export_file_name(&note.title);
-        let chosen = export::choose_path(owner, &name, &s::notes_action_export())
-            .map_err(|e| s::notes_error_export(&e))?;
+        let chosen = export::choose_path(
+            owner,
+            &name,
+            &s::notes_action_export(),
+            export::Kind::Markdown,
+        )
+        .map_err(|e| s::notes_error_export(&e))?;
         export::write_selected(chosen, &text).map_err(|e| s::notes_error_export(&e))
     })
     .await

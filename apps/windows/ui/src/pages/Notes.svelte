@@ -35,6 +35,8 @@
   import SummaryPanel from "../components/SummaryPanel.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
   import SpeakerInsights from "../components/SpeakerInsights.svelte";
+  import Player from "../components/Player.svelte";
+  import { clipRange, lineAt, player } from "../lib/player.ts";
 
   let {
     status,
@@ -60,6 +62,32 @@
 
   let pending = $state(false);
   let error = $state<string | null>(null);
+  // Playback R2: the line being heard, marked in the transcript while the player plays.
+  let heard = $state<string | null>(null);
+  onMount(() => player.listen((ms) => (heard = detail === null ? null : lineAt(detail.lines, ms))));
+  const playable = $derived(detail !== null && detail.status === "ready" && audioKept);
+
+  // Playback R4: the lines the user selected in the transcript, saved as a clip where the Save As dialog says.
+  let clip = $state<{ id: string; text: string } | null>(null);
+  function saveClip(id: string) {
+    const selection = window.getSelection();
+    const chosen = new Set<string>();
+    document.querySelectorAll<HTMLElement>("ul.lines li[data-line-id]").forEach((li) => {
+      if (selection !== null && selection.rangeCount > 0 && selection.containsNode(li, true)) {
+        chosen.add(li.dataset.lineId ?? "");
+      }
+    });
+    const range = detail === null ? null : clipRange(detail.lines, chosen);
+    if (range === null) {
+      clip = { id, text: S.playbackClipSelect() };
+      return;
+    }
+    void act(async () => {
+      const path = await invoke<string | null>("notes_save_clip", { id, ...range });
+      clip = path === null ? null : { id, text: S.playbackClipSaved(path) };
+    });
+  }
+
   /** Where the last export was saved, shown only with the note it was made from. */
   let exported = $state<{ id: string; text: string } | null>(null);
   /** Note R17: the note whose Move to Recycle Bin waits for its one question's answer. */
@@ -222,6 +250,11 @@
           ? S.notesMetaDraft(detail.startLocal, statusLabel(detail.status))
           : S.notesMeta(detail.startLocal, String(minutes(detail.startMs, detail.endMs)))}
       </p>
+      {#if playable}
+        {#key detail.id}
+          <Player id={detail.id} />
+        {/key}
+      {/if}
       {#if detailPause !== null}
         {@const { command, label } = detailPause}
         <p class="pause-note">
@@ -260,7 +293,7 @@
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
         {#if detail.status === "ready"}
           <SummaryPanel id={detail.id} />
-          <SpeakerInsights note={detail} />
+          <SpeakerInsights note={detail} {playable} />
         {/if}
       {/key}
       {#if detail.lines.length === 0 && detail.status === "ready"}
@@ -274,9 +307,18 @@
             aria-relevant={liveLines(detail) === undefined ? undefined : "additions"}
           >
             {#each detail.lines as line (line.id)}
-              <li>
+              <li data-line-id={line.id} class:heard={playable && heard === line.id}>
                 <span class="speaker">{speakerName(detail, line.speaker)}</span>
-                <span class="time">({clock(line.startMs)})</span>
+                {#if playable}
+                  <button
+                    type="button"
+                    class="time"
+                    onclick={() => player.playFrom(line.startMs)}
+                    aria-label={S.playbackSeek(clock(line.startMs))}>({clock(line.startMs)})</button
+                  >
+                {:else}
+                  <span class="time">({clock(line.startMs)})</span>
+                {/if}
                 <span>{line.text}</span>
               </li>
             {/each}
@@ -285,6 +327,14 @@
         {#if jumpToLive(detail, following)}
           <button type="button" class="jump" onclick={toLive}>{S.notesJumpToLive()}</button>
         {/if}
+      {/if}
+      {#if playable}
+        <div class="clip">
+          <button type="button" onclick={() => saveClip(detail.id)} aria-disabled={pending}>{S.playbackClip()}</button>
+          {#if clip !== null && clip.id === detail.id}
+            <span class="exported" role="status">{clip.text}</span>
+          {/if}
+        </div>
       {/if}
       {#if canExport(detail)}
         <button
@@ -419,6 +469,24 @@
   .lines .time {
     color: var(--delia-muted);
     font-variant-numeric: tabular-nums;
+  }
+  button.time {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline dotted;
+  }
+  .lines li.heard {
+    background: var(--delia-surface);
+    border-radius: 4px;
+  }
+  .clip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
   }
   button.jump {
     position: sticky;

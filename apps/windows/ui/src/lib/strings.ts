@@ -1648,4 +1648,49 @@ export const S = {
     const ru = "Когда звучал голос: {0}";
     return fill(pick(en, ru), [a0]);
   },
+  playbackPlayer(): string {
+    const en = "Recording";
+    const ru = "Запись";
+    return pick(en, ru);
+  },
+  playbackSpeed(): string {
+    const en = "Speed";
+    const ru = "Скорость";
+    return pick(en, ru);
+  },
+  playbackSeek(a0: string): string {
+    const en = "Play from {0}";
+    const ru = "Воспроизвести с {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  playbackPlaySpeaker(a0: string): string {
+    const en = "Play {0}'s lines";
+    const ru = "Прослушать реплики: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  playbackClip(): string {
+    const en = "Save clip";
+    const ru = "Сохранить фрагмент";
+    return pick(en, ru);
+  },
+  playbackClipSelect(): string {
+    const en = "Select lines of the transcript, then save them as a clip.";
+    const ru = "Выделите строки расшифровки, затем сохраните их как фрагмент.";
+    return pick(en, ru);
+  },
+  playbackClipSaved(a0: string): string {
+    const en = "Clip saved to {0}";
+    const ru = "Фрагмент сохранён: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  playbackClipFailed(a0: string): string {
+    const en = "The clip could not be saved: {0}";
+    const ru = "Не удалось сохранить фрагмент: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  playbackGone(): string {
+    const en = "This call's recording is no longer kept.";
+    const ru = "Запись этого звонка больше не хранится.";
+    return pick(en, ru);
+  },
 };
