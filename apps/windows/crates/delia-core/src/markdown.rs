@@ -63,9 +63,9 @@ pub(crate) fn trimmed_notes(notes: &str) -> Option<&str> {
 /// as the note page reads it (summary R16).
 fn nested(text: &str) -> String {
     let level = |line: &str| {
-        let rest = line.trim_start();
+        let rest = line.trim_start_matches(page_space);
         let n = rest.chars().take_while(|&c| c == '#').count();
-        ((1..=6).contains(&n) && rest[n..].starts_with(char::is_whitespace)).then_some(n)
+        ((1..=6).contains(&n) && rest[n..].starts_with(page_space)).then_some(n)
     };
     let more = match text.split('\n').filter_map(level).min() {
         Some(shallowest) if shallowest < 3 => 3 - shallowest,
@@ -74,7 +74,7 @@ fn nested(text: &str) -> String {
     text.split('\n')
         .map(|line| match level(line) {
             Some(n) => {
-                let indent = line.len() - line.trim_start().len();
+                let indent = line.len() - line.trim_start_matches(page_space).len();
                 let added = "#".repeat((n + more).min(6) - n);
                 format!("{}{added}{}", &line[..indent], &line[indent..])
             }
@@ -82,6 +82,12 @@ fn nested(text: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Whitespace as the note page reads an answer (summary R16), JavaScript's `\s`: Unicode `White_Space` with U+FEFF
+/// and without U+0085, so the shell and the page find the same headings and tasks.
+pub(crate) fn page_space(c: char) -> bool {
+    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
 }
 
 /// `m:ss`, or `h:mm:ss` from one hour on: a line's start in the export, and the elapsed time in the tray menu.

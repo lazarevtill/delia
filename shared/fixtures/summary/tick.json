@@ -54,6 +54,26 @@
       }
     },
     {
+      "name": "a byte order mark is whitespace before a marker, as the page reads it",
+      "text": "﻿- [ ] first\n- [ ] second",
+      "tasks": 2,
+      "index": 0,
+      "checked": true,
+      "expected": {
+        "text": "﻿- [x] first\n- [ ] second"
+      }
+    },
+    {
+      "name": "a next-line character is no whitespace after a marker, and a no-break space is",
+      "text": "-[ ] not a task\n- [ ] a task",
+      "tasks": 1,
+      "index": 0,
+      "checked": true,
+      "expected": {
+        "text": "-[ ] not a task\n- [x] a task"
+      }
+    },
+    {
       "name": "a box already as asked stays as it is",
       "text": "- [x] done",
       "tasks": 1,

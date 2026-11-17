@@ -3,7 +3,7 @@
 //! for a transcript too long for one request, the parts it is read in and the request built from their notes; and a
 //! tick of an answer's task (R18).
 
-use crate::markdown::{clock, trimmed_notes};
+use crate::markdown::{clock, page_space, trimmed_notes};
 
 /// The prompt text of `shared/config/summary.json` (`prompt`), as the request builder takes it.
 pub struct Prompt<'a> {
@@ -227,12 +227,12 @@ fn task_boxes(text: &str) -> Vec<usize> {
     boxes
 }
 
-/// The offset of the box in one line that is a task, as `task_boxes` describes it.
+/// The offset of the box in one line that is a task, as `task_boxes` describes it, with whitespace as the page has it.
 fn task_box(line: &str) -> Option<usize> {
-    let line = line.trim_end();
-    let rest = line.trim_start();
+    let line = line.trim_end_matches(page_space);
+    let rest = line.trim_start_matches(page_space);
     let hashes = rest.chars().take_while(|&c| c == '#').count();
-    if (1..=6).contains(&hashes) && rest[hashes..].starts_with(char::is_whitespace) {
+    if (1..=6).contains(&hashes) && rest[hashes..].starts_with(page_space) {
         return None; // a heading
     }
     let marker = if rest.starts_with(['-', '*', '+']) {
@@ -245,12 +245,12 @@ fn task_box(line: &str) -> Option<usize> {
         digits + 1
     };
     let after = &rest[marker..];
-    let body = after.trim_start();
+    let body = after.trim_start_matches(page_space);
     if body.len() == after.len() {
         return None; // no whitespace after the marker
     }
     let ticked = body.starts_with("[ ]") || body.starts_with("[x]") || body.starts_with("[X]");
-    if !ticked || !body[3..].starts_with(char::is_whitespace) {
+    if !ticked || !body[3..].starts_with(page_space) {
         return None;
     }
     Some(line.len() - body.len())
