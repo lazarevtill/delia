@@ -163,7 +163,7 @@ pub async fn notes_save_clip(
 
 #[cfg(test)]
 mod tests {
-    use super::CONFIG;
+    use super::{CONFIG, clip_part};
 
     #[test]
     fn the_playback_config_is_read() {
