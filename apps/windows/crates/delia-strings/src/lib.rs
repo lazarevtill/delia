@@ -2795,6 +2795,237 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn collections_error_name() -> String {
+        let en = "Name the collection.";
+        let ru = "Дайте коллекции название.";
+        let es = "Ponle nombre a la colección.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn collections_error_name_long(a0: &str) -> String {
+        let en = "A collection's name can be at most {0} characters.";
+        let ru = "Название коллекции — не длиннее {0} символов.";
+        let es = "El nombre de una colección puede tener como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn collections_error_name_taken() -> String {
+        let en = "Another collection has that name.";
+        let ru = "Коллекция с таким названием уже есть.";
+        let es = "Ya hay otra colección con ese nombre.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn collections_error_full(a0: &str) -> String {
+        let en = "There can be at most {0} collections.";
+        let ru = "Коллекций может быть не больше {0}.";
+        let es = "Puede haber como máximo {0} colecciones.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn collections_error_rule() -> String {
+        let en = "Each rule needs words to look for.";
+        let ru = "Каждому правилу нужен текст для поиска.";
+        let es = "Cada regla necesita palabras que buscar.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn collections_error_rule_long(a0: &str) -> String {
+        let en = "A rule can be at most {0} characters.";
+        let ru = "Правило — не длиннее {0} символов.";
+        let es = "Una regla puede tener como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn collections_error_rules(a0: &str) -> String {
+        let en = "A collection can have at most {0} rules.";
+        let ru = "У коллекции может быть не больше {0} правил.";
+        let es = "Una colección puede tener como máximo {0} reglas.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn collections_error_missing() -> String {
+        let en = "That collection is gone; the page shows what is saved now.";
+        let ru = "Этой коллекции больше нет; на странице то, что сохранено сейчас.";
+        let es = "Esa colección ya no existe; la página muestra lo que está guardado ahora.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn collections_error_newer() -> String {
+        let en = "A newer version of Delia saved the collections, so this one leaves them as they are.";
+        let ru = "Коллекции сохранила более новая версия Delia, поэтому эта их не меняет.";
+        let es = "Una versión más reciente de Delia guardó las colecciones, así que esta las deja como están.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn collections_error_save(a0: &str) -> String {
+        let en = "The collections could not be saved: {0}";
+        let ru = "Не удалось сохранить коллекции: {0}";
+        let es = "No se pudieron guardar las colecciones: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn settings_collections() -> String {
+        let en = "Collections";
+        let ru = "Коллекции";
+        let es = "Colecciones";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_detail() -> String {
+        let en = "Group your calls. A call that becomes ready goes to the first collection with a rule it matches; you can move any call yourself on its page.";
+        let ru = "Группируйте звонки. Готовый звонок попадает в первую коллекцию, правилу которой он подходит; любой звонок можно перенести вручную на его странице.";
+        let es = "Agrupa tus llamadas. Una llamada lista va a la primera colección con una regla que cumpla; puedes mover cualquier llamada tú mismo desde su página.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_none() -> String {
+        let en = "No collections yet.";
+        let ru = "Коллекций пока нет.";
+        let es = "Todavía no hay colecciones.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_name() -> String {
+        let en = "Name";
+        let ru = "Название";
+        let es = "Nombre";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_add() -> String {
+        let en = "Add collection";
+        let ru = "Добавить коллекцию";
+        let es = "Añadir colección";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rename() -> String {
+        let en = "Rename";
+        let ru = "Переименовать";
+        let es = "Cambiar nombre";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_delete() -> String {
+        let en = "Delete collection";
+        let ru = "Удалить коллекцию";
+        let es = "Eliminar colección";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_template() -> String {
+        let en = "Summary template";
+        let ru = "Шаблон сводки";
+        let es = "Plantilla de resumen";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_template_default() -> String {
+        let en = "The default template";
+        let ru = "Шаблон по умолчанию";
+        let es = "La plantilla predeterminada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rules() -> String {
+        let en = "Rules";
+        let ru = "Правила";
+        let es = "Reglas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rule_title() -> String {
+        let en = "Title contains";
+        let ru = "Название содержит";
+        let es = "El título contiene";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rule_person() -> String {
+        let en = "Person is (or @domain)";
+        let ru = "Участник (или @домен)";
+        let es = "La persona es (o @dominio)";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rule_add() -> String {
+        let en = "Add rule";
+        let ru = "Добавить правило";
+        let es = "Añadir regla";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rule_remove() -> String {
+        let en = "Remove rule";
+        let ru = "Удалить правило";
+        let es = "Quitar regla";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rules_save() -> String {
+        let en = "Save rules";
+        let ru = "Сохранить правила";
+        let es = "Guardar reglas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_collection() -> String {
+        let en = "Collection";
+        let ru = "Коллекция";
+        let es = "Colección";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_collection_none() -> String {
+        let en = "None";
+        let ru = "Нет";
+        let es = "Ninguna";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_search_any_collection() -> String {
+        let en = "Any";
+        let ru = "Любая";
+        let es = "Cualquiera";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_call_heading() -> String {
+        let en = "Ask about this call";
+        let ru = "Спросить об этом звонке";
+        let es = "Preguntar sobre esta llamada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_call_placeholder() -> String {
+        let en = "A question about this call";
+        let ru = "Вопрос об этом звонке";
+        let es = "Una pregunta sobre esta llamada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_call_sends(a0: &str) -> String {
+        let en = "Sends your question to {0} with this call's notes, summary and transcript.";
+        let ru = "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.";
+        let es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn ask_call_none() -> String {
+        let en = "This call has nothing to ask about yet, or it is too long for the engine.";
+        let ru = "В этом звонке пока не о чем спросить, или он слишком длинный для движка.";
+        let es = "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_time_show(a0: &str) -> String {
+        let en = "Show {0} in the transcript";
+        let ru = "Показать {0} в расшифровке";
+        let es = "Mostrar {0} en la transcripción";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn export_highlights() -> String {
         let en = "Highlights";
         let ru = "Выделенное";

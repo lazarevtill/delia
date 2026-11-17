@@ -434,7 +434,10 @@ fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
         true
     });
     match saved {
-        Ok(()) => Some(Ev::Saved),
+        Ok(()) => {
+            (inner.emit)(crate::NotesEvent::Ready(id.to_string()));
+            Some(Ev::Saved)
+        }
         Err(detail) => Some(Ev::StepFailed {
             code: ErrorCode::SaveFailed,
             detail,

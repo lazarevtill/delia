@@ -3,6 +3,7 @@
 //! note file and the note store (docs/specs/note.md).
 
 pub(crate) mod atomic;
+pub mod collections_file;
 mod data_dir;
 mod disk;
 mod json_file;

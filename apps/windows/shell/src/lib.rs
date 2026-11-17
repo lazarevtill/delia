@@ -3,6 +3,7 @@
 
 mod ask;
 mod calendar;
+mod collections;
 mod credentials;
 mod detection;
 mod export;
@@ -90,6 +91,8 @@ pub fn run() {
             notes::notes_trash,
             marks::notes_marks,
             marks::notes_mark,
+            collections::collections_get,
+            collections::collections_change,
             import::import_get,
             import::notes_import_choose,
             playback::notes_save_clip,
@@ -238,6 +241,8 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     });
     // The notes open after the setup state: their runner then finds the models setup reports installed.
     app.manage(notes::open(app.handle(), models, store, notes_dir));
+    // Collections R3: notes saved ready while the notes opened are sorted now.
+    collections::notes_opened(app.handle());
     app.manage(import::Importer::default());
     // The tray after the notes: its menu reads the last note (recording R37).
     tray::create(app).map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;
