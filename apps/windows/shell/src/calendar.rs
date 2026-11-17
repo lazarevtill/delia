@@ -11,7 +11,7 @@ use delia_core::log::log;
 use delia_net::Http;
 use delia_net::calendar::EventLimits;
 use delia_net::google::{
-    self, Client, Endpoints, Fetched, FlowError, Google, Limits, Pages, TokenError, Window,
+    self, Client, Endpoints, Fetched, FlowError, Google, Limits, Pages, Token, TokenError, Window,
 };
 use delia_store::now_ms;
 use serde::{Deserialize, Serialize};
@@ -320,39 +320,41 @@ pub async fn calendar_connect(
         inner.error = None;
     }
     changed(&app);
-    let id = client.id.clone();
+    let (waiting, main) = (cancel.clone(), app.clone());
     let signed = tauri::async_runtime::spawn_blocking(move || {
-        let config = config();
-        let http = Http::google(config.request_timeout_seconds);
-        let limits = limits();
-        let google = Google {
-            http: &http,
-            endpoints: &config.google,
-            client: client.client(),
-            limits: &limits,
-        };
         let (done, failed) = (s::calendar_page_done(), s::calendar_page_failed());
         let pages = Pages {
             done: &done,
             failed: &failed,
         };
-        google::sign_in(&google, &random, &cancel, &pages, |address| {
-            open_uri(address).map_err(io::Error::other)
-        })
+        let signed = with_google(&client, |google| {
+            google::sign_in(google, &random, &waiting, &pages, |address| {
+                open_on_main(&main, address)
+            })
+        });
+        (client, signed)
     })
     .await;
-    {
+    let (client, signed) = match signed {
+        Ok(ended) => ended,
+        Err(e) => {
+            let mut inner = state.lock();
+            inner.signing_in = None;
+            inner.error = Some(s::error_unexpected(&e.to_string()));
+            drop(inner);
+            changed(&app);
+            return view(&state);
+        }
+    };
+    let revoke = {
         let mut inner = state.lock();
-        inner.signing_in = None;
-        match signed {
-            Err(e) => inner.error = Some(s::error_unexpected(&e.to_string())),
-            Ok(Err(e)) => {
-                log("a calendar sign-in ended", &[("code", &e.code())]);
-                inner.error = words(e);
-            }
-            Ok(Ok(token)) => {
+        // The cancel is read under the lock: a Cancel before this point wins over an answer that came meanwhile.
+        match ended(&mut inner, cancel.load(Ordering::SeqCst), signed) {
+            Ended::Failed => None,
+            Ended::Revoke(token) => token.refresh,
+            Ended::Keep(token) => {
                 let refresh = token.refresh.unwrap_or_default();
-                match credentials::save(&refresh_target(), &refresh, &id) {
+                match credentials::save(&refresh_target(), &refresh, &client.id) {
                     Err(e) => inner.error = Some(s::calendar_error_key(&e.to_string())),
                     Ok(()) => {
                         log("a calendar was connected", &[]);
@@ -363,12 +365,76 @@ pub async fn calendar_connect(
                         inner.woken = true;
                     }
                 }
+                None
             }
         }
-    }
+    };
     start(&app);
     changed(&app);
+    if let Some(refresh) = revoke {
+        // A sign-in the user cancelled leaves no refresh token at Google either.
+        let revoked = tauri::async_runtime::spawn_blocking(move || {
+            with_google(&client, |google| google::revoke(google, &refresh))
+        })
+        .await;
+        if let Ok(Err(e)) = revoked {
+            log(
+                "a cancelled sign-in's revoke failed",
+                &[("code", &e.code())],
+            );
+        }
+    }
     view(&state)
+}
+
+/// What the end of a sign-in leaves.
+enum Ended {
+    /// A token to keep: the calendar connects.
+    Keep(Token),
+    /// A token that came after the user cancelled: it is revoked, not kept.
+    Revoke(Token),
+    Failed,
+}
+
+/// R7: ends the sign-in: a token is kept only when the user did not cancel first; a failure but a cancel is worded.
+fn ended(inner: &mut Inner, cancelled: bool, signed: Result<Token, FlowError>) -> Ended {
+    inner.signing_in = None;
+    match signed {
+        Ok(token) if cancelled => Ended::Revoke(token),
+        Ok(token) => Ended::Keep(token),
+        Err(e) => {
+            log("a calendar sign-in ended", &[("code", &e.code())]);
+            inner.error = words(e);
+            Ended::Failed
+        }
+    }
+}
+
+/// R7: opens the sign-in address in the browser from the main thread, whose COM the shell call may need.
+fn open_on_main(app: &AppHandle, address: &str) -> io::Result<()> {
+    let (sender, opened) = std::sync::mpsc::channel();
+    let address = address.to_string();
+    app.run_on_main_thread(move || {
+        let _ = sender.send(open_uri(&address));
+    })
+    .map_err(io::Error::other)?;
+    opened
+        .recv()
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)
+}
+
+/// R8: `act` with the Google client of `client`, and the endpoints and limits of the shipped config.
+fn with_google<T>(client: &SavedClient, act: impl FnOnce(&Google) -> T) -> T {
+    let config = config();
+    let http = Http::google(config.request_timeout_seconds);
+    let limits = limits();
+    act(&Google {
+        http: &http,
+        endpoints: &config.google,
+        client: client.client(),
+        limits: &limits,
+    })
 }
 
 /// R7: ends the sign-in under way.
@@ -404,16 +470,7 @@ pub async fn calendar_disconnect(
     changed(&app);
     if let Some((client, refresh)) = saved {
         let revoked = tauri::async_runtime::spawn_blocking(move || {
-            let config = config();
-            let http = Http::google(config.request_timeout_seconds);
-            let limits = limits();
-            let google = Google {
-                http: &http,
-                endpoints: &config.google,
-                client: client.client(),
-                limits: &limits,
-            };
-            google::revoke(&google, &refresh)
+            with_google(&client, |google| google::revoke(google, &refresh))
         })
         .await;
         if let Ok(Err(e)) = &revoked {
@@ -507,27 +564,21 @@ fn read(access: Option<String>) -> Result<Fetched, Failure> {
         Err(words) => return Err(Failure::Key(words)),
     };
     let config = config();
-    let http = Http::google(config.request_timeout_seconds);
-    let limits = limits();
-    let google = Google {
-        http: &http,
-        endpoints: &config.google,
-        client: client.client(),
-        limits: &limits,
-    };
     let now = now_ms();
     let window = Window {
         from_ms: now,
         to_ms: now + config.window_hours * 3_600_000,
         max: config.max_events,
     };
-    google::read(
-        &google,
-        &refresh,
-        access.as_deref(),
-        &window,
-        &event_limits(),
-    )
+    with_google(&client, |google| {
+        google::read(
+            google,
+            &refresh,
+            access.as_deref(),
+            &window,
+            &event_limits(),
+        )
+    })
     .map_err(|e| {
         log("a calendar read failed", &[("code", &e.code())]);
         Failure::Flow(e)
@@ -577,7 +628,6 @@ fn take(inner: &mut Inner, epoch: u64, outcome: Result<Fetched, Failure>) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use delia_net::google::Token;
 
     fn event(id: &str) -> Event {
         Event {
@@ -676,6 +726,39 @@ mod tests {
         assert!(inner.events.is_empty() && inner.access.is_none());
         assert_eq!(inner.epoch, 4);
         assert_eq!(inner.error, Some(s::calendar_error_revoked()));
+    }
+
+    // spec: calendar R7
+    #[test]
+    fn a_token_that_comes_after_a_cancel_is_not_kept() {
+        let token = || Token {
+            access: "ya29.tok".into(),
+            expires_in: 3599,
+            refresh: Some("1//ref".into()),
+        };
+        let signing = || Inner {
+            signing_in: Some(Arc::new(AtomicBool::new(false))),
+            ..Inner::default()
+        };
+        let mut inner = signing();
+        let ended_ = ended(&mut inner, true, Ok(token()));
+        assert!(matches!(ended_, Ended::Revoke(t) if t.refresh.as_deref() == Some("1//ref")));
+        assert!(inner.signing_in.is_none() && !inner.connected && inner.error.is_none());
+
+        let mut inner = signing();
+        assert!(matches!(
+            ended(&mut inner, false, Ok(token())),
+            Ended::Keep(_)
+        ));
+
+        let mut inner = signing();
+        let cancelled = ended(&mut inner, true, Err(FlowError::Cancelled));
+        assert!(matches!(cancelled, Ended::Failed) && inner.error.is_none());
+        let mut inner = signing();
+        let denied = ended(&mut inner, false, Err(FlowError::Denied));
+        assert!(matches!(denied, Ended::Failed));
+        assert_eq!(inner.error, Some(s::calendar_error_denied()));
+        assert!(inner.signing_in.is_none());
     }
 
     // spec: calendar R7
