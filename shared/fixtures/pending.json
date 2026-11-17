@@ -8,6 +8,9 @@
   "detection": [
     "mac"
   ],
+  "import": [
+    "mac"
+  ],
   "insights": [
     "mac"
   ],

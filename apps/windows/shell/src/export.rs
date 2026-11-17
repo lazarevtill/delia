@@ -18,10 +18,10 @@ use windows::Win32::UI::Shell::{
 use windows::core::{HRESULT, HSTRING, w};
 
 /// A COM apartment entered for this thread only, and left when the guard drops.
-struct Apartment;
+pub(crate) struct Apartment;
 
 impl Apartment {
-    fn enter() -> windows::core::Result<Self> {
+    pub(crate) fn enter() -> windows::core::Result<Self> {
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
         Ok(Self)
     }

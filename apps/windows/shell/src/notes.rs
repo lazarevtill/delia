@@ -204,6 +204,40 @@ fn list_item(note: &NoteHeader, waiting: bool) -> NoteListItem {
     }
 }
 
+/// Import R2: `YYYY-MM-DD HH:MM` of `ms` since 1970 in the computer's local time, with the daylight saving time of
+/// that day; the UTC time when Windows cannot convert it.
+pub fn local_stamp_at(ms: i64) -> String {
+    use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    // FILETIME counts 100 ns from 1601; 1970 is 11 644 473 600 s later.
+    let ticks = (ms.max(0) as u64 + 11_644_473_600_000) * 10_000;
+    let file = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    let blank = SYSTEMTIME {
+        wYear: 0,
+        wMonth: 0,
+        wDayOfWeek: 0,
+        wDay: 0,
+        wHour: 0,
+        wMinute: 0,
+        wSecond: 0,
+        wMilliseconds: 0,
+    };
+    let (mut utc, mut local) = (blank, blank);
+    // SAFETY: `file` is a valid FILETIME and `utc` and `local` are out parameters the calls fill.
+    let converted = unsafe {
+        FileTimeToSystemTime(&file, &mut utc) != 0
+            && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) != 0
+    };
+    let t = if converted { local } else { utc };
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute
+    )
+}
+
 /// `YYYY-MM-DD HH:MM` in the computer's local time, from `GetLocalTime`.
 pub fn local_stamp() -> String {
     use windows_sys::Win32::Foundation::SYSTEMTIME;
