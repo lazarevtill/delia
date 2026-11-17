@@ -49,5 +49,8 @@
   ],
   "summary": [
     "mac"
+  ],
+  "webhook": [
+    "mac"
   ]
 }

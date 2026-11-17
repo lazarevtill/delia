@@ -45,6 +45,7 @@
   import MyNotes, { myNotes } from "../components/MyNotes.svelte";
   import People from "../components/People.svelte";
   import SummaryPanel from "../components/SummaryPanel.svelte";
+  import WebhookSend from "../components/WebhookSend.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
   import SpeakerInsights from "../components/SpeakerInsights.svelte";
   import Player from "../components/Player.svelte";
@@ -427,6 +428,7 @@
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
         {#if detail.status === "ready"}
           <SummaryPanel id={detail.id} />
+          <WebhookSend id={detail.id} />
           <SpeakerInsights note={detail} {playable} />
         {/if}
       {/key}
