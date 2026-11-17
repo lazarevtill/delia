@@ -69,21 +69,26 @@ export function withoutFillers(text: string, fillers: readonly string[] = FILLER
     const at = tail.findIndex((c) => CLOSING.includes(c));
     const own = at < 0 ? tail : tail.slice(0, at);
     const close = at < 0 ? [] : tail.slice(at);
-    const open = [...before];
-    // A filler in a pair of its own goes with the pair.
+    const open = [...opening, ...before];
+    // A pair around fillers alone goes with them.
     while (open.length > 0 && close.length > 0 && PAIRS[open[open.length - 1]] === close[0]) {
       open.pop();
       close.shift();
     }
-    opening += open.join("");
+    opening = open.join("");
     if (kept.length === 0) {
       continue;
     }
     let last = kept[kept.length - 1];
     const end = own.filter((c) => ".!?…".includes(c)).join("");
-    // A word that already ends its sentence keeps its own end.
-    if (end !== "" && !/[.!?…]$/u.test(last)) {
-      last = last.replace(/[,;:]+$/u, "") + end;
+    // A word that already ends its sentence, inside its closing quotes or brackets too, keeps its own end; else the
+    // end goes after them, in place of a comma, colon or semicolon before them.
+    const chars = [...last];
+    let body = chars.length;
+    while (body > 0 && CLOSING.includes(chars[body - 1])) body--;
+    const inner = chars.slice(0, body).join("");
+    if (end !== "" && !/[.!?…]$/u.test(inner)) {
+      last = inner.replace(/[,;:]+$/u, "") + chars.slice(body).join("") + end;
     }
     // A comma never comes before a closing bracket; a closing quote keeps the one before it.
     if (")]}".includes(close[0] ?? "x")) {

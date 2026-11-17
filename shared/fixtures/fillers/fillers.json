@@ -131,6 +131,26 @@
       "name": "a filler in a pair of its own goes with the pair",
       "text": "I think (um) we (\"uh\") should.",
       "expected": "I think we should."
+    },
+    {
+      "name": "and so does a pair around fillers alone",
+      "text": "We (um uh) agree.",
+      "expected": "We agree."
+    },
+    {
+      "name": "at the start of the line too",
+      "text": "(Um uh) we agree.",
+      "expected": "We agree."
+    },
+    {
+      "name": "a sentence ended inside a quote keeps its end",
+      "text": "He said \"yes.\" Um.",
+      "expected": "He said \"yes.\""
+    },
+    {
+      "name": "a sentence end goes after a closing quote, in place of the comma before it",
+      "text": "He said \"we wait,\" um.",
+      "expected": "He said \"we wait\"."
     }
   ]
 }

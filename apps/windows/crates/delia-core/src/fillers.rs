@@ -32,19 +32,18 @@ pub fn without_fillers(text: &str, fillers: &[String]) -> String {
             capital = true;
         }
         let at = word.find(core).unwrap_or(0);
-        let mut open = word[..at].to_string();
+        opening.push_str(&word[..at]);
         let tail = &word[at + core.len()..];
         // The tail up to its first closing quote or bracket is the filler's own; from it on, the text around it.
         let split = tail.find(CLOSING).unwrap_or(tail.len());
         let mut close = &tail[split..];
-        // A filler in a pair of its own goes with the pair.
-        while let (Some(o), Some(c)) = (open.chars().last(), close.chars().next())
+        // A pair around fillers alone goes with them.
+        while let (Some(o), Some(c)) = (opening.chars().last(), close.chars().next())
             && pair(o) == Some(c)
         {
-            open.pop();
+            opening.pop();
             close = &close[c.len_utf8()..];
         }
-        opening.push_str(&open);
         let end: String = tail[..split]
             .chars()
             .filter(|c| matches!(c, '.' | '!' | '?' | '…'))
@@ -52,9 +51,13 @@ pub fn without_fillers(text: &str, fillers: &[String]) -> String {
         let Some(before) = kept.last_mut() else {
             continue;
         };
-        // A word that already ends its sentence keeps its own end.
-        if !end.is_empty() && !before.ends_with(['.', '!', '?', '…']) {
+        // A word that already ends its sentence, inside its closing quotes or brackets too, keeps its own end; else
+        // the end goes after them, in place of a comma, colon or semicolon before them.
+        let body = before.trim_end_matches(CLOSING).len();
+        if !end.is_empty() && !before[..body].ends_with(['.', '!', '?', '…']) {
+            let closers = before.split_off(body);
             before.truncate(before.trim_end_matches([',', ';', ':']).len());
+            before.push_str(&closers);
             before.push_str(&end);
         }
         // A comma never comes before a closing bracket; a closing quote keeps the one before it.
