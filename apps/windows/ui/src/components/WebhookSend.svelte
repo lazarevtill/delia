@@ -9,7 +9,7 @@
 
   let { id }: { id: string } = $props();
 
-  type WebhookView = { host: string | null; format: "json" | "slack" };
+  type WebhookView = { host: string | null; format: "json" | "slack"; revision: number };
 
   let view = $state<WebhookView | null>(null);
   let busy = $state(false);
@@ -17,9 +17,11 @@
   let error = $state<string | null>(null);
 
   async function send() {
-    if (busy) {
+    if (busy || view === null) {
       return;
     }
+    // What goes is what the page shows now: a webhook changed in Settings meanwhile sends nothing.
+    const shown = view.revision;
     busy = true;
     sent = false;
     error = null;
@@ -31,21 +33,24 @@
       if (!(await peopleQueue.saved(id))) {
         throw S.peopleUnsaved();
       }
-      await invoke("notes_webhook", { id });
+      await invoke("notes_webhook", { id, revision: shown });
       sent = true;
     } catch (e) {
       error = String(e);
+      load();
     } finally {
       busy = false;
     }
   }
 
-  onMount(() => {
+  function load() {
     invoke<WebhookView>("webhook_get").then(
       (answer) => (view = answer),
       () => {},
     );
-  });
+  }
+
+  onMount(load);
 </script>
 
 {#if view !== null && view.host !== null}

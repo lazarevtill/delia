@@ -2424,6 +2424,20 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn webhook_error_changed() -> String {
+        let en = "The webhook changed in Settings after this page showed it, so nothing was sent. Check what it says now and send again.";
+        let ru = "Вебхук изменили в настройках после того, как страница его показала, поэтому ничего не отправлено. Проверьте, что указано сейчас, и отправьте снова.";
+        let es = "El webhook cambió en Configuración después de que esta página lo mostrara, así que no se envió nada. Revisa lo que dice ahora y vuelve a enviar.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn webhook_error_read(a0: &str) -> String {
+        let en = "The call's saved files could not be read, so nothing was sent: {0}";
+        let ru = "Не удалось прочитать сохранённые файлы звонка, поэтому ничего не отправлено: {0}";
+        let es = "No se pudieron leer los archivos guardados de la llamada, así que no se envió nada: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn webhook_test_line() -> String {
         let en = "Delia: this is a test from Settings.";
         let ru = "Delia: это проверка из настроек.";

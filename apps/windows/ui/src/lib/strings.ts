@@ -2054,6 +2054,18 @@ export const S = {
     const es = "No se pudo contactar con el webhook ({0}).";
     return fill(pick(en, ru, es), [a0]);
   },
+  webhookErrorChanged(): string {
+    const en = "The webhook changed in Settings after this page showed it, so nothing was sent. Check what it says now and send again.";
+    const ru = "Вебхук изменили в настройках после того, как страница его показала, поэтому ничего не отправлено. Проверьте, что указано сейчас, и отправьте снова.";
+    const es = "El webhook cambió en Configuración después de que esta página lo mostrara, así que no se envió nada. Revisa lo que dice ahora y vuelve a enviar.";
+    return pick(en, ru, es);
+  },
+  webhookErrorRead(a0: string): string {
+    const en = "The call's saved files could not be read, so nothing was sent: {0}";
+    const ru = "Не удалось прочитать сохранённые файлы звонка, поэтому ничего не отправлено: {0}";
+    const es = "No se pudieron leer los archivos guardados de la llamada, así que no se envió nada: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
   webhookTestLine(): string {
     const en = "Delia: this is a test from Settings.";
     const ru = "Delia: это проверка из настроек.";

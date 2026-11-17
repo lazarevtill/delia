@@ -8,11 +8,11 @@ use crate::strings::s;
 use delia_core::markdown::{clock, minutes};
 use delia_net::summary::{SendError, SendLimits, WireRequest, send};
 use delia_net::webhook::{Call, CallLine, Format, payload, webhook_host, webhook_url};
-use delia_store::settings::save_settings;
-use delia_store::summary_file::Loaded;
+use delia_store::DataDir;
+use delia_store::settings::{Settings, save_settings};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use tauri::State;
 
 /// `shared/config/webhook.json`.
@@ -34,16 +34,22 @@ fn target() -> String {
     credentials::named("webhook")
 }
 
-/// R1, R3: what Settings and the note page show: the address's host, never the address, and the format.
+/// R4: the webhook's revision, one more at each Save or Remove, held while the address and the format change or are
+/// taken for a send, so a send goes only as the page showed it before the click.
+static REVISION: Mutex<u64> = Mutex::new(0);
+
+/// R1, R3, R4: what Settings and the note page show: the address's host, never the address, the format, and the
+/// revision they were read at.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebhookView {
     host: Option<String>,
     format: &'static str,
+    revision: u64,
 }
 
-fn format_of(state: &NotesState) -> Format {
-    let settings = state.settings.lock().unwrap();
+fn format_of(settings: &Mutex<Settings>) -> Format {
+    let settings = settings.lock().unwrap();
     settings
         .webhook_format
         .as_deref()
@@ -51,12 +57,18 @@ fn format_of(state: &NotesState) -> Format {
         .unwrap_or(Format::Json)
 }
 
+fn key_error(e: std::io::Error) -> String {
+    s::webhook_error_key(&e.to_string())
+}
+
 #[tauri::command(async)]
 pub fn webhook_get(state: State<NotesState>) -> Result<WebhookView, String> {
-    let saved = credentials::read(&target()).map_err(|e| s::webhook_error_key(&e.to_string()))?;
+    let revision = REVISION.lock().unwrap();
+    let saved = credentials::read(&target()).map_err(key_error)?;
     Ok(WebhookView {
         host: saved.map(|saved| saved.host),
-        format: format_of(&state).name(),
+        format: format_of(&state.settings).name(),
+        revision: *revision,
     })
 }
 
@@ -64,17 +76,45 @@ pub fn webhook_get(state: State<NotesState>) -> Result<WebhookView, String> {
 /// one. The format is saved in `settings.json` before it is taken (recording R28).
 #[tauri::command(async)]
 pub fn webhook_set(state: State<NotesState>, url: String, format: String) -> Result<(), String> {
-    let format = Format::parse(&format).ok_or_else(|| s::error_unexpected("format"))?;
-    if !url.trim().is_empty() {
-        let url = webhook_url(&url).map_err(|e| s::webhook_error_url(e.code()))?;
-        let host = webhook_host(&url).ok_or_else(|| s::webhook_error_url("invalid"))?;
-        credentials::save(&target(), &url, &host)
-            .map_err(|e| s::webhook_error_key(&e.to_string()))?;
-    }
-    let mut settings = state.settings.lock().unwrap();
+    set(&target(), &state.settings, &state.data_dir, &url, &format)
+}
+
+/// R1: `webhook_set` on the credential `target`; when the format cannot be saved, the address saved before is put
+/// back, so the address and the format a send takes stay the pair Settings shows.
+fn set(
+    target: &str,
+    settings: &Mutex<Settings>,
+    dir: &DataDir,
+    url: &str,
+    format: &str,
+) -> Result<(), String> {
+    let format = Format::parse(format).ok_or_else(|| s::error_unexpected("format"))?;
+    let mut revision = REVISION.lock().unwrap();
+    *revision += 1;
+    let mut settings = settings.lock().unwrap();
     let mut changed = settings.clone();
     changed.webhook_format = Some(format.name().to_string());
-    save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
+    let mut before = None;
+    if !url.trim().is_empty() {
+        let url = webhook_url(url).map_err(|e| s::webhook_error_url(e.code()))?;
+        let host = webhook_host(&url).ok_or_else(|| s::webhook_error_url("invalid"))?;
+        before = Some(credentials::read(target).map_err(key_error)?);
+        credentials::save(target, &url, &host).map_err(key_error)?;
+    }
+    if let Err(e) = save_settings(dir, &changed) {
+        let put_back = match before {
+            Some(Some(saved)) => credentials::save(target, &saved.key, &saved.host),
+            Some(None) => credentials::delete(target),
+            None => Ok(()),
+        };
+        if let Err(e) = put_back {
+            delia_core::log::log(
+                "the webhook address saved before could not be put back",
+                &[("error", &e)],
+            );
+        }
+        return Err(s::settings_error_save(&e.to_string()));
+    }
     *settings = changed;
     Ok(())
 }
@@ -82,17 +122,25 @@ pub fn webhook_set(state: State<NotesState>, url: String, format: String) -> Res
 /// R1: removes the address; removing one that is not there is no error.
 #[tauri::command(async)]
 pub fn webhook_clear() -> Result<(), String> {
-    credentials::delete(&target()).map_err(|e| s::webhook_error_key(&e.to_string()))
+    let mut revision = REVISION.lock().unwrap();
+    *revision += 1;
+    credentials::delete(&target()).map_err(key_error)
 }
 
-/// R4: posts `body` to the saved address.
-fn post(body: Value) -> Result<(), String> {
-    let Some(saved) =
-        credentials::read(&target()).map_err(|e| s::webhook_error_key(&e.to_string()))?
-    else {
+/// R4: the saved address and format, while they are still those of revision `shown`.
+fn taken(
+    target: &str,
+    settings: &Mutex<Settings>,
+    shown: u64,
+) -> Result<(credentials::Saved, Format), String> {
+    let revision = REVISION.lock().unwrap();
+    if *revision != shown {
+        return Err(s::webhook_error_changed());
+    }
+    let Some(saved) = credentials::read(target).map_err(key_error)? else {
         return Err(s::webhook_error_none());
     };
-    post_to(&saved.key, &saved.host, body)
+    Ok((saved, format_of(settings)))
 }
 
 /// R4: posts `body` to `address`, only to the host it was saved for; a 2xx is done, anything else says why.
@@ -130,16 +178,26 @@ fn test_body(format: Format, line: &str) -> Value {
 /// R3: sends one fixed line, with no call content.
 #[tauri::command]
 pub async fn webhook_test(state: State<'_, NotesState>) -> Result<(), String> {
-    let body = test_body(format_of(&state), &s::webhook_test_line());
-    tauri::async_runtime::spawn_blocking(move || post(body))
-        .await
-        .map_err(|e| e.to_string())?
+    let format = format_of(&state.settings);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(saved) = credentials::read(&target()).map_err(key_error)? else {
+            return Err(s::webhook_error_none());
+        };
+        post_to(&saved.key, &saved.host, test_body(format, &s::webhook_test_line()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-/// R4: sends a ready call, as the saved note, summary and meeting file hold it, in the saved format.
+/// R4: sends a ready call, as the saved note, summary and meeting file hold it, to the address and in the format of
+/// revision `revision`, the one the page showed; a file that cannot be read sends nothing.
 #[tauri::command]
-pub async fn notes_webhook(state: State<'_, NotesState>, id: String) -> Result<(), String> {
-    let format = format_of(&state);
+pub async fn notes_webhook(
+    state: State<'_, NotesState>,
+    id: String,
+    revision: u64,
+) -> Result<(), String> {
+    let (saved, format) = taken(&target(), &state.settings, revision)?;
     let notes = Arc::clone(&state.notes);
     tauri::async_runtime::spawn_blocking(move || {
         let Some(note) = notes.get(&id) else {
@@ -149,11 +207,16 @@ pub async fn notes_webhook(state: State<'_, NotesState>, id: String) -> Result<(
             return Err(s::notes_error_changed());
         }
         let store = notes.store();
-        let summary = match store.load_summary(&id) {
-            Ok(Loaded::File(file)) => file.summary.map(|s| s.text),
-            _ => None,
-        };
-        let meeting = store.read_meeting(&id).ok().flatten().unwrap_or_default();
+        let read_error = |e: std::io::Error| s::webhook_error_read(&e.to_string());
+        let summary = store
+            .read_summary(&id)
+            .map_err(read_error)?
+            .and_then(|file| file.summary)
+            .map(|summary| summary.text);
+        let meeting = store
+            .read_meeting(&id)
+            .map_err(read_error)?
+            .unwrap_or_default();
         let name = |speaker: &str| {
             note.speakers
                 .iter()
@@ -182,12 +245,11 @@ pub async fn notes_webhook(state: State<'_, NotesState>, id: String) -> Result<(
                 })
                 .collect(),
         };
-        post(payload(
-            &call,
-            format,
-            &s::export_minutes(),
-            CONFIG.slack_chars,
-        ))
+        post_to(
+            &saved.key,
+            &saved.host,
+            payload(&call, format, &s::export_minutes(), CONFIG.slack_chars),
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -195,12 +257,77 @@ pub async fn notes_webhook(state: State<'_, NotesState>, id: String) -> Result<(
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, post_to, test_body};
+    use super::{CONFIG, REVISION, post_to, set, taken, test_body};
+    use crate::credentials;
     use delia_net::webhook::Format;
+    use delia_store::DataDir;
+    use delia_store::settings::Settings;
     use serde_json::json;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
-    use std::sync::mpsc;
+    use std::sync::{Mutex, mpsc};
+
+    /// The tests that change the revision run one at a time.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    /// A credential and a data folder of the test's own, removed again by it.
+    fn throwaway(name: &str) -> (String, DataDir) {
+        let target = format!(
+            "delia-test-{}-webhook-{name}.{}",
+            std::process::id(),
+            crate::login::value_name()
+        );
+        let root =
+            std::env::temp_dir().join(format!("delia-webhook-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        (target, DataDir::at(root).unwrap())
+    }
+
+    // spec: webhook R1
+    #[test]
+    fn an_address_whose_format_cannot_be_saved_puts_back_the_one_saved_before() {
+        let _serial = SERIAL.lock().unwrap();
+        let (target, dir) = throwaway("put-back");
+        // Settings read from a file another program held are never saved (recording R28).
+        let held = Mutex::new(Settings {
+            unreadable: true,
+            ..Settings::default()
+        });
+        credentials::save(&target, "https://hooks.example.com/old", "hooks.example.com").unwrap();
+        assert!(set(&target, &held, &dir, "https://other.example.org/new", "slack").is_err());
+        let saved = credentials::read(&target).unwrap().unwrap();
+        assert_eq!(
+            (saved.key.as_str(), saved.host.as_str()),
+            ("https://hooks.example.com/old", "hooks.example.com")
+        );
+        credentials::delete(&target).unwrap();
+        assert!(set(&target, &held, &dir, "https://other.example.org/new", "slack").is_err());
+        assert!(credentials::read(&target).unwrap().is_none());
+        let _ = std::fs::remove_dir_all(dir.root());
+    }
+
+    // spec: webhook R4
+    #[test]
+    fn a_send_goes_only_as_the_page_showed_the_webhook() {
+        let _serial = SERIAL.lock().unwrap();
+        let (target, dir) = throwaway("revision");
+        let settings = Mutex::new(Settings::default());
+        set(&target, &settings, &dir, "https://hooks.example.com/a", "slack").unwrap();
+        let shown = *REVISION.lock().unwrap();
+        let (saved, format) = taken(&target, &settings, shown).unwrap();
+        assert_eq!(
+            (saved.host.as_str(), format),
+            ("hooks.example.com", Format::Slack)
+        );
+        // Saved again after the page showed it, to JSON: what was shown no longer holds, and nothing is taken.
+        set(&target, &settings, &dir, "", "json").unwrap();
+        assert!(taken(&target, &settings, shown).is_err());
+        let now = *REVISION.lock().unwrap();
+        assert_eq!(taken(&target, &settings, now).unwrap().1, Format::Json);
+        credentials::delete(&target).unwrap();
+        let _ = std::fs::remove_dir_all(dir.root());
+    }
 
     #[test]
     fn the_webhook_config_is_read() {

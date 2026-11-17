@@ -3542,6 +3542,22 @@
         "windows"
       ]
     },
+    "webhook.error.changed": {
+      "en": "The webhook changed in Settings after this page showed it, so nothing was sent. Check what it says now and send again.",
+      "ru": "Вебхук изменили в настройках после того, как страница его показала, поэтому ничего не отправлено. Проверьте, что указано сейчас, и отправьте снова.",
+      "es": "El webhook cambió en Configuración después de que esta página lo mostrara, así que no se envió nada. Revisa lo que dice ahora y vuelve a enviar.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "webhook.error.read": {
+      "en": "The call's saved files could not be read, so nothing was sent: {0}",
+      "ru": "Не удалось прочитать сохранённые файлы звонка, поэтому ничего не отправлено: {0}",
+      "es": "No se pudieron leer los archivos guardados de la llamada, así que no se envió nada: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
     "webhook.test-line": {
       "en": "Delia: this is a test from Settings.",
       "ru": "Delia: это проверка из настроек.",

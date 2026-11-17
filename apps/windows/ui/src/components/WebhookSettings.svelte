@@ -5,7 +5,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
 
-  type WebhookView = { host: string | null; format: "json" | "slack" };
+  type WebhookView = { host: string | null; format: "json" | "slack"; revision: number };
 
   let view = $state<WebhookView | null>(null);
   let url = $state("");
