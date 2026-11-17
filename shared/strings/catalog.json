@@ -2666,6 +2666,13 @@
       "platforms": [
         "windows"
       ]
+    },
+    "calendar.heads-up": {
+      "en": "Starting soon · {0}",
+      "ru": "Скоро начнётся · {0}",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

@@ -255,7 +255,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 let Some(_fence) = current(generation) else {
                     return;
                 };
-                crate::island::prompt(app, Some(meeting));
+                crate::island::prompt(app, Some(crate::island::Offer::Meeting(meeting)));
             }
             Some(Action::Start(meeting)) => record_automatically(app, meeting, generation),
             Some(Action::Stop(note)) => stop(app, note, generation),

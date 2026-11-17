@@ -1,7 +1,9 @@
 // Spec: docs/specs/calendar.md
 // Replays shared/fixtures/calendar/time.json and rules.json through the calendar rules.
 
-use delia_core::calendar::{Event, choose, heads_up, parse_time, taken, titled};
+use delia_core::calendar::{
+    Event, choose, heads_up, next_heads_up, parse_time, spend_heads_up, taken, titled,
+};
 use serde_json::Value;
 
 fn fixture(text: &str) -> Value {
@@ -112,5 +114,35 @@ fn title_fixtures_match() {
             case["event"].as_str().unwrap(),
         );
         assert_eq!(title, case["title"].as_str(), "{name}");
+    }
+}
+
+// spec: calendar R12
+#[test]
+fn heads_up_offer_fixtures_match() {
+    let fixture = fixture(include_str!(
+        "../../../../../shared/fixtures/calendar/heads-up.json"
+    ));
+    let events = events(&fixture["events"]);
+    let ahead = fixture["headsUpMinutes"].as_i64().unwrap() * 60_000;
+    let ids = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|id| id.as_str().unwrap().to_string())
+            .collect()
+    };
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let now = case["nowMs"].as_i64().unwrap();
+        let mut warned = ids(&case["warned"]);
+        let offered = spend_heads_up(&events, now, ahead, &mut warned).map(|e| e.id.clone());
+        assert_eq!(offered.as_deref(), case["offered"].as_str(), "{name}");
+        assert_eq!(warned, ids(&case["warnedAfter"]), "{name}");
+        assert_eq!(
+            next_heads_up(&events, now, ahead, &warned),
+            case["next"].as_i64(),
+            "{name}"
+        );
     }
 }

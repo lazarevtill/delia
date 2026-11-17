@@ -1,0 +1,17 @@
+{
+  "rules": ["R12"],
+  "headsUpMinutes": 2,
+  "events": [
+    {"id": "b", "title": "B", "startMs": 1000000, "endMs": 2800000, "conference": false},
+    {"id": "a", "title": "A", "startMs": 990000, "endMs": 2790000, "conference": false},
+    {"id": "c", "title": "C", "startMs": 2000000, "endMs": 3800000, "conference": false}
+  ],
+  "cases": [
+    {"name": "nothing due yet: the next heads-up is the soonest start less the lead", "nowMs": 0, "warned": [], "offered": null, "warnedAfter": [], "next": 870000},
+    {"name": "two due together: the soonest is offered and both are spent", "nowMs": 900000, "warned": [], "offered": "a", "warnedAfter": ["a", "b"], "next": 1880000},
+    {"name": "an event warned of already gets none again", "nowMs": 950000, "warned": ["a", "b"], "offered": null, "warnedAfter": ["a", "b"], "next": 1880000},
+    {"name": "one warned of while the other is due", "nowMs": 900000, "warned": ["a"], "offered": "b", "warnedAfter": ["a", "b"], "next": 1880000},
+    {"name": "none left", "nowMs": 1900000, "warned": ["a", "b"], "offered": "c", "warnedAfter": ["a", "b", "c"], "next": null},
+    {"name": "an event under way gets none", "nowMs": 1500000, "warned": [], "offered": null, "warnedAfter": [], "next": 1880000}
+  ]
+}

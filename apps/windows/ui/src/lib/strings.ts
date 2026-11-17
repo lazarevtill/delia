@@ -1408,4 +1408,9 @@ export const S = {
     const ru = "Записать «{0}»";
     return fill(pick(en, ru), [a0]);
   },
+  calendarHeadsUp(a0: string): string {
+    const en = "Starting soon · {0}";
+    const ru = "Скоро начнётся · {0}";
+    return fill(pick(en, ru), [a0]);
+  },
 };

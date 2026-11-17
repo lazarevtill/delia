@@ -4,9 +4,11 @@
 //! every `refreshMinutes` and does nothing else.
 
 use crate::credentials;
+use crate::island::Offer;
+use crate::notes::NotesState;
 use crate::strings::s;
 use crate::system::open_uri;
-use delia_core::calendar::{Event, taken};
+use delia_core::calendar::{Event, next_heads_up, spend_heads_up, taken};
 use delia_core::log::log;
 use delia_net::Http;
 use delia_net::calendar::EventLimits;
@@ -30,6 +32,7 @@ use windows_sys::Win32::Security::Cryptography::{
 struct Config {
     google: Endpoints,
     lead_minutes: i64,
+    heads_up_minutes: i64,
     refresh_minutes: u64,
     max_attendees: usize,
     max_agenda_chars: usize,
@@ -147,6 +150,8 @@ struct Inner {
     woken: bool,
     /// Revokes on their way to Google. No sign-in starts meanwhile: a late revoke would end its grant too.
     revoking: u32,
+    /// The events that had their heads-up this launch (R12).
+    warned: Vec<String>,
 }
 
 impl CalendarState {
@@ -567,47 +572,97 @@ pub(crate) fn start(app: &AppHandle) {
     std::thread::spawn(move || read_while_connected(&app));
 }
 
-/// R9: reads now and every `refreshMinutes` until the calendar is disconnected; it waits on nothing else.
+/// R9, R12: reads now and every `refreshMinutes`, and gives each event its heads-up, until the calendar is
+/// disconnected; between the two it waits on nothing else.
 fn read_while_connected(app: &AppHandle) {
     let state = app.state::<CalendarState>();
     let every = Duration::from_secs(config().refresh_minutes * 60);
+    let ahead = config().heads_up_minutes * 60_000;
+    let mut next_read = Instant::now();
     loop {
-        let (epoch, access) = {
+        let due = {
             let mut inner = state.lock();
             if !inner.connected {
                 inner.reading = false;
                 return;
             }
+            let due = inner.woken || Instant::now() >= next_read;
             inner.woken = false;
-            let access = inner
-                .access
-                .as_ref()
-                .filter(|(_, until)| Instant::now() < *until)
-                .map(|(token, _)| token.clone());
-            (inner.epoch, access)
+            due.then(|| {
+                let access = inner
+                    .access
+                    .as_ref()
+                    .filter(|(_, until)| Instant::now() < *until)
+                    .map(|(token, _)| token.clone());
+                (inner.epoch, access)
+            })
         };
-        let outcome = read(access);
-        {
-            let mut inner = state.lock();
-            if take(&mut inner, epoch, outcome) {
-                log("the calendar's refresh token was revoked", &[]);
-                if let Err(e) = credentials::delete(&refresh_target()) {
-                    log(
-                        "the calendar's refresh token could not be removed",
-                        &[("error", &e)],
-                    );
+        if let Some((epoch, access)) = due {
+            let outcome = read(access);
+            {
+                let mut inner = state.lock();
+                if take(&mut inner, epoch, outcome) {
+                    log("the calendar's refresh token was revoked", &[]);
+                    if let Err(e) = credentials::delete(&refresh_target()) {
+                        log(
+                            "the calendar's refresh token could not be removed",
+                            &[("error", &e)],
+                        );
+                    }
                 }
             }
+            next_read = Instant::now() + every;
+            changed(app);
         }
-        changed(app);
+        let (offer, wait) = {
+            let mut inner = state.lock();
+            let now = now_ms();
+            let offer = due_heads_up(&mut inner, now, ahead);
+            let until_read = next_read.saturating_duration_since(Instant::now());
+            let wait = next_heads_up(&inner.events, now, ahead, &inner.warned)
+                .map_or(until_read, |at| {
+                    until_read.min(Duration::from_millis((at - now) as u64))
+                });
+            (offer, wait)
+        };
+        // A heads-up only while nothing records; it is spent either way.
+        if let Some(offer) = offer
+            && app.state::<NotesState>().notes.status().recording.is_none()
+        {
+            crate::island::prompt(app, Some(offer));
+        }
         let inner = state.lock();
         drop(
             state
                 .wake
-                .wait_timeout_while(inner, every, |i| i.connected && !i.woken)
+                .wait_timeout_while(inner, wait, |i| i.connected && !i.woken)
                 .unwrap_or_else(|e| e.into_inner()),
         );
     }
+}
+
+/// R12: how long a heads-up shows: until about its event's start.
+pub(crate) fn heads_up_ms() -> u32 {
+    u32::try_from(config().heads_up_minutes * 60_000).unwrap_or(u32::MAX)
+}
+
+/// R12: the pill's offer for the heads-up due at `now_ms`, if any.
+fn due_heads_up(inner: &mut Inner, now_ms: i64, ahead_ms: i64) -> Option<Offer> {
+    let Inner { events, warned, .. } = inner;
+    spend_heads_up(events, now_ms, ahead_ms, warned).map(|e| Offer::Event {
+        id: e.id.clone(),
+        line: s::calendar_heads_up(&e.title),
+    })
+}
+
+/// R12: the heads-up's Record: a recording of that event, off the main thread; one refused says why.
+pub(crate) fn record_event(app: &AppHandle, id: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(text) = crate::notes::record(&app, None, Some(&id)) {
+            crate::error_dialog(&text);
+        }
+    });
 }
 
 /// Why a read gave no events.
@@ -938,6 +993,49 @@ mod tests {
         inner.connected = false;
         assert_eq!(id(recording_event(&inner, Some("now"), 0)), None);
         assert_eq!(id(recording_event(&inner, None, 0)), None);
+    }
+
+    // spec: calendar R12
+    #[test]
+    fn each_event_gets_one_heads_up_the_soonest_shown_and_the_next_one_timed() {
+        let at = |id: &str, start_ms: i64| Event {
+            start_ms,
+            end_ms: start_ms + 1_800_000,
+            ..event(id)
+        };
+        let ahead = 120_000;
+        let mut inner = Inner {
+            connected: true,
+            events: vec![at("b", 1_000_000), at("a", 990_000), at("c", 2_000_000)],
+            ..Inner::default()
+        };
+        assert_eq!(
+            next_heads_up(&inner.events, 0, ahead, &inner.warned),
+            Some(870_000)
+        );
+        assert_eq!(due_heads_up(&mut inner, 0, ahead), None);
+        let offer = due_heads_up(&mut inner, 900_000, ahead);
+        assert_eq!(
+            offer,
+            Some(Offer::Event {
+                id: "a".into(),
+                line: s::calendar_heads_up("Sync"),
+            })
+        );
+        assert_eq!(inner.warned, ["a", "b"]);
+        assert_eq!(
+            due_heads_up(&mut inner, 950_000, ahead),
+            None,
+            "each event once"
+        );
+        assert_eq!(
+            next_heads_up(&inner.events, 950_000, ahead, &inner.warned),
+            Some(1_880_000)
+        );
+        assert_eq!(
+            next_heads_up(&inner.events, 1_900_000, ahead, &inner.warned),
+            None
+        );
     }
 
     // spec: calendar R7

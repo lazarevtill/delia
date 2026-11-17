@@ -1716,6 +1716,12 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn calendar_heads_up(a0: &str) -> String {
+        let en = "Starting soon · {0}";
+        let ru = "Скоро начнётся · {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {
