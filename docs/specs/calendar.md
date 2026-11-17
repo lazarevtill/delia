@@ -1,6 +1,6 @@
 # Calendar
 
-The calendar's rules: reading the events of a Google Calendar answer, the event a recording takes, which events get a heads-up and when a recording takes the event's title. The rules in `apps/windows/crates/delia-core/src/calendar.rs`, the reading of an answer in `apps/windows/crates/delia-net/src/calendar.rs`, the endpoints, timings and limits in `shared/config/calendar.json` and the fixtures in `shared/fixtures/calendar/`.
+The calendar's rules: reading the events of a Google Calendar answer, the event a recording takes, which events get a heads-up, when a recording takes the event's title, and the Google sign-in's pure rules. The rules in `apps/windows/crates/delia-core/src/calendar.rs`, the reading of an answer in `apps/windows/crates/delia-net/src/calendar.rs`, the sign-in's rules in `apps/windows/crates/delia-net/src/google.rs`, the endpoints, timings and limits in `shared/config/calendar.json` and the fixtures in `shared/fixtures/calendar/`.
 
 Windows implements these rules, replayed against the fixtures; no app reads a calendar yet ([phase 4 plan](../../plans/2026-11-17-phase-4-windows-people-calendar.md)). The Mac has none of it yet (`shared/fixtures/pending.json`).
 
@@ -10,6 +10,8 @@ Windows implements these rules, replayed against the fixtures; no app reads a ca
 - **R2** A recording at `now` takes the event under way or starting within `leadMinutes`, `start − lead ≤ now < end`: one with a conference link first, then the one whose start is closest to now, then the earlier start; none when no event is in that window.
 - **R3** At `now`, the events starting within `headsUpMinutes`, `start − headsUp ≤ now < start`, get a heads-up, by start, each once: an event warned of already gets none again, nor does one under way.
 - **R4** A recording takes its event's title only while it still has the title Record gave it; a title the user typed, before the event was looked up or while it was, stays.
+- **R5** A sign-in uses PKCE: its challenge is the base64url, without padding, of the SHA-256 of a random verifier (RFC 7636 S256). The browser opens `google.authUrl` with `client_id`, the loopback `redirect_uri`, `response_type` `code`, `scope` `google.scope`, `code_challenge`, `code_challenge_method` `S256`, `access_type` `offline`, `prompt` `consent` and a random `state`, in that order, each value percent-encoded but for the unreserved characters. A request to the loopback address answers the sign-in only when it is a GET of `/?…` whose `state` is the sign-in's and whose `code` is not empty; one with an `error` is a refusal (`denied`), one with another `state` is not this sign-in's (`state`), and any other, as a browser's favicon request, is no answer (`notRedirect`). Values are percent-decoded, `+` as a space.
+- **R6** A token answer with a 2xx status and an `access_token` that is not empty gives that token, its `expires_in`, 0 when it has none, and the `refresh_token` a sign-in gives, none when the answer has none; a 2xx without an access token is `invalid`. A 400 whose `error` is `invalid_grant` means the refresh token is revoked or expired (`revoked`); any other answer is `refused`.
 
 ## Settings and defaults
 
@@ -30,8 +32,9 @@ Windows implements these rules, replayed against the fixtures; no app reads a ca
 
 - `time.json` (R1): `{"rules", "cases": [{"text", "ms"}]}`, `ms` null for no time.
 - `events.json` (R1): `{"rules", "conferenceHosts", "maxAttendees", "maxAgendaChars", "cases": [{"name", "answer", "events"}]}`, an answer and the events read from it, with its own limits so a change of the shipped config changes no case.
+- `oauth.json` (R5, R6): `base64url` (`bytes`, `text`), `challenge` (`verifier`, `challenge`, RFC 7636 appendix B), `authUrl` (its parts and the `url`), `redirect` (a request `line`, the sign-in's `state`, and the `code` or the `error`) and `token` (`status`, `body`, and what it means) cases, worked out with Python's own `hashlib`, `base64` and `urllib`.
 - `rules.json` (R2 to R4): `choice` cases (`leadMinutes`, `nowMs`, `events`, the `chosen` id or null), `headsUp` cases (`headsUpMinutes`, `nowMs`, `warned`, `events`, the `due` ids) and `titles` cases (`current`, `given`, `event`, the `title` taken or null).
 
 ## Code
 
-- Windows: the times, the choice, the heads-up and the title (R1 to R4) in `apps/windows/crates/delia-core/src/calendar.rs`, with their fixture test in `apps/windows/crates/delia-core/tests/calendar_fixtures.rs`; the events of an answer (R1) in `events` of `apps/windows/crates/delia-net/src/calendar.rs`, with its fixture test in `apps/windows/crates/delia-net/tests/calendar_fixtures.rs`.
+- Windows: the times, the choice, the heads-up and the title (R1 to R4) in `apps/windows/crates/delia-core/src/calendar.rs`, with their fixture test in `apps/windows/crates/delia-core/tests/calendar_fixtures.rs`; the events of an answer (R1) in `events` of `apps/windows/crates/delia-net/src/calendar.rs`, with its fixture test in `apps/windows/crates/delia-net/tests/calendar_fixtures.rs`; the sign-in's rules (R5, R6) in `apps/windows/crates/delia-net/src/google.rs`, with their fixture test in `apps/windows/crates/delia-net/tests/oauth_fixtures.rs`.
