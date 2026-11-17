@@ -71,14 +71,30 @@ private func spelled(_ action: MeetingAction?) -> String? {
     }
 }
 
+private func sharedRules() throws -> MeetingRules {
+    let config = detector.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "config/detection.json")
+    return try JSONDecoder().decode(DetectionConfig.self, from: Data(contentsOf: config)).macRules()
+}
+
 // The shared config names every app's Mac processes, browsers and native apps both; an invalid file is refused.
 // spec: detection R1 R4
 @Test func theSharedConfigNamesEachAppsMacProcesses() throws {
-    let config = detector.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appending(path: "config/detection.json")
-    let rules = try JSONDecoder().decode(DetectionConfig.self, from: Data(contentsOf: config)).macRules()
+    let rules = try sharedRules()
     #expect(rules.apps.contains { $0.browser } && rules.apps.contains { !$0.browser })
     #expect(rules.apps.allSatisfy { app in app.processes.allSatisfy { !$0.isEmpty && !$0.hasSuffix(".app") } })
     let invalid = Data(#"{"sustainSeconds": 20, "graceSeconds": 5, "promptSeconds": 30, "apps": []}"#.utf8)
     #expect(throws: CaptureRuleError.self) { try JSONDecoder().decode(DetectionConfig.self, from: invalid).macRules() }
+}
+
+// A helper counts only for the app it belongs to alone: its id extends that app's own. A helper the system or several
+// apps share, as FaceTime's call service, WebKit's process or Gecko's content process, names no app, since Delia can't
+// tell which app it serves.
+// spec: detection R1
+@Test func aSharedHelperNamesNoApp() throws {
+    let rules = try sharedRules()
+    #expect(meetingAppsHolding(rules, processes: ["com.apple.avconferenced", "com.apple.WebKit.GPU", "org.mozilla.plugincontainer"]).isEmpty)
+    for app in rules.apps {
+        for id in app.processes.dropFirst() { #expect(id.hasPrefix(app.processes[0] + "."), "\(app.name): \(id)") }
+    }
 }
