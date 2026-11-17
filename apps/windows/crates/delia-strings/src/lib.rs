@@ -2459,6 +2459,20 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn settings_fillers() -> String {
+        let en = "Hide filler words in transcripts";
+        let ru = "Скрывать слова-паразиты в расшифровках";
+        let es = "Ocultar muletillas en las transcripciones";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_fillers_detail() -> String {
+        let en = "The transcript and its export leave out um, uh and the like; the saved transcript keeps them.";
+        let ru = "Расшифровка и её экспорт не показывают «э», «эм» и подобные слова; в сохранённой расшифровке они остаются.";
+        let es = "La transcripción y su exportación omiten «eh», «em» y similares; la transcripción guardada las conserva.";
+        pick(en, ru, es).to_string()
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {
