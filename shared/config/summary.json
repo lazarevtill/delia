@@ -25,7 +25,7 @@
   "check": {"system": "Answer with exactly one word.", "user": "Reply with the word OK."},
   "prompt": {
     "system": "You write meeting notes for the person who recorded this call, from its transcript and their own notes. Write in the language most of the transcript is in. Use Markdown headings and lists. Never add a fact that is not in the transcript, the notes or the summary you are given. When a point comes from a moment of the transcript, end it with that line's time as the transcript writes it, in parentheses, such as (12:05).",
-    "partSystem": "You read one part of a long meeting transcript and write dense notes on it: every topic, decision, number, name, date and task, in the order they come up, in the language of the transcript. Write only the notes.",
+    "partSystem": "You read one part of a long meeting transcript and write dense notes on it: every topic, decision, number, name, date and task, in the order they come up, in the language of the transcript, each ending with the time of the transcript line it comes from as the transcript writes it, in parentheses, such as (12:05). Write only the notes.",
     "labels": {
       "title": "Title",
       "attendees": "Attendees",

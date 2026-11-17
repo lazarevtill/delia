@@ -9,6 +9,8 @@
   import { S } from "../lib/strings.ts";
   import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
+  import { myNotes } from "./MyNotes.svelte";
+  import { peopleQueue } from "./People.svelte";
 
   let { only, ontime }: { only?: string; ontime?: (ms: number) => void } = $props();
 
@@ -92,6 +94,15 @@
     answer = null;
     copied = false;
     try {
+      // R6: the call goes as saved, so its My notes typed a moment ago and its people changes still saving go first.
+      if (only !== undefined) {
+        if (!(await myNotes.saved(only))) {
+          throw S.notesMyNotesUnsaved();
+        }
+        if (!(await peopleQueue.saved(only))) {
+          throw S.peopleUnsaved();
+        }
+      }
       answer = await invoke<AskAnswer>("ask_send", { question, calls: plan.calls, only });
     } catch (e) {
       sendError = String(e);
@@ -116,7 +127,16 @@
   onMount(() => {
     void refresh();
     // A call that finishes, changes or gets its summary while Home is open is named before it can go.
-    const stops = [listen("notes-changed", () => void noteChanged()), listen("summary-changed", typed)];
+    const stops = [
+      // R6: a question about one call is planned again when that call's saved notes or people change.
+      listen<{ id: string }>("notes-changed", (event) => (event.payload.id === only ? typed() : void noteChanged())),
+      listen<{ id: string }>("meeting-changed", (event) => {
+        if (event.payload.id === only) {
+          typed();
+        }
+      }),
+      listen("summary-changed", typed),
+    ];
     return () => {
       clearTimeout(timer);
       for (const stop of stops) {

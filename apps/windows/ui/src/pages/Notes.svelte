@@ -85,7 +85,9 @@
     if (detail === null) {
       return;
     }
-    const line = lineForTime(detail.lines, ms);
+    // A line the transcript shows: one of only filler words is hidden while the switch is on (fillers R2).
+    const shownLines = hideFillers ? detail.lines.filter((l) => withoutFillers(l.text) !== "") : detail.lines;
+    const line = lineForTime(shownLines, ms);
     if (line === null) {
       return;
     }
