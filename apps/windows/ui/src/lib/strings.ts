@@ -858,4 +858,189 @@ export const S = {
     const ru = "Не сейчас";
     return pick(en, ru);
   },
+  summaryHeading(): string {
+    const en = "Summary";
+    const ru = "Резюме";
+    return pick(en, ru);
+  },
+  summarySettingsHeading(): string {
+    const en = "Summaries";
+    const ru = "Резюме встреч";
+    return pick(en, ru);
+  },
+  summarySettingsDetail(): string {
+    const en = "Delia sends a note's title, your notes and its transcript only to the engine you choose, and only when you click.";
+    const ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку только выбранному сервису и только по нажатию.";
+    return pick(en, ru);
+  },
+  summaryEngine(): string {
+    const en = "Engine";
+    const ru = "Сервис";
+    return pick(en, ru);
+  },
+  summaryEngineNone(): string {
+    const en = "None";
+    const ru = "Не выбран";
+    return pick(en, ru);
+  },
+  summaryEngineAnthropic(): string {
+    const en = "Claude (Anthropic)";
+    const ru = "Claude (Anthropic)";
+    return pick(en, ru);
+  },
+  summaryEngineOpenai(): string {
+    const en = "ChatGPT (OpenAI)";
+    const ru = "ChatGPT (OpenAI)";
+    return pick(en, ru);
+  },
+  summaryEngineLitellm(): string {
+    const en = "LiteLLM";
+    const ru = "LiteLLM";
+    return pick(en, ru);
+  },
+  summaryEngineLlamacpp(): string {
+    const en = "llama.cpp server";
+    const ru = "Сервер llama.cpp";
+    return pick(en, ru);
+  },
+  summaryEngineOllama(): string {
+    const en = "Ollama";
+    const ru = "Ollama";
+    return pick(en, ru);
+  },
+  summaryEngineLmstudio(): string {
+    const en = "LM Studio";
+    const ru = "LM Studio";
+    return pick(en, ru);
+  },
+  summaryEngineCustom(): string {
+    const en = "Another OpenAI-compatible server";
+    const ru = "Другой сервер, совместимый с OpenAI";
+    return pick(en, ru);
+  },
+  summaryBaseUrl(): string {
+    const en = "Address";
+    const ru = "Адрес";
+    return pick(en, ru);
+  },
+  summaryModel(): string {
+    const en = "Model";
+    const ru = "Модель";
+    return pick(en, ru);
+  },
+  summarySave(): string {
+    const en = "Save";
+    const ru = "Сохранить";
+    return pick(en, ru);
+  },
+  summaryKey(): string {
+    const en = "Key";
+    const ru = "Ключ";
+    return pick(en, ru);
+  },
+  summaryKeySaved(): string {
+    const en = "A key is saved for this address.";
+    const ru = "Ключ для этого адреса сохранён.";
+    return pick(en, ru);
+  },
+  summaryKeyNone(): string {
+    const en = "No key saved.";
+    const ru = "Ключ не сохранён.";
+    return pick(en, ru);
+  },
+  summaryKeySave(): string {
+    const en = "Save key";
+    const ru = "Сохранить ключ";
+    return pick(en, ru);
+  },
+  summaryKeyRemove(): string {
+    const en = "Remove key";
+    const ru = "Удалить ключ";
+    return pick(en, ru);
+  },
+  summaryEndpoint(a0: string): string {
+    const en = "Requests go to {0}";
+    const ru = "Запросы идут на {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  summaryCheck(): string {
+    const en = "Check";
+    const ru = "Проверить";
+    return pick(en, ru);
+  },
+  summaryCheckOk(a0: string): string {
+    const en = "The engine answered: {0}";
+    const ru = "Сервис ответил: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  summaryWrite(): string {
+    const en = "Write summary";
+    const ru = "Написать резюме";
+    return pick(en, ru);
+  },
+  summaryRewrite(): string {
+    const en = "Write again";
+    const ru = "Написать заново";
+    return pick(en, ru);
+  },
+  summaryCancel(): string {
+    const en = "Cancel";
+    const ru = "Отменить";
+    return pick(en, ru);
+  },
+  summaryWriting(): string {
+    const en = "Writing…";
+    const ru = "Пишу…";
+    return pick(en, ru);
+  },
+  summarySends(a0: string): string {
+    const en = "Sends the title, your notes and the transcript to {0}.";
+    const ru = "Отправит заголовок, ваши заметки и расшифровку на {0}.";
+    return fill(pick(en, ru), [a0]);
+  },
+  summaryChooseEngine(): string {
+    const en = "Choose an engine in Settings to write summaries.";
+    const ru = "Чтобы писать резюме, выберите сервис в настройках.";
+    return pick(en, ru);
+  },
+  summaryTemplate(): string {
+    const en = "Template";
+    const ru = "Шаблон";
+    return pick(en, ru);
+  },
+  summaryTemplateGeneral(): string {
+    const en = "General";
+    const ru = "Общее";
+    return pick(en, ru);
+  },
+  summaryTemplateOneOnOne(): string {
+    const en = "One-on-one";
+    const ru = "Встреча один на один";
+    return pick(en, ru);
+  },
+  summaryTemplateStandup(): string {
+    const en = "Standup";
+    const ru = "Планёрка";
+    return pick(en, ru);
+  },
+  summaryFollowUpActions(): string {
+    const en = "List actions";
+    const ru = "Список задач";
+    return pick(en, ru);
+  },
+  summaryFollowUpEmail(): string {
+    const en = "Follow-up email";
+    const ru = "Письмо по итогам";
+    return pick(en, ru);
+  },
+  summaryCopy(): string {
+    const en = "Copy";
+    const ru = "Копировать";
+    return pick(en, ru);
+  },
+  summaryCopied(): string {
+    const en = "Copied";
+    const ru = "Скопировано";
+    return pick(en, ru);
+  },
 };

@@ -1896,6 +1896,265 @@
       "platforms": [
         "mac"
       ]
+    },
+    "summary.heading": {
+      "en": "Summary",
+      "ru": "Резюме",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.settings.heading": {
+      "en": "Summaries",
+      "ru": "Резюме встреч",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.settings.detail": {
+      "en": "Delia sends a note's title, your notes and its transcript only to the engine you choose, and only when you click.",
+      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку только выбранному сервису и только по нажатию.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.engine": {
+      "en": "Engine",
+      "ru": "Сервис",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.engine.none": {
+      "en": "None",
+      "ru": "Не выбран",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.engine.anthropic": {
+      "en": "Claude (Anthropic)",
+      "ru": "Claude (Anthropic)",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.engine.openai": {
+      "en": "ChatGPT (OpenAI)",
+      "ru": "ChatGPT (OpenAI)",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.engine.litellm": {
+      "en": "LiteLLM",
+      "ru": "LiteLLM",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.engine.llamacpp": {
+      "en": "llama.cpp server",
+      "ru": "Сервер llama.cpp",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.engine.ollama": {
+      "en": "Ollama",
+      "ru": "Ollama",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.engine.lmstudio": {
+      "en": "LM Studio",
+      "ru": "LM Studio",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.engine.custom": {
+      "en": "Another OpenAI-compatible server",
+      "ru": "Другой сервер, совместимый с OpenAI",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.base-url": {
+      "en": "Address",
+      "ru": "Адрес",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.model": {
+      "en": "Model",
+      "ru": "Модель",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.save": {
+      "en": "Save",
+      "ru": "Сохранить",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.key": {
+      "en": "Key",
+      "ru": "Ключ",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.key.saved": {
+      "en": "A key is saved for this address.",
+      "ru": "Ключ для этого адреса сохранён.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.key.none": {
+      "en": "No key saved.",
+      "ru": "Ключ не сохранён.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.key.save": {
+      "en": "Save key",
+      "ru": "Сохранить ключ",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.key.remove": {
+      "en": "Remove key",
+      "ru": "Удалить ключ",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.endpoint": {
+      "en": "Requests go to {0}",
+      "ru": "Запросы идут на {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.check": {
+      "en": "Check",
+      "ru": "Проверить",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.check.ok": {
+      "en": "The engine answered: {0}",
+      "ru": "Сервис ответил: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.write": {
+      "en": "Write summary",
+      "ru": "Написать резюме",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.rewrite": {
+      "en": "Write again",
+      "ru": "Написать заново",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.cancel": {
+      "en": "Cancel",
+      "ru": "Отменить",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.writing": {
+      "en": "Writing…",
+      "ru": "Пишу…",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.sends": {
+      "en": "Sends the title, your notes and the transcript to {0}.",
+      "ru": "Отправит заголовок, ваши заметки и расшифровку на {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.choose-engine": {
+      "en": "Choose an engine in Settings to write summaries.",
+      "ru": "Чтобы писать резюме, выберите сервис в настройках.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.template": {
+      "en": "Template",
+      "ru": "Шаблон",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.template.general": {
+      "en": "General",
+      "ru": "Общее",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.template.one-on-one": {
+      "en": "One-on-one",
+      "ru": "Встреча один на один",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.template.standup": {
+      "en": "Standup",
+      "ru": "Планёрка",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.follow-up.actions": {
+      "en": "List actions",
+      "ru": "Список задач",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.follow-up.email": {
+      "en": "Follow-up email",
+      "ru": "Письмо по итогам",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.copy": {
+      "en": "Copy",
+      "ru": "Копировать",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.copied": {
+      "en": "Copied",
+      "ru": "Скопировано",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

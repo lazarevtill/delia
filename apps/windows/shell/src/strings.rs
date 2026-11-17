@@ -1055,4 +1055,226 @@ pub mod s {
         let ru = "Не сейчас";
         pick(en, ru).to_string()
     }
+
+    pub fn summary_heading() -> String {
+        let en = "Summary";
+        let ru = "Резюме";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_settings_heading() -> String {
+        let en = "Summaries";
+        let ru = "Резюме встреч";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_settings_detail() -> String {
+        let en = "Delia sends a note's title, your notes and its transcript only to the engine you choose, and only when you click.";
+        let ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку только выбранному сервису и только по нажатию.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_engine() -> String {
+        let en = "Engine";
+        let ru = "Сервис";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_engine_none() -> String {
+        let en = "None";
+        let ru = "Не выбран";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_engine_anthropic() -> String {
+        let en = "Claude (Anthropic)";
+        let ru = "Claude (Anthropic)";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_engine_openai() -> String {
+        let en = "ChatGPT (OpenAI)";
+        let ru = "ChatGPT (OpenAI)";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_engine_litellm() -> String {
+        let en = "LiteLLM";
+        let ru = "LiteLLM";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_engine_llamacpp() -> String {
+        let en = "llama.cpp server";
+        let ru = "Сервер llama.cpp";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_engine_ollama() -> String {
+        let en = "Ollama";
+        let ru = "Ollama";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_engine_lmstudio() -> String {
+        let en = "LM Studio";
+        let ru = "LM Studio";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_engine_custom() -> String {
+        let en = "Another OpenAI-compatible server";
+        let ru = "Другой сервер, совместимый с OpenAI";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_base_url() -> String {
+        let en = "Address";
+        let ru = "Адрес";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_model() -> String {
+        let en = "Model";
+        let ru = "Модель";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_save() -> String {
+        let en = "Save";
+        let ru = "Сохранить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_key() -> String {
+        let en = "Key";
+        let ru = "Ключ";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_key_saved() -> String {
+        let en = "A key is saved for this address.";
+        let ru = "Ключ для этого адреса сохранён.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_key_none() -> String {
+        let en = "No key saved.";
+        let ru = "Ключ не сохранён.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_key_save() -> String {
+        let en = "Save key";
+        let ru = "Сохранить ключ";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_key_remove() -> String {
+        let en = "Remove key";
+        let ru = "Удалить ключ";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_endpoint(a0: &str) -> String {
+        let en = "Requests go to {0}";
+        let ru = "Запросы идут на {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn summary_check() -> String {
+        let en = "Check";
+        let ru = "Проверить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_check_ok(a0: &str) -> String {
+        let en = "The engine answered: {0}";
+        let ru = "Сервис ответил: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn summary_write() -> String {
+        let en = "Write summary";
+        let ru = "Написать резюме";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_rewrite() -> String {
+        let en = "Write again";
+        let ru = "Написать заново";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_cancel() -> String {
+        let en = "Cancel";
+        let ru = "Отменить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_writing() -> String {
+        let en = "Writing…";
+        let ru = "Пишу…";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_sends(a0: &str) -> String {
+        let en = "Sends the title, your notes and the transcript to {0}.";
+        let ru = "Отправит заголовок, ваши заметки и расшифровку на {0}.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn summary_choose_engine() -> String {
+        let en = "Choose an engine in Settings to write summaries.";
+        let ru = "Чтобы писать резюме, выберите сервис в настройках.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_template() -> String {
+        let en = "Template";
+        let ru = "Шаблон";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_template_general() -> String {
+        let en = "General";
+        let ru = "Общее";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_template_one_on_one() -> String {
+        let en = "One-on-one";
+        let ru = "Встреча один на один";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_template_standup() -> String {
+        let en = "Standup";
+        let ru = "Планёрка";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_follow_up_actions() -> String {
+        let en = "List actions";
+        let ru = "Список задач";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_follow_up_email() -> String {
+        let en = "Follow-up email";
+        let ru = "Письмо по итогам";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_copy() -> String {
+        let en = "Copy";
+        let ru = "Копировать";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_copied() -> String {
+        let en = "Copied";
+        let ru = "Скопировано";
+        pick(en, ru).to_string()
+    }
 }

@@ -1,0 +1,86 @@
+// Spec: docs/specs/summary.md
+// R16: the summary and follow-up answers shown from a safe Markdown subset. The text is read into blocks and runs that
+// the page renders as elements, never as HTML, so nothing an engine writes can run in the window or open by itself.
+
+/** A run of text inside a block. */
+export type Run = { text: string; strong: boolean; em: boolean; code: boolean };
+
+/** One block of the answer. */
+export type Block =
+  | { kind: "heading"; level: 1 | 2 | 3; runs: Run[] }
+  | { kind: "paragraph"; runs: Run[] }
+  | { kind: "list"; ordered: boolean; items: Item[] };
+
+/** A list item; `task` is null for a plain item, else whether its box is ticked. */
+export type Item = { runs: Run[]; task: boolean | null };
+
+const HEADING = /^(#{1,6})\s+(.*)$/;
+const BULLET = /^\s*[-*+]\s+(.*)$/;
+const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
+const TASK = /^\[( |x|X)\]\s+(.*)$/;
+
+/** R16: the blocks of `text`: headings (deeper ones shown as the third level), lists, task lists and paragraphs. */
+export function blocks(text: string): Block[] {
+  const out: Block[] = [];
+  let paragraph: string[] = [];
+  const flush = () => {
+    if (paragraph.length > 0) {
+      out.push({ kind: "paragraph", runs: runs(paragraph.join(" ")) });
+      paragraph = [];
+    }
+  };
+  for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = raw.trimEnd();
+    if (line.trim() === "") {
+      flush();
+      continue;
+    }
+    const heading = HEADING.exec(line.trimStart());
+    if (heading) {
+      flush();
+      const level = Math.min(heading[1].length, 3) as 1 | 2 | 3;
+      out.push({ kind: "heading", level, runs: runs(heading[2].replace(/\s+#+\s*$/, "")) });
+      continue;
+    }
+    const bullet = BULLET.exec(line);
+    const numbered = bullet ? null : NUMBERED.exec(line);
+    if (bullet || numbered) {
+      flush();
+      const ordered = numbered !== null;
+      const body = (bullet ?? numbered)![1];
+      const task = TASK.exec(body);
+      const item: Item = task ? { runs: runs(task[2]), task: task[1] !== " " } : { runs: runs(body), task: null };
+      const last = out[out.length - 1];
+      if (last?.kind === "list" && last.ordered === ordered) {
+        last.items.push(item);
+      } else {
+        out.push({ kind: "list", ordered, items: [item] });
+      }
+      continue;
+    }
+    paragraph.push(line.trim());
+  }
+  flush();
+  return out;
+}
+
+/** R16: the runs of one line: `**strong**`, `*em*` or `_em_`, and `` `code` ``; any other mark stays as text. */
+export function runs(text: string): Run[] {
+  const out: Run[] = [];
+  const push = (part: string, mark: Partial<Run> = {}) => {
+    if (part !== "") {
+      out.push({ text: part, strong: false, em: false, code: false, ...mark });
+    }
+  };
+  const pattern = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|(?<![\w])_([^_\s][^_]*)_(?![\w])/g;
+  let at = 0;
+  for (const match of text.matchAll(pattern)) {
+    push(text.slice(at, match.index));
+    if (match[1] !== undefined) push(match[1], { code: true });
+    else if (match[2] !== undefined) push(match[2], { strong: true });
+    else push(match[3] ?? match[4], { em: true });
+    at = match.index! + match[0].length;
+  }
+  push(text.slice(at));
+  return out;
+}
