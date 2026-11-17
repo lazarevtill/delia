@@ -2,6 +2,7 @@
   import type { StepView } from "../lib/setup.ts";
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
+  import Ask from "../components/Ask.svelte";
   import RecordControl from "../components/RecordControl.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
 
@@ -18,3 +19,4 @@
 <h1>{S.pageHome()}</h1>
 <SetupSummary {steps} />
 <RecordControl {status} {micDenied} bind:pending bind:error />
+<Ask />

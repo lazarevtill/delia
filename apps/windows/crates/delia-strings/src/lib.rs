@@ -1026,6 +1026,96 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn ask_heading() -> String {
+        let en = "Ask about your calls";
+        let ru = "Спросить о звонках";
+        pick(en, ru).to_string()
+    }
+
+    pub fn ask_placeholder() -> String {
+        let en = "A question about your calls";
+        let ru = "Вопрос о ваших звонках";
+        pick(en, ru).to_string()
+    }
+
+    pub fn ask_button() -> String {
+        let en = "Ask";
+        let ru = "Спросить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn ask_asking() -> String {
+        let en = "Asking…";
+        let ru = "Спрашиваю…";
+        pick(en, ru).to_string()
+    }
+
+    pub fn ask_sends(a0: &str, a1: &str) -> String {
+        let en = "Sends your question to {1} with the notes on the newest calls: {0}.";
+        let ru = "Отправит ваш вопрос на {1} вместе с записями о последних звонках: {0}.";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn ask_left(a0: &str) -> String {
+        let en = "Older calls that do not fit stay out: {0}.";
+        let ru = "Не поместятся и не отправятся более старые звонки: {0}.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn ask_none() -> String {
+        let en = "No call to ask about yet.";
+        let ru = "Пока не о чем спрашивать: звонков нет.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn ask_choose_engine() -> String {
+        let en = "Choose an engine in Settings to ask about your calls.";
+        let ru = "Выберите сервис в настройках, чтобы спрашивать о звонках.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn ask_from(a0: &str) -> String {
+        let en = "From: {0}";
+        let ru = "По звонкам: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn ask_copy() -> String {
+        let en = "Copy";
+        let ru = "Копировать";
+        pick(en, ru).to_string()
+    }
+
+    pub fn ask_copied() -> String {
+        let en = "Copied";
+        let ru = "Скопировано";
+        pick(en, ru).to_string()
+    }
+
+    pub fn ask_error_blank() -> String {
+        let en = "Type a question first.";
+        let ru = "Сначала введите вопрос.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn ask_error_too_long() -> String {
+        let en = "The question is longer than the engine takes.";
+        let ru = "Вопрос длиннее, чем принимает сервис.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn ask_error_changed() -> String {
+        let en = "The calls to send changed meanwhile. Check what goes and click Ask again.";
+        let ru = "Набор звонков успел измениться. Проверьте, что уйдёт, и нажмите «Спросить» ещё раз.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn ask_error_running() -> String {
+        let en = "A question is being asked; wait for its answer.";
+        let ru = "Вопрос уже задан; дождитесь ответа.";
+        pick(en, ru).to_string()
+    }
+
     pub fn summary_error_answer_changed() -> String {
         let en = "This answer changed meanwhile. Tick the task again.";
         let ru = "Этот ответ успел измениться. Отметьте задачу ещё раз.";

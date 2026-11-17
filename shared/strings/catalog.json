@@ -1153,6 +1153,111 @@
         "windows"
       ]
     },
+    "ask.heading": {
+      "en": "Ask about your calls",
+      "ru": "Спросить о звонках",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.placeholder": {
+      "en": "A question about your calls",
+      "ru": "Вопрос о ваших звонках",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.button": {
+      "en": "Ask",
+      "ru": "Спросить",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.asking": {
+      "en": "Asking…",
+      "ru": "Спрашиваю…",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.sends": {
+      "en": "Sends your question to {1} with the notes on the newest calls: {0}.",
+      "ru": "Отправит ваш вопрос на {1} вместе с записями о последних звонках: {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.left": {
+      "en": "Older calls that do not fit stay out: {0}.",
+      "ru": "Не поместятся и не отправятся более старые звонки: {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.none": {
+      "en": "No call to ask about yet.",
+      "ru": "Пока не о чем спрашивать: звонков нет.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.choose-engine": {
+      "en": "Choose an engine in Settings to ask about your calls.",
+      "ru": "Выберите сервис в настройках, чтобы спрашивать о звонках.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.from": {
+      "en": "From: {0}",
+      "ru": "По звонкам: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.copy": {
+      "en": "Copy",
+      "ru": "Копировать",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.copied": {
+      "en": "Copied",
+      "ru": "Скопировано",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.error.blank": {
+      "en": "Type a question first.",
+      "ru": "Сначала введите вопрос.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.error.too-long": {
+      "en": "The question is longer than the engine takes.",
+      "ru": "Вопрос длиннее, чем принимает сервис.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.error.changed": {
+      "en": "The calls to send changed meanwhile. Check what goes and click Ask again.",
+      "ru": "Набор звонков успел измениться. Проверьте, что уйдёт, и нажмите «Спросить» ещё раз.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.error.running": {
+      "en": "A question is being asked; wait for its answer.",
+      "ru": "Вопрос уже задан; дождитесь ответа.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.error.answer-changed": {
       "en": "This answer changed meanwhile. Tick the task again.",
       "ru": "Этот ответ успел измениться. Отметьте задачу ещё раз.",

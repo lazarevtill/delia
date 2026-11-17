@@ -55,6 +55,7 @@ Delia fails, even if it works, when any of these happens:
 - **Data leaves the computer** beyond this list:
   - the summary request, only to the AI provider the user chose: transcript, the user's notes, title, attendees and agenda, and for a follow-up the note's summary
   - the engine check, only to that provider: one fixed line with no call content
+  - a question across calls, only to that provider: the question and, of the calls the page names before the click, their titles, starts, lengths, people, agendas, notes, summaries and, for a call without one, its transcript
   - calendar reads, model downloads and the update check, which carry no call content
   - with the local MCP server turned on by the user, what a connected client sends to its own provider
 - **Telemetry** or analytics of any kind.

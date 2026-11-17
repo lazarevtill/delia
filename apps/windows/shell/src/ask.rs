@@ -1,0 +1,425 @@
+// Spec: docs/specs/ask.md
+//! Ask anything (R1 to R4): a question across the saved calls, sent only on a click and only to the engine the user
+//! chose for summaries, with the newest calls that fit, named on the page before the click.
+
+use crate::credentials;
+use crate::notes::NotesState;
+use crate::strings::s;
+use crate::summary::{self, Engine};
+use delia_core::ask::{AskLabels, Asked, Call, Offer, begin};
+use delia_core::log::log;
+use delia_core::markdown::minutes;
+use delia_core::note::{Note, NoteStatus};
+use delia_core::summary::Line;
+use delia_store::meeting_file::MeetingFile;
+use delia_store::notes::Peeked;
+use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+use tauri::State;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Config {
+    system: String,
+    share: f64,
+    max_question_chars: usize,
+    labels: LabelsJson,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LabelsJson {
+    question: String,
+    call: String,
+    minutes: String,
+    people: String,
+    agenda: String,
+    my_notes: String,
+    summary: String,
+    transcript: String,
+}
+
+static CONFIG: LazyLock<Config> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../shared/config/ask.json"))
+        .expect("shared/config/ask.json is valid; a test reads it")
+});
+
+/// R3: one question at a time.
+static ASKING: AtomicBool = AtomicBool::new(false);
+
+/// R3: what the page names before the click: how many calls go and how many that had something to say stay out.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AskPlan {
+    taken: usize,
+    left: usize,
+    /// The calls the request would carry, by id, which a click sends back so nothing else goes (R3).
+    calls: Vec<String>,
+}
+
+/// One call an answer was asked with, for the page to name.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CallRef {
+    id: String,
+    title: String,
+    start: String,
+}
+
+/// R3: the engine's answer and the calls it was asked with.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AskAnswer {
+    text: String,
+    calls: Vec<CallRef>,
+}
+
+/// A saved call as the request reads it: the note, its summary's text and its meeting file.
+struct Saved {
+    note: Note,
+    summary: Option<String>,
+    meeting: MeetingFile,
+}
+
+/// R2: the ready calls, by id, newest first.
+fn ready_ids(state: &NotesState) -> Vec<String> {
+    state
+        .notes
+        .list()
+        .0
+        .into_iter()
+        .filter(|h| h.status == NoteStatus::Ready)
+        .map(|h| h.id)
+        .collect()
+}
+
+/// R2: one call read whole with its summary and meeting file; none when it cannot be read now, nor its summary file,
+/// as one a newer version wrote, so a call never goes with its transcript in place of a summary it has.
+fn read_call(state: &NotesState, id: &str) -> Option<Saved> {
+    let store = state.notes.store();
+    let note = state.notes.get(id)?;
+    // Read without setting a broken file aside, so a summary the call has but this version cannot read keeps it out.
+    let summary = match store.peek_summary(id).ok()? {
+        Peeked::File(file) => file.summary.map(|s| s.text),
+        Peeked::Missing => None,
+        Peeked::Unreadable => return None,
+    };
+    let meeting = store.read_meeting(id).ok().flatten().unwrap_or_default();
+    Some(Saved {
+        note,
+        summary,
+        meeting,
+    })
+}
+
+/// R1, R2: the request for `question` over the calls `ids`, newest first, each read by `read` only when it is offered,
+/// so no more calls are held than the request carries; and the calls it carries.
+fn build(
+    question: &str,
+    ids: &[String],
+    read: impl Fn(&str) -> Option<Saved>,
+    max_chars: usize,
+) -> Result<(Asked, Vec<CallRef>), String> {
+    if question.trim().is_empty() {
+        return Err(s::ask_error_blank());
+    }
+    if question.chars().count() > CONFIG.max_question_chars {
+        return Err(s::ask_error_too_long());
+    }
+    let l = &CONFIG.labels;
+    let labels = AskLabels {
+        question: &l.question,
+        call: &l.call,
+        minutes: &l.minutes,
+        people: &l.people,
+        agenda: &l.agenda,
+        my_notes: &l.my_notes,
+        summary: &l.summary,
+        transcript: &l.transcript,
+    };
+    let Some(mut building) = begin(&labels, question, max_chars) else {
+        return Err(s::ask_error_too_long());
+    };
+    let mut refs = Vec::new();
+    let mut left = 0;
+    for (i, id) in ids.iter().enumerate() {
+        // A call that cannot be read now is left out, as the notes list leaves it.
+        let Some(c) = read(id) else {
+            continue;
+        };
+        let call = Call {
+            title: &c.note.title,
+            start: &c.note.start_local,
+            minutes: minutes(c.note.start_ms, c.note.end_ms),
+            people: &c.meeting.attendees,
+            agenda: c.meeting.agenda.as_deref(),
+            my_notes: &c.note.my_notes,
+            summary: c.summary.as_deref(),
+            lines: c
+                .note
+                .lines
+                .iter()
+                .map(|line| Line {
+                    speaker: c
+                        .note
+                        .speakers
+                        .iter()
+                        .find(|s| s.id == line.speaker)
+                        .map_or(line.speaker.as_str(), |s| s.name.as_str()),
+                    start_ms: line.start_ms,
+                    text: &line.text,
+                })
+                .collect(),
+        };
+        match building.offer(&call) {
+            Offer::Carried => refs.push(CallRef {
+                id: c.note.id.clone(),
+                title: c.note.title.clone(),
+                start: c.note.start_local.clone(),
+            }),
+            Offer::Passed => {}
+            Offer::Full => {
+                left = ids.len() - i;
+                break;
+            }
+        }
+    }
+    Ok((building.finish(left), refs))
+}
+
+/// R3: the request for `question`, only when it carries exactly the calls the page `named` before the click, and at
+/// least one; otherwise nothing is sent, so a call that finished meanwhile never goes unnamed.
+fn bound(
+    question: &str,
+    ids: &[String],
+    read: impl Fn(&str) -> Option<Saved>,
+    max_chars: usize,
+    named: &[String],
+) -> Result<(Asked, Vec<CallRef>), String> {
+    let (asked, calls) = build(question, ids, read, max_chars)?;
+    if calls.is_empty() {
+        return Err(s::ask_none());
+    }
+    if !calls.iter().map(|c| &c.id).eq(named.iter()) {
+        return Err(s::ask_error_changed());
+    }
+    Ok((asked, calls))
+}
+
+/// The engine the user chose and how many characters of the user's text it takes for a question (R2).
+fn chosen(state: &NotesState) -> Result<(Engine, usize), String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let Some(id) = settings.summary_engine.clone() else {
+        return Err(s::ask_choose_engine());
+    };
+    let engine = summary::engine(&settings, &id)?;
+    let max = (engine.max_request_chars() as f64 * CONFIG.share) as usize;
+    Ok((engine, max))
+}
+
+/// R3: what a click on Ask would send, for the question as typed.
+#[tauri::command(async)]
+pub fn ask_plan(state: State<NotesState>, question: String) -> Result<AskPlan, String> {
+    let (_, max) = chosen(&state)?;
+    let ids = ready_ids(&state);
+    // A question still to type plans as one that holds a character, so the page names the calls before it is typed.
+    let question = if question.trim().is_empty() {
+        "?".to_string()
+    } else {
+        question
+    };
+    let (asked, calls) = build(&question, &ids, |id| read_call(&state, id), max)?;
+    Ok(AskPlan {
+        taken: asked.taken,
+        left: asked.left,
+        calls: calls.into_iter().map(|c| c.id).collect(),
+    })
+}
+
+/// R3, R4: sends the question and the calls that fit to the chosen engine, and gives its answer; nothing is saved. The
+/// request is built here and sent on a blocking thread, as it may wait for its answer up to `requestSeconds`.
+#[tauri::command]
+pub async fn ask_send(
+    state: State<'_, NotesState>,
+    question: String,
+    calls: Vec<String>,
+) -> Result<AskAnswer, String> {
+    if ASKING.swap(true, Ordering::SeqCst) {
+        return Err(s::ask_error_running());
+    }
+    let answer = send(&state, &question, &calls).await;
+    ASKING.store(false, Ordering::SeqCst);
+    answer
+}
+
+async fn send(state: &NotesState, question: &str, named: &[String]) -> Result<AskAnswer, String> {
+    let (engine, max) = chosen(state)?;
+    let ids = ready_ids(state);
+    let (asked, calls) = bound(question, &ids, |id| read_call(state, id), max, named)?;
+    let text = tauri::async_runtime::spawn_blocking(move || {
+        let began = Instant::now();
+        let key = credentials::read(&credentials::target(engine.preset_id()))
+            .map_err(|e| s::summary_error_key(&e.to_string()))?;
+        match summary::ask(&engine, key.as_ref(), &CONFIG.system, &asked.user) {
+            Ok(text) => {
+                log("a question was answered", &[("duration", &began.elapsed())]);
+                Ok(text)
+            }
+            Err((code, words)) => {
+                log("a question failed", &[("code", &code)]);
+                Err(words)
+            }
+        }
+    })
+    .await
+    .map_err(|e| s::error_unexpected(&e.to_string()))??;
+    Ok(AskAnswer { text, calls })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CONFIG, Saved, bound, build};
+    use delia_core::note::Note;
+    use delia_store::meeting_file::MeetingFile;
+    use delia_store::note_file::parse_note;
+    use std::cell::RefCell;
+
+    fn ready_call() -> Note {
+        parse_note(include_bytes!(
+            "../../../../shared/fixtures/note/valid/ready-call.json"
+        ))
+        .unwrap()
+    }
+
+    fn calls() -> Vec<(String, Option<Saved>)> {
+        let mut empty = ready_call();
+        empty.id = "empty".into();
+        empty.my_notes = " ".into();
+        empty.lines.clear();
+        let mut older = ready_call();
+        older.id = "older".into();
+        vec![
+            (
+                "empty".into(),
+                Some(Saved {
+                    note: empty,
+                    summary: None,
+                    meeting: MeetingFile::default(),
+                }),
+            ),
+            ("unreadable".into(), None),
+            (
+                "1762070400000".into(),
+                Some(Saved {
+                    note: ready_call(),
+                    summary: Some("## Summary\nShip on Friday.".into()),
+                    meeting: MeetingFile {
+                        attendees: vec!["Ana Ruiz".into()],
+                        ..MeetingFile::default()
+                    },
+                }),
+            ),
+            (
+                "older".into(),
+                Some(Saved {
+                    note: older,
+                    summary: None,
+                    meeting: MeetingFile::default(),
+                }),
+            ),
+        ]
+    }
+
+    // spec: ask R2 R3 R4
+    #[test]
+    fn the_calls_named_are_those_the_request_carries() {
+        assert!(CONFIG.share > 0.0 && CONFIG.share <= 1.0);
+        let held = RefCell::new(calls());
+        let ids: Vec<String> = held.borrow().iter().map(|(id, _)| id.clone()).collect();
+        let read = |id: &str| -> Option<Saved> {
+            let mut held = held.borrow_mut();
+            let at = held.iter().position(|(i, _)| i == id)?;
+            held[at].1.take()
+        };
+        let (asked, named) = build("When do we ship?", &ids, read, 10_000).unwrap();
+        assert_eq!(
+            named.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["1762070400000", "older"],
+            "the empty call says nothing and the unreadable one is left out"
+        );
+        assert_eq!((asked.taken, asked.left), (2, 0));
+        assert!(asked.user.contains("People: Ana Ruiz"));
+        assert!(asked.user.contains("Summary:\n## Summary\nShip on Friday."));
+        let first = asked.user.split("Call 2").next().unwrap();
+        assert!(
+            !first.contains("Transcript:"),
+            "a summary instead of the transcript"
+        );
+        // The newer call fits and the older one does not: the request stops there, counting it as left.
+        let held = RefCell::new(calls());
+        let read = |id: &str| -> Option<Saved> {
+            let mut held = held.borrow_mut();
+            let at = held.iter().position(|(i, _)| i == id)?;
+            held[at].1.take()
+        };
+        // Exactly the question and the first call: the second does not fit.
+        let budget = asked
+            .user
+            .split("\n\nCall 2")
+            .next()
+            .unwrap()
+            .chars()
+            .count();
+        let (short, named) = build("When do we ship?", &ids, read, budget).unwrap();
+        assert_eq!((short.taken, short.left, named.len()), (1, 1, 1));
+        assert!(
+            held.borrow()
+                .iter()
+                .any(|(id, c)| id == "older" && c.is_none()),
+            "read once offered"
+        );
+    }
+
+    // spec: ask R3
+    #[test]
+    fn a_question_goes_only_with_the_calls_the_page_named() {
+        let fresh = || {
+            let held = RefCell::new(calls());
+            move |id: &str| -> Option<Saved> {
+                let mut held = held.borrow_mut();
+                let at = held.iter().position(|(i, _)| i == id)?;
+                held[at].1.take()
+            }
+        };
+        let ids: Vec<String> = calls().into_iter().map(|(id, _)| id).collect();
+        let named = vec!["1762070400000".to_string(), "older".to_string()];
+        assert!(bound("When?", &ids, fresh(), 10_000, &named).is_ok());
+        assert!(
+            bound("When?", &ids, fresh(), 10_000, &named[..1]).is_err(),
+            "a call the page did not name"
+        );
+        assert!(
+            bound("When?", &ids[..2], fresh(), 10_000, &[]).is_err(),
+            "no call to send: nothing goes"
+        );
+        assert!(
+            build("   ", &ids, fresh(), 10_000).is_err(),
+            "a blank question"
+        );
+        assert!(
+            build(
+                &"x".repeat(CONFIG.max_question_chars + 1),
+                &ids,
+                fresh(),
+                10_000
+            )
+            .is_err()
+        );
+        assert!(
+            build("When?", &ids, fresh(), 5).is_err(),
+            "longer than the engine takes"
+        );
+    }
+}

@@ -189,3 +189,28 @@ fn export_fixtures_match() {
         );
     }
 }
+
+// spec: summary R11
+#[test]
+fn a_peek_tells_no_file_from_one_it_cannot_read_and_sets_nothing_aside() {
+    use delia_store::notes::Peeked;
+    let s = Store::new("peek");
+    assert_eq!(s.store.peek_summary(&s.id).unwrap(), Peeked::Missing);
+    let (_, good) = each("valid")
+        .into_iter()
+        .find(|(name, _)| name == "full.json")
+        .unwrap();
+    fs::write(s.file(), &good).unwrap();
+    assert!(matches!(
+        s.store.peek_summary(&s.id).unwrap(),
+        Peeked::File(_)
+    ));
+    for bad in [
+        b"not json".to_vec(),
+        fs::read(fixtures().join("newer.json")).unwrap(),
+    ] {
+        fs::write(s.file(), &bad).unwrap();
+        assert_eq!(s.store.peek_summary(&s.id).unwrap(), Peeked::Unreadable);
+        assert_eq!(fs::read(s.file()).unwrap(), bad, "left in place");
+    }
+}
