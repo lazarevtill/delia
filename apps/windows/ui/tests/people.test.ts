@@ -90,3 +90,28 @@ test("a window close waits for every change queued", async () => {
   await settle();
   assert.equal(flushed, true);
 });
+
+// spec: people R3
+test("the page watching a note hears how each of its saves ended, also one an earlier page queued", async () => {
+  const { asked, save } = saves();
+  const people = peopleSaves(save);
+  void people.change("a", ["Ana"]).catch(() => {});
+  void people.change("a", ["Ana", "Bob"]).catch(() => {});
+  void people.change("b", ["Cleo"]).catch(() => {});
+  const heard: (string | null)[] = [];
+  const unwatch = people.watch("a", (error) => heard.push(error));
+  await settle();
+  asked[0].resolve();
+  await settle();
+  asked[1].reject("disk full");
+  await settle();
+  asked[2].resolve();
+  await settle();
+  assert.deepEqual(heard, [null, "disk full"], "only note a's saves, in order");
+  unwatch();
+  void people.change("a", ["Dan"]).catch(() => {});
+  await settle();
+  asked[3].resolve();
+  await settle();
+  assert.deepEqual(heard, [null, "disk full"], "nothing after the page left");
+});

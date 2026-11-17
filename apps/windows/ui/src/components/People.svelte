@@ -44,17 +44,11 @@
     }
   }
 
+  // How it ended comes through `watch`, also to a page opened on the note after the change was made.
   function save(next: string[]) {
     error = null;
     people = next;
-    peopleQueue
-      .change(note, next)
-      .catch((e) => (error = String(e)))
-      .finally(() => {
-        if (peopleQueue.pending(note) === undefined) {
-          void refresh();
-        }
-      });
+    void peopleQueue.change(note, next).catch(() => {});
   }
 
   function add(input: HTMLInputElement) {
@@ -74,7 +68,17 @@
   }
 
   onMount(() => {
+    const unwatch = peopleQueue.watch(note, (failed) => {
+      if (failed !== null) {
+        error = failed;
+      }
+      // After the newest change of the note, the page shows what is saved.
+      if (peopleQueue.pending(note) === undefined) {
+        void refresh();
+      }
+    });
     void refresh();
+    return unwatch;
   });
 </script>
 

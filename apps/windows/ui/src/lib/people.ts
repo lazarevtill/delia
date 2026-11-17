@@ -39,12 +39,15 @@ export interface PeopleSaves {
   change(id: string, list: string[]): Promise<void>;
   /** Resolves once every change queued is saved or failed, as when the window closes. */
   flushAll(): Promise<void>;
+  /** Tells the page open on a note how each of its saves ended: null when saved, else why not. Returns the unwatch. */
+  watch(id: string, listener: (error: string | null) => void): () => void;
 }
 
 /** R3: every note's people changes, kept here and not in a page, so a change outlives the page that made it, a page
  * opening meanwhile shows it, and the window's close waits for it. The saves run one after another, in the order made. */
 export function peopleSaves(save: (id: string, list: string[]) => Promise<unknown>): PeopleSaves {
   const pending = new Map<string, { list: string[]; turn: number }>();
+  const listeners = new Map<string, (error: string | null) => void>();
   let queue: Promise<unknown> = Promise.resolve();
   let turns = 0;
   return {
@@ -52,14 +55,22 @@ export function peopleSaves(save: (id: string, list: string[]) => Promise<unknow
     change(id, list) {
       const turn = ++turns;
       pending.set(id, { list, turn });
+      const ended = (error: string | null) => {
+        if (pending.get(id)?.turn === turn) {
+          pending.delete(id);
+        }
+        listeners.get(id)?.(error);
+      };
       const run = queue
         .catch(() => {})
         .then(() => save(id, list))
-        .finally(() => {
-          if (pending.get(id)?.turn === turn) {
-            pending.delete(id);
-          }
-        });
+        .then(
+          () => ended(null),
+          (e) => {
+            ended(String(e));
+            throw e;
+          },
+        );
       queue = run;
       return run.then(() => {});
     },
@@ -67,5 +78,13 @@ export function peopleSaves(save: (id: string, list: string[]) => Promise<unknow
       () => {},
       () => {},
     ),
+    watch(id, listener) {
+      listeners.set(id, listener);
+      return () => {
+        if (listeners.get(id) === listener) {
+          listeners.delete(id);
+        }
+      };
+    },
   };
 }
