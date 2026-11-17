@@ -62,22 +62,24 @@ test("the user's own templates go by the name they gave", () => {
 });
 
 // spec: summary R16 R20
-test("the picker starts once, again for a newer summary or a template gone, and otherwise keeps the user's choice", () => {
-  const fresh = { template: "general", started: false, pickedFrom: null };
-  const saved = { template: "one-on-one", createdMs: 5 };
-  // The first read starts at the saved summary's template, also when the user's templates could not be read.
-  const first = pickTemplate(fresh, saved, [], null);
-  assert.deepEqual(first, { template: "one-on-one", started: true, pickedFrom: 5 });
-  // The user picks Standup; a read of the same summary, as after a tick, keeps it, read templates or not.
-  const chosen = { ...first, template: "standup" };
-  assert.equal(pickTemplate(chosen, saved, [], null).template, "standup");
+test("the picker follows the start until the user chooses, and keeps a choice until a newer summary or it is gone", () => {
+  const fresh = { template: "general", chosen: false, pickedFrom: null };
+  const saved = { template: "custom-1", createdMs: 5 };
+  // The templates could not be read yet: a provisional start, made again once they are.
+  const provisional = pickTemplate(fresh, saved, null, null);
+  assert.deepEqual(provisional, { template: "general", chosen: false, pickedFrom: 5 });
+  assert.equal(pickTemplate(provisional, saved, ["custom-1"], "general").template, "custom-1");
+  // No summary yet: the default, once known.
+  assert.equal(pickTemplate(fresh, null, ["custom-2"], "custom-2").template, "custom-2");
+  // The user chooses Standup: a read of the same summary keeps it, templates read or not.
+  const chosen = { template: "standup", chosen: true, pickedFrom: 5 };
+  assert.equal(pickTemplate(chosen, saved, null, null).template, "standup");
   assert.equal(pickTemplate(chosen, saved, ["custom-1"], "custom-1").template, "standup");
   // A newer summary starts it again.
-  assert.equal(pickTemplate(chosen, { template: "general", createdMs: 9 }, [], null).template, "general");
-  // The user's template it shows was deleted: back to the start.
-  const mine = { ...first, template: "custom-1" };
+  const newer = pickTemplate(chosen, { template: "one-on-one", createdMs: 9 }, ["custom-1"], null);
+  assert.deepEqual(newer, { template: "one-on-one", chosen: false, pickedFrom: 9 });
+  // The user's template it names was deleted: back to the start.
+  const mine = { template: "custom-1", chosen: true, pickedFrom: 5 };
   assert.equal(pickTemplate(mine, saved, ["custom-1"], null).template, "custom-1");
-  assert.equal(pickTemplate(mine, saved, [], null).template, "one-on-one");
-  // No summary yet: the default.
-  assert.equal(pickTemplate(fresh, null, ["custom-1"], "custom-1").template, "custom-1");
+  assert.equal(pickTemplate(mine, { template: "standup", createdMs: 5 }, [], null).template, "standup");
 });

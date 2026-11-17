@@ -27,7 +27,9 @@
   let host = $state<string | null>(null);
   let template = $state<string>(TEMPLATES[0]);
   let own = $state<TemplatesView["templates"]>([]);
-  let started = false;
+  /** The user's templates and default from the last read that succeeded; null until one did. */
+  let known: { ids: string[]; chosenDefault: string } | null = null;
+  let chosen = false;
   let error = $state<string | null>(null);
   let copied = $state<string | null>(null);
   // The saved summary whose template the picker took; a refresh that brings no newer summary leaves the picker alone.
@@ -55,13 +57,14 @@
       host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
       if (templates !== null) {
         own = templates.templates;
+        known = { ids: own.map((t) => t.id), chosenDefault: templates.default };
       }
-      // R16, R20: a read whose templates failed keeps the ones read before; the picker keeps the user's choice.
-      ({ template, started, pickedFrom } = pickTemplate(
-        { template, started, pickedFrom },
+      // R16, R20: a read whose templates failed keeps the ones read before.
+      ({ template, chosen, pickedFrom } = pickTemplate(
+        { template, chosen, pickedFrom },
         summary.summary,
-        own.map((t) => t.id),
-        templates?.default ?? null,
+        known?.ids ?? null,
+        known?.chosenDefault ?? null,
       ));
     } catch (e) {
       error = String(e);
@@ -138,7 +141,7 @@
           {#if host !== null}
             <label>
               {S.summaryTemplate()}
-              <select bind:value={template} aria-disabled={view.running !== null}>
+              <select bind:value={template} onchange={() => (chosen = true)} aria-disabled={view.running !== null}>
                 {#each TEMPLATES as t (t)}
                   <option value={t}>{templateName(t)}</option>
                 {/each}

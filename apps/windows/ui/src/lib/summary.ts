@@ -85,31 +85,35 @@ export function startTemplate(
   return there(chosenDefault) ? chosenDefault : builtIn[0];
 }
 
-/** The note's template picker: the template it shows, whether it started, and the saved summary it started from. */
+/** The note's template picker: the template it shows, whether the user chose it, and the saved summary it started
+ * from. */
 export interface Picker {
   template: string;
-  started: boolean;
+  chosen: boolean;
   pickedFrom: number | null;
 }
 
-/** R16, R20: the picker after a read of the note's summary and the user's templates (`own`, the ids last read, and
- * `chosenDefault`, null while unread): it starts at the first read, again when a newer summary is saved or the
- * template it shows is no longer there, and otherwise keeps the user's choice. */
+/** R16, R20: the picker after a read of the note's summary, with the user's templates last read (`own`, null until one
+ * read succeeded) and the default then. Until the user chooses, it follows the start, so a start made before the
+ * templates could be read is made again once they are; a choice stays until a newer summary is saved or the template
+ * it names is no longer there. */
 export function pickTemplate(
   picker: Picker,
   saved: { template?: string; createdMs: number } | null,
-  own: readonly string[],
+  own: readonly string[] | null,
   chosenDefault: string | null,
 ): Picker {
   const newer = saved !== null && saved.createdMs !== picker.pickedFrom;
-  const listed = (TEMPLATES as readonly string[]).includes(picker.template) || own.includes(picker.template);
-  if (picker.started && !newer && listed) {
-    return picker;
+  const pickedFrom = saved !== null && newer ? saved.createdMs : picker.pickedFrom;
+  const listed =
+    own === null || (TEMPLATES as readonly string[]).includes(picker.template) || own.includes(picker.template);
+  if (picker.chosen && !newer && listed) {
+    return { ...picker, pickedFrom };
   }
   return {
-    template: startTemplate(TEMPLATES, own, chosenDefault, saved?.template ?? null),
-    started: true,
-    pickedFrom: saved !== null && newer ? saved.createdMs : picker.pickedFrom,
+    template: startTemplate(TEMPLATES, own ?? [], chosenDefault, saved?.template ?? null),
+    chosen: false,
+    pickedFrom,
   };
 }
 
