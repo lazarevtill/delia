@@ -132,11 +132,15 @@ fn next_download(queued: &[&'static str], preferred: &[&'static str]) -> Option<
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Config {
+pub(crate) struct Config {
     max_parallel: usize,
     min_free_disk_bytes: u64,
     min_versions: MinVersions,
     progress_interval_ms: u64,
+    /// R19: Settings > Apps > Startup, where Windows keeps the user's own launch-at-login switch.
+    pub(crate) startup_apps_uri: String,
+    /// R20: Settings > Privacy & security > Microphone.
+    pub(crate) microphone_settings_uri: String,
 }
 
 #[derive(Deserialize)]
@@ -144,7 +148,7 @@ struct MinVersions {
     windows: String,
 }
 
-static CONFIG: LazyLock<Config> = LazyLock::new(|| {
+pub(crate) static CONFIG: LazyLock<Config> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../shared/config/setup.json"))
         .expect("shared/config/setup.json is valid; a test parses it")
 });

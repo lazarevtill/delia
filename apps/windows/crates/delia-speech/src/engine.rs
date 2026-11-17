@@ -4,7 +4,9 @@
 //! transcribed chunk by chunk (R3, R4, R5).
 
 use crate::chunks::padded;
-use crate::{SAMPLE_RATE, config, model_set, plan_chunks, samples, seconds, words_from_tokens};
+use crate::{
+    SAMPLE_RATE, config, cpu_threads, model_set, plan_chunks, samples, seconds, words_from_tokens,
+};
 use delia_core::transcript::TimedWord;
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
 use std::path::Path;
@@ -59,8 +61,7 @@ impl Recognizer {
         };
         cfg.model_config.tokens = path(tokens);
         cfg.model_config.model_type = Some("nemo_transducer".into());
-        let available = std::thread::available_parallelism().map_or(1, |n| n.get());
-        cfg.model_config.num_threads = threads(config().threads, available);
+        cfg.model_config.num_threads = cpu_threads();
         cfg.model_config.provider = Some("cpu".into());
         let inner = OfflineRecognizer::create(&cfg).ok_or_else(|| {
             SpeechError::LoadFailed(format!(
@@ -210,14 +211,7 @@ mod tests {
             std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
             "parakeet_reads_the_reference loads the 670 MB Parakeet model: set DELIA_HW_TESTS=1 to run it"
         );
-        let models = std::env::var_os("DELIA_MODELS_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                delia_store::DataDir::system()
-                    .expect("the data folder")
-                    .root()
-                    .join("models")
-            });
+        let models = crate::hardware_models();
         assert!(
             delia_net::set_installed(&models, model_set()),
             "{} is not installed in {}: run Delia's setup first",
@@ -307,14 +301,7 @@ mod tests {
             "{test} loads the {} model: set DELIA_HW_TESTS=1 to run it",
             model_set()
         );
-        let models = std::env::var_os("DELIA_MODELS_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                delia_store::DataDir::system()
-                    .expect("the data folder")
-                    .root()
-                    .join("models")
-            });
+        let models = crate::hardware_models();
         assert!(
             delia_net::set_installed(&models, model_set()),
             "{} is not installed in {}: run Delia's setup first",

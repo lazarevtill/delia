@@ -34,6 +34,7 @@
     status,
     list,
     detail = $bindable(),
+    audioKept,
     progress,
     steps,
     micDenied,
@@ -43,6 +44,7 @@
     status: StatusView;
     list: { notes: NoteListItem[]; unreadable: number };
     detail: NoteFile | null;
+    audioKept: boolean;
     progress: ProgressView | null;
     steps: StepView[];
     micDenied: boolean;
@@ -262,7 +264,7 @@
           {S.notesActionExport()}
         </button>
       {/if}
-      {#if detail.status === "ready" && list.notes.find((n) => n.id === detail.id)?.audioKept}
+      {#if detail.status === "ready" && audioKept}
         <div class="retranscribe">
           <button type="button" onclick={() => retranscribe(detail.id)} aria-disabled={pending}>
             {S.notesActionRetranscribe()}

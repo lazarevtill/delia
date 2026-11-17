@@ -185,7 +185,8 @@ The window talks to the recorder, the notes and the settings through these comma
 
 | Command | What it does |
 |---|---|
-| `notes_list()` | Returns `{"notes", "unreadable"}`: every note's header in list order (note R7, R15), with `audioKept` read from the note's folder at each call, as `{"id", "title", "startMs", "endMs", "startLocal", "status", "audioKept", "waitingFor"}`, where `waitingFor` is the engine's setup step, `model-parakeet`, while the note waits for it ([Recording and transcription](../specs/recording.md) R30), else `null`, and how many note files could not be opened at launch. |
+| `notes_list()` | Returns `{"notes", "unreadable"}`: every note's header in list order (note R7, R15), as `{"id", "title", "startMs", "endMs", "startLocal", "status", "waitingFor"}`, where `waitingFor` is the engine's setup step, `model-parakeet`, while the note waits for it ([Recording and transcription](../specs/recording.md) R30), else `null`, and how many note files could not be opened at launch. |
+| `notes_audio_kept(id)` | Returns whether the note's audio is in its folder, every source of it, read at each call ([Recording and transcription](../specs/recording.md) R32); the page asks it with `notes_get`, for the note it shows. |
 | `notes_get(id)` | Returns the note in the file schema ([Note file](../specs/note.md)): the one held in memory while it records or processes or after a failed save, else the one its file holds (note R15); `null` when no note has that id or its file can't be read. |
 | `notes_status()` | Returns the recorder's status, the same shape as `recorder-status`. |
 | `notes_start(into)` | Starts a recording, whether or not the engine is installed, and returns its note's id ([Recording and transcription](../specs/recording.md) R25, R30): the draft `into` names, when it is one, else a new note ([Note file](../specs/note.md) R14). The Notes page passes the open note when it is a draft, Home passes `null`. |

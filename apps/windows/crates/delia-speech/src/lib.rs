@@ -122,6 +122,27 @@ pub fn transcript_params() -> BuildParams {
     }
 }
 
+/// R1: the configured thread count for this computer, as every sherpa-onnx engine uses it.
+fn cpu_threads() -> i32 {
+    engine::threads(
+        config().threads,
+        std::thread::available_parallelism().map_or(1, |n| n.get()),
+    )
+}
+
+/// The models folder of the hardware tests: `DELIA_MODELS_DIR`, else `models` in the data folder setup filled.
+#[cfg(test)]
+fn hardware_models() -> std::path::PathBuf {
+    std::env::var_os("DELIA_MODELS_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            delia_store::DataDir::system()
+                .expect("the data folder")
+                .root()
+                .join("models")
+        })
+}
+
 /// A sample count as seconds.
 fn seconds(samples: usize) -> f64 {
     samples as f64 / f64::from(SAMPLE_RATE)

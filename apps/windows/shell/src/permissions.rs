@@ -107,20 +107,14 @@ pub fn permissions_check(app: AppHandle) -> bool {
 }
 
 /// R20: Settings > Privacy & security > Microphone, from `shared/config/setup.json`.
-fn microphone_settings_uri() -> String {
-    let setup: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../shared/config/setup.json"))
-            .expect("shared/config/setup.json is valid; a test reads it");
-    setup["microphoneSettingsUri"]
-        .as_str()
-        .expect("shared/config/setup.json holds microphoneSettingsUri")
-        .into()
+fn microphone_settings_uri() -> &'static str {
+    &crate::setup::CONFIG.microphone_settings_uri
 }
 
 /// R20: the card's button. On the main thread, whose COM the shell call may need.
 #[tauri::command]
 pub fn permissions_open_settings() -> Result<(), String> {
-    crate::system::open_uri(&microphone_settings_uri())
+    crate::system::open_uri(microphone_settings_uri())
 }
 
 #[cfg(test)]

@@ -47,13 +47,15 @@
   });
   let list = $state<{ notes: NoteListItem[]; unreadable: number }>({ notes: [], unreadable: 0 });
   let detail = $state<NoteFile | null>(null);
+  // Recording R32: whether the shown note's audio is still in its folder, asked with the note.
+  let audioKept = $state(false);
   let progress = $state<ProgressView | null>(null);
   // Setup R20: microphone access is off in Windows' privacy settings, as the last check found it.
   let micDenied = $state(false);
 
   // Commands answer in any order: two changes in a row ask twice, and only the newer answer is shown.
   const askList = latest<{ notes: NoteListItem[]; unreadable: number }>();
-  const askDetail = latest<NoteFile | null>();
+  const askDetail = latest<[NoteFile | null, boolean]>();
 
   async function reloadList() {
     const answer = await askList(() => invoke("notes_list"));
@@ -63,9 +65,11 @@
   }
 
   async function openDetail(id: string) {
-    const answer = await askDetail(() => invoke("notes_get", { id }));
+    const answer = await askDetail(() =>
+      Promise.all([invoke<NoteFile | null>("notes_get", { id }), invoke<boolean>("notes_audio_kept", { id })]),
+    );
     if (answer !== undefined) {
-      detail = answer;
+      [detail, audioKept] = answer;
     }
   }
 
@@ -195,7 +199,7 @@
   {#if page === "home"}
     <Home {steps} {status} {micDenied} />
   {:else if page === "notes"}
-    <Notes {status} {list} bind:detail {progress} {steps} {micDenied} {onAction} onSelect={selectNote} />
+    <Notes {status} {list} bind:detail {audioKept} {progress} {steps} {micDenied} {onAction} onSelect={selectNote} />
   {:else if page === "settings"}
     <Settings {steps} {micDenied} {onAction} />
   {:else}

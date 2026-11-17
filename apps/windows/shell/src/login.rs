@@ -145,14 +145,8 @@ fn remove(keys: &Keys, name: &str) -> io::Result<()> {
 }
 
 /// The Settings page where Windows keeps the user's own switch: Settings > Apps > Startup.
-fn startup_apps_uri() -> String {
-    let setup: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../shared/config/setup.json"))
-            .expect("shared/config/setup.json is valid; a test reads it");
-    setup["startupAppsUri"]
-        .as_str()
-        .expect("shared/config/setup.json holds startupAppsUri")
-        .into()
+fn startup_apps_uri() -> &'static str {
+    &crate::setup::CONFIG.startup_apps_uri
 }
 
 /// R19: the switch's state, read from Windows each time.
@@ -190,7 +184,7 @@ pub fn login_set(
 /// R19: opens Windows' own switch. On the main thread, whose COM the shell call may need.
 #[tauri::command]
 pub fn login_open_startup_apps() -> Result<(), String> {
-    crate::system::open_uri(&startup_apps_uri())
+    crate::system::open_uri(startup_apps_uri())
 }
 
 /// Delia's value's command, and whether Explorer records that the user turned it off. Explorer keeps 12 bytes: a
