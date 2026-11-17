@@ -150,8 +150,13 @@ const FIRST_AUDIO: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
 
 /// R3: decodes `file`'s first audio stream into a 16 kHz mono WAV at `out`, mixed down from its channels and
 /// resampled from its rate, and returns its length in ms. A file whose sound would take more than `free_bytes` as
-/// that WAV is refused before anything is written.
-pub fn import_file(file: &Path, out: &Path, free_bytes: u64) -> Result<u64, ImportError> {
+/// that WAV is refused before anything is written, and one whose rate is over `max_rate` is not read.
+pub fn import_file(
+    file: &Path,
+    out: &Path,
+    free_bytes: u64,
+    max_rate: u32,
+) -> Result<u64, ImportError> {
     let started = Started::enter()?;
     let reader = started.reader(file).map_err(|e| {
         if e.code() == MF_E_UNSUPPORTED_BYTESTREAM_TYPE {
@@ -174,7 +179,7 @@ pub fn import_file(file: &Path, out: &Path, free_bytes: u64) -> Result<u64, Impo
     if seconds * u64::from(SAMPLE_RATE) * 2 > free_bytes {
         return Err(ImportError::Disk);
     }
-    let (mut channels, mut rate, mut resampler) = float_output(&started, &reader)?;
+    let (mut channels, mut rate, mut resampler) = float_output(&started, &reader, max_rate)?;
     let mut writer = WavWriter::create(out)?;
     let (mut mono, mut resampled) = (Vec::new(), Vec::new());
     // How far the media timeline is written, in 100 ns units.
@@ -195,7 +200,7 @@ pub fn import_file(file: &Path, out: &Path, free_bytes: u64) -> Result<u64, Impo
         };
         if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
             // A stream that changes its rate or channels midway is read on at the new ones.
-            (channels, rate, resampler) = float_output(&started, &reader)?;
+            (channels, rate, resampler) = float_output(&started, &reader, max_rate)?;
         }
         if let Some(sample) = sample {
             let buffer = unsafe { sample.ConvertToContiguousBuffer()? };
@@ -277,6 +282,7 @@ fn placed(written_to: i64, start: i64, frames: usize, rate: u32) -> (usize, usiz
 fn float_output(
     started: &Started,
     reader: &IMFSourceReader,
+    max_rate: u32,
 ) -> Result<(usize, u32, Resampler), ImportError> {
     unsafe {
         let wanted = started.media_type()?;
@@ -286,7 +292,8 @@ fn float_output(
         let actual = reader.GetCurrentMediaType(FIRST_AUDIO)?;
         let channels = actual.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)?.max(1) as usize;
         let rate = actual.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)?;
-        if rate == 0 {
+        // A rate the file claims is not taken past `max_rate`: the resampler's filter grows with it.
+        if rate == 0 || rate > max_rate {
             return Err(ImportError::Unreadable("rate".into()));
         }
         Ok((channels, rate, Resampler::new(rate)))
@@ -296,6 +303,28 @@ fn float_output(
 #[cfg(test)]
 mod tests {
     use super::{ImportError, import_file, placed};
+
+    /// The highest rate `shared/config/import.json` takes.
+    static MAX_RATE: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../shared/config/import.json")).unwrap();
+        config["maxSampleRate"].as_u64().unwrap() as u32
+    });
+
+    // spec: import R4
+    #[test]
+    fn a_file_that_claims_a_rate_past_the_highest_is_not_read() {
+        let dir = folder("rate");
+        let frames: Vec<Vec<f32>> = vec![vec![0.1]; 64];
+        let file = dir.join("call.wav");
+        std::fs::write(&file, float_wav(&frames, 1_000_000_000)).unwrap();
+        let out = dir.join("system.wav");
+        assert!(matches!(
+            import_file(&file, &out, u64::MAX, *MAX_RATE),
+            Err(ImportError::Unreadable(_))
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     // spec: import R3
     #[test]
@@ -354,7 +383,7 @@ mod tests {
         let file = dir.join("call.wav");
         std::fs::write(&file, float_wav(&frames, 44_100)).unwrap();
         let out = dir.join("system.wav");
-        let ms = import_file(&file, &out, u64::MAX).unwrap();
+        let ms = import_file(&file, &out, u64::MAX, *MAX_RATE).unwrap();
         assert!((ms as i64 - 2000).abs() <= 5, "{ms} ms");
         let samples = read_wav(&out).unwrap();
         assert!(
@@ -378,7 +407,7 @@ mod tests {
         std::fs::write(&text, "not a video").unwrap();
         let out = dir.join("system.wav");
         assert!(matches!(
-            import_file(&text, &out, u64::MAX),
+            import_file(&text, &out, u64::MAX, *MAX_RATE),
             Err(ImportError::Unreadable(_))
         ));
         assert!(!out.exists());
@@ -387,7 +416,7 @@ mod tests {
         std::fs::write(&file, float_wav(&frames, 48_000)).unwrap();
         // Three seconds take 96 000 bytes at 16 kHz.
         assert!(matches!(
-            import_file(&file, &out, 90_000),
+            import_file(&file, &out, 90_000, *MAX_RATE),
             Err(ImportError::Disk)
         ));
         assert!(!out.exists());

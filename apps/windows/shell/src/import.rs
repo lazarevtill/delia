@@ -25,6 +25,7 @@ use windows::core::{HRESULT, HSTRING};
 #[serde(rename_all = "camelCase")]
 struct Config {
     extensions: Vec<String>,
+    max_sample_rate: u32,
 }
 
 static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -163,7 +164,7 @@ fn import_one(app: &AppHandle, path: &Path) -> Result<String, String> {
         .import_temp()
         .map_err(|e| s::import_error_save(&name, &e.to_string()))?;
     let free = delia_store::free_bytes(store.root()).unwrap_or(u64::MAX);
-    match import_file(path, &temp, free) {
+    match import_file(path, &temp, free, CONFIG.max_sample_rate) {
         Ok(length_ms) => state
             .notes
             .import(title, start, stamp, &temp, length_ms)
