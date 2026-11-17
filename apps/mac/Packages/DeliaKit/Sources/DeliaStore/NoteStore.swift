@@ -337,11 +337,6 @@ public actor NoteStore {
         guard status != .recording, status != .processing else { throw NoteFileError.invalid }
         return try trashItem(dir)
     }
-    public func saveReadyThenSweep(_ note: StoredNote, budget: Int64) throws -> RetentionResult {
-        guard note.header.status == .ready else { throw NoteFileError.invalid }
-        try save(note)
-        return try sweep(budget: budget)
-    }
     public func sweep(budget: Int64) throws -> RetentionResult {
         var result = RetentionResult()
         var rows: [RetainedAudio] = []

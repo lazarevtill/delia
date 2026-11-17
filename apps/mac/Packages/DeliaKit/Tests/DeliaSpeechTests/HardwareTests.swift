@@ -344,7 +344,7 @@ struct HardwareTests {
         for (name, people) in [("two-voices", 2), ("ami-es2004a", 4)] {
             let file = fixtures.appending(path: name + ".wav")
             let turns = try await diarizeWithFluid(
-                total: try wavSampleCount(file), read: { try readWav(file, offset: $0, count: $1) }, offlineDirectory: dir,
+                total: try recordedSampleCount(file), read: { try readWav(file, offset: $0, count: $1) }, offlineDirectory: dir,
                 set: set, parameters: fluidCandidate, progress: { _, _ in })
             let prints = turns.compactMap(\.print)
             print("FluidAudio \(name): \(Set(turns.map(\.speaker)).count) people, \(turns.count) turns, \(prints.count) prints")

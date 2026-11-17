@@ -2,7 +2,7 @@
 // and records nothing, loads the two models from DELIA_MODELS_DIR and diarizes the speech fixtures, and real meetings
 // kept outside the repo. Memory comes from `/usr/bin/time -l` around the test process, never from a test.
 
-import DeliaAudio
+@testable import DeliaAudio
 import DeliaCore
 import Foundation
 import Testing
@@ -107,7 +107,7 @@ func gateMeetings(mode: String?, dir: String?, partSamples: Int) throws -> [(wav
     return try wavs.map { wav in
         let name = wav.deletingPathExtension().lastPathComponent, json = wav.deletingPathExtension().appendingPathExtension("json")
         guard FileManager.default.fileExists(atPath: json.path(percentEncoded: false)) else { throw GateInputError.noTruth(name) }
-        if mode == "boundary", try wavSampleCount(wav) <= partSamples { throw GateInputError.notPastThePart(name) }
+        if mode == "boundary", try recordedSampleCount(wav) <= partSamples { throw GateInputError.notPastThePart(name) }
         return (wav, json)
     }
 }
@@ -116,7 +116,9 @@ func gateMeetings(mode: String?, dir: String?, partSamples: Int) throws -> [(wav
 @Test func aQualificationModeNeedsItsMeetings() throws {
     let tmp = try tempDir("gate-modes")
     defer { try? FileManager.default.removeItem(at: tmp) }
-    func wav(_ name: String, samples: Int) throws { try (Data("RIFF".utf8) + Data(count: 40 + 2 * samples)).write(to: tmp.appending(path: name + ".wav")) }
+    func wav(_ name: String, samples: Int) throws {
+        let writer = try WavWriter(tmp.appending(path: name + ".wav")); try writer.append([Float](repeating: 0, count: samples)); try writer.end(at: samples)
+    }
     let dir = tmp.path(percentEncoded: false)
     #expect(try gateMeetings(mode: nil, dir: nil, partSamples: 10).isEmpty, "no mode: the fixtures only")
     #expect(throws: GateInputError.folderWithoutMode) { try gateMeetings(mode: nil, dir: dir, partSamples: 10) }

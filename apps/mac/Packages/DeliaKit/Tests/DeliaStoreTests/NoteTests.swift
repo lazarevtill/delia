@@ -196,9 +196,10 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     #expect(untouched.changed.isEmpty && untouched.failures.isEmpty)
     note.header.status = .ready
     var invalid = note; invalid.body.error = NoteFailure(code: "delete-failed")
-    await #expect(throws: NoteFileError.self) { try await store.saveReadyThenSweep(invalid, budget: 0) }
+    await #expect(throws: NoteFileError.self) { try await store.save(invalid) }
     #expect(try await store.audioKept(note.header))
-    let swept = try await store.saveReadyThenSweep(note, budget: 0)
+    try await store.save(note)
+    let swept = try await store.sweep(budget: 0)
     #expect(swept.changed == [note.header.id] && swept.failures.isEmpty)
     #expect(try await !store.audioKept(note.header))
 }
