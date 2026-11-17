@@ -1,7 +1,16 @@
 // A note's highlights (docs/specs/marks.md R2, R3), against shared/fixtures/marks/marks.json.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { highlights, markOf, markSaves, type Mark } from "../src/lib/marks.ts";
+import {
+  commentDrafts,
+  draftKey,
+  dropSaved,
+  highlights,
+  markOf,
+  markQueue,
+  markSaves,
+  type Mark,
+} from "../src/lib/marks.ts";
 import fixture from "../../../../shared/fixtures/marks/marks.json" with { type: "json" };
 import note from "../../../../shared/fixtures/note/valid/ready-call.json" with { type: "json" };
 
@@ -43,4 +52,31 @@ test("a note's saves run in turn, each says whether it saved, and the export wai
   await waiting;
   assert.deepEqual(order, ["first", "second"]);
   assert.equal(await saves.run("2", async () => {}), true, "each note its own");
+});
+
+// spec: marks R2
+test("the window's one queue keeps every note's saves across pages, and a close waits for them all", async () => {
+  let releaseA!: () => void;
+  let releaseB!: () => void;
+  void markQueue.run("a", () => new Promise<void>((resolve) => (releaseA = resolve)));
+  void markQueue.run("b", () => new Promise<void>((resolve) => (releaseB = resolve)));
+  let flushed = false;
+  const closing = markQueue.flushAll().then(() => (flushed = true));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  releaseA();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(flushed, false, "the close waits for note b's save");
+  releaseB();
+  await closing;
+  assert.equal(flushed, true);
+});
+
+// spec: marks R2
+test("a saved comment's draft goes, unless a newer one was typed meanwhile", () => {
+  commentDrafts.set(draftKey("n", "l1"), "newer");
+  assert.equal(dropSaved("n", "l1", "older"), false, "a newer draft stays");
+  assert.equal(commentDrafts.get(draftKey("n", "l1")), "newer");
+  assert.equal(dropSaved("n", "l1", "newer"), true);
+  assert.equal(commentDrafts.has(draftKey("n", "l1")), false);
+  assert.equal(dropSaved("n", "l1", "newer"), true, "none left is gone too");
 });

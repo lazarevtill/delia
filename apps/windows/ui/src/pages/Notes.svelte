@@ -54,7 +54,7 @@
   import SpeakerInsights from "../components/SpeakerInsights.svelte";
   import Player from "../components/Player.svelte";
   import { clipRange, heardIn, lineAt, player } from "../lib/player.ts";
-  import { NO_MARKS, markOf, markSaves, type MarksView } from "../lib/marks.ts";
+  import { NO_MARKS, markOf, markQueue, type MarksView } from "../lib/marks.ts";
   import Highlights from "../components/Highlights.svelte";
   import { lineForTime } from "../lib/times.ts";
   import Ask from "../components/Ask.svelte";
@@ -117,7 +117,6 @@
     return () => void stop.then((unlisten) => unlisten());
   });
   const shownMarks = $derived(detail !== null && marks.note === detail.id ? marks.view.marks : []);
-  const markQueue = markSaves();
   /** R2: highlights the line, with its comment, or takes its highlight off; the note is the one shown at the click.
    * Whether it was saved comes back. */
   async function mark(line: string, marked: boolean, comment: string | null): Promise<boolean> {

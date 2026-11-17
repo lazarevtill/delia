@@ -3,7 +3,7 @@
   // each with its time, which shows the line, its comment with Save, and Remove.
   import { S } from "../lib/strings.ts";
   import { clock } from "../lib/notes.ts";
-  import { commentDrafts, draftKey, highlights, type Mark } from "../lib/marks.ts";
+  import { commentDrafts, draftKey, dropSaved, highlights, type Mark } from "../lib/marks.ts";
 
   type Line = { id: string; speaker: string; startMs: number; text: string };
 
@@ -61,11 +61,11 @@
               type="button"
               onclick={() => {
                 const sent = draft(line.id) ?? mark.comment;
-                // The draft goes once it is saved and nothing was typed meanwhile; a refused one stays to correct.
+                // The draft goes once it is saved and nothing was typed meanwhile, here or on a page opened since; a
+                // refused one stays to correct.
                 void onmark(line.id, true, sent).then((saved) => {
-                  if (saved && (draft(line.id) ?? mark.comment) === sent) {
+                  if (saved && dropSaved(note, line.id, sent)) {
                     delete drafts[line.id];
-                    commentDrafts.delete(draftKey(note, line.id));
                   }
                 });
               }}
