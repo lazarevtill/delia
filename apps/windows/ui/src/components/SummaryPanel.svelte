@@ -25,6 +25,8 @@
   let template = $state<string>("general");
   let error = $state<string | null>(null);
   let copied = $state<string | null>(null);
+  // The saved summary whose template the picker took; a refresh that brings no newer summary leaves the picker alone.
+  let pickedFrom: number | null = null;
 
   // A run's start and end each refresh the panel; only the latest read is shown.
   const read = latestRead(() =>
@@ -40,8 +42,9 @@
       const [summary, engines] = answer;
       view = summary;
       host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
-      if (summary.summary?.template) {
-        template = summary.summary.template;
+      if (summary.summary !== null && summary.summary.createdMs !== pickedFrom) {
+        pickedFrom = summary.summary.createdMs;
+        template = summary.summary.template ?? template;
       }
     } catch (e) {
       error = String(e);

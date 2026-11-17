@@ -19,13 +19,17 @@
   // The first read and each action's read can overlap; only the latest one is shown.
   const read = latestRead(() => invoke<EnginesView>("summary_engines"));
 
-  async function load() {
+  // `keepFields` after a refused action: the address and model typed stay, so they can be corrected.
+  async function load(keepFields = false) {
     try {
       const answer = await read();
       if (answer === null) {
         return;
       }
       view = answer;
+      if (keepFields) {
+        return;
+      }
       const engine = answer.engines.find((e) => e.id === answer.chosen);
       baseUrl = engine?.baseUrl ?? "";
       model = engine?.model ?? "";
@@ -42,12 +46,14 @@
     busy = true;
     error = null;
     answer = null;
+    let refused = false;
     try {
       await action();
     } catch (e) {
       error = String(e);
+      refused = true;
     } finally {
-      await load(); // the fields stay read-only until then, so the reload replaces nothing typed
+      await load(refused); // the fields stay read-only until then, so the reload replaces nothing typed
       busy = false;
     }
   }
