@@ -21,6 +21,7 @@
   import RetentionSettings from "../components/RetentionSettings.svelte";
   import SummaryEngines from "../components/SummaryEngines.svelte";
   import SummaryTemplates from "../components/SummaryTemplates.svelte";
+  import CollectionsSettings from "../components/CollectionsSettings.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import { pillSwitch } from "../lib/pill.ts";
   import type { Action, StepView } from "../lib/setup.ts";
@@ -343,6 +344,9 @@
 </section>
 <section>
   <SummaryTemplates />
+</section>
+<section>
+  <CollectionsSettings />
 </section>
 <section>
   <WebhookSettings />

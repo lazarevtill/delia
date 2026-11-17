@@ -1,0 +1,788 @@
+{
+  "rules": [
+    "R1",
+    "R2",
+    "R3",
+    "R5"
+  ],
+  "limits": {
+    "maxCollections": 2,
+    "maxNameChars": 8,
+    "maxRules": 2,
+    "maxRuleChars": 12
+  },
+  "cases": [
+    {
+      "name": "a new collection takes the next id, trimmed",
+      "before": {
+        "next": 1,
+        "collections": [],
+        "notes": {}
+      },
+      "change": {
+        "kind": "add",
+        "name": "  Sales "
+      },
+      "expected": {
+        "after": {
+          "next": 2,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "Sales",
+              "template": null,
+              "rules": []
+            }
+          ],
+          "notes": {}
+        }
+      }
+    },
+    {
+      "name": "a blank name is refused",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "add",
+        "name": "  "
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "a name over maxNameChars is refused",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "add",
+        "name": "Customers"
+      },
+      "expected": {
+        "error": "name-long"
+      }
+    },
+    {
+      "name": "a name taken, ignoring case, is refused",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "add",
+        "name": "sales"
+      },
+      "expected": {
+        "error": "name-taken"
+      }
+    },
+    {
+      "name": "no more than maxCollections",
+      "before": {
+        "next": 3,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          },
+          {
+            "id": "collection-2",
+            "name": "Hiring",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1762070400000": "collection-1",
+          "1762333200000": null
+        }
+      },
+      "change": {
+        "kind": "add",
+        "name": "More"
+      },
+      "expected": {
+        "error": "full"
+      }
+    },
+    {
+      "name": "a rename keeps the id",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "rename",
+        "id": "collection-1",
+        "name": "Deals"
+      },
+      "expected": {
+        "after": {
+          "next": 2,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "Deals",
+              "template": null,
+              "rules": []
+            }
+          ],
+          "notes": {}
+        }
+      }
+    },
+    {
+      "name": "a collection may keep its own name in another case",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "rename",
+        "id": "collection-1",
+        "name": "SALES"
+      },
+      "expected": {
+        "after": {
+          "next": 2,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "SALES",
+              "template": null,
+              "rules": []
+            }
+          ],
+          "notes": {}
+        }
+      }
+    },
+    {
+      "name": "a change to a collection that is not there is refused",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "rename",
+        "id": "collection-9",
+        "name": "X"
+      },
+      "expected": {
+        "error": "missing"
+      }
+    },
+    {
+      "name": "a deleted collection's notes stay, in none, and its id is not taken again",
+      "before": {
+        "next": 3,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          },
+          {
+            "id": "collection-2",
+            "name": "Hiring",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1762070400000": "collection-1",
+          "1762333200000": null
+        }
+      },
+      "change": {
+        "kind": "delete",
+        "id": "collection-1"
+      },
+      "expected": {
+        "after": {
+          "next": 3,
+          "collections": [
+            {
+              "id": "collection-2",
+              "name": "Hiring",
+              "template": null,
+              "rules": []
+            }
+          ],
+          "notes": {
+            "1762070400000": null,
+            "1762333200000": null
+          }
+        }
+      }
+    },
+    {
+      "name": "a collection names its template",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "template",
+        "id": "collection-1",
+        "template": "custom-2"
+      },
+      "expected": {
+        "after": {
+          "next": 2,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "Sales",
+              "template": "custom-2",
+              "rules": []
+            }
+          ],
+          "notes": {}
+        }
+      }
+    },
+    {
+      "name": "a blank template is none",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": "custom-2",
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "template",
+        "id": "collection-1",
+        "template": " "
+      },
+      "expected": {
+        "after": {
+          "next": 2,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "Sales",
+              "template": null,
+              "rules": []
+            }
+          ],
+          "notes": {}
+        }
+      }
+    },
+    {
+      "name": "rules are taken in order, trimmed",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "rules",
+        "id": "collection-1",
+        "rules": [
+          {
+            "kind": "title",
+            "text": " demo "
+          },
+          {
+            "kind": "person",
+            "text": "@acme.com"
+          }
+        ]
+      },
+      "expected": {
+        "after": {
+          "next": 2,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "Sales",
+              "template": null,
+              "rules": [
+                {
+                  "kind": "title",
+                  "text": "demo"
+                },
+                {
+                  "kind": "person",
+                  "text": "@acme.com"
+                }
+              ]
+            }
+          ],
+          "notes": {}
+        }
+      }
+    },
+    {
+      "name": "a rule of another kind is refused",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "rules",
+        "id": "collection-1",
+        "rules": [
+          {
+            "kind": "agenda",
+            "text": "x"
+          }
+        ]
+      },
+      "expected": {
+        "error": "rule"
+      }
+    },
+    {
+      "name": "a blank rule is refused",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "rules",
+        "id": "collection-1",
+        "rules": [
+          {
+            "kind": "title",
+            "text": " "
+          }
+        ]
+      },
+      "expected": {
+        "error": "rule"
+      }
+    },
+    {
+      "name": "a rule over maxRuleChars is refused",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "rules",
+        "id": "collection-1",
+        "rules": [
+          {
+            "kind": "title",
+            "text": "quarterly review"
+          }
+        ]
+      },
+      "expected": {
+        "error": "rule-long"
+      }
+    },
+    {
+      "name": "no more than maxRules",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {}
+      },
+      "change": {
+        "kind": "rules",
+        "id": "collection-1",
+        "rules": [
+          {
+            "kind": "title",
+            "text": "a"
+          },
+          {
+            "kind": "title",
+            "text": "a"
+          },
+          {
+            "kind": "title",
+            "text": "a"
+          }
+        ]
+      },
+      "expected": {
+        "error": "rules"
+      }
+    },
+    {
+      "name": "a note the user moves goes there, sorted or not",
+      "before": {
+        "next": 3,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          },
+          {
+            "id": "collection-2",
+            "name": "Hiring",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1762070400000": "collection-1",
+          "1762333200000": null
+        }
+      },
+      "change": {
+        "kind": "move",
+        "note": "1762333200000",
+        "collection": "collection-2"
+      },
+      "expected": {
+        "after": {
+          "next": 3,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "Sales",
+              "template": null,
+              "rules": []
+            },
+            {
+              "id": "collection-2",
+              "name": "Hiring",
+              "template": null,
+              "rules": []
+            }
+          ],
+          "notes": {
+            "1762070400000": "collection-1",
+            "1762333200000": "collection-2"
+          }
+        }
+      }
+    },
+    {
+      "name": "a note the user takes out is in none",
+      "before": {
+        "next": 3,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          },
+          {
+            "id": "collection-2",
+            "name": "Hiring",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1762070400000": "collection-1",
+          "1762333200000": null
+        }
+      },
+      "change": {
+        "kind": "move",
+        "note": "1762070400000",
+        "collection": null
+      },
+      "expected": {
+        "after": {
+          "next": 3,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "Sales",
+              "template": null,
+              "rules": []
+            },
+            {
+              "id": "collection-2",
+              "name": "Hiring",
+              "template": null,
+              "rules": []
+            }
+          ],
+          "notes": {
+            "1762070400000": null,
+            "1762333200000": null
+          }
+        }
+      }
+    },
+    {
+      "name": "a move to a collection that is not there is refused",
+      "before": {
+        "next": 3,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          },
+          {
+            "id": "collection-2",
+            "name": "Hiring",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1762070400000": "collection-1",
+          "1762333200000": null
+        }
+      },
+      "change": {
+        "kind": "move",
+        "note": "1762070400000",
+        "collection": "collection-9"
+      },
+      "expected": {
+        "error": "missing"
+      }
+    },
+    {
+      "name": "a note sorted the first time goes to its collection",
+      "before": {
+        "next": 3,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          },
+          {
+            "id": "collection-2",
+            "name": "Hiring",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1762070400000": "collection-1",
+          "1762333200000": null
+        }
+      },
+      "change": {
+        "kind": "sorted",
+        "note": "1762246800000",
+        "collection": "collection-2"
+      },
+      "expected": {
+        "after": {
+          "next": 3,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "Sales",
+              "template": null,
+              "rules": []
+            },
+            {
+              "id": "collection-2",
+              "name": "Hiring",
+              "template": null,
+              "rules": []
+            }
+          ],
+          "notes": {
+            "1762070400000": "collection-1",
+            "1762333200000": null,
+            "1762246800000": "collection-2"
+          }
+        }
+      }
+    },
+    {
+      "name": "a note already sorted or moved stays where it is",
+      "before": {
+        "next": 3,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          },
+          {
+            "id": "collection-2",
+            "name": "Hiring",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1762070400000": "collection-1",
+          "1762333200000": null
+        }
+      },
+      "change": {
+        "kind": "sorted",
+        "note": "1762333200000",
+        "collection": "collection-2"
+      },
+      "expected": {
+        "after": {
+          "next": 3,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "Sales",
+              "template": null,
+              "rules": []
+            },
+            {
+              "id": "collection-2",
+              "name": "Hiring",
+              "template": null,
+              "rules": []
+            }
+          ],
+          "notes": {
+            "1762070400000": "collection-1",
+            "1762333200000": null
+          }
+        }
+      }
+    }
+  ],
+  "files": [
+    {
+      "name": "a valid file",
+      "bytes": "{\"version\": 1, \"next\": 3, \"collections\": [{\"id\": \"collection-1\", \"name\": \"Sales\", \"template\": null, \"rules\": []}, {\"id\": \"collection-2\", \"name\": \"Hiring\", \"template\": null, \"rules\": []}], \"notes\": {\"1762070400000\": \"collection-1\", \"1762333200000\": null}}",
+      "valid": true
+    },
+    {
+      "name": "an id at or past next",
+      "bytes": "{\"version\": 1, \"next\": 1, \"collections\": [{\"id\": \"collection-1\", \"name\": \"A\", \"template\": null, \"rules\": []}], \"notes\": {}}",
+      "valid": false
+    },
+    {
+      "name": "a note in a collection that is not there",
+      "bytes": "{\"version\": 1, \"next\": 2, \"collections\": [{\"id\": \"collection-1\", \"name\": \"A\", \"template\": null, \"rules\": []}], \"notes\": {\"1\": \"collection-5\"}}",
+      "valid": false
+    },
+    {
+      "name": "a note id that is not digits",
+      "bytes": "{\"version\": 1, \"next\": 2, \"collections\": [{\"id\": \"collection-1\", \"name\": \"A\", \"template\": null, \"rules\": []}], \"notes\": {\"x1\": null}}",
+      "valid": false
+    },
+    {
+      "name": "a rule of another kind",
+      "bytes": "{\"version\": 1, \"next\": 2, \"collections\": [{\"id\": \"collection-1\", \"name\": \"A\", \"template\": null, \"rules\": [{\"kind\": \"agenda\", \"text\": \"x\"}]}], \"notes\": {}}",
+      "valid": false
+    },
+    {
+      "name": "an unknown key",
+      "bytes": "{\"version\": 1, \"next\": 1, \"collections\": [], \"notes\": {}, \"color\": \"red\"}",
+      "valid": false
+    }
+  ]
+}
