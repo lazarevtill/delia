@@ -1,0 +1,15 @@
+{
+  "rules": ["R10"],
+  "leadMinutes": 10,
+  "events": [
+    {"id": "now", "title": "Now", "startMs": 0, "endMs": 1800000, "conference": false},
+    {"id": "later", "title": "Later", "startMs": 7200000, "endMs": 9000000, "conference": true}
+  ],
+  "cases": [
+    {"name": "a Record of an event takes that one, whatever is under way", "nowMs": 60000, "named": "later", "taken": "later"},
+    {"name": "an event no longer among the last read's is none", "nowMs": 60000, "named": "gone", "taken": null},
+    {"name": "any other Record takes the one under way", "nowMs": 60000, "named": null, "taken": "now"},
+    {"name": "with none under way or within the lead, none", "nowMs": 3600000, "named": null, "taken": null},
+    {"name": "one starting within the lead", "nowMs": 6900000, "named": null, "taken": "later"}
+  ]
+}

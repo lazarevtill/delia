@@ -6,7 +6,7 @@
 use crate::credentials;
 use crate::strings::s;
 use crate::system::open_uri;
-use delia_core::calendar::{Event, choose};
+use delia_core::calendar::{Event, taken};
 use delia_core::log::log;
 use delia_net::Http;
 use delia_net::calendar::EventLimits;
@@ -539,17 +539,15 @@ pub async fn calendar_disconnect(
 pub(crate) fn event_for(app: &AppHandle, id: Option<&str>) -> Option<Event> {
     let state = app.try_state::<CalendarState>()?;
     let inner = state.lock();
-    taken(&inner, id, now_ms())
+    recording_event(&inner, id, now_ms())
 }
 
-fn taken(inner: &Inner, id: Option<&str>, now_ms: i64) -> Option<Event> {
-    if !inner.connected {
-        return None;
-    }
-    match id {
-        Some(id) => inner.events.iter().find(|e| e.id == id).cloned(),
-        None => choose(&inner.events, now_ms, config().lead_minutes * 60_000).cloned(),
-    }
+fn recording_event(inner: &Inner, id: Option<&str>, now_ms: i64) -> Option<Event> {
+    let lead = config().lead_minutes * 60_000;
+    inner
+        .connected
+        .then(|| taken(&inner.events, id, now_ms, lead).cloned())
+        .flatten()
 }
 
 /// R9: starts the reading thread while a calendar is connected and none runs; wakes the one that runs.
@@ -925,32 +923,21 @@ mod tests {
 
     // spec: calendar R10
     #[test]
-    fn a_recording_takes_the_event_it_names_else_the_one_under_way_while_connected() {
-        let at = |id: &str, start_ms: i64| Event {
-            start_ms,
-            end_ms: start_ms + 1_800_000,
-            ..event(id)
-        };
+    fn a_recording_takes_an_event_only_while_a_calendar_is_connected() {
         let mut inner = Inner {
             connected: true,
-            events: vec![at("later", 7_200_000), at("now", 0)],
+            events: vec![event("now")],
             ..Inner::default()
         };
         let id = |e: Option<Event>| e.map(|e| e.id);
         assert_eq!(
-            id(taken(&inner, Some("later"), 60_000)),
-            Some("later".into())
+            id(recording_event(&inner, Some("now"), 0)),
+            Some("now".into())
         );
-        assert_eq!(id(taken(&inner, Some("gone"), 60_000)), None);
-        assert_eq!(id(taken(&inner, None, 60_000)), Some("now".into()));
-        assert_eq!(
-            id(taken(&inner, None, 3_600_000)),
-            None,
-            "none under way or within the lead"
-        );
+        assert_eq!(id(recording_event(&inner, None, 0)), Some("now".into()));
         inner.connected = false;
-        assert_eq!(id(taken(&inner, Some("later"), 60_000)), None);
-        assert_eq!(id(taken(&inner, None, 60_000)), None);
+        assert_eq!(id(recording_event(&inner, Some("now"), 0)), None);
+        assert_eq!(id(recording_event(&inner, None, 0)), None);
     }
 
     // spec: calendar R7
