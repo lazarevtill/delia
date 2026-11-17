@@ -1979,46 +1979,55 @@ export const S = {
   playbackPlayer(): string {
     const en = "Recording";
     const ru = "Запись";
-    return pick(en, ru);
+    const es = "Grabación";
+    return pick(en, ru, es);
   },
   playbackSpeed(): string {
     const en = "Speed";
     const ru = "Скорость";
-    return pick(en, ru);
+    const es = "Velocidad";
+    return pick(en, ru, es);
   },
   playbackSeek(a0: string): string {
     const en = "Play from {0}";
     const ru = "Воспроизвести с {0}";
-    return fill(pick(en, ru), [a0]);
+    const es = "Reproducir desde {0}";
+    return fill(pick(en, ru, es), [a0]);
   },
   playbackPlaySpeaker(a0: string): string {
     const en = "Play {0}'s lines";
     const ru = "Прослушать реплики: {0}";
-    return fill(pick(en, ru), [a0]);
+    const es = "Reproducir lo que dijo {0}";
+    return fill(pick(en, ru, es), [a0]);
   },
   playbackClip(): string {
     const en = "Save clip";
     const ru = "Сохранить фрагмент";
-    return pick(en, ru);
+    const es = "Guardar clip";
+    return pick(en, ru, es);
   },
   playbackClipSelect(): string {
     const en = "Select lines of the transcript, then save them as a clip.";
     const ru = "Выделите строки расшифровки, затем сохраните их как фрагмент.";
-    return pick(en, ru);
+    const es = "Selecciona líneas de la transcripción y guárdalas como clip.";
+    return pick(en, ru, es);
   },
   playbackClipSaved(a0: string): string {
     const en = "Clip saved to {0}";
     const ru = "Фрагмент сохранён: {0}";
-    return fill(pick(en, ru), [a0]);
+    const es = "Clip guardado en {0}";
+    return fill(pick(en, ru, es), [a0]);
   },
   playbackClipFailed(a0: string): string {
     const en = "The clip could not be saved: {0}";
     const ru = "Не удалось сохранить фрагмент: {0}";
-    return fill(pick(en, ru), [a0]);
+    const es = "No se pudo guardar el clip: {0}";
+    return fill(pick(en, ru, es), [a0]);
   },
   playbackGone(): string {
     const en = "This call's recording is no longer kept.";
     const ru = "Запись этого звонка больше не хранится.";
-    return pick(en, ru);
+    const es = "La grabación de esta llamada ya no se conserva.";
+    return pick(en, ru, es);
   },
 };

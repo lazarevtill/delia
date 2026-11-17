@@ -3441,6 +3441,7 @@
     "playback.player": {
       "en": "Recording",
       "ru": "Запись",
+      "es": "Grabación",
       "platforms": [
         "windows"
       ]
@@ -3448,6 +3449,7 @@
     "playback.speed": {
       "en": "Speed",
       "ru": "Скорость",
+      "es": "Velocidad",
       "platforms": [
         "windows"
       ]
@@ -3455,6 +3457,7 @@
     "playback.seek": {
       "en": "Play from {0}",
       "ru": "Воспроизвести с {0}",
+      "es": "Reproducir desde {0}",
       "platforms": [
         "windows"
       ]
@@ -3462,6 +3465,7 @@
     "playback.play-speaker": {
       "en": "Play {0}'s lines",
       "ru": "Прослушать реплики: {0}",
+      "es": "Reproducir lo que dijo {0}",
       "platforms": [
         "windows"
       ]
@@ -3469,6 +3473,7 @@
     "playback.clip": {
       "en": "Save clip",
       "ru": "Сохранить фрагмент",
+      "es": "Guardar clip",
       "platforms": [
         "windows"
       ]
@@ -3476,6 +3481,7 @@
     "playback.clip-select": {
       "en": "Select lines of the transcript, then save them as a clip.",
       "ru": "Выделите строки расшифровки, затем сохраните их как фрагмент.",
+      "es": "Selecciona líneas de la transcripción y guárdalas como clip.",
       "platforms": [
         "windows"
       ]
@@ -3483,6 +3489,7 @@
     "playback.clip-saved": {
       "en": "Clip saved to {0}",
       "ru": "Фрагмент сохранён: {0}",
+      "es": "Clip guardado en {0}",
       "platforms": [
         "windows"
       ]
@@ -3490,6 +3497,7 @@
     "playback.clip-failed": {
       "en": "The clip could not be saved: {0}",
       "ru": "Не удалось сохранить фрагмент: {0}",
+      "es": "No se pudo guardar el clip: {0}",
       "platforms": [
         "windows"
       ]
@@ -3497,6 +3505,7 @@
     "playback.gone": {
       "en": "This call's recording is no longer kept.",
       "ru": "Запись этого звонка больше не хранится.",
+      "es": "La grabación de esta llamada ya no se conserva.",
       "platforms": [
         "windows"
       ]
