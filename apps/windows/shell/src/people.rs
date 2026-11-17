@@ -1,0 +1,126 @@
+// Spec: docs/specs/people.md
+//! A call's people on the note page (R3): read from its meeting file and saved there, the list taken by R1's rules
+//! first, as the page's own checks are only for showing why a name was refused.
+
+use crate::notes::NotesState;
+use crate::strings::s;
+use delia_store::meeting_file::{LIMITS, MeetingFile};
+use delia_store::summary_file::Loaded;
+use serde::Serialize;
+use std::sync::Mutex;
+use tauri::State;
+
+/// Every write of a meeting file reads and writes it under this lock, so two changes never undo each other.
+static FILE: Mutex<()> = Mutex::new(());
+
+/// What the page shows of a call's meeting file.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingView {
+    attendees: Vec<String>,
+    agenda: Option<String>,
+    /// A newer version wrote the file, so it shows as none and takes no change (R2, R3).
+    newer: bool,
+}
+
+fn view(loaded: Loaded<MeetingFile>) -> MeetingView {
+    match loaded {
+        Loaded::File(file) => MeetingView {
+            attendees: file.attendees,
+            agenda: file.agenda,
+            newer: false,
+        },
+        Loaded::None => MeetingView {
+            attendees: Vec::new(),
+            agenda: None,
+            newer: false,
+        },
+        Loaded::Newer => MeetingView {
+            attendees: Vec::new(),
+            agenda: None,
+            newer: true,
+        },
+    }
+}
+
+/// R3: the call's people and agenda.
+#[tauri::command(async)]
+pub fn notes_meeting(state: State<NotesState>, id: String) -> Result<MeetingView, String> {
+    let loaded = state
+        .notes
+        .store()
+        .load_meeting(&id)
+        .map_err(|e| s::error_unexpected(&e.to_string()))?;
+    Ok(view(loaded))
+}
+
+/// R3: saves the call's people, taken by R1's rules, and keeps the rest of its meeting file.
+#[tauri::command(async)]
+pub fn notes_set_attendees(
+    state: State<NotesState>,
+    id: String,
+    attendees: Vec<String>,
+) -> Result<MeetingView, String> {
+    if state.notes.get(&id).is_none() {
+        return Err(s::notes_error_gone());
+    }
+    let attendees = attendees_from(attendees)?;
+    let _file = FILE.lock().unwrap();
+    let store = state.notes.store();
+    let mut file = match store
+        .load_meeting(&id)
+        .map_err(|e| s::error_unexpected(&e.to_string()))?
+    {
+        Loaded::File(file) => file,
+        Loaded::None => MeetingFile::default(),
+        Loaded::Newer => return Err(s::people_error_newer()),
+    };
+    file.attendees = attendees;
+    store
+        .save_meeting(&id, &file)
+        .map_err(|e| s::notes_error_save_failed(&e.to_string()))?;
+    Ok(view(Loaded::File(file)))
+}
+
+/// R1, R3: the names without their leading and trailing whitespace, blank ones and repeats ignoring case dropped, the
+/// first kept; refused when one is longer than `maxNameChars` or there are more than `maxAttendees`.
+fn attendees_from(names: Vec<String>) -> Result<Vec<String>, String> {
+    let mut kept: Vec<String> = Vec::new();
+    for name in names {
+        let name = name.trim();
+        if name.is_empty() || kept.iter().any(|k| k.to_lowercase() == name.to_lowercase()) {
+            continue;
+        }
+        if name.chars().count() > LIMITS.max_name_chars {
+            return Err(s::people_error_too_long(&LIMITS.max_name_chars.to_string()));
+        }
+        kept.push(name.to_string());
+    }
+    if kept.len() > LIMITS.max_attendees {
+        return Err(s::people_error_too_many(&LIMITS.max_attendees.to_string()));
+    }
+    Ok(kept)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::attendees_from;
+    use delia_store::meeting_file::LIMITS;
+
+    // spec: people R3
+    #[test]
+    fn the_shell_takes_the_list_by_the_file_rules_before_it_saves() {
+        let names = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            attendees_from(names(&[" Ana Ruiz ", "", "ana ruiz", "Боб", "  "])).unwrap(),
+            names(&["Ana Ruiz", "Боб"])
+        );
+        assert!(attendees_from(names(&[&"N".repeat(LIMITS.max_name_chars + 1)])).is_err());
+        let many: Vec<String> = (0..=LIMITS.max_attendees)
+            .map(|i| format!("P{i}"))
+            .collect();
+        assert!(attendees_from(many).is_err());
+        let full: Vec<String> = (0..LIMITS.max_attendees).map(|i| format!("P{i}")).collect();
+        assert_eq!(attendees_from(full.clone()).unwrap(), full);
+    }
+}

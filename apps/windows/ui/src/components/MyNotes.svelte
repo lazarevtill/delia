@@ -2,13 +2,17 @@
   import { invoke } from "@tauri-apps/api/core";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { SAVE_AFTER_MS, drafts } from "../lib/my-notes.ts";
+  import { peopleQueue } from "./People.svelte";
 
   // One set of drafts for the page, so text whose save failed comes back when its note is opened again.
   export const myNotes = drafts((id, text) => invoke("notes_set_my_notes", { id, text }), SAVE_AFTER_MS);
 
-  // A close (the window's X, or Quit) waits for this listener: every text not saved yet is saved, then Tauri
-  // destroys the window. The shell destroys it anyway after `closeSaveWaitMs` (note R12).
-  void getCurrentWindow().onCloseRequested(() => myNotes.flushAll());
+  // A close (the window's X, or Quit) waits for this listener: every text not saved yet is saved, and every change of
+  // a call's people queued (people R3), then Tauri destroys the window. The shell destroys it anyway after
+  // `closeSaveWaitMs` (note R12).
+  void getCurrentWindow().onCloseRequested(async () => {
+    await Promise.all([myNotes.flushAll(), peopleQueue.flushAll()]);
+  });
 </script>
 
 <script lang="ts">

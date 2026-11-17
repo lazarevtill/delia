@@ -1104,6 +1104,48 @@
         "windows"
       ]
     },
+    "people.heading": {
+      "en": "People",
+      "ru": "Участники",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "people.add": {
+      "en": "Add person",
+      "ru": "Добавить участника",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "people.remove": {
+      "en": "Remove {0}",
+      "ru": "Убрать: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "people.error.too-long": {
+      "en": "A name holds at most {0} characters.",
+      "ru": "В имени не больше {0} символов.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "people.error.too-many": {
+      "en": "A call holds at most {0} people.",
+      "ru": "В звонке не больше {0} участников.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "people.error.newer": {
+      "en": "A newer version of Delia wrote this call's people, so this one leaves them as they are.",
+      "ru": "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.error.answer-changed": {
       "en": "This answer changed meanwhile. Tick the task again.",
       "ru": "Этот ответ успел измениться. Отметьте задачу ещё раз.",
