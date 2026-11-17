@@ -113,11 +113,13 @@ pub fn payload(call: &Call, format: Format, minutes_label: &str, slack_chars: us
             let body = call.summary.map_or("", str::trim);
             let mut text = format!(
                 "*{}*\n{} · {} {minutes_label}",
-                call.title, call.start, call.minutes
+                slack_escaped(call.title),
+                slack_escaped(call.start),
+                call.minutes
             );
             if !body.is_empty() {
                 text.push_str("\n\n");
-                text.push_str(body);
+                text.push_str(&slack_escaped(body));
             }
             if text.chars().count() > slack_chars {
                 text = text.chars().take(slack_chars.saturating_sub(1)).collect();
@@ -126,4 +128,11 @@ pub fn payload(call: &Call, format: Format, minutes_label: &str, slack_chars: us
             json!({ "text": text })
         }
     }
+}
+
+/// R2: `&`, `<` and `>` as Slack's text takes them, so a call's words never become a mention or a link.
+fn slack_escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }

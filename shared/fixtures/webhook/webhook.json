@@ -200,6 +200,34 @@
       "expected": {
         "text": "*Release planning*\n…"
       }
+    },
+    {
+      "name": "Slack's control characters in the call are escaped",
+      "call": {
+        "title": "R&D <!channel>",
+        "start": "2025-11-02 11:00",
+        "startMs": 1762070400000,
+        "minutes": 63,
+        "people": [
+          "Ana Ruiz"
+        ],
+        "agenda": "Ship",
+        "myNotes": "Release on Friday",
+        "summary": "Ping <@U123> & ship",
+        "lines": [
+          {
+            "speaker": "Me",
+            "start": "1:21",
+            "startMs": 81000,
+            "text": "We ship on Friday."
+          }
+        ]
+      },
+      "format": "slack",
+      "slackChars": 3000,
+      "expected": {
+        "text": "*R&amp;D &lt;!channel&gt;*\n2025-11-02 11:00 · 63 min\n\nPing &lt;@U123&gt; &amp; ship"
+      }
     }
   ]
 }

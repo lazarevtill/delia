@@ -20,20 +20,22 @@
     if (busy || view === null) {
       return;
     }
-    // What goes is what the page shows now: a webhook changed in Settings meanwhile sends nothing.
+    // What goes is what the page shows now: a webhook changed in Settings meanwhile sends nothing, and another note
+    // opened meanwhile is not the one sent.
     const shown = view.revision;
+    const note = id;
     busy = true;
     sent = false;
     error = null;
     try {
       // What goes is what is saved: My notes typed a moment ago and people changes still saving go first.
-      if (!(await myNotes.saved(id))) {
+      if (!(await myNotes.saved(note))) {
         throw S.notesMyNotesUnsaved();
       }
-      if (!(await peopleQueue.saved(id))) {
+      if (!(await peopleQueue.saved(note))) {
         throw S.peopleUnsaved();
       }
-      await invoke("notes_webhook", { id, revision: shown });
+      await invoke("notes_webhook", { id: note, revision: shown });
       sent = true;
     } catch (e) {
       error = String(e);

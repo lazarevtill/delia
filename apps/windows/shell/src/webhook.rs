@@ -9,6 +9,8 @@ use delia_core::markdown::{clock, minutes};
 use delia_net::summary::{SendError, SendLimits, WireRequest, send};
 use delia_net::webhook::{Call, CallLine, Format, payload, webhook_host, webhook_url};
 use delia_store::DataDir;
+use delia_store::meeting_file::MeetingFile;
+use delia_store::notes::{NoteStore, Peeked};
 use delia_store::settings::{Settings, save_settings};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -89,15 +91,22 @@ fn set(
     format: &str,
 ) -> Result<(), String> {
     let format = Format::parse(format).ok_or_else(|| s::error_unexpected("format"))?;
+    let typed = match url.trim() {
+        "" => None,
+        url => {
+            let url = webhook_url(url).map_err(|e| s::webhook_error_url(e.code()))?;
+            let host = webhook_host(&url).ok_or_else(|| s::webhook_error_url("invalid"))?;
+            Some((url, host))
+        }
+    };
+    // A refused address changed nothing: only a write moves the revision on.
     let mut revision = REVISION.lock().unwrap();
     *revision += 1;
     let mut settings = settings.lock().unwrap();
     let mut changed = settings.clone();
     changed.webhook_format = Some(format.name().to_string());
     let mut before = None;
-    if !url.trim().is_empty() {
-        let url = webhook_url(url).map_err(|e| s::webhook_error_url(e.code()))?;
-        let host = webhook_host(&url).ok_or_else(|| s::webhook_error_url("invalid"))?;
+    if let Some((url, host)) = typed {
         before = Some(credentials::read(target).map_err(key_error)?);
         credentials::save(target, &url, &host).map_err(key_error)?;
     }
@@ -193,6 +202,23 @@ pub async fn webhook_test(state: State<'_, NotesState>) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
+/// R4: the call's summary and meeting file as saved: none when there is no file, and an error, so nothing is sent,
+/// when one is there but cannot be read, is not valid or was written by a newer version.
+fn saved_parts(store: &NoteStore, id: &str) -> Result<(Option<String>, MeetingFile), String> {
+    let read_error = |e: std::io::Error| s::webhook_error_read(&e.to_string());
+    let summary = match store.peek_summary(id).map_err(read_error)? {
+        Peeked::Missing => None,
+        Peeked::File(file) => file.summary.map(|summary| summary.text),
+        Peeked::Unreadable => return Err(s::webhook_error_read("summary.json")),
+    };
+    let meeting = match store.peek_meeting(id).map_err(read_error)? {
+        Peeked::Missing => MeetingFile::default(),
+        Peeked::File(file) => file,
+        Peeked::Unreadable => return Err(s::webhook_error_read("meeting.json")),
+    };
+    Ok((summary, meeting))
+}
+
 /// R4: sends a ready call, as the saved note, summary and meeting file hold it, to the address and in the format of
 /// revision `revision`, the one the page showed; a file that cannot be read sends nothing.
 #[tauri::command]
@@ -211,16 +237,7 @@ pub async fn notes_webhook(
             return Err(s::notes_error_changed());
         }
         let store = notes.store();
-        let read_error = |e: std::io::Error| s::webhook_error_read(&e.to_string());
-        let summary = store
-            .read_summary(&id)
-            .map_err(read_error)?
-            .and_then(|file| file.summary)
-            .map(|summary| summary.text);
-        let meeting = store
-            .read_meeting(&id)
-            .map_err(read_error)?
-            .unwrap_or_default();
+        let (summary, meeting) = saved_parts(store, &id)?;
         let name = |speaker: &str| {
             note.speakers
                 .iter()
@@ -261,7 +278,7 @@ pub async fn notes_webhook(
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, REVISION, post_to, set, taken, test_body};
+    use super::{CONFIG, REVISION, post_to, saved_parts, set, taken, test_body};
     use crate::credentials;
     use delia_net::webhook::Format;
     use delia_store::DataDir;
@@ -336,6 +353,34 @@ mod tests {
 
     // spec: webhook R4
     #[test]
+    fn a_side_file_that_is_there_but_cannot_be_read_sends_nothing() {
+        let root = std::env::temp_dir().join(format!("delia-webhook-{}-sides", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = delia_store::notes::NoteStore::at(root.clone()).unwrap();
+        let id = store.create(1_762_070_400_000).unwrap();
+        let (summary, meeting) = saved_parts(&store, &id).unwrap();
+        assert!(
+            summary.is_none() && meeting.attendees.is_empty(),
+            "no files: nothing to add"
+        );
+        for file in ["summary.json", "meeting.json"] {
+            std::fs::write(root.join(&id).join(file), "{not json").unwrap();
+            assert!(
+                saved_parts(&store, &id).unwrap_err().contains(file),
+                "{file}"
+            );
+            std::fs::write(root.join(&id).join(file), "{\"version\": 99}").unwrap();
+            assert!(
+                saved_parts(&store, &id).is_err(),
+                "{file} of a newer version"
+            );
+            std::fs::remove_file(root.join(&id).join(file)).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: webhook R4
+    #[test]
     fn a_send_goes_only_as_the_page_showed_the_webhook() {
         let _serial = SERIAL.lock().unwrap();
         let (target, dir) = throwaway("revision");
@@ -354,6 +399,18 @@ mod tests {
             (saved.host.as_str(), format),
             ("hooks.example.com", Format::Slack)
         );
+        // A refused address changes nothing, so what the page showed still holds.
+        assert!(
+            set(
+                &target,
+                &settings,
+                &dir,
+                "ftp://hooks.example.com/b",
+                "json"
+            )
+            .is_err()
+        );
+        assert!(taken(&target, &settings, shown).is_ok());
         // Saved again after the page showed it, to JSON: what was shown no longer holds, and nothing is taken.
         set(&target, &settings, &dir, "", "json").unwrap();
         assert!(taken(&target, &settings, shown).is_err());
