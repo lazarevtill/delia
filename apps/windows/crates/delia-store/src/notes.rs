@@ -272,6 +272,11 @@ impl NoteStore {
         missing_ok(fs::remove_dir_all(self.folder(id)?))
     }
 
+    /// Note R17: the note's folder, for the move to the Recycle Bin; an id outside the note id pattern is refused.
+    pub fn note_folder(&self, id: &str) -> io::Result<PathBuf> {
+        self.folder(id)
+    }
+
     /// A note's folder. An id outside the note id pattern is refused, so no call can reach outside `notes`.
     fn folder(&self, id: &str) -> io::Result<PathBuf> {
         if valid_id(id) {

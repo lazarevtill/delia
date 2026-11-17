@@ -2,6 +2,8 @@
 
 **Goal:** everything Bluedot's paid plans offer that a local, single-user notetaker can do, on Windows: the owner's ask of 2026-11-17, "all from paid should be in our delia app". Bluedot's plans and help center were read on 2026-11-17 (Basic, Pro, Business; help.bluedothq.com).
 
+**The Mac:** these tasks build Windows; `plans/2026-11-17-mac-bluedot-parity.md` is the Mac session's list of the same features.
+
 **Specs:** each task extends the spec named in it, or adds one, in the same pull request as its code; new fixtures are listed in `shared/fixtures/pending.json` for the Mac until a Mac session builds them. The design is `plans/delia-design.md`; its §2 and §3 change with the first task that sends data somewhere new (Task 10).
 
 ## What Bluedot's paid plans hold, and where it lands
@@ -51,7 +53,7 @@ Not applicable to a local app with no account: the meeting bot (a design non-goa
    - The user's templates live in `templates.json` in the data folder, with ids `custom-<n>`; summary R10 takes digits in an id.
    - A summary whose template was deleted keeps its text and shows "a deleted template"; the picker starts at the default.
    - Limits (`maxTemplates`, `maxNameChars`, `maxInstructionsChars`) in `summary.json`.
-2. **Move to Trash on Windows:** note R17 for Windows: the note's folder goes to the Recycle Bin after one question, from the note page and the list's context menu; refused while it records or transcribes; the summary, meeting and other side files go with it.
+2. **Move to Trash on Windows:** note R17 for Windows: the note's folder goes to the Recycle Bin after one question on the note page; refused while it records or transcribes; the summary, meeting and other side files go with it.
 3. **Search and filters:** a search box over the Notes list matching the title, My notes, transcript and summary, case- and accent-insensitive; filters by person (the meeting file's people) and by date range. A pure match rule with fixtures; the shell reads the files, the list shows each hit's first matching snippet.
 4. **Speaker Insights:** a pure rule over a ready note's lines and word times: each speaker's share of talk time, longest monologue (consecutive lines of one speaker, gaps under `monologueGapMs`), words per minute, questions asked (sentences ending in `?`), and the timeline. A panel under the transcript; thresholds of `insights.json` mark a fast pace.
 5. **Playback:** while a note's audio is kept, a player under the title: play, pause, speed `1x` to `2x`, a line's time that seeks, the line being heard marked; a speaker's Play in Insights plays that speaker's lines in turn. The two tracks are mixed on the fly by a custom protocol that serves a WAV with byte ranges, so nothing is written. Save clip writes a selected range of lines as a WAV through Save As.

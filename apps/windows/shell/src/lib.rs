@@ -12,12 +12,15 @@ mod mcp;
 mod notes;
 mod people;
 mod permissions;
+mod recycle;
+mod search;
 mod setup;
 mod shortcuts;
 pub use delia_strings as strings;
 mod summary;
 mod summary_run;
 mod system;
+mod templates;
 mod tray;
 
 use delia_core::log::log;
@@ -72,11 +75,20 @@ pub fn run() {
             notes::notes_export,
             notes::notes_status,
             notes::notes_retranscribe,
+            search::notes_search,
+            search::notes_people,
+            notes::notes_insights,
+            notes::notes_trash,
             notes::notes_audio_kept,
             summary::summary_key_set,
             summary::summary_key_clear,
             summary::summary_engines,
             summary::summary_engine_choose,
+            templates::summary_templates,
+            templates::summary_template_add,
+            templates::summary_template_edit,
+            templates::summary_template_delete,
+            templates::summary_template_default,
             summary::summary_engine_edit,
             summary::summary_check,
             summary_run::notes_summary,

@@ -12,7 +12,7 @@ use delia_core::markdown::MarkdownLabels;
 use delia_core::note::NoteHeader;
 use delia_notes::{
     ActionError, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError,
-    SystemRequired,
+    SystemRequired, TrashError,
 };
 use delia_store::DataDir;
 use delia_store::note_file::write_note;
@@ -23,7 +23,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The note commands hold the Notes of one app, and its settings.
@@ -438,6 +438,95 @@ pub async fn notes_retranscribe(state: State<'_, NotesState>, id: String) -> Res
         .map_err(join_error)?
 }
 
+/// Insights R1: `shared/config/insights.json`.
+static INSIGHTS: LazyLock<delia_core::insights::Limits> = LazyLock::new(|| {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Config {
+        monologue_gap_ms: u64,
+        min_pace_seconds: u64,
+        fast_wpm: u64,
+    }
+    let c: Config = serde_json::from_str(include_str!("../../../../shared/config/insights.json"))
+        .expect("shared/config/insights.json is valid; a test parses it");
+    delia_core::insights::Limits {
+        monologue_gap_ms: c.monologue_gap_ms,
+        min_pace_seconds: c.min_pace_seconds,
+        fast_wpm: c.fast_wpm,
+    }
+});
+
+/// Insights R1: one speaker's insights as the page reads them.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InsightView {
+    speaker: String,
+    talk_ms: u64,
+    share: u64,
+    words: u64,
+    wpm: Option<u64>,
+    fast: bool,
+    longest_ms: u64,
+    questions: u64,
+    segments: Vec<[u64; 2]>,
+}
+
+/// Insights R1: the speaker insights of a note's transcript, most talk first.
+#[tauri::command(async)]
+pub fn notes_insights(state: State<NotesState>, id: String) -> Result<Vec<InsightView>, String> {
+    let note = state.notes.get(&id).ok_or_else(s::notes_error_gone)?;
+    Ok(delia_core::insights::insights(&note.lines, *INSIGHTS)
+        .into_iter()
+        .map(|it| InsightView {
+            speaker: it.speaker,
+            talk_ms: it.talk_ms,
+            share: it.share,
+            words: it.words,
+            wpm: it.wpm,
+            fast: it.fast,
+            longest_ms: it.longest_ms,
+            questions: it.questions,
+            segments: it.segments,
+        })
+        .collect())
+}
+
+/// Note R17: moves the note's folder to the Recycle Bin; refused while it records, is being transcribed or has a summary
+/// run going. A move that fails deletes nothing.
+#[tauri::command]
+pub async fn notes_trash(
+    app: AppHandle,
+    state: State<'_, NotesState>,
+    id: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    let moved = tauri::async_runtime::spawn_blocking(move || {
+        let Some(moved) =
+            crate::summary_run::unless_running(&id, || notes.trash(&id, crate::recycle::recycle))
+        else {
+            return Err(s::note_recycle_summary());
+        };
+        moved.map_err(|e| match e {
+            TrashError::NoNote => s::notes_error_gone(),
+            TrashError::Recording => s::note_trash_recording(),
+            TrashError::Writing => s::note_trash_writing(),
+            TrashError::Failed(detail) => {
+                log(
+                    "could not move a note to the Recycle Bin",
+                    &[("error", &detail)],
+                );
+                s::note_recycle_failed()
+            }
+        })
+    })
+    .await
+    .map_err(join_error)?;
+    if moved.is_ok() {
+        crate::tray::note_gone(&app);
+    }
+    moved
+}
+
 /// The Markdown export (note R9): ask where with the Save As dialog, which confirms before overwriting; cancelling
 /// writes no file and never changes the stored note.
 #[tauri::command]
@@ -505,6 +594,12 @@ mod tests {
     use delia_store::note_file::parse_note;
     use delia_store::notes::NoteStore;
     use delia_store::summary_file::{Answer, Summary, SummaryFile};
+
+    // spec: insights R1
+    #[test]
+    fn the_insights_limits_are_read() {
+        assert!(super::INSIGHTS.fast_wpm > 0 && super::INSIGHTS.monologue_gap_ms > 0);
+    }
 
     // spec: summary R17
     #[test]
