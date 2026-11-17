@@ -1,7 +1,7 @@
 // Spec: docs/specs/summary.md
 //! A note's summary and follow-ups (R14, R15): written on a click only, for a ready note, one at a time per note, by the
 //! engine the user chose, with a long transcript read in parts that a Cancel stops between requests, and saved in the
-//! note's summary file only while the note is still as it was read.
+//! note's summary file only while the note is still as it was read; and a tick of an answer's task (R18).
 
 use crate::credentials;
 use crate::notes::NotesState;
@@ -9,7 +9,8 @@ use crate::strings::s;
 use crate::summary::{self, Engine};
 use delia_core::log::log;
 use delia_core::note::{Note, NoteStatus};
-use delia_core::summary::{Input, Labels, Line, Plan, PlanError, Prompt, from_parts, plan};
+use delia_core::summary::{Input, Labels, Line, Plan, PlanError, Prompt, from_parts, plan, tick};
+use delia_store::notes::NoteStore;
 use delia_store::summary_file::{Answer, Loaded, Summary, SummaryFile};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -53,6 +54,10 @@ struct Instructions {
     id: String,
     instructions: String,
 }
+
+/// R18: every write of a note's summary file, a run's answer or a tick, reads and writes it under this lock, so neither
+/// undoes the other.
+static FILE: Mutex<()> = Mutex::new(());
 
 static CONFIG: LazyLock<Config> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../shared/config/summary.json"))
@@ -391,6 +396,7 @@ fn save(
     engine: &Engine,
     text: String,
 ) -> Result<(), String> {
+    let _file = FILE.lock().unwrap();
     let store = state.notes.store();
     let mut file = match store
         .load_summary(id)
@@ -428,9 +434,74 @@ fn save(
         .map_err(|e| s::notes_error_save_failed(&e.to_string()))
 }
 
+/// R18: ticks or unticks the `index`-th task of the summary (`answer` "summary") or of a follow-up's answer (its kind),
+/// only while that answer is still the one the page showed (`created_ms`). The window hears `summary-changed`.
+#[tauri::command(async)]
+pub fn notes_summary_tick(
+    app: AppHandle,
+    state: State<NotesState>,
+    id: String,
+    answer: String,
+    created_ms: i64,
+    index: usize,
+    checked: bool,
+) -> Result<(), String> {
+    let ticked = tick_saved(
+        state.notes.store(),
+        &id,
+        &answer,
+        created_ms,
+        index,
+        checked,
+    );
+    let _ = app.emit("summary-changed", &id);
+    ticked
+}
+
+fn tick_saved(
+    store: &NoteStore,
+    id: &str,
+    answer: &str,
+    created_ms: i64,
+    index: usize,
+    checked: bool,
+) -> Result<(), String> {
+    let _file = FILE.lock().unwrap();
+    let mut file = match store
+        .load_summary(id)
+        .map_err(|e| s::error_unexpected(&e.to_string()))?
+    {
+        Loaded::File(file) => file,
+        Loaded::None => SummaryFile::default(),
+        Loaded::Newer => return Err(s::summary_error_newer()),
+    };
+    let shown = match answer {
+        "summary" => file
+            .summary
+            .as_mut()
+            .filter(|a| a.created_ms == created_ms)
+            .map(|a| &mut a.text),
+        kind => file
+            .follow_ups
+            .get_mut(kind)
+            .filter(|a| a.created_ms == created_ms)
+            .map(|a| &mut a.text),
+    };
+    let Some(text) = shown else {
+        return Err(s::summary_error_answer_changed());
+    };
+    let Some(ticked) = tick(text, index, checked) else {
+        return Err(s::summary_error_answer_changed());
+    };
+    *text = ticked;
+    store
+        .save_summary(id, &file)
+        .map_err(|e| s::notes_error_save_failed(&e.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, Kind, RUNS, Run, carried, may_commit, run, unchanged};
+    use super::{CONFIG, Kind, RUNS, Run, carried, may_commit, run, tick_saved, unchanged};
     use crate::summary::{edited, engine};
     use delia_core::note::{Language, Line, Note, NoteStatus, Speaker};
     use delia_store::settings::Settings;
@@ -669,5 +740,71 @@ mod tests {
         assert_eq!(Kind::Summary("standup".into()).name(), "summary");
         assert_eq!(Kind::FollowUp("actions".into()).name(), "actions");
         assert!(CONFIG.part_share > 0.0 && CONFIG.part_share < 1.0);
+    }
+
+    // spec: summary R18
+    #[test]
+    fn a_tick_rewrites_only_the_answer_the_page_showed() {
+        use delia_store::notes::NoteStore;
+        use delia_store::summary_file::{Answer, Loaded, Summary, SummaryFile};
+        let root = std::env::temp_dir().join(format!("delia-tick-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = NoteStore::at(root.clone()).unwrap();
+        let id = store.create(1_763_380_000_000).unwrap();
+        let mut file = SummaryFile {
+            summary: Some(Summary {
+                text: "## Action items\n- [ ] Me: send it\n- [ ] Anna: book it".into(),
+                template: "general".into(),
+                preset: "custom".into(),
+                model: "local".into(),
+                created_ms: 7,
+            }),
+            ..SummaryFile::default()
+        };
+        let actions = Answer {
+            text: "- [ ] Me: send it".into(),
+            preset: "custom".into(),
+            model: "local".into(),
+            created_ms: 8,
+        };
+        file.follow_ups.insert("actions".into(), actions);
+        store.save_summary(&id, &file).unwrap();
+        let saved = |store: &NoteStore| match store.load_summary(&id).unwrap() {
+            Loaded::File(file) => file,
+            other => panic!("{other:?}"),
+        };
+
+        tick_saved(&store, &id, "summary", 7, 1, true).unwrap();
+        let after = saved(&store);
+        assert_eq!(
+            after.summary.as_ref().unwrap().text,
+            "## Action items\n- [ ] Me: send it\n- [x] Anna: book it"
+        );
+        assert_eq!(
+            after.summary.as_ref().unwrap().created_ms,
+            7,
+            "a tick is no new answer"
+        );
+        assert_eq!(after.follow_ups["actions"].text, "- [ ] Me: send it");
+
+        tick_saved(&store, &id, "actions", 8, 0, true).unwrap();
+        assert_eq!(
+            saved(&store).follow_ups["actions"].text,
+            "- [x] Me: send it"
+        );
+
+        let before = std::fs::read(root.join(&id).join("summary.json")).unwrap();
+        for (answer, created_ms, index) in [("summary", 6, 0), ("actions", 8, 1), ("email", 8, 0)] {
+            assert!(
+                tick_saved(&store, &id, answer, created_ms, index, false).is_err(),
+                "{answer} {created_ms} {index}: an answer written again, a task not there, an answer not there"
+            );
+        }
+        assert_eq!(
+            std::fs::read(root.join(&id).join("summary.json")).unwrap(),
+            before,
+            "a refused tick changes nothing"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

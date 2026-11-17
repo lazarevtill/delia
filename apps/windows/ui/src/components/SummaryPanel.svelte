@@ -65,6 +65,17 @@
     await load();
   }
 
+  // R18: a task ticked or unticked in the summary or a follow-up's answer, as long as that answer is the one shown.
+  async function tickTask(answer: string, createdMs: number, index: number, checked: boolean) {
+    error = null;
+    try {
+      await invoke("notes_summary_tick", { id, answer, createdMs, index, checked });
+    } catch (e) {
+      error = String(e);
+    }
+    await load();
+  }
+
   async function copy(key: string, text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -129,9 +140,9 @@
       <p class="error" role="alert">{view.failure}</p>
     {/if}
     {#if view.summary}
-      {@const text = view.summary.text}
+      {@const { text, createdMs } = view.summary}
       <div class="answer">
-        <Markdown {text} />
+        <Markdown {text} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
         <button type="button" onclick={() => copy("summary", text)}>
           {copied === "summary" ? S.summaryCopied() : S.summaryCopy()}
         </button>
@@ -153,10 +164,10 @@
     {/if}
     {#each FOLLOW_UPS as kind (kind)}
       {#if view.followUps[kind]}
-        {@const text = view.followUps[kind].text}
+        {@const { text, createdMs } = view.followUps[kind]}
         <div class="answer">
           <h4 class="title">{followUpName(kind)}</h4>
-          <Markdown {text} />
+          <Markdown {text} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
           <button type="button" onclick={() => copy(kind, text)}>
             {copied === kind ? S.summaryCopied() : S.summaryCopy()}
           </button>

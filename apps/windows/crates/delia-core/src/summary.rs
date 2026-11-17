@@ -1,6 +1,7 @@
 // Spec: docs/specs/summary.md
 //! What a summary or a follow-up asks the engine (R1 to R3): the system text, the user's text in its fixed order, and,
-//! for a transcript too long for one request, the parts it is read in and the request built from their notes.
+//! for a transcript too long for one request, the parts it is read in and the request built from their notes; and a
+//! tick of an answer's task (R18).
 
 use crate::markdown::{clock, trimmed_notes};
 
@@ -193,4 +194,64 @@ fn numbered(label: &str, i: usize, n: usize) -> String {
     label
         .replace("{0}", &i.to_string())
         .replace("{1}", &n.to_string())
+}
+
+/// R18: `text` with the box of its `index`-th task, counted from 0, ticked (`[x]`) or not (`[ ]`), and nothing else
+/// changed; `None` when it has no such task. The tasks are the list items R16 shows with a box, in the order of the text.
+pub fn tick(text: &str, index: usize, checked: bool) -> Option<String> {
+    let at = task_boxes(text).into_iter().nth(index)?;
+    let mark = if checked { "[x]" } else { "[ ]" };
+    Some(format!("{}{mark}{}", &text[..at], &text[at + 3..]))
+}
+
+/// Where each task's box starts in `text`. Lines end at `\r\n`, `\n` or `\r`, as the page reads them (R16): a line
+/// that is not a heading, a bulleted (`-`, `*`, `+`) or numbered (`1.`, `1)`) item whose text starts with `[ ]`, `[x]` or
+/// `[X]` and whitespace, then more text.
+fn task_boxes(text: &str) -> Vec<usize> {
+    let mut boxes = Vec::new();
+    let mut start = 0;
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i <= bytes.len() {
+        if i == bytes.len() || bytes[i] == b'\n' || bytes[i] == b'\r' {
+            if let Some(offset) = task_box(&text[start..i]) {
+                boxes.push(start + offset);
+            }
+            if i + 1 < bytes.len() && bytes[i] == b'\r' && bytes[i + 1] == b'\n' {
+                i += 1;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    boxes
+}
+
+/// The offset of the box in one line that is a task, as `task_boxes` describes it.
+fn task_box(line: &str) -> Option<usize> {
+    let line = line.trim_end();
+    let rest = line.trim_start();
+    let hashes = rest.chars().take_while(|&c| c == '#').count();
+    if (1..=6).contains(&hashes) && rest[hashes..].starts_with(char::is_whitespace) {
+        return None; // a heading
+    }
+    let marker = if rest.starts_with(['-', '*', '+']) {
+        1
+    } else {
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        if digits == 0 || !rest[digits..].starts_with(['.', ')']) {
+            return None;
+        }
+        digits + 1
+    };
+    let after = &rest[marker..];
+    let body = after.trim_start();
+    if body.len() == after.len() {
+        return None; // no whitespace after the marker
+    }
+    let ticked = body.starts_with("[ ]") || body.starts_with("[x]") || body.starts_with("[X]");
+    if !ticked || !body[3..].starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some(line.len() - body.len())
 }

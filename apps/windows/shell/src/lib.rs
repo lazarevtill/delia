@@ -79,6 +79,7 @@ pub fn run() {
             summary_run::notes_summarize,
             summary_run::notes_follow_up,
             summary_run::notes_summary_cancel,
+            summary_run::notes_summary_tick,
             notes::notes_set_my_notes,
             login::login_get,
             login::login_set,

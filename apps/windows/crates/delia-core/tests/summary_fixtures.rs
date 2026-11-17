@@ -202,3 +202,28 @@ fn the_shipped_prompt_has_every_template_and_follow_up_the_app_offers() {
     assert_eq!(ids("templates"), ["general", "one-on-one", "standup"]);
     assert_eq!(ids("followUps"), ["actions", "email"]);
 }
+
+// spec: summary R18
+#[test]
+fn tick_fixtures_match() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/summary/tick.json"
+    ))
+    .unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let index = case["index"].as_u64().unwrap() as usize;
+        let ticked = delia_core::summary::tick(
+            case["text"].as_str().unwrap(),
+            index,
+            case["checked"].as_bool().unwrap(),
+        );
+        match case["expected"]["text"].as_str() {
+            Some(text) => assert_eq!(ticked.as_deref(), Some(text), "{name}"),
+            None => {
+                assert_eq!(case["expected"]["error"], "noTask", "{name}");
+                assert_eq!(ticked, None, "{name}");
+            }
+        }
+    }
+}

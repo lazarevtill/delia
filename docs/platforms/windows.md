@@ -204,6 +204,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_summary(id)` | The note's summary file and its run, `{"summary", "followUps", "running", "failure", "newer"}`: the summary and each follow-up's answer, the run in progress (`summary` or a follow-up's id) or null, why the last run wrote nothing or null, and whether a newer version wrote the file ([Summary and follow-ups](../specs/summary.md) R10, R11, R14). |
 | `notes_summarize(id, template)`, `notes_follow_up(id, kind)` | Start the note's summary with a template, or a follow-up; refused in words when no engine is chosen, the note is not ready, or a run of it is going (R14, R15). |
 | `notes_summary_cancel(id)` | Stops the note's run after the request it waits for (R14). |
+| `notes_summary_tick(id, answer, createdMs, index, checked)` | Ticks or unticks a task of the summary or a follow-up's answer, while that answer is the one shown (R18). |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
 
 | Event | Payload |

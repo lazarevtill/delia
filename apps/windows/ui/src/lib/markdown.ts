@@ -84,3 +84,11 @@ export function runs(text: string): Run[] {
   push(text.slice(at));
   return out;
 }
+
+/** R18: the ticks of an answer's tasks, in the order of its text: the order in which the shell counts them when one is
+ * ticked. */
+export function tasks(text: string): boolean[] {
+  return blocks(text).flatMap((block) =>
+    block.kind === "list" ? block.items.flatMap((item) => (item.task === null ? [] : [item.task])) : [],
+  );
+}

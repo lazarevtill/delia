@@ -1,0 +1,87 @@
+{
+  "rules": [
+    "R18"
+  ],
+  "cases": [
+    {
+      "name": "ticks the first box",
+      "text": "## Action items\n- [ ] Me: send the build\n- [x] Anna: book the room\n",
+      "tasks": 2,
+      "index": 0,
+      "checked": true,
+      "expected": {
+        "text": "## Action items\n- [x] Me: send the build\n- [x] Anna: book the room\n"
+      }
+    },
+    {
+      "name": "unticks a box ticked with a capital X",
+      "text": "- [ ] Me: send the build\n- [X] Anna: book the room",
+      "tasks": 2,
+      "index": 1,
+      "checked": false,
+      "expected": {
+        "text": "- [ ] Me: send the build\n- [ ] Anna: book the room"
+      }
+    },
+    {
+      "name": "counts numbered and bulleted tasks in order, past plain items, headings and paragraphs",
+      "text": "1. [ ] first\n- plain\n# - [ ] a heading\nText [ ] in a paragraph\n* [ ] second\n",
+      "tasks": 2,
+      "index": 1,
+      "checked": true,
+      "expected": {
+        "text": "1. [ ] first\n- plain\n# - [ ] a heading\nText [ ] in a paragraph\n* [x] second\n"
+      }
+    },
+    {
+      "name": "keeps the indent, the marker and CRLF line ends",
+      "text": "  - [ ] a\r\n  +   [ ] b\r\n3) [ ]\tc\r\n",
+      "tasks": 3,
+      "index": 1,
+      "checked": true,
+      "expected": {
+        "text": "  - [ ] a\r\n  +   [x] b\r\n3) [ ]\tc\r\n"
+      }
+    },
+    {
+      "name": "a lone carriage return ends a line, as the page reads it",
+      "text": "- [ ] a\r- [ ] b",
+      "tasks": 2,
+      "index": 1,
+      "checked": true,
+      "expected": {
+        "text": "- [ ] a\r- [x] b"
+      }
+    },
+    {
+      "name": "a box already as asked stays as it is",
+      "text": "- [x] done",
+      "tasks": 1,
+      "index": 0,
+      "checked": true,
+      "expected": {
+        "text": "- [x] done"
+      }
+    },
+    {
+      "name": "a box with nothing after it is no task",
+      "text": "- [ ]\n- [ ] real",
+      "tasks": 1,
+      "index": 0,
+      "checked": true,
+      "expected": {
+        "text": "- [ ]\n- [x] real"
+      }
+    },
+    {
+      "name": "a task past the last one is refused",
+      "text": "- [ ] only",
+      "tasks": 1,
+      "index": 1,
+      "checked": true,
+      "expected": {
+        "error": "noTask"
+      }
+    }
+  ]
+}
