@@ -513,6 +513,11 @@ export const S = {
     const ru = "Мои заметки";
     return pick(en, ru);
   },
+  exportSummary(): string {
+    const en = "Summary";
+    const ru = "Резюме";
+    return pick(en, ru);
+  },
   notesMyNotes(): string {
     const en = "My notes";
     const ru = "Мои заметки";

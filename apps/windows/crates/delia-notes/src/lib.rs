@@ -681,6 +681,11 @@ impl Notes {
         self.inner.note(id)
     }
 
+    /// The store the launch opened, for the files beside a note, such as its summary (summary R10).
+    pub fn store(&self) -> &NoteStore {
+        &self.inner.store
+    }
+
     /// Summary R14: `act` run only while `unchanged` holds for the note, both under the lock every note change takes,
     /// so no change lands between the check and `act`. `None` when the note is gone, cannot be read, or has changed.
     /// `act` must not call back into the notes.

@@ -1,0 +1,14 @@
+{
+  "rules": [
+    "R17"
+  ],
+  "note": "../note/valid/no-speech.json",
+  "summary": "Созвон без речи.\n\n# Итоги\n  ## Решения\n- нет\n",
+  "labels": {
+    "transcript": "Расшифровка",
+    "minutes": "мин",
+    "myNotes": "Мои заметки",
+    "summary": "Резюме"
+  },
+  "markdown": "export/no-speech-ru.md"
+}

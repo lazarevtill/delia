@@ -642,6 +642,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn export_summary() -> String {
+        let en = "Summary";
+        let ru = "Резюме";
+        pick(en, ru).to_string()
+    }
+
     pub fn notes_my_notes() -> String {
         let en = "My notes";
         let ru = "Мои заметки";

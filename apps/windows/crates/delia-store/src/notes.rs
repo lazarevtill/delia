@@ -26,7 +26,8 @@ pub struct Listing {
 
 impl NoteStore {
     /// The notes folder of the data folder, created, with the temp files of a write cut short by a kill removed
-    /// from each note's folder.
+    /// from each note's folder. Only a launch opens it: later, the sweep could remove the temp file of a write that
+    /// is running and not renamed yet, so everything else uses the store the launch opened (`Notes::store`).
     pub fn open(dir: &DataDir) -> io::Result<NoteStore> {
         let store = NoteStore::at(NoteStore::folder_in(dir))?;
         if let Ok(entries) = fs::read_dir(&store.root) {

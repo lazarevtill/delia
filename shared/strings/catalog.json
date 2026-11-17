@@ -629,6 +629,13 @@
       "en": "My notes",
       "ru": "Мои заметки"
     },
+    "export.summary": {
+      "en": "Summary",
+      "ru": "Резюме",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.my-notes": {
       "en": "My notes",
       "ru": "Мои заметки"
