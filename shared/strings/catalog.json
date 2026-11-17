@@ -2929,6 +2929,62 @@
         "windows"
       ]
     },
+    "insights.heading": {
+      "en": "Speaker insights",
+      "ru": "Статистика спикеров",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "insights.share": {
+      "en": "{0}% of the talk",
+      "ru": "{0}% разговора",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "insights.talk": {
+      "en": "Talk time {0}",
+      "ru": "Время речи {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "insights.monologue": {
+      "en": "Longest monologue {0}",
+      "ru": "Самый длинный монолог {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "insights.pace": {
+      "en": "{0} words a minute",
+      "ru": "{0} слов в минуту",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "insights.pace-fast": {
+      "en": "{0} words a minute, fast",
+      "ru": "{0} слов в минуту, быстро",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "insights.questions": {
+      "en": "Questions: {0}",
+      "ru": "Вопросов: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "insights.timeline": {
+      "en": "When {0} spoke",
+      "ru": "Когда звучал голос: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.search": {
       "en": "Search notes",
       "ru": "Поиск по заметкам",

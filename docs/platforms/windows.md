@@ -201,6 +201,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_retry(id)` | Runs a failed note again. |
 | `notes_search(query, person, from, to)` | The notes that match the query and pass the filters, newest first, `[{"id", "snippet": {"in", "text"} | null}]`; a query over `search.queryMaxChars` characters gives none ([Search](../specs/search.md) R1, R2). |
 | `notes_people()` | Everyone in the calls' people once, sorted by name (R2). |
+| `notes_insights(id)` | The speaker insights of a note's transcript, most talk first, `[{"speaker", "talkMs", "share", "words", "wpm", "fast", "longestMs", "questions", "segments"}]` ([Speaker insights](../specs/insights.md) R1). |
 | `notes_trash(id)` | Moves a note's folder to the Recycle Bin; refused in words while it records, is being transcribed or has a summary run going, or when the move fails, which deletes nothing ([Note file](../specs/note.md) R17). |
 | `notes_retranscribe(id)` | Transcribes a ready note again from its kept audio (R32); refused with the words of R30 while the engine is not installed. |
 | `summary_key_set(preset, key)`, `summary_key_clear(preset)` | Saving an engine's key in Credential Manager, trimmed, for the host of its base URL now, and removing it ([Summary and follow-ups](../specs/summary.md) R9, R12); another engine name is refused with `error.unexpected`. `summary_engines` says whether each has one. |

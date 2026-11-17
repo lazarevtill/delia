@@ -1956,6 +1956,54 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn insights_heading() -> String {
+        let en = "Speaker insights";
+        let ru = "Статистика спикеров";
+        pick(en, ru).to_string()
+    }
+
+    pub fn insights_share(a0: &str) -> String {
+        let en = "{0}% of the talk";
+        let ru = "{0}% разговора";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn insights_talk(a0: &str) -> String {
+        let en = "Talk time {0}";
+        let ru = "Время речи {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn insights_monologue(a0: &str) -> String {
+        let en = "Longest monologue {0}";
+        let ru = "Самый длинный монолог {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn insights_pace(a0: &str) -> String {
+        let en = "{0} words a minute";
+        let ru = "{0} слов в минуту";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn insights_pace_fast(a0: &str) -> String {
+        let en = "{0} words a minute, fast";
+        let ru = "{0} слов в минуту, быстро";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn insights_questions(a0: &str) -> String {
+        let en = "Questions: {0}";
+        let ru = "Вопросов: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn insights_timeline(a0: &str) -> String {
+        let en = "When {0} spoke";
+        let ru = "Когда звучал голос: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
     pub fn notes_search() -> String {
         let en = "Search notes";
         let ru = "Поиск по заметкам";

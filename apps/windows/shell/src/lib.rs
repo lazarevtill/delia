@@ -77,6 +77,7 @@ pub fn run() {
             notes::notes_retranscribe,
             search::notes_search,
             search::notes_people,
+            notes::notes_insights,
             notes::notes_trash,
             notes::notes_audio_kept,
             summary::summary_key_set,
