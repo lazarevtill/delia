@@ -46,6 +46,7 @@
   import People from "../components/People.svelte";
   import CollectionPick from "../components/CollectionPick.svelte";
   import { NO_COLLECTIONS, inCollection, keptFilter, type CollectionsView } from "../lib/collections.ts";
+  import { latestRead } from "../lib/summary.ts";
   import SummaryPanel from "../components/SummaryPanel.svelte";
   import WebhookSend from "../components/WebhookSend.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
@@ -198,10 +199,14 @@
   // Collections R5: the list narrowed to one collection, with the search and the filters above.
   let collections = $state<CollectionsView>(NO_COLLECTIONS);
   let collectionFilter = $state("");
+  const latestCollections = latestRead(() => invoke<CollectionsView>("collections_get"));
   async function readCollections() {
     try {
-      collections = await invoke<CollectionsView>("collections_get");
-      collectionFilter = keptFilter(collections, collectionFilter);
+      const answer = await latestCollections();
+      if (answer !== null) {
+        collections = answer;
+        collectionFilter = keptFilter(collections, collectionFilter);
+      }
     } catch {
       // The list stays whole; Settings says why the collections cannot be read.
     }

@@ -6,8 +6,8 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
-  import { NO_COLLECTIONS, type CollectionsView, type Rule } from "../lib/collections.ts";
-  import { TEMPLATES, type TemplatesView, templateName } from "../lib/summary.ts";
+  import { NO_COLLECTIONS, type CollectionsView, type Rule, keptDraft } from "../lib/collections.ts";
+  import { TEMPLATES, type TemplatesView, latestRead, templateName } from "../lib/summary.ts";
 
   let view = $state<CollectionsView>(NO_COLLECTIONS);
   let own = $state<TemplatesView["templates"]>([]);
@@ -18,18 +18,45 @@
   let names = $state<Record<string, string>>({});
   let rules = $state<Record<string, Rule[]>>({});
 
+  // Only the newest read shows, whichever answers last.
+  const read = latestRead(() => invoke<CollectionsView>("collections_get"));
   async function load() {
     try {
-      view = await invoke<CollectionsView>("collections_get");
-      names = Object.fromEntries(view.collections.map((c) => [c.id, c.name]));
-      rules = Object.fromEntries(view.collections.map((c) => [c.id, c.rules.map((r) => ({ ...r }))]));
+      const answer = await read();
+      if (answer === null) {
+        return;
+      }
+      // What is typed and not saved stays; a name or rules unchanged since the last read take what is saved now.
+      const before = (id: string) => view.collections.find((c) => c.id === id);
+      names = Object.fromEntries(answer.collections.map((c) => [c.id, keptDraft(names[c.id], before(c.id)?.name, c.name)]));
+      rules = Object.fromEntries(
+        answer.collections.map((c) => [
+          c.id,
+          keptDraft(
+            rules[c.id],
+            before(c.id)?.rules,
+            c.rules.map((r) => ({ ...r })),
+          ),
+        ]),
+      );
+      view = answer;
     } catch (e) {
       error = String(e);
     }
+  }
+
+  function loadTemplates() {
     invoke<TemplatesView>("summary_templates").then(
       (answer) => (own = answer.templates),
       () => {},
     );
+  }
+
+  // R4: the template's choice goes at once; one refused shows what is saved again.
+  function chooseTemplate(select: HTMLSelectElement, id: string) {
+    void change({ kind: "template", id, template: select.value || null }).then(() => {
+      select.value = view.collections.find((c) => c.id === id)?.template ?? "";
+    });
   }
 
   // One change at a time; each reads the collections again, so the page shows what is saved.
@@ -44,6 +71,11 @@
       if (change.kind === "add") {
         adding = "";
       }
+      // A saved name or rules take what is saved, not what was typed before the save.
+      if (typeof change.id === "string") {
+        delete names[change.id];
+        delete rules[change.id];
+      }
     } catch (e) {
       error = String(e);
     } finally {
@@ -54,22 +86,28 @@
 
   onMount(() => {
     let gone = false;
-    let stop: (() => void) | null = null;
-    void listen("collections-changed", () => {
-      if (!busy) {
-        void load();
-      }
-    }).then((unlisten) => {
+    const stops: (() => void)[] = [];
+    // A template added, renamed or deleted beside this section is offered at once.
+    const listening = [
+      listen("collections-changed", () => {
+        if (!busy) {
+          void load();
+        }
+      }),
+      listen("templates-changed", loadTemplates),
+    ];
+    void Promise.all(listening).then((unlisten) => {
       if (gone) {
-        unlisten();
+        unlisten.forEach((stop) => stop());
         return;
       }
-      stop = unlisten;
+      stops.push(...unlisten);
       void load();
+      loadTemplates();
     });
     return () => {
       gone = true;
-      stop?.();
+      stops.forEach((stop) => stop());
     };
   });
 </script>
@@ -105,8 +143,7 @@
         <select
           value={collection.template ?? ""}
           aria-disabled={busy}
-          onchange={(event) =>
-            change({ kind: "template", id: collection.id, template: event.currentTarget.value || null })}
+          onchange={(event) => chooseTemplate(event.currentTarget, collection.id)}
         >
           <option value="">{S.settingsCollectionsTemplateDefault()}</option>
           {#each [...TEMPLATES, ...own.map((t) => t.id)] as id (id)}

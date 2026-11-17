@@ -9,6 +9,7 @@ use delia_store::DataDir;
 use delia_store::collections_file::{
     Change, ChangeError, Collection, Collections, Limits, load_collections, save_collections,
 };
+use delia_store::notes::Peeked;
 use delia_store::summary_file::Loaded;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -102,11 +103,31 @@ fn rules_of(collections: &Collections) -> Vec<(String, Vec<SortRule>)> {
         .collect()
 }
 
+/// R3: the notes saved ready while the launch still opens the notes, sorted once they are open; none after.
+static WAITING: Mutex<Option<Vec<String>>> = Mutex::new(Some(Vec::new()));
+
+/// R3: the notes are open: the notes saved ready meanwhile are sorted now, and every later one when it is saved.
+pub(crate) fn notes_opened(app: &AppHandle) {
+    let waiting = WAITING.lock().unwrap().take().unwrap_or_default();
+    for id in waiting {
+        became_ready(app, &id);
+    }
+}
+
 /// R3: a note saved ready that was never sorted or moved goes to the first collection whose rule it matches, or to
-/// none, once; with no collections, or a file this version cannot change, nothing happens.
+/// none, once; with no collections, or a file this version cannot change, nothing happens, and a meeting file that
+/// is there but cannot be read leaves the note unsorted.
 pub(crate) fn became_ready(app: &AppHandle, id: &str) {
-    let Some(state) = app.try_state::<NotesState>() else {
-        return;
+    let state = {
+        let mut waiting = WAITING.lock().unwrap();
+        match (app.try_state::<NotesState>(), waiting.as_mut()) {
+            (Some(state), _) => state,
+            (None, Some(list)) => {
+                list.push(id.to_string());
+                return;
+            }
+            (None, None) => return,
+        }
     };
     let _held = LOCK.lock().unwrap();
     let Ok(Loaded::File(before)) = load_collections(&state.data_dir, *LIMITS) else {
@@ -118,14 +139,11 @@ pub(crate) fn became_ready(app: &AppHandle, id: &str) {
     let Some(note) = state.notes.get(id) else {
         return;
     };
-    let people = state
-        .notes
-        .store()
-        .read_meeting(id)
-        .ok()
-        .flatten()
-        .map(|meeting| meeting.attendees)
-        .unwrap_or_default();
+    let people = match state.notes.store().peek_meeting(id) {
+        Ok(Peeked::Missing) => Vec::new(),
+        Ok(Peeked::File(meeting)) => meeting.attendees,
+        Ok(Peeked::Unreadable) | Err(_) => return,
+    };
     let target = sort_into(&rules_of(&before), &note.title, &people).map(str::to_string);
     let change = Change::Sorted {
         note: id.to_string(),

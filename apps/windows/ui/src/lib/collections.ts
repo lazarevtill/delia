@@ -24,6 +24,12 @@ export function collectionTemplate(view: CollectionsView | null, id: string): st
   return view === null ? null : (collectionOf(view, id)?.template ?? null);
 }
 
+/** R1: what a field shows after the collections are read again: what was typed and not saved stays, and a field
+ * unchanged since the last read takes what is saved now. */
+export function keptDraft<T>(draft: T | undefined, savedBefore: T | undefined, savedNow: T): T {
+  return draft !== undefined && JSON.stringify(draft) !== JSON.stringify(savedBefore) ? draft : savedNow;
+}
+
 /** R5: a filter that names a collection no longer there shows every note again. */
 export function keptFilter(view: CollectionsView, filter: string): string {
   return view.collections.some((c) => c.id === filter) ? filter : "";

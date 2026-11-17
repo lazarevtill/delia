@@ -6,6 +6,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
   import { NO_COLLECTIONS, collectionOf, type CollectionsView } from "../lib/collections.ts";
+  import { latestRead } from "../lib/summary.ts";
 
   let { id }: { id: string } = $props();
 
@@ -13,15 +14,21 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
 
+  // Only the newest read shows, whichever answers last.
+  const read = latestRead(() => invoke<CollectionsView>("collections_get"));
   async function load() {
     try {
-      view = await invoke<CollectionsView>("collections_get");
+      const answer = await read();
+      if (answer !== null) {
+        view = answer;
+      }
     } catch (e) {
       error = String(e);
     }
   }
 
-  async function move(collection: string | null) {
+  async function move(select: HTMLSelectElement) {
+    const collection = select.value || null;
     if (busy) {
       return;
     }
@@ -36,6 +43,8 @@
     } finally {
       await load();
       busy = false;
+      // A choice that was refused shows what is saved again.
+      select.value = collectionOf(view, note)?.id ?? "";
     }
   }
 
@@ -63,7 +72,7 @@
     <select
       value={collectionOf(view, id)?.id ?? ""}
       aria-disabled={busy}
-      onchange={(event) => move(event.currentTarget.value || null)}
+      onchange={(event) => move(event.currentTarget)}
     >
       <option value="">{S.notesCollectionNone()}</option>
       {#each view.collections as collection (collection.id)}

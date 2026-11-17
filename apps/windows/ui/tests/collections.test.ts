@@ -1,7 +1,14 @@
 // The user's collections on the Notes page and in the summary picker (docs/specs/collections.md R4, R5).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collectionOf, collectionTemplate, inCollection, keptFilter, type CollectionsView } from "../src/lib/collections.ts";
+import {
+  collectionOf,
+  collectionTemplate,
+  inCollection,
+  keptDraft,
+  keptFilter,
+  type CollectionsView,
+} from "../src/lib/collections.ts";
 
 const view: CollectionsView = {
   collections: [
@@ -34,4 +41,16 @@ test("a note's collection gives its summary's template", () => {
   assert.equal(collectionTemplate(view, "1"), "custom-2");
   assert.equal(collectionTemplate(view, "2"), null);
   assert.equal(collectionTemplate(null, "1"), null);
+});
+
+// spec: collections R1
+test("a read keeps what is typed and not saved, and takes what is saved for a field left alone", () => {
+  // Typed and not saved: kept, whatever was saved meanwhile.
+  assert.equal(keptDraft("Deals", "Sales", "Sales"), "Deals");
+  // Left alone: what is saved now.
+  assert.equal(keptDraft("Sales", "Sales", "Customers"), "Customers");
+  assert.equal(keptDraft(undefined, undefined, "Sales"), "Sales");
+  const rule = [{ kind: "title", text: "demo" }];
+  assert.deepEqual(keptDraft([{ kind: "title", text: "demo" }], rule, []), []);
+  assert.deepEqual(keptDraft([{ kind: "title", text: "deal" }], rule, rule), [{ kind: "title", text: "deal" }]);
 });
