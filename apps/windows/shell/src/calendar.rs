@@ -40,6 +40,7 @@ struct Config {
     request_timeout_seconds: u64,
     max_response_bytes: u64,
     max_events: u32,
+    max_pages: u32,
     window_hours: i64,
     expiry_skew_seconds: u64,
 }
@@ -143,6 +144,8 @@ struct Inner {
     reading: bool,
     /// Set when a read is due before the next tick.
     woken: bool,
+    /// Revokes on their way to Google. No sign-in starts meanwhile: a late revoke would end its grant too.
+    revoking: u32,
 }
 
 impl CalendarState {
@@ -190,6 +193,8 @@ pub struct CalendarView {
     client_id: Option<String>,
     connected: bool,
     signing_in: bool,
+    /// A revoke is on its way to Google, and Connect waits for it.
+    disconnecting: bool,
     events: Vec<EventView>,
     error: Option<String>,
 }
@@ -201,6 +206,7 @@ fn view(state: &CalendarState) -> Result<CalendarView, String> {
         client_id,
         connected: inner.connected,
         signing_in: inner.signing_in.is_some(),
+        disconnecting: inner.revoking > 0,
         events: inner
             .events
             .iter()
@@ -310,12 +316,7 @@ pub async fn calendar_connect(
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut inner = state.lock();
-        if inner.connected {
-            return Err(s::calendar_error_connected());
-        }
-        if inner.signing_in.is_some() {
-            return Err(s::calendar_error_running());
-        }
+        may_sign_in(&inner)?;
         inner.signing_in = Some(cancel.clone());
         inner.error = None;
     }
@@ -351,7 +352,10 @@ pub async fn calendar_connect(
         // The cancel is read under the lock: a Cancel before this point wins over an answer that came meanwhile.
         match ended(&mut inner, cancel.load(Ordering::SeqCst), signed) {
             Ended::Failed => None,
-            Ended::Revoke(token) => token.refresh,
+            Ended::Revoke(token) => {
+                inner.revoking += u32::from(token.refresh.is_some());
+                token.refresh
+            }
             Ended::Keep(token) => {
                 let refresh = token.refresh.unwrap_or_default();
                 match credentials::save(&refresh_target(), &refresh, &client.id) {
@@ -383,8 +387,38 @@ pub async fn calendar_connect(
                 &[("code", &e.code())],
             );
         }
+        state.lock().revoking -= 1;
+        changed(&app);
     }
     view(&state)
+}
+
+/// R9: a sign-in starts only with no calendar connected, no other sign-in and no revoke on its way.
+fn may_sign_in(inner: &Inner) -> Result<(), String> {
+    if inner.connected {
+        return Err(s::calendar_error_connected());
+    }
+    if inner.signing_in.is_some() {
+        return Err(s::calendar_error_running());
+    }
+    if inner.revoking > 0 {
+        return Err(s::calendar_error_disconnecting());
+    }
+    Ok(())
+}
+
+/// R9: forgets the calendar here: a sign-in under way is cancelled, and a read under way dropped; `revokes` counts the
+/// revoke the caller sends next.
+fn forget(inner: &mut Inner, revokes: bool) {
+    if let Some(cancel) = &inner.signing_in {
+        cancel.store(true, Ordering::SeqCst);
+    }
+    inner.epoch += 1;
+    inner.connected = false;
+    inner.access = None;
+    inner.events.clear();
+    inner.error = None;
+    inner.revoking += u32::from(revokes);
 }
 
 /// What the end of a sign-in leaves.
@@ -445,8 +479,8 @@ pub fn calendar_cancel(state: State<CalendarState>) {
     }
 }
 
-/// R9: forgets the calendar on this computer at once, then revokes the refresh token at Google; a revoke that fails
-/// leaves the calendar forgotten here and says so.
+/// R9: forgets the calendar on this computer at once, a sign-in under way with it, then revokes the refresh token at
+/// Google; a revoke that fails leaves the calendar forgotten here and says so.
 #[tauri::command]
 pub async fn calendar_disconnect(
     app: AppHandle,
@@ -458,11 +492,7 @@ pub async fn calendar_disconnect(
         let saved = saved_connection().ok().flatten();
         credentials::delete(&refresh_target())
             .map_err(|e| s::calendar_error_key(&e.to_string()))?;
-        inner.epoch += 1;
-        inner.connected = false;
-        inner.access = None;
-        inner.events.clear();
-        inner.error = None;
+        forget(&mut inner, saved.is_some());
         saved
     };
     state.wake.notify_all();
@@ -476,14 +506,13 @@ pub async fn calendar_disconnect(
         if let Ok(Err(e)) = &revoked {
             log("a calendar revoke failed", &[("code", &e.code())]);
         }
-        if !matches!(revoked, Ok(Ok(()))) {
-            let mut inner = state.lock();
-            if !inner.connected {
-                inner.error = Some(s::calendar_error_revoke());
-            }
-            drop(inner);
-            changed(&app);
+        let mut inner = state.lock();
+        inner.revoking -= 1;
+        if !matches!(revoked, Ok(Ok(()))) && !inner.connected {
+            inner.error = Some(s::calendar_error_revoke());
         }
+        drop(inner);
+        changed(&app);
     }
     view(&state)
 }
@@ -569,6 +598,7 @@ fn read(access: Option<String>) -> Result<Fetched, Failure> {
         from_ms: now,
         to_ms: now + config.window_hours * 3_600_000,
         max: config.max_events,
+        max_pages: config.max_pages,
     };
     with_google(&client, |google| {
         google::read(
@@ -759,6 +789,49 @@ mod tests {
         assert!(matches!(denied, Ended::Failed));
         assert_eq!(inner.error, Some(s::calendar_error_denied()));
         assert!(inner.signing_in.is_none());
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn no_sign_in_starts_while_one_runs_a_calendar_is_connected_or_a_revoke_is_on_its_way() {
+        assert_eq!(may_sign_in(&Inner::default()), Ok(()));
+        assert_eq!(
+            may_sign_in(&connected()),
+            Err(s::calendar_error_connected())
+        );
+        let signing = Inner {
+            signing_in: Some(Arc::new(AtomicBool::new(false))),
+            ..Inner::default()
+        };
+        assert_eq!(may_sign_in(&signing), Err(s::calendar_error_running()));
+        let revoking = Inner {
+            revoking: 1,
+            ..Inner::default()
+        };
+        assert_eq!(
+            may_sign_in(&revoking),
+            Err(s::calendar_error_disconnecting())
+        );
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn a_disconnect_cancels_the_sign_in_under_way_and_drops_the_read_under_way() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut inner = Inner {
+            signing_in: Some(cancel.clone()),
+            ..connected()
+        };
+        forget(&mut inner, true);
+        assert!(cancel.load(Ordering::SeqCst));
+        assert!(!inner.connected && inner.events.is_empty() && inner.access.is_none());
+        assert_eq!((inner.epoch, inner.revoking), (4, 1));
+        let fetched = Fetched {
+            events: vec![event("late")],
+            token: None,
+        };
+        assert!(!take(&mut inner, 3, Ok(fetched)));
+        assert!(inner.events.is_empty());
     }
 
     // spec: calendar R7

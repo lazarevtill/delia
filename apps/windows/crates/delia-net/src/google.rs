@@ -270,11 +270,13 @@ pub struct Pages<'a> {
     pub failed: &'a str,
 }
 
-/// R8: a read's events: those ending after `from_ms` and starting before `to_ms`, the first `max` by start.
+/// R8: a read's events: those ending after `from_ms` and starting before `to_ms`, the first `max` by start, from at
+/// most `max_pages` pages.
 pub struct Window {
     pub from_ms: i64,
     pub to_ms: i64,
     pub max: u32,
+    pub max_pages: u32,
 }
 
 /// Why a sign-in, a refresh, a revoke or a read failed (R7, R8).
@@ -353,18 +355,24 @@ pub fn revoke_form(token: &str) -> String {
     query(&[("token", token)])
 }
 
-/// R8: the address of a read: the window in UTC to the second, recurring events as their occurrences by start, and
-/// only the fields `events` reads.
-pub fn events_url(events: &str, window: &Window) -> String {
-    let params = query(&[
-        ("timeMin", &utc_time(window.from_ms)),
-        ("timeMax", &utc_time(window.to_ms)),
+/// R8: the address of a read's `page`, the first without one: the window in UTC to the second, recurring events as
+/// their occurrences by start, and only the fields `events` reads.
+pub fn events_url(events: &str, window: &Window, page: Option<&str>) -> String {
+    let (from, to, max) = (
+        utc_time(window.from_ms),
+        utc_time(window.to_ms),
+        window.max.to_string(),
+    );
+    let mut params = vec![
+        ("timeMin", from.as_str()),
+        ("timeMax", to.as_str()),
         ("singleEvents", "true"),
         ("orderBy", "startTime"),
-        ("maxResults", &window.max.to_string()),
+        ("maxResults", max.as_str()),
         ("fields", FIELDS),
-    ]);
-    format!("{events}?{params}")
+    ];
+    params.extend(page.map(|page| ("pageToken", page)));
+    format!("{events}?{}", query(&params))
 }
 
 /// R7: signs in on the browser `open` shows the sign-in address in, and gives the token Google exchanged the code
@@ -540,28 +548,44 @@ pub fn revoke(google: &Google, token: &str) -> Result<(), FlowError> {
     }
 }
 
-/// R1, R8: the events of the window, read with the access token, which goes only in the `Authorization` header.
+/// R1, R8: the events of the window, read with the access token, which goes only in the `Authorization` header. A
+/// page may hold fewer events than asked for and still name a next one, which is followed until the read has `max`
+/// events, no page is left or it has read `max_pages`.
 pub fn upcoming(
     google: &Google,
     access: &str,
     window: &Window,
     limits: &EventLimits,
 ) -> Result<Vec<Event>, FlowError> {
-    let (status, body) = google
-        .http
-        .get(
-            &events_url(&google.endpoints.events_url, window),
-            &[("Authorization", format!("Bearer {access}"))],
-            google.limits.max_answer_bytes,
-        )
-        .map_err(sent)?;
-    match status {
-        200..=299 => {}
-        401 => return Err(FlowError::Unauthorized),
-        status => return Err(FlowError::Status(status)),
+    let max = window.max as usize;
+    let mut found = Vec::new();
+    let mut page: Option<String> = None;
+    for _ in 0..window.max_pages.max(1) {
+        let (status, body) = google
+            .http
+            .get(
+                &events_url(&google.endpoints.events_url, window, page.as_deref()),
+                &[("Authorization", format!("Bearer {access}"))],
+                google.limits.max_answer_bytes,
+            )
+            .map_err(sent)?;
+        match status {
+            200..=299 => {}
+            401 => return Err(FlowError::Unauthorized),
+            status => return Err(FlowError::Status(status)),
+        }
+        let answer: Value = serde_json::from_slice(&body).map_err(|_| FlowError::Invalid)?;
+        found.extend(events(&answer, limits));
+        page = answer["nextPageToken"]
+            .as_str()
+            .filter(|token| !token.is_empty())
+            .map(str::to_string);
+        if page.is_none() || found.len() >= max {
+            break;
+        }
     }
-    let answer: Value = serde_json::from_slice(&body).map_err(|_| FlowError::Invalid)?;
-    Ok(events(&answer, limits))
+    found.truncate(max);
+    Ok(found)
 }
 
 /// R8: a read's events, and the token it asked for when it needed a new access token.
@@ -635,6 +659,13 @@ mod tests {
     fn fake_google(
         answer: impl Fn(&str) -> Vec<u8> + Send + 'static,
     ) -> (Endpoints, Arc<Mutex<Vec<Seen>>>) {
+        fake_google_targets(move |target| answer(target.split('?').next().unwrap_or_default()))
+    }
+
+    /// `fake_google`, answering with `answer(target)`, the path with its query.
+    fn fake_google_targets(
+        answer: impl Fn(&str) -> Vec<u8> + Send + 'static,
+    ) -> (Endpoints, Arc<Mutex<Vec<Seen>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -665,14 +696,13 @@ mod tests {
                     .unwrap_or(0);
                 let mut body = vec![0; length];
                 let _ = reader.read_exact(&mut body);
-                let path = target.split('?').next().unwrap_or_default().to_string();
                 kept.lock().unwrap().push(Seen {
                     method,
-                    target,
+                    target: target.clone(),
                     headers,
                     body: String::from_utf8_lossy(&body).into_owned(),
                 });
-                let _ = stream.write_all(&answer(&path));
+                let _ = stream.write_all(&answer(&target));
             }
         });
         let endpoints = Endpoints {
@@ -1039,6 +1069,7 @@ mod tests {
             from_ms: 1_794_992_400_000,
             to_ms: 1_795_078_800_000,
             max: 50,
+            max_pages: 1,
         };
         let hosts = ["meet.google.com".to_string()];
         let event_limits = EventLimits {
@@ -1052,7 +1083,7 @@ mod tests {
         let seen = seen.lock().unwrap();
         let read = &seen[0];
         assert_eq!(read.method, "GET");
-        let url = events_url(&endpoints.events_url, &window);
+        let url = events_url(&endpoints.events_url, &window, None);
         assert_eq!(read.target, url[url.find("/events").unwrap()..]);
         assert_eq!(read.header("authorization"), Some("Bearer ya29.tok"));
         assert!(!read.target.contains("ya29"));
@@ -1078,6 +1109,7 @@ mod tests {
             from_ms: 0,
             to_ms: 1,
             max: 1,
+            max_pages: 1,
         };
         let event_limits = EventLimits {
             conference_hosts: &[],
@@ -1124,6 +1156,61 @@ mod tests {
         assert_eq!(got.err(), Some(FlowError::Token(TokenError::Revoked)));
     }
 
+    fn item(id: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","summary":"Sync","start":{{"dateTime":"2026-11-18T10:00:00Z"}},"end":{{"dateTime":"2026-11-18T10:30:00Z"}}}}"#
+        )
+    }
+
+    // spec: calendar R8
+    #[test]
+    fn a_read_follows_the_next_pages_until_it_has_its_events_or_its_pages() {
+        // A first page with one event and a next page; the next with one more and none after it.
+        let (endpoints, seen) = fake_google_targets(|target| {
+            if target.contains("pageToken=p2") {
+                reply("200 OK", &format!(r#"{{"items":[{}]}}"#, item("e2")))
+            } else {
+                reply(
+                    "200 OK",
+                    &format!(r#"{{"nextPageToken":"p2","items":[{}]}}"#, item("e1")),
+                )
+            }
+        });
+        let http = Http::loopback();
+        let limits = limits(Duration::from_secs(10));
+        let google = Google {
+            http: &http,
+            endpoints: &endpoints,
+            client: CLIENT,
+            limits: &limits,
+        };
+        let event_limits = EventLimits {
+            conference_hosts: &[],
+            max_attendees: 30,
+            max_agenda_chars: 2000,
+        };
+        let window = |max, max_pages| Window {
+            from_ms: 0,
+            to_ms: 1,
+            max,
+            max_pages,
+        };
+        let ids = |events: Vec<Event>| events.into_iter().map(|e| e.id).collect::<Vec<_>>();
+        let pages = |seen: &Arc<Mutex<Vec<Seen>>>| std::mem::take(&mut *seen.lock().unwrap()).len();
+
+        let got = upcoming(&google, "ya29.tok", &window(50, 5), &event_limits).unwrap();
+        assert_eq!(ids(got), ["e1", "e2"]);
+        let read = std::mem::take(&mut *seen.lock().unwrap());
+        assert_eq!(read.len(), 2);
+        assert!(!read[0].target.contains("pageToken"));
+        assert!(read[1].target.ends_with("&pageToken=p2"));
+        // At most `max_pages` pages, and no further page once it has `max` events.
+        let got = upcoming(&google, "ya29.tok", &window(50, 1), &event_limits).unwrap();
+        assert_eq!((ids(got), pages(&seen)), (vec!["e1".to_string()], 1));
+        let got = upcoming(&google, "ya29.tok", &window(1, 5), &event_limits).unwrap();
+        assert_eq!((ids(got), pages(&seen)), (vec!["e1".to_string()], 1));
+    }
+
     // spec: calendar R8
     #[test]
     fn a_read_that_fails_says_why() {
@@ -1155,6 +1242,7 @@ mod tests {
                 from_ms: 0,
                 to_ms: 1,
                 max: 1,
+                max_pages: 1,
             };
             let event_limits = EventLimits {
                 conference_hosts: &[],

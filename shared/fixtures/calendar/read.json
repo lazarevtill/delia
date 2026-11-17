@@ -9,19 +9,29 @@
       "fromMs": 1794992400250,
       "toMs": 1795078800999,
       "max": 50,
-      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-18T09%3A00%3A00Z&timeMax=2026-11-19T09%3A00%3A00Z&singleEvents=true&orderBy=startTime&maxResults=50&fields=items%28id%2Csummary%2Cstatus%2Cstart%28dateTime%29%2Cend%28dateTime%29%2Cattendees%28displayName%2Cemail%2Cself%2Cresource%2CresponseStatus%29%2ChangoutLink%2CconferenceData%28entryPoints%28uri%29%29%2Clocation%2Cdescription%29"
+      "page": null,
+      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-18T09%3A00%3A00Z&timeMax=2026-11-19T09%3A00%3A00Z&singleEvents=true&orderBy=startTime&maxResults=50&fields=nextPageToken%2Citems%28id%2Csummary%2Cstatus%2Cstart%28dateTime%29%2Cend%28dateTime%29%2Cattendees%28displayName%2Cemail%2Cself%2Cresource%2CresponseStatus%29%2ChangoutLink%2CconferenceData%28entryPoints%28uri%29%29%2Clocation%2Cdescription%29"
     },
     {
       "fromMs": 951782400000,
       "toMs": 951868800000,
       "max": 1,
-      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2000-02-29T00%3A00%3A00Z&timeMax=2000-03-01T00%3A00%3A00Z&singleEvents=true&orderBy=startTime&maxResults=1&fields=items%28id%2Csummary%2Cstatus%2Cstart%28dateTime%29%2Cend%28dateTime%29%2Cattendees%28displayName%2Cemail%2Cself%2Cresource%2CresponseStatus%29%2ChangoutLink%2CconferenceData%28entryPoints%28uri%29%29%2Clocation%2Cdescription%29"
+      "page": null,
+      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2000-02-29T00%3A00%3A00Z&timeMax=2000-03-01T00%3A00%3A00Z&singleEvents=true&orderBy=startTime&maxResults=1&fields=nextPageToken%2Citems%28id%2Csummary%2Cstatus%2Cstart%28dateTime%29%2Cend%28dateTime%29%2Cattendees%28displayName%2Cemail%2Cself%2Cresource%2CresponseStatus%29%2ChangoutLink%2CconferenceData%28entryPoints%28uri%29%29%2Clocation%2Cdescription%29"
     },
     {
       "fromMs": -1000,
       "toMs": 0,
       "max": 10,
-      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=1969-12-31T23%3A59%3A59Z&timeMax=1970-01-01T00%3A00%3A00Z&singleEvents=true&orderBy=startTime&maxResults=10&fields=items%28id%2Csummary%2Cstatus%2Cstart%28dateTime%29%2Cend%28dateTime%29%2Cattendees%28displayName%2Cemail%2Cself%2Cresource%2CresponseStatus%29%2ChangoutLink%2CconferenceData%28entryPoints%28uri%29%29%2Clocation%2Cdescription%29"
+      "page": null,
+      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=1969-12-31T23%3A59%3A59Z&timeMax=1970-01-01T00%3A00%3A00Z&singleEvents=true&orderBy=startTime&maxResults=10&fields=nextPageToken%2Citems%28id%2Csummary%2Cstatus%2Cstart%28dateTime%29%2Cend%28dateTime%29%2Cattendees%28displayName%2Cemail%2Cself%2Cresource%2CresponseStatus%29%2ChangoutLink%2CconferenceData%28entryPoints%28uri%29%29%2Clocation%2Cdescription%29"
+    },
+    {
+      "fromMs": 1794992400000,
+      "toMs": 1795078800000,
+      "max": 50,
+      "page": "CiAKGj+/=x",
+      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-18T09%3A00%3A00Z&timeMax=2026-11-19T09%3A00%3A00Z&singleEvents=true&orderBy=startTime&maxResults=50&fields=nextPageToken%2Citems%28id%2Csummary%2Cstatus%2Cstart%28dateTime%29%2Cend%28dateTime%29%2Cattendees%28displayName%2Cemail%2Cself%2Cresource%2CresponseStatus%29%2ChangoutLink%2CconferenceData%28entryPoints%28uri%29%29%2Clocation%2Cdescription%29&pageToken=CiAKGj%2B%2F%3Dx"
     }
   ],
   "exchange": {

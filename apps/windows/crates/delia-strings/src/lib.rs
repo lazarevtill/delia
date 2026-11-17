@@ -1590,6 +1590,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn calendar_error_disconnecting() -> String {
+        let en = "Delia is still disconnecting the calendar. Try again in a moment.";
+        let ru = "Delia ещё отключает календарь. Попробуйте ещё раз через минуту.";
+        pick(en, ru).to_string()
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

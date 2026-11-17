@@ -28,8 +28,12 @@ fn every_read_address_and_token_form_matches_the_fixture() {
             from_ms: case["fromMs"].as_i64().unwrap(),
             to_ms: case["toMs"].as_i64().unwrap(),
             max: case["max"].as_u64().unwrap() as u32,
+            max_pages: 1,
         };
-        assert_eq!(events_url(events, &window), case["url"].as_str().unwrap());
+        assert_eq!(
+            events_url(events, &window, case["page"].as_str()),
+            case["url"].as_str().unwrap()
+        );
     }
     let s = |case: &Value, k: &str| case[k].as_str().unwrap().to_string();
     let e = &f["exchange"];

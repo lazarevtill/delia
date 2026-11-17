@@ -2519,6 +2519,13 @@
       "platforms": [
         "windows"
       ]
+    },
+    "calendar.error.disconnecting": {
+      "en": "Delia is still disconnecting the calendar. Try again in a moment.",
+      "ru": "Delia ещё отключает календарь. Попробуйте ещё раз через минуту.",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

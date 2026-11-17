@@ -1303,4 +1303,9 @@ export const S = {
     const ru = "Календарь отключён на этом компьютере, но сообщить об этом Google не удалось. Доступ Delia можно убрать в аккаунте Google.";
     return pick(en, ru);
   },
+  calendarErrorDisconnecting(): string {
+    const en = "Delia is still disconnecting the calendar. Try again in a moment.";
+    const ru = "Delia ещё отключает календарь. Попробуйте ещё раз через минуту.";
+    return pick(en, ru);
+  },
 };

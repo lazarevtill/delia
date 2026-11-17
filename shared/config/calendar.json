@@ -18,6 +18,7 @@
   "requestTimeoutSeconds": 20,
   "maxResponseBytes": 4194304,
   "maxEvents": 50,
+  "maxPages": 5,
   "windowHours": 24,
   "expirySkewSeconds": 60,
   "conferenceHosts": ["meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "webex.com"]
