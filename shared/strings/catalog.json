@@ -2096,6 +2096,13 @@
         "mac"
       ]
     },
+    "notes.status.waiting": {
+      "en": "Waiting to be finished",
+      "ru": "Ждёт завершения",
+      "platforms": [
+        "mac"
+      ]
+    },
     "notes.status.writing": {
       "en": "Writing your notes…",
       "ru": "Delia пишет заметки…",

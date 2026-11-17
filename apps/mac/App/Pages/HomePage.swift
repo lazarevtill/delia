@@ -12,7 +12,7 @@ struct HomePage: View {
             VStack(spacing: 0) {
                 ProblemCard(runtime: runtime).padding(.bottom, 8)
                 Recorder(runtime: runtime, library: library).padding(.top, 16)
-                RecentNotes(library: library).padding(.top, 40)
+                RecentNotes(library: library, recording: runtime.feed.summary?.noteID).padding(.top, 40)
             }
             .frame(maxWidth: 520)
             .padding(.horizontal, 32).padding(.top, 16).padding(.bottom, 32)
@@ -182,6 +182,8 @@ private struct ReadyLineView: View {
 /// The five newest notes as plain rows, and All notes.
 private struct RecentNotes: View {
     let library: NotesLibrary
+    /// The recording in progress (`statusText`).
+    let recording: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -199,7 +201,7 @@ private struct RecentNotes: View {
                     HStack(spacing: 12) {
                         Text(row.header.title).lineLimit(1)
                         Spacer(minLength: 12)
-                        Text(String(row.header.startLocal.suffix(5)) + " · " + statusText(row.header)).font(.callout).foregroundStyle(.secondary)
+                        Text(String(row.header.startLocal.suffix(5)) + " · " + statusText(row.header, recording: recording)).font(.callout).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 8).contentShape(Rectangle())
                 }

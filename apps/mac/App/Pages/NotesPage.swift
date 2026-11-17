@@ -4,6 +4,8 @@ import SwiftUI
 /// Notes: every note by day, newest first, headers only (Mac design 6); a click opens the note.
 struct NotesPage: View {
     @Bindable var library: NotesLibrary
+    /// The recording in progress (`statusText`).
+    let recording: String?
     var body: some View {
         // One lookup per list change, so each row is found in constant time and each id gives exactly one row.
         let rows = Dictionary(library.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -19,7 +21,7 @@ struct NotesPage: View {
             ForEach(library.groups) { group in
                 Section(dayTitle(group.day)) {
                     ForEach(group.ids.compactMap { rows[$0] }) { row in
-                        NoteRow(row: row).padding(.vertical, 3).tag(row.id).noteActions(row, library: library)
+                        NoteRow(row: row, recording: recording).padding(.vertical, 3).tag(row.id).noteActions(row, library: library)
                     }
                 }
             }

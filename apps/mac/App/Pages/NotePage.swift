@@ -32,7 +32,7 @@ struct NotePage: View {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         TitleField(runtime: runtime, library: library, header: note.header)
-                        Text(note.header.startLocal + " · " + statusText(note.header)).font(.caption).foregroundStyle(.secondary)
+                        Text(note.header.startLocal + " · " + statusText(note.header, recording: runtime.feed.summary?.noteID)).font(.caption).foregroundStyle(.secondary)
                     }
                     capture(note)
                     transcription(note)

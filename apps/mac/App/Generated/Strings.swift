@@ -1154,6 +1154,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func notesStatusWaiting() -> String {
+        let en = "Waiting to be finished"
+        let ru = "Ждёт завершения"
+        return pick(en, ru)
+    }
+
     static func notesStatusWriting() -> String {
         let en = "Writing your notes…"
         let ru = "Delia пишет заметки…"
