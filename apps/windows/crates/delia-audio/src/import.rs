@@ -110,11 +110,14 @@ pub fn import_file(file: &Path, out: &Path, free_bytes: u64) -> Result<u64, Impo
     if seconds * u64::from(SAMPLE_RATE) * 2 > free_bytes {
         return Err(ImportError::Disk);
     }
-    let (mut channels, mut resampler) = float_output(&reader)?;
+    let (mut channels, mut rate, mut resampler) = float_output(&reader)?;
     let mut writer = WavWriter::create(out)?;
     let (mut mono, mut resampled) = (Vec::new(), Vec::new());
+    // How far the media timeline is written, in 100 ns units.
+    let mut written_to = 0i64;
     loop {
         let mut flags = 0u32;
+        let mut timestamp = 0i64;
         let mut sample = None;
         unsafe {
             reader.ReadSample(
@@ -122,13 +125,13 @@ pub fn import_file(file: &Path, out: &Path, free_bytes: u64) -> Result<u64, Impo
                 0,
                 None,
                 Some(&mut flags),
-                None,
+                Some(&mut timestamp),
                 Some(&mut sample),
             )?
         };
         if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
             // A stream that changes its rate or channels midway is read on at the new ones.
-            (channels, resampler) = float_output(&reader)?;
+            (channels, rate, resampler) = float_output(&reader)?;
         }
         if let Some(sample) = sample {
             let buffer = unsafe { sample.ConvertToContiguousBuffer()? };
@@ -139,16 +142,26 @@ pub fn import_file(file: &Path, out: &Path, free_bytes: u64) -> Result<u64, Impo
             // stays valid until Unlock.
             let floats =
                 unsafe { std::slice::from_raw_parts(data.cast::<f32>(), len as usize / 4) };
+            let frames = floats.len() / channels;
+            // The buffer goes where its time says: after silence for a gap, without what overlaps the sound written.
+            let (silence, skip) = placed(written_to, timestamp, frames, rate);
             mono.clear();
+            mono.resize(silence, 0.0);
             mono.extend(
                 floats
                     .chunks_exact(channels)
+                    .skip(skip)
                     .map(|frame| frame.iter().sum::<f32>() / channels as f32),
             );
             unsafe { buffer.Unlock()? };
+            written_to = written_to.max(timestamp + (frames as i64 * 10_000_000) / i64::from(rate));
             resampled.clear();
             resampler.process(&mono, &mut resampled);
             writer.write(&resampled)?;
+            // A file that does not give its length is held to the free space as it is written.
+            if 44 + 2 * writer.written() as u64 > free_bytes {
+                return Err(ImportError::Disk);
+            }
         }
         if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
             break;
@@ -170,9 +183,21 @@ fn duration_seconds(reader: &IMFSourceReader) -> u64 {
     u64::try_from(&value).map_or(0, |units| units.div_ceil(10_000_000))
 }
 
-/// Sets the first audio stream to 32-bit float, at the file's own rate and channels, and gives its channels and a
-/// resampler from its rate.
-fn float_output(reader: &IMFSourceReader) -> Result<(usize, Resampler), ImportError> {
+/// R3: where a buffer of `frames` frames at `rate` that starts at `start` goes on the media timeline written up to
+/// `written_to`, both in 100 ns units: the frames of silence to put before it, and its own frames to leave out.
+fn placed(written_to: i64, start: i64, frames: usize, rate: u32) -> (usize, usize) {
+    let gap = (i128::from(start - written_to) * i128::from(rate)) as f64 / 10_000_000.0;
+    let gap = gap.round() as i64;
+    if gap > 0 {
+        (gap as usize, 0)
+    } else {
+        (0, (gap.unsigned_abs() as usize).min(frames))
+    }
+}
+
+/// Sets the first audio stream to 32-bit float, at the file's own rate and channels, and gives its channels, its rate
+/// and a resampler from it.
+fn float_output(reader: &IMFSourceReader) -> Result<(usize, u32, Resampler), ImportError> {
     unsafe {
         let wanted: IMFMediaType = MFCreateMediaType()?;
         wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
@@ -184,13 +209,25 @@ fn float_output(reader: &IMFSourceReader) -> Result<(usize, Resampler), ImportEr
         if rate == 0 {
             return Err(ImportError::Unreadable("rate".into()));
         }
-        Ok((channels, Resampler::new(rate)))
+        Ok((channels, rate, Resampler::new(rate)))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ImportError, import_file};
+    use super::{ImportError, import_file, placed};
+
+    // spec: import R3
+    #[test]
+    fn a_buffer_goes_where_its_time_says() {
+        // Sound that starts two seconds in has two seconds of silence before it.
+        assert_eq!(placed(0, 20_000_000, 480, 48_000), (96_000, 0));
+        // One that follows the last goes on at once.
+        assert_eq!(placed(10_000_000, 10_000_000, 480, 48_000), (0, 0));
+        // An encoder's lead-in before zero, and an overlap, are left out, never more than the buffer holds.
+        assert_eq!(placed(0, -210_000, 1024, 48_000), (0, 1008));
+        assert_eq!(placed(10_000_000, 9_000_000, 480, 48_000), (0, 480));
+    }
     use crate::read_wav;
     use crate::resample::tone;
     use std::path::PathBuf;

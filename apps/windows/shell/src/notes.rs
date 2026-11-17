@@ -204,11 +204,14 @@ fn list_item(note: &NoteHeader, waiting: bool) -> NoteListItem {
     }
 }
 
-/// Import R2: `YYYY-MM-DD HH:MM` of `ms` since 1970 in the computer's local time, with the daylight saving time of
-/// that day; the UTC time when Windows cannot convert it.
+/// Import R2: `YYYY-MM-DD HH:MM` of `ms` since 1970 in the computer's local time, by the time zone's rules of that
+/// year, daylight saving time included; the UTC time when Windows cannot convert it.
 pub fn local_stamp_at(ms: i64) -> String {
     use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
-    use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    use windows_sys::Win32::System::Time::{
+        DYNAMIC_TIME_ZONE_INFORMATION, FileTimeToSystemTime, GetDynamicTimeZoneInformation,
+        SystemTimeToTzSpecificLocalTimeEx,
+    };
     // FILETIME counts 100 ns from 1601; 1970 is 11 644 473 600 s later.
     let ticks = (ms.max(0) as u64 + 11_644_473_600_000) * 10_000;
     let file = FILETIME {
@@ -226,10 +229,13 @@ pub fn local_stamp_at(ms: i64) -> String {
         wMilliseconds: 0,
     };
     let (mut utc, mut local) = (blank, blank);
-    // SAFETY: `file` is a valid FILETIME and `utc` and `local` are out parameters the calls fill.
+    // SAFETY: `file` is a valid FILETIME; `zone`, `utc` and `local` are out parameters the calls fill, and the
+    // dynamic zone makes the conversion take the rules of the year it converts.
     let converted = unsafe {
-        FileTimeToSystemTime(&file, &mut utc) != 0
-            && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) != 0
+        let mut zone: DYNAMIC_TIME_ZONE_INFORMATION = std::mem::zeroed();
+        GetDynamicTimeZoneInformation(&mut zone) != u32::MAX
+            && FileTimeToSystemTime(&file, &mut utc) != 0
+            && SystemTimeToTzSpecificLocalTimeEx(&zone, &utc, &mut local) != 0
     };
     let t = if converted { local } else { utc };
     format!(
