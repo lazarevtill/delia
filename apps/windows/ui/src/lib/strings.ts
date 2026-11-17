@@ -2294,4 +2294,70 @@ export const S = {
     const es = "La grabación de esta llamada ya no se conserva.";
     return pick(en, ru, es);
   },
+  exportHighlights(): string {
+    const en = "Highlights";
+    const ru = "Выделенное";
+    const es = "Destacados";
+    return pick(en, ru, es);
+  },
+  notesHighlights(): string {
+    const en = "Highlights";
+    const ru = "Выделенное";
+    const es = "Destacados";
+    return pick(en, ru, es);
+  },
+  notesHighlight(): string {
+    const en = "Highlight this line";
+    const ru = "Выделить эту строку";
+    const es = "Destacar esta línea";
+    return pick(en, ru, es);
+  },
+  notesUnhighlight(): string {
+    const en = "Remove the highlight";
+    const ru = "Снять выделение";
+    const es = "Quitar el destacado";
+    return pick(en, ru, es);
+  },
+  notesHighlightComment(): string {
+    const en = "Comment";
+    const ru = "Комментарий";
+    const es = "Comentario";
+    return pick(en, ru, es);
+  },
+  notesHighlightSave(): string {
+    const en = "Save comment";
+    const ru = "Сохранить комментарий";
+    const es = "Guardar comentario";
+    return pick(en, ru, es);
+  },
+  notesHighlightShow(a0: string): string {
+    const en = "Show {0} in the transcript";
+    const ru = "Показать {0} в расшифровке";
+    const es = "Mostrar {0} en la transcripción";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  marksErrorCommentLong(a0: string): string {
+    const en = "A comment can be at most {0} characters.";
+    const ru = "Комментарий — не длиннее {0} символов.";
+    const es = "Un comentario puede tener como máximo {0} caracteres.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  marksErrorFull(a0: string): string {
+    const en = "A note can have at most {0} highlights.";
+    const ru = "В заметке может быть не больше {0} выделений.";
+    const es = "Una nota puede tener como máximo {0} destacados.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  marksErrorNewer(): string {
+    const en = "A newer version of Delia saved this note's highlights, so this one leaves them as they are.";
+    const ru = "Выделения этой заметки сохранила более новая версия Delia, поэтому эта их не меняет.";
+    const es = "Una versión más reciente de Delia guardó los destacados de esta nota, así que esta los deja como están.";
+    return pick(en, ru, es);
+  },
+  marksErrorSave(a0: string): string {
+    const en = "The highlights could not be saved or read: {0}";
+    const ru = "Не удалось сохранить или прочитать выделения: {0}";
+    const es = "No se pudieron guardar ni leer los destacados: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
 };

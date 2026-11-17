@@ -1,0 +1,94 @@
+// Spec: docs/specs/marks.md
+//! The user's highlights on a ready note's transcript (R1, R2): read, changed one at a time under one lock and saved
+//! before the window hears `marks-changed`; and the marks the export lists (R3).
+
+use crate::notes::{Changed, NotesState};
+use crate::strings::s;
+use delia_core::note::NoteStatus;
+use delia_store::marks_file::{LIMITS, Mark, MarkError, MarksFile};
+use delia_store::notes::NoteStore;
+use delia_store::summary_file::Loaded;
+use serde::Serialize;
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, State};
+
+/// R2: one change of the marks at a time.
+static LOCK: Mutex<()> = Mutex::new(());
+
+/// R1: what the note page shows: its marks, and whether a newer Delia wrote them.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarksView {
+    marks: Vec<Mark>,
+    newer: bool,
+}
+
+#[tauri::command(async)]
+pub fn notes_marks(state: State<NotesState>, id: String) -> Result<MarksView, String> {
+    Ok(match state.notes.store().load_marks(&id) {
+        Ok(Loaded::File(file)) => MarksView {
+            marks: file.marks,
+            newer: false,
+        },
+        Ok(Loaded::None) => MarksView {
+            marks: Vec::new(),
+            newer: false,
+        },
+        Ok(Loaded::Newer) => MarksView {
+            marks: Vec::new(),
+            newer: true,
+        },
+        Err(e) => return Err(s::marks_error_save(&e.to_string())),
+    })
+}
+
+/// R2: highlights the line `line` of the ready note `id`, with `comment`, or takes its highlight off; saved before the
+/// window hears `marks-changed`.
+#[tauri::command(async)]
+pub fn notes_mark(
+    app: AppHandle,
+    state: State<NotesState>,
+    id: String,
+    line: String,
+    marked: bool,
+    comment: Option<String>,
+) -> Result<(), String> {
+    let _held = LOCK.lock().unwrap();
+    let Some(note) = state.notes.get(&id) else {
+        return Err(s::notes_error_gone());
+    };
+    // A line highlighted is one the ready note has now.
+    let start_ms = match note.lines.iter().find(|l| l.id == line) {
+        Some(found) if note.status == NoteStatus::Ready => found.start_ms,
+        _ if !marked => 0,
+        _ => return Err(s::notes_error_changed()),
+    };
+    let store = state.notes.store();
+    let before = match store.load_marks(&id) {
+        Ok(Loaded::File(file)) => file,
+        Ok(Loaded::None) => MarksFile::default(),
+        Ok(Loaded::Newer) => return Err(s::marks_error_newer()),
+        Err(e) => return Err(s::marks_error_save(&e.to_string())),
+    };
+    let after = before
+        .changed(&line, start_ms, marked, comment.as_deref())
+        .map_err(|e| match e {
+            MarkError::CommentLong => {
+                s::marks_error_comment_long(&LIMITS.max_comment_chars.to_string())
+            }
+            MarkError::Full => s::marks_error_full(&LIMITS.max_marks.to_string()),
+        })?;
+    store
+        .save_marks(&id, &after)
+        .map_err(|e| s::marks_error_save(&e.to_string()))?;
+    let _ = app.emit("marks-changed", &Changed { id: &id });
+    Ok(())
+}
+
+/// R3: the marks the export lists; none when the note has none or a newer version wrote them.
+pub(crate) fn exported(store: &NoteStore, id: &str) -> std::io::Result<Vec<Mark>> {
+    Ok(match store.load_marks(id)? {
+        Loaded::File(file) => file.marks,
+        Loaded::None | Loaded::Newer => Vec::new(),
+    })
+}

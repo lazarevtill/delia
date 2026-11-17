@@ -2704,6 +2704,83 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn export_highlights() -> String {
+        let en = "Highlights";
+        let ru = "Выделенное";
+        let es = "Destacados";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_highlights() -> String {
+        let en = "Highlights";
+        let ru = "Выделенное";
+        let es = "Destacados";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_highlight() -> String {
+        let en = "Highlight this line";
+        let ru = "Выделить эту строку";
+        let es = "Destacar esta línea";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_unhighlight() -> String {
+        let en = "Remove the highlight";
+        let ru = "Снять выделение";
+        let es = "Quitar el destacado";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_highlight_comment() -> String {
+        let en = "Comment";
+        let ru = "Комментарий";
+        let es = "Comentario";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_highlight_save() -> String {
+        let en = "Save comment";
+        let ru = "Сохранить комментарий";
+        let es = "Guardar comentario";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_highlight_show(a0: &str) -> String {
+        let en = "Show {0} in the transcript";
+        let ru = "Показать {0} в расшифровке";
+        let es = "Mostrar {0} en la transcripción";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn marks_error_comment_long(a0: &str) -> String {
+        let en = "A comment can be at most {0} characters.";
+        let ru = "Комментарий — не длиннее {0} символов.";
+        let es = "Un comentario puede tener como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn marks_error_full(a0: &str) -> String {
+        let en = "A note can have at most {0} highlights.";
+        let ru = "В заметке может быть не больше {0} выделений.";
+        let es = "Una nota puede tener como máximo {0} destacados.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn marks_error_newer() -> String {
+        let en = "A newer version of Delia saved this note's highlights, so this one leaves them as they are.";
+        let ru = "Выделения этой заметки сохранила более новая версия Delia, поэтому эта их не меняет.";
+        let es = "Una versión más reciente de Delia guardó los destacados de esta nota, así que esta los deja como están.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn marks_error_save(a0: &str) -> String {
+        let en = "The highlights could not be saved or read: {0}";
+        let ru = "Не удалось сохранить или прочитать выделения: {0}";
+        let es = "No se pudieron guardar ni leer los destacados: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

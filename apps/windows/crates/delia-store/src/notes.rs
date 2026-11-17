@@ -1,6 +1,7 @@
 // Spec: docs/specs/note.md
 //! The note store: one folder per note in `<data>/notes`, holding `note.json` and the call's audio (R5 to R8).
 
+use crate::marks_file::MarksFile;
 use crate::meeting_file::MeetingFile;
 use crate::note_file::{parse_note, valid_id, write_note};
 use crate::summary_file::{Loaded, SummaryFile};
@@ -195,6 +196,17 @@ impl NoteStore {
     /// People R2: the note's meeting file, read as the summary file is.
     pub fn load_meeting(&self, id: &str) -> io::Result<Loaded<MeetingFile>> {
         self.load_side(id)
+    }
+
+    /// Marks R1: the note's marks file, read as the summary file is: none when missing, one this version cannot read
+    /// set aside, one a newer version wrote left alone.
+    pub fn load_marks(&self, id: &str) -> io::Result<Loaded<MarksFile>> {
+        self.load_side(id)
+    }
+
+    /// Marks R1: writes the note's marks file whole, refused as the summary file's save is.
+    pub fn save_marks(&self, id: &str, file: &MarksFile) -> io::Result<()> {
+        self.save_side(id, file)
     }
 
     /// People R2: the note's meeting file for a reader that changes nothing.
