@@ -2389,6 +2389,20 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn summary_open_mail() -> String {
+        let en = "Open in mail app";
+        let ru = "Открыть в почте";
+        let es = "Abrir en el correo";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_open_mail_long() -> String {
+        let en = "The email is too long for a mail link: its text is on the clipboard to paste.";
+        let ru = "Письмо слишком длинное для почтовой ссылки: его текст скопирован, вставьте его.";
+        let es = "El correo es demasiado largo para un enlace: su texto está en el portapapeles para pegarlo.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn settings_fillers() -> String {
         let en = "Hide filler words in transcripts";
         let ru = "Скрывать слова-паразиты в расшифровках";

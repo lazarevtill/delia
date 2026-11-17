@@ -3502,6 +3502,22 @@
         "windows"
       ]
     },
+    "summary.open-mail": {
+      "en": "Open in mail app",
+      "ru": "Открыть в почте",
+      "es": "Abrir en el correo",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.open-mail.long": {
+      "en": "The email is too long for a mail link: its text is on the clipboard to paste.",
+      "ru": "Письмо слишком длинное для почтовой ссылки: его текст скопирован, вставьте его.",
+      "es": "El correo es demasiado largo para un enlace: su texto está en el portapapeles para pegarlo.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "settings.fillers": {
       "en": "Hide filler words in transcripts",
       "ru": "Скрывать слова-паразиты в расшифровках",
