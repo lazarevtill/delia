@@ -1,0 +1,81 @@
+{
+  "rules": [
+    "R21"
+  ],
+  "subjectLabels": [
+    "subject",
+    "тема",
+    "asunto"
+  ],
+  "cases": [
+    {
+      "name": "the subject line goes to the subject, the rest to the body, addresses to the recipients",
+      "text": "Subject: Release on Friday\n\nThanks, everyone.\nWe ship on Friday.",
+      "people": [
+        "Ana Ruiz",
+        "bob@example.com",
+        " cy@example.org "
+      ],
+      "maxChars": 2000,
+      "expected": {
+        "url": "mailto:bob%40example.com,cy%40example.org?subject=Release%20on%20Friday&body=Thanks%2C%20everyone.%0AWe%20ship%20on%20Friday.",
+        "cut": false
+      }
+    },
+    {
+      "name": "a Russian subject label",
+      "text": "Тема: Релиз\nСпасибо!",
+      "people": [],
+      "maxChars": 2000,
+      "expected": {
+        "url": "mailto:?subject=%D0%A0%D0%B5%D0%BB%D0%B8%D0%B7&body=%D0%A1%D0%BF%D0%B0%D1%81%D0%B8%D0%B1%D0%BE!",
+        "cut": false
+      }
+    },
+    {
+      "name": "no subject line: all of it is the body",
+      "text": "Thanks, everyone.",
+      "people": [
+        "Ana Ruiz"
+      ],
+      "maxChars": 2000,
+      "expected": {
+        "url": "mailto:?subject=&body=Thanks%2C%20everyone.",
+        "cut": false
+      }
+    },
+    {
+      "name": "too long for a mail link: the body is left out",
+      "text": "Subject: Hi\n\nword word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+      "people": [],
+      "maxChars": 60,
+      "expected": {
+        "url": "mailto:?subject=Hi",
+        "cut": true
+      }
+    },
+    {
+      "name": "recipients too long even without the body: they go too",
+      "text": "Subject: Hi\n\nThanks.",
+      "people": [
+        "aaaaaaaaaa@example.com",
+        "bbbbbbbbbb@example.com"
+      ],
+      "maxChars": 40,
+      "expected": {
+        "url": "mailto:?subject=Hi",
+        "cut": true
+      }
+    },
+    {
+      "name": "a subject too long for any link: an empty draft",
+      "text": "Subject: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\nThanks.",
+      "people": [],
+      "maxChars": 30,
+      "expected": {
+        "url": "mailto:",
+        "cut": true
+      }
+    }
+  ]
+}

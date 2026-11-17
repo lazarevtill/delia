@@ -131,7 +131,7 @@ struct CaptureHardwareTests {
             let before = try await session.snapshot()
             try #require(before.allSatisfy { $0.connected && $0.packets > 0 },
                 "Both sources must open and supply actual packets; check permissions/devices: \(sourceState(before))")
-            await session.pause()
+            try await session.pause(at: mach_continuous_time())
             try #require(try await session.snapshot().allSatisfy { !$0.connected })
             var pauseStarts: [CaptureSource: Int] = [:]
             for source in CaptureSource.allCases {

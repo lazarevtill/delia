@@ -297,7 +297,7 @@ static func recoveryFlushFallsBackOnlyWhenUnsupported(code: POSIXErrorCode) thro
     #expect(attempts.value == 2)
     try await Task.sleep(for: .milliseconds(30))
     #expect(attempts.value == 2, "no repeated worker while the OS call is still blocked")
-    await session.pause()
+    try await session.pause(at: mach_continuous_time())
     try await session.resume()
     let click = mach_continuous_time()
     let result = try await session.stop(at: click)
@@ -446,7 +446,7 @@ static func until(_ predicate: () async throws -> Bool) async throws {
     }
     try #require(await session.start())
     try #require(try await session.snapshot().allSatisfy(\.connected))
-    let pause = Task { await session.pause() }
+    let pause = Task { try await session.pause(at: mach_continuous_time()) }
     try await until { barrier.entered }
     var sample: Float = 0.5, time = AudioTimeStamp()
     withUnsafeMutablePointer(to: &sample) { p in
@@ -459,7 +459,7 @@ static func until(_ predicate: () async throws -> Bool) async throws {
     let stop = Task { try await session.stop(at: click) }
     try await until { await session.queuedTransitionsForTest() >= 2 }
     try await Task.sleep(for: .milliseconds(30))
-    barrier.release(); await pause.value; try await resume.value
+    barrier.release(); try await pause.value; try await resume.value
     let result = try await stop.value
     #expect(result.samples == clock.position(click))
     #expect(result.sources.first { $0.info.kind == .system }?.packets == 0, "both producers stop before the blocked microphone close")
@@ -474,7 +474,7 @@ static func until(_ predicate: () async throws -> Bool) async throws {
     await session.useOpening { source, _, _, _ in try syntheticHandle(source) }
     try #require(await session.start())
     let first = try await session.snapshot()
-    await session.pause()
+    try await session.pause(at: mach_continuous_time())
     let before = try await session.live(.system)
     try await Task.sleep(for: .milliseconds(20))
     let during = try await session.live(.system)
@@ -677,7 +677,7 @@ static func failedHALCleanupKeepsTheSourceLease(operation: HALCleanupFailure.Ope
     calls.addListener = { _, _, _, _ in additions.increment(); return additions.value == 3 ? -778 : noErr }
     calls.removeListener = { _, _, _, _ in noErr }
     await session.useDefaultListeners(calls)
-    try #require(await session.start()); await session.pause()
+    try #require(await session.start()); try await session.pause(at: mach_continuous_time())
     do { try await session.resume(); Issue.record("Resume must propagate the failed listener installation") }
     catch let error as HALFailure { #expect(error.status == -778) }
     #expect(openings.value == 2)
@@ -806,7 +806,7 @@ final class FinalizationFailureForTest: @unchecked Sendable {
         if openings.value == 2 { throw HALFailure(status: -778) }
         return try syntheticHandle(source)
     }
-    try #require(await session.start()); await session.pause()
+    try #require(await session.start()); try await session.pause(at: mach_continuous_time())
     #expect(try await !session.resume())
     #expect(try await session.snapshot().allSatisfy { !$0.connected })
     #expect(try await session.resume())
@@ -832,10 +832,10 @@ final class FinalizationFailureForTest: @unchecked Sendable {
         return handles[source]!
     }
     try #require(await session.start())
-    await session.pause()
+    try await session.pause(at: mach_continuous_time())
     let resume = Task { try await session.resume() }
     try await until { barriers.values.allSatisfy(\.entered) }
-    await session.pause()
+    try await session.pause(at: mach_continuous_time())
     for barrier in barriers.values { barrier.release() }
     #expect(try await !resume.value, "a later Pause must invalidate the pending Resume")
     try await until {
@@ -909,7 +909,7 @@ final class FinalizationFailureForTest: @unchecked Sendable {
     let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
     let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(), name: "test", permitted: [.microphone]) { _ in }
     await session.useOpening { source, _, _, _ in try syntheticHandle(source) }
-    try #require(await session.start()); await session.pause()
+    try #require(await session.start()); try await session.pause(at: mach_continuous_time())
     await session.setPermissions([])
     #expect(try await !session.resume(), "no source may reopen, so Resume must not report success")
     #expect(try await session.snapshot().allSatisfy { !$0.connected })
@@ -1076,7 +1076,7 @@ final class OpeningsForTest: @unchecked Sendable {
     try await session.defaultChangedForTest(source: .microphone) // a chosen microphone does not follow the default
     let after = try await microphone()
     #expect(after.connected && after.generation == chosen.generation && openings.preferred.count == 3)
-    await session.pause()
+    try await session.pause(at: mach_continuous_time())
     try await session.setPreferredMicrophone(uid: nil)
     #expect(openings.preferred.count == 3)
     #expect(try await session.resume())
@@ -1135,12 +1135,12 @@ final class OpeningsForTest: @unchecked Sendable {
     #expect(await session.start())
     let changed = Task { try await session.deviceListChangedForTest() }
     try await until { lookups.value >= 1 }
-    let pause = Task { await session.pause(); paused.increment() }
+    let pause = Task { try await session.pause(at: mach_continuous_time()); paused.increment() }
     try await until { paused.value == 1 }
     let result = try await session.stop(at: mach_continuous_time())
     #expect(result.isComplete && stall.entered)
     stall.release()
-    _ = try? await changed.value; await pause.value
+    _ = try? await changed.value; try await pause.value
 }
 
 // A lookup slower than the open deadline is still acted on when it answers: the chosen microphone takes over.

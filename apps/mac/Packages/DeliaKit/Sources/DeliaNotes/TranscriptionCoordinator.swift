@@ -15,7 +15,9 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
 @MainActor public final class TranscriptionCoordinator {
     public let store:NoteStore,pool:DecoderPool
     private var parameters:RunParameters
-    private let liveConfig:LiveParameters,budget:Int64
+    private let liveConfig:LiveParameters
+    /// The ready-audio budget of the sweep after a run's ready save (recording R31).
+    let budget:Int64
     private let download:ModelWorkQueue.Action,cancelDownload:@Sendable(String)async->Void,loader:ModelLoader
     /// The diarizer's model set: a run that needs it waits for it before decoding anything.
     private let diarizerSet:String

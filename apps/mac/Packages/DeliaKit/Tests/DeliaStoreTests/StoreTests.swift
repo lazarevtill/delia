@@ -237,9 +237,6 @@ private func readyAudio(_ store: NoteStore, startMs: Int64, status: NoteStatus =
     failures.remaining.withLock { $0 = 1 }
     await #expect(throws: POSIXError.self) { try await store.finishRun(token, transcript: built, detected: .und) }
     #expect(try await store.load(id) == running, "a failed final save leaves the run processing")
-    var ready = running; ready.header.status = .ready
-    failures.remaining.withLock { $0 = 1 }
-    await #expect(throws: POSIXError.self) { try await store.saveReadyThenSweep(ready, budget: 0) }
     for note in [older, id] { #expect(try names(store.folder(note)).contains("mic.wav"), "nothing is swept after a failed save") }
     let saved = try await store.finishRun(token, transcript: built, detected: .und)
     #expect(saved.header.status == .ready)

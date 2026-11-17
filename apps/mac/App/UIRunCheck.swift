@@ -218,7 +218,7 @@ struct UICheckConfig: Decodable {
         guard var recording = runtime.library.selected, recording.header.id == last else { throw UICheckFailure.step("scroll-note") }
         // The note is shown as the one recording, so the page offers Jump to live while the reader is above the bottom.
         recording.header.status = .recording
-        runtime.feed.noteChanged(recording)
+        runtime.feed.noteChanged(recording, starts: true)
         try require(viewport.contentHeight > viewport.visible.height + 100, "scroll-tall")
         // The reader scrolls to line 2 with a 15-point offset, through the app's own scroll controller.
         guard let row2 = viewport.frames["l2"] else { throw UICheckFailure.step("scroll-row") }
@@ -262,7 +262,7 @@ struct UICheckConfig: Decodable {
         try await until("return") { viewport.restoreGeneration > left && viewport.pending == nil && viewport.frames["l2"] != nil }
         await frame()
         try require(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && placed("l2", before), "return-anchor")
-        runtime.feed.noteChanged(recording) // the note read again is the recording one again
+        runtime.feed.noteChanged(recording, starts: true) // the note read again is the recording one again
         // Jump to live, pressed through the button's own accessibility action, returns to the bottom and hides itself.
         guard let w = window() else { throw UICheckFailure.step("jump-window") }
         try require(pressAccessibilityElement(w, label: S.notesJumpToLive()), "jump-press")
@@ -299,7 +299,7 @@ struct UICheckConfig: Decodable {
         // The live transcript stopped on a failure while this note records: one sentence, never the code.
         guard var recording = runtime.library.selected else { throw UICheckFailure.step("live-note") }
         recording.header.status = .recording
-        runtime.feed.noteChanged(recording); runtime.feed.liveWarning("live-save-failed")
+        runtime.feed.noteChanged(recording, starts: true); runtime.feed.liveWarning("live-save-failed")
         try await until("live-stopped") { UIRunCheckRules.shows(nodes(), S.noteLiveStopped()) }
         try require(!UIRunCheckRules.shows(nodes(), "live-save-failed"), "live-code")
         runtime.feed.ended()

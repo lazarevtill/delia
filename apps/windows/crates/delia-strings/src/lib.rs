@@ -2389,6 +2389,76 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn summary_open_mail() -> String {
+        let en = "Open in mail app";
+        let ru = "Открыть в почте";
+        let es = "Abrir en el correo";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_open_mail_long() -> String {
+        let en = "The email is too long for a mail link: its text is on the clipboard to paste.";
+        let ru = "Письмо слишком длинное для почтовой ссылки: его текст скопирован, вставьте его.";
+        let es = "El correo es demasiado largo para un enlace: su texto está en el portapapeles para pegarlo.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_retention() -> String {
+        let en = "Recordings' audio";
+        let ru = "Аудио записей";
+        let es = "Audio de las grabaciones";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_retention_detail() -> String {
+        let en = "Delia keeps each call's audio so you can play it or transcribe it again; when a limit is reached, the oldest audio goes first. Notes and transcripts always stay.";
+        let ru = "Delia хранит аудио звонков, чтобы их можно было прослушать или расшифровать заново; когда предел достигнут, первым удаляется самое старое аудио. Заметки и расшифровки остаются всегда.";
+        let es = "Delia guarda el audio de cada llamada para que puedas escucharlo o transcribirlo de nuevo; cuando se alcanza un límite, se borra primero el más antiguo. Las notas y transcripciones siempre se quedan.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_retention_budget() -> String {
+        let en = "Keep up to";
+        let ru = "Хранить не больше";
+        let es = "Guardar hasta";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_retention_default(a0: &str) -> String {
+        let en = "{0} (default)";
+        let ru = "{0} (по умолчанию)";
+        let es = "{0} (predeterminado)";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn settings_retention_gb(a0: &str) -> String {
+        let en = "{0} GB";
+        let ru = "{0} ГБ";
+        let es = "{0} GB";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn settings_retention_days() -> String {
+        let en = "Delete audio older than";
+        let ru = "Удалять аудио старше";
+        let es = "Borrar el audio de más de";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_retention_never() -> String {
+        let en = "Never";
+        let ru = "Никогда";
+        let es = "Nunca";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_retention_days_count(a0: &str) -> String {
+        let en = "{0} days";
+        let ru = "{0} дней";
+        let es = "{0} días";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

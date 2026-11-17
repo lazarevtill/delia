@@ -48,14 +48,6 @@ public func readWav(_ url: URL, offset: Int, count: Int) throws -> [Float] {
     return samples
 }
 
-/// How many whole samples the WAV at `url` holds: to the end of its data, whatever the header says (R14).
-public func wavSampleCount(_ url: URL) throws -> Int {
-    let file = try FileHandle(forReadingFrom: url)
-    // The handle is read-only: a failed close cannot lose data, and the samples are already read.
-    defer { try? file.close() }
-    return try open(file)
-}
-
 /// Checks the header and returns how many whole samples follow it.
 private func open(_ file: FileHandle) throws -> Int {
     let size = try file.seekToEnd()
