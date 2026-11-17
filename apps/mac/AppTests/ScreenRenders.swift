@@ -160,6 +160,26 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 
     rest.library.selection = .page(.notes)
     try await shoot(window(rest), "10-notes", to: folder)
+    // Search (search R1, R2): a word found in a transcript and My notes, a day set, and the day filter's popover, opened
+    // through its button's own accessibility press.
+    rest.search.query = "pricing"; rest.search.from = "2026-11-07"
+    await rest.search.run()
+    // Back from a note, as a person comes back to Notes: a window's first frame can draw the toolbar's field still empty.
+    try await shoot(window(rest), "10a-notes-search", to: folder, act: { _ in
+        rest.library.selection = .note(rest.library.rows[0].id); try await settle(10)
+        rest.library.selection = .page(.notes); try await settle(10); return []
+    })
+    rest.search.query = "zebra"; await rest.search.run()
+    try await shoot(window(rest), "10b-notes-search-none", to: folder)
+    rest.search.clear(); rest.search.from = "2026-11-07"; await rest.search.run()
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    try await shoot(window(rest), "10c-notes-days", to: folder, act: { w in
+        #expect(pressAccessibilityElement(w, label: S.notesSearchDays()))
+        try await settle(20)
+        return NSApp.windows.filter { $0 !== w && $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
+    })
+    rest.search.clear(); await rest.search.run()
     await rest.library.select(try #require(rest.library.rows.first).id)
     try await settle(10)
     try await shoot(window(rest), "11-note", to: folder)

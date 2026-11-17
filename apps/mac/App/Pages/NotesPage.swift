@@ -1,14 +1,18 @@
 import DeliaStore
 import SwiftUI
 
-/// Notes: every note by day, newest first, headers only (Mac design 6); a click opens the note.
+/// Notes: every note by day, newest first, headers only (Mac design 6); a click opens the note. The toolbar's search field
+/// and day filter narrow it to the notes that match, each with the first line a word was found in (search R1, R2).
 struct NotesPage: View {
     @Bindable var library: NotesLibrary
+    @Bindable var search: NoteSearch
     /// The recording in progress (`statusText`).
     let recording: String?
+    @State private var daysShown = false
     var body: some View {
         // One lookup per list change, so each row is found in constant time and each id gives exactly one row.
         let rows = Dictionary(library.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let matches = search.matches
         List(selection: Binding<String?>(get: { nil }, set: { if let id = $0 { library.selection = .note(id) } })) {
             // A failed listing is not an empty library.
             if library.listFailed {
@@ -16,12 +20,27 @@ struct NotesPage: View {
                 Button(S.notesActionRetry()) { Task { await library.reload() } }.accessibilityHint(S.notesErrorList())
             } else if library.rows.isEmpty {
                 Text(S.homeNoNotes()).foregroundStyle(.secondary)
+            } else if search.tooLong {
+                Text(S.notesSearchLong(String(search.limits.queryMaxChars))).foregroundStyle(.secondary)
+            } else if matches?.isEmpty == true {
+                Text(S.notesSearchNone()).foregroundStyle(.secondary)
+                Button(S.notesSearchClear()) { search.clear() }
             }
             // groupByDay joins every note of a day under one section, so a day never has two.
             ForEach(library.groups) { group in
-                Section(dayTitle(group.day)) {
-                    ForEach(group.ids.compactMap { rows[$0] }) { row in
-                        NoteRow(row: row, recording: recording).padding(.vertical, 3).tag(row.id).noteActions(row, library: library)
+                let shown = group.ids.filter { matches?.contains($0) ?? true }.compactMap { rows[$0] }
+                if !shown.isEmpty {
+                    Section(dayTitle(group.day)) {
+                        ForEach(shown) { row in
+                            VStack(alignment: .leading, spacing: 2) {
+                                NoteRow(row: row, recording: recording)
+                                if let snippet = search.snippets[row.id] {
+                                    Text(snippet).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                            .padding(.vertical, 3).tag(row.id).noteActions(row, library: library)
+                        }
                     }
                 }
             }
@@ -29,7 +48,39 @@ struct NotesPage: View {
         }
         .listStyle(.inset)
         .navigationTitle(S.appName())
-        .toolbar { Button(S.noteNew(), systemImage: "square.and.pencil") { Task { await library.newNote() } } }
+        .searchable(text: $search.query, prompt: S.notesSearch())
+        .toolbar {
+            Button(S.noteNew(), systemImage: "square.and.pencil") { Task { await library.newNote() } }
+            Button(S.notesSearchDays(), systemImage: search.from == nil && search.to == nil ? "calendar" : "calendar.badge.checkmark") {
+                daysShown.toggle()
+            }
+            .popover(isPresented: $daysShown, arrowEdge: .bottom) { DayFilter(search: search) }
+        }
+    }
+}
+
+/// The filter's first and last day (search R2), each off until it is turned on, and Clear, which also empties the search
+/// field.
+private struct DayFilter: View {
+    let search: NoteSearch
+    var body: some View {
+        Form {
+            day(S.notesSearchFrom(), \.from)
+            day(S.notesSearchTo(), \.to)
+            Button(S.notesSearchClear()) { search.clear() }.disabled(!search.isSet)
+        }
+        .formStyle(.grouped).frame(width: 320).fixedSize(horizontal: false, vertical: true)
+    }
+    private func day(_ title: String, _ key: ReferenceWritableKeyPath<NoteSearch, String?>) -> some View {
+        HStack {
+            Toggle(title, isOn: Binding(get: { search[keyPath: key] != nil },
+                                        set: { search[keyPath: key] = $0 ? dayParser.string(from: .now) : nil }))
+            Spacer()
+            DatePicker(title, selection: Binding(get: { search[keyPath: key].flatMap { dayParser.date(from: $0) } ?? .now },
+                                                 set: { search[keyPath: key] = dayParser.string(from: $0) }),
+                       displayedComponents: .date)
+                .labelsHidden().disabled(search[keyPath: key] == nil)
+        }
     }
 }
 

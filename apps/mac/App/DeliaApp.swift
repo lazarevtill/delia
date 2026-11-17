@@ -22,6 +22,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let transcription: TranscriptionApp
     /// The notes list (headers only) and what the menu knows of the recording.
     let library: NotesLibrary
+    /// The Notes list's search and day filter (search R1, R2).
+    let search: NoteSearch
     let feed: RecordingFeed
     let ui = UIState()
     let settingsWork = SettingsWork()
@@ -48,12 +50,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     private(set) lazy var hotKeys = HotKey.Registry { [unowned self] in toggleRecording(self, library) }
     private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
-                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
+                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, search: NoteSearch, feed: RecordingFeed,
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
-        self.transcription = transcription; self.library = library; self.feed = feed
+        self.transcription = transcription; self.library = library; self.search = search; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
         self.appSettings = appSettings; self.shortcuts = shortcuts; self.retention = retention; self.microphones = microphones; self.login = login
         self.detection = detection; self.synthetic = synthetic
@@ -113,6 +115,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 settings: settings, speech: Data(contentsOf: speech), manifestData: Data(contentsOf: manifest), transfer: bundled("net"),
                 storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup, reconcileModels: !synthetic)
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
+            let notesConfig: NotesConfig
+            do { notesConfig = try bundled("notes") } catch { throw StartupFailure.checkConfiguration }
+            let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) })
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
             let liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
@@ -137,7 +142,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
-                              transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
+                              transcription: transcription, library: library, search: search, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
                               microphones: microphones, login: login, detection: detection, synthetic: synthetic)
         } catch {

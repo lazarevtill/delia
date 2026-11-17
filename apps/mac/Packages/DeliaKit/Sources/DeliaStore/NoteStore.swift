@@ -107,6 +107,13 @@ public actor NoteStore {
             throw NoteFileError.invalid
         }
     }
+    /// The note as its file holds it, read off the actor and changing nothing, not even an invalid file's quarantine: for
+    /// search, which reads many notes and must never hold a save (search R1). Atomic writes let it read beside them.
+    public nonisolated func read(_ id: String) throws -> StoredNote {
+        let note = try NoteCodec.decode(Data(contentsOf: folder(id).appending(path: "note.json")))
+        guard note.header.id == id else { throw NoteFileError.invalid }
+        return note
+    }
     private nonisolated func readHeader(_ folder: URL) throws -> NoteHeader {
         let file = try FileHandle(forReadingFrom: folder.appending(path: "note.json"))
         defer { try? file.close() }

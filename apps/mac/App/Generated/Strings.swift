@@ -1443,6 +1443,55 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesSearch() -> String {
+        let en = "Search notes"
+        let ru = "Поиск по заметкам"
+        let es = "Buscar notas"
+        return pick(en, ru, es)
+    }
+
+    static func notesSearchFrom() -> String {
+        let en = "From"
+        let ru = "С"
+        let es = "Desde"
+        return pick(en, ru, es)
+    }
+
+    static func notesSearchTo() -> String {
+        let en = "To"
+        let ru = "По"
+        let es = "Hasta"
+        return pick(en, ru, es)
+    }
+
+    static func notesSearchClear() -> String {
+        let en = "Clear"
+        let ru = "Сбросить"
+        let es = "Limpiar"
+        return pick(en, ru, es)
+    }
+
+    static func notesSearchNone() -> String {
+        let en = "No notes match."
+        let ru = "Подходящих заметок нет."
+        let es = "Ninguna nota coincide."
+        return pick(en, ru, es)
+    }
+
+    static func notesSearchLong(_ a0: String) -> String {
+        let en = "The search is too long: at most {0} characters."
+        let ru = "Запрос слишком длинный: не больше {0} символов."
+        let es = "La búsqueda es demasiado larga: como máximo {0} caracteres."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func notesSearchDays() -> String {
+        let en = "Filter by day"
+        let ru = "Отбор по дням"
+        let es = "Filtrar por día"
+        return pick(en, ru, es)
+    }
+
     static func settingsRetention() -> String {
         let en = "Recordings' audio"
         let ru = "Аудио записей"

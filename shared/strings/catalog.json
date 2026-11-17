@@ -3446,7 +3446,8 @@
       "ru": "Поиск по заметкам",
       "es": "Buscar notas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search.person": {
@@ -3470,7 +3471,8 @@
       "ru": "С",
       "es": "Desde",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search.to": {
@@ -3478,7 +3480,8 @@
       "ru": "По",
       "es": "Hasta",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search.clear": {
@@ -3486,7 +3489,8 @@
       "ru": "Сбросить",
       "es": "Limpiar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search.none": {
@@ -3494,7 +3498,8 @@
       "ru": "Подходящих заметок нет.",
       "es": "Ninguna nota coincide.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.search.long": {
@@ -3502,7 +3507,16 @@
       "ru": "Запрос слишком длинный: не больше {0} символов.",
       "es": "La búsqueda es demasiado larga: como máximo {0} caracteres.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "notes.search.days": {
+      "en": "Filter by day",
+      "ru": "Отбор по дням",
+      "es": "Filtrar por día",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.open-mail": {

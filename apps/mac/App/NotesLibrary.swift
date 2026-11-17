@@ -72,6 +72,9 @@ import Observation
     }
     /// Set by the app: the note the page shows is handed to the transcription's model.
     var didSelect: (StoredNote) -> Void = { _ in }
+    /// Set by the search: a note's text may have changed (its id), and whether the list changed as a search shows it: a
+    /// listing, a note added or gone, renamed, moved to another start or changing status (search R2).
+    @ObservationIgnored var changed: (_ id: String?, _ listed: Bool) -> Void = { _, _ in }
     private let store: NoteStore
     private let load: (String) async throws -> StoredNote
     private let list: () async throws -> NoteListing
@@ -95,6 +98,7 @@ import Observation
         rows = listing.notes; unreadable = listing.unreadable; listFailed = false
         for change in changes { _ = apply(change) }
         regroup()
+        changed(nil, true)
     }
     private func regroup() { groups = groupByDay(rows.map { ($0.id, $0.header.startLocal) }) }
 
@@ -124,7 +128,16 @@ import Observation
     func audioKeptChanged(_ id: String, _ kept: Bool) { publish(.audio(id, kept)) }
     private func publish(_ change: Change) {
         duringListing?.append(change)
+        let listed: (String, Bool)?
+        switch change {
+        case .changed(let note):
+            let old = rows.first { $0.id == note.header.id }?.header, new = note.header
+            listed = (new.id, old.map { $0.title != new.title || $0.status != new.status || $0.startLocal != new.startLocal } ?? true)
+        case .removed(let id): listed = (id, true)
+        case .audio: listed = nil
+        }
         if apply(change) { regroup() }
+        if let listed { changed(listed.0, listed.1) }
     }
     /// Applies one change to the rows and the selection; true when the grouping must be computed again.
     private func apply(_ change: Change) -> Bool {
