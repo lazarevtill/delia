@@ -70,6 +70,28 @@ private func hasAudio(_ store: NoteStore, _ start: Int64) throws -> Bool {
     #expect(try !hasAudio(store, old) && !relaunched.appSettings.value.retentionUnknown)
 }
 
+// The file set aside, and saying so could not be written: the next launch finds no `settings.json` beside the set-aside
+// one and still sweeps nothing; with neither file, a first launch sweeps by the defaults.
+// spec: recording R28 R43
+@MainActor @Test(.timeLimit(.minutes(1))) func aSetAsideFileWithNoSettingsBesideItStillSweepsNothing() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    try Data(#"{"version": 1, "launchAtLoginRegistered": "broken"}"#.utf8).write(to: file)
+    let failing = try AppRuntime(dir: dir, reconcileModels: false, settingsWrite: { _, _ in throw POSIXError(.EIO) })
+    let store = failing.recording.store, old = nowMs() - 40 * day
+    try await note(store, start: old, .ready)
+    let wav = try FileHandle(forWritingTo: store.folder(String(old)).appending(path: "mic.wav"))
+    try wav.truncate(atOffset: 3 << 30); try wav.close()
+    try await Task.sleep(for: .milliseconds(100)) // the marker's save has failed
+    #expect(!FileManager.default.fileExists(atPath: file.path) && FileManager.default.fileExists(atPath: file.path + ".bad"))
+    let relaunched = try AppRuntime(dir: dir, reconcileModels: false)
+    #expect(relaunched.appSettings.value.retentionUnknown)
+    try await relaunched.recording.launch()
+    #expect(try hasAudio(store, old))
+    let fresh = try tempDir(); defer { try? FileManager.default.removeItem(at: fresh.root) }
+    #expect(!AppSettings(dir: fresh).value.retentionUnknown)
+}
+
 // spec: recording R43
 @MainActor @Test(.timeLimit(.minutes(1))) func aChoiceIsSavedThenSweepsOnlyReadyAudioAndKeepsEveryNote() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

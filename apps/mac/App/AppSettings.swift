@@ -27,7 +27,8 @@ struct MacSettings: Codable, Equatable, Sendable {
     var audioBudgetGb: Int?
     var keepAudioDays: Int?
     /// A file that could not be read was set aside, so the audio choices it held are unknown: nothing is swept until the
-    /// user saves them again in Settings (recording R43). Written at once, so a later launch keeps it.
+    /// user saves them again in Settings (recording R43). Written at once, and taken again from a set-aside file with no
+    /// `settings.json` beside it, so a later launch keeps it also when that write failed.
     var retentionUnknown = false
     init() {}
     private enum CodingKeys: String, CodingKey {
@@ -114,6 +115,10 @@ struct MacSettings: Codable, Equatable, Sendable {
                 log.error("settings-unreadable \((error as NSError).code, privacy: .public)")
                 writable = false
             }
+        } else if FileManager.default.fileExists(atPath: file.path + ".bad") {
+            // A file was set aside and the save saying so never landed, as when it failed or Delia quit first: its audio
+            // choices are still unknown. With neither file, this is a first launch, and the defaults hold.
+            loaded.retentionUnknown = true
         }
         value = loaded; self.writable = writable
         // Before any sweep can read it: the defaults with the audio choices unknown, so no later launch sweeps by the
