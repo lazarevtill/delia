@@ -372,6 +372,21 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(try Data(contentsOf: file) == before)
 }
 
+// spec: recording R32: a note already queued for re-transcription, or being re-transcribed, is processing, so a second
+// Transcribe Again is refused and changes nothing
+@Test func aSecondTranscribeAgainOfAQueuedNoteIsRefused() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let id = try await savedNote(store, status: .ready).header.id
+    let (_, queued) = try await store.beginRun(id, generation: "first", purpose: .retranscribe(.ru), length: recordedSampleCount)
+    do {
+        _ = try await store.beginRun(id, generation: "second", purpose: .retranscribe(.auto), length: recordedSampleCount)
+        Issue.record("a queued note was accepted again")
+    } catch RunStoreError.invalidState {}
+    #expect(try await store.load(id) == queued)
+}
+
 // spec: recording R32
 @Test func missingRecordedSourcePreservesTranscript() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))

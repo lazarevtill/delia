@@ -728,6 +728,12 @@ enum S {
         return pick(en, ru)
     }
 
+    static func noteChanged() -> String {
+        let en = "This note changed in the meantime; try again."
+        let ru = "Заметка за это время изменилась; попробуйте ещё раз."
+        return pick(en, ru)
+    }
+
     static func noteActionFailed() -> String {
         let en = "Delia couldn't do that just now; try again in a moment."
         let ru = "Delia не смогла сделать это сейчас; попробуйте ещё раз чуть позже."

@@ -1588,6 +1588,13 @@
         "mac"
       ]
     },
+    "note.changed": {
+      "en": "This note changed in the meantime; try again.",
+      "ru": "Заметка за это время изменилась; попробуйте ещё раз.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "note.action.failed": {
       "en": "Delia couldn't do that just now; try again in a moment.",
       "ru": "Delia не смогла сделать это сейчас; попробуйте ещё раз чуть позже.",

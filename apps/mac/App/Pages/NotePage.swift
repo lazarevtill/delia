@@ -160,7 +160,7 @@ struct NotePage: View {
     private func act(_ work: @escaping @MainActor () async throws -> Void) {
         Task {
             do { try await work(); runtime.ui.noteMessage = "" }
-            catch { appLog.error("note-action-failed \((error as NSError).code, privacy: .public)"); runtime.ui.noteMessage = S.noteActionFailed() }
+            catch { appLog.error("note-action-failed \((error as NSError).code, privacy: .public)"); runtime.ui.noteMessage = actionFailureText(error) }
         }
     }
 }
@@ -251,6 +251,15 @@ func transcriptEditable(_ header: NoteHeader, closed: Set<String> = []) -> Bool 
     alert.addButton(withTitle: S.noteCancel())
     let response = if let window { await alert.beginSheetModal(for: window) } else { alert.runModal() }
     return response == .alertFirstButtonReturn
+}
+
+/// A note action's failure in one plain sentence: one the note's state no longer allows, as a second Transcribe Again for a
+/// note already queued or being transcribed again (recording R32), says the note changed meanwhile.
+func actionFailureText(_ error: any Error) -> String {
+    switch error {
+    case RunStoreError.invalidState, RunStoreError.stale: S.noteChanged()
+    default: S.noteActionFailed()
+    }
 }
 
 /// Export is offered for a ready note that was recorded: a draft has nothing but My notes yet.

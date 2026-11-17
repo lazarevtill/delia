@@ -522,6 +522,15 @@ import Testing
     #expect(progressText(nil, recorded: [.system]) == S.notesStatusProcessing())
 }
 
+// spec: recording R29 R32: a Retry, Transcribe Again or language change the note's state no longer allows, as a second
+// Transcribe Again for a note already queued or being transcribed again, says the note changed; any other failure says
+// Delia couldn't do it
+@MainActor @Test func aRefusedNoteActionSaysTheNoteChanged() {
+    #expect(actionFailureText(RunStoreError.invalidState) == S.noteChanged())
+    #expect(actionFailureText(RunStoreError.stale) == S.noteChanged())
+    #expect(actionFailureText(POSIXError(.EIO)) == S.noteActionFailed())
+}
+
 // spec: note R11 recording R34: what the note page shows for a code is one plain sentence with at most one action,
 // never the code or a technical word
 @MainActor @Test func notePageSaysEachCodeAsOnePlainSentence() {
