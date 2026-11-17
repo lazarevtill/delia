@@ -257,13 +257,47 @@ private final class ControllerOpenBarrier: @unchecked Sendable {
     #expect(try await store.load(newID).header.captureSequence == 1)
     await gate.release(); await pending.value
     await controller.statusChanged(CaptureSnapshot(recordingID: oldID, generation: oldGeneration, sequence: 99, sources: []))
-    // A fresh valid update must still address the new note after the old store reply arrived.
-    await controller.statusChanged(CaptureSnapshot(recordingID: newID, generation: newGeneration, sequence: 2, sources: []))
+    // A fresh valid update, with sources that differ from the saved ones, must still address the new note after the old
+    // store reply arrived.
+    let changed = [SourceSnapshot(info: SourceInfo(.microphone), connected: true, level: 0)]
+    await controller.statusChanged(CaptureSnapshot(recordingID: newID, generation: newGeneration, sequence: 2, sources: changed))
     #expect(try await store.load(newID).header.captureSequence == 2)
     #expect(try await store.load(oldID).header.captureSequence == 1)
     #expect(try await store.captureStatus(newID, generation: oldGeneration, sequence: 100, sources: []) == nil)
     #expect(try await store.captureStatus(newID, generation: newGeneration, sequence: 1, sources: []) == nil)
     #expect(controller.lastID == newID && controller.state == .recording)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// The monitor's status arrives every `monitorIntervalMs`; the sources' saved infos rarely change after the first
+// seconds, so a status that changes none of them saves nothing and takes only its levels and the lookup notice.
+// spec: recording R17 R41
+@MainActor @Test func aStatusThatChangesNoSourceIsNotSavedAgain() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let controller = RecordingController(store: store, config: try controllerConfig(monitorIntervalMs: 60000), name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in
+        await session.useOpening { source, _, _, _ in try controllerHandle(source, sounding: true) }
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    let id = try #require(controller.lastID), generation = controller.generation
+    let saves = ControllerCounter(), save = controller.persistStatus
+    controller.persistStatus = { value in _ = saves.increment(); return try await save(value) }
+    func status(_ sequence: Int, peak: Int, level: Float, stalled: Bool = false) -> CaptureSnapshot {
+        var info = SourceInfo(.microphone); info.received = true; info.peakPermille = peak
+        return CaptureSnapshot(recordingID: id, generation: generation, sequence: sequence,
+                               sources: [SourceSnapshot(info: info, connected: true, level: level)], lookupStalled: stalled)
+    }
+    await controller.statusChanged(status(1, peak: 10, level: 0.1))
+    await controller.statusChanged(status(2, peak: 10, level: 0.2, stalled: true))
+    #expect(saves.value == 1, "the same sources are not saved again")
+    #expect(try await store.load(id).header.captureSequence == 1)
+    #expect(controller.snapshots.first?.level == 0.2 && controller.notice == .lookupStalled)
+    await controller.statusChanged(status(3, peak: 20, level: 0.3))
+    #expect(saves.value == 2 && controller.notice == nil)
+    #expect(try await store.load(id).header.sources.first?.peakPermille == 20)
     controller.stop(); try await waitFor { controller.state == .idle }
 }
 
