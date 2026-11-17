@@ -399,8 +399,18 @@ mod tests {
         assert!(prompt_ms() > 0);
         let rules = rules();
         // An app only the Mac has, as FaceTime and Safari, lists no executable.
-        assert!(rules.apps.iter().any(|app| app.browser && !app.windows.is_empty()));
-        assert!(rules.apps.iter().any(|app| !app.browser && !app.windows.is_empty()));
+        assert!(
+            rules
+                .apps
+                .iter()
+                .any(|app| app.browser && !app.windows.is_empty())
+        );
+        assert!(
+            rules
+                .apps
+                .iter()
+                .any(|app| !app.browser && !app.windows.is_empty())
+        );
         for app in &rules.apps {
             for name in &app.windows {
                 assert!(
