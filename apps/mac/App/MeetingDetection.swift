@@ -142,14 +142,17 @@ func continuousMilliseconds() -> @Sendable () -> Int {
 }
 
 /// R4: the island shows detection's offer as its prompt, whose Record and Not now are detection's; the offer gone, the
-/// prompt goes at once. Only the offer is followed, so nothing else re-shows the prompt.
-@MainActor func connectPrompt(_ island: IslandController, detection: MeetingDetection) {
+/// prompt goes at once. Only the offer is followed, so nothing else re-shows the prompt. Each change reaches the island
+/// through `later`, a main-actor task; a test holds it back.
+@MainActor func connectPrompt(_ island: IslandController, detection: MeetingDetection,
+                              later: @escaping @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void = { work in Task { @MainActor in work() } }) {
     island.actions.recordMeeting = { detection.record($0) }
     island.actions.dismissMeeting = { detection.dismiss($0) }
-    followOffer(island, detection)
+    followOffer(island, detection, later)
 }
-@MainActor private func followOffer(_ island: IslandController, _ detection: MeetingDetection) {
-    let offer = withObservationTracking { detection.offer } onChange: { Task { @MainActor in followOffer(island, detection) } }
+@MainActor private func followOffer(_ island: IslandController, _ detection: MeetingDetection,
+                                    _ later: @escaping @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void) {
+    let offer = withObservationTracking { detection.offer } onChange: { later { followOffer(island, detection, later) } }
     if let offer { island.showPrompt(offer) } else { island.endPrompt() }
 }
 

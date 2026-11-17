@@ -314,24 +314,40 @@ final class TestSleeper: @unchecked Sendable {
     #expect(island.prompt == detection.offer && island.prompt?.app == "Zoom" && prompts.started == 2 && prompts.asleep == [30_000], "the new offer's own time, alone")
 }
 
-// A prompt's answer is the shown offer's: the old prompt's time running out after a newer offer took its place, before the
-// island showed it, drops nothing but the old offer.
-// spec: detection R4
-@MainActor @Test(.timeLimit(.minutes(1))) func anOldPromptsTimeUpNeverDropsANewerOffer() async throws {
-    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+/// Holds back what detection's offer sends the island until the test lets it through.
+@MainActor private final class Gate {
+    var held: [@MainActor @Sendable () -> Void] = []
+    nonisolated func later(_ work: @escaping @MainActor @Sendable () -> Void) { MainActor.assumeIsolated { held.append(work) } }
+    func release() { let now = held; held = []; for work in now { work() } }
+}
+
+/// Zoom's prompt shown, then Chrome's offer made while the island has not heard of it yet.
+@MainActor private func replacedBeforeShown() async throws -> (IslandController, TestSleeper, Rig, Gate) {
     let (island, prompts) = try promptIsland()
-    defer { island.hide() }
-    let rig = Rig(), detection = rig.detection
-    connectPrompt(island, detection: detection)
+    let rig = Rig(), detection = rig.detection, gate = Gate()
+    connectPrompt(island, detection: detection, later: { gate.later($0) })
     detection.follow(true)
     try await rig.holding(["us.zoom.xos"], at: 0)
     try await rig.timer(at: 5000)
-    #expect(prompts.asleep == [30_000])
+    gate.release(); try await rig.settled()
+    #expect(island.prompt?.app == "Zoom" && prompts.asleep == [30_000])
     try await rig.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 6000)
-    // Chrome's offer comes from the watch's next tell; the old prompt's time is up just after, before the island hears of it.
-    rig.clock = 11000; rig.watch.tell?(["us.zoom.xos", "com.google.Chrome.helper"]); prompts.wakeAll()
-    try await rig.settled()
-    #expect(detection.offer?.app == "Chrome" && island.prompt == detection.offer, "Chrome's offer stays, and the island shows it")
+    try await rig.timer(at: 11000)
+    #expect(detection.offer?.app == "Chrome" && island.prompt?.app == "Zoom", "the island has not heard of Chrome yet")
+    return (island, prompts, rig, gate)
+}
+
+// A prompt's time up is for the offer it shows: the old prompt's time running out after a newer offer took its place, before
+// the island showed it, drops nothing but the old offer.
+// spec: detection R4
+@MainActor @Test(.timeLimit(.minutes(1))) func anOldPromptsTimeUpNeverDropsANewerOffer() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let (island, prompts, rig, gate) = try await replacedBeforeShown()
+    defer { island.hide() }
+    prompts.wakeAll(); try await rig.settled()
+    #expect(island.prompt == nil && rig.detection.offer?.app == "Chrome", "Zoom's time is up; Chrome's offer stays")
+    gate.release()
+    #expect(island.prompt == rig.detection.offer && island.prompt?.app == "Chrome")
 }
 
 private func recordingConfig() throws -> CaptureConfig {
