@@ -14,10 +14,11 @@ export type Block =
 /** A list item; `task` is null for a plain item, else whether its box is ticked. */
 export type Item = { runs: Run[]; task: boolean | null };
 
-const HEADING = /^(#{1,6})\s+(.*)$/;
-const BULLET = /^\s*[-*+]\s+(.*)$/;
-const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
-const TASK = /^\[( |x|X)\]\s+(.*)$/;
+// `s`: a line or paragraph separator inside a line's text is text, as the shell reads it when it ticks a task (R18).
+const HEADING = /^(#{1,6})\s+(.*)$/s;
+const BULLET = /^\s*[-*+]\s+(.*)$/s;
+const NUMBERED = /^\s*\d+[.)]\s+(.*)$/s;
+const TASK = /^\[( |x|X)\]\s+(.*)$/s;
 
 /** R16: the blocks of `text`: headings (deeper ones shown as the third level), lists, task lists and paragraphs. */
 export function blocks(text: string): Block[] {
@@ -83,4 +84,12 @@ export function runs(text: string): Run[] {
   }
   push(text.slice(at));
   return out;
+}
+
+/** R18: the ticks of an answer's tasks, in the order of its text: the order in which the shell counts them when one is
+ * ticked. */
+export function tasks(text: string): boolean[] {
+  return blocks(text).flatMap((block) =>
+    block.kind === "list" ? block.items.flatMap((item) => (item.task === null ? [] : [item.task])) : [],
+  );
 }

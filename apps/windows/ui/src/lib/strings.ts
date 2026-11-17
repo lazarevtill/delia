@@ -758,6 +758,11 @@ export const S = {
     const ru = "Этот звонок слишком длинный для этого сервиса даже по частям.";
     return pick(en, ru);
   },
+  summaryErrorAnswerChanged(): string {
+    const en = "This answer changed meanwhile. Tick the task again.";
+    const ru = "Этот ответ успел измениться. Отметьте задачу ещё раз.";
+    return pick(en, ru);
+  },
   summaryErrorChanged(): string {
     const en = "The note changed while the summary was written. Write it again.";
     const ru = "Заметка изменилась, пока писалось резюме. Напишите его заново.";

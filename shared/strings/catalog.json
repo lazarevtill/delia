@@ -1048,6 +1048,13 @@
         "windows"
       ]
     },
+    "summary.error.answer-changed": {
+      "en": "This answer changed meanwhile. Tick the task again.",
+      "ru": "Этот ответ успел измениться. Отметьте задачу ещё раз.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.error.changed": {
       "en": "The note changed while the summary was written. Write it again.",
       "ru": "Заметка изменилась, пока писалось резюме. Напишите его заново.",

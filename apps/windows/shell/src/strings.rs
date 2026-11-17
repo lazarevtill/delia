@@ -936,6 +936,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn summary_error_answer_changed() -> String {
+        let en = "This answer changed meanwhile. Tick the task again.";
+        let ru = "Этот ответ успел измениться. Отметьте задачу ещё раз.";
+        pick(en, ru).to_string()
+    }
+
     pub fn summary_error_changed() -> String {
         let en = "The note changed while the summary was written. Write it again.";
         let ru = "Заметка изменилась, пока писалось резюме. Напишите его заново.";
