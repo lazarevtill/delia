@@ -15,6 +15,8 @@ pub struct Prompt<'a> {
 /// The section labels of the user's text; `{0}` and `{1}` are a part's number and the number of parts.
 pub struct Labels<'a> {
     pub title: &'a str,
+    pub attendees: &'a str,
+    pub agenda: &'a str,
     pub my_notes: &'a str,
     pub summary: &'a str,
     pub transcript: &'a str,
@@ -30,9 +32,12 @@ pub struct Line<'a> {
     pub text: &'a str,
 }
 
-/// What a request is built from: the note, and for a follow-up the note's summary, if it has one.
+/// What a request is built from: the note with its people and agenda (people R1), and for a follow-up the note's
+/// summary, if it has one.
 pub struct Input<'a> {
     pub title: &'a str,
+    pub attendees: &'a [String],
+    pub agenda: Option<&'a str>,
     pub my_notes: &'a str,
     pub lines: Vec<Line<'a>>,
     pub summary: Option<&'a str>,
@@ -155,6 +160,16 @@ fn system(prompt: &Prompt, instructions: &str) -> String {
 /// R1: the sections before the transcript: the title, My notes and, for a follow-up, the summary.
 fn head(prompt: &Prompt, input: &Input) -> Vec<String> {
     let mut sections = vec![format!("{}: {}", prompt.labels.title, input.title)];
+    if !input.attendees.is_empty() {
+        sections.push(format!(
+            "{}: {}",
+            prompt.labels.attendees,
+            input.attendees.join(", ")
+        ));
+    }
+    if let Some(agenda) = input.agenda.map(str::trim).filter(|a| !a.is_empty()) {
+        sections.push(format!("{}:\n{agenda}", prompt.labels.agenda));
+    }
     if let Some(notes) = trimmed_notes(input.my_notes) {
         sections.push(format!("{}:\n{notes}", prompt.labels.my_notes));
     }

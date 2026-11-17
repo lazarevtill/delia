@@ -28,6 +28,8 @@ struct PromptJson {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct LabelsJson {
     title: String,
+    attendees: String,
+    agenda: String,
     my_notes: String,
     summary: String,
     transcript: String,
@@ -55,6 +57,10 @@ struct Case {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct NoteJson {
     title: String,
+    #[serde(default)]
+    attendees: Vec<String>,
+    #[serde(default)]
+    agenda: Option<String>,
     my_notes: String,
     lines: Vec<LineJson>,
     summary: Option<String>,
@@ -124,6 +130,8 @@ fn every_request_case_builds_what_the_fixture_expects() {
         part_system: &p.part_system,
         labels: Labels {
             title: &p.labels.title,
+            attendees: &p.labels.attendees,
+            agenda: &p.labels.agenda,
             my_notes: &p.labels.my_notes,
             summary: &p.labels.summary,
             transcript: &p.labels.transcript,
@@ -135,6 +143,8 @@ fn every_request_case_builds_what_the_fixture_expects() {
     for case in &fixture.cases {
         let input = Input {
             title: &case.note.title,
+            attendees: &case.note.attendees,
+            agenda: case.note.agenda.as_deref(),
             my_notes: &case.note.my_notes,
             lines: case
                 .note

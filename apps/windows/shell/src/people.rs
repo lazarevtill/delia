@@ -10,8 +10,9 @@ use serde::Serialize;
 use std::sync::Mutex;
 use tauri::State;
 
-/// Every write of a meeting file reads and writes it under this lock, so two changes never undo each other.
-static FILE: Mutex<()> = Mutex::new(());
+/// Every write of a meeting file reads and writes it under this lock, so two changes never undo each other; a summary
+/// run's last check that the people it sent are still the note's holds it too (summary R14).
+pub(crate) static MEETING: Mutex<()> = Mutex::new(());
 
 /// What the page shows of a call's meeting file.
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -65,7 +66,7 @@ pub fn notes_set_attendees(
         return Err(s::notes_error_gone());
     }
     let attendees = attendees_from(attendees)?;
-    let _file = FILE.lock().unwrap();
+    let _meeting = MEETING.lock().unwrap();
     let store = state.notes.store();
     let mut file = match store
         .load_meeting(&id)

@@ -26,6 +26,8 @@
     "partSystem": "You read one part of a long meeting transcript and write dense notes on it: every topic, decision, number, name, date and task, in the order they come up, in the language of the transcript. Write only the notes.",
     "labels": {
       "title": "Title",
+      "attendees": "Attendees",
+      "agenda": "Agenda",
       "myNotes": "My notes",
       "summary": "Summary",
       "transcript": "Transcript",

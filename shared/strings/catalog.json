@@ -1139,6 +1139,13 @@
         "windows"
       ]
     },
+    "people.unsaved": {
+      "en": "The call's people could not be saved first",
+      "ru": "Участники звонка не сохранились",
+      "platforms": [
+        "windows"
+      ]
+    },
     "people.error.newer": {
       "en": "A newer version of Delia wrote this call's people, so this one leaves them as they are.",
       "ru": "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет.",
@@ -2024,8 +2031,8 @@
       ]
     },
     "summary.settings.detail": {
-      "en": "Delia sends a note's title, your notes and its transcript only to the engine you choose, and only when you click.",
-      "ru": "Delia отправляет заголовок заметки, ваши заметки и расшифровку только выбранному сервису и только по нажатию.",
+      "en": "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose, and only when you click.",
+      "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису и только по нажатию.",
       "platforms": [
         "windows"
       ]
@@ -2199,8 +2206,8 @@
       ]
     },
     "summary.sends": {
-      "en": "Sends the title, your notes and the transcript to {0}.",
-      "ru": "Отправит заголовок, ваши заметки и расшифровку на {0}.",
+      "en": "Sends the title, the people, the agenda, your notes and the transcript to {0}.",
+      "ru": "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на {0}.",
       "platforms": [
         "windows"
       ]
