@@ -70,9 +70,15 @@ pub fn open(
             person: s::notes_speaker_person("{0}"),
             others: s::notes_speaker_others(),
         },
-        delia_audio::audio_retention_bytes(),
+        crate::retention::budget(&settings),
         emit,
     ));
+    // Recording R43: audio older than the days kept goes at launch too.
+    if let Some(days) = settings.keep_audio_days
+        && let Err(e) = notes.set_retention(crate::retention::budget(&settings), Some(days))
+    {
+        log("could not sweep kept audio at launch", &[("error", &e)]);
+    }
     NotesState {
         notes,
         settings: Mutex::new(settings),

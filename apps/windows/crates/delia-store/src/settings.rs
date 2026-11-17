@@ -36,6 +36,10 @@ pub struct Settings {
     pub summary_template: Option<String>,
     /// Mcp R1: the local MCP server may answer AI apps; off until the user turns it on.
     pub mcp_server: bool,
+    /// R43: the audio budget in gigabytes the user chose; none for `audioRetentionBytes`.
+    pub audio_budget_gb: Option<u32>,
+    /// R43: the days a ready note's audio is kept; none for no limit.
+    pub keep_audio_days: Option<u32>,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -53,6 +57,8 @@ impl Default for Settings {
             summary_engines: BTreeMap::new(),
             summary_template: None,
             mcp_server: false,
+            audio_budget_gb: None,
+            keep_audio_days: None,
             unreadable: false,
         }
     }
@@ -119,6 +125,12 @@ struct File {
     /// Missing in a file written before the field: off.
     #[serde(default)]
     mcp_server: bool,
+    /// Missing in a file written before the field, or not a whole number this version reads: the default budget.
+    #[serde(default)]
+    audio_budget_gb: Option<serde_json::Value>,
+    /// Missing in a file written before the field, or not a whole number this version reads: no limit.
+    #[serde(default)]
+    keep_audio_days: Option<serde_json::Value>,
 }
 
 fn shown() -> bool {
@@ -156,6 +168,14 @@ pub fn load_settings(dir: &DataDir) -> Settings {
                 .summary_template
                 .and_then(|v| v.as_str().map(str::to_string)),
             mcp_server: file.mcp_server,
+            audio_budget_gb: file
+                .audio_budget_gb
+                .and_then(|v| v.as_u64())
+                .and_then(|n| u32::try_from(n).ok()),
+            keep_audio_days: file
+                .keep_audio_days
+                .and_then(|v| v.as_u64())
+                .and_then(|n| u32::try_from(n).ok()),
             unreadable: false,
         })
     })
@@ -190,6 +210,8 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         summary_engines: settings.summary_engines.clone(),
         summary_template: settings.summary_template.clone().map(Into::into),
         mcp_server: settings.mcp_server,
+        audio_budget_gb: settings.audio_budget_gb.map(Into::into),
+        keep_audio_days: settings.keep_audio_days.map(Into::into),
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -232,7 +254,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -320,6 +342,8 @@ mod tests {
                 summary_engines: Default::default(),
                 summary_template: None,
                 mcp_server: false,
+                audio_budget_gb: None,
+                keep_audio_days: None,
                 unreadable: false,
             }
         );
@@ -421,6 +445,8 @@ mod tests {
                     summary_engines: Default::default(),
                     summary_template: None,
                     mcp_server: false,
+                    audio_budget_gb: None,
+                    keep_audio_days: None,
                     unreadable: false,
                 },
                 "{value}"

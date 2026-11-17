@@ -19,7 +19,8 @@ pub struct KeptAudio {
 /// note that still has audio and is not stuck goes; notes with the same start go in id order.
 pub fn next_to_sweep(notes: &[KeptAudio], budget: u64, before_ms: Option<i64>) -> Option<&str> {
     let candidates = || notes.iter().filter(|n| n.ready && n.bytes > 0 && !n.stuck);
-    let oldest = |a: &&KeptAudio, b: &&KeptAudio| a.start_ms.cmp(&b.start_ms).then_with(|| a.id.cmp(&b.id));
+    let oldest =
+        |a: &&KeptAudio, b: &&KeptAudio| a.start_ms.cmp(&b.start_ms).then_with(|| a.id.cmp(&b.id));
     if let Some(cut) = before_ms
         && let Some(old) = candidates().filter(|n| n.start_ms < cut).min_by(oldest)
     {

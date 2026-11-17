@@ -2024,4 +2024,58 @@ export const S = {
     const es = "La búsqueda es demasiado larga: como máximo {0} caracteres.";
     return fill(pick(en, ru, es), [a0]);
   },
+  settingsRetention(): string {
+    const en = "Recordings' audio";
+    const ru = "Аудио записей";
+    const es = "Audio de las grabaciones";
+    return pick(en, ru, es);
+  },
+  settingsRetentionDetail(): string {
+    const en = "Delia keeps each call's audio so you can play it or transcribe it again; when a limit is reached, the oldest audio goes first. Notes and transcripts always stay.";
+    const ru = "Delia хранит аудио звонков, чтобы их можно было прослушать или расшифровать заново; когда предел достигнут, первым удаляется самое старое аудио. Заметки и расшифровки остаются всегда.";
+    const es = "Delia guarda el audio de cada llamada para que puedas escucharlo o transcribirlo de nuevo; cuando se alcanza un límite, se borra primero el más antiguo. Las notas y transcripciones siempre se quedan.";
+    return pick(en, ru, es);
+  },
+  settingsRetentionBudget(): string {
+    const en = "Keep up to";
+    const ru = "Хранить не больше";
+    const es = "Guardar hasta";
+    return pick(en, ru, es);
+  },
+  settingsRetentionDefault(a0: string): string {
+    const en = "{0} (default)";
+    const ru = "{0} (по умолчанию)";
+    const es = "{0} (predeterminado)";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  settingsRetentionGb(a0: string): string {
+    const en = "{0} GB";
+    const ru = "{0} ГБ";
+    const es = "{0} GB";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  settingsRetentionDays(): string {
+    const en = "Delete audio older than";
+    const ru = "Удалять аудио старше";
+    const es = "Borrar el audio de más de";
+    return pick(en, ru, es);
+  },
+  settingsRetentionNever(): string {
+    const en = "Never";
+    const ru = "Никогда";
+    const es = "Nunca";
+    return pick(en, ru, es);
+  },
+  settingsRetentionDaysCount(a0: string): string {
+    const en = "{0} days";
+    const ru = "{0} дней";
+    const es = "{0} días";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  settingsRetentionErrorSweep(a0: string): string {
+    const en = "The choice was saved, but some audio could not be deleted: {0}";
+    const ru = "Выбор сохранён, но часть аудио удалить не удалось: {0}";
+    const es = "Se guardó la elección, pero no se pudo borrar parte del audio: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
 };
