@@ -38,8 +38,12 @@
     }
   }
 
-  // The list changes by itself when a shown meeting starts or ends, and at midnight: one timer to that moment.
+  // The list changes by itself when a shown meeting starts or ends, and at midnight: one timer to that moment, and
+  // none while no calendar is connected.
   $effect(() => {
+    if (!view?.connected) {
+      return;
+    }
     const at = nextChange(meetings, now);
     const timer = setTimeout(() => (now = Date.now()), Math.max(0, at - Date.now()) + 50);
     return () => clearTimeout(timer);

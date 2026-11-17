@@ -11,6 +11,7 @@
   // A call's people (docs/specs/people.md R3): each with Remove, and Add person, a field Return adds from. Each change
   // is saved at once, in the order made; the page then shows what the shell saved.
   import { onMount, untrack } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
   import { LIMITS, addPerson, removePerson } from "../lib/people.ts";
   import { latestRead } from "../lib/summary.ts";
   import { S } from "../lib/strings.ts";
@@ -77,8 +78,27 @@
         void refresh();
       }
     });
-    void refresh();
-    return unwatch;
+    // A recording of a calendar event fills the file (R4): the page shows what it brought, unless a change of its own
+    // is still to save. Listening before the first read, so a fill between the two is not missed.
+    let gone = false;
+    let stop: (() => void) | null = null;
+    void listen<{ id: string }>("meeting-changed", (event) => {
+      if (event.payload.id === note && peopleQueue.pending(note) === undefined) {
+        void refresh();
+      }
+    }).then((unlisten) => {
+      if (gone) {
+        unlisten();
+        return;
+      }
+      stop = unlisten;
+      void refresh();
+    });
+    return () => {
+      gone = true;
+      stop?.();
+      unwatch();
+    };
   });
 </script>
 

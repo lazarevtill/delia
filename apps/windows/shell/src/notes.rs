@@ -377,6 +377,8 @@ fn started(
     let id = notes.start(title, stamp, into).map_err(start_error)?;
     if let Some(event) = taken {
         crate::people::take_event(&notes, &id, &event);
+        // A note page open on the draft shows the people the event brought before it takes another change.
+        let _ = app.emit("meeting-changed", &Changed { id: &id });
     }
     Ok(id)
 }
