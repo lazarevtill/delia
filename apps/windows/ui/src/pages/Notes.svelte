@@ -114,9 +114,16 @@
   });
 
   // Search R2: everyone in the calls' people, read when `listKey` changes and when the person list gets the focus.
+  let peopleReads = 0;
   function readPeople() {
+    const mine = ++peopleReads;
     invoke<string[]>("notes_people").then(
-      (answer) => (people = answer),
+      (answer) => {
+        // Only the newest read shows, so a slow earlier one never brings back a person since removed.
+        if (mine === peopleReads) {
+          people = answer;
+        }
+      },
       () => {},
     );
   }
