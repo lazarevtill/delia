@@ -2,6 +2,8 @@
 
 **Goal:** everything Bluedot's paid plans offer that a local, single-user notetaker can do, on Windows: the owner's ask of 2026-11-17, "all from paid should be in our delia app". Bluedot's plans and help center were read on 2026-11-17 (Basic, Pro, Business; help.bluedothq.com).
 
+**The Mac:** these tasks build Windows; `plans/2026-11-17-mac-bluedot-parity.md` is the Mac session's list of the same features.
+
 **Specs:** each task extends the spec named in it, or adds one, in the same pull request as its code; new fixtures are listed in `shared/fixtures/pending.json` for the Mac until a Mac session builds them. The design is `plans/delia-design.md`; its §2 and §3 change with the first task that sends data somewhere new (Task 10).
 
 ## What Bluedot's paid plans hold, and where it lands

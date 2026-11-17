@@ -1,0 +1,261 @@
+{
+  "rules": [
+    "R1"
+  ],
+  "limits": {
+    "monologueGapMs": 2000,
+    "minPaceSeconds": 10,
+    "fastWpm": 175
+  },
+  "cases": [
+    {
+      "name": "two speakers, a run broken by the other, most talk first",
+      "lines": [
+        {
+          "speaker": "me",
+          "startMs": 0,
+          "endMs": 10000,
+          "text": "We ship on Friday."
+        },
+        {
+          "speaker": "me",
+          "startMs": 11000,
+          "endMs": 21000,
+          "text": "Is the build ready? Is QA booked?"
+        },
+        {
+          "speaker": "p2",
+          "startMs": 21500,
+          "endMs": 31500,
+          "text": "Yes."
+        },
+        {
+          "speaker": "me",
+          "startMs": 40000,
+          "endMs": 45000,
+          "text": "Thanks."
+        }
+      ],
+      "expected": [
+        {
+          "speaker": "me",
+          "talkMs": 25000,
+          "share": 71,
+          "words": 12,
+          "wpm": 29,
+          "fast": false,
+          "longestMs": 21000,
+          "questions": 2,
+          "segments": [
+            [
+              0,
+              21000
+            ],
+            [
+              40000,
+              45000
+            ]
+          ]
+        },
+        {
+          "speaker": "p2",
+          "talkMs": 10000,
+          "share": 29,
+          "words": 1,
+          "wpm": 6,
+          "fast": false,
+          "longestMs": 10000,
+          "questions": 0,
+          "segments": [
+            [
+              21500,
+              31500
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a gap longer than the limit ends a monologue; under minPaceSeconds no pace",
+      "lines": [
+        {
+          "speaker": "a",
+          "startMs": 0,
+          "endMs": 5000,
+          "text": "one two"
+        },
+        {
+          "speaker": "a",
+          "startMs": 8000,
+          "endMs": 9000,
+          "text": "three"
+        }
+      ],
+      "expected": [
+        {
+          "speaker": "a",
+          "talkMs": 6000,
+          "share": 100,
+          "words": 3,
+          "wpm": null,
+          "fast": false,
+          "longestMs": 5000,
+          "questions": 0,
+          "segments": [
+            [
+              0,
+              5000
+            ],
+            [
+              8000,
+              9000
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "over fastWpm is fast",
+      "lines": [
+        {
+          "speaker": "a",
+          "startMs": 0,
+          "endMs": 10000,
+          "text": "w w w w w w w w w w w w w w w w w w w w w w w w w w w w w w "
+        }
+      ],
+      "expected": [
+        {
+          "speaker": "a",
+          "talkMs": 10000,
+          "share": 100,
+          "words": 30,
+          "wpm": 180,
+          "fast": true,
+          "longestMs": 10000,
+          "questions": 0,
+          "segments": [
+            [
+              0,
+              10000
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "punctuation alone is no word, and ?? is one question",
+      "lines": [
+        {
+          "speaker": "a",
+          "startMs": 0,
+          "endMs": 1000,
+          "text": "— Really?? Yes ?"
+        }
+      ],
+      "expected": [
+        {
+          "speaker": "a",
+          "talkMs": 1000,
+          "share": 100,
+          "words": 2,
+          "wpm": null,
+          "fast": false,
+          "longestMs": 1000,
+          "questions": 2,
+          "segments": [
+            [
+              0,
+              1000
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lines out of order are read by their start",
+      "lines": [
+        {
+          "speaker": "b",
+          "startMs": 3000,
+          "endMs": 4000,
+          "text": "later"
+        },
+        {
+          "speaker": "a",
+          "startMs": 0,
+          "endMs": 2000,
+          "text": "first"
+        }
+      ],
+      "expected": [
+        {
+          "speaker": "a",
+          "talkMs": 2000,
+          "share": 67,
+          "words": 1,
+          "wpm": null,
+          "fast": false,
+          "longestMs": 2000,
+          "questions": 0,
+          "segments": [
+            [
+              0,
+              2000
+            ]
+          ]
+        },
+        {
+          "speaker": "b",
+          "talkMs": 1000,
+          "share": 33,
+          "words": 1,
+          "wpm": null,
+          "fast": false,
+          "longestMs": 1000,
+          "questions": 0,
+          "segments": [
+            [
+              3000,
+              4000
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a line that ends before it starts counts no time",
+      "lines": [
+        {
+          "speaker": "a",
+          "startMs": 5000,
+          "endMs": 4000,
+          "text": "x"
+        }
+      ],
+      "expected": [
+        {
+          "speaker": "a",
+          "talkMs": 0,
+          "share": 0,
+          "words": 1,
+          "wpm": null,
+          "fast": false,
+          "longestMs": 0,
+          "questions": 0,
+          "segments": [
+            [
+              5000,
+              5000
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no lines",
+      "lines": [],
+      "expected": []
+    }
+  ]
+}

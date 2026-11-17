@@ -4,12 +4,16 @@ import Foundation
 
 enum S {
     private static func lang() -> String {
-        let first = Locale.preferredLanguages.first ?? "en"
-        return first.lowercased().hasPrefix("ru") ? "ru" : "en"
+        let first = (Locale.preferredLanguages.first ?? "en").lowercased()
+        return first.hasPrefix("ru") ? "ru" : first.hasPrefix("es") ? "es" : "en"
     }
 
-    private static func pick(_ en: String, _ ru: String) -> String {
-        lang() == "ru" ? ru : en
+    private static func pick(_ en: String, _ ru: String, _ es: String) -> String {
+        switch lang() {
+        case "ru": ru
+        case "es": es
+        default: en
+        }
     }
 
     // One pass, so an argument that contains "{1}" is left as it is.
@@ -35,1176 +39,1372 @@ enum S {
     static func appName() -> String {
         let en = "Delia"
         let ru = "Delia"
-        return pick(en, ru)
+        let es = "Delia"
+        return pick(en, ru, es)
     }
 
     static func pageHome() -> String {
         let en = "Home"
         let ru = "Главная"
-        return pick(en, ru)
+        let es = "Inicio"
+        return pick(en, ru, es)
     }
 
     static func pageNotes() -> String {
         let en = "Notes"
         let ru = "Заметки"
-        return pick(en, ru)
+        let es = "Notas"
+        return pick(en, ru, es)
     }
 
     static func pageSettings() -> String {
         let en = "Settings"
         let ru = "Настройки"
-        return pick(en, ru)
+        let es = "Configuración"
+        return pick(en, ru, es)
     }
 
     static func pageSetup() -> String {
         let en = "Setup"
         let ru = "Настройка"
-        return pick(en, ru)
+        let es = "Preparación"
+        return pick(en, ru, es)
     }
 
     static func setupTitle() -> String {
         let en = "Setting up Delia"
         let ru = "Настройка Delia"
-        return pick(en, ru)
+        let es = "Preparando Delia"
+        return pick(en, ru, es)
     }
 
     static func setupReady() -> String {
         let en = "Ready"
         let ru = "Всё готово"
-        return pick(en, ru)
+        let es = "Todo listo"
+        return pick(en, ru, es)
     }
 
     static func setupStepOsVersion() -> String {
         let en = "Checking the system version"
         let ru = "Проверка версии системы"
-        return pick(en, ru)
+        let es = "Comprobando la versión del sistema"
+        return pick(en, ru, es)
     }
 
     static func setupStepFreeSpace() -> String {
         let en = "Checking for space on your Mac"
         let ru = "Проверка свободного места на Mac"
-        return pick(en, ru)
+        let es = "Comprobando el espacio en tu Mac"
+        return pick(en, ru, es)
     }
 
     static func setupStepDownloadSpeech() -> String {
         let en = "Downloading what Delia needs to transcribe"
         let ru = "Загрузка того, что нужно Delia для расшифровки"
-        return pick(en, ru)
+        let es = "Descargando lo que Delia necesita para transcribir"
+        return pick(en, ru, es)
     }
 
     static func setupStepLoadParakeet() -> String {
         let en = "Getting Delia ready to transcribe"
         let ru = "Подготовка Delia к расшифровке"
-        return pick(en, ru)
+        let es = "Preparando Delia para transcribir"
+        return pick(en, ru, es)
     }
 
     static func setupStepMicTest() -> String {
         let en = "Testing the microphone"
         let ru = "Проверка микрофона"
-        return pick(en, ru)
+        let es = "Probando el micrófono"
+        return pick(en, ru, es)
     }
 
     static func setupStepSystemAudioTest() -> String {
         let en = "Testing the computer's sound"
         let ru = "Проверка звука компьютера"
-        return pick(en, ru)
+        let es = "Probando el sonido de la computadora"
+        return pick(en, ru, es)
     }
 
     static func setupStatePending() -> String {
         let en = "Waiting"
         let ru = "Ожидает"
-        return pick(en, ru)
+        let es = "En espera"
+        return pick(en, ru, es)
     }
 
     static func setupStateRunning() -> String {
         let en = "Running"
         let ru = "Выполняется"
-        return pick(en, ru)
+        let es = "En curso"
+        return pick(en, ru, es)
     }
 
     static func setupStateWaitingForUser() -> String {
         let en = "Needs you"
         let ru = "Нужны вы"
-        return pick(en, ru)
+        let es = "Requiere tu acción"
+        return pick(en, ru, es)
     }
 
     static func setupStateDone() -> String {
         let en = "Done"
         let ru = "Готово"
-        return pick(en, ru)
+        let es = "Listo"
+        return pick(en, ru, es)
     }
 
     static func setupStateFailed() -> String {
         let en = "Failed"
         let ru = "Ошибка"
-        return pick(en, ru)
+        let es = "Falló"
+        return pick(en, ru, es)
     }
 
     static func setupStateSkipped() -> String {
         let en = "Skipped"
         let ru = "Пропущено"
-        return pick(en, ru)
+        let es = "Omitido"
+        return pick(en, ru, es)
     }
 
     static func setupActionRetry() -> String {
         let en = "Retry"
         let ru = "Повторить"
-        return pick(en, ru)
+        let es = "Reintentar"
+        return pick(en, ru, es)
     }
 
     static func setupActionSkip() -> String {
         let en = "Skip"
         let ru = "Пропустить"
-        return pick(en, ru)
+        let es = "Omitir"
+        return pick(en, ru, es)
     }
 
     static func setupActionRunAgain() -> String {
         let en = "Run again"
         let ru = "Запустить снова"
-        return pick(en, ru)
+        let es = "Ejecutar de nuevo"
+        return pick(en, ru, es)
     }
 
     static func setupFailOs(_ a0: String, _ a1: String, _ a2: String) -> String {
         let en = "Needs {0} {1} or later; this computer has {2}."
         let ru = "Нужна {0} {1} или новее; на этом компьютере {2}."
-        return fill(pick(en, ru), [a0, a1, a2])
+        let es = "Requiere {0} {1} o posterior; esta computadora tiene {2}."
+        return fill(pick(en, ru, es), [a0, a1, a2])
     }
 
     static func setupFailOsUnknown(_ a0: String) -> String {
         let en = "Could not read the system version: {0}"
         let ru = "Не удалось прочитать версию системы: {0}"
-        return fill(pick(en, ru), [a0])
+        let es = "No se pudo leer la versión del sistema: {0}"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func setupFailSpace(_ a0: String, _ a1: String) -> String {
         let en = "Delia needs {0} free on your Mac and only {1} is free; make some space, then click Retry."
         let ru = "Delia нужно {0} свободного места на Mac, а свободно только {1}; освободите место и нажмите «Повторить»."
-        return fill(pick(en, ru), [a0, a1])
+        let es = "Delia necesita {0} libres en tu Mac y solo hay {1}; libera espacio y luego haz clic en Reintentar."
+        return fill(pick(en, ru, es), [a0, a1])
     }
 
     static func setupFailSpaceUnknown() -> String {
         let en = "Delia couldn't check the space on your Mac; click Retry."
         let ru = "Delia не удалось проверить свободное место на Mac; нажмите «Повторить»."
-        return pick(en, ru)
+        let es = "Delia no pudo comprobar el espacio en tu Mac; haz clic en Reintentar."
+        return pick(en, ru, es)
     }
 
     static func setupFailModelDownload() -> String {
         let en = "Delia couldn't download what it needs; click Retry when you're online."
         let ru = "Delia не удалось скачать то, что ей нужно; нажмите «Повторить», когда будет интернет."
-        return pick(en, ru)
+        let es = "Delia no pudo descargar lo que necesita; haz clic en Reintentar cuando tengas conexión a internet."
+        return pick(en, ru, es)
     }
 
     static func setupFailModelMissing() -> String {
         let en = "Some of what Delia needs is gone from this Mac; click Retry to download it again."
         let ru = "Части того, что нужно Delia, больше нет на этом Mac; нажмите «Повторить», чтобы скачать её снова."
-        return pick(en, ru)
+        let es = "Parte de lo que Delia necesita ya no está en esta Mac; haz clic en Reintentar para descargarlo de nuevo."
+        return pick(en, ru, es)
     }
 
     static func setupFailModelOpen() -> String {
         let en = "Delia couldn't finish getting ready; click Retry to try again."
         let ru = "Delia не удалось закончить подготовку; нажмите «Повторить», чтобы попробовать снова."
-        return pick(en, ru)
+        let es = "Delia no pudo terminar de prepararse; haz clic en Reintentar para volver a intentarlo."
+        return pick(en, ru, es)
     }
 
     static func unitGigabytes(_ a0: String, _ a1: String) -> String {
         let en = "{0}.{1} GB"
         let ru = "{0},{1} ГБ"
-        return fill(pick(en, ru), [a0, a1])
+        let es = "{0}.{1} GB"
+        return fill(pick(en, ru, es), [a0, a1])
     }
 
     static func trayOpen() -> String {
         let en = "Open Delia"
         let ru = "Открыть Delia"
-        return pick(en, ru)
+        let es = "Abrir Delia"
+        return pick(en, ru, es)
     }
 
     static func trayQuit() -> String {
         let en = "Quit Delia"
         let ru = "Выйти из Delia"
-        return pick(en, ru)
+        let es = "Salir de Delia"
+        return pick(en, ru, es)
     }
 
     static func trayLastNote() -> String {
         let en = "Open last note"
         let ru = "Открыть последнюю заметку"
-        return pick(en, ru)
+        let es = "Abrir la última nota"
+        return pick(en, ru, es)
     }
 
     static func recordStart() -> String {
         let en = "Record"
         let ru = "Записать"
-        return pick(en, ru)
+        let es = "Grabar"
+        return pick(en, ru, es)
     }
 
     static func recordStop() -> String {
         let en = "Stop"
         let ru = "Остановить"
-        return pick(en, ru)
+        let es = "Detener"
+        return pick(en, ru, es)
     }
 
     static func recordPause() -> String {
         let en = "Pause"
         let ru = "Пауза"
-        return pick(en, ru)
+        let es = "Pausar"
+        return pick(en, ru, es)
     }
 
     static func recordResume() -> String {
         let en = "Resume"
         let ru = "Продолжить"
-        return pick(en, ru)
+        let es = "Reanudar"
+        return pick(en, ru, es)
     }
 
     static func recordPaused() -> String {
         let en = "Paused"
         let ru = "На паузе"
-        return pick(en, ru)
+        let es = "En pausa"
+        return pick(en, ru, es)
     }
 
     static func recordElapsed(_ a0: String) -> String {
         let en = "Recording · {0}"
         let ru = "Запись · {0}"
-        return fill(pick(en, ru), [a0])
+        let es = "Grabando · {0}"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func recordPausedElapsed(_ a0: String) -> String {
         let en = "Paused · {0}"
         let ru = "На паузе · {0}"
-        return fill(pick(en, ru), [a0])
+        let es = "En pausa · {0}"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func recordSourceMicrophone() -> String {
         let en = "Microphone"
         let ru = "Микрофон"
-        return pick(en, ru)
+        let es = "Micrófono"
+        return pick(en, ru, es)
     }
 
     static func recordSourceSystem() -> String {
         let en = "Computer sound"
         let ru = "Звук компьютера"
-        return pick(en, ru)
+        let es = "Sonido de la computadora"
+        return pick(en, ru, es)
     }
 
     static func recordSourceOff() -> String {
         let en = "Not connected"
         let ru = "Не подключено"
-        return pick(en, ru)
+        let es = "Sin conectar"
+        return pick(en, ru, es)
     }
 
     static func notesTitleApp(_ a0: String, _ a1: String) -> String {
         let en = "{0} · {1}"
         let ru = "{0} · {1}"
-        return fill(pick(en, ru), [a0, a1])
+        let es = "{0} · {1}"
+        return fill(pick(en, ru, es), [a0, a1])
     }
 
     static func notesSpeakerMe() -> String {
         let en = "Me"
         let ru = "Я"
-        return pick(en, ru)
+        let es = "Yo"
+        return pick(en, ru, es)
     }
 
     static func notesSpeakerPerson(_ a0: String) -> String {
         let en = "Person {0}"
         let ru = "Участник {0}"
-        return fill(pick(en, ru), [a0])
+        let es = "Persona {0}"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func notesSpeakerOthers() -> String {
         let en = "Others"
         let ru = "Собеседники"
-        return pick(en, ru)
+        let es = "Otros"
+        return pick(en, ru, es)
     }
 
     static func notesStatusDraft() -> String {
         let en = "Not recorded yet"
         let ru = "Ещё не записано"
-        return pick(en, ru)
+        let es = "Aún sin grabar"
+        return pick(en, ru, es)
     }
 
     static func notesStatusRecording() -> String {
         let en = "Recording"
         let ru = "Идёт запись"
-        return pick(en, ru)
+        let es = "Grabando"
+        return pick(en, ru, es)
     }
 
     static func notesStatusProcessing() -> String {
         let en = "Transcribing"
         let ru = "Расшифровка"
-        return pick(en, ru)
+        let es = "Transcribiendo"
+        return pick(en, ru, es)
     }
 
     static func notesStatusReady() -> String {
         let en = "Ready"
         let ru = "Готово"
-        return pick(en, ru)
+        let es = "Lista"
+        return pick(en, ru, es)
     }
 
     static func notesStatusFailed() -> String {
         let en = "Failed"
         let ru = "Ошибка"
-        return pick(en, ru)
+        let es = "Falló"
+        return pick(en, ru, es)
     }
 
     static func notesStageMicrophone(_ a0: String, _ a1: String) -> String {
         let en = "Transcribing your microphone: {0} of {1}"
         let ru = "Расшифровка микрофона: {0} из {1}"
-        return fill(pick(en, ru), [a0, a1])
+        let es = "Transcribiendo tu micrófono: {0} de {1}"
+        return fill(pick(en, ru, es), [a0, a1])
     }
 
     static func notesStageSystem(_ a0: String, _ a1: String) -> String {
         let en = "Transcribing the computer's sound: {0} of {1}"
         let ru = "Расшифровка звука компьютера: {0} из {1}"
-        return fill(pick(en, ru), [a0, a1])
+        let es = "Transcribiendo el sonido de la computadora: {0} de {1}"
+        return fill(pick(en, ru, es), [a0, a1])
     }
 
     static func notesStageSpeakers() -> String {
         let en = "Telling voices apart"
         let ru = "Разделение голосов"
-        return pick(en, ru)
+        let es = "Distinguiendo las voces"
+        return pick(en, ru, es)
     }
 
     static func notesStageSaving() -> String {
         let en = "Saving"
         let ru = "Сохранение"
-        return pick(en, ru)
+        let es = "Guardando"
+        return pick(en, ru, es)
     }
 
     static func notesActionRetry() -> String {
         let en = "Retry"
         let ru = "Повторить"
-        return pick(en, ru)
+        let es = "Reintentar"
+        return pick(en, ru, es)
     }
 
     static func noteExport() -> String {
         let en = "Export as Text…"
         let ru = "Экспорт в текстовый файл…"
-        return pick(en, ru)
+        let es = "Exportar como texto…"
+        return pick(en, ru, es)
     }
 
     static func notesExported(_ a0: String) -> String {
         let en = "Saved to {0}"
         let ru = "Сохранено: {0}"
-        return fill(pick(en, ru), [a0])
+        let es = "Guardado en {0}"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func notesNoSpeech() -> String {
         let en = "No speech was heard."
         let ru = "Речь не распознана."
-        return pick(en, ru)
+        let es = "No se escuchó ninguna voz."
+        return pick(en, ru, es)
     }
 
     static func notesJumpToLive() -> String {
         let en = "Jump to live"
         let ru = "К последним строкам"
-        return pick(en, ru)
+        let es = "Ir al momento actual"
+        return pick(en, ru, es)
     }
 
     static func noteUnreadable(_ a0: String) -> String {
         let en = "Delia couldn't open {0} notes, so it left their files as they are."
         let ru = "Delia не удалось открыть заметки ({0}), поэтому их файлы остались как есть."
-        return fill(pick(en, ru), [a0])
+        let es = "Delia no pudo abrir {0} notas, así que dejó sus archivos tal como están."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func notesErrorAudioMissing() -> String {
         let en = "The recording of this call is gone."
         let ru = "Запись этого звонка пропала."
-        return pick(en, ru)
+        let es = "La grabación de esta llamada ya no está."
+        return pick(en, ru, es)
     }
 
     static func noteSaveFailed() -> String {
         let en = "Delia couldn't save My notes, but your text stays here and is saved with your next change."
         let ru = "Delia не удалось сохранить «Мои заметки», но текст остаётся здесь и сохранится при следующем изменении."
-        return pick(en, ru)
+        let es = "Delia no pudo guardar Mis notas, pero tu texto sigue aquí y se guardará con tu próximo cambio."
+        return pick(en, ru, es)
     }
 
     static func exportTranscript() -> String {
         let en = "Transcript"
         let ru = "Расшифровка"
-        return pick(en, ru)
+        let es = "Transcripción"
+        return pick(en, ru, es)
     }
 
     static func exportMinutes() -> String {
         let en = "min"
         let ru = "мин"
-        return pick(en, ru)
+        let es = "min"
+        return pick(en, ru, es)
     }
 
     static func exportMyNotes() -> String {
         let en = "My notes"
         let ru = "Мои заметки"
-        return pick(en, ru)
+        let es = "Mis notas"
+        return pick(en, ru, es)
     }
 
     static func notesMyNotes() -> String {
         let en = "My notes"
         let ru = "Мои заметки"
-        return pick(en, ru)
+        let es = "Mis notas"
+        return pick(en, ru, es)
     }
 
     static func setupStepDownloadVoices() -> String {
         let en = "Downloading what Delia needs to tell voices apart"
         let ru = "Загрузка того, что нужно Delia, чтобы различать голоса"
-        return pick(en, ru)
+        let es = "Descargando lo que Delia necesita para distinguir voces"
+        return pick(en, ru, es)
     }
 
     static func setupStepLoadDiarizer() -> String {
         let en = "Getting Delia ready to tell voices apart"
         let ru = "Подготовка Delia к различению голосов"
-        return pick(en, ru)
+        let es = "Preparando Delia para distinguir voces"
+        return pick(en, ru, es)
     }
 
     static func settingsLaunchAtLogin() -> String {
         let en = "Start Delia when you sign in"
         let ru = "Запускать Delia при входе в систему"
-        return pick(en, ru)
+        let es = "Abrir Delia al iniciar sesión"
+        return pick(en, ru, es)
     }
 
     static func settingsDetectMeetings() -> String {
         let en = "Detect meetings"
         let ru = "Замечать встречи"
-        return pick(en, ru)
+        let es = "Detectar reuniones"
+        return pick(en, ru, es)
     }
 
     static func settingsDetectMeetingsDetail() -> String {
         let en = "Offer to record when a meeting app starts using the microphone."
         let ru = "Предлагать запись, когда приложение для встреч начинает использовать микрофон."
-        return pick(en, ru)
+        let es = "Ofrecer grabar cuando una aplicación de reuniones empiece a usar el micrófono."
+        return pick(en, ru, es)
     }
 
     static func settingsRecordMeetings() -> String {
         let en = "Record meetings automatically"
         let ru = "Записывать встречи автоматически"
-        return pick(en, ru)
+        let es = "Grabar reuniones automáticamente"
+        return pick(en, ru, es)
     }
 
     static func settingsRecordMeetingsDetail() -> String {
         let en = "Starts recording without asking in meeting apps; a meeting in a browser always asks."
         let ru = "Запись начинается без вопроса в приложениях для встреч; встреча в браузере всегда спрашивает."
-        return pick(en, ru)
+        let es = "Empieza a grabar sin preguntar en las aplicaciones de reuniones; una reunión en el navegador siempre pregunta."
+        return pick(en, ru, es)
     }
 
     static func settingsLaunchAtLoginMacOff() -> String {
         let en = "Delia is turned off in Login Items; turn it on there to start Delia when you sign in."
         let ru = "Delia отключена в объектах входа; включите её там, чтобы Delia запускалась при входе в систему."
-        return pick(en, ru)
+        let es = "Delia está desactivada en Elementos de inicio; actívala ahí para que Delia se abra al iniciar sesión."
+        return pick(en, ru, es)
     }
 
     static func settingsLaunchAtLoginOpenLoginItems() -> String {
         let en = "Open Login Items"
         let ru = "Открыть объекты входа"
-        return pick(en, ru)
+        let es = "Abrir Elementos de inicio"
+        return pick(en, ru, es)
     }
 
     static func settingsLaunchAtLoginFailed() -> String {
         let en = "Delia couldn't change whether it starts when you sign in; try the switch again."
         let ru = "Delia не удалось изменить запуск при входе в систему; попробуйте переключатель ещё раз."
-        return pick(en, ru)
+        let es = "Delia no pudo cambiar si se abre al iniciar sesión; vuelve a usar el interruptor."
+        return pick(en, ru, es)
     }
 
     static func settingsLaunchAtLoginStatus(_ a0: String) -> String {
         let en = "Status: {0}"
         let ru = "Состояние: {0}"
-        return fill(pick(en, ru), [a0])
+        let es = "Estado: {0}"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func settingsLaunchAtLoginEnabled() -> String {
         let en = "On"
         let ru = "Включено"
-        return pick(en, ru)
+        let es = "Activado"
+        return pick(en, ru, es)
     }
 
     static func settingsLaunchAtLoginOff() -> String {
         let en = "Off"
         let ru = "Выключено"
-        return pick(en, ru)
+        let es = "Desactivado"
+        return pick(en, ru, es)
     }
 
     static func settingsLaunchAtLoginApproval() -> String {
         let en = "Turned off in Login Items"
         let ru = "Выключено в объектах входа"
-        return pick(en, ru)
+        let es = "Desactivado en Elementos de inicio"
+        return pick(en, ru, es)
     }
 
     static func settingsLaunchAtLoginNotFound() -> String {
         let en = "Not set up"
         let ru = "Не настроено"
-        return pick(en, ru)
+        let es = "Sin configurar"
+        return pick(en, ru, es)
     }
 
     static func settingsShortcut() -> String {
         let en = "Shortcut for Record and Stop"
         let ru = "Сочетание клавиш для записи и остановки"
-        return pick(en, ru)
+        let es = "Atajo para Grabar y Detener"
+        return pick(en, ru, es)
     }
 
     static func settingsShortcutDetail() -> String {
         let en = "Works in any program, also with Delia's window closed."
         let ru = "Работает в любой программе, даже когда окно Delia закрыто."
-        return pick(en, ru)
+        let es = "Funciona en cualquier programa, incluso con la ventana de Delia cerrada."
+        return pick(en, ru, es)
     }
 
     static func settingsShortcutInUse(_ a0: String) -> String {
         let en = "Another app already uses {0}, so choose another shortcut."
         let ru = "Сочетание {0} уже занято другой программой, поэтому выберите другое."
-        return fill(pick(en, ru), [a0])
+        let es = "Otra app ya usa {0}, así que elige otro atajo."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func settingsShortcutNotSaved() -> String {
         let en = "Delia couldn't save the shortcut; try again."
         let ru = "Delia не удалось сохранить сочетание клавиш; попробуйте ещё раз."
-        return pick(en, ru)
+        let es = "Delia no pudo guardar el atajo; inténtalo de nuevo."
+        return pick(en, ru, es)
     }
 
     static func notesLanguage() -> String {
         let en = "Language"
         let ru = "Язык"
-        return pick(en, ru)
+        let es = "Idioma"
+        return pick(en, ru, es)
     }
 
     static func notesErrorGone() -> String {
         let en = "This note is no longer there."
         let ru = "Этой заметки больше нет."
-        return pick(en, ru)
+        let es = "Esta nota ya no existe."
+        return pick(en, ru, es)
     }
 
     static func errorStartFailed() -> String {
         let en = "Delia couldn't start; open it again to try once more."
         let ru = "Delia не удалось запуститься; откройте её снова, чтобы попробовать ещё раз."
-        return pick(en, ru)
+        let es = "Delia no pudo abrirse; ábrela de nuevo para volver a intentarlo."
+        return pick(en, ru, es)
     }
 
     static func navLabel() -> String {
         let en = "Pages"
         let ru = "Разделы"
-        return pick(en, ru)
+        let es = "Páginas"
+        return pick(en, ru, es)
     }
 
     static func unitPercent(_ a0: String) -> String {
         let en = "{0} %"
         let ru = "{0} %"
-        return fill(pick(en, ru), [a0])
+        let es = "{0} %"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func captureTitle(_ a0: String) -> String {
         let en = "Meeting · {0}"
         let ru = "Встреча · {0}"
-        return fill(pick(en, ru), [a0])
+        let es = "Reunión · {0}"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func capturePending() -> String {
         let en = "Recording saved; the transcript comes next."
         let ru = "Запись сохранена; дальше будет расшифровка."
-        return pick(en, ru)
+        let es = "La grabación se guardó; luego viene la transcripción."
+        return pick(en, ru, es)
     }
 
     static func captureNoSource() -> String {
         let en = "Delia couldn't open the microphone or the computer's sound, so nothing was recorded."
         let ru = "Delia не удалось открыть ни микрофон, ни звук компьютера, поэтому ничего не записано."
-        return pick(en, ru)
+        let es = "Delia no pudo abrir el micrófono ni el sonido de la computadora, así que no se grabó nada."
+        return pick(en, ru, es)
     }
 
     static func captureSoundSystem() -> String {
         let en = "Your Mac's sound system isn't responding; restarting your Mac usually fixes this."
         let ru = "Звуковая система Mac не отвечает; обычно помогает перезагрузка Mac."
-        return pick(en, ru)
+        let es = "El sistema de sonido de tu Mac no responde; reiniciar la Mac suele solucionarlo."
+        return pick(en, ru, es)
     }
 
     static func captureSaveFailed() -> String {
         let en = "Delia couldn't finish saving this recording, but its audio is kept."
         let ru = "Delia не удалось до конца сохранить эту запись, но её звук сохранён."
-        return pick(en, ru)
+        let es = "Delia no pudo terminar de guardar esta grabación, pero su audio se conserva."
+        return pick(en, ru, es)
     }
 
     static func captureMicUsage() -> String {
         let en = "Delia records your microphone to transcribe your meetings on this Mac."
         let ru = "Delia записывает микрофон, чтобы расшифровывать встречи на этом Mac."
-        return pick(en, ru)
+        let es = "Delia graba tu micrófono para transcribir tus reuniones en esta Mac."
+        return pick(en, ru, es)
     }
 
     static func captureSystemUsage() -> String {
         let en = "Delia records the computer’s sound to transcribe your meetings on this Mac."
         let ru = "Delia записывает звук компьютера, чтобы расшифровывать встречи на этом Mac."
-        return pick(en, ru)
+        let es = "Delia graba el sonido de la computadora para transcribir tus reuniones en esta Mac."
+        return pick(en, ru, es)
     }
 
     static func captureOpenSettings() -> String {
         let en = "Open System Settings"
         let ru = "Открыть Системные настройки"
-        return pick(en, ru)
+        let es = "Abrir Configuración del Sistema"
+        return pick(en, ru, es)
     }
 
     static func captureMicDenied() -> String {
         let en = "Delia can't use the microphone until you allow it in System Settings."
         let ru = "Delia не может использовать микрофон, пока вы не разрешите это в Системных настройках."
-        return pick(en, ru)
+        let es = "Delia no puede usar el micrófono hasta que lo permitas en Configuración del Sistema."
+        return pick(en, ru, es)
     }
 
     static func captureSystemDenied() -> String {
         let en = "Delia can't record the call's sound until you allow it in System Settings."
         let ru = "Delia не может записывать звук звонка, пока вы не разрешите это в Системных настройках."
-        return pick(en, ru)
+        let es = "Delia no puede grabar el sonido de la llamada hasta que lo permitas en Configuración del Sistema."
+        return pick(en, ru, es)
     }
 
     static func captureSourceState(_ a0: String, _ a1: String) -> String {
         let en = "{0}: {1}"
         let ru = "{0}: {1}"
-        return fill(pick(en, ru), [a0, a1])
+        let es = "{0}: {1}"
+        return fill(pick(en, ru, es), [a0, a1])
     }
 
     static func settingsShortcutHint() -> String {
         let en = "Click, then press the keys"
         let ru = "Нажмите и введите сочетание"
-        return pick(en, ru)
+        let es = "Haz clic y luego presiona las teclas"
+        return pick(en, ru, es)
     }
 
     static func noteNew() -> String {
         let en = "New note"
         let ru = "Новая заметка"
-        return pick(en, ru)
+        let es = "Nueva nota"
+        return pick(en, ru, es)
     }
 
     static func noteNewFailed() -> String {
         let en = "A new note could not be made."
         let ru = "Не удалось создать заметку."
-        return pick(en, ru)
+        let es = "No se pudo crear una nueva nota."
+        return pick(en, ru, es)
     }
 
     static func notesErrorList() -> String {
         let en = "Delia couldn't show your notes, but their files are safe."
         let ru = "Delia не удалось показать заметки, но их файлы в сохранности."
-        return pick(en, ru)
+        let es = "Delia no pudo mostrar tus notas, pero sus archivos están a salvo."
+        return pick(en, ru, es)
     }
 
     static func appAbout() -> String {
         let en = "About Delia"
         let ru = "О программе Delia"
-        return pick(en, ru)
+        let es = "Acerca de Delia"
+        return pick(en, ru, es)
     }
 
     static func noteMyNotesPlaceholder() -> String {
         let en = "Write your notes…"
         let ru = "Пишите заметки…"
-        return pick(en, ru)
+        let es = "Escribe tus notas…"
+        return pick(en, ru, es)
     }
 
     static func noteTranscriptShow() -> String {
         let en = "Show Transcript"
         let ru = "Показать расшифровку"
-        return pick(en, ru)
+        let es = "Mostrar transcripción"
+        return pick(en, ru, es)
     }
 
     static func noteLiveStopped() -> String {
         let en = "The live transcript stopped, but the recording is safe."
         let ru = "Живая расшифровка остановилась, но запись в сохранности."
-        return pick(en, ru)
+        let es = "La transcripción en vivo se detuvo, pero la grabación está a salvo."
+        return pick(en, ru, es)
     }
 
     static func exportDefaultName() -> String {
         let en = "Note"
         let ru = "Заметка"
-        return pick(en, ru)
+        let es = "Nota"
+        return pick(en, ru, es)
     }
 
     static func quitUnsavedTitle() -> String {
         let en = "Couldn't save My notes"
         let ru = "Не удалось сохранить «Мои заметки»"
-        return pick(en, ru)
+        let es = "No se pudo guardar Mis notas"
+        return pick(en, ru, es)
     }
 
     static func quitUnsavedBody() -> String {
         let en = "Your latest text in My notes isn't saved, so quitting now loses it."
         let ru = "Последний текст в «Моих заметках» не сохранён, и при выходе сейчас он пропадёт."
-        return pick(en, ru)
+        let es = "Tu texto más reciente en Mis notas no está guardado, así que si sales ahora lo perderás."
+        return pick(en, ru, es)
     }
 
     static func quitAnyway() -> String {
         let en = "Quit Anyway"
         let ru = "Всё равно выйти"
-        return pick(en, ru)
+        let es = "Salir de todos modos"
+        return pick(en, ru, es)
     }
 
     static func noteFailedRetry() -> String {
         let en = "Delia couldn't finish this transcript, but the recording is safe; click Retry."
         let ru = "Delia не смогла закончить расшифровку, но запись в сохранности; нажмите «Повторить»."
-        return pick(en, ru)
+        let es = "Delia no pudo terminar esta transcripción, pero la grabación está a salvo; haz clic en Reintentar."
+        return pick(en, ru, es)
     }
 
     static func noteFailedUnreadable() -> String {
         let en = "Delia couldn't read all of this call's recording; click Retry to transcribe what was saved."
         let ru = "Delia не смогла прочитать запись звонка целиком; нажмите «Повторить», чтобы расшифровать то, что сохранилось."
-        return pick(en, ru)
+        let es = "Delia no pudo leer toda la grabación de esta llamada; haz clic en Reintentar para transcribir lo que se guardó."
+        return pick(en, ru, es)
     }
 
     static func noteWaitingSetup() -> String {
         let en = "The transcript will appear once Delia finishes setting up."
         let ru = "Расшифровка появится, когда Delia закончит настройку."
-        return pick(en, ru)
+        let es = "La transcripción aparecerá cuando Delia termine de prepararse."
+        return pick(en, ru, es)
     }
 
     static func noteSetupFailed() -> String {
         let en = "Delia couldn't finish getting ready, so the transcript is waiting; click Retry."
         let ru = "Delia не смогла закончить подготовку, поэтому расшифровка ждёт; нажмите «Повторить»."
-        return pick(en, ru)
+        let es = "Delia no pudo terminar de prepararse, así que la transcripción está en espera; haz clic en Reintentar."
+        return pick(en, ru, es)
     }
 
     static func noteExportUnsaved() -> String {
         let en = "Delia couldn't save My notes, so nothing was exported; try again in a moment."
         let ru = "Delia не смогла сохранить «Мои заметки», поэтому ничего не экспортировано; попробуйте ещё раз чуть позже."
-        return pick(en, ru)
+        let es = "Delia no pudo guardar Mis notas, así que no se exportó nada; inténtalo de nuevo en un momento."
+        return pick(en, ru, es)
     }
 
     static func noteExportFailed() -> String {
         let en = "Delia couldn't save the file there; try another folder."
         let ru = "Delia не смогла сохранить файл туда; выберите другую папку."
-        return pick(en, ru)
+        let es = "Delia no pudo guardar el archivo ahí; prueba con otra carpeta."
+        return pick(en, ru, es)
     }
 
     static func noteActionFailed() -> String {
         let en = "Delia couldn't do that just now; try again in a moment."
         let ru = "Delia не смогла сделать это сейчас; попробуйте ещё раз чуть позже."
-        return pick(en, ru)
+        let es = "Delia no pudo hacer eso ahora; inténtalo de nuevo en un momento."
+        return pick(en, ru, es)
     }
 
     static func noteLanguageAuto() -> String {
         let en = "Detect automatically"
         let ru = "Определять автоматически"
-        return pick(en, ru)
+        let es = "Detectar automáticamente"
+        return pick(en, ru, es)
     }
 
     static func noteLanguageRu() -> String {
         let en = "Russian"
         let ru = "Русский"
-        return pick(en, ru)
+        let es = "Ruso"
+        return pick(en, ru, es)
     }
 
     static func noteRetranscribe() -> String {
         let en = "Transcribe Again"
         let ru = "Расшифровать заново"
-        return pick(en, ru)
+        let es = "Transcribir de nuevo"
+        return pick(en, ru, es)
     }
 
     static func noteTrash() -> String {
         let en = "Move to Trash"
         let ru = "Переместить в Корзину"
-        return pick(en, ru)
+        let es = "Mover a la Papelera"
+        return pick(en, ru, es)
     }
 
     static func noteTrashAsk(_ a0: String) -> String {
         let en = "Move “{0}” to the Trash?"
         let ru = "Переместить «{0}» в Корзину?"
-        return fill(pick(en, ru), [a0])
+        let es = "¿Mover “{0}” a la Papelera?"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func noteTrashDetail() -> String {
         let en = "Its recording goes too; you can get it back from the Trash."
         let ru = "Запись звонка тоже переместится; заметку можно вернуть из Корзины."
-        return pick(en, ru)
+        let es = "Su grabación también se mueve; puedes recuperar la nota desde la Papelera."
+        return pick(en, ru, es)
     }
 
     static func noteTrashFailed() -> String {
         let en = "Delia couldn't move this note to the Trash."
         let ru = "Delia не смогла переместить эту заметку в Корзину."
-        return pick(en, ru)
+        let es = "Delia no pudo mover esta nota a la Papelera."
+        return pick(en, ru, es)
     }
 
     static func noteTrashRecording() -> String {
         let en = "Stop the recording first."
         let ru = "Сначала остановите запись."
-        return pick(en, ru)
+        let es = "Primero detén la grabación."
+        return pick(en, ru, es)
     }
 
     static func noteTrashWriting() -> String {
         let en = "Wait until Delia finishes writing it."
         let ru = "Подождите, пока Delia её допишет."
-        return pick(en, ru)
+        let es = "Espera a que Delia termine de escribirla."
+        return pick(en, ru, es)
     }
 
     static func noteTrashSaving() -> String {
         let en = "Delia is still saving this recording."
         let ru = "Delia ещё сохраняет эту запись."
-        return pick(en, ru)
+        let es = "Delia todavía está guardando esta grabación."
+        return pick(en, ru, es)
     }
 
     static func noteCancel() -> String {
         let en = "Cancel"
         let ru = "Отменить"
-        return pick(en, ru)
+        let es = "Cancelar"
+        return pick(en, ru, es)
     }
 
     static func noteRename() -> String {
         let en = "Rename"
         let ru = "Переименовать"
-        return pick(en, ru)
+        let es = "Cambiar nombre"
+        return pick(en, ru, es)
     }
 
     static func noteTitle() -> String {
         let en = "Title"
         let ru = "Название"
-        return pick(en, ru)
+        let es = "Título"
+        return pick(en, ru, es)
     }
 
     static func noteMore() -> String {
         let en = "More"
         let ru = "Ещё"
-        return pick(en, ru)
+        let es = "Más"
+        return pick(en, ru, es)
     }
 
     static func noteChangeFailed() -> String {
         let en = "Delia couldn't save that change; try again."
         let ru = "Delia не смогла сохранить это изменение; попробуйте ещё раз."
-        return pick(en, ru)
+        let es = "Delia no pudo guardar ese cambio; inténtalo de nuevo."
+        return pick(en, ru, es)
     }
 
     static func noteSpeakerRename() -> String {
         let en = "Rename speaker"
         let ru = "Изменить имя"
-        return pick(en, ru)
+        let es = "Cambiar nombre del hablante"
+        return pick(en, ru, es)
     }
 
     static func noteSpeakerName() -> String {
         let en = "Name"
         let ru = "Имя"
-        return pick(en, ru)
+        let es = "Nombre"
+        return pick(en, ru, es)
     }
 
     static func noteSpeakerHint(_ a0: String) -> String {
         let en = "Only in this note; leave it empty to go back to “{0}”."
         let ru = "Только в этой заметке; оставьте пустым, чтобы вернуть «{0}»."
-        return fill(pick(en, ru), [a0])
+        let es = "Solo en esta nota; déjalo vacío para volver a “{0}”."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func noteLineEdit() -> String {
         let en = "Edit text"
         let ru = "Изменить текст"
-        return pick(en, ru)
+        let es = "Editar texto"
+        return pick(en, ru, es)
     }
 
     static func noteRetranscribeAsk() -> String {
         let en = "Writing the transcript again replaces your changes to it."
         let ru = "Новая расшифровка заменит ваши изменения в ней."
-        return pick(en, ru)
+        let es = "Si vuelves a escribir la transcripción, se reemplazan los cambios que le hiciste."
+        return pick(en, ru, es)
     }
 
     static func noteRetranscribeAgain() -> String {
         let en = "Write Again"
         let ru = "Написать заново"
-        return pick(en, ru)
+        let es = "Escribir de nuevo"
+        return pick(en, ru, es)
     }
 
     static func islandOpen() -> String {
         let en = "Open note"
         let ru = "Открыть заметку"
-        return pick(en, ru)
+        let es = "Abrir nota"
+        return pick(en, ru, es)
     }
 
     static func islandNotesReady() -> String {
         let en = "Notes ready"
         let ru = "Заметки готовы"
-        return pick(en, ru)
+        let es = "Notas listas"
+        return pick(en, ru, es)
     }
 
     static func islandMascotRecording() -> String {
         let en = "Delia is recording"
         let ru = "Delia записывает"
-        return pick(en, ru)
+        let es = "Delia está grabando"
+        return pick(en, ru, es)
     }
 
     static func islandMascotPaused() -> String {
         let en = "Delia is paused"
         let ru = "Delia на паузе"
-        return pick(en, ru)
+        let es = "Delia está en pausa"
+        return pick(en, ru, es)
     }
 
     static func islandMascotReady() -> String {
         let en = "Delia has your notes ready"
         let ru = "Delia подготовила заметки"
-        return pick(en, ru)
+        let es = "Delia tiene tus notas listas"
+        return pick(en, ru, es)
     }
 
     static func islandLevelsUnavailable() -> String {
         let en = "Delia can't show the sound levels right now."
         let ru = "Delia сейчас не может показать уровни звука."
-        return pick(en, ru)
+        let es = "Delia no puede mostrar los niveles de sonido en este momento."
+        return pick(en, ru, es)
     }
 
     static func trayLabelRecording() -> String {
         let en = "Delia is recording"
         let ru = "Delia ведёт запись"
-        return pick(en, ru)
+        let es = "Delia está grabando"
+        return pick(en, ru, es)
     }
 
     static func microphoneAutomatic() -> String {
         let en = "Automatic"
         let ru = "Автоматически"
-        return pick(en, ru)
+        let es = "Automático"
+        return pick(en, ru, es)
     }
 
     static func microphoneAutomaticNow(_ a0: String) -> String {
         let en = "Automatic · {0}"
         let ru = "Автоматически · {0}"
-        return fill(pick(en, ru), [a0])
+        let es = "Automático · {0}"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func microphoneMacbook() -> String {
         let en = "MacBook microphone"
         let ru = "Микрофон MacBook"
-        return pick(en, ru)
+        let es = "Micrófono de la MacBook"
+        return pick(en, ru, es)
     }
 
     static func microphoneIphone() -> String {
         let en = "iPhone microphone"
         let ru = "Микрофон iPhone"
-        return pick(en, ru)
+        let es = "Micrófono del iPhone"
+        return pick(en, ru, es)
     }
 
     static func microphoneHeadphones() -> String {
         let en = "Headphones"
         let ru = "Наушники"
-        return pick(en, ru)
+        let es = "Audífonos"
+        return pick(en, ru, es)
     }
 
     static func microphoneNotConnected(_ a0: String) -> String {
         let en = "{0} · not connected"
         let ru = "{0} · нет связи"
-        return fill(pick(en, ru), [a0])
+        let es = "{0} · sin conectar"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func microphoneFallback(_ a0: String, _ a1: String) -> String {
         let en = "“{0}” isn't connected, so Delia is using “{1}”."
         let ru = "Нет связи с «{0}», поэтому Delia записывает через «{1}»."
-        return fill(pick(en, ru), [a0, a1])
+        let es = "No se detecta “{0}”, así que Delia está usando “{1}”."
+        return fill(pick(en, ru, es), [a0, a1])
     }
 
     static func settingsRecording() -> String {
         let en = "Recording"
         let ru = "Запись"
-        return pick(en, ru)
+        let es = "Grabación"
+        return pick(en, ru, es)
     }
 
     static func settingsCallSound() -> String {
         let en = "Also record the call's sound"
         let ru = "Записывать и звук звонка"
-        return pick(en, ru)
+        let es = "Grabar también el sonido de la llamada"
+        return pick(en, ru, es)
     }
 
     static func tipHeadphones() -> String {
         let en = "Tip: headphones give a cleaner transcript."
         let ru = "Совет: в наушниках расшифровка получается чище."
-        return pick(en, ru)
+        let es = "Consejo: con audífonos, la transcripción queda más clara."
+        return pick(en, ru, es)
     }
 
     static func tipClose() -> String {
         let en = "Hide this tip"
         let ru = "Скрыть совет"
-        return pick(en, ru)
+        let es = "Ocultar este consejo"
+        return pick(en, ru, es)
     }
 
     static func captureNoSourceResume() -> String {
         let en = "Delia couldn't hear the microphone or the call, so the recording stays paused; try Resume again."
         let ru = "Delia не слышит ни микрофон, ни звонок, поэтому запись остаётся на паузе; попробуйте продолжить ещё раз."
-        return pick(en, ru)
+        let es = "Delia no pudo escuchar el micrófono ni la llamada, así que la grabación sigue en pausa; vuelve a intentar con Reanudar."
+        return pick(en, ru, es)
     }
 
     static func captureRollbackFailed() -> String {
         let en = "Nothing was recorded, but this note couldn't be set back to “Not recorded yet”."
         let ru = "Ничего не записано, но заметку не удалось вернуть в состояние «Ещё не записано»."
-        return pick(en, ru)
+        let es = "No se grabó nada, pero esta nota no pudo volver a “Aún sin grabar”."
+        return pick(en, ru, es)
     }
 
     static func captureRecoveryFailed() -> String {
         let en = "Delia couldn't open or tidy up some earlier recordings; their files are kept."
         let ru = "Delia не удалось открыть или прибрать некоторые прошлые записи; их файлы сохранены."
-        return pick(en, ru)
+        let es = "Delia no pudo abrir ni ordenar algunas grabaciones anteriores; sus archivos se conservan."
+        return pick(en, ru, es)
     }
 
     static func captureMicrophoneWatchFailed() -> String {
         let en = "Delia can't tell when your chosen microphone reconnects, so it won't switch to it by itself."
         let ru = "Delia не может заметить, когда выбранный микрофон снова подключится, поэтому сама на него не переключится."
-        return pick(en, ru)
+        let es = "Delia no puede saber cuándo se vuelve a conectar el micrófono que elegiste, así que no cambiará a él por sí sola."
+        return pick(en, ru, es)
     }
 
     static func captureChoiceNotSaved() -> String {
         let en = "Delia couldn't save your choice, so nothing changed; try again."
         let ru = "Delia не удалось сохранить ваш выбор, поэтому ничего не изменилось; попробуйте ещё раз."
-        return pick(en, ru)
+        let es = "Delia no pudo guardar tu elección, así que no cambió nada; inténtalo de nuevo."
+        return pick(en, ru, es)
     }
 
     static func microphoneFallbackOther(_ a0: String) -> String {
         let en = "“{0}” isn't connected, so Delia is using another microphone."
         let ru = "Нет связи с «{0}», поэтому Delia записывает через другой микрофон."
-        return fill(pick(en, ru), [a0])
+        let es = "No se detecta “{0}”, así que Delia está usando otro micrófono."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func captureWarningInterrupted(_ a0: String) -> String {
         let en = "{0}: the sound was interrupted, so a little may be missing."
         let ru = "{0}: звук прерывался, часть могла пропасть."
-        return fill(pick(en, ru), [a0])
+        let es = "{0}: el sonido se interrumpió, así que puede faltar un poco."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func captureWarningDisconnected(_ a0: String) -> String {
         let en = "{0}: it changed or was unplugged, so there may be a short gap."
         let ru = "{0}: подключение сменилось или пропало, в записи может быть короткий пропуск."
-        return fill(pick(en, ru), [a0])
+        let es = "{0}: hubo un cambio o una desconexión, así que puede haber un breve corte."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func captureWarningUnavailableMicrophone() -> String {
         let en = "Delia couldn't open the microphone, so it wasn't recorded."
         let ru = "Delia не удалось открыть микрофон, поэтому он не записан."
-        return pick(en, ru)
+        let es = "Delia no pudo abrir el micrófono, así que no se grabó."
+        return pick(en, ru, es)
     }
 
     static func captureWarningUnavailableSystem() -> String {
         let en = "Delia couldn't open the computer's sound, so it wasn't recorded."
         let ru = "Delia не удалось открыть звук компьютера, поэтому он не записан."
-        return pick(en, ru)
+        let es = "Delia no pudo abrir el sonido de la computadora, así que no se grabó."
+        return pick(en, ru, es)
     }
 
     static func captureWarningOverrun(_ a0: String) -> String {
         let en = "{0}: the Mac was too busy, so a little sound was lost."
         let ru = "{0}: Mac был слишком занят, поэтому немного звука потерялось."
-        return fill(pick(en, ru), [a0])
+        let es = "{0}: la Mac estaba demasiado ocupada, así que se perdió un poco de sonido."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func captureWarningWriteFailed(_ a0: String) -> String {
         let en = "{0}: Delia couldn't save some of the sound; check that the Mac has free space."
         let ru = "{0}: Delia не удалось сохранить часть звука; проверьте, есть ли на Mac свободное место."
-        return fill(pick(en, ru), [a0])
+        let es = "{0}: Delia no pudo guardar parte del sonido; revisa que la Mac tenga espacio libre."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func captureMicMuted() -> String {
         let en = "Your microphone sends only silence, so it may be muted; check its switch, or System Settings → Sound."
         let ru = "Микрофон передаёт только тишину, возможно, он выключен; проверьте его переключатель или «Системные настройки» → «Звук»."
-        return pick(en, ru)
+        let es = "Tu micrófono solo envía silencio, así que puede estar silenciado; revisa su interruptor o Configuración del Sistema → Sonido."
+        return pick(en, ru, es)
     }
 
     static func captureLookupStalled() -> String {
         let en = "Delia can't check your microphone right now."
         let ru = "Delia сейчас не может проверить ваш микрофон."
-        return pick(en, ru)
+        let es = "Delia no puede revisar tu micrófono en este momento."
+        return pick(en, ru, es)
     }
 
     static func microphoneUsing(_ a0: String) -> String {
         let en = "Delia is using “{0}” for now."
         let ru = "Пока Delia записывает через «{0}»."
-        return fill(pick(en, ru), [a0])
+        let es = "Por ahora, Delia está usando “{0}”."
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func welcomeTitle() -> String {
         let en = "Delia writes down your calls, right on your Mac."
         let ru = "Delia превращает ваши звонки в заметки прямо на вашем Mac."
-        return pick(en, ru)
+        let es = "Delia toma nota de tus llamadas, directamente en tu Mac."
+        return pick(en, ru, es)
     }
 
     static func welcomePrivate() -> String {
         let en = "Nothing leaves this computer."
         let ru = "Ничего не покидает этот компьютер."
-        return pick(en, ru)
+        let es = "Nada sale de esta computadora."
+        return pick(en, ru, es)
     }
 
     static func welcomeStart() -> String {
         let en = "Get started"
         let ru = "Начать"
-        return pick(en, ru)
+        let es = "Comenzar"
+        return pick(en, ru, es)
     }
 
     static func welcomeMicrophone() -> String {
         let en = "First, Delia asks for your microphone, so it can hear you."
         let ru = "Сначала Delia попросит доступ к микрофону, чтобы слышать вас."
-        return pick(en, ru)
+        let es = "Primero, Delia te pide acceso al micrófono para poder escucharte."
+        return pick(en, ru, es)
     }
 
     static func welcomeCallSound() -> String {
         let en = "Next, Delia asks for the call's sound, so it can hear the others."
         let ru = "Затем Delia попросит доступ к звуку звонка, чтобы слышать собеседников."
-        return pick(en, ru)
+        let es = "Luego, Delia te pide acceso al sonido de la llamada para poder escuchar a los demás."
+        return pick(en, ru, es)
     }
 
     static func homeRecent() -> String {
         let en = "Recent notes"
         let ru = "Недавние заметки"
-        return pick(en, ru)
+        let es = "Notas recientes"
+        return pick(en, ru, es)
     }
 
     static func homeAllNotes() -> String {
         let en = "All notes"
         let ru = "Все заметки"
-        return pick(en, ru)
+        let es = "Todas las notas"
+        return pick(en, ru, es)
     }
 
     static func homeNoNotes() -> String {
         let en = "Your notes will show up here."
         let ru = "Здесь появятся ваши заметки."
-        return pick(en, ru)
+        let es = "Tus notas aparecerán aquí."
+        return pick(en, ru, es)
     }
 
     static func homeGettingReady() -> String {
         let en = "Getting ready to write notes; you can already record."
         let ru = "Delia готовится писать заметки; записывать уже можно."
-        return pick(en, ru)
+        let es = "Preparándose para escribir notas; ya puedes grabar."
+        return pick(en, ru, es)
     }
 
     static func homeProblemMicrophone() -> String {
         let en = "Delia needs your microphone to hear you."
         let ru = "Delia нужен ваш микрофон, чтобы слышать вас."
-        return pick(en, ru)
+        let es = "Delia necesita tu micrófono para escucharte."
+        return pick(en, ru, es)
     }
 
     static func homeProblemCallSound() -> String {
         let en = "Delia needs the call's sound to hear the others."
         let ru = "Delia нужен звук звонка, чтобы слышать собеседников."
-        return pick(en, ru)
+        let es = "Delia necesita el sonido de la llamada para escuchar a los demás."
+        return pick(en, ru, es)
     }
 
     static func homeProblemSpace() -> String {
         let en = "Your Mac is out of space for Delia; free some up, then try again."
         let ru = "На Mac не хватает места для Delia; освободите место и попробуйте снова."
-        return pick(en, ru)
+        let es = "Tu Mac no tiene espacio suficiente para Delia; libera un poco y vuelve a intentarlo."
+        return pick(en, ru, es)
     }
 
     static func homeProblemDownload() -> String {
         let en = "Delia couldn't download what it needs; check your internet."
         let ru = "Delia не удалось скачать то, что ей нужно; проверьте интернет."
-        return pick(en, ru)
+        let es = "Delia no pudo descargar lo que necesita; revisa tu conexión a internet."
+        return pick(en, ru, es)
     }
 
     static func homeProblemGettingReady() -> String {
         let en = "Delia couldn't finish getting ready."
         let ru = "Delia не удалось закончить подготовку."
-        return pick(en, ru)
+        let es = "Delia no pudo terminar de prepararse."
+        return pick(en, ru, es)
     }
 
     static func homeTryAgain() -> String {
         let en = "Try again"
         let ru = "Попробовать снова"
-        return pick(en, ru)
+        let es = "Volver a intentar"
+        return pick(en, ru, es)
     }
 
     static func notesStatusWriting() -> String {
         let en = "Writing your notes…"
         let ru = "Delia пишет заметки…"
-        return pick(en, ru)
+        let es = "Escribiendo tus notas…"
+        return pick(en, ru, es)
     }
 
     static func settingsShortcutSection() -> String {
         let en = "Shortcut"
         let ru = "Сочетание клавиш"
-        return pick(en, ru)
+        let es = "Atajo"
+        return pick(en, ru, es)
     }
 
     static func settingsGeneral() -> String {
         let en = "General"
         let ru = "Основные"
-        return pick(en, ru)
+        let es = "General"
+        return pick(en, ru, es)
     }
 
     static func settingsTroubleshooting() -> String {
         let en = "Troubleshooting"
         let ru = "Если что-то не работает"
-        return pick(en, ru)
+        let es = "Solución de problemas"
+        return pick(en, ru, es)
     }
 
     static func settingsTroubleshootingFailed() -> String {
         let en = "Something didn't work; the step below says what to do."
         let ru = "Что-то не получилось; ниже написано, что делать."
-        return pick(en, ru)
+        let es = "Algo no funcionó; el paso de abajo indica qué hacer."
+        return pick(en, ru, es)
     }
 }

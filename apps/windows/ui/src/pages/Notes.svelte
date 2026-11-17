@@ -2,6 +2,7 @@
   // The Notes page (recording R22 to R25, R30, note R9): Record pinned at the top, the list newest first, and the
   // detail of the selected note.
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { onMount, tick } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import {
@@ -25,6 +26,16 @@
     waitingView,
     warningLabel,
   } from "../lib/notes.ts";
+  import {
+    EMPTY,
+    type Hit,
+    SEARCH,
+    type SearchFields,
+    active,
+    reconcilePerson,
+    shown,
+    tooLong,
+  } from "../lib/search.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import { noteOf } from "../lib/view.ts";
@@ -34,6 +45,7 @@
   import People from "../components/People.svelte";
   import SummaryPanel from "../components/SummaryPanel.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
+  import SpeakerInsights from "../components/SpeakerInsights.svelte";
 
   let {
     status,
@@ -59,6 +71,79 @@
 
   let pending = $state(false);
   let error = $state<string | null>(null);
+  // Search R2: the box and the filters, the people to pick from, and the newest search's hits (null: the whole list).
+  let fields = $state<SearchFields>({ ...EMPTY });
+  let people = $state<string[]>([]);
+  let hits = $state<Hit[] | null>(null);
+  let searches = 0;
+
+  // Search R2: what makes a search run again: a note added or gone, renamed or changed in status. A live line or a
+  // keystroke in My notes changes none of them, so a recording does not search every second.
+  const listKey = $derived(JSON.stringify(list.notes.map((n) => [n.id, n.status, n.title])));
+
+  // Search R2: a summary written or the people of a call saved change what a search finds, as `listKey` does not.
+  let saved = $state(0);
+  onMount(() => {
+    const stops = [
+      listen("summary-changed", () => saved++),
+      listen("meeting-changed", () => saved++),
+    ];
+    return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
+  });
+
+  // Search R2: runs `search.delayMs` after the last change of the box or a filter, and again when `listKey` or `saved`
+  // changes; only the newest search's answer shows.
+  $effect(() => {
+    const now = { ...fields };
+    void listKey;
+    void saved;
+    const mine = ++searches;
+    if (!active(now) || tooLong(now.query)) {
+      hits = null;
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const answer = await invoke<Hit[]>("notes_search", {
+          query: now.query,
+          person: now.person === "" ? null : now.person,
+          from: now.from === "" ? null : now.from,
+          to: now.to === "" ? null : now.to,
+        });
+        if (mine === searches) {
+          hits = answer;
+        }
+      } catch (e) {
+        if (mine === searches) {
+          error = String(e);
+        }
+      }
+    }, SEARCH.delayMs);
+    return () => clearTimeout(timer);
+  });
+
+  // Search R2: everyone in the calls' people, read when `listKey` changes and when the person list gets the focus.
+  let peopleReads = 0;
+  function readPeople() {
+    const mine = ++peopleReads;
+    invoke<string[]>("notes_people").then(
+      (answer) => {
+        // Only the newest read shows, so a slow earlier one never brings back a person since removed.
+        if (mine === peopleReads) {
+          people = answer;
+          fields.person = reconcilePerson(fields.person, answer);
+        }
+      },
+      () => {},
+    );
+  }
+  $effect(() => {
+    void listKey;
+    readPeople();
+  });
+
+  const visible = $derived(hits === null ? list.notes.map((n) => ({ ...n, snippet: null })) : shown(list.notes, hits));
+
   /** Where the last export was saved, shown only with the note it was made from. */
   let exported = $state<{ id: string; text: string } | null>(null);
   /** Note R17: the note whose Move to Recycle Bin waits for its one question's answer. */
@@ -111,7 +196,8 @@
 
   // Note R17: the note goes to the Recycle Bin; the page then shows the next note in the list, else the one before.
   function trash(id: string) {
-    const notes = list.notes;
+    // The list as the user sees it, so the next note is one the search shows.
+    const notes = visible;
     void act(async () => {
       await invoke("notes_trash", { id });
       trashing = null;
@@ -183,10 +269,34 @@
 
 <div class="columns">
   <section class="list">
+    <div class="search" role="search">
+      <input type="search" bind:value={fields.query} aria-label={S.notesSearch()} placeholder={S.notesSearch()} />
+      <label>
+        {S.notesSearchPerson()}
+        <select bind:value={fields.person} onfocus={readPeople}>
+          <option value="">{S.notesSearchAnyone()}</option>
+          {#each people as person (person)}
+            <option value={person}>{person}</option>
+          {/each}
+        </select>
+      </label>
+      <div class="days">
+        <label>{S.notesSearchFrom()} <input type="date" bind:value={fields.from} /></label>
+        <label>{S.notesSearchTo()} <input type="date" bind:value={fields.to} /></label>
+      </div>
+      {#if active(fields)}
+        <button type="button" class="clear" onclick={() => (fields = { ...EMPTY })}>{S.notesSearchClear()}</button>
+      {/if}
+      {#if tooLong(fields.query)}
+        <p class="unreadable" role="status">{S.notesSearchLong(String(SEARCH.queryMaxChars))}</p>
+      {/if}
+    </div>
     {#if list.notes.length === 0}
       <p class="empty">{S.notesEmpty()}</p>
+    {:else if hits !== null && visible.length === 0}
+      <p class="empty" role="status">{S.notesSearchNone()}</p>
     {/if}
-    {#each list.notes as note (note.id)}
+    {#each visible as note (note.id)}
       <button
         type="button"
         class="note"
@@ -204,6 +314,9 @@
                 waiting(note)?.label ?? statusLabel(note.status),
               )}
         </span>
+        {#if note.snippet !== null}
+          <span class="snippet">{note.snippet}</span>
+        {/if}
       </button>
     {/each}
     {#if list.unreadable > 0}
@@ -259,6 +372,7 @@
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
         {#if detail.status === "ready"}
           <SummaryPanel id={detail.id} />
+          <SpeakerInsights note={detail} />
         {/if}
       {/key}
       {#if detail.lines.length === 0 && detail.status === "ready"}
@@ -370,6 +484,40 @@
   }
   .unreadable {
     color: var(--delia-muted);
+  }
+  .search {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .search label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--delia-muted);
+    font-size: 13px;
+  }
+  .search .days {
+    display: flex;
+    gap: 6px;
+  }
+  .search .days label {
+    flex: 1;
+    min-width: 0;
+  }
+  .search input,
+  .search select {
+    font: inherit;
+    min-width: 0;
+  }
+  .search .clear {
+    align-self: flex-start;
+  }
+  .note .snippet {
+    color: var(--delia-muted);
+    font-size: 13px;
+    overflow-wrap: anywhere;
   }
   .detail {
     flex: 1;

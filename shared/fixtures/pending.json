@@ -5,6 +5,9 @@
   "calendar": [
     "mac"
   ],
+  "insights": [
+    "mac"
+  ],
   "mac-capture": [
     "windows"
   ],
@@ -24,6 +27,9 @@
     "mac"
   ],
   "people": [
+    "mac"
+  ],
+  "search": [
     "mac"
   ],
   "shortcuts": [
