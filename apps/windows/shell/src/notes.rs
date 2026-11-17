@@ -412,8 +412,6 @@ pub async fn notes_export(
     id: String,
 ) -> Result<Option<String>, String> {
     let notes = Arc::clone(&state.notes);
-    let store =
-        NoteStore::open(&state.data_dir).map_err(|e| s::notes_error_export(&e.to_string()))?;
     let owner = app
         .get_webview_window("main")
         .and_then(|window| window.hwnd().ok())
@@ -430,7 +428,7 @@ pub async fn notes_export(
             summary: &s::export_summary(),
         };
         let summary =
-            saved_summary(&store, &id).map_err(|e| s::notes_error_export(&e.to_string()))?;
+            saved_summary(notes.store(), &id).map_err(|e| s::notes_error_export(&e.to_string()))?;
         let text = delia_core::markdown::markdown(&note, summary.as_deref(), &labels);
         let name = export_file_name(&note.title);
         let chosen = export::choose_path(owner, &name, &s::notes_action_export())

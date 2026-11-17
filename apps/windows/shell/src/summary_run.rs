@@ -10,7 +10,6 @@ use crate::summary::{self, Engine};
 use delia_core::log::log;
 use delia_core::note::{Note, NoteStatus};
 use delia_core::summary::{Input, Labels, Line, Plan, PlanError, Prompt, from_parts, plan};
-use delia_store::notes::NoteStore;
 use delia_store::summary_file::{Answer, Loaded, Summary, SummaryFile};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -132,8 +131,7 @@ pub struct SummaryView {
 /// R10, R11, R14: the note's summary and follow-up answers, what is being written and why the last run wrote nothing.
 #[tauri::command(async)]
 pub fn notes_summary(state: State<NotesState>, id: String) -> Result<SummaryView, String> {
-    let store =
-        NoteStore::open(&state.data_dir).map_err(|e| s::error_unexpected(&e.to_string()))?;
+    let store = state.notes.store();
     let loaded = store
         .load_summary(&id)
         .map_err(|e| s::error_unexpected(&e.to_string()))?;
@@ -217,8 +215,7 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
     if note.status != NoteStatus::Ready {
         return Err(s::notes_error_changed());
     }
-    let store =
-        NoteStore::open(&state.data_dir).map_err(|e| s::error_unexpected(&e.to_string()))?;
+    let store = state.notes.store();
     let saved = match store
         .load_summary(&id)
         .map_err(|e| s::error_unexpected(&e.to_string()))?
@@ -394,8 +391,7 @@ fn save(
     engine: &Engine,
     text: String,
 ) -> Result<(), String> {
-    let store =
-        NoteStore::open(&state.data_dir).map_err(|e| s::error_unexpected(&e.to_string()))?;
+    let store = state.notes.store();
     let mut file = match store
         .load_summary(id)
         .map_err(|e| s::error_unexpected(&e.to_string()))?
