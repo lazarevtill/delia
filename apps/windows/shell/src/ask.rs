@@ -12,7 +12,7 @@ use delia_core::markdown::minutes;
 use delia_core::note::{Note, NoteStatus};
 use delia_core::summary::Line;
 use delia_store::meeting_file::MeetingFile;
-use delia_store::summary_file::Loaded;
+use delia_store::notes::Peeked;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -100,10 +100,11 @@ fn ready_ids(state: &NotesState) -> Vec<String> {
 fn read_call(state: &NotesState, id: &str) -> Option<Saved> {
     let store = state.notes.store();
     let note = state.notes.get(id)?;
-    let summary = match store.load_summary(id).ok()? {
-        Loaded::File(file) => file.summary.map(|s| s.text),
-        Loaded::None => None,
-        Loaded::Newer => return None,
+    // Read without setting a broken file aside, so a summary the call has but this version cannot read keeps it out.
+    let summary = match store.peek_summary(id).ok()? {
+        Peeked::File(file) => file.summary.map(|s| s.text),
+        Peeked::Missing => None,
+        Peeked::Unreadable => return None,
     };
     let meeting = store.read_meeting(id).ok().flatten().unwrap_or_default();
     Some(Saved {
@@ -237,38 +238,44 @@ pub fn ask_plan(state: State<NotesState>, question: String) -> Result<AskPlan, S
     })
 }
 
-/// R3, R4: sends the question and the calls that fit to the chosen engine, and gives its answer; nothing is saved.
-#[tauri::command(async)]
-pub fn ask_send(
-    state: State<NotesState>,
+/// R3, R4: sends the question and the calls that fit to the chosen engine, and gives its answer; nothing is saved. The
+/// request is built here and sent on a blocking thread, as it may wait for its answer up to `requestSeconds`.
+#[tauri::command]
+pub async fn ask_send(
+    state: State<'_, NotesState>,
     question: String,
     calls: Vec<String>,
 ) -> Result<AskAnswer, String> {
     if ASKING.swap(true, Ordering::SeqCst) {
         return Err(s::ask_error_running());
     }
-    let answer = send(&state, &question, &calls);
+    let answer = send(&state, &question, &calls).await;
     ASKING.store(false, Ordering::SeqCst);
     answer
 }
 
-fn send(state: &NotesState, question: &str, named: &[String]) -> Result<AskAnswer, String> {
+async fn send(state: &NotesState, question: &str, named: &[String]) -> Result<AskAnswer, String> {
     let (engine, max) = chosen(state)?;
     let ids = ready_ids(state);
     let (asked, calls) = bound(question, &ids, |id| read_call(state, id), max, named)?;
-    let began = Instant::now();
-    let key = credentials::read(&credentials::target(engine.preset_id()))
-        .map_err(|e| s::summary_error_key(&e.to_string()))?;
-    match summary::ask(&engine, key.as_ref(), &CONFIG.system, &asked.user) {
-        Ok(text) => {
-            log("a question was answered", &[("duration", &began.elapsed())]);
-            Ok(AskAnswer { text, calls })
+    let text = tauri::async_runtime::spawn_blocking(move || {
+        let began = Instant::now();
+        let key = credentials::read(&credentials::target(engine.preset_id()))
+            .map_err(|e| s::summary_error_key(&e.to_string()))?;
+        match summary::ask(&engine, key.as_ref(), &CONFIG.system, &asked.user) {
+            Ok(text) => {
+                log("a question was answered", &[("duration", &began.elapsed())]);
+                Ok(text)
+            }
+            Err((code, words)) => {
+                log("a question failed", &[("code", &code)]);
+                Err(words)
+            }
         }
-        Err((code, words)) => {
-            log("a question failed", &[("code", &code)]);
-            Err(words)
-        }
-    }
+    })
+    .await
+    .map_err(|e| s::error_unexpected(&e.to_string()))??;
+    Ok(AskAnswer { text, calls })
 }
 
 #[cfg(test)]
