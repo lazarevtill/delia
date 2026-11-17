@@ -182,33 +182,40 @@ public actor NoteStore {
             // A note which fails to load (quarantined if malformed) is reported and skipped, never blocking the others.
             do { note = try load(entry.id) }
             catch { result.failures.append(NoteStoreFailure(id: entry.id, code: Self.loadFailureCode(error), source: nil)); continue }
-            let dir = try folder(entry.id)
-            // Participation is durable enrollment, never the set of files which happened to survive.
-            guard try audioKept(note.header) else {
-                note.header.status = .failed; note.body.error = NoteFailure(code: "audio-missing")
-                try save(note); continue
-            }
-            let longest: Int
-            do { longest = try note.header.recorded.map { try length(dir.appending(path: $0.file)) }.max() ?? 0 }
-            catch {
-                note.header.status = .failed; note.body.error = NoteFailure(code: "audio-unreadable")
-                try save(note); continue
-            }
-            let target = note.header.stopSamples ?? longest
-            note.header.endMs = try recoveryEnd(startMs: note.header.startMs, samples: target)
-            note.header.stopSamples = target
-            // Save failures propagate unchanged, outside the audio error handlers.
-            // Persist the exact boundary before reconciling; a second crash repeats the same work.
-            try save(note)
+            // A failed save, or an end time out of range, is reported and the note left as it is on disk for the next
+            // launch; recovery goes on with the others (R22).
             do {
-                for source in note.header.recorded { try reconcile(dir.appending(path: source.file), target) }
+                let dir = try folder(entry.id)
+                // Participation is durable enrollment, never the set of files which happened to survive.
+                guard try audioKept(note.header) else {
+                    note.header.status = .failed; note.body.error = NoteFailure(code: "audio-missing")
+                    try save(note); continue
+                }
+                let longest: Int
+                do { longest = try note.header.recorded.map { try length(dir.appending(path: $0.file)) }.max() ?? 0 }
+                catch {
+                    note.header.status = .failed; note.body.error = NoteFailure(code: "audio-unreadable")
+                    try save(note); continue
+                }
+                let target = note.header.stopSamples ?? longest
+                note.header.endMs = try recoveryEnd(startMs: note.header.startMs, samples: target)
+                note.header.stopSamples = target
+                // Save failures stay outside the audio error handlers: they are never audio-unreadable.
+                // Persist the exact boundary before reconciling; a second crash repeats the same work.
+                try save(note)
+                do {
+                    for source in note.header.recorded { try reconcile(dir.appending(path: source.file), target) }
+                } catch {
+                    note.header.status = .failed; note.body.error = NoteFailure(code: "audio-unreadable")
+                    try save(note); continue
+                }
+                note.header.status = .processing; note.body.error = nil
+                try save(note)
+                result.pending.append(ResumeCandidate(id: entry.id, endMs: note.header.endMs!))
             } catch {
-                note.header.status = .failed; note.body.error = NoteFailure(code: "audio-unreadable")
-                try save(note); continue
+                let code = (error as? POSIXError)?.code == .EOVERFLOW ? "note-invalid" : "save-failed"
+                result.failures.append(NoteStoreFailure(id: entry.id, code: code, source: nil))
             }
-            note.header.status = .processing; note.body.error = nil
-            try save(note)
-            result.pending.append(ResumeCandidate(id: entry.id, endMs: note.header.endMs!))
         }
         return result
     }
@@ -329,11 +336,6 @@ public actor NoteStore {
         let status = try readHeader(dir).status
         guard status != .recording, status != .processing else { throw NoteFileError.invalid }
         return try trashItem(dir)
-    }
-    public func saveReadyThenSweep(_ note: StoredNote, budget: Int64) throws -> RetentionResult {
-        guard note.header.status == .ready else { throw NoteFileError.invalid }
-        try save(note)
-        return try sweep(budget: budget)
     }
     public func sweep(budget: Int64) throws -> RetentionResult {
         var result = RetentionResult()

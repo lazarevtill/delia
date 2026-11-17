@@ -174,7 +174,7 @@ struct BenchComposition {
     }
     func harness(store: NoteStore) -> SystemHarness {
         let config = config, manifest = manifest, models = models, engine = diarizer
-        return SystemHarness(store: store, parameters: parameters, budget: settings.retentionBytes,
+        return SystemHarness(store: store, parameters: parameters, budget: capture.audioRetentionBytes,
             factory: { _ in try ParakeetEngine.load(modelsDir: models, config: config, manifest: manifest) },
             diarize: { url, total, progress in try await engine.diarize(total: total, read: { try readWav(url, offset: $0, count: $1) }, progress: progress) })
     }

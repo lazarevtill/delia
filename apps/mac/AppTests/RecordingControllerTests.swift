@@ -2,6 +2,7 @@
 import CoreAudio
 import DeliaAudioRT
 import DeliaCore
+@testable import DeliaNotes
 import DeliaStore
 import Foundation
 import Testing
@@ -62,19 +63,42 @@ func soundingStart(_ ring: PacketRing) -> @Sendable (AudioObjectID, AudioDeviceI
     #expect(FileManager.default.fileExists(atPath: blocked.appending(path: "mic.wav").path))
 }
 
+// spec: recording R31: the sweep after a run's ready save keeps launch's budget, `audioRetentionBytes`, so neither
+// lets the kept audio grow back to another
+@MainActor @Test func aRunSweepsToTheBudgetLaunchSweepsTo() throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(retentionBudget: 1)
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared/config")
+    func data(_ name: String) throws -> Data { try Data(contentsOf: shared.appending(path: name)) }
+    func json<T: Decodable>(_ name: String) throws -> T { try JSONDecoder().decode(T.self, from: data(name)) }
+    let steps: ModelStepConfig = try json("model-steps-mac.json")
+    let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
+        settings: json("transcription-mac.json"), speech: data("speech.json"), manifestData: data("models-mac.json"),
+        transfer: json("net.json"), storage: json("storage.json"), steps: steps.steps,
+        recording: RecordingController(store: store, config: config, name: "test"),
+        setup: SetupController(dir: dir, config: json("setup.json"), modelSteps: steps.steps), reconcileModels: false)
+    #expect(transcription.coordinator.budget == 1)
+}
+
 // spec: note R6 recording R22
-@MainActor @Test func launchQuarantinesADamagedRecordingAndRecoversTheOthers() async throws {
+@MainActor @Test func launchReportsADamagedOrUnsavableRecordingAndRecoversTheOthers() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: dir.root) }
     let config = try controllerConfig()
     let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
-    for id in 1...2 {
+    for id in 1...3 {
         var note = try await store.create(startMs: Int64(id), title: "private-title", startLocal: "test")
         note.header.recorded = [.microphone]; try await store.save(note)
         let writer = try WavWriter(store.folder(note.header.id).appending(path: "mic.wav"))
         try writer.append([0.25]); try writer.end(at: 1)
     }
-    // Listed first: a valid header over a body without a required field.
+    // Listed first: a note whose folder cannot be written, so recovery cannot save it; launch still goes on.
+    let blocked = try store.folder("3")
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: blocked.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path) }
+    // Then a valid header over a body without a required field.
     let damaged = try store.folder("2").appending(path: "note.json")
     let encoded = try String(contentsOf: damaged, encoding: .utf8)
     try Data(encoded.replacingOccurrences(of: "\"myNotes\":\"\",", with: "").utf8).write(to: damaged)
@@ -82,6 +106,7 @@ func soundingStart(_ ring: PacketRing) -> @Sendable (AudioObjectID, AudioDeviceI
     try await controller.launch()
     #expect(controller.pending.map(\.id) == ["1"])
     #expect(try await store.load("1").header.status == .processing)
+    #expect(try await store.load("3").header.status == .recording, "the next launch tries it again")
     #expect(controller.notice == .recoveryFailed)
     #expect(FileManager.default.fileExists(atPath: damaged.path + ".bad"))
     #expect(FileManager.default.fileExists(atPath: try store.folder("2").appending(path: "mic.wav").path))
@@ -252,13 +277,47 @@ private final class ControllerOpenBarrier: @unchecked Sendable {
     #expect(try await store.load(newID).header.captureSequence == 1)
     await gate.release(); await pending.value
     await controller.statusChanged(CaptureSnapshot(recordingID: oldID, generation: oldGeneration, sequence: 99, sources: []))
-    // A fresh valid update must still address the new note after the old store reply arrived.
-    await controller.statusChanged(CaptureSnapshot(recordingID: newID, generation: newGeneration, sequence: 2, sources: []))
+    // A fresh valid update, with sources that differ from the saved ones, must still address the new note after the old
+    // store reply arrived.
+    let changed = [SourceSnapshot(info: SourceInfo(.microphone), connected: true, level: 0)]
+    await controller.statusChanged(CaptureSnapshot(recordingID: newID, generation: newGeneration, sequence: 2, sources: changed))
     #expect(try await store.load(newID).header.captureSequence == 2)
     #expect(try await store.load(oldID).header.captureSequence == 1)
     #expect(try await store.captureStatus(newID, generation: oldGeneration, sequence: 100, sources: []) == nil)
     #expect(try await store.captureStatus(newID, generation: newGeneration, sequence: 1, sources: []) == nil)
     #expect(controller.lastID == newID && controller.state == .recording)
+    controller.stop(); try await waitFor { controller.state == .idle }
+}
+
+// The monitor's status arrives every `monitorIntervalMs`; the sources' saved infos rarely change after the first
+// seconds, so a status that changes none of them saves nothing and takes only its levels and the lookup notice.
+// spec: recording R17 R41
+@MainActor @Test func aStatusThatChangesNoSourceIsNotSavedAgain() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let controller = RecordingController(store: store, config: try controllerConfig(monitorIntervalMs: 60000), name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in
+        await session.useOpening { source, _, _, _ in try controllerHandle(source, sounding: true) }
+    }
+    controller.record(); try await waitFor { controller.state == .recording }
+    let id = try #require(controller.lastID), generation = controller.generation
+    let saves = ControllerCounter(), save = controller.persistStatus
+    controller.persistStatus = { value in _ = saves.increment(); return try await save(value) }
+    func status(_ sequence: Int, peak: Int, level: Float, stalled: Bool = false) -> CaptureSnapshot {
+        var info = SourceInfo(.microphone); info.received = true; info.peakPermille = peak
+        return CaptureSnapshot(recordingID: id, generation: generation, sequence: sequence,
+                               sources: [SourceSnapshot(info: info, connected: true, level: level)], lookupStalled: stalled)
+    }
+    await controller.statusChanged(status(1, peak: 10, level: 0.1))
+    await controller.statusChanged(status(2, peak: 10, level: 0.2, stalled: true))
+    #expect(saves.value == 1, "the same sources are not saved again")
+    #expect(try await store.load(id).header.captureSequence == 1)
+    #expect(controller.snapshots.first?.level == 0.2 && controller.notice == .lookupStalled)
+    await controller.statusChanged(status(3, peak: 20, level: 0.3))
+    #expect(saves.value == 2 && controller.notice == nil)
+    #expect(try await store.load(id).header.sources.first?.peakPermille == 20)
     controller.stop(); try await waitFor { controller.state == .idle }
 }
 

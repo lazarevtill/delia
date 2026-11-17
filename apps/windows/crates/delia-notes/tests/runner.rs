@@ -1017,6 +1017,7 @@ fn audio_past_the_budget_is_swept_oldest_first() {
         &NoteStore::at(root.clone()).unwrap(),
         &listing.notes,
         1,
+        None,
         |_| (),
     )
     .unwrap();
@@ -1048,6 +1049,7 @@ fn audio_past_the_budget_is_swept_oldest_first() {
         &NoteStore::at(root.clone()).unwrap(),
         &listing.notes,
         u64::MAX,
+        None,
         |_| (),
     )
     .unwrap();
@@ -1369,7 +1371,7 @@ fn the_budget_counts_only_finished_notes_audio() {
     let budget = std::fs::metadata(&ready_mic).unwrap().len();
 
     let listing = store.list();
-    delia_notes::sweep_audio(&store, &listing.notes, budget, |_| ()).unwrap();
+    delia_notes::sweep_audio(&store, &listing.notes, budget, None, |_| ()).unwrap();
     assert!(
         ready_mic.exists(),
         "the ready note's audio fits the budget; the failed note's is not counted"
@@ -1672,5 +1674,40 @@ fn only_a_note_held_whole_gives_its_newest_line() {
         "a ready note saved is not held whole"
     );
     assert_eq!(notes.newest_line("no-such-note"), Some(None));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R43
+#[test]
+fn audio_older_than_the_days_kept_goes_whatever_the_budget() {
+    let (root, store) = temp_store("keep-days");
+    // A note from 1970 is older than any number of days; one started now is not.
+    let old = store.create(1000).unwrap();
+    let mut done = note(&old, NoteStatus::Ready);
+    done.end_ms = Some(2000);
+    store.save(&done).unwrap();
+    write_wav(&store.audio_path(&old, SourceKind::Microphone), 1.0, 0.1);
+    let now = delia_store::now_ms();
+    let new = store.create(now).unwrap();
+    let mut fresh = note(&new, NoteStatus::Ready);
+    fresh.start_ms = now;
+    fresh.end_ms = Some(now + 1000);
+    store.save(&fresh).unwrap();
+    write_wav(&store.audio_path(&new, SourceKind::Microphone), 1.0, 0.1);
+
+    let notes = open_with_budget(store, FakeEngines::new(), u64::MAX);
+    assert!(notes.wait_idle(IDLE));
+    assert!(
+        notes.audio_kept(&old) && notes.audio_kept(&new),
+        "no limit: both stay"
+    );
+    notes.set_retention(u64::MAX, Some(7));
+    assert!(notes.wait_idle(IDLE), "the sweep runs on the runner");
+    assert!(!notes.audio_kept(&old), "older than the days kept: gone");
+    assert!(notes.audio_kept(&new), "newer: kept");
+    assert!(
+        root.join(&old).join("note.json").exists(),
+        "the note itself stays"
+    );
     let _ = std::fs::remove_dir_all(root);
 }

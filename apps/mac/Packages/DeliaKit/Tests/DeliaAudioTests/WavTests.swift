@@ -39,7 +39,6 @@ private func tempFile(_ name: String, _ data: Data) throws -> URL {
     let back = try readWav(url)
     #expect(back.count == 4)
     #expect(abs(back[1] - 0.5) < 1e-3 && abs(back[2] + 0.5) < 1e-3 && back[0] == 0)
-    #expect(try wavSampleCount(url) == 4)
     #expect(try readWav(url, offset: 1, count: 2) == Array(back[1..<3]))
     #expect(try readWav(url, offset: 3, count: 10) == [back[3]], "fewer where the data ends sooner")
     #expect(try readWav(url, offset: 9, count: 1).isEmpty)
@@ -53,11 +52,9 @@ private func tempFile(_ name: String, _ data: Data) throws -> URL {
     let back = try readWav(url)
     #expect(back.count == 3)
     #expect(back.allSatisfy { abs($0 - 0.25) < 1e-3 })
-    #expect(try wavSampleCount(url) == 3)
     try Data("RIFF".utf8).write(to: url)
     #expect(throws: CocoaError(.fileReadCorruptFile)) { try readWav(url) }
     #expect(throws: CocoaError(.fileReadCorruptFile)) { try readWav(url, offset: 0, count: 1) }
-    #expect(throws: CocoaError(.fileReadCorruptFile)) { try wavSampleCount(url) }
 }
 
 // spec: recording R14
@@ -68,7 +65,6 @@ private func tempFile(_ name: String, _ data: Data) throws -> URL {
     defer { try? FileManager.default.removeItem(at: url) }
     #expect(throws: CocoaError(.fileReadCorruptFile)) { try readWav(url) }
     #expect(throws: CocoaError(.fileReadCorruptFile)) { try readWav(url, offset: 0, count: 1) }
-    #expect(throws: CocoaError(.fileReadCorruptFile)) { try wavSampleCount(url) }
 }
 
 // spec: recording R14
@@ -90,7 +86,6 @@ private func tempFile(_ name: String, _ data: Data) throws -> URL {
     let url = try tempFile("stale.wav", wav(claimed: 1_000_000, samples: [100, 200]))
     defer { try? FileManager.default.removeItem(at: url) }
     #expect(try readWav(url).count == 2)
-    #expect(try wavSampleCount(url) == 2)
 }
 
 @_silgen_name("objc_autoreleasePoolPush") private func poolPush() -> UnsafeMutableRawPointer

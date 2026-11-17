@@ -65,7 +65,7 @@ private struct ShortStopReport: Codable {
         let diarizer = SherpaDiarizationEngine(modelsDir: models, manifest: manifest, set: settings.diarizerSet, parameters: settings.diarization,
             threads: settings.threads, clusterDistance: settings.clusterDistance)
         let states = States(), readyAt = Mutex<Double?>(nil)
-        let coordinator = TranscriptionCoordinator(store: store, pool: pool, parameters: parameters, live: settings.live, budget: settings.retentionBytes,
+        let coordinator = TranscriptionCoordinator(store: store, pool: pool, parameters: parameters, live: settings.live, budget: capture.audioRetentionBytes,
             download: { _ in }, cancelDownload: { _ in },
             loader: ModelLoader(pool: pool, minimum: { _ in samples(settings.live.minimumInputSeconds) }, isDiarizer: { $0 == settings.diarizerSet },
                 firstDiarizerLoad: { _ in try await diarizer.prepare() }), diarizerSet: settings.diarizerSet,

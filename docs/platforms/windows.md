@@ -203,6 +203,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_people()` | Everyone in the calls' people once, sorted by name (R2). |
 | `notes_insights(id)` | The speaker insights of a note's transcript, most talk first, `[{"speaker", "talkMs", "share", "words", "wpm", "fast", "longestMs", "questions", "segments"}]` ([Speaker insights](../specs/insights.md) R1). |
 | `fillers_get()`, `fillers_set(on)` | Whether transcripts are shown and exported without filler words, and the switch, saved before it is taken ([Filler words](../specs/fillers.md) R2). |
+| `retention_get()`, `retention_set(budgetGb, keepDays)` | The audio budget and the days kept, `{"budgetGb", "keepDays", "defaultBytes"}`, null for the defaults, and their save, which sweeps at once ([Recording and transcription](../specs/recording.md) R43). |
 | `notes_trash(id)` | Moves a note's folder to the Recycle Bin; refused in words while it records, is being transcribed or has a summary run going, or when the move fails, which deletes nothing ([Note file](../specs/note.md) R17). |
 | `notes_retranscribe(id)` | Transcribes a ready note again from its kept audio (R32); refused with the words of R30 while the engine is not installed. |
 | `summary_key_set(preset, key)`, `summary_key_clear(preset)` | Saving an engine's key in Credential Manager, trimmed, for the host of its base URL now, and removing it ([Summary and follow-ups](../specs/summary.md) R9, R12); another engine name is refused with `error.unexpected`. `summary_engines` says whether each has one. |

@@ -17,6 +17,7 @@
   import StepList from "../lib/StepList.svelte";
   import CalendarSettings from "../components/CalendarSettings.svelte";
   import McpServer from "../components/McpServer.svelte";
+  import RetentionSettings from "../components/RetentionSettings.svelte";
   import SummaryEngines from "../components/SummaryEngines.svelte";
   import SummaryTemplates from "../components/SummaryTemplates.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
@@ -341,6 +342,9 @@
 </section>
 <section>
   <SummaryTemplates />
+</section>
+<section>
+  <RetentionSettings />
 </section>
 <section>
   <McpServer />

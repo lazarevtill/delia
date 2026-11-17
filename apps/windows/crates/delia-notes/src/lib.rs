@@ -155,7 +155,8 @@ struct Inner {
     open: Open,
     labels: Labels,
     /// R31: the most kept audio of finished notes, in bytes.
-    retention_bytes: u64,
+    /// R31: the audio budget and the days a ready note's audio is kept, if the user set them.
+    retention: Mutex<(u64, Option<u32>)>,
     emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     /// Every note, newest first (note R7). A note that is not held whole is read from its file under this lock, so no
     /// save lands between the read and a change.
@@ -442,6 +443,7 @@ pub fn sweep_audio(
     store: &NoteStore,
     notes: &[NoteHeader],
     budget: u64,
+    before_ms: Option<i64>,
     mut swept: impl FnMut(&str),
 ) -> std::io::Result<()> {
     let size = |id: &str| {
@@ -465,7 +467,7 @@ pub fn sweep_audio(
         })
         .collect();
     let mut first_error = None;
-    while let Some(id) = next_to_sweep(&kept, budget).map(str::to_string) {
+    while let Some(id) = next_to_sweep(&kept, budget, before_ms).map(str::to_string) {
         let result = store.delete_audio(&id);
         let note = kept
             .iter_mut()
@@ -652,7 +654,7 @@ impl Notes {
         // R22, R31: audio left over the budget, by a failed sweep or a smaller budget, goes at launch.
         // Nothing to tell: the window reads the list once it opens.
         let headers: Vec<NoteHeader> = kept.iter().map(|n| n.header.clone()).collect();
-        if let Err(e) = sweep_audio(&store, &headers, retention_bytes, |_| ()) {
+        if let Err(e) = sweep_audio(&store, &headers, retention_bytes, None, |_| ()) {
             log("could not sweep kept audio at launch", &[("error", &e)]);
         }
         let (jobs, inbox) = mpsc::channel::<runner::Job>();
@@ -662,7 +664,7 @@ impl Notes {
             power,
             open,
             labels,
-            retention_bytes,
+            retention: Mutex::new((retention_bytes, None)),
             emit,
             notes: Mutex::new(kept),
             unreadable,
@@ -1116,6 +1118,13 @@ impl Notes {
         drop(notes);
         (self.inner.emit)(NotesEvent::Changed(id.to_string()));
         Ok(())
+    }
+
+    /// R31, R43: the audio budget and the days a ready note's audio is kept, as the user set them; the audio over
+    /// either goes by a sweep on the runner, after the run under way, and the app hears of each note whose audio went.
+    pub fn set_retention(&self, budget: u64, keep_days: Option<u32>) {
+        *self.inner.retention.lock().unwrap() = (budget, keep_days);
+        self.inner.queue(runner::Job::Sweep);
     }
 
     /// R32: whether the note's audio is still in its folder, every source of it, ready to be transcribed again.

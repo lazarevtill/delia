@@ -58,7 +58,7 @@ struct TransferSettings:Decodable {
             firstDiarizerLoad:{_ in try await engine.prepare()})
         // A relay breaks initialization cycles without giving model actors ownership of the app.
         let relay=AppRelay()
-        coordinator=TranscriptionCoordinator(store:store,pool:pool,parameters:parameters,live:settings.live,budget:settings.retentionBytes,
+        coordinator=TranscriptionCoordinator(store:store,pool:pool,parameters:parameters,live:settings.live,budget:recording.config.audioRetentionBytes,
             download:{set in try await catalog.verifyAndInstall(set:set,progress:{done,total in await setup.modelProgress(set,done:done,total:total)})},
             cancelDownload:{await catalog.cancel(set:$0)},
             loader:loader,diarizerSet:settings.diarizerSet,diarizer:{engine},speakerNames:liveSpeakers(me:me,others:others),
