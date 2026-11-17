@@ -66,6 +66,8 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// Saves take turns, in the order they were asked for, each starting from the setting the one before left.
     private var saving = false
     private var turns: [CheckedContinuation<Void, Never>] = []
+    /// Told each saved setting the moment it is taken, on the main actor, before `update` returns (detection R6).
+    @ObservationIgnored var saved: @MainActor (MacSettings) -> Void = { _ in }
 
     /// A missing file is the defaults. An invalid one is renamed `.bad` and the defaults apply. One that cannot be
     /// read, or an invalid one that cannot be renamed, is left alone; the defaults apply and saves are refused for
@@ -111,6 +113,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         guard writable else { throw CocoaError(.fileWriteNoPermission) }
         try await disk.write(next, to: file)
         value = next
+        saved(next)
     }
     /// Delia's own bookkeeping, not the user's choice: taken and saved in its turn, with nobody waiting; a save that
     /// fails is logged, and the next save writes it.

@@ -131,7 +131,6 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 let watch = MicrophoneWatch(changed: told)
                 return { watch.stop() }
             })
-            detection.automatic = { appSettings.value.recordMeetings }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts,
@@ -228,9 +227,9 @@ private struct TrayLabel: View {
             // At rest at the notch once Get started was clicked; a check launch has none (recording R42).
             let checkLaunch = isCheckLaunch(ProcessInfo.processInfo.arguments)
             runtime.install(Observed { runtime.island.keepAtRest(!checkLaunch && runtime.appSettings.value.welcomed) })
-            // Detection follows its saved switch; a check launch never watches the microphone (detection R6).
+            // Detection follows its saved switches; a check launch never watches the microphone (detection R6).
             connectDetection(runtime.detection, recording: runtime.recording, library: runtime.library) { [weak self] in self?.showWindow() }
-            runtime.install(Observed { runtime.detection.follow(!checkLaunch && runtime.appSettings.value.detectMeetings) })
+            followSettings(runtime.detection, settings: runtime.appSettings, allowed: !checkLaunch)
         }
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {

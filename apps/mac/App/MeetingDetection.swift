@@ -128,6 +128,14 @@ func continuousMilliseconds() -> @Sendable () -> Int {
     return { Int((ContinuousClock.now - origin) / .milliseconds(1)) }
 }
 
+/// R6: detection follows its saved switches, each taking effect on the main actor before its save returns, so nothing
+/// detection queued before the save acts after it; `allowed` is false at a check launch.
+@MainActor func followSettings(_ detection: MeetingDetection, settings: AppSettings, allowed: Bool) {
+    detection.automatic = { settings.value.detectMeetings && settings.value.recordMeetings }
+    settings.saved = { detection.follow(allowed && $0.detectMeetings) }
+    detection.follow(allowed && settings.value.detectMeetings)
+}
+
 /// The app's wiring of detection to the recording (R5): Record's start as the island's, in a new note named after the
 /// meeting, whose failure shows the window on Home; the recording's id is the controller's, one per Record.
 @MainActor func connectDetection(_ detection: MeetingDetection, recording: RecordingController, library: NotesLibrary,

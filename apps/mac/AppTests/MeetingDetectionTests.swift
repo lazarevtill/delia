@@ -208,6 +208,36 @@ private final class Sleeper: @unchecked Sendable {
     #expect(detection.offer == "Zoom" && rig.sleeper.asleep.isEmpty)
 }
 
+// Each saved switch takes effect on the main actor before its save returns: detection saved off ends the watch, the
+// timer and the prompt at once, and a wake queued before does nothing after; with "Record meetings automatically" saved
+// off, the next due offer is a prompt, not a start. A check launch never follows the switch.
+// spec: detection R6
+@MainActor @Test func aSavedSwitchTakesEffectBeforeTheSaveReturns() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let settings = AppSettings(dir: dir), rig = Rig(), detection = rig.detection
+    rig.sleeper.ignoresCancellation = true
+    try await settings.update { $0.recordMeetings = true }
+    followSettings(detection, settings: settings, allowed: true)
+    let late = try #require(rig.watch.tell)
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    #expect(rig.sleeper.asleep == [5000])
+    try await settings.update { $0.detectMeetings = false }
+    #expect(rig.watch.stops == 1 && !detection.armed && detection.wakeAt == nil)
+    // The watch's late tell and the timer's sleep wake after the save: nothing starts.
+    late(["us.zoom.xos"]); try await rig.timer(at: 5000)
+    #expect(detection.offer == nil && rig.recorder.starts.isEmpty)
+    try await settings.update { $0.detectMeetings = true }
+    #expect(rig.watch.starts == 2)
+    try await rig.holding(["us.zoom.xos"], at: 10000)
+    try await settings.update { $0.recordMeetings = false }
+    try await rig.timer(at: 15000)
+    #expect(detection.offer == "Zoom" && rig.recorder.starts.isEmpty)
+    let check = Rig()
+    followSettings(check.detection, settings: settings, allowed: false)
+    try await settings.update { $0.recordMeetings = true }
+    #expect(check.watch.starts == 0 && !check.detection.armed)
+}
+
 private func recordingConfig() throws -> CaptureConfig {
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/config/recording.json"))) as? [String: Any])
