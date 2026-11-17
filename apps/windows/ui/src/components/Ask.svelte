@@ -93,17 +93,19 @@
     sendError = null;
     answer = null;
     copied = false;
+    // What the click names is what goes, whichever call or plan the page shows once the saves end.
+    const asked = { question, calls: plan.calls, only };
     try {
       // R6: the call goes as saved, so its My notes typed a moment ago and its people changes still saving go first.
-      if (only !== undefined) {
-        if (!(await myNotes.saved(only))) {
+      if (asked.only !== undefined) {
+        if (!(await myNotes.saved(asked.only))) {
           throw S.notesMyNotesUnsaved();
         }
-        if (!(await peopleQueue.saved(only))) {
+        if (!(await peopleQueue.saved(asked.only))) {
           throw S.peopleUnsaved();
         }
       }
-      answer = await invoke<AskAnswer>("ask_send", { question, calls: plan.calls, only });
+      answer = await invoke<AskAnswer>("ask_send", asked);
     } catch (e) {
       sendError = String(e);
       void refresh();
