@@ -106,10 +106,12 @@ impl Kind {
     }
 }
 
-/// R14: the run of each note that has one, with its Cancel.
+/// R14: the run of each note that has one, with its Cancel, and whether it is saving its answer, which a Cancel no longer
+/// stops.
 struct Run {
     kind: String,
     cancel: Arc<AtomicBool>,
+    committing: bool,
 }
 
 static RUNS: LazyLock<Mutex<HashMap<String, Run>>> = LazyLock::new(Mutex::default);
@@ -171,11 +173,34 @@ pub fn notes_follow_up(
     start(&app, &state, id, Kind::FollowUp(kind))
 }
 
-/// R14: stops the note's run after the request it is waiting for; that answer and every later one are not saved.
+/// R14: stops the note's run after the request it is waiting for; that answer and every later one are not saved. A run
+/// already saving its answer goes on.
 #[tauri::command(async)]
 pub fn notes_summary_cancel(id: String) {
-    if let Some(run) = RUNS.lock().unwrap().get(&id) {
+    if let Some(run) = RUNS.lock().unwrap().get(&id)
+        && !run.committing
+    {
         run.cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+/// R14: whether the run of `id` may save its answer: not when a Cancel came first. From then on a Cancel is too late,
+/// so one that was taken always wins and one that was not never changes what is saved.
+fn may_commit(id: &str) -> bool {
+    match RUNS.lock().unwrap().get_mut(id) {
+        Some(run) if !run.cancel.load(Ordering::SeqCst) => {
+            run.committing = true;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// R1, R15: the saved summary a run's request carries: a follow-up's only, never a summary's own rewrite.
+fn carried(kind: &Kind, saved: Option<String>) -> Option<String> {
+    match kind {
+        Kind::FollowUp(_) => saved,
+        Kind::Summary(_) => None,
     }
 }
 
@@ -194,7 +219,7 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
     }
     let store =
         NoteStore::open(&state.data_dir).map_err(|e| s::error_unexpected(&e.to_string()))?;
-    let summary_text = match store
+    let saved = match store
         .load_summary(&id)
         .map_err(|e| s::error_unexpected(&e.to_string()))?
     {
@@ -202,6 +227,7 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
         Loaded::File(file) => file.summary.map(|s| s.text),
         Loaded::None => None,
     };
+    let summary_text = carried(&kind, saved);
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut runs = RUNS.lock().unwrap();
@@ -213,6 +239,7 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
             Run {
                 kind: kind.name(),
                 cancel: Arc::clone(&cancel),
+                committing: false,
             },
         );
     }
@@ -321,11 +348,16 @@ fn finish(
 ) {
     let state = app.state::<NotesState>();
     let failure = match outcome {
+        Ok(_) if !may_commit(id) => None,
         Ok(text) => {
-            if unchanged(before, state.notes.get(id).as_ref()) {
-                save(&state, id, kind, engine, text).err()
-            } else {
-                Some(s::summary_error_changed())
+            let saved = state.notes.while_unchanged(
+                id,
+                |now| unchanged(before, Some(now)),
+                || save(&state, id, kind, engine, text),
+            );
+            match saved {
+                Some(result) => result.err(),
+                None => Some(s::summary_error_changed()),
             }
         }
         Err(("cancelled", _)) => None,
@@ -402,7 +434,7 @@ fn save(
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, Kind, run, unchanged};
+    use super::{CONFIG, Kind, RUNS, Run, carried, may_commit, run, unchanged};
     use crate::summary::{edited, engine};
     use delia_core::note::{Language, Line, Note, NoteStatus, Speaker};
     use delia_store::settings::Settings;
@@ -572,6 +604,46 @@ mod tests {
         );
         assert_eq!(text, Ok("- [ ] Me: send the build".to_string()));
         assert!(sent.recv().unwrap().contains("Summary:\nShip on Friday."));
+    }
+
+    // spec: summary R1 R15
+    #[test]
+    fn only_a_follow_up_carries_the_saved_summary() {
+        let saved = || Some("Ship on Friday.".to_string());
+        assert_eq!(carried(&Kind::FollowUp("email".into()), saved()), saved());
+        assert_eq!(carried(&Kind::Summary("general".into()), saved()), None);
+    }
+
+    // spec: summary R14
+    #[test]
+    fn a_cancel_taken_before_the_commit_wins_and_one_after_it_changes_nothing() {
+        use std::sync::Arc;
+        use std::sync::atomic::Ordering;
+        let start = |id: &str| {
+            let cancel = Arc::new(AtomicBool::new(false));
+            RUNS.lock().unwrap().insert(
+                id.into(),
+                Run {
+                    kind: "summary".into(),
+                    cancel: Arc::clone(&cancel),
+                    committing: false,
+                },
+            );
+            cancel
+        };
+        // Cancelled while it waited: it may not save.
+        start("test-cancel-first");
+        super::notes_summary_cancel("test-cancel-first".into());
+        assert!(!may_commit("test-cancel-first"));
+        // Committing first: a later Cancel is too late and is not taken.
+        let cancel = start("test-commit-first");
+        assert!(may_commit("test-commit-first"));
+        super::notes_summary_cancel("test-commit-first".into());
+        assert!(!cancel.load(Ordering::SeqCst));
+        // A run that is gone may not save.
+        assert!(!may_commit("test-no-run"));
+        RUNS.lock().unwrap().remove("test-cancel-first");
+        RUNS.lock().unwrap().remove("test-commit-first");
     }
 
     // spec: summary R14
