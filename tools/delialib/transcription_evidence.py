@@ -16,8 +16,6 @@ CONFIG = Path(__file__).resolve().parents[2] / "shared" / "config"
 
 # The ruled engine and diarizer: Parakeet Ultra for every language, Russian included, and sherpa-onnx pyannote + CAM++.
 VARIANT, RUSSIAN, DIARIZER_SET = "ultra", "parakeet", "diarizer-pyannote3-campplus"
-# The diarizer gates of apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/SherpaGateTests.swift.
-TWO_VOICES_CORRECT, MEETING_CORRECT, MEETING_PEOPLE, CROSS_PARTS_CORRECT = 0.9, 0.8, 4, 0.85
 EIGHT_GB = 8 * 1024 ** 3
 MINIMUM_AGE_DAYS = 14
 # The owner's only authorized age exception (docs/architecture/dependencies.md).
@@ -97,6 +95,8 @@ def limits(config=CONFIG):
     try:
         t, b = read(config / "transcription-mac.json"), read(config / "transcription-bench-mac.json")
         s, c, speech = read(config / "sherpa-diarizer-mac.json"), read(config / "mac-capture-checks.json"), read(config / "speech.json")
+        # The diarizer's gates, which apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/SherpaGateTests.swift reads too.
+        g = t["diarizerGates"]
         return dict(
             variant=t["variant"], diarizerSet=t["diarizerSet"], diarizerAccepted=t["diarizerAccepted"], printFingerprint=t["fingerprint"],
             sherpaVersion=s["version"], partSeconds=t["diarization"]["partSeconds"], linkSimilarity=t["diarization"]["linkSimilarity"],
@@ -104,7 +104,9 @@ def limits(config=CONFIG):
             recordSeconds=b["recordSeconds"], hiddenSeconds=b["hiddenSeconds"], catchUpTrials=2 * len(b["catchUpPositions"]),
             stopLimitMs=b["stopLimitMs"], quietSeconds=b["quietSeconds"], quietWakeups=b["quietMaximumWakeups"],
             quietCpuSeconds=b["quietMaximumCpuSeconds"], openSeconds=b["scaleOpenTargetSeconds"], uncertainty=b["maximumUncertaintyWhPerHour"],
-            regression=b["regressionAllowance"], headers=c["scaleNotes"], listSeconds=c["scaleSeconds"], energyRuns=speech["energy"]["runs"])
+            regression=b["regressionAllowance"], headers=c["scaleNotes"], listSeconds=c["scaleSeconds"], energyRuns=speech["energy"]["runs"],
+            twoVoicesCorrect=g["twoVoicesCorrect"], meetingCorrect=g["meetingCorrect"], meetingPeople=g["meetingPeople"],
+            crossPartsCorrect=g["crossPartsCorrect"])
     except (OSError, KeyError, TypeError, ValueError) as e:
         raise EvidenceError("config") from e
 
@@ -119,10 +121,10 @@ def _diarized(kind, m, l, waive):
     number(m["overlapFoundSeconds"], 0, number(m["overlapSeconds"]))
     if kind == "two-voices":
         require(m["people"] == 2 and m["persons"] == 2, "speaker-count")
-        number(m["correct"], TWO_VOICES_CORRECT, 1)
+        number(m["correct"], l["twoVoicesCorrect"], 1)
         return
-    require(m["people"] >= MEETING_PEOPLE, "speaker-count")
-    number(m["correct"], MEETING_CORRECT, 1)
+    require(m["people"] >= l["meetingPeople"], "speaker-count")
+    number(m["correct"], l["meetingCorrect"], 1)
     if not m["people"] <= m["persons"] <= m["people"] + 1:
         require(m["persons"] > m["people"] + 1 and waive("speaker-count"), "speaker-count")
     if extra:
@@ -167,7 +169,7 @@ def metrics(kind, m, l, waive):
         _diarized(kind, m, l, waive)
     elif kind == "cross-parts":
         obj(m, ["englishCorrect", "readersOnePersonEach", "russianInEnglishSeconds", "fingerprint", "linkSimilarity", "passingFrom", "passingTo"])
-        number(m["englishCorrect"], CROSS_PARTS_CORRECT, 1)
+        number(m["englishCorrect"], l["crossPartsCorrect"], 1)
         true(m, "readersOnePersonEach")
         require(number(m["russianInEnglishSeconds"]) == 0, "gate")
         digest(m["fingerprint"])

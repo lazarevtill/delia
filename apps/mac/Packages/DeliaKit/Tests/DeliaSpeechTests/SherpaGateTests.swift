@@ -141,6 +141,12 @@ private func transcriptionConfig() throws -> [String: Any] {
     try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: checkout.appending(path: "shared/config/transcription-mac.json"))) as? [String: Any])
 }
 
+/// One of the diarizer's gates, `diarizerGates` of `shared/config/transcription-mac.json`, which the evidence check
+/// (`tools/delialib/transcription_evidence.py`) reads too.
+private func gate(_ name: String) throws -> Double {
+    try #require((try transcriptionConfig()["diarizerGates"] as? [String: Any])?[name] as? Double, "diarizerGates.\(name)")
+}
+
 /// The configured engine, its `diarization` object changed by `changes`.
 private func gateEngine(_ changes: [String: Any] = [:]) throws -> SherpaDiarizationEngine {
     let config = try transcriptionConfig()
@@ -219,11 +225,11 @@ private func score(_ truth: [Truth], _ turns: [VoiceTurn]) -> GateScore {
 
 /// How the joined persons of the composite stand for its readers: each person stands for the reader it overlaps most;
 /// `readers` counts the persons of 6930 and 1320, `right` is each English person's time on its reader, and `russian`
-/// the time of the Russian readers (`ru`) on English persons. It passes with one person per English reader, 85 % of
-/// the English speech right and no Russian time at all on an English person.
+/// the time of the Russian readers (`ru`) on English persons. It passes with one person per English reader, the
+/// `crossPartsCorrect` share of the English speech right and no Russian time at all on an English person.
 struct LinkVerdict {
     var majority: [String: String] = [:], readers: [Int] = [], english = 0.0, right = 0.0, russian = 0.0
-    var passes: Bool { readers == [1, 1] && right >= 0.85 * english && russian == 0 }
+    func passes(_ correct: Double) -> Bool { readers == [1, 1] && right >= correct * english && russian == 0 }
 }
 
 func linkVerdict(_ turns: [VoiceTurn], spans: [(speaker: String, start: Double, end: Double)]) -> LinkVerdict {
@@ -243,15 +249,16 @@ func linkVerdict(_ turns: [VoiceTurn], spans: [(speaker: String, start: Double, 
 }
 
 // spec: voice-prints R6
-@Test func anyRussianTimeOnAnEnglishPersonFailsTheLinkGate() {
+@Test func anyRussianTimeOnAnEnglishPersonFailsTheLinkGate() throws {
+    let correct = try gate("crossPartsCorrect")
     let spans = [(speaker: "6930", start: 0.0, end: 10.0), ("1320", 11, 20), ("ru", 21, 30)]
     let good = [VoiceTurn(speaker: "P", start: 0, end: 10), VoiceTurn(speaker: "Q", start: 11, end: 20), VoiceTurn(speaker: "R", start: 21, end: 30)]
-    #expect(linkVerdict(good, spans: spans).passes)
+    #expect(linkVerdict(good, spans: spans).passes(correct))
     var joined = good
     joined[1].end = 21.01
     let v = linkVerdict(joined, spans: spans)
-    #expect(v.russian > 0 && v.russian < 0.02 && !v.passes, "0.01 s of Russian speech on reader 1320's person")
-    #expect(!linkVerdict(good + [VoiceTurn(speaker: "S", start: 5, end: 9)], spans: spans).passes, "reader 6930 as two persons")
+    #expect(v.russian > 0 && v.russian < 0.02 && !v.passes(correct), "0.01 s of Russian speech on reader 1320's person")
+    #expect(!linkVerdict(good + [VoiceTurn(speaker: "S", start: 5, end: 9)], spans: spans).passes(correct), "reader 6930 as two persons")
 }
 
 /// Writes `value` to the file `DELIA_PROBE_OUTPUT` names, when it names one.
@@ -270,13 +277,14 @@ private func encoded(_ score: GateScore) throws -> Any {
 
 @Suite(.serialized, .enabled(if: environment["DELIA_HW_TESTS"] == "1", "loads the sherpa diarizer and diarizes the gate recordings; DELIA_HW_TESTS=1"))
 struct SherpaGateTests {
-    /// Two voices: exactly two persons and 90 % right. A four-person meeting, the AMI ES2004a fixture and, in the
-    /// qualification mode DELIA_GATE_MODE names, each meeting of DELIA_REAL_CALLS_DIR (`gateMeetings`): as many persons
-    /// as people or one more, and 80 % right. Each is scored without the fragment merge (raw) and as the runner
+    /// Two voices: exactly two persons and `twoVoicesCorrect` right. A meeting of at least `meetingPeople` people, the
+    /// AMI ES2004a fixture and, in the qualification mode DELIA_GATE_MODE names, each meeting of DELIA_REAL_CALLS_DIR
+    /// (`gateMeetings`): as many persons as people or one more, and `meetingCorrect` right (`diarizerGates`). Each is scored without the fragment merge (raw) and as the runner
     /// diarizes it (merged); the gates hold for the merged.
     // spec: recording R33 voice-prints R2 R6
     @Test func sherpaDiarizerKeepsThePeopleOfMeetingsApart() async throws {
         let partSeconds = try #require((try transcriptionConfig()["diarization"] as? [String: Any])?["partSeconds"] as? Double)
+        let twoVoices = try gate("twoVoicesCorrect"), meeting = try gate("meetingCorrect"), meetingPeople = Int(try gate("meetingPeople"))
         let mode = environment["DELIA_GATE_MODE"]
         let meetings = try gateMeetings(mode: mode, dir: environment["DELIA_REAL_CALLS_DIR"], partSamples: samples(partSeconds))
         if meetings.isEmpty { print("The held-out and boundary meetings are skipped: DELIA_GATE_MODE is not set; only the fixtures run.") }
@@ -296,7 +304,8 @@ struct SherpaGateTests {
                 if stage == "merged" {
                     let people = name == "two-voices" ? s.people...s.people : s.people...s.people + 1
                     #expect(people.contains(s.persons), "\(name): \(s.persons) persons for \(s.people) people")
-                    #expect(s.correct >= (name == "two-voices" ? 0.9 : 0.8), "\(name): \(s.correct) right")
+                    if name != "two-voices" { #expect(s.people >= meetingPeople, "\(name): \(s.people) people") }
+                    #expect(s.correct >= (name == "two-voices" ? twoVoices : meeting), "\(name): \(s.correct) right")
                 }
             }
             results[name] = ["seconds": seconds(audio.count), "stages": stages]
@@ -307,8 +316,8 @@ struct SherpaGateTests {
     /// Voice-prints R6 calibration: the fixtures in a row, cut into 60 s parts, the parts joined at each link
     /// similarity from .20 to .70: two-voices.wav (readers 6930 and 1320), fleurs-ru.wav (the Russian readers), reader
     /// 6930's English reference, two-voices.wav again, each followed by 1 s of silence. At the configured
-    /// `linkSimilarity`, each English reader is one person, 85 % of the English speech is on the right person, and no
-    /// English person holds any of the Russian speech (`linkVerdict`).
+    /// `linkSimilarity`, each English reader is one person, the `crossPartsCorrect` share of the English speech is on
+    /// the right person, and no English person holds any of the Russian speech (`linkVerdict`).
     // spec: voice-prints R6 recording R33
     @Test func sherpaDiarizerJoinsTheSameVoiceAcrossParts() async throws {
         let two = try truth(speech.appending(path: "two-voices.json"))
@@ -324,6 +333,7 @@ struct SherpaGateTests {
             audio += [Float](repeating: 0, count: sampleRate)
         }
         let configured = try #require((try transcriptionConfig()["diarization"] as? [String: Any])?["linkSimilarity"] as? Double)
+        let correct = try gate("crossPartsCorrect")
         var results: [String: Any] = [:]
         for similarity in [0.2, 0.3, 0.4, 0.5, 0.6, 0.7] {
             let turns = try await diarized(try gateEngine(["partSeconds": 60, "linkSimilarity": similarity]), audio)
@@ -331,10 +341,10 @@ struct SherpaGateTests {
             print(String(format: "link %.2f: %d persons, reader 6930 is %d and 1320 is %d persons, %.3f %% of %.2f s English right, %.3f s Russian in English persons",
                 similarity, v.majority.count, v.readers[0], v.readers[1], v.right * 100 / v.english, v.english, v.russian))
             results[String(similarity)] = ["persons": v.majority.count, "readers": ["6930": v.readers[0], "1320": v.readers[1]], "englishSeconds": v.english,
-                "englishCorrect": v.right / v.english, "russianInEnglishSeconds": v.russian, "majority": v.majority, "passes": v.passes, "turns": rows(turns)]
+                "englishCorrect": v.right / v.english, "russianInEnglishSeconds": v.russian, "majority": v.majority, "passes": v.passes(correct), "turns": rows(turns)]
             if similarity == configured {
                 #expect(v.readers == [1, 1], "each English reader is one person at \(similarity)")
-                #expect(v.right >= 0.85 * v.english, "\(v.right) s of \(v.english) s right at \(similarity)")
+                #expect(v.right >= correct * v.english, "\(v.right) s of \(v.english) s right at \(similarity)")
                 #expect(v.russian == 0, "\(v.russian) s of Russian speech in English persons at \(similarity)")
             }
         }

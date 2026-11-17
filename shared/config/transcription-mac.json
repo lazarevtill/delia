@@ -40,6 +40,12 @@
     "cutSearchSeconds": 8
   },
   "diarizerAccepted": true,
+  "diarizerGates": {
+    "twoVoicesCorrect": 0.9,
+    "meetingCorrect": 0.8,
+    "meetingPeople": 4,
+    "crossPartsCorrect": 0.85
+  },
   "measurement": {
     "captureSeconds": 3600,
     "scaleSeconds": 7200,
