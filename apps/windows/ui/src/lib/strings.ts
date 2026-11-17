@@ -723,6 +723,11 @@ export const S = {
     const ru = "Этому сервису нужен ключ. Добавьте его в настройках.";
     return pick(en, ru);
   },
+  summaryErrorKeyHost(): string {
+    const en = "The saved key was for another address. Add the key again for this one.";
+    const ru = "Сохранённый ключ был для другого адреса. Добавьте ключ заново для этого.";
+    return pick(en, ru);
+  },
   summaryUrlInvalid(): string {
     const en = "Enter the engine's address, such as https://api.example.com/v1.";
     const ru = "Введите адрес сервиса, например https://api.example.com/v1.";

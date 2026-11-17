@@ -894,6 +894,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn summary_error_key_host() -> String {
+        let en = "The saved key was for another address. Add the key again for this one.";
+        let ru = "Сохранённый ключ был для другого адреса. Добавьте ключ заново для этого.";
+        pick(en, ru).to_string()
+    }
+
     pub fn summary_url_invalid() -> String {
         let en = "Enter the engine's address, such as https://api.example.com/v1.";
         let ru = "Введите адрес сервиса, например https://api.example.com/v1.";

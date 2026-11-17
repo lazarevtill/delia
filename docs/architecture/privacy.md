@@ -30,7 +30,7 @@ DeliaNet uses the proxy configured in macOS network settings, as URLSession appl
 
 ## Secrets
 
-A summary engine's key is the one secret Delia keeps. On Windows it lives in Credential Manager, named `summary-<engine>.cloud.lazarev.delia`, and nowhere else ([Summary and follow-ups](../specs/summary.md) R9). It goes only to its engine, and only to the host it was saved for: a change of the engine's base URL to another host removes it (R12).
+A summary engine's key is the one secret Delia keeps. On Windows it lives in Credential Manager, named `summary-<engine>.cloud.lazarev.delia`, and nowhere else ([Summary and follow-ups](../specs/summary.md) R9). It is saved with the host it was typed for and goes only to that host: a change of the engine's base URL to another host removes it, and a host changed by hand in `settings.json` gets no key (R12).
 
 ## Local data
 

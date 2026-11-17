@@ -999,6 +999,13 @@
         "windows"
       ]
     },
+    "summary.error.key-host": {
+      "en": "The saved key was for another address. Add the key again for this one.",
+      "ru": "Сохранённый ключ был для другого адреса. Добавьте ключ заново для этого.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.url.invalid": {
       "en": "Enter the engine's address, such as https://api.example.com/v1.",
       "ru": "Введите адрес сервиса, например https://api.example.com/v1.",

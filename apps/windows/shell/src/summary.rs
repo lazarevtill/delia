@@ -143,9 +143,10 @@ pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> 
         .iter()
         .map(|p| {
             let engine = engine(&settings, &p.id)?;
+            // A key saved for another host is no key for this engine (R12).
             let key_saved = credentials::read(&credentials::target(&p.id))
                 .map_err(|e| s::summary_error_key(&e.to_string()))?
-                .is_some();
+                .is_some_and(|saved| Some(saved.host) == host(&engine.base));
             Ok(EngineView {
                 id: &p.id,
                 protocol: &p.protocol,
@@ -226,20 +227,17 @@ pub fn summary_engine_edit(
     Ok(())
 }
 
-/// R9: whether the engine has a key saved; the key itself never reaches the window.
+/// R9, R12: saves the engine's key, trimmed, for the host of its base URL now; an empty one removes it.
 #[tauri::command(async)]
-pub fn summary_key_saved(preset: String) -> Result<bool, String> {
-    let target = credentials::target(&self::preset(&preset)?.id);
-    credentials::read(&target)
-        .map(|key| key.is_some())
+pub fn summary_key_set(
+    state: State<NotesState>,
+    preset: String,
+    key: String,
+) -> Result<(), String> {
+    let engine = engine(&state.settings.lock().unwrap(), &preset)?;
+    let host = host(&engine.base).unwrap_or_default();
+    credentials::save(&credentials::target(&engine.preset.id), &key, &host)
         .map_err(|e| s::summary_error_key(&e.to_string()))
-}
-
-/// R9: saves the engine's key, trimmed; an empty one removes it.
-#[tauri::command(async)]
-pub fn summary_key_set(preset: String, key: String) -> Result<(), String> {
-    let target = credentials::target(&self::preset(&preset)?.id);
-    credentials::save(&target, &key).map_err(|e| s::summary_error_key(&e.to_string()))
 }
 
 /// R9: removes the engine's key.
@@ -249,16 +247,20 @@ pub fn summary_key_clear(preset: String) -> Result<(), String> {
     credentials::delete(&target).map_err(|e| s::summary_error_key(&e.to_string()))
 }
 
-/// R4, R5, R8, R12: `system` and `user` sent to the engine with `key`, and its answer, or the code and the words for
-/// why not. The base URL is taken again at sending (R7), as the settings file may have been edited by hand, and an
-/// engine that needs a key is not sent to without one.
+/// R4, R5, R8, R12: `system` and `user` sent to the engine with its saved key, and its answer, or the code and the words
+/// for why not. The base URL is taken again at sending (R7), as the settings file may have been edited by hand; a key is
+/// sent only to the host it was saved for, and an engine that needs a key is not sent to without one.
 pub(crate) fn ask(
     engine: &Engine,
-    key: Option<&str>,
+    saved: Option<&credentials::Saved>,
     system: &str,
     user: &str,
 ) -> Result<String, (&'static str, String)> {
     let base = base_url(&engine.base).map_err(|e| (e.code(), url_words(e)))?;
+    if saved.is_some_and(|s| Some(&s.host) != host(&base).as_ref()) {
+        return Err(("keyHost", s::summary_error_key_host()));
+    }
+    let key = saved.map(|s| s.key.as_str());
     if engine.preset.key == "required" && key.is_none() {
         return Err(("noKey", s::summary_error_no_key()));
     }
@@ -310,7 +312,7 @@ pub async fn summary_check(state: State<'_, NotesState>, id: String) -> Result<S
             .map_err(|e| s::summary_error_key(&e.to_string()))?;
         ask(
             &engine,
-            key.as_deref(),
+            key.as_ref(),
             &CONFIG.check.system,
             &CONFIG.check.user,
         )
@@ -365,6 +367,7 @@ fn failure_words(failure: &Failure) -> String {
 #[cfg(test)]
 mod tests {
     use super::{CONFIG, ask, edited, engine, preset};
+    use crate::credentials::Saved;
     use delia_store::settings::{EngineChoice, Settings};
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
@@ -512,9 +515,37 @@ mod tests {
             },
         );
         let edited_by_hand = engine(&settings, "openai").unwrap();
+        let saved = Saved {
+            key: "test-key".into(),
+            host: "api.openai.com".into(),
+        };
         assert_eq!(
-            ask(&edited_by_hand, Some("test-key"), "s", "u").map_err(|(code, _)| code),
+            ask(&edited_by_hand, Some(&saved), "s", "u").map_err(|(code, _)| code),
             Err("insecure")
+        );
+    }
+
+    // spec: summary R12
+    #[test]
+    fn a_key_saved_for_another_host_is_never_sent() {
+        // The engine's host changed by hand in settings.json after the key was saved for the old one.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        listener.set_nonblocking(true).unwrap();
+        let (settings, _) =
+            edited(&Settings::default(), "litellm", &format!("{url}/v1"), "m").unwrap();
+        let litellm = engine(&settings, "litellm").unwrap();
+        let saved = Saved {
+            key: "test-key".into(),
+            host: "llm.example.org".into(),
+        };
+        assert_eq!(
+            ask(&litellm, Some(&saved), "s", "u").map_err(|(code, _)| code),
+            Err("keyHost")
+        );
+        assert!(
+            listener.accept().is_err(),
+            "nothing reached the engine's new host"
         );
     }
 }
