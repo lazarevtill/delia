@@ -61,11 +61,17 @@ impl From<io::Error> for ImportError {
 /// Media Foundation's functions, looked up from System32 when the first import starts and never linked: Delia starts on
 /// an edition of Windows without them, as an N edition without the Media Feature Pack, and only importing says so.
 struct MediaFoundation {
-    startup: unsafe extern "system" fn(u32, u32) -> HRESULT,
-    shutdown: unsafe extern "system" fn() -> HRESULT,
-    create_media_type: unsafe extern "system" fn(*mut *mut c_void) -> HRESULT,
-    create_reader: unsafe extern "system" fn(PCWSTR, *mut c_void, *mut *mut c_void) -> HRESULT,
+    startup: Startup,
+    shutdown: Shutdown,
+    create_media_type: CreateMediaType,
+    create_reader: CreateReader,
 }
+
+type Proc = unsafe extern "system" fn() -> isize;
+type Startup = unsafe extern "system" fn(u32, u32) -> HRESULT;
+type Shutdown = unsafe extern "system" fn() -> HRESULT;
+type CreateMediaType = unsafe extern "system" fn(*mut *mut c_void) -> HRESULT;
+type CreateReader = unsafe extern "system" fn(PCWSTR, *mut c_void, *mut *mut c_void) -> HRESULT;
 
 fn media_foundation() -> Option<&'static MediaFoundation> {
     static FOUND: OnceLock<Option<MediaFoundation>> = OnceLock::new();
@@ -74,18 +80,16 @@ fn media_foundation() -> Option<&'static MediaFoundation> {
             let plat = LoadLibraryExW(w!("mfplat.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
             let readwrite =
                 LoadLibraryExW(w!("mfreadwrite.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
+            let startup = GetProcAddress(plat, s!("MFStartup"))?;
+            let shutdown = GetProcAddress(plat, s!("MFShutdown"))?;
+            let create_media_type = GetProcAddress(plat, s!("MFCreateMediaType"))?;
+            let create_reader = GetProcAddress(readwrite, s!("MFCreateSourceReaderFromURL"))?;
             // SAFETY: each name is the documented export with exactly the signature it is read as.
             Some(MediaFoundation {
-                startup: std::mem::transmute(GetProcAddress(plat, s!("MFStartup"))?),
-                shutdown: std::mem::transmute(GetProcAddress(plat, s!("MFShutdown"))?),
-                create_media_type: std::mem::transmute(GetProcAddress(
-                    plat,
-                    s!("MFCreateMediaType"),
-                )?),
-                create_reader: std::mem::transmute(GetProcAddress(
-                    readwrite,
-                    s!("MFCreateSourceReaderFromURL"),
-                )?),
+                startup: std::mem::transmute::<Proc, Startup>(startup),
+                shutdown: std::mem::transmute::<Proc, Shutdown>(shutdown),
+                create_media_type: std::mem::transmute::<Proc, CreateMediaType>(create_media_type),
+                create_reader: std::mem::transmute::<Proc, CreateReader>(create_reader),
             })
         })
         .as_ref()
