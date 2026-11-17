@@ -21,10 +21,13 @@ struct SpeakerInsightsView: View {
 }
 
 /// Each speaker, most talk first: their name in the note, their share, the timeline of their runs, and their talk time,
-/// longest monologue, pace and questions, the times as the transcript writes them.
+/// longest monologue, pace and questions, the times as the transcript writes them. The list scrolls once it is taller than
+/// half the transcript's area, so the transcript and the disclosure above it stay in view.
 private struct InsightRows: View {
     let runtime: AppRuntime
     let header: NoteHeader
+    /// The list's own height, as laid out in its scroll view.
+    @State private var height: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
@@ -34,25 +37,30 @@ private struct InsightRows: View {
         let span = max(header.endMs.map { $0 - header.startMs } ?? 0, model.lines.map(\.endMs).max() ?? 0, 1)
         let tokens = scheme == .dark ? runtime.mascot.colours.tokens.dark : runtime.mascot.colours.tokens.light
         let increased = contrast == .increased
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(insights(model.lines, limits: runtime.insightLimits), id: \.speaker) { row in
-                let name = names[row.speaker] ?? row.speaker
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(name).bold()
-                        Spacer()
-                        Text(S.insightsShare(String(row.share))).font(.caption).foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(insights(model.lines, limits: runtime.insightLimits), id: \.speaker) { row in
+                    let name = names[row.speaker] ?? row.speaker
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(name).bold()
+                            Spacer()
+                            Text(S.insightsShare(String(row.share))).font(.caption).foregroundStyle(.secondary)
+                        }
+                        RoundedRectangle(cornerRadius: 4).fill(hexColor(tokens.surface))
+                            .overlay { Runs(segments: row.segments, span: Double(span)).fill(hexColor(increased ? tokens.text : tokens.accent)) }
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .overlay { if increased { RoundedRectangle(cornerRadius: 4).stroke(hexColor(tokens.text)) } }
+                            .frame(height: 8)
+                            .accessibilityElement().accessibilityLabel(S.insightsTimeline(name)).accessibilityAddTraits(.isImage)
+                        Text(facts(row)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    RoundedRectangle(cornerRadius: 4).fill(hexColor(tokens.surface))
-                        .overlay { Runs(segments: row.segments, span: Double(span)).fill(hexColor(increased ? tokens.text : tokens.accent)) }
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                        .overlay { if increased { RoundedRectangle(cornerRadius: 4).stroke(hexColor(tokens.text)) } }
-                        .frame(height: 8)
-                        .accessibilityElement().accessibilityLabel(S.insightsTimeline(name)).accessibilityAddTraits(.isImage)
-                    Text(facts(row)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: runtime.ui.transcriptHeight > 0 ? min(height, runtime.ui.transcriptHeight / 2) : height)
     }
     private func facts(_ row: SpeakerInsight) -> String {
         let pace = row.wpm.map { row.fast ? S.insightsPaceFast(String($0)) : S.insightsPace(String($0)) }

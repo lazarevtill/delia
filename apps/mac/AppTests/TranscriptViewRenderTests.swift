@@ -491,6 +491,19 @@ import Testing
         #expect(row.maxY <= panel + 1, "the line's top \(row.maxY) is below the panel's end \(panel)") // screen points, y up
     }
 
+    // spec: insights R2: open insights of ten speakers fit the transcript area: the disclosure stays in the window and the
+    // transcript keeps room below it. Opened through its own accessibility press; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func openInsightsOfManySpeakersFitTheTranscriptArea() async throws {
+        let (_, window, _, dir) = try await page(40, at: nil, height: 500, speakers: 10)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        try await openInsights(window)
+        let content = window.convertToScreen(window.contentLayoutRect)
+        let toggle = try #require(accessibilityFrames(window) { $0.role == "AXDisclosureTriangle" }.first)
+        let first = try #require(accessibilityFrames(window) { $0.label.hasPrefix("0:00, Me,") }.first)
+        #expect(content.contains(toggle), "the disclosure \(toggle) is in the window \(content)")
+        #expect(first.minY >= content.minY && first.maxY <= content.maxY, "the first line \(first) is in the window \(content)")
+    }
+
     // spec: note R12 R18 R19 R20: Quit ends a title, a line's words and a speaker's name still being typed, as Return would,
     // and waits for their saves, with no My notes text pending. Typed through the fields' own editors and asked through
     // Quit's own steps (`quitMustWait`, `settleBeforeQuit`); no input is sent.

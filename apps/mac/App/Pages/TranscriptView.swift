@@ -84,6 +84,10 @@ struct TranscriptView: View {
             if let target = scroller.target, abs(rect.minY - target) <= 1 { viewport.applied(at: rect.minY); scroller.target = nil }
             viewport.viewport(rect, contentHeight: viewport.contentHeight); publishAnchor()
         }
+        // The transcript's height, which open Speaker insights over it take at most half of (insights R2).
+        .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { [ui = runtime.ui] _, height in
+            if current { ui.transcriptHeight = height }
+        }
         .onChange(of: model.followRevision) { viewport.restore(shownFollow(model.follow, shown: lines, all: model.lines), lines: lines) }
         .onChange(of: lines.map(\.id)) { viewport.lines(lines) }
         // A saved change of Hide filler words keeps the reader at their line's time and offset (fillers R2): the place is

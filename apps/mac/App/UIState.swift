@@ -6,6 +6,8 @@ import Observation
     var windowOnScreen = false
     /// The note page's transcript: the inspector, or inline in a narrow window (the toolbar and View > Show Transcript).
     var showTranscript = true
+    /// The transcript's height on screen, which open Speaker insights take at most half of (insights R2).
+    var transcriptHeight = 0.0
     /// What the last note action said (an export, a failed Retry); cleared when another note shows.
     var noteMessage = ""
     /// Text has the cursor in the key window (`TextFocus`): the menu's Move to Trash is off and leaves ⌘⌫ to the text.
