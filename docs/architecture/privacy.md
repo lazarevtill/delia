@@ -9,6 +9,7 @@ The Windows app's explicit HTTP client downloads models. It sends no call conten
 | Host | When | What it receives |
 |---|---|---|
 | `huggingface.co` | Setup downloads a model file ([Model downloads](../specs/models.md)). | A GET of a pinned model URL, with User-Agent `Delia/<version>`, and the byte range still missing when it resumes a cut-off download. |
+| The summary engine's host, the one the user set | The user clicks Check for an engine in Settings ([Summary and follow-ups](../specs/summary.md) R13). | A POST of the fixed check line of `shared/config/summary.json`, the model name, the engine's key when one is saved, and the User-Agent; no call content. An `http` engine on this computer or the user's own network is reached directly; any other only over `https`, through the proxy model downloads use (R8). |
 | `*.hf.co` | A model host redirects to an allowed download host. | A GET of the redirect URL, which may contain a signed query, with the same User-Agent and range. The rule also allows the base host `hf.co`. |
 
 The manifest allows these redirect hosts; it does not predict which one a server will choose. The client accepts at most two redirects and requires HTTPS. Its test-only client accepts loopback HTTP without a proxy. DeliaNet sends the User-Agent it is given (`Delia` in `shared/config/net.json`) and `Accept-Language: *` in place of the user's languages; only its test initializer reaches a loopback HTTP server.
@@ -29,7 +30,7 @@ DeliaNet uses the proxy configured in macOS network settings, as URLSession appl
 
 ## Secrets
 
-A summary engine's key is the one secret Delia keeps. On Windows it lives in Credential Manager, named `summary-<engine>.cloud.lazarev.delia`, and nowhere else ([Summary and follow-ups](../specs/summary.md) R9). No request is sent with it yet.
+A summary engine's key is the one secret Delia keeps. On Windows it lives in Credential Manager, named `summary-<engine>.cloud.lazarev.delia`, and nowhere else ([Summary and follow-ups](../specs/summary.md) R9). It goes only to its engine, and only to the host it was saved for: a change of the engine's base URL to another host removes it (R12).
 
 ## Local data
 

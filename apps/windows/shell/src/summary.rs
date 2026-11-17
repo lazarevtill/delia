@@ -3,8 +3,8 @@
 //! the one the user chose with its base URL and model, each engine's key in Credential Manager (R9), and the check
 //! that sends an engine one fixed line.
 
-use crate::notes::NotesState;
 use crate::credentials;
+use crate::notes::NotesState;
 use crate::strings::s;
 use delia_core::log::log;
 use delia_net::summary::{

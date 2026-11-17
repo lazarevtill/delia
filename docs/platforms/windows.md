@@ -196,6 +196,10 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_retry(id)` | Runs a failed note again. |
 | `notes_retranscribe(id)` | Transcribes a ready note again from its kept audio (R32); refused with the words of R30 while the engine is not installed. |
 | `summary_key_saved(preset)`, `summary_key_set(preset, key)`, `summary_key_clear(preset)` | Whether an engine of `shared/config/summary.json` has a key in Credential Manager, saving it trimmed, and removing it ([Summary and follow-ups](../specs/summary.md) R9); another engine name is refused with `error.unexpected`. |
+| `summary_engines()` | Every engine of `shared/config/summary.json`, `{"chosen", "engines": [{"id", "protocol", "baseUrl", "model", "keyNeeded", "keySaved", "endpoint"}]}`, the engine chosen or null, and each engine's base URL and model as the user has them, where its requests go when its base URL is taken, and whether it needs and has a key ([Summary and follow-ups](../specs/summary.md) R12). |
+| `summary_engine_choose(engine)` | Saves the engine summaries go to, or null (R12). |
+| `summary_engine_edit(id, baseUrl, model)` | Saves an engine's base URL and model; a refused base URL is refused in words, and a new host removes the engine's key first (R12). |
+| `summary_check(id)` | Sends the engine the fixed check line and returns its answer, or refuses with why there is none (R13). |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
 
 | Event | Payload |

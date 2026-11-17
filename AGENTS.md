@@ -54,6 +54,7 @@ Start at [docs/README.md](docs/README.md): every doc, one line each.
 Delia fails, even if it works, when any of these happens:
 - **Data leaves the computer** beyond this list:
   - the summary request, only to the AI provider the user chose: transcript, the user's notes, title, attendees and agenda
+  - the engine check, only to that provider: one fixed line with no call content
   - calendar reads, model downloads and the update check, which carry no call content
   - with the local MCP server turned on by the user, what a connected client sends to its own provider
 - **Telemetry** or analytics of any kind.
