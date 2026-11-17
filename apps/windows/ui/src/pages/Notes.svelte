@@ -111,19 +111,26 @@
     return () => void stop.then((unlisten) => unlisten());
   });
   const shownMarks = $derived(detail !== null && marks.note === detail.id ? marks.view.marks : []);
-  /** R2: highlights the line, with its comment, or takes its highlight off; the note is the one shown at the click. */
-  async function mark(line: string, marked: boolean, comment: string | null) {
+  /** R2: highlights the line, with its comment, or takes its highlight off; the note is the one shown at the click.
+   * Whether it was saved comes back. */
+  async function mark(line: string, marked: boolean, comment: string | null): Promise<boolean> {
     if (detail === null) {
-      return;
+      return false;
     }
     const id = detail.id;
     markError = null;
+    let saved = false;
     try {
       await invoke("notes_mark", { id, line, marked, comment });
+      saved = true;
     } catch (e) {
       markError = { note: id, text: String(e) };
     }
-    await loadMarks(id);
+    // A note opened meanwhile keeps its own read.
+    if (detail?.id === id) {
+      await loadMarks(id);
+    }
+    return saved;
   }
   /** R3: a highlight's time shows its line in the transcript and plays from it while the audio is kept. */
   function showLine(line: { id: string; startMs: number }) {
@@ -508,7 +515,7 @@
                   class:heard={playable && heardIn(heard, detail.id) === line.id}
                   class:highlighted={marked}
                 >
-                  {#if detail.status === "ready" && !marks.view.newer}
+                  {#if detail.status === "ready" && marks.note === detail.id && !marks.view.newer}
                     <button
                       type="button"
                       class="mark"
@@ -536,13 +543,15 @@
           </ul>
         {/key}
         {#if detail.status === "ready"}
-          <Highlights
-            lines={detail.lines}
-            marks={shownMarks}
-            speakerName={(speaker) => (detail === null ? speaker : speakerName(detail, speaker))}
-            onshow={showLine}
-            onmark={mark}
-          />
+          {#key detail.id}
+            <Highlights
+              lines={detail.lines}
+              marks={shownMarks}
+              speakerName={(speaker) => (detail === null ? speaker : speakerName(detail, speaker))}
+              onshow={showLine}
+              onmark={mark}
+            />
+          {/key}
           {#if marks.view.newer && marks.note === detail.id}
             <p class="error" role="alert">{S.marksErrorNewer()}</p>
           {/if}
