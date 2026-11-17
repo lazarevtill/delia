@@ -16,3 +16,14 @@
     ${EndIf}
   ${EndIf}
 !macroend
+
+; delia-mcp.exe, the local MCP server (docs/specs/mcp.md), runs while an AI app keeps it connected, apart from Delia: it
+; is closed as Delia is, with the same question, before its file is replaced or removed. It keeps no state, and the app
+; starts it again. The name is the second binary's file name in shell/src/bin.
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\delia-mcp.exe" "${PRODUCTNAME}"
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\delia-mcp.exe" "${PRODUCTNAME}"
+!macroend

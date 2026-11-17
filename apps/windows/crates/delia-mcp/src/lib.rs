@@ -95,18 +95,30 @@ pub struct Labels {
 
 /// Delia's data folder, read only (R2, R7): its switch, its ready calls and their summaries.
 pub struct Library {
-    data_root: PathBuf,
+    /// None: no data folder to read, so the switch reads as off.
+    data_root: Option<PathBuf>,
     store: NoteStore,
 }
 
 impl Library {
     pub fn new(data_root: PathBuf) -> Library {
         let store = NoteStore::existing(&data_root);
-        Library { data_root, store }
+        Library {
+            data_root: Some(data_root),
+            store,
+        }
+    }
+
+    /// R2: no data folder, as without an absolute `LOCALAPPDATA`; never a folder found another way.
+    pub fn none() -> Library {
+        Library {
+            data_root: None,
+            store: NoteStore::existing(std::path::Path::new("")),
+        }
     }
 
     fn switch_on(&self) -> bool {
-        mcp_server_on(&self.data_root)
+        self.data_root.as_deref().is_some_and(mcp_server_on)
     }
 
     /// R7: the ready calls, newest first; a notes folder that is not there holds none.

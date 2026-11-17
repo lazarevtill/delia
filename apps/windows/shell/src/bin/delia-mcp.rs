@@ -8,15 +8,19 @@ use delia_strings::s;
 use std::io::{BufRead, Write};
 
 fn main() {
-    // No LOCALAPPDATA: a data folder that is not there, which holds no calls (R2).
-    let data_root = delia_store::DataDir::system_path().unwrap_or_default();
+    // Without an absolute LOCALAPPDATA there is no data folder, and the switch reads as off (R2): never the folder
+    // the app started this program in.
+    let library = match delia_store::DataDir::system_path() {
+        Ok(root) if root.is_absolute() => Library::new(root),
+        _ => Library::none(),
+    };
     let labels = Labels {
         transcript: s::export_transcript(),
         minutes: s::export_minutes(),
         my_notes: s::export_my_notes(),
         summary: s::export_summary(),
     };
-    let mut server = Server::new(Library::new(data_root), env!("CARGO_PKG_VERSION"), labels);
+    let mut server = Server::new(library, env!("CARGO_PKG_VERSION"), labels);
     let mut input = std::io::stdin().lock();
     let mut output = std::io::stdout().lock();
     let mut line = Vec::new();

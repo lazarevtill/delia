@@ -192,3 +192,26 @@ fn a_data_folder_that_is_not_there_holds_no_calls_and_is_not_made() {
     );
     assert!(!root.exists(), "nothing is created");
 }
+
+// spec: mcp R2
+#[test]
+fn without_a_data_folder_the_switch_is_off_whatever_the_working_folder_holds() {
+    let words = || "x".to_string();
+    let mut server = Server::new(
+        Library::none(),
+        "1",
+        Labels {
+            transcript: words(),
+            minutes: words(),
+            my_notes: words(),
+            summary: words(),
+        },
+    );
+    let meta = r#""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}"#;
+    let reply = server
+        .handle(&format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"read_call","arguments":{{"id":"1"}},{meta}}}}}"#
+        ))
+        .unwrap();
+    assert!(reply.contains("turned off"), "{reply}");
+}
