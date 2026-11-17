@@ -1,7 +1,7 @@
 // The summary pages' state (docs/specs/summary.md R16).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newest } from "../src/lib/summary.ts";
+import { latestRead } from "../src/lib/summary.ts";
 
 /** A load whose calls each answer, or fail, when the test says so. */
 function loads() {
@@ -16,7 +16,7 @@ function loads() {
 // spec: summary R16
 test("an older read that answers after a newer one is dropped, so the page never goes back", async () => {
   const { calls, load } = loads();
-  const read = newest(load);
+  const read = latestRead(load);
   const first = read();
   const second = read();
   calls[1].answer("done");
@@ -28,7 +28,7 @@ test("an older read that answers after a newer one is dropped, so the page never
 // spec: summary R16
 test("an older read that fails after a newer one started is dropped too; the newest one's failure is kept", async () => {
   const { calls, load } = loads();
-  const read = newest(load);
+  const read = latestRead(load);
   const first = read();
   const second = read();
   calls[0].fail("old");
@@ -40,7 +40,7 @@ test("an older read that fails after a newer one started is dropped too; the new
 // spec: summary R16
 test("a single read gives its answer", async () => {
   const { calls, load } = loads();
-  const read = newest(load);
+  const read = latestRead(load);
   const only = read();
   calls[0].answer("done");
   assert.equal(await only, "done");

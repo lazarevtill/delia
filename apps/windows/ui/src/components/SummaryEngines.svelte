@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
-  import { type EngineView, type EnginesView, engineName, newest } from "../lib/summary.ts";
+  import { type EngineView, type EnginesView, engineName, latestRead } from "../lib/summary.ts";
 
   let view = $state<EnginesView | null>(null);
   let baseUrl = $state("");
@@ -17,7 +17,7 @@
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
 
   // The first read and each action's read can overlap; only the latest one is shown.
-  const read = newest(() => invoke<EnginesView>("summary_engines"));
+  const read = latestRead(() => invoke<EnginesView>("summary_engines"));
 
   async function load() {
     try {
@@ -61,13 +61,22 @@
     void act(() => invoke("summary_engine_edit", { id, baseUrl, model }));
   }
 
+  // Save key and Check act on the address and model the page shows: those are saved first when they were changed,
+  // so a key is never bound to, or sent to, a host other than the one on screen (R12).
+  async function saveShown(engine: EngineView) {
+    if (baseUrl !== engine.baseUrl || model !== engine.model) {
+      await invoke("summary_engine_edit", { id: engine.id, baseUrl, model });
+    }
+  }
+
   // An empty field never saves: an empty key would remove the saved one, which Remove key does on purpose.
-  function saveKey(id: string) {
+  function saveKey(engine: EngineView) {
     if (key.trim() === "") {
       return;
     }
     void act(async () => {
-      await invoke("summary_key_set", { preset: id, key });
+      await saveShown(engine);
+      await invoke("summary_key_set", { preset: engine.id, key });
       key = "";
     });
   }
@@ -76,9 +85,10 @@
     void act(() => invoke("summary_key_clear", { preset: id }));
   }
 
-  function check(id: string) {
+  function check(engine: EngineView) {
     void act(async () => {
-      answer = await invoke<string>("summary_check", { id });
+      await saveShown(engine);
+      answer = await invoke<string>("summary_check", { id: engine.id });
     });
   }
 
@@ -119,13 +129,13 @@
     </label>
     <p class="detail">{engine.keySaved ? S.summaryKeySaved() : S.summaryKeyNone()}</p>
     <div class="row">
-      <button type="button" onclick={() => saveKey(engine.id)} aria-disabled={busy || key.trim() === ""}>
+      <button type="button" onclick={() => saveKey(engine)} aria-disabled={busy || key.trim() === ""}>
         {S.summaryKeySave()}
       </button>
       {#if engine.keySaved}
         <button type="button" onclick={() => removeKey(engine.id)} aria-disabled={busy}>{S.summaryKeyRemove()}</button>
       {/if}
-      <button type="button" onclick={() => check(engine.id)} aria-disabled={busy}>{S.summaryCheck()}</button>
+      <button type="button" onclick={() => check(engine)} aria-disabled={busy}>{S.summaryCheck()}</button>
     </div>
   {/if}
 {/if}

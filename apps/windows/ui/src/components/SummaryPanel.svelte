@@ -12,7 +12,7 @@
     TEMPLATES,
     followUpName,
     hostOf,
-    newest,
+    latestRead,
     templateName,
   } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
@@ -27,7 +27,7 @@
   let copied = $state<string | null>(null);
 
   // A run's start and end each refresh the panel; only the latest read is shown.
-  const read = newest(() =>
+  const read = latestRead(() =>
     Promise.all([invoke<SummaryView>("notes_summary", { id }), invoke<EnginesView>("summary_engines")]),
   );
 
@@ -72,12 +72,13 @@
   }
 
   onMount(() => {
-    void load();
+    // The listener is up before the first read, so a run that ends meanwhile is never missed (R14).
     const stop = listen<string>("summary-changed", (event) => {
       if (event.payload === id) {
         void load();
       }
     });
+    void stop.then(() => load());
     return () => {
       void stop.then((unlisten) => unlisten());
     };
