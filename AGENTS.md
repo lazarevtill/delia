@@ -56,6 +56,7 @@ Delia fails, even if it works, when any of these happens:
   - the summary request, only to the AI provider the user chose: transcript, the user's notes, title, attendees and agenda, and for a follow-up the note's summary
   - the engine check, only to that provider: one fixed line with no call content
   - a question across calls, only to that provider: the question and, of the calls the page names before the click, their titles, starts, lengths, people, agendas, notes, summaries and, for a call without one, its transcript
+  - a question about one call, only to that provider: the question and that call's title, start, length, people, agenda, notes, summary and transcript
   - a pre-meeting brief, only to that provider: the calendar meeting's title, people and agenda, and of the earlier calls with its people the page names before the click, what a question carries
   - a webhook, only to the address the user saved and only on a click: a call's title, start, length, people, agenda, notes, summary and transcript, or as a Slack message its title, start, length and summary; and on Test one fixed line with no call content
   - calendar reads, model downloads and the update check, which carry no call content

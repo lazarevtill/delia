@@ -1,6 +1,7 @@
 <script lang="ts">
   // Ask anything (docs/specs/ask.md R3): a question across the saved calls, the calls it would send and the host named
-  // before the click, and the engine's answer with the calls it used and Copy; nothing is saved.
+  // before the click, and the engine's answer with the calls it used and Copy; nothing is saved. With `only`, a question
+  // about that call alone (R6), whose answer's transcript times show their moment with `ontime` (summary R22).
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
@@ -8,6 +9,8 @@
   import { S } from "../lib/strings.ts";
   import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
+
+  let { only, ontime }: { only?: string; ontime?: (ms: number) => void } = $props();
 
   type AskPlan = { taken: number; left: number; calls: string[] };
   type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
@@ -27,7 +30,7 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   // The plan follows the question as typed; only the latest read shows.
-  const readPlan = latestRead(() => invoke<AskPlan>("ask_plan", { question }));
+  const readPlan = latestRead(() => invoke<AskPlan>("ask_plan", { question, only }));
 
   async function refresh() {
     try {
@@ -89,7 +92,7 @@
     answer = null;
     copied = false;
     try {
-      answer = await invoke<AskAnswer>("ask_send", { question, calls: plan.calls });
+      answer = await invoke<AskAnswer>("ask_send", { question, calls: plan.calls, only });
     } catch (e) {
       sendError = String(e);
       void refresh();
@@ -123,16 +126,16 @@
   });
 </script>
 
-<section class="ask" aria-label={S.askHeading()}>
-  <h2>{S.askHeading()}</h2>
+<section class="ask" aria-label={only ? S.askCallHeading() : S.askHeading()}>
+  <h2>{only ? S.askCallHeading() : S.askHeading()}</h2>
   {#if host === null}
     <p class="detail">{S.askChooseEngine()}</p>
   {:else}
     <textarea
       bind:value={question}
       oninput={typed}
-      placeholder={S.askPlaceholder()}
-      aria-label={S.askPlaceholder()}
+      placeholder={only ? S.askCallPlaceholder() : S.askPlaceholder()}
+      aria-label={only ? S.askCallPlaceholder() : S.askPlaceholder()}
       rows="2"
       readonly={asking}
     ></textarea>
@@ -146,10 +149,10 @@
     </div>
     {#if plan !== null}
       {#if plan.taken === 0}
-        <p class="detail">{S.askNone()}</p>
+        <p class="detail">{only ? S.askCallNone() : S.askNone()}</p>
       {:else}
-        <p class="detail">{S.askSends(String(plan.taken), host)}</p>
-        {#if plan.left > 0}
+        <p class="detail">{only ? S.askCallSends(host) : S.askSends(String(plan.taken), host)}</p>
+        {#if plan.left > 0 && !only}
           <p class="detail">{S.askLeft(String(plan.left))}</p>
         {/if}
       {/if}
@@ -157,8 +160,10 @@
   {/if}
   {#if answer !== null}
     <div class="answer">
-      <Markdown text={answer.text} />
-      <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${c.start})`).join(", "))}</p>
+      <Markdown text={answer.text} {ontime} />
+      {#if !only}
+        <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${c.start})`).join(", "))}</p>
+      {/if}
       <button type="button" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
     </div>
   {/if}

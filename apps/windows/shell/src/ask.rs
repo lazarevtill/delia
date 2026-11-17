@@ -8,7 +8,7 @@ use crate::notes::NotesState;
 use crate::strings::s;
 use crate::summary::{self, Engine};
 use delia_core::ask::{
-    AskLabels, Asked, BriefLabels, Call, Offer, begin, brief_question, shares_people,
+    AskLabels, Asked, BriefLabels, Call, Offer, ask_one, begin, brief_question, shares_people,
 };
 use delia_core::log::log;
 use delia_core::markdown::minutes;
@@ -117,14 +117,52 @@ fn read_call(state: &NotesState, id: &str) -> Option<Saved> {
     })
 }
 
+/// R1: a saved call as the request takes it, its speakers by their names.
+fn call_of(c: &Saved) -> Call<'_> {
+    Call {
+        title: &c.note.title,
+        start: &c.note.start_local,
+        minutes: minutes(c.note.start_ms, c.note.end_ms),
+        people: &c.meeting.attendees,
+        agenda: c.meeting.agenda.as_deref(),
+        my_notes: &c.note.my_notes,
+        summary: c.summary.as_deref(),
+        lines: c
+            .note
+            .lines
+            .iter()
+            .map(|line| Line {
+                speaker: c
+                    .note
+                    .speakers
+                    .iter()
+                    .find(|s| s.id == line.speaker)
+                    .map_or(line.speaker.as_str(), |s| s.name.as_str()),
+                start_ms: line.start_ms,
+                text: &line.text,
+            })
+            .collect(),
+    }
+}
+
+fn call_ref(c: &Saved) -> CallRef {
+    CallRef {
+        id: c.note.id.clone(),
+        title: c.note.title.clone(),
+        start: c.note.start_local.clone(),
+    }
+}
+
 /// R1, R2: the request for `question` over the calls `ids`, newest first, each read by `read` only when it is offered,
-/// so no more calls are held than the request carries; and the calls it carries.
+/// so no more calls are held than the request carries; and the calls it carries. R6: with `one`, the question is about
+/// the one call `ids` names, which goes with its summary and its transcript when they fit.
 fn build(
     question: &str,
     max_question: usize,
     ids: &[String],
     read: impl Fn(&str) -> Option<Saved>,
     max_chars: usize,
+    one: bool,
 ) -> Result<(Asked, Vec<CallRef>), String> {
     if question.trim().is_empty() {
         return Err(s::ask_error_blank());
@@ -143,6 +181,18 @@ fn build(
         summary: &l.summary,
         transcript: &l.transcript,
     };
+    if let (true, [id]) = (one, ids) {
+        let read = read(id);
+        let asked = match &read {
+            Some(c) => ask_one(&labels, question, &call_of(c), max_chars),
+            None => begin(&labels, question, max_chars).map(|building| building.finish(0)),
+        };
+        let Some(asked) = asked else {
+            return Err(s::ask_error_too_long());
+        };
+        let refs = read.filter(|_| asked.taken == 1).map(|c| call_ref(&c));
+        return Ok((asked, refs.into_iter().collect()));
+    }
     let Some(mut building) = begin(&labels, question, max_chars) else {
         return Err(s::ask_error_too_long());
     };
@@ -153,36 +203,8 @@ fn build(
         let Some(c) = read(id) else {
             continue;
         };
-        let call = Call {
-            title: &c.note.title,
-            start: &c.note.start_local,
-            minutes: minutes(c.note.start_ms, c.note.end_ms),
-            people: &c.meeting.attendees,
-            agenda: c.meeting.agenda.as_deref(),
-            my_notes: &c.note.my_notes,
-            summary: c.summary.as_deref(),
-            lines: c
-                .note
-                .lines
-                .iter()
-                .map(|line| Line {
-                    speaker: c
-                        .note
-                        .speakers
-                        .iter()
-                        .find(|s| s.id == line.speaker)
-                        .map_or(line.speaker.as_str(), |s| s.name.as_str()),
-                    start_ms: line.start_ms,
-                    text: &line.text,
-                })
-                .collect(),
-        };
-        match building.offer(&call) {
-            Offer::Carried => refs.push(CallRef {
-                id: c.note.id.clone(),
-                title: c.note.title.clone(),
-                start: c.note.start_local.clone(),
-            }),
+        match building.offer(&call_of(&c)) {
+            Offer::Carried => refs.push(call_ref(&c)),
             Offer::Passed => {}
             Offer::Full => {
                 left = ids.len() - i;
@@ -202,8 +224,9 @@ fn bound(
     read: impl Fn(&str) -> Option<Saved>,
     max_chars: usize,
     named: &[String],
+    one: bool,
 ) -> Result<(Asked, Vec<CallRef>), String> {
-    let (asked, calls) = build(question, max_question, ids, read, max_chars)?;
+    let (asked, calls) = build(question, max_question, ids, read, max_chars, one)?;
     if calls.is_empty() {
         return Err(s::ask_none());
     }
@@ -224,11 +247,24 @@ fn chosen(state: &NotesState) -> Result<(Engine, usize), String> {
     Ok((engine, max))
 }
 
-/// R3: what a click on Ask would send, for the question as typed.
+/// R3, R6: the calls a question may carry: the ready calls, or, with `only`, that call while it is ready.
+fn asked_ids(state: &NotesState, only: Option<&str>) -> Vec<String> {
+    let ready = ready_ids(state);
+    match only {
+        Some(id) => ready.into_iter().filter(|r| r == id).collect(),
+        None => ready,
+    }
+}
+
+/// R3, R6: what a click on Ask would send, for the question as typed; with `only`, about that call alone.
 #[tauri::command(async)]
-pub fn ask_plan(state: State<NotesState>, question: String) -> Result<AskPlan, String> {
+pub fn ask_plan(
+    state: State<NotesState>,
+    question: String,
+    only: Option<String>,
+) -> Result<AskPlan, String> {
     let (_, max) = chosen(&state)?;
-    let ids = ready_ids(&state);
+    let ids = asked_ids(&state, only.as_deref());
     // A question still to type plans as one that holds a character, so the page names the calls before it is typed.
     let question = if question.trim().is_empty() {
         "?".to_string()
@@ -241,6 +277,7 @@ pub fn ask_plan(state: State<NotesState>, question: String) -> Result<AskPlan, S
         &ids,
         |id| read_call(&state, id),
         max,
+        only.is_some(),
     )?;
     Ok(AskPlan {
         taken: asked.taken,
@@ -249,19 +286,28 @@ pub fn ask_plan(state: State<NotesState>, question: String) -> Result<AskPlan, S
     })
 }
 
-/// R3, R4: sends the question and the calls that fit to the chosen engine, and gives its answer; nothing is saved. The
-/// request is built here and sent on a blocking thread, as it may wait for its answer up to `requestSeconds`.
+/// R3, R4, R6: sends the question and the calls that fit to the chosen engine, and gives its answer; nothing is saved.
+/// The request is built here and sent on a blocking thread, as it may wait for its answer up to `requestSeconds`.
 #[tauri::command]
 pub async fn ask_send(
     state: State<'_, NotesState>,
     question: String,
     calls: Vec<String>,
+    only: Option<String>,
 ) -> Result<AskAnswer, String> {
     if ASKING.swap(true, Ordering::SeqCst) {
         return Err(s::ask_error_running());
     }
-    let ids = ready_ids(&state);
-    let answer = send(&state, &question, CONFIG.max_question_chars, &ids, &calls).await;
+    let ids = asked_ids(&state, only.as_deref());
+    let answer = send(
+        &state,
+        &question,
+        CONFIG.max_question_chars,
+        &ids,
+        &calls,
+        only.is_some(),
+    )
+    .await;
     ASKING.store(false, Ordering::SeqCst);
     answer
 }
@@ -309,7 +355,14 @@ pub fn brief_plan(
     let (_, max) = chosen(&state)?;
     let (question, ids) = brief_of(&app, &state, &event)?;
     // A brief's question is made, not typed: only the engine's size bounds it.
-    let (asked, calls) = build(&question, usize::MAX, &ids, |id| read_call(&state, id), max)?;
+    let (asked, calls) = build(
+        &question,
+        usize::MAX,
+        &ids,
+        |id| read_call(&state, id),
+        max,
+        false,
+    )?;
     Ok(AskPlan {
         taken: asked.taken,
         left: asked.left,
@@ -329,7 +382,7 @@ pub async fn brief_send(
         return Err(s::ask_error_running());
     }
     let answer = match brief_of(&app, &state, &event) {
-        Ok((question, ids)) => send(&state, &question, usize::MAX, &ids, &calls).await,
+        Ok((question, ids)) => send(&state, &question, usize::MAX, &ids, &calls, false).await,
         Err(words) => Err(words),
     };
     ASKING.store(false, Ordering::SeqCst);
@@ -342,6 +395,7 @@ async fn send(
     max_question: usize,
     ids: &[String],
     named: &[String],
+    one: bool,
 ) -> Result<AskAnswer, String> {
     let (engine, max) = chosen(state)?;
     let (asked, calls) = bound(
@@ -351,6 +405,7 @@ async fn send(
         |id| read_call(state, id),
         max,
         named,
+        one,
     )?;
     let text = tauri::async_runtime::spawn_blocking(move || {
         let began = Instant::now();
@@ -437,7 +492,7 @@ mod tests {
             let at = held.iter().position(|(i, _)| i == id)?;
             held[at].1.take()
         };
-        let (asked, named) = build("When do we ship?", 2000, &ids, read, 10_000).unwrap();
+        let (asked, named) = build("When do we ship?", 2000, &ids, read, 10_000, false).unwrap();
         assert_eq!(
             named.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
             ["1762070400000", "older"],
@@ -466,7 +521,7 @@ mod tests {
             .unwrap()
             .chars()
             .count();
-        let (short, named) = build("When do we ship?", 2000, &ids, read, budget).unwrap();
+        let (short, named) = build("When do we ship?", 2000, &ids, read, budget, false).unwrap();
         assert_eq!((short.taken, short.left, named.len()), (1, 1, 1));
         assert!(
             held.borrow()
@@ -489,17 +544,17 @@ mod tests {
         };
         let ids: Vec<String> = calls().into_iter().map(|(id, _)| id).collect();
         let named = vec!["1762070400000".to_string(), "older".to_string()];
-        assert!(bound("When?", 2000, &ids, fresh(), 10_000, &named).is_ok());
+        assert!(bound("When?", 2000, &ids, fresh(), 10_000, &named, false).is_ok());
         assert!(
-            bound("When?", 2000, &ids, fresh(), 10_000, &named[..1]).is_err(),
+            bound("When?", 2000, &ids, fresh(), 10_000, &named[..1], false).is_err(),
             "a call the page did not name"
         );
         assert!(
-            bound("When?", 2000, &ids[..2], fresh(), 10_000, &[]).is_err(),
+            bound("When?", 2000, &ids[..2], fresh(), 10_000, &[], false).is_err(),
             "no call to send: nothing goes"
         );
         assert!(
-            build("   ", 2000, &ids, fresh(), 10_000).is_err(),
+            build("   ", 2000, &ids, fresh(), 10_000, false).is_err(),
             "a blank question"
         );
         assert!(
@@ -508,13 +563,45 @@ mod tests {
                 CONFIG.max_question_chars,
                 &ids,
                 fresh(),
-                10_000
+                10_000,
+                false
             )
             .is_err()
         );
         assert!(
-            build("When?", 2000, &ids, fresh(), 5).is_err(),
+            build("When?", 2000, &ids, fresh(), 5, false).is_err(),
             "longer than the engine takes"
         );
+    }
+
+    // spec: ask R6
+    #[test]
+    fn a_question_about_one_call_carries_its_summary_and_its_transcript() {
+        let held = RefCell::new(calls());
+        let read = |id: &str| -> Option<Saved> {
+            let mut held = held.borrow_mut();
+            let at = held.iter().position(|(i, _)| i == id)?;
+            held[at].1.take()
+        };
+        let one = vec!["1762070400000".to_string()];
+        let (asked, named) = build("Who said Friday?", 2000, &one, read, 10_000, true).unwrap();
+        assert_eq!((asked.taken, asked.left, named.len()), (1, 0, 1));
+        assert!(asked.user.contains(
+            "Summary:
+## Summary
+Ship on Friday."
+        ));
+        assert!(asked.user.contains("Transcript:"), "{}", asked.user);
+        // A call that cannot be read now carries nothing.
+        let none = build(
+            "Who?",
+            2000,
+            &["unreadable".to_string()],
+            |_| None,
+            10_000,
+            true,
+        )
+        .unwrap();
+        assert_eq!((none.0.taken, none.1.len()), (0, 0));
     }
 }

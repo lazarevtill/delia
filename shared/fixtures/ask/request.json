@@ -187,6 +187,99 @@
         "taken": 0,
         "left": 0
       }
+    },
+    {
+      "name": "one call: its summary and its transcript",
+      "one": true,
+      "question": "Who said Friday?",
+      "calls": [
+        {
+          "title": "Release planning",
+          "start": "2026-11-17 11:00",
+          "minutes": 63,
+          "people": [
+            "Ana Ruiz"
+          ],
+          "agenda": null,
+          "myNotes": "",
+          "summary": "Ship on Friday.",
+          "lines": [
+            {
+              "speaker": "Ana Ruiz",
+              "startMs": 75000,
+              "text": "Friday works."
+            }
+          ]
+        }
+      ],
+      "maxChars": 4000,
+      "expected": {
+        "user": "Question: Who said Friday?\n\nCall 1: Release planning (2026-11-17 11:00, 63 min)\nPeople: Ana Ruiz\nSummary:\nShip on Friday.\nTranscript:\nAna Ruiz (1:15): Friday works.",
+        "taken": 1,
+        "left": 0
+      }
+    },
+    {
+      "name": "one call too long with its transcript: its summary alone, as a question across calls takes it",
+      "one": true,
+      "question": "Who said Friday?",
+      "calls": [
+        {
+          "title": "Release planning",
+          "start": "2026-11-17 11:00",
+          "minutes": 63,
+          "people": [
+            "Ana Ruiz"
+          ],
+          "agenda": null,
+          "myNotes": "",
+          "summary": "Ship on Friday.",
+          "lines": [
+            {
+              "speaker": "Ana Ruiz",
+              "startMs": 75000,
+              "text": "Friday works."
+            }
+          ]
+        }
+      ],
+      "maxChars": 163,
+      "expected": {
+        "user": "Question: Who said Friday?\n\nCall 1: Release planning (2026-11-17 11:00, 63 min)\nPeople: Ana Ruiz\nSummary:\nShip on Friday.",
+        "taken": 1,
+        "left": 0
+      }
+    },
+    {
+      "name": "one call too long either way: none carried",
+      "one": true,
+      "question": "Who said Friday?",
+      "calls": [
+        {
+          "title": "Release planning",
+          "start": "2026-11-17 11:00",
+          "minutes": 63,
+          "people": [
+            "Ana Ruiz"
+          ],
+          "agenda": null,
+          "myNotes": "",
+          "summary": "Ship on Friday.",
+          "lines": [
+            {
+              "speaker": "Ana Ruiz",
+              "startMs": 75000,
+              "text": "Friday works."
+            }
+          ]
+        }
+      ],
+      "maxChars": 120,
+      "expected": {
+        "user": "Question: Who said Friday?",
+        "taken": 0,
+        "left": 1
+      }
     }
   ]
 }

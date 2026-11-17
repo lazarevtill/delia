@@ -22,7 +22,7 @@
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
 
-  let { id }: { id: string } = $props();
+  let { id, ontime }: { id: string; ontime?: (ms: number) => void } = $props();
 
   let view = $state<SummaryView | null>(null);
   let host = $state<string | null>(null);
@@ -195,7 +195,7 @@
     {#if view.summary}
       {@const { text, createdMs } = view.summary}
       <div class="answer">
-        <Markdown {text} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
+        <Markdown {text} {ontime} ontick={(index, checked) => tickTask("summary", createdMs, index, checked)} />
         <button type="button" onclick={() => copy("summary", text)}>
           {copied === "summary" ? S.summaryCopied() : S.summaryCopy()}
         </button>
@@ -220,7 +220,7 @@
         {@const { text, createdMs } = view.followUps[kind]}
         <div class="answer">
           <h4 class="title">{followUpName(kind)}</h4>
-          <Markdown {text} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
+          <Markdown {text} {ontime} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
           <button type="button" onclick={() => copy(kind, text)}>
             {copied === kind ? S.summaryCopied() : S.summaryCopy()}
           </button>
