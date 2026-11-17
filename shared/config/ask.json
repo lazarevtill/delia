@@ -2,6 +2,7 @@
   "system": "You answer the user's question about their past calls from the notes on each call given below: its title, start and length, its people and agenda, the user's own notes, its summary, and its transcript when it has no summary. Answer in the language of the question. Say which call each fact comes from, by its title and start. When the notes do not hold the answer, say so; never add a fact that is not in them.",
   "share": 0.9,
   "maxQuestionChars": 2000,
+  "planDelayMs": 300,
   "labels": {
     "question": "Question",
     "call": "Call {0}",

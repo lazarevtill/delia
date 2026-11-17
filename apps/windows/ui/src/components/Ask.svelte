@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import config from "../../../../../shared/config/ask.json" with { type: "json" };
   import { S } from "../lib/strings.ts";
   import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
@@ -51,7 +52,7 @@
 
   function typed() {
     clearTimeout(timer);
-    timer = setTimeout(() => void refresh(), 300);
+    timer = setTimeout(() => void refresh(), config.planDelayMs);
   }
 
   // The ready calls the plan was last read for: a live recording's changes leave them as they are, so they read
