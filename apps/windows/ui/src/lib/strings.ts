@@ -2294,4 +2294,88 @@ export const S = {
     const es = "La grabación de esta llamada ya no se conserva.";
     return pick(en, ru, es);
   },
+  settingsVocabulary(): string {
+    const en = "Vocabulary";
+    const ru = "Словарь";
+    const es = "Vocabulario";
+    return pick(en, ru, es);
+  },
+  settingsVocabularyDetail(): string {
+    const en = "Names and terms as the transcript hears them, and as you write them. Every call transcribed from now on is written your way; transcribe a call again to change it.";
+    const ru = "Имена и термины так, как их слышит расшифровка, и так, как пишете вы. Каждый звонок, расшифрованный с этого момента, будет записан по-вашему; чтобы изменить старый звонок, расшифруйте его заново.";
+    const es = "Nombres y términos tal como los oye la transcripción y tal como los escribes. Cada llamada transcrita desde ahora se escribe a tu manera; vuelve a transcribir una llamada para cambiarla.";
+    return pick(en, ru, es);
+  },
+  settingsVocabularyHeard(): string {
+    const en = "Heard as";
+    const ru = "Слышится как";
+    const es = "Se oye como";
+    return pick(en, ru, es);
+  },
+  settingsVocabularyWritten(): string {
+    const en = "Write as";
+    const ru = "Писать как";
+    const es = "Escribir como";
+    return pick(en, ru, es);
+  },
+  settingsVocabularyAdd(): string {
+    const en = "Add word";
+    const ru = "Добавить слово";
+    const es = "Añadir palabra";
+    return pick(en, ru, es);
+  },
+  settingsVocabularyRemove(): string {
+    const en = "Remove";
+    const ru = "Удалить";
+    const es = "Quitar";
+    return pick(en, ru, es);
+  },
+  settingsVocabularySave(): string {
+    const en = "Save vocabulary";
+    const ru = "Сохранить словарь";
+    const es = "Guardar vocabulario";
+    return pick(en, ru, es);
+  },
+  settingsVocabularySaved(): string {
+    const en = "Saved.";
+    const ru = "Сохранено.";
+    const es = "Guardado.";
+    return pick(en, ru, es);
+  },
+  vocabularyErrorBlank(): string {
+    const en = "Each word needs both how it is heard and how to write it.";
+    const ru = "Для каждого слова нужно указать, как оно слышится и как его писать.";
+    const es = "Cada palabra necesita cómo se oye y cómo escribirla.";
+    return pick(en, ru, es);
+  },
+  vocabularyErrorLong(a0: string): string {
+    const en = "A word or phrase can be at most {0} characters.";
+    const ru = "Слово или фраза — не длиннее {0} символов.";
+    const es = "Una palabra o frase puede tener como máximo {0} caracteres.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  vocabularyErrorTwice(): string {
+    const en = "The same word is heard twice; keep one.";
+    const ru = "Одно и то же слово указано дважды; оставьте одно.";
+    const es = "La misma palabra aparece dos veces; deja una.";
+    return pick(en, ru, es);
+  },
+  vocabularyErrorFull(a0: string): string {
+    const en = "The vocabulary can have at most {0} words.";
+    const ru = "В словаре может быть не больше {0} слов.";
+    const es = "El vocabulario puede tener como máximo {0} palabras.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  vocabularyErrorNewer(): string {
+    const en = "A newer version of Delia saved the vocabulary, so this one leaves it as it is.";
+    const ru = "Словарь сохранила более новая версия Delia, поэтому эта его не меняет.";
+    const es = "Una versión más reciente de Delia guardó el vocabulario, así que esta lo deja como está.";
+    return pick(en, ru, es);
+  },
+  vocabularyErrorSave(a0: string): string {
+    const en = "The vocabulary could not be saved or read: {0}";
+    const ru = "Не удалось сохранить или прочитать словарь: {0}";
+    const es = "No se pudo guardar ni leer el vocabulario: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
 };

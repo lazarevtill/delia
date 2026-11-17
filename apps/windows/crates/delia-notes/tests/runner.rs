@@ -1711,3 +1711,30 @@ fn audio_older_than_the_days_kept_goes_whatever_the_budget() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+// spec: vocabulary R3
+#[test]
+fn a_note_saved_ready_is_written_by_the_users_vocabulary() {
+    let (root, store) = temp_store("vocabulary");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // The fake decoder hears "hello" in loud audio.
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.3);
+    let notes = open(store, FakeEngines::new());
+    notes.set_vocabulary(vec![("HELLO".into(), "Hallo".into())]);
+    // The note was queued at launch: a run started before the vocabulary was set is transcribed again by it.
+    assert!(notes.wait_idle(IDLE));
+    notes.retranscribe(&id).unwrap();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert!(!done.lines.is_empty());
+    assert!(
+        done.lines
+            .iter()
+            .all(|l| l.text.contains("Hallo") && !l.text.contains("hello")),
+        "{:?}",
+        done.lines
+    );
+    let _ = std::fs::remove_dir_all(root);
+}

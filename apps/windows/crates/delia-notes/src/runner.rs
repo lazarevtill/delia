@@ -426,6 +426,13 @@ fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
             }
         }
     }
+    // Vocabulary R3: each line written by the user's vocabulary as it is now.
+    let vocabulary = inner.vocabulary.lock().unwrap().clone();
+    if !vocabulary.is_empty() {
+        for line in &mut transcript.lines {
+            line.text = delia_core::vocabulary::replaced(&line.text, &vocabulary);
+        }
+    }
     let saved = inner.update_saved(id, |note| {
         note.status = NoteStatus::Ready;
         note.error = None;

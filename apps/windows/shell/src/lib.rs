@@ -25,6 +25,7 @@ mod summary_run;
 mod system;
 mod templates;
 mod tray;
+mod vocabulary;
 mod webhook;
 
 use delia_core::log::log;
@@ -86,6 +87,8 @@ pub fn run() {
             search::notes_people,
             notes::notes_insights,
             notes::notes_trash,
+            vocabulary::vocabulary_get,
+            vocabulary::vocabulary_set,
             playback::notes_save_clip,
             fillers::fillers_get,
             fillers::fillers_set,
@@ -228,6 +231,8 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     });
     // The notes open after the setup state: their runner then finds the models setup reports installed.
     app.manage(notes::open(app.handle(), models, store, notes_dir));
+    // Vocabulary R3: the runs write the notes' lines by the saved vocabulary.
+    vocabulary::opened(&app.state::<notes::NotesState>());
     // The tray after the notes: its menu reads the last note (recording R37).
     tray::create(app).map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;
     // The global shortcut on the tray's window, whatever setup's state and whether a window opens (shortcuts R3).

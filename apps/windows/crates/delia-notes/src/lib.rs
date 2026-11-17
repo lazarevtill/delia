@@ -157,6 +157,8 @@ struct Inner {
     /// R31: the most kept audio of finished notes, in bytes.
     /// R31: the audio budget and the days a ready note's audio is kept, if the user set them.
     retention: Mutex<(u64, Option<u32>)>,
+    /// Vocabulary R3: each word or phrase as heard, and as the user writes it.
+    vocabulary: Mutex<Vec<(String, String)>>,
     emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     /// Every note, newest first (note R7). A note that is not held whole is read from its file under this lock, so no
     /// save lands between the read and a change.
@@ -665,6 +667,7 @@ impl Notes {
             open,
             labels,
             retention: Mutex::new((retention_bytes, None)),
+            vocabulary: Mutex::new(Vec::new()),
             emit,
             notes: Mutex::new(kept),
             unreadable,
@@ -1125,6 +1128,11 @@ impl Notes {
     pub fn set_retention(&self, budget: u64, keep_days: Option<u32>) {
         *self.inner.retention.lock().unwrap() = (budget, keep_days);
         self.inner.queue(runner::Job::Sweep);
+    }
+
+    /// Vocabulary R3: the user's vocabulary, which every run saving a note ready from now on writes its lines by.
+    pub fn set_vocabulary(&self, entries: Vec<(String, String)>) {
+        *self.inner.vocabulary.lock().unwrap() = entries;
     }
 
     /// R32: whether the note's audio is still in its folder, every source of it, ready to be transcribed again.

@@ -1,0 +1,107 @@
+{
+  "rules": [
+    "R1"
+  ],
+  "limits": {
+    "maxEntries": 2,
+    "maxChars": 12
+  },
+  "cases": [
+    {
+      "name": "trimmed, heard words apart by one space",
+      "entries": [
+        {
+          "heard": "  delia   app ",
+          "written": "  Delia "
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "heard": "delia app",
+            "written": "Delia"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a blank heard is refused",
+      "entries": [
+        {
+          "heard": "  ",
+          "written": "Delia"
+        }
+      ],
+      "expected": {
+        "error": "blank"
+      }
+    },
+    {
+      "name": "a blank written is refused",
+      "entries": [
+        {
+          "heard": "delia",
+          "written": " "
+        }
+      ],
+      "expected": {
+        "error": "blank"
+      }
+    },
+    {
+      "name": "longer than maxChars is refused",
+      "entries": [
+        {
+          "heard": "xxxxxxxxxxxxx",
+          "written": "y"
+        }
+      ],
+      "expected": {
+        "error": "long"
+      }
+    },
+    {
+      "name": "the same heard twice, ignoring case, is refused",
+      "entries": [
+        {
+          "heard": "Concord",
+          "written": "Konkord"
+        },
+        {
+          "heard": "concord",
+          "written": "Concorde"
+        }
+      ],
+      "expected": {
+        "error": "twice"
+      }
+    },
+    {
+      "name": "more than maxEntries is refused",
+      "entries": [
+        {
+          "heard": "a",
+          "written": "A"
+        },
+        {
+          "heard": "b",
+          "written": "B"
+        },
+        {
+          "heard": "c",
+          "written": "C"
+        }
+      ],
+      "expected": {
+        "error": "full"
+      }
+    },
+    {
+      "name": "none is none",
+      "entries": [],
+      "expected": {
+        "entries": []
+      }
+    }
+  ]
+}
