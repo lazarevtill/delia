@@ -18,6 +18,7 @@ pub use delia_strings as strings;
 mod summary;
 mod summary_run;
 mod system;
+mod templates;
 mod tray;
 
 use delia_core::log::log;
@@ -77,6 +78,11 @@ pub fn run() {
             summary::summary_key_clear,
             summary::summary_engines,
             summary::summary_engine_choose,
+            templates::summary_templates,
+            templates::summary_template_add,
+            templates::summary_template_edit,
+            templates::summary_template_delete,
+            templates::summary_template_default,
             summary::summary_engine_edit,
             summary::summary_check,
             summary_run::notes_summary,

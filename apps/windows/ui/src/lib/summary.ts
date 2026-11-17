@@ -37,6 +37,14 @@ export interface SummaryView {
   newer: boolean;
 }
 
+/** The user's own templates, the default and whether a newer Delia wrote them, as `summary_templates` gives them
+ * (R19, R20). */
+export interface TemplatesView {
+  templates: { id: string; name: string; instructions: string }[];
+  default: string;
+  newer: boolean;
+}
+
 /** The templates and follow-ups the config has, in its order (R2). */
 export const TEMPLATES = ["general", "one-on-one", "standup"] as const;
 export const FOLLOW_UPS = ["actions", "email"] as const;
@@ -62,7 +70,59 @@ export function engineName(id: string): string {
   }
 }
 
-export function templateName(id: string): string {
+/** R16, R20: where the picker starts: the saved summary's template while it is there, else the default while it is
+ * there, else the first built-in template. */
+export function startTemplate(
+  builtIn: readonly string[],
+  custom: readonly string[],
+  chosenDefault: string | null,
+  saved: string | null,
+): string {
+  const there = (id: string | null): id is string => id !== null && (builtIn.includes(id) || custom.includes(id));
+  if (there(saved)) {
+    return saved;
+  }
+  return there(chosenDefault) ? chosenDefault : builtIn[0];
+}
+
+/** The note's template picker: the template it shows, whether the user chose it, and the saved summary it started
+ * from. */
+export interface Picker {
+  template: string;
+  chosen: boolean;
+  pickedFrom: number | null;
+}
+
+/** R16, R20: the picker after a read of the note's summary, with the user's templates last read (`own`, null until one
+ * read succeeded) and the default then. Until the user chooses, it follows the start, so a start made before the
+ * templates could be read is made again once they are; a choice stays until a newer summary is saved or the template
+ * it names is no longer there. */
+export function pickTemplate(
+  picker: Picker,
+  saved: { template?: string; createdMs: number } | null,
+  own: readonly string[] | null,
+  chosenDefault: string | null,
+): Picker {
+  const newer = saved !== null && saved.createdMs !== picker.pickedFrom;
+  const pickedFrom = saved !== null && newer ? saved.createdMs : picker.pickedFrom;
+  const listed =
+    own === null || (TEMPLATES as readonly string[]).includes(picker.template) || own.includes(picker.template);
+  if (picker.chosen && !newer && listed) {
+    return { ...picker, pickedFrom };
+  }
+  return {
+    template: startTemplate(TEMPLATES, own ?? [], chosenDefault, saved?.template ?? null),
+    chosen: false,
+    pickedFrom,
+  };
+}
+
+/** A template's name: a built-in one's from the catalog, the user's own as they named it (R19). */
+export function templateName(id: string, own: TemplatesView["templates"] = []): string {
+  const mine = own.find((t) => t.id === id);
+  if (mine !== undefined) {
+    return mine.name;
+  }
   switch (id) {
     case "general":
       return S.summaryTemplateGeneral();
