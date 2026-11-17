@@ -47,13 +47,14 @@
     } catch (e) {
       error = String(e);
     } finally {
+      await load(); // the fields stay read-only until then, so the reload replaces nothing typed
       busy = false;
-      await load();
     }
   }
 
   function choose(select: HTMLSelectElement) {
     const engine = select.value === "" ? null : select.value;
+    key = ""; // a key typed for one engine is never saved for, or sent to, another
     void act(() => invoke("summary_engine_choose", { engine }));
   }
 
@@ -113,11 +114,11 @@
     {@const engine = chosen}
     <label class="field">
       {S.summaryBaseUrl()}
-      <input type="url" bind:value={baseUrl} spellcheck="false" autocomplete="off" />
+      <input type="url" bind:value={baseUrl} readonly={busy} spellcheck="false" autocomplete="off" />
     </label>
     <label class="field">
       {S.summaryModel()}
-      <input type="text" bind:value={model} spellcheck="false" autocomplete="off" />
+      <input type="text" bind:value={model} readonly={busy} spellcheck="false" autocomplete="off" />
     </label>
     <button type="button" onclick={() => saveEngine(engine.id)} aria-disabled={busy}>{S.summarySave()}</button>
     {#if engine.endpoint}

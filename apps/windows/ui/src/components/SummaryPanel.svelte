@@ -91,28 +91,36 @@
     {@const sendable = host !== null && !view.newer}
     {#if view.newer}
       <p class="detail">{S.summaryErrorNewer()}</p>
-    {:else if host === null}
-      <p class="detail">{S.summaryChooseEngine()}</p>
     {:else}
-      <div class="row">
-        <label>
-          {S.summaryTemplate()}
-          <select bind:value={template} aria-disabled={view.running !== null}>
-            {#each TEMPLATES as t (t)}
-              <option value={t}>{templateName(t)}</option>
-            {/each}
-          </select>
-        </label>
-        {#if view.running === null}
-          <button type="button" class="primary" onclick={() => start("notes_summarize", { template })}>
-            {view.summary ? S.summaryRewrite() : S.summaryWrite()}
-          </button>
-        {:else}
-          <span class="detail" role="status">{S.summaryWriting()}</span>
-          <button type="button" onclick={() => invoke("notes_summary_cancel", { id })}>{S.summaryCancel()}</button>
-        {/if}
-      </div>
-      <p class="detail">{S.summarySends(host)}</p>
+      {#if host === null}
+        <p class="detail">{S.summaryChooseEngine()}</p>
+      {/if}
+      <!-- A run keeps the engine it started with, so its Cancel stays when the engine is changed meanwhile (R14). -->
+      {#if host !== null || view.running !== null}
+        <div class="row">
+          {#if host !== null}
+            <label>
+              {S.summaryTemplate()}
+              <select bind:value={template} aria-disabled={view.running !== null}>
+                {#each TEMPLATES as t (t)}
+                  <option value={t}>{templateName(t)}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+          {#if view.running !== null}
+            <span class="detail" role="status">{S.summaryWriting()}</span>
+            <button type="button" onclick={() => invoke("notes_summary_cancel", { id })}>{S.summaryCancel()}</button>
+          {:else}
+            <button type="button" class="primary" onclick={() => start("notes_summarize", { template })}>
+              {view.summary ? S.summaryRewrite() : S.summaryWrite()}
+            </button>
+          {/if}
+        </div>
+      {/if}
+      {#if host !== null}
+        <p class="detail">{S.summarySends(host)}</p>
+      {/if}
     {/if}
     {#if view.failure}
       <p class="error" role="alert">{view.failure}</p>
