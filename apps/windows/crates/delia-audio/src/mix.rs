@@ -116,8 +116,11 @@ impl Tracks {
         let at = |ms: u64| (ms * u64::from(SAMPLE_RATE) / 1000) as usize;
         let (first, last) = (at(start_ms), at(end_ms));
         let samples = self.mixed(first, last.saturating_sub(first))?;
+        // Each export its own beside-file, as two saves to one place can overlap.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut temp = out.as_os_str().to_os_string();
-        temp.push(format!(".{}.tmp", std::process::id()));
+        temp.push(format!(".{}.{n}.tmp", std::process::id()));
         let temp = std::path::PathBuf::from(temp);
         let written = (|| {
             let file = File::create(&temp)?;
