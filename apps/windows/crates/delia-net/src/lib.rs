@@ -4,6 +4,7 @@
 
 pub mod calendar;
 mod download;
+pub mod google;
 mod manifest;
 pub mod summary;
 
