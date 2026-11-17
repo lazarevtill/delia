@@ -53,10 +53,11 @@ public func withoutFillers(_ text: String, fillers: [String]) -> String {
     return kept.map { String(String.UnicodeScalarView($0)) }.joined(separator: " ")
 }
 
-/// R1: whether the line holds nothing but filler words, so `withoutFillers` leaves it empty; it stops at the first other
-/// word, so a long transcript is sifted without building its lines.
+/// R1: whether `withoutFillers` leaves the line empty: it is empty, or it has words and every one is a filler; white space
+/// alone stays as it is. It checks the words only up to the first other one, so a long transcript is sifted cheaply.
 public func onlyFillers(_ text: String, fillers: [String]) -> Bool {
-    text.unicodeScalars.split(whereSeparator: \.properties.isWhitespace).allSatisfy { filler(Array($0), fillers) != nil }
+    let words = text.unicodeScalars.split(whereSeparator: \.properties.isWhitespace)
+    return text.isEmpty || !words.isEmpty && words.allSatisfy { filler(Array($0), fillers) != nil }
 }
 
 /// The range of the word's letters and digits when they are one of `fillers` in lower case, nil for any other word. A word

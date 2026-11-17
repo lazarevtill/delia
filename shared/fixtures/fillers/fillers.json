@@ -151,6 +151,11 @@
       "name": "a sentence end goes after a closing quote, in place of the comma before it",
       "text": "He said \"we wait,\" um.",
       "expected": "He said \"we wait\"."
+    },
+    {
+      "name": "white space alone is no filler and stays as it is",
+      "text": " \t",
+      "expected": " \t"
     }
   ]
 }
