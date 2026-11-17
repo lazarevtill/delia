@@ -46,7 +46,7 @@ The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/Packag
 | Area | Contents and readers |
 |---|---|
 | `shared/config` | Twenty-three JSON files, including `models-mac.json`, `mac-capture-checks.json`, `notes.json`, `summary.json` and `gigaam-reference-models.json`, plus the hash-pinned GigaAM reference wheel requirements. [Shared configuration](configuration.md) lists each reader, speech defaults and energy settings. |
-| `shared/strings/catalog.json` | English and Russian text. Generates TypeScript, Rust and Swift accessors. [Strings](../development/strings.md). |
+| `shared/strings/catalog.json` | English, Russian and Spanish text. Generates TypeScript, Rust and Swift accessors. [Strings](../development/strings.md). |
 | `shared/fixtures/setup` | Setup traces and version comparisons, read by Rust and Swift tests. [Guided setup](../specs/setup.md). |
 | `shared/fixtures/recording` | Pipeline traces, the Mac's language labels and retention ordering. [Recording](../specs/recording.md). |
 | `shared/fixtures/mac-capture` | Pure timeline alignment cases replayed by Mac tests, with Windows pending. [Recording](../specs/recording.md). |

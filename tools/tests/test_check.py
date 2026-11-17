@@ -58,7 +58,7 @@ class CheckCommand(unittest.TestCase):
         # a tree that passes every check, so that check reads every kind of file
         self.write("docs/specs/x.md", "# X\n\nScope.\n\n## Rules\n\n- **R1** A rule.\n")
         self.write("docs/architecture/apps.md", "# Apps\n\nThe modules `apps/windows/shell`, `apps/windows/crates/delia-strings` and `apps/mac/App`.\n")
-        self.write(strings.CATALOG, json.dumps({"languages": ["en", "ru"], "strings": {"app.name": {"en": "Delia", "ru": "Delia"}}}))
+        self.write(strings.CATALOG, json.dumps({"languages": ["en", "ru", "es"], "strings": {"app.name": {"en": "Delia", "ru": "Delia", "es": "Delia"}}}))
         self.write("apps/windows/shell/src/lib.rs", "fn f() { s::app_name(); }\n#[cfg(test)]\n// spec: x R1\n")
         self.write(fixtures.PENDING, "{}\n")
         self.write(notice.PORTED, "[]\n")
