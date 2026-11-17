@@ -24,12 +24,16 @@ private final class FakeProcesses: ProcessAudio, @unchecked Sendable {
     func fail(_ object: AudioObjectID, _ status: OSStatus) { lock.withLock { failing[object] = status } }
     /// From now on, removing a listener from `object` fails with `status`; the listener stays registered.
     func failRemoval(_ object: AudioObjectID, _ status: OSStatus) { lock.withLock { failingRemoval[object] = status } }
-    /// The server restarts: it forgets every listener on a process, and those processes are gone.
-    func restart() {
-        lock.withLock {
+    /// The server restarts: those processes are gone, it forgets every listener on them, or with `everyListener` every
+    /// listener at all, and the restart's listeners there were hear of it.
+    func restart(everyListener: Bool = false) {
+        let hearing: [ProcessListener] = lock.withLock {
+            let hearing = listeners.filter { $0.object == system && $0.selector == restarted }.compactMap(\.listener)
             for listening in listeners where listening.object != system { failing[listening.object] = kAudioHardwareBadObjectError }
-            listeners.removeAll { $0.object != system }
+            listeners.removeAll { everyListener || $0.object != system }
+            return hearing
         }
+        for listener in hearing { listener.fire() }
     }
     var listened: [AudioObjectID] { lock.withLock { listeners.map(\.object).sorted() } }
     func listener(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> ProcessListener? {
@@ -184,12 +188,32 @@ private let restarted = kAudioHardwarePropertyServiceRestarted
     let watch = MicrophoneWatch(audio: fake, own: 1) { told.append($0) }
     settle(watch)
     #expect(told.all == [["us.zoom.xos"]] && fake.listened == [system, system, 10])
-    fake.restart()
+    // The server keeps the listeners on its own object: listened to again, never twice.
     fake.set([20], names: [20: ("us.zoom.xos", 100)], input: [])
-    fake.fire(system, restarted); settle(watch)
+    fake.restart(); settle(watch)
     #expect(told.all.last == [] && fake.listened == [system, system, 20])
     fake.set([20], input: [20]); fake.fire(20, input); settle(watch)
     #expect(told.all.last == ["us.zoom.xos"])
+    watch.stop(); settle(watch)
+    #expect(fake.listened.isEmpty)
+}
+
+// A restart may take every listener with it, the restart's own too: each restart is heard and listened to again, so the
+// watch still follows its processes after a second one.
+// spec: detection R7
+@Test func twoRestartsThatDropEveryListenerLeaveTheWatchFollowing() {
+    let fake = FakeProcesses(), told = Told()
+    fake.set([10], names: [10: ("us.zoom.xos", 100)], input: [10])
+    let watch = MicrophoneWatch(audio: fake, own: 1) { told.append($0) }
+    settle(watch)
+    fake.set([20], names: [20: ("us.zoom.xos", 100)], input: [])
+    fake.restart(everyListener: true); settle(watch)
+    #expect(told.all == [["us.zoom.xos"], []] && fake.listened == [system, system, 20])
+    fake.set([30], names: [30: ("us.zoom.xos", 100)], input: [30])
+    fake.restart(everyListener: true); settle(watch)
+    #expect(told.all.last == ["us.zoom.xos"] && fake.listened == [system, system, 30])
+    fake.set([30], input: []); fake.fire(30, input); settle(watch)
+    #expect(told.all.last == [])
     watch.stop(); settle(watch)
     #expect(fake.listened.isEmpty)
 }

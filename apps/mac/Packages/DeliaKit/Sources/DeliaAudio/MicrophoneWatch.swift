@@ -109,11 +109,14 @@ public final class MicrophoneWatch: @unchecked Sendable {
         listeningList = true
         refresh()
     }
-    /// The server restarted: its processes, and the listeners on them, are gone.
+    /// The server restarted: its processes are gone, and any listener may be, the restart's own too. Each is removed,
+    /// whether it is still there or not, and listened to again, so none is ever doubled.
     private func restarted() {
         guard !stopped else { return }
         teardown()
-        build()
+        removed(audio.unlisten(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyServiceRestarted, restartListener), restartListener)
+        listeningRestart = false
+        start()
     }
     /// The process list changed: new processes are listened to, gone ones no longer.
     private func refresh() {
