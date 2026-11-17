@@ -163,3 +163,41 @@ fn block(labels: &AskLabels, n: usize, call: &Call) -> String {
     }
     out.join("\n")
 }
+
+/// R5: the words of a brief's question (`brief` of `shared/config/ask.json`, with the request's labels).
+pub struct BriefLabels<'a> {
+    pub brief: &'a str,
+    pub meeting: &'a str,
+    pub people: &'a str,
+    pub agenda: &'a str,
+}
+
+/// R5: a brief's question: its words, then the meeting's title as `Meeting: <title>`, its people as `People: ` and
+/// their names joined by `, ` when it has any, and its agenda as `Agenda:` and its text without leading and trailing
+/// whitespace when it is not blank, each on its own line.
+pub fn brief_question(
+    labels: &BriefLabels,
+    title: &str,
+    people: &[String],
+    agenda: &str,
+) -> String {
+    let mut question = format!("{}\n{}: {title}", labels.brief, labels.meeting);
+    if !people.is_empty() {
+        question.push_str(&format!("\n{}: {}", labels.people, people.join(", ")));
+    }
+    if !agenda.trim().is_empty() {
+        question.push_str(&format!("\n{}:\n{}", labels.agenda, agenda.trim()));
+    }
+    question
+}
+
+/// R5: whether a call had someone the meeting has: a name both hold, without leading and trailing whitespace and
+/// ignoring case; a blank name matches none.
+pub fn shares_people(meeting: &[String], call: &[String]) -> bool {
+    let key = |name: &String| name.trim().to_lowercase();
+    meeting
+        .iter()
+        .map(key)
+        .filter(|name| !name.is_empty())
+        .any(|name| call.iter().map(key).any(|other| other == name))
+}

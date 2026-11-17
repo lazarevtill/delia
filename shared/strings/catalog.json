@@ -2673,6 +2673,55 @@
       "platforms": [
         "windows"
       ]
+    },
+    "brief.button": {
+      "en": "Brief",
+      "ru": "Бриф",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "brief.label": {
+      "en": "Brief for {0}",
+      "ru": "Бриф к «{0}»",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "brief.sends": {
+      "en": "Sends {0} earlier calls with these people to {1}.",
+      "ru": "Отправит {0} прошлых звонков с этими людьми на {1}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "brief.none": {
+      "en": "No earlier calls with these people.",
+      "ru": "Прошлых звонков с этими людьми нет.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "brief.send": {
+      "en": "Send",
+      "ru": "Отправить",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "brief.close": {
+      "en": "Close",
+      "ru": "Закрыть",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "brief.error.gone": {
+      "en": "This meeting is no longer in the calendar.",
+      "ru": "Этой встречи больше нет в календаре.",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

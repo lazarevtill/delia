@@ -1722,6 +1722,48 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn brief_button() -> String {
+        let en = "Brief";
+        let ru = "Бриф";
+        pick(en, ru).to_string()
+    }
+
+    pub fn brief_label(a0: &str) -> String {
+        let en = "Brief for {0}";
+        let ru = "Бриф к «{0}»";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn brief_sends(a0: &str, a1: &str) -> String {
+        let en = "Sends {0} earlier calls with these people to {1}.";
+        let ru = "Отправит {0} прошлых звонков с этими людьми на {1}.";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn brief_none() -> String {
+        let en = "No earlier calls with these people.";
+        let ru = "Прошлых звонков с этими людьми нет.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn brief_send() -> String {
+        let en = "Send";
+        let ru = "Отправить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn brief_close() -> String {
+        let en = "Close";
+        let ru = "Закрыть";
+        pick(en, ru).to_string()
+    }
+
+    pub fn brief_error_gone() -> String {
+        let en = "This meeting is no longer in the calendar.";
+        let ru = "Этой встречи больше нет в календаре.";
+        pick(en, ru).to_string()
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

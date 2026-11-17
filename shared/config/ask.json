@@ -3,6 +3,10 @@
   "share": 0.9,
   "maxQuestionChars": 2000,
   "planDelayMs": 300,
+  "brief": {
+    "question": "Brief me for this meeting from my earlier calls with its people: what we discussed, what was decided, and what is still open.",
+    "meeting": "Meeting"
+  },
   "labels": {
     "question": "Question",
     "call": "Call {0}",

@@ -1,14 +1,20 @@
 <script lang="ts">
   // Home's meetings (docs/specs/calendar.md R11): the connected calendar's meetings of the local day that have not
   // ended, by start, each with Record, which records that meeting (R10). With no calendar connected there is nothing
-  // here at all. Record shares Home's pending action and error with the Record button above it.
+  // here at all. Record shares Home's pending action and error with the Record button above it. Brief names the
+  // earlier calls with the meeting's people and the host they would go to, and sends them only on Send (docs/specs/
+  // ask.md R5); its answer is not saved.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { type CalendarView, nextChange, nextMidnight, todaysMeetings } from "../lib/calendar.ts";
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
-  import { latestRead } from "../lib/summary.ts";
+  import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
+  import Markdown from "./Markdown.svelte";
+
+  type AskPlan = { taken: number; left: number; calls: string[] };
+  type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
 
   let {
     status,
@@ -49,6 +55,85 @@
     const timer = setTimeout(() => (now = Date.now()), Math.max(0, at - Date.now()));
     return () => clearTimeout(timer);
   });
+
+  // The one brief open, for the meeting `briefing`: its plan and host before Send, then its answer.
+  let briefing = $state<string | null>(null);
+  let plan = $state<AskPlan | null>(null);
+  let host = $state<string | null>(null);
+  let answer = $state<AskAnswer | null>(null);
+  let briefError = $state<string | null>(null);
+  let sending = $state(false);
+  let copied = $state(false);
+
+  // Reads what Send would carry for the open brief; a failure is said, and a read for a brief closed meanwhile is
+  // dropped.
+  async function planBrief(id: string) {
+    try {
+      const [next, engines] = await Promise.all([
+        invoke<AskPlan>("brief_plan", { event: id }),
+        invoke<EnginesView>("summary_engines"),
+      ]);
+      if (briefing === id) {
+        plan = next;
+        host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
+      }
+    } catch (e) {
+      if (briefing === id) {
+        briefError = String(e);
+      }
+    }
+  }
+
+  function openBrief(id: string) {
+    briefing = id;
+    plan = null;
+    answer = null;
+    briefError = null;
+    copied = false;
+    void planBrief(id);
+  }
+
+  function closeBrief() {
+    briefing = null;
+    plan = null;
+    answer = null;
+    briefError = null;
+  }
+
+  // Send carries only the calls the page named; when they changed meanwhile the shell sends nothing, and the page
+  // names them again (ask R3).
+  async function sendBrief(id: string) {
+    if (sending || plan === null || plan.taken === 0) {
+      return;
+    }
+    sending = true;
+    briefError = null;
+    try {
+      const got = await invoke<AskAnswer>("brief_send", { event: id, calls: plan.calls });
+      if (briefing === id) {
+        answer = got;
+      }
+    } catch (e) {
+      if (briefing === id) {
+        briefError = String(e);
+        void planBrief(id);
+      }
+    } finally {
+      sending = false;
+    }
+  }
+
+  async function copy() {
+    if (answer === null) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(answer.text);
+      copied = true;
+    } catch (e) {
+      briefError = String(e);
+    }
+  }
 
   async function record(id: string) {
     if (pending || recording) {
@@ -110,6 +195,14 @@
             </div>
             <button
               type="button"
+              onclick={() => (briefing === meeting.id ? closeBrief() : openBrief(meeting.id))}
+              aria-expanded={briefing === meeting.id}
+              aria-label={S.briefLabel(meeting.title)}
+            >
+              {S.briefButton()}
+            </button>
+            <button
+              type="button"
               onclick={() => record(meeting.id)}
               aria-disabled={pending || recording}
               aria-label={S.calendarMeetingRecord(meeting.title)}
@@ -117,6 +210,31 @@
               {S.recordStart()}
             </button>
           </li>
+          {#if briefing === meeting.id}
+            <li class="brief" aria-label={S.briefLabel(meeting.title)}>
+              {#if plan !== null && answer === null}
+                {#if plan.taken === 0}
+                  <p class="detail">{S.briefNone()}</p>
+                {:else if host !== null}
+                  <p class="detail">{S.briefSends(String(plan.taken), host)}</p>
+                  <button type="button" onclick={() => sendBrief(meeting.id)} aria-disabled={sending}>
+                    {S.briefSend()}
+                  </button>
+                {/if}
+              {/if}
+              {#if answer !== null}
+                <div class="answer">
+                  <Markdown text={answer.text} />
+                  <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${c.start})`).join(", "))}</p>
+                  <button type="button" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
+                </div>
+              {/if}
+              {#if briefError}
+                <p class="error" role="alert">{briefError}</p>
+              {/if}
+              <button type="button" onclick={closeBrief}>{S.briefClose()}</button>
+            </li>
+          {/if}
         {/each}
       </ul>
     {/if}
@@ -168,6 +286,13 @@
   }
   .detail {
     color: var(--delia-muted);
+  }
+  .brief {
+    display: block;
+    padding: 8px 0 12px 16px;
+  }
+  .error {
+    color: var(--delia-coral);
   }
   button[aria-disabled="true"] {
     opacity: 0.5;

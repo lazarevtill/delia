@@ -91,6 +91,8 @@ pub fn run() {
             calendar::calendar_cancel,
             calendar::calendar_disconnect,
             ask::ask_send,
+            ask::brief_plan,
+            ask::brief_send,
             mcp::mcp_get,
             people::notes_meeting,
             people::notes_set_attendees,
