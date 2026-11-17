@@ -7,6 +7,7 @@ mod download;
 pub mod google;
 mod manifest;
 pub mod summary;
+pub mod webhook;
 
 pub use download::{Http, NetError, download_file, host_allowed, install_set, next_hop};
 pub use manifest::{ModelFile, manifest, set_files, set_installed};

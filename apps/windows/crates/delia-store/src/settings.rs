@@ -36,6 +36,8 @@ pub struct Settings {
     pub summary_template: Option<String>,
     /// Mcp R1: the local MCP server may answer AI apps; off until the user turns it on.
     pub mcp_server: bool,
+    /// Webhook R1: what the webhook gets, `json` or `slack`; none for JSON.
+    pub webhook_format: Option<String>,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -53,6 +55,7 @@ impl Default for Settings {
             summary_engines: BTreeMap::new(),
             summary_template: None,
             mcp_server: false,
+            webhook_format: None,
             unreadable: false,
         }
     }
@@ -119,6 +122,9 @@ struct File {
     /// Missing in a file written before the field: off.
     #[serde(default)]
     mcp_server: bool,
+    /// Missing in a file written before the field, or not text: JSON.
+    #[serde(default)]
+    webhook_format: Option<serde_json::Value>,
 }
 
 fn shown() -> bool {
@@ -156,6 +162,9 @@ pub fn load_settings(dir: &DataDir) -> Settings {
                 .summary_template
                 .and_then(|v| v.as_str().map(str::to_string)),
             mcp_server: file.mcp_server,
+            webhook_format: file
+                .webhook_format
+                .and_then(|v| v.as_str().map(str::to_string)),
             unreadable: false,
         })
     })
@@ -190,6 +199,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         summary_engines: settings.summary_engines.clone(),
         summary_template: settings.summary_template.clone().map(Into::into),
         mcp_server: settings.mcp_server,
+        webhook_format: settings.webhook_format.clone().map(Into::into),
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -232,7 +242,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false,\n  \"webhookFormat\": null\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -320,6 +330,7 @@ mod tests {
                 summary_engines: Default::default(),
                 summary_template: None,
                 mcp_server: false,
+                webhook_format: None,
                 unreadable: false,
             }
         );
@@ -421,6 +432,7 @@ mod tests {
                     summary_engines: Default::default(),
                     summary_template: None,
                     mcp_server: false,
+                    webhook_format: None,
                     unreadable: false,
                 },
                 "{value}"

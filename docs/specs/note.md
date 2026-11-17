@@ -13,6 +13,7 @@ The Mac app's RecordingController uses NoteStore to create a note before capture
 - A draft, the note the first run opens on, is listed as "Not recorded yet" with its start time and no length, and opens with the cursor in My notes; Record records into it (R13, R14).
 - A selected note, in any status, has My notes: a plain text editor whose text is saved into the note as the user types (R11, R12). A save that fails says why below it, and the text stays.
 - A note with an error shows it. A failed note has Retry, unless its error is `audio-missing`.
+- On Windows, with a webhook saved, a ready note has Send to webhook ([Webhook](webhook.md)).
 - On Windows, a ready note with transcript lines has Speaker insights ([Speaker insights](insights.md)).
 - On Windows, a note that neither records nor is being transcribed has Move to Recycle Bin, which asks once on the page (R17).
 - A ready note has Export as Markdown (R4, R9), with the user's My notes and then, on Windows, the note's summary ([Summary](summary.md) R17) before the transcript, and, while its audio is kept, Re-transcribe with a choice of Auto or Russian ([Recording and transcription](recording.md) R32).

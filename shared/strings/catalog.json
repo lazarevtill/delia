@@ -3501,6 +3501,182 @@
       "platforms": [
         "windows"
       ]
+    },
+    "webhook.error.key": {
+      "en": "The webhook's address could not be saved or read: {0}",
+      "ru": "Не удалось сохранить или прочитать адрес вебхука: {0}",
+      "es": "No se pudo guardar o leer la dirección del webhook: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "webhook.error.url": {
+      "en": "This address can't be used ({0}): use https, or http only to this computer or your own network, with no name, password or # part.",
+      "ru": "Этот адрес не подходит ({0}): нужен https, а http только для этого компьютера или своей сети, без имени, пароля и части после #.",
+      "es": "Esta dirección no se puede usar ({0}): usa https, o http solo hacia esta computadora o tu propia red, sin nombre, contraseña ni parte con #.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "webhook.error.none": {
+      "en": "Save a webhook address in Settings first.",
+      "ru": "Сначала сохраните адрес вебхука в настройках.",
+      "es": "Primero guarda una dirección de webhook en Configuración.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "webhook.error.status": {
+      "en": "The webhook answered with status {0}.",
+      "ru": "Вебхук ответил кодом {0}.",
+      "es": "El webhook respondió con el estado {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "webhook.error.send": {
+      "en": "The webhook could not be reached ({0}).",
+      "ru": "Не удалось связаться с вебхуком ({0}).",
+      "es": "No se pudo contactar con el webhook ({0}).",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "webhook.test-line": {
+      "en": "Delia: this is a test from Settings.",
+      "ru": "Delia: это проверка из настроек.",
+      "es": "Delia: esta es una prueba desde Configuración.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook": {
+      "en": "Webhook",
+      "ru": "Вебхук",
+      "es": "Webhook",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook.detail": {
+      "en": "Send a call to Zapier, Make, Slack or your own service, only when you click Send on its note. The address is kept in Credential Manager and never shown again.",
+      "ru": "Отправляйте звонок в Zapier, Make, Slack или свой сервис, только по кнопке в заметке. Адрес хранится в Credential Manager и больше не показывается.",
+      "es": "Envía una llamada a Zapier, Make, Slack o tu propio servicio, solo cuando hagas clic en Enviar en su nota. La dirección se guarda en el Administrador de credenciales y no se vuelve a mostrar.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook.url": {
+      "en": "Address",
+      "ru": "Адрес",
+      "es": "Dirección",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook.format": {
+      "en": "Format",
+      "ru": "Формат",
+      "es": "Formato",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook.json": {
+      "en": "JSON (Zapier, Make or your own service)",
+      "ru": "JSON (Zapier, Make или свой сервис)",
+      "es": "JSON (Zapier, Make o tu propio servicio)",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook.slack": {
+      "en": "Slack message",
+      "ru": "Сообщение Slack",
+      "es": "Mensaje de Slack",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook.save": {
+      "en": "Save",
+      "ru": "Сохранить",
+      "es": "Guardar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook.saved": {
+      "en": "Sends to {0}.",
+      "ru": "Отправляет на {0}.",
+      "es": "Envía a {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook.none": {
+      "en": "No address saved.",
+      "ru": "Адрес не сохранён.",
+      "es": "No hay dirección guardada.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook.test": {
+      "en": "Test",
+      "ru": "Проверить",
+      "es": "Probar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook.tested": {
+      "en": "The webhook took the test.",
+      "ru": "Вебхук принял проверку.",
+      "es": "El webhook aceptó la prueba.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.webhook.remove": {
+      "en": "Remove",
+      "ru": "Удалить",
+      "es": "Quitar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.webhook": {
+      "en": "Send to webhook",
+      "ru": "Отправить в вебхук",
+      "es": "Enviar al webhook",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.webhook.sends": {
+      "en": "Sends the title, start, length, people, agenda, your notes, summary and transcript to {0}.",
+      "ru": "Отправит заголовок, начало, длительность, участников, повестку, ваши заметки, резюме и расшифровку на {0}.",
+      "es": "Envía el título, el inicio, la duración, las personas, la agenda, tus notas, el resumen y la transcripción a {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.webhook.sends-slack": {
+      "en": "Sends the title, start, length and summary to {0}.",
+      "ru": "Отправит заголовок, начало, длительность и резюме на {0}.",
+      "es": "Envía el título, el inicio, la duración y el resumen a {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.webhook.sent": {
+      "en": "Sent.",
+      "ru": "Отправлено.",
+      "es": "Enviado.",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

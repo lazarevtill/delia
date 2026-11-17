@@ -2389,6 +2389,160 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn webhook_error_key(a0: &str) -> String {
+        let en = "The webhook's address could not be saved or read: {0}";
+        let ru = "Не удалось сохранить или прочитать адрес вебхука: {0}";
+        let es = "No se pudo guardar o leer la dirección del webhook: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn webhook_error_url(a0: &str) -> String {
+        let en = "This address can't be used ({0}): use https, or http only to this computer or your own network, with no name, password or # part.";
+        let ru = "Этот адрес не подходит ({0}): нужен https, а http только для этого компьютера или своей сети, без имени, пароля и части после #.";
+        let es = "Esta dirección no se puede usar ({0}): usa https, o http solo hacia esta computadora o tu propia red, sin nombre, contraseña ni parte con #.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn webhook_error_none() -> String {
+        let en = "Save a webhook address in Settings first.";
+        let ru = "Сначала сохраните адрес вебхука в настройках.";
+        let es = "Primero guarda una dirección de webhook en Configuración.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn webhook_error_status(a0: &str) -> String {
+        let en = "The webhook answered with status {0}.";
+        let ru = "Вебхук ответил кодом {0}.";
+        let es = "El webhook respondió con el estado {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn webhook_error_send(a0: &str) -> String {
+        let en = "The webhook could not be reached ({0}).";
+        let ru = "Не удалось связаться с вебхуком ({0}).";
+        let es = "No se pudo contactar con el webhook ({0}).";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn webhook_test_line() -> String {
+        let en = "Delia: this is a test from Settings.";
+        let ru = "Delia: это проверка из настроек.";
+        let es = "Delia: esta es una prueba desde Configuración.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_webhook() -> String {
+        let en = "Webhook";
+        let ru = "Вебхук";
+        let es = "Webhook";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_webhook_detail() -> String {
+        let en = "Send a call to Zapier, Make, Slack or your own service, only when you click Send on its note. The address is kept in Credential Manager and never shown again.";
+        let ru = "Отправляйте звонок в Zapier, Make, Slack или свой сервис, только по кнопке в заметке. Адрес хранится в Credential Manager и больше не показывается.";
+        let es = "Envía una llamada a Zapier, Make, Slack o tu propio servicio, solo cuando hagas clic en Enviar en su nota. La dirección se guarda en el Administrador de credenciales y no se vuelve a mostrar.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_webhook_url() -> String {
+        let en = "Address";
+        let ru = "Адрес";
+        let es = "Dirección";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_webhook_format() -> String {
+        let en = "Format";
+        let ru = "Формат";
+        let es = "Formato";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_webhook_json() -> String {
+        let en = "JSON (Zapier, Make or your own service)";
+        let ru = "JSON (Zapier, Make или свой сервис)";
+        let es = "JSON (Zapier, Make o tu propio servicio)";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_webhook_slack() -> String {
+        let en = "Slack message";
+        let ru = "Сообщение Slack";
+        let es = "Mensaje de Slack";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_webhook_save() -> String {
+        let en = "Save";
+        let ru = "Сохранить";
+        let es = "Guardar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_webhook_saved(a0: &str) -> String {
+        let en = "Sends to {0}.";
+        let ru = "Отправляет на {0}.";
+        let es = "Envía a {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn settings_webhook_none() -> String {
+        let en = "No address saved.";
+        let ru = "Адрес не сохранён.";
+        let es = "No hay dirección guardada.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_webhook_test() -> String {
+        let en = "Test";
+        let ru = "Проверить";
+        let es = "Probar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_webhook_tested() -> String {
+        let en = "The webhook took the test.";
+        let ru = "Вебхук принял проверку.";
+        let es = "El webhook aceptó la prueba.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_webhook_remove() -> String {
+        let en = "Remove";
+        let ru = "Удалить";
+        let es = "Quitar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_webhook() -> String {
+        let en = "Send to webhook";
+        let ru = "Отправить в вебхук";
+        let es = "Enviar al webhook";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_webhook_sends(a0: &str) -> String {
+        let en = "Sends the title, start, length, people, agenda, your notes, summary and transcript to {0}.";
+        let ru = "Отправит заголовок, начало, длительность, участников, повестку, ваши заметки, резюме и расшифровку на {0}.";
+        let es = "Envía el título, el inicio, la duración, las personas, la agenda, tus notas, el resumen y la transcripción a {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_webhook_sends_slack(a0: &str) -> String {
+        let en = "Sends the title, start, length and summary to {0}.";
+        let ru = "Отправит заголовок, начало, длительность и резюме на {0}.";
+        let es = "Envía el título, el inicio, la duración y el resumen a {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_webhook_sent() -> String {
+        let en = "Sent.";
+        let ru = "Отправлено.";
+        let es = "Enviado.";
+        pick(en, ru, es).to_string()
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

@@ -22,6 +22,7 @@ mod summary_run;
 mod system;
 mod templates;
 mod tray;
+mod webhook;
 
 use delia_core::log::log;
 use delia_core::setup::SetupEvent;
@@ -84,6 +85,11 @@ pub fn run() {
             summary::summary_key_clear,
             summary::summary_engines,
             summary::summary_engine_choose,
+            webhook::webhook_get,
+            webhook::webhook_set,
+            webhook::webhook_clear,
+            webhook::webhook_test,
+            webhook::notes_webhook,
             templates::summary_templates,
             templates::summary_template_add,
             templates::summary_template_edit,
