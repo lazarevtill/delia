@@ -15,8 +15,7 @@ export function mailDraft(
   maxChars: number = MAILTO.maxChars,
   subjectLabels: readonly string[] = MAILTO.subjectLabels,
 ): { url: string; cut: boolean } {
-  const lines = text.trim().split(/?
-/u);
+  const lines = text.trim().split(/\r?\n/u);
   const label = /^([^:]+):\s*(.*)$/u.exec(lines[0] ?? "");
   const titled = label !== null && subjectLabels.includes(label[1].trim().toLowerCase());
   const subject = titled ? label[2].trim() : "";
