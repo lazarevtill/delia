@@ -1,0 +1,204 @@
+// Spec: docs/specs/summary.md
+// Replays shared/fixtures/summary/request.json through the request builder.
+
+use delia_core::summary::{
+    Input, Labels, Line, Plan, PlanError, Prompt, Request, from_parts, plan,
+};
+use serde::Deserialize;
+use serde::de::IgnoredAny;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fixture {
+    #[serde(rename = "rules")]
+    _rules: IgnoredAny,
+    prompt: PromptJson,
+    cases: Vec<Case>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct PromptJson {
+    system: String,
+    part_system: String,
+    labels: LabelsJson,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct LabelsJson {
+    title: String,
+    my_notes: String,
+    summary: String,
+    transcript: String,
+    transcript_part: String,
+    part_notes: String,
+    part: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Case {
+    name: String,
+    #[serde(rename = "rules")]
+    _rules: IgnoredAny,
+    instructions: String,
+    max_request_chars: usize,
+    part_share: f64,
+    note: NoteJson,
+    #[serde(default)]
+    answers: Vec<String>,
+    expected: Expected,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct NoteJson {
+    title: String,
+    my_notes: String,
+    lines: Vec<LineJson>,
+    summary: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct LineJson {
+    speaker: String,
+    start_ms: u64,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RequestJson {
+    system: String,
+    user: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Final {
+    Error { error: String },
+    Request(RequestJson),
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Expected {
+    Single {
+        single: RequestJson,
+    },
+    Parts {
+        parts: Vec<RequestJson>,
+        r#final: Final,
+    },
+    Error {
+        error: String,
+    },
+}
+
+fn request(r: &RequestJson) -> Request {
+    Request {
+        system: r.system.clone(),
+        user: r.user.clone(),
+    }
+}
+
+fn error(code: &str) -> PlanError {
+    match code {
+        "nothing" => PlanError::Nothing,
+        "tooLong" => PlanError::TooLong,
+        other => panic!("unknown error {other}"),
+    }
+}
+
+// spec: summary R1 R2 R3
+#[test]
+fn every_request_case_builds_what_the_fixture_expects() {
+    let text = include_str!("../../../../../shared/fixtures/summary/request.json");
+    let fixture: Fixture = serde_json::from_str(text).expect("request.json");
+    assert!(!fixture.cases.is_empty());
+    let p = &fixture.prompt;
+    let prompt = Prompt {
+        system: &p.system,
+        part_system: &p.part_system,
+        labels: Labels {
+            title: &p.labels.title,
+            my_notes: &p.labels.my_notes,
+            summary: &p.labels.summary,
+            transcript: &p.labels.transcript,
+            transcript_part: &p.labels.transcript_part,
+            part_notes: &p.labels.part_notes,
+            part: &p.labels.part,
+        },
+    };
+    for case in &fixture.cases {
+        let input = Input {
+            title: &case.note.title,
+            my_notes: &case.note.my_notes,
+            lines: case
+                .note
+                .lines
+                .iter()
+                .map(|l| Line {
+                    speaker: &l.speaker,
+                    start_ms: l.start_ms,
+                    text: &l.text,
+                })
+                .collect(),
+            summary: case.note.summary.as_deref(),
+        };
+        let planned = plan(
+            &prompt,
+            &input,
+            &case.instructions,
+            case.max_request_chars,
+            case.part_share,
+        );
+        match &case.expected {
+            Expected::Single { single } => {
+                assert_eq!(planned, Ok(Plan::Single(request(single))), "{}", case.name);
+            }
+            Expected::Error { error: code } => {
+                assert_eq!(planned, Err(error(code)), "{}", case.name);
+            }
+            Expected::Parts { parts, r#final } => {
+                let expected: Vec<Request> = parts.iter().map(request).collect();
+                assert_eq!(planned, Ok(Plan::Parts(expected)), "{}", case.name);
+                let last = from_parts(
+                    &prompt,
+                    &input,
+                    &case.instructions,
+                    &case.answers,
+                    case.max_request_chars,
+                );
+                match r#final {
+                    Final::Request(r) => assert_eq!(last, Ok(request(r)), "{}", case.name),
+                    Final::Error { error: code } => {
+                        assert_eq!(last, Err(error(code)), "{}", case.name);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// spec: summary R2
+#[test]
+fn the_shipped_prompt_has_every_template_and_follow_up_the_app_offers() {
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../shared/config/summary.json")).unwrap();
+    let ids = |key: &str| -> Vec<String> {
+        config["prompt"][key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                assert!(!t["instructions"].as_str().unwrap().trim().is_empty());
+                t["id"].as_str().unwrap().to_string()
+            })
+            .collect()
+    };
+    assert_eq!(ids("templates"), ["general", "one-on-one", "standup"]);
+    assert_eq!(ids("followUps"), ["actions", "email"]);
+}

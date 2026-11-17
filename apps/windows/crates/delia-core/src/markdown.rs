@@ -24,10 +24,7 @@ pub fn markdown(note: &Note, labels: &MarkdownLabels) -> String {
         out += &format!("\n\n_{}_", names.join(", "));
     }
     out += "\n";
-    // From the start of the first line with text, so its indent stays; blank lines around the notes are dropped.
-    if let Some(first) = note.my_notes.find(|c: char| !c.is_whitespace()) {
-        let from = note.my_notes[..first].rfind('\n').map_or(0, |i| i + 1);
-        let text = note.my_notes[from..].trim_end();
+    if let Some(text) = trimmed_notes(&note.my_notes) {
         out += &format!("\n## {}\n\n{text}\n", labels.my_notes);
     }
     if !note.lines.is_empty() {
@@ -47,6 +44,14 @@ pub fn markdown(note: &Note, labels: &MarkdownLabels) -> String {
         .map(str::trim_end)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// My notes from the start of the first line with text, so its indent stays, to the last text: the blank lines around
+/// them are dropped. `None` when they hold no text.
+pub(crate) fn trimmed_notes(notes: &str) -> Option<&str> {
+    let first = notes.find(|c: char| !c.is_whitespace())?;
+    let from = notes[..first].rfind('\n').map_or(0, |i| i + 1);
+    Some(notes[from..].trim_end())
 }
 
 /// `m:ss`, or `h:mm:ss` from one hour on: a line's start in the export, and the elapsed time in the tray menu.
