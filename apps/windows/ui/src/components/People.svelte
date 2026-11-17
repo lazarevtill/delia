@@ -1,7 +1,7 @@
 <script lang="ts">
   // A call's people (docs/specs/people.md R3): each with Remove, and Add person, a field Return adds from. Each change
   // is saved at once, in the order made; the page shows what the shell saved.
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { LIMITS, addPerson, removePerson } from "../lib/people.ts";
   import { pillSwitch } from "../lib/pill.ts";
@@ -10,20 +10,25 @@
   type MeetingView = { attendees: string[]; agenda: string | null; newer: boolean };
 
   let { id }: { id: string } = $props();
+  // The note this list belongs to, taken once: a save still queued when another note opens goes to this one.
+  const note = untrack(() => id);
 
   let people = $state<string[]>([]);
   let newer = $state(false);
   let error = $state<string | null>(null);
+  // Edits wait for the first read, so a list not read yet never replaces the saved one.
+  let loaded = $state(false);
 
   // Saved in the order made; after the newest change the page shows what is saved, so an older save's answer never
   // shows over a newer change, nor does a change made from such a list save it.
   const saved = pillSwitch<string[]>(
     async () => {
-      const view = await invoke<MeetingView>("notes_meeting", { id });
+      const view = await invoke<MeetingView>("notes_meeting", { id: note });
       newer = view.newer;
+      loaded = true;
       return view.attendees;
     },
-    (next) => invoke("notes_set_attendees", { id, attendees: next }),
+    (next) => invoke("notes_set_attendees", { id: note, attendees: next }),
     (next) => (people = next),
     (e) => (error = e),
   );
@@ -58,7 +63,7 @@
   <h3>{S.peopleHeading()}</h3>
   {#if newer}
     <p class="detail">{S.peopleErrorNewer()}</p>
-  {:else}
+  {:else if loaded}
     <ul>
       {#each people as name, i (name)}
         <li>
