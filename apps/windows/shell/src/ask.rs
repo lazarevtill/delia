@@ -1,12 +1,15 @@
 // Spec: docs/specs/ask.md
 //! Ask anything (R1 to R4): a question across the saved calls, sent only on a click and only to the engine the user
-//! chose for summaries, with the newest calls that fit, named on the page before the click.
+//! chose for summaries, with the newest calls that fit, named on the page before the click; and the brief before a
+//! calendar meeting (R5), a question about the earlier calls with its people.
 
 use crate::credentials;
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::summary::{self, Engine};
-use delia_core::ask::{AskLabels, Asked, Call, Offer, begin};
+use delia_core::ask::{
+    AskLabels, Asked, BriefLabels, Call, Offer, begin, brief_question, shares_people,
+};
 use delia_core::log::log;
 use delia_core::markdown::minutes;
 use delia_core::note::{Note, NoteStatus};
@@ -17,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -118,6 +121,7 @@ fn read_call(state: &NotesState, id: &str) -> Option<Saved> {
 /// so no more calls are held than the request carries; and the calls it carries.
 fn build(
     question: &str,
+    max_question: usize,
     ids: &[String],
     read: impl Fn(&str) -> Option<Saved>,
     max_chars: usize,
@@ -125,7 +129,7 @@ fn build(
     if question.trim().is_empty() {
         return Err(s::ask_error_blank());
     }
-    if question.chars().count() > CONFIG.max_question_chars {
+    if question.chars().count() > max_question {
         return Err(s::ask_error_too_long());
     }
     let l = &CONFIG.labels;
@@ -193,12 +197,13 @@ fn build(
 /// least one; otherwise nothing is sent, so a call that finished meanwhile never goes unnamed.
 fn bound(
     question: &str,
+    max_question: usize,
     ids: &[String],
     read: impl Fn(&str) -> Option<Saved>,
     max_chars: usize,
     named: &[String],
 ) -> Result<(Asked, Vec<CallRef>), String> {
-    let (asked, calls) = build(question, ids, read, max_chars)?;
+    let (asked, calls) = build(question, max_question, ids, read, max_chars)?;
     if calls.is_empty() {
         return Err(s::ask_none());
     }
@@ -230,7 +235,13 @@ pub fn ask_plan(state: State<NotesState>, question: String) -> Result<AskPlan, S
     } else {
         question
     };
-    let (asked, calls) = build(&question, &ids, |id| read_call(&state, id), max)?;
+    let (asked, calls) = build(
+        &question,
+        CONFIG.max_question_chars,
+        &ids,
+        |id| read_call(&state, id),
+        max,
+    )?;
     Ok(AskPlan {
         taken: asked.taken,
         left: asked.left,
@@ -249,15 +260,98 @@ pub async fn ask_send(
     if ASKING.swap(true, Ordering::SeqCst) {
         return Err(s::ask_error_running());
     }
-    let answer = send(&state, &question, &calls).await;
+    let ids = ready_ids(&state);
+    let answer = send(&state, &question, CONFIG.max_question_chars, &ids, &calls).await;
     ASKING.store(false, Ordering::SeqCst);
     answer
 }
 
-async fn send(state: &NotesState, question: &str, named: &[String]) -> Result<AskAnswer, String> {
+/// R5: the question of the brief for the calendar meeting `event`, and the ready calls that had someone it has, newest
+/// first; refused when the meeting is no longer among the calendar's last read.
+fn brief_of(
+    app: &AppHandle,
+    state: &NotesState,
+    event: &str,
+) -> Result<(String, Vec<String>), String> {
+    let Some(event) = crate::calendar::event_for(app, Some(event)) else {
+        return Err(s::brief_error_gone());
+    };
+    // The brief's own words in the language of Windows' display, so the engine answers in it (`system`).
+    let (words, meeting, l) = (s::brief_question(), s::brief_meeting(), &CONFIG.labels);
+    let labels = BriefLabels {
+        brief: &words,
+        meeting: &meeting,
+        people: &l.people,
+        agenda: &l.agenda,
+    };
+    let question = brief_question(&labels, &event.title, &event.attendees, &event.agenda);
+    let store = state.notes.store();
+    let ids = ready_ids(state)
+        .into_iter()
+        .filter(|id| {
+            store
+                .read_meeting(id)
+                .ok()
+                .flatten()
+                .is_some_and(|m| shares_people(&event.attendees, &m.attendees))
+        })
+        .collect();
+    Ok((question, ids))
+}
+
+/// R5: what a click on Send would carry for the brief of `event`: the earlier calls with its people that fit.
+#[tauri::command(async)]
+pub fn brief_plan(
+    app: AppHandle,
+    state: State<NotesState>,
+    event: String,
+) -> Result<AskPlan, String> {
+    let (_, max) = chosen(&state)?;
+    let (question, ids) = brief_of(&app, &state, &event)?;
+    // A brief's question is made, not typed: only the engine's size bounds it.
+    let (asked, calls) = build(&question, usize::MAX, &ids, |id| read_call(&state, id), max)?;
+    Ok(AskPlan {
+        taken: asked.taken,
+        left: asked.left,
+        calls: calls.into_iter().map(|c| c.id).collect(),
+    })
+}
+
+/// R5, R4: sends the brief of `event` with the calls the page named, as a question is sent, and gives its answer.
+#[tauri::command]
+pub async fn brief_send(
+    app: AppHandle,
+    state: State<'_, NotesState>,
+    event: String,
+    calls: Vec<String>,
+) -> Result<AskAnswer, String> {
+    if ASKING.swap(true, Ordering::SeqCst) {
+        return Err(s::ask_error_running());
+    }
+    let answer = match brief_of(&app, &state, &event) {
+        Ok((question, ids)) => send(&state, &question, usize::MAX, &ids, &calls).await,
+        Err(words) => Err(words),
+    };
+    ASKING.store(false, Ordering::SeqCst);
+    answer
+}
+
+async fn send(
+    state: &NotesState,
+    question: &str,
+    max_question: usize,
+    ids: &[String],
+    named: &[String],
+) -> Result<AskAnswer, String> {
     let (engine, max) = chosen(state)?;
-    let ids = ready_ids(state);
-    let (asked, calls) = bound(question, &ids, |id| read_call(state, id), max, named)?;
+    let (asked, calls) = bound(
+        question,
+        max_question,
+        ids,
+        |id| read_call(state, id),
+        max,
+        named,
+    )?;
     let text = tauri::async_runtime::spawn_blocking(move || {
         let began = Instant::now();
         let key = credentials::read(&credentials::target(engine.preset_id()))
@@ -343,7 +437,7 @@ mod tests {
             let at = held.iter().position(|(i, _)| i == id)?;
             held[at].1.take()
         };
-        let (asked, named) = build("When do we ship?", &ids, read, 10_000).unwrap();
+        let (asked, named) = build("When do we ship?", 2000, &ids, read, 10_000).unwrap();
         assert_eq!(
             named.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
             ["1762070400000", "older"],
@@ -372,7 +466,7 @@ mod tests {
             .unwrap()
             .chars()
             .count();
-        let (short, named) = build("When do we ship?", &ids, read, budget).unwrap();
+        let (short, named) = build("When do we ship?", 2000, &ids, read, budget).unwrap();
         assert_eq!((short.taken, short.left, named.len()), (1, 1, 1));
         assert!(
             held.borrow()
@@ -395,22 +489,23 @@ mod tests {
         };
         let ids: Vec<String> = calls().into_iter().map(|(id, _)| id).collect();
         let named = vec!["1762070400000".to_string(), "older".to_string()];
-        assert!(bound("When?", &ids, fresh(), 10_000, &named).is_ok());
+        assert!(bound("When?", 2000, &ids, fresh(), 10_000, &named).is_ok());
         assert!(
-            bound("When?", &ids, fresh(), 10_000, &named[..1]).is_err(),
+            bound("When?", 2000, &ids, fresh(), 10_000, &named[..1]).is_err(),
             "a call the page did not name"
         );
         assert!(
-            bound("When?", &ids[..2], fresh(), 10_000, &[]).is_err(),
+            bound("When?", 2000, &ids[..2], fresh(), 10_000, &[]).is_err(),
             "no call to send: nothing goes"
         );
         assert!(
-            build("   ", &ids, fresh(), 10_000).is_err(),
+            build("   ", 2000, &ids, fresh(), 10_000).is_err(),
             "a blank question"
         );
         assert!(
             build(
                 &"x".repeat(CONFIG.max_question_chars + 1),
+                CONFIG.max_question_chars,
                 &ids,
                 fresh(),
                 10_000
@@ -418,7 +513,7 @@ mod tests {
             .is_err()
         );
         assert!(
-            build("When?", &ids, fresh(), 5).is_err(),
+            build("When?", 2000, &ids, fresh(), 5).is_err(),
             "longer than the engine takes"
         );
     }

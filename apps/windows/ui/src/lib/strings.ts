@@ -1413,4 +1413,49 @@ export const S = {
     const ru = "Скоро начнётся · {0}";
     return fill(pick(en, ru), [a0]);
   },
+  briefButton(): string {
+    const en = "Brief";
+    const ru = "Бриф";
+    return pick(en, ru);
+  },
+  briefLabel(a0: string): string {
+    const en = "Brief for {0}";
+    const ru = "Бриф к «{0}»";
+    return fill(pick(en, ru), [a0]);
+  },
+  briefSends(a0: string, a1: string): string {
+    const en = "Sends {0} earlier calls with these people to {1}.";
+    const ru = "Отправит {0} прошлых звонков с этими людьми на {1}.";
+    return fill(pick(en, ru), [a0, a1]);
+  },
+  briefNone(): string {
+    const en = "No earlier calls with these people.";
+    const ru = "Прошлых звонков с этими людьми нет.";
+    return pick(en, ru);
+  },
+  briefSend(): string {
+    const en = "Send";
+    const ru = "Отправить";
+    return pick(en, ru);
+  },
+  briefClose(): string {
+    const en = "Close";
+    const ru = "Закрыть";
+    return pick(en, ru);
+  },
+  briefErrorGone(): string {
+    const en = "This meeting is no longer in the calendar.";
+    const ru = "Этой встречи больше нет в календаре.";
+    return pick(en, ru);
+  },
+  briefQuestion(): string {
+    const en = "Brief me for this meeting from my earlier calls with its people: what we discussed, what was decided, and what is still open.";
+    const ru = "Подготовь меня к этой встрече по моим прошлым звонкам с её участниками: что мы обсуждали, что решили и что ещё не закрыто.";
+    return pick(en, ru);
+  },
+  briefMeeting(): string {
+    const en = "Meeting";
+    const ru = "Встреча";
+    return pick(en, ru);
+  },
 };

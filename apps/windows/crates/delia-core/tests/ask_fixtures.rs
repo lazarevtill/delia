@@ -85,3 +85,50 @@ fn every_question_builds_what_the_fixture_expects() {
         }
     }
 }
+
+// spec: ask R5
+#[test]
+fn every_brief_question_and_shared_person_matches_the_fixture() {
+    use delia_core::ask::{BriefLabels, brief_question, shares_people};
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/ask/brief.json"
+    ))
+    .unwrap();
+    let l = &fixture["labels"];
+    let label = |key: &str| l[key].as_str().unwrap();
+    let labels = BriefLabels {
+        brief: label("brief"),
+        meeting: label("meeting"),
+        people: label("people"),
+        agenda: label("agenda"),
+    };
+    let names = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_str().unwrap().to_string())
+            .collect()
+    };
+    for case in fixture["questions"].as_array().unwrap() {
+        let question = brief_question(
+            &labels,
+            case["title"].as_str().unwrap(),
+            &names(&case["people"]),
+            case["agenda"].as_str().unwrap(),
+        );
+        assert_eq!(
+            question,
+            case["question"].as_str().unwrap(),
+            "{}",
+            case["name"]
+        );
+    }
+    for case in fixture["people"].as_array().unwrap() {
+        assert_eq!(
+            shares_people(&names(&case["event"]), &names(&case["call"])),
+            case["shared"].as_bool().unwrap(),
+            "{}",
+            case["name"]
+        );
+    }
+}

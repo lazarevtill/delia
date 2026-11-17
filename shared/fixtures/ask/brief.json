@@ -1,0 +1,27 @@
+{
+  "rules": ["R5"],
+  "labels": {"brief": "Brief me.", "meeting": "Meeting", "people": "People", "agenda": "Agenda"},
+  "questions": [
+    {
+      "name": "the meeting's title, people and agenda after the brief's words",
+      "title": "Weekly sync",
+      "people": ["Ana Ruiz", "Боб"],
+      "agenda": "  Roadmap\nHiring  ",
+      "question": "Brief me.\nMeeting: Weekly sync\nPeople: Ana Ruiz, Боб\nAgenda:\nRoadmap\nHiring"
+    },
+    {
+      "name": "no people and a blank agenda leave their lines out",
+      "title": "Focus",
+      "people": [],
+      "agenda": " \n ",
+      "question": "Brief me.\nMeeting: Focus"
+    }
+  ],
+  "people": [
+    {"name": "a name in common, ignoring case and outer whitespace", "event": ["Ana Ruiz", "Bob"], "call": ["  ana ruiz ", "Cy"], "shared": true},
+    {"name": "no name in common", "event": ["Ana Ruiz"], "call": ["Bob"], "shared": false},
+    {"name": "a call with no people", "event": ["Ana Ruiz"], "call": [], "shared": false},
+    {"name": "a meeting with no people", "event": [], "call": ["Ana Ruiz"], "shared": false},
+    {"name": "a blank name matches nothing", "event": [" "], "call": [""], "shared": false}
+  ]
+}
