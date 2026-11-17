@@ -1,7 +1,7 @@
 // The people of a call as the note page edits them (docs/specs/people.md R3).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIMITS, addPerson, removePerson } from "../src/lib/people.ts";
+import { LIMITS, addPerson, peopleSaves, removePerson } from "../src/lib/people.ts";
 import config from "../../../../shared/config/people.json" with { type: "json" };
 
 test("the limits come from shared/config/people.json", () => {
@@ -29,4 +29,64 @@ test("a name past the limits is refused and the list stays", () => {
 test("Remove takes out that person only", () => {
   assert.deepEqual(removePerson(["A", "B", "C"], 1), ["A", "C"]);
   assert.deepEqual(removePerson(["A"], 5), ["A"]);
+});
+
+/** Saves the test answers when it wants. */
+function saves() {
+  const asked: { id: string; list: string[]; resolve: () => void; reject: (e: string) => void }[] = [];
+  const save = (id: string, list: string[]) =>
+    new Promise<void>((resolve, reject) => asked.push({ id, list, resolve, reject }));
+  return { asked, save };
+}
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+// spec: people R3
+test("changes are saved one after another, across notes, in the order made", async () => {
+  const { asked, save } = saves();
+  const people = peopleSaves(save);
+  void people.change("a", ["Ana"]);
+  void people.change("b", ["Bob"]);
+  void people.change("a", ["Ana", "Cleo"]);
+  await settle();
+  assert.deepEqual(asked.map((s) => [s.id, s.list]), [["a", ["Ana"]]], "one at a time");
+  asked[0].resolve();
+  await settle();
+  asked[1].resolve();
+  await settle();
+  assert.deepEqual(asked.map((s) => [s.id, s.list]), [["a", ["Ana"]], ["b", ["Bob"]], ["a", ["Ana", "Cleo"]]]);
+});
+
+// spec: people R3
+test("a note's newest list not saved yet outlives the page, until its save ends", async () => {
+  const { asked, save } = saves();
+  const people = peopleSaves(save);
+  const first = people.change("a", ["Ana"]);
+  const second = people.change("a", ["Ana", "Bob"]);
+  assert.deepEqual(people.pending("a"), ["Ana", "Bob"], "a page opening now shows the newest list");
+  assert.equal(people.pending("b"), undefined);
+  await settle();
+  asked[0].resolve();
+  await first;
+  assert.deepEqual(people.pending("a"), ["Ana", "Bob"], "still newer than what is saved");
+  await settle();
+  asked[1].reject("disk full");
+  await assert.rejects(second, (e) => e === "disk full", "the failed save says why");
+  assert.equal(people.pending("a"), undefined, "a save that ended, also one that failed, is pending no more");
+});
+
+// spec: people R3
+test("a window close waits for every change queued", async () => {
+  const { asked, save } = saves();
+  const people = peopleSaves(save);
+  void people.change("a", ["Ana"]);
+  void people.change("a", ["Bob"]);
+  let flushed = false;
+  void people.flushAll().then(() => (flushed = true));
+  await settle();
+  asked[0].resolve();
+  await settle();
+  assert.equal(flushed, false, "the second is still to save");
+  asked[1].resolve();
+  await settle();
+  assert.equal(flushed, true);
 });

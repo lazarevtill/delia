@@ -106,32 +106,3 @@ test("a read that fails says why", async () => {
   await reading;
   assert.deepEqual(errors, ["The settings could not be read."]);
 });
-
-// spec: people R3
-test("a list is saved the same way: changes in order, and only the newest is followed by what is saved", async () => {
-  const reads = calls<void, string[]>();
-  const saves = calls<string[], void>();
-  const shown: string[][] = [];
-  const people = pillSwitch<string[]>(
-    () => reads.call(),
-    (list) => saves.call(list),
-    (list) => shown.push(list),
-    () => {},
-  );
-  const first = people.change(["Ana"]);
-  const second = people.change(["Ana", "Bob"]);
-  const third = people.change(["Bob"]);
-  await settle();
-  saves.asked[0].resolve();
-  await settle();
-  saves.asked[1].resolve();
-  await settle();
-  saves.asked[2].resolve();
-  await settle();
-  assert.deepEqual(saves.asked.map((save) => save.arg), [["Ana"], ["Ana", "Bob"], ["Bob"]], "saved in the order made");
-  assert.equal(reads.asked.length, 1, "only the newest change reads back what is saved");
-  reads.asked[0].resolve(["Bob"]);
-  await Promise.all([first, second, third]);
-  assert.deepEqual(shown.at(-1), ["Bob"]);
-  assert.ok(!shown.slice(3).some((list) => list.length === 0), "no older answer empties the list");
-});

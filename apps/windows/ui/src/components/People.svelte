@@ -1,16 +1,24 @@
+<script lang="ts" module>
+  import { invoke } from "@tauri-apps/api/core";
+  import { peopleSaves } from "../lib/people.ts";
+
+  // One queue for the page: a change outlives the note page that made it, a page opening meanwhile shows it, and the
+  // window's close waits for it (MyNotes.svelte).
+  export const peopleQueue = peopleSaves((id, list) => invoke("notes_set_attendees", { id, attendees: list }));
+</script>
+
 <script lang="ts">
   // A call's people (docs/specs/people.md R3): each with Remove, and Add person, a field Return adds from. Each change
-  // is saved at once, in the order made; the page shows what the shell saved.
+  // is saved at once, in the order made; the page then shows what the shell saved.
   import { onMount, untrack } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
   import { LIMITS, addPerson, removePerson } from "../lib/people.ts";
-  import { pillSwitch } from "../lib/pill.ts";
+  import { latestRead } from "../lib/summary.ts";
   import { S } from "../lib/strings.ts";
 
   type MeetingView = { attendees: string[]; agenda: string | null; newer: boolean };
 
   let { id }: { id: string } = $props();
-  // The note this list belongs to, taken once: a save still queued when another note opens goes to this one.
+  // The note this list belongs to, taken once: a change still queued when another note opens goes to this one.
   const note = untrack(() => id);
 
   let people = $state<string[]>([]);
@@ -19,23 +27,34 @@
   // Edits wait for the first read, so a list not read yet never replaces the saved one.
   let loaded = $state(false);
 
-  // Saved in the order made; after the newest change the page shows what is saved, so an older save's answer never
-  // shows over a newer change, nor does a change made from such a list save it.
-  const saved = pillSwitch<string[]>(
-    async () => {
-      const view = await invoke<MeetingView>("notes_meeting", { id: note });
+  // Only the latest read shows, and none while a newer change of this note is still to save.
+  const read = latestRead(() => invoke<MeetingView>("notes_meeting", { id: note }));
+
+  async function refresh() {
+    try {
+      const view = await read();
+      if (view === null) {
+        return;
+      }
       newer = view.newer;
+      people = peopleQueue.pending(note) ?? view.attendees;
       loaded = true;
-      return view.attendees;
-    },
-    (next) => invoke("notes_set_attendees", { id: note, attendees: next }),
-    (next) => (people = next),
-    (e) => (error = e),
-  );
+    } catch (e) {
+      error = String(e);
+    }
+  }
 
   function save(next: string[]) {
     error = null;
-    void saved.change(next);
+    people = next;
+    peopleQueue
+      .change(note, next)
+      .catch((e) => (error = String(e)))
+      .finally(() => {
+        if (peopleQueue.pending(note) === undefined) {
+          void refresh();
+        }
+      });
   }
 
   function add(input: HTMLInputElement) {
@@ -55,7 +74,7 @@
   }
 
   onMount(() => {
-    void saved.refresh();
+    void refresh();
   });
 </script>
 

@@ -31,3 +31,41 @@ export function addPerson(people: string[], name: string): Added {
 export function removePerson(people: string[], index: number): string[] {
   return people.filter((_, i) => i !== index);
 }
+
+export interface PeopleSaves {
+  /** The note's newest list not saved yet, which a page opening on it shows; undefined when there is none. */
+  pending(id: string): string[] | undefined;
+  /** Saves the note's list after every change queued before it, of any note; rejects when this save fails. */
+  change(id: string, list: string[]): Promise<void>;
+  /** Resolves once every change queued is saved or failed, as when the window closes. */
+  flushAll(): Promise<void>;
+}
+
+/** R3: every note's people changes, kept here and not in a page, so a change outlives the page that made it, a page
+ * opening meanwhile shows it, and the window's close waits for it. The saves run one after another, in the order made. */
+export function peopleSaves(save: (id: string, list: string[]) => Promise<unknown>): PeopleSaves {
+  const pending = new Map<string, { list: string[]; turn: number }>();
+  let queue: Promise<unknown> = Promise.resolve();
+  let turns = 0;
+  return {
+    pending: (id) => pending.get(id)?.list,
+    change(id, list) {
+      const turn = ++turns;
+      pending.set(id, { list, turn });
+      const run = queue
+        .catch(() => {})
+        .then(() => save(id, list))
+        .finally(() => {
+          if (pending.get(id)?.turn === turn) {
+            pending.delete(id);
+          }
+        });
+      queue = run;
+      return run.then(() => {});
+    },
+    flushAll: () => queue.then(
+      () => {},
+      () => {},
+    ),
+  };
+}
