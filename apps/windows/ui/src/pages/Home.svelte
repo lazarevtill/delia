@@ -4,6 +4,7 @@
   import { S } from "../lib/strings.ts";
   import Ask from "../components/Ask.svelte";
   import RecordControl from "../components/RecordControl.svelte";
+  import UpcomingMeetings from "../components/UpcomingMeetings.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
 
   let {
@@ -19,4 +20,5 @@
 <h1>{S.pageHome()}</h1>
 <SetupSummary {steps} />
 <RecordControl {status} {micDenied} bind:pending bind:error />
+<UpcomingMeetings {status} bind:pending bind:error />
 <Ask />

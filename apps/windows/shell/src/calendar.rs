@@ -6,7 +6,7 @@
 use crate::credentials;
 use crate::strings::s;
 use crate::system::open_uri;
-use delia_core::calendar::Event;
+use delia_core::calendar::{Event, choose};
 use delia_core::log::log;
 use delia_net::Http;
 use delia_net::calendar::EventLimits;
@@ -29,6 +29,7 @@ use windows_sys::Win32::Security::Cryptography::{
 #[serde(rename_all = "camelCase")]
 struct Config {
     google: Endpoints,
+    lead_minutes: i64,
     refresh_minutes: u64,
     max_attendees: usize,
     max_agenda_chars: usize,
@@ -533,6 +534,24 @@ pub async fn calendar_disconnect(
     view(&state)
 }
 
+/// R10: the event a recording takes: the one `id` names, else the one R2 chooses now; none while no calendar is
+/// connected, or when the event named is no longer among the last read's.
+pub(crate) fn event_for(app: &AppHandle, id: Option<&str>) -> Option<Event> {
+    let state = app.try_state::<CalendarState>()?;
+    let inner = state.lock();
+    taken(&inner, id, now_ms())
+}
+
+fn taken(inner: &Inner, id: Option<&str>, now_ms: i64) -> Option<Event> {
+    if !inner.connected {
+        return None;
+    }
+    match id {
+        Some(id) => inner.events.iter().find(|e| e.id == id).cloned(),
+        None => choose(&inner.events, now_ms, config().lead_minutes * 60_000).cloned(),
+    }
+}
+
 /// R9: starts the reading thread while a calendar is connected and none runs; wakes the one that runs.
 pub(crate) fn start(app: &AppHandle) {
     let state = app.state::<CalendarState>();
@@ -902,6 +921,36 @@ mod tests {
         };
         revoke_ended(&mut inner, false);
         assert_eq!((inner.revoking, inner.error), (0, None));
+    }
+
+    // spec: calendar R10
+    #[test]
+    fn a_recording_takes_the_event_it_names_else_the_one_under_way_while_connected() {
+        let at = |id: &str, start_ms: i64| Event {
+            start_ms,
+            end_ms: start_ms + 1_800_000,
+            ..event(id)
+        };
+        let mut inner = Inner {
+            connected: true,
+            events: vec![at("later", 7_200_000), at("now", 0)],
+            ..Inner::default()
+        };
+        let id = |e: Option<Event>| e.map(|e| e.id);
+        assert_eq!(
+            id(taken(&inner, Some("later"), 60_000)),
+            Some("later".into())
+        );
+        assert_eq!(id(taken(&inner, Some("gone"), 60_000)), None);
+        assert_eq!(id(taken(&inner, None, 60_000)), Some("now".into()));
+        assert_eq!(
+            id(taken(&inner, None, 3_600_000)),
+            None,
+            "none under way or within the lead"
+        );
+        inner.connected = false;
+        assert_eq!(id(taken(&inner, Some("later"), 60_000)), None);
+        assert_eq!(id(taken(&inner, None, 60_000)), None);
     }
 
     // spec: calendar R7

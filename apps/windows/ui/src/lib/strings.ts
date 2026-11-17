@@ -1378,4 +1378,34 @@ export const S = {
     const ru = "Календарь отключается…";
     return pick(en, ru);
   },
+  calendarMeetings(): string {
+    const en = "Today's meetings";
+    const ru = "Встречи сегодня";
+    return pick(en, ru);
+  },
+  calendarMeetingsNone(): string {
+    const en = "No more meetings today.";
+    const ru = "Сегодня встреч больше нет.";
+    return pick(en, ru);
+  },
+  calendarMeetingTime(a0: string, a1: string): string {
+    const en = "{0}–{1}";
+    const ru = "{0}–{1}";
+    return fill(pick(en, ru), [a0, a1]);
+  },
+  calendarMeetingNow(): string {
+    const en = "Now";
+    const ru = "Сейчас";
+    return pick(en, ru);
+  },
+  calendarMeetingCall(): string {
+    const en = "Video call";
+    const ru = "Видеозвонок";
+    return pick(en, ru);
+  },
+  calendarMeetingRecord(a0: string): string {
+    const en = "Record {0}";
+    const ru = "Записать «{0}»";
+    return fill(pick(en, ru), [a0]);
+  },
 };

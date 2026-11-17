@@ -4,7 +4,10 @@
 
 use crate::notes::NotesState;
 use crate::strings::s;
-use delia_store::meeting_file::{LIMITS, MeetingFile};
+use delia_core::calendar::Event;
+use delia_core::log::log;
+use delia_notes::Notes;
+use delia_store::meeting_file::{FromEvent, LIMITS, MeetingFile, with_event};
 use delia_store::summary_file::Loaded;
 use serde::Serialize;
 use std::sync::Mutex;
@@ -81,6 +84,38 @@ pub fn notes_set_attendees(
         .save_meeting(&id, &file)
         .map_err(|e| s::notes_error_save_failed(&e.to_string()))?;
     Ok(view(Loaded::File(file)))
+}
+
+/// R4, calendar R10: the meeting file of the note a recording made takes the event it took; one a newer version
+/// wrote stays as it is. A failure is logged and the recording goes on.
+pub(crate) fn take_event(notes: &Notes, id: &str, event: &Event) {
+    let _meeting = MEETING.lock().unwrap();
+    let store = notes.store();
+    let file = match store.load_meeting(id) {
+        Ok(Loaded::File(file)) => file,
+        Ok(Loaded::None) => MeetingFile::default(),
+        Ok(Loaded::Newer) => return,
+        Err(e) => {
+            log(
+                "a recording could not read its meeting file",
+                &[("error", &e)],
+            );
+            return;
+        }
+    };
+    let from = FromEvent {
+        id: &event.id,
+        start_ms: event.start_ms,
+        end_ms: event.end_ms,
+        attendees: &event.attendees,
+        agenda: &event.agenda,
+    };
+    if let Err(e) = store.save_meeting(id, &with_event(&file, &from, &LIMITS)) {
+        log(
+            "a recording could not keep its event's people",
+            &[("error", &e)],
+        );
+    }
 }
 
 /// R1, R3: the names without their leading and trailing whitespace, blank ones and repeats ignoring case dropped, the

@@ -192,7 +192,7 @@ fn record(app: &AppHandle, meeting: &str, generation: u64, automatic: bool) {
             return;
         }
     }
-    let started = notes::record_meeting(&state.notes, meeting);
+    let started = notes::record_meeting(app, meeting);
     drop(fence);
     match started {
         // A runner turned off, or started again, while the devices opened takes no recording: it stays the user's.

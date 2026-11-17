@@ -1680,6 +1680,42 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn calendar_meetings() -> String {
+        let en = "Today's meetings";
+        let ru = "Встречи сегодня";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_meetings_none() -> String {
+        let en = "No more meetings today.";
+        let ru = "Сегодня встреч больше нет.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_meeting_time(a0: &str, a1: &str) -> String {
+        let en = "{0}–{1}";
+        let ru = "{0}–{1}";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn calendar_meeting_now() -> String {
+        let en = "Now";
+        let ru = "Сейчас";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_meeting_call() -> String {
+        let en = "Video call";
+        let ru = "Видеозвонок";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_meeting_record(a0: &str) -> String {
+        let en = "Record {0}";
+        let ru = "Записать «{0}»";
+        fill(pick(en, ru), &[a0])
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

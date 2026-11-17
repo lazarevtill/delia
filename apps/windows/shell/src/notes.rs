@@ -6,6 +6,7 @@
 
 use crate::export;
 use crate::strings::s;
+use delia_core::calendar::Event;
 use delia_core::log::log;
 use delia_core::markdown::MarkdownLabels;
 use delia_core::note::NoteHeader;
@@ -321,31 +322,63 @@ fn titled_now() -> (String, String) {
     )
 }
 
-/// R25, note R14: Record, into the draft `into` names when it is one, else into a new note.
+/// R25, note R14: Record, into the draft `into` names when it is one, else into a new note; with the calendar event
+/// `event` names, a Record of that event (calendar R10).
 #[tauri::command]
 pub async fn notes_start(
-    state: State<'_, NotesState>,
+    app: AppHandle,
     into: Option<String>,
+    event: Option<String>,
 ) -> Result<String, String> {
-    let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || record(&notes, into.as_deref()))
+    tauri::async_runtime::spawn_blocking(move || record(&app, into.as_deref(), event.as_deref()))
         .await
         .map_err(join_error)?
 }
 
-/// The one Record of the window and the tray (R25, R37): a recording into the draft `into` names when it is one, else
-/// into a new note (note R14). It blocks while the devices open.
-pub(crate) fn record(notes: &Notes, into: Option<&str>) -> Result<String, String> {
-    let (title, stamp) = titled_now();
-    notes.start(title, stamp, into).map_err(start_error)
+/// The one Record of the window, the tray and the shortcut (R25, R37): a recording into the draft `into` names when
+/// it is one, else into a new note (note R14). It takes the calendar event `event` names, else the one under way or
+/// about to start (calendar R10). It blocks while the devices open.
+pub(crate) fn record(
+    app: &AppHandle,
+    into: Option<&str>,
+    event: Option<&str>,
+) -> Result<String, String> {
+    let taken = crate::calendar::event_for(app, event);
+    let stamp = local_stamp();
+    let title = match &taken {
+        Some(event) => event.title.clone(),
+        None => s::notes_title_default(stamp.get(5..).unwrap_or(&stamp)),
+    };
+    started(app, title, stamp, into, taken)
 }
 
-/// Detection R5: a recording in a new note named after the meeting app and the local start time, as the tray's
-/// Record makes one otherwise. It blocks while the devices open.
-pub(crate) fn record_meeting(notes: &Notes, app: &str) -> Result<String, String> {
+/// Detection R5: a recording in a new note named after the meeting app and the local start time, or after the
+/// calendar event under way or about to start (calendar R10), as the tray's Record makes one otherwise. It blocks
+/// while the devices open.
+pub(crate) fn record_meeting(app: &AppHandle, meeting: &str) -> Result<String, String> {
+    let taken = crate::calendar::event_for(app, None);
     let stamp = local_stamp();
-    let title = s::notes_title_app(app, stamp.get(5..).unwrap_or(&stamp));
-    notes.start(title, stamp, None).map_err(start_error)
+    let title = match &taken {
+        Some(event) => event.title.clone(),
+        None => s::notes_title_app(meeting, stamp.get(5..).unwrap_or(&stamp)),
+    };
+    started(app, title, stamp, None, taken)
+}
+
+/// Starts the recording; its note's meeting file then takes the event it took, if any (calendar R10, people R4).
+fn started(
+    app: &AppHandle,
+    title: String,
+    stamp: String,
+    into: Option<&str>,
+    taken: Option<Event>,
+) -> Result<String, String> {
+    let notes = Arc::clone(&app.state::<NotesState>().notes);
+    let id = notes.start(title, stamp, into).map_err(start_error)?;
+    if let Some(event) = taken {
+        crate::people::take_event(&notes, &id, &event);
+    }
+    Ok(id)
 }
 
 /// Note R14, setup R13: the draft the first window of a first run opens on; `None`, logged, when it can't be made.
