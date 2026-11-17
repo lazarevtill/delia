@@ -1,0 +1,279 @@
+// Spec: docs/specs/import.md
+//! A sound or video file's first audio stream as the pipeline's 16 kHz mono WAV (R3), read by Media Foundation's
+//! source reader as 32-bit float at the file's own rate and channels, then mixed to mono and resampled here.
+
+use crate::{Resampler, SAMPLE_RATE, WavWriter};
+use std::io;
+use std::path::Path;
+use windows::Win32::Media::MediaFoundation::{
+    IMFMediaType, IMFSourceReader, MF_E_INVALIDSTREAMNUMBER, MF_E_UNSUPPORTED_BYTESTREAM_TYPE,
+    MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+    MF_PD_DURATION, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+    MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED,
+    MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFAudioFormat_Float, MFCreateMediaType,
+    MFCreateSourceReaderFromURL, MFMediaType_Audio, MFSTARTUP_LITE, MFShutdown, MFStartup,
+};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::core::HSTRING;
+
+/// Why a file was not imported (R4).
+#[derive(Debug)]
+pub enum ImportError {
+    /// The file holds no audio stream.
+    NoAudio,
+    /// The file is protected (DRM), so its sound cannot be read.
+    Protected,
+    /// Windows cannot read the file, or its sound, with what it has; the code is Media Foundation's.
+    Unreadable(String),
+    /// The sound would not fit in the free space the caller gave.
+    Disk,
+    /// The WAV could not be written.
+    Write(io::Error),
+}
+
+impl From<windows::core::Error> for ImportError {
+    fn from(e: windows::core::Error) -> ImportError {
+        // The MF_E_DRM_* and MF_E_LICENSE_* codes, and NS_E_DRM_*: Media Foundation's protected-content errors.
+        let code = e.code().0 as u32;
+        if (0xC00D_7100..=0xC00D_71FF).contains(&code)
+            || (0xC00D_2700..=0xC00D_28FF).contains(&code)
+        {
+            ImportError::Protected
+        } else {
+            ImportError::Unreadable(format!("0x{code:08X}"))
+        }
+    }
+}
+
+impl From<io::Error> for ImportError {
+    fn from(e: io::Error) -> ImportError {
+        ImportError::Write(e)
+    }
+}
+
+/// COM on this thread and Media Foundation, left again in reverse order when the guard drops.
+struct Started {
+    com: bool,
+}
+
+impl Started {
+    fn enter() -> Result<Started, ImportError> {
+        // A thread already in another apartment keeps it; Media Foundation's source reader works in either.
+        let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        if let Err(e) = unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) } {
+            if com {
+                unsafe { CoUninitialize() };
+            }
+            return Err(e.into());
+        }
+        Ok(Started { com })
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = MFShutdown();
+            if self.com {
+                CoUninitialize();
+            }
+        }
+    }
+}
+
+const FIRST_AUDIO: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
+
+/// R3: decodes `file`'s first audio stream into a 16 kHz mono WAV at `out`, mixed down from its channels and
+/// resampled from its rate, and returns its length in ms. A file whose sound would take more than `free_bytes` as
+/// that WAV is refused before anything is written.
+pub fn import_file(file: &Path, out: &Path, free_bytes: u64) -> Result<u64, ImportError> {
+    let _started = Started::enter()?;
+    let reader = unsafe { MFCreateSourceReaderFromURL(&HSTRING::from(file.as_os_str()), None) }
+        .map_err(|e| {
+            if e.code() == MF_E_UNSUPPORTED_BYTESTREAM_TYPE {
+                ImportError::Unreadable(format!("0x{:08X}", e.code().0 as u32))
+            } else {
+                e.into()
+            }
+        })?;
+    unsafe {
+        reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
+        if let Err(e) = reader.SetStreamSelection(FIRST_AUDIO, true) {
+            return Err(if e.code() == MF_E_INVALIDSTREAMNUMBER {
+                ImportError::NoAudio
+            } else {
+                e.into()
+            });
+        }
+    }
+    let seconds = duration_seconds(&reader);
+    if seconds * u64::from(SAMPLE_RATE) * 2 > free_bytes {
+        return Err(ImportError::Disk);
+    }
+    let (mut channels, mut resampler) = float_output(&reader)?;
+    let mut writer = WavWriter::create(out)?;
+    let (mut mono, mut resampled) = (Vec::new(), Vec::new());
+    loop {
+        let mut flags = 0u32;
+        let mut sample = None;
+        unsafe {
+            reader.ReadSample(
+                FIRST_AUDIO,
+                0,
+                None,
+                Some(&mut flags),
+                None,
+                Some(&mut sample),
+            )?
+        };
+        if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
+            // A stream that changes its rate or channels midway is read on at the new ones.
+            (channels, resampler) = float_output(&reader)?;
+        }
+        if let Some(sample) = sample {
+            let buffer = unsafe { sample.ConvertToContiguousBuffer()? };
+            let mut data = std::ptr::null_mut();
+            let mut len = 0u32;
+            unsafe { buffer.Lock(&mut data, None, Some(&mut len))? };
+            // SAFETY: the locked buffer holds `len` bytes of 32-bit float samples, the type set on the reader, and
+            // stays valid until Unlock.
+            let floats =
+                unsafe { std::slice::from_raw_parts(data.cast::<f32>(), len as usize / 4) };
+            mono.clear();
+            mono.extend(
+                floats
+                    .chunks_exact(channels)
+                    .map(|frame| frame.iter().sum::<f32>() / channels as f32),
+            );
+            unsafe { buffer.Unlock()? };
+            resampled.clear();
+            resampler.process(&mono, &mut resampled);
+            writer.write(&resampled)?;
+        }
+        if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+            break;
+        }
+    }
+    let written = writer.written() as u64;
+    writer.finish()?;
+    Ok(written * 1000 / u64::from(SAMPLE_RATE))
+}
+
+/// The file's length in whole seconds, rounded up, as the file says it; zero when it does not say.
+fn duration_seconds(reader: &IMFSourceReader) -> u64 {
+    let Ok(value) = (unsafe {
+        reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION)
+    }) else {
+        return 0;
+    };
+    // MF_PD_DURATION is in 100 ns units.
+    u64::try_from(&value).map_or(0, |units| units.div_ceil(10_000_000))
+}
+
+/// Sets the first audio stream to 32-bit float, at the file's own rate and channels, and gives its channels and a
+/// resampler from its rate.
+fn float_output(reader: &IMFSourceReader) -> Result<(usize, Resampler), ImportError> {
+    unsafe {
+        let wanted: IMFMediaType = MFCreateMediaType()?;
+        wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+        wanted.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_Float)?;
+        reader.SetCurrentMediaType(FIRST_AUDIO, None, &wanted)?;
+        let actual = reader.GetCurrentMediaType(FIRST_AUDIO)?;
+        let channels = actual.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)?.max(1) as usize;
+        let rate = actual.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)?;
+        if rate == 0 {
+            return Err(ImportError::Unreadable("rate".into()));
+        }
+        Ok((channels, Resampler::new(rate)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ImportError, import_file};
+    use crate::read_wav;
+    use crate::resample::tone;
+    use std::path::PathBuf;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("delia-import-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A WAV of 32-bit float frames at `rate` with `channels` channels.
+    fn float_wav(frames: &[Vec<f32>], rate: u32) -> Vec<u8> {
+        let channels = frames[0].len() as u16;
+        let data: Vec<u8> = frames
+            .iter()
+            .flatten()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let mut out = Vec::new();
+        out.extend(b"RIFF");
+        out.extend((36 + data.len() as u32).to_le_bytes());
+        out.extend(b"WAVEfmt ");
+        out.extend(16u32.to_le_bytes());
+        out.extend(3u16.to_le_bytes()); // IEEE float
+        out.extend(channels.to_le_bytes());
+        out.extend(rate.to_le_bytes());
+        out.extend((rate * u32::from(channels) * 4).to_le_bytes());
+        out.extend((channels * 4).to_le_bytes());
+        out.extend(32u16.to_le_bytes());
+        out.extend(b"data");
+        out.extend((data.len() as u32).to_le_bytes());
+        out.extend(data);
+        out
+    }
+
+    // spec: import R3
+    #[test]
+    fn a_stereo_file_at_another_rate_becomes_the_pipelines_mono_16_khz_wav() {
+        let dir = folder("stereo");
+        // Two seconds at 44.1 kHz: a 440 Hz tone on the left, silence on the right, so the mix is half as loud.
+        let left = tone(440.0, 44_100, 2.0);
+        let frames: Vec<Vec<f32>> = left.iter().map(|&l| vec![l, 0.0]).collect();
+        let file = dir.join("call.wav");
+        std::fs::write(&file, float_wav(&frames, 44_100)).unwrap();
+        let out = dir.join("system.wav");
+        let ms = import_file(&file, &out, u64::MAX).unwrap();
+        assert!((ms as i64 - 2000).abs() <= 5, "{ms} ms");
+        let samples = read_wav(&out).unwrap();
+        assert!(
+            (samples.len() as i64 - 32_000).abs() <= 80,
+            "{}",
+            samples.len()
+        );
+        let mid = &samples[8000..24000];
+        let crossings = mid.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        assert!((crossings as i64 - 440).abs() <= 3, "{crossings}");
+        let peak = mid.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
+        assert!((peak - 0.25).abs() < 0.03, "{peak}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // spec: import R4
+    #[test]
+    fn a_file_that_is_not_sound_or_too_big_for_the_disk_writes_nothing() {
+        let dir = folder("refused");
+        let text = dir.join("notes.mp4");
+        std::fs::write(&text, "not a video").unwrap();
+        let out = dir.join("system.wav");
+        assert!(matches!(
+            import_file(&text, &out, u64::MAX),
+            Err(ImportError::Unreadable(_))
+        ));
+        assert!(!out.exists());
+        let frames: Vec<Vec<f32>> = tone(440.0, 48_000, 3.0).iter().map(|&s| vec![s]).collect();
+        let file = dir.join("call.wav");
+        std::fs::write(&file, float_wav(&frames, 48_000)).unwrap();
+        // Three seconds take 96 000 bytes at 16 kHz.
+        assert!(matches!(
+            import_file(&file, &out, 90_000),
+            Err(ImportError::Disk)
+        ));
+        assert!(!out.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

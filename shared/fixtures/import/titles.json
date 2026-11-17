@@ -1,0 +1,42 @@
+{
+  "rules": [
+    "R2"
+  ],
+  "cases": [
+    {
+      "name": "the name without its extension",
+      "file": "Team sync.mp4",
+      "expected": "Team sync"
+    },
+    {
+      "name": "any language",
+      "file": "Встреча с клиентом.m4a",
+      "expected": "Встреча с клиентом"
+    },
+    {
+      "name": "only the last extension goes",
+      "file": "Q3 review.final.mov",
+      "expected": "Q3 review.final"
+    },
+    {
+      "name": "trimmed",
+      "file": "  call with Ana .wav",
+      "expected": "call with Ana"
+    },
+    {
+      "name": "a name with no extension stays",
+      "file": "standup",
+      "expected": "standup"
+    },
+    {
+      "name": "a name of nothing but a dot and an extension stays",
+      "file": ".mp3",
+      "expected": ".mp3"
+    },
+    {
+      "name": "a blank name gives none",
+      "file": "   ",
+      "expected": null
+    }
+  ]
+}
