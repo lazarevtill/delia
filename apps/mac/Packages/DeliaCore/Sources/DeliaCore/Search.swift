@@ -16,11 +16,26 @@ public struct SearchFilter: Sendable, Equatable {
 }
 
 public enum Search {
-    /// A note's lines and their folded text, joined by line breaks, so a search folds a note once, not at each query.
+    /// A note's lines as written, in one string joined by line breaks, with each run of lines' field: one copy, far smaller
+    /// than a string per line, folded again at each search. A line break inside a line is read as a space.
     public struct Text: Sendable {
-        public let lines: [SearchLine]
-        let folded: String
-        public init(_ lines: [SearchLine]) { self.lines = lines; folded = lines.map { Search.fold($0.text) }.joined(separator: "\n") }
+        let joined: String
+        let runs: [(field: String, count: Int)]
+        public init(_ lines: [SearchLine]) {
+            joined = lines.map { $0.text.replacingOccurrences(of: "\n", with: " ") }.joined(separator: "\n")
+            var runs: [(field: String, count: Int)] = []
+            for line in lines {
+                if runs.last?.field == line.field { runs[runs.count - 1].count += 1 } else { runs.append((line.field, 1)) }
+            }
+            self.runs = runs
+        }
+        /// The text's size in UTF-8 bytes, for a cache's budget.
+        public var bytes: Int { joined.utf8.count }
+        /// The lines again, each with its field.
+        var lines: [SearchLine] {
+            let texts = joined.utf8.split(separator: 10, omittingEmptySubsequences: false).map { String(Substring($0)) }
+            return zip(runs.flatMap { Array(repeating: $0.field, count: $0.count) }, texts).map { SearchLine($0, $1) }
+        }
     }
 
     /// R1: text as a search compares it: in lower case, the whole text at once so a letter's case can follow its place,
@@ -46,9 +61,11 @@ public enum Search {
     }
 
     /// R1: the call's snippets when every word is in its text, else nil: the first `perCall` lines that hold a word, in
-    /// the order of its lines, each trimmed and cut to `maxChars` characters around its first word.
+    /// the order of its lines, each trimmed and cut to `maxChars` characters around its first word. The text is folded
+    /// whole, which is each line folded and joined, since a line break ends a letter's place as a line's end does.
     public static func found(_ text: Text, words: [String], maxChars: Int, perCall: Int) -> [SearchLine]? {
-        guard words.allSatisfy({ offset(of: $0, in: text.folded) != nil }) else { return nil }
+        let folded = fold(text.joined)
+        guard words.allSatisfy({ offset(of: $0, in: folded) != nil }) else { return nil }
         var snippets: [SearchLine] = []
         for line in text.lines where snippets.count < perCall {
             if let cut = snippet(line.text, words: words, max: maxChars) { snippets.append(SearchLine(line.field, cut)) }
@@ -65,11 +82,12 @@ public enum Search {
             && filter.person.map { person in people.contains { key($0) == key(person) } } ?? true
     }
 
-    /// R1: the line, trimmed, when it holds a word, cut to `max` characters around its first word that matches.
+    /// R1: the line, trimmed, when it holds a word, cut to `max` characters around its first word that matches. A
+    /// character is a Unicode scalar, as Rust's `char`, so the cut is the one Windows makes.
     private static func snippet(_ line: String, words: [String], max: Int) -> String? {
         let line = line.trimmingCharacters(in: .whitespacesAndNewlines), folded = fold(line)
         guard let at = words.compactMap({ offset(of: $0, in: folded) }).min() else { return nil }
-        let chars = Array(line)
+        let chars = Array(line.unicodeScalars)
         guard chars.count > max else { return line }
         // Back to the line's characters: each folds to as many bytes alone as in context, since Σ lowers to σ or ς of
         // the same length, and ё and е have the same length too.
@@ -79,7 +97,8 @@ public enum Search {
             return start <= at && at < end
         } ?? 0
         let start = min(Swift.max(first - max / 2, 0), chars.count - max), stop = start + max
-        return (start > 0 ? "…" : "") + String(chars[start..<stop]) + (stop < chars.count ? "…" : "")
+        var cut = String.UnicodeScalarView(); cut.append(contentsOf: chars[start..<stop])
+        return (start > 0 ? "…" : "") + String(cut) + (stop < chars.count ? "…" : "")
     }
 
     /// The UTF-8 offset of `word` in `text`, compared byte for byte as Rust's `str::find`. memmem, as the standard

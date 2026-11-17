@@ -1,3 +1,4 @@
+import DeliaCore
 import DeliaStore
 import SwiftUI
 
@@ -13,6 +14,9 @@ struct NotesPage: View {
         // One lookup per list change, so each row is found in constant time and each id gives exactly one row.
         let rows = Dictionary(library.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let matches = search.matches
+        // Only the days with a note shown, so a section is there or not by its own identity, never as empty content.
+        let days = library.groups.map { group in DayGroup(day: group.day, ids: group.ids.filter { matches?.contains($0) ?? true }) }
+            .filter { !$0.ids.isEmpty }
         List(selection: Binding<String?>(get: { nil }, set: { if let id = $0 { library.selection = .note(id) } })) {
             // A failed listing is not an empty library.
             if library.listFailed {
@@ -27,26 +31,26 @@ struct NotesPage: View {
                 Button(S.notesSearchClear()) { search.clear() }
             }
             // groupByDay joins every note of a day under one section, so a day never has two.
-            ForEach(library.groups) { group in
-                let shown = group.ids.filter { matches?.contains($0) ?? true }.compactMap { rows[$0] }
-                if !shown.isEmpty {
-                    Section(dayTitle(group.day)) {
-                        ForEach(shown) { row in
-                            VStack(alignment: .leading, spacing: 2) {
-                                NoteRow(row: row, recording: recording)
-                                if let snippet = search.snippets[row.id] {
-                                    Text(snippet).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                                }
+            ForEach(days) { group in
+                Section(dayTitle(group.day)) {
+                    ForEach(group.ids.compactMap { rows[$0] }) { row in
+                        VStack(alignment: .leading, spacing: 2) {
+                            NoteRow(row: row, recording: recording)
+                            if let snippet = search.snippets[row.id] {
+                                Text(snippet).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                             }
-                            .accessibilityElement(children: .combine)
-                            .padding(.vertical, 3).tag(row.id).noteActions(row, library: library)
                         }
+                        .accessibilityElement(children: .combine)
+                        .padding(.vertical, 3).tag(row.id).noteActions(row, library: library)
                     }
                 }
             }
             if library.unreadable > 0 { Text(S.noteUnreadable(String(library.unreadable))).foregroundStyle(.secondary) }
         }
         .listStyle(.inset)
+        // A new set of matches is a new list, never rows inserted around the ones kept, which AppKit's table refuses
+        // to take from SwiftUI while it is updating (a reentrant operation in its delegate).
+        .id(matches)
         .navigationTitle(S.appName())
         .searchable(text: $search.query, prompt: S.notesSearch())
         .toolbar {

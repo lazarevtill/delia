@@ -48,3 +48,12 @@ private func load() throws -> Fixture { try JSONDecoder().decode(Fixture.self, f
     #expect(Search.fields(note) == [SearchLine("title", "Planning"), SearchLine("myNotes", "first"), SearchLine("myNotes", "second"),
                                     SearchLine("myNotes", "third"), SearchLine("transcript", "Ana: We ship."), SearchLine("transcript", "p9: Who?")])
 }
+
+// spec: search R1: characters are Unicode scalars, as Rust's `char`, so a combining accent and each part of a joined emoji
+// count on their own; the expected cuts are those of `search.rs`.
+@Test func aSnippetCountsUnicodeScalarsAsTheRustRuleDoes() {
+    let accents = Search.Text([SearchLine("myNotes", "cafe\u{301} cafe\u{301} cafe\u{301} cafe\u{301} budget cafe\u{301}")])
+    #expect(Search.found(accents, words: Search.words("budget"), maxChars: 12, perCall: 1) == [SearchLine("myNotes", "…cafe\u{301} budget…")])
+    let emoji = Search.Text([SearchLine("transcript", "Me: 👩\u{200D}👩\u{200D}👧 family plan budget")])
+    #expect(Search.found(emoji, words: Search.words("family"), maxChars: 10, perCall: 1) == [SearchLine("transcript", "…\u{200D}👩\u{200D}👧 famil…")])
+}

@@ -1,6 +1,7 @@
 import DeliaCore
 import DeliaStore
 import Foundation
+import Synchronization
 import Testing
 
 /// A store with notes of the given titles, days and My notes, each with two transcript lines, and a library listing them.
@@ -18,7 +19,7 @@ import Testing
     await library.reload()
     return (store, library)
 }
-private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars: 200)
+private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars: 200, cacheBytes: 1 << 20)
 
 // spec: search R1 R2
 @MainActor @Test(.timeLimit(.minutes(1))) func theListShowsTheNotesThatMatchWithTheirFirstLineAndTheDays() async throws {
@@ -39,6 +40,11 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
     #expect(search.matches == ["2"])
     search.query = String(repeating: "x", count: limits.queryMaxChars + 1); await search.run()
     #expect(search.tooLong && search.matches == [])
+    // Characters are Unicode scalars, as on Windows: a letter and its combining accent are two.
+    search.query = String(repeating: "e\u{301}", count: limits.queryMaxChars / 2 + 1); await search.run()
+    #expect(search.tooLong)
+    search.query = String(repeating: "e\u{301}", count: limits.queryMaxChars / 2); await search.run()
+    #expect(!search.tooLong)
     search.clear(); await search.run()
     #expect(!search.tooLong && search.matches == nil && !search.isSet)
 }
@@ -90,8 +96,12 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
     }
     let library = NotesLibrary(store: store, load: { try await store.load($0) })
     await library.reload()
-    // The field's own delayed search never fires here, so each measured search runs alone.
-    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200),
+    // The shared limits, except that the field's own delayed search never fires here, so each measured search runs alone.
+    let shared: NotesConfig = try JSONDecoder().decode(NotesConfig.self, from: Data(contentsOf: URL(filePath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared/config/notes.json")))
+    #expect(shared.search.valid)
+    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: shared.search.snippetChars,
+                                                                   queryMaxChars: shared.search.queryMaxChars, cacheBytes: shared.search.cacheBytes),
                             read: { try store.read($0) })
     let ticker = Task { @MainActor in
         var last = ContinuousClock.now, worst = Duration.zero
@@ -113,6 +123,72 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
     #expect(search.matches?.count == count)
     ticker.cancel()
     let worst = await ticker.value
-    print("search-scale notes=\(count) lines=\(lines) cold=\(cold) warm=\(warm) everyNote=\(many) mainActorLongestWait=\(worst)")
+    print("search-scale notes=\(count) lines=\(lines) cold=\(cold) warm=\(warm) everyNote=\(many) mainActorLongestWait=\(worst) kept=\(search.cachedBytes)")
     #expect(worst < .milliseconds(500))
+}
+
+// A change published while the first search still reads runs it again, and the search it overtook never shows.
+// spec: search R2
+@MainActor @Test(.timeLimit(.minutes(1))) func aChangeWhileTheFirstSearchReadsRunsItAgain() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("Alpha", "2026-11-16 09:00", ""), ("Budget review", "2026-11-17 10:00", "")])
+    let held = Mutex(false), gate = DispatchSemaphore(value: 0)
+    // The first read of note 1 takes its file as it was, then waits until the test opens the gate.
+    let search = NoteSearch(library: library, limits: limits, read: { id in
+        let note = try store.read(id)
+        if id == "1", held.withLock({ let first = !$0; $0 = true; return first }) { gate.wait() }
+        return note
+    })
+    search.query = "budget"
+    while !held.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+    library.noteChanged(try await store.update("1") { $0.header.title = "Budget plan" })
+    for _ in 0..<200 where search.matches != ["1", "2"] { try await Task.sleep(for: .milliseconds(5)) }
+    gate.signal()
+    try await Task.sleep(for: .milliseconds(100)) // the overtaken search ends with the old title
+    #expect(search.matches == ["1", "2"] && search.snippets["1"] == "Budget plan")
+}
+
+// A line's words or a speaker's name the user changed run a set search again; a My notes save does not (above).
+// spec: search R2 note R19 R20
+@MainActor @Test(.timeLimit(.minutes(1))) func aCorrectedLineOrARenamedSpeakerRunsASetSearchAgain() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+    var note = try await store.create(startMs: 1, title: "Planning", startLocal: "2026-11-16 09:00", status: .ready)
+    note.body.speakers = [NoteSpeaker(id: "p1", name: "Ana", color: 1, isMe: false)]
+    note.body.lines = [NoteLine(id: "a", speaker: "p1", startMs: 0, endMs: 1, text: "We ship on Friday.")]
+    try await store.save(note)
+    await runtime.library.reload()
+    runtime.search.query = "friday"
+    for _ in 0..<200 where runtime.search.matches != ["1"] { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(runtime.search.snippets["1"] == "Ana: We ship on Friday.")
+    _ = await runtime.saver.change { try await store.editLine("1", line: "a", text: "We ship on Monday.") }.value
+    for _ in 0..<200 where runtime.search.matches != [] { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(runtime.search.matches == [])
+    runtime.search.query = "bea"
+    for _ in 0..<200 where runtime.search.matches != [] { try await Task.sleep(for: .milliseconds(5)) }
+    _ = await runtime.saver.change { try await store.renameSpeaker("1", speaker: "p1", to: "Beatriz") }.value
+    for _ in 0..<200 where runtime.search.matches != ["1"] { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(runtime.search.snippets["1"] == "Beatriz: We ship on Monday.")
+}
+
+// The kept text stays within `cacheBytes`, a note past it is read again at each search, and all of it goes when the search
+// is cleared or the window closes, so nothing is held while no search is set.
+// spec: search R1
+@MainActor @Test(.timeLimit(.minutes(1))) func theKeptTextStaysWithinItsBudgetAndGoesOnClearAndClose() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, library) = try await library(dir, [("Ship one", "2026-11-16 09:00", ""), ("Ship two", "2026-11-16 10:00", ""),
+                                                   ("Ship three", "2026-11-16 11:00", "")])
+    let one = Search.Text(Search.fields(try store.read("1"))).bytes
+    let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: one * 2),
+                            read: { try store.read($0) })
+    search.query = "ship"; await search.run()
+    #expect(search.matches == ["1", "2", "3"] && search.cachedBytes > 0 && search.cachedBytes <= one * 2)
+    await search.run() // a note past the budget is read again, and still found
+    #expect(search.matches == ["1", "2", "3"] && search.cachedBytes <= one * 2)
+    search.release() // the window closed: the text goes, the search and what it shows stay
+    #expect(search.cachedBytes == 0 && search.query == "ship" && search.matches == ["1", "2", "3"])
+    await search.run()
+    #expect(search.cachedBytes > 0)
+    search.clear(); await search.run()
+    #expect(search.cachedBytes == 0 && search.matches == nil)
 }

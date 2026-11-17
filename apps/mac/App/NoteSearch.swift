@@ -1,7 +1,7 @@
 // The Notes list's search and day filter (search R1, R2): the notes whose words match the query and whose day is in the
 // chosen range, each with its first snippet. A note's text is read from its file by the first search that needs it, off
-// the main actor, and kept folded in memory until the note changes; nothing is read in the background or on a timer, and
-// nothing runs while no search is set.
+// the main actor, and kept, one copy and up to `cacheBytes`, until the note changes, the search is cleared or the window
+// closes; nothing is read in the background or on a timer, and nothing is kept or runs while no search is set.
 
 import DeliaCore
 import DeliaStore
@@ -10,7 +10,12 @@ import Observation
 
 /// `shared/config/notes.json`, of which the Mac reads `search` (search R1, R2).
 struct NotesConfig: Decodable { let search: SearchLimits }
-struct SearchLimits: Decodable { let delayMs: Int; let snippetChars: Int; let queryMaxChars: Int }
+struct SearchLimits: Decodable {
+    let delayMs: Int, snippetChars: Int, queryMaxChars: Int
+    /// The most text, in UTF-8 bytes, kept between searches; a note past it is read again at each search.
+    let cacheBytes: Int
+    var valid: Bool { delayMs >= 0 && snippetChars > 0 && queryMaxChars > 0 && cacheBytes >= 0 }
+}
 
 @MainActor @Observable final class NoteSearch {
     /// The search field's text, and the first and last day, `YYYY-MM-DD`; each change searches `delayMs` later (R2).
@@ -21,13 +26,19 @@ struct SearchLimits: Decodable { let delayMs: Int; let snippetChars: Int; let qu
     private(set) var matches: Set<String>?
     /// Each match's first snippet (R1, R2).
     private(set) var snippets: [String: String] = [:]
-    /// The query is longer than `queryMaxChars`, so it is not run, and the page says so (R2).
+    /// The query is longer than `queryMaxChars` Unicode scalars, as Windows counts, so it is not run, and the page says so (R2).
     private(set) var tooLong = false
     let limits: SearchLimits
     var isSet: Bool { !query.isEmpty || from != nil || to != nil }
+    /// The bytes of text kept, never more than `cacheBytes`.
+    @ObservationIgnored private(set) var cachedBytes = 0
     @ObservationIgnored private var texts: [String: Search.Text] = [:]
     /// Counts each change of a note, so a read that began before the change is not kept.
     @ObservationIgnored private var versions: [String: Int] = [:]
+    /// Counts each search started and each change that overtakes one: only the newest search shows (R2).
+    @ObservationIgnored private var generation = 0
+    /// Counts each release of the kept text, so a search that read before it keeps nothing.
+    @ObservationIgnored private var epoch = 0
     @ObservationIgnored private var task: Task<Void, Never>?
     private let library: NotesLibrary
     private let read: @Sendable (String) throws -> StoredNote
@@ -39,15 +50,19 @@ struct SearchLimits: Decodable { let delayMs: Int; let snippetChars: Int; let qu
     }
     /// Clear: the words and both days (R2).
     func clear() { query = ""; from = nil; to = nil }
+    /// The window closed: the kept text goes; the search and what it shows stay for the window's return.
+    func release() { texts = [:]; cachedBytes = 0; epoch += 1 }
 
     /// A note's text may have changed (`id`), or the list did: the note's kept text goes, and a search that is set runs
-    /// again when a note is added or goes, is renamed or changes status, never for a My notes save alone (R2).
+    /// again, overtaking one still running, when a note is added or goes, is renamed, changes status or has its words or
+    /// a speaker's name changed by the user; never for a My notes save or a live line alone (R2).
     private func changed(_ id: String?, listed: Bool) {
-        if let id { texts[id] = nil; versions[id, default: 0] += 1 }
-        if listed, matches != nil || tooLong { schedule() }
+        if let id, let text = texts.removeValue(forKey: id) { cachedBytes -= text.bytes }
+        if let id { versions[id, default: 0] += 1 }
+        if listed, isSet { schedule() }
     }
     private func schedule() {
-        task?.cancel()
+        task?.cancel(); generation += 1
         let delay = limits.delayMs
         task = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(delay))
@@ -55,19 +70,25 @@ struct SearchLimits: Decodable { let delayMs: Int; let snippetChars: Int; let qu
             await self?.run()
         }
     }
-    /// One search over the listed notes; a newer one cancels it, so only the newest shows (R2).
+    /// One search over the listed notes; a newer one, or a change that overtakes it, means it never shows (R2).
     func run() async {
-        let words = Search.words(query), filter = SearchFilter(from: from, to: to)
-        tooLong = query.count > limits.queryMaxChars
+        generation += 1
+        let mine = generation, words = Search.words(query), filter = SearchFilter(from: from, to: to)
+        if words.isEmpty { release() } // no words: nothing reads the kept text, so none is held
+        tooLong = query.unicodeScalars.count > limits.queryMaxChars
         guard !tooLong else { matches = []; snippets = [:]; return }
         guard !words.isEmpty || from != nil || to != nil else { matches = nil; snippets = [:]; return }
         // The Mac has no people yet, so there is no person to filter by.
         let ids = library.rows.filter { Search.passes(startLocal: $0.header.startLocal, people: [], filter: filter) }.map(\.id)
         guard !words.isEmpty else { matches = Set(ids); snippets = [:]; return }
-        let seen = versions
+        let seen = versions, kept = epoch
         let found = await Self.find(ids, words: words, kept: texts, read: read, maxChars: limits.snippetChars)
-        for (id, text) in found.read where versions[id] == seen[id] { texts[id] = text }
-        guard !Task.isCancelled else { return }
+        // What was read is kept while it fits, unless its note changed or the text was let go meanwhile.
+        for (id, text) in found.read where kept == epoch && versions[id] == seen[id] && texts[id] == nil
+            && cachedBytes + text.bytes <= limits.cacheBytes {
+            texts[id] = text; cachedBytes += text.bytes
+        }
+        guard mine == generation else { return }
         matches = found.matches; snippets = found.snippets
     }
 
@@ -85,11 +106,11 @@ struct SearchLimits: Decodable { let delayMs: Int; let snippetChars: Int; let qu
                 group.addTask {
                     var found = Found()
                     for id in part where !Task.isCancelled {
+                        await Task.yield()
                         let text: Search.Text
                         if let known = kept[id] { text = known } else {
                             guard let note = try? read(id) else { continue }
                             text = Search.Text(Search.fields(note)); found.read[id] = text
-                            await Task.yield()
                         }
                         guard let hit = Search.found(text, words: words, maxChars: maxChars, perCall: 1) else { continue }
                         found.matches.insert(id); found.snippets[id] = hit.first?.text

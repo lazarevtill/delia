@@ -24,6 +24,8 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
     private(set) var failed: Set<String> = []
     /// A successful save, with the note as written, so the list and the selected note never go stale.
     var saved: (StoredNote) -> Void = { _ in }
+    /// A change the user made in one go was saved, after `saved`: a title, a line's words or a speaker's name.
+    var edited: (StoredNote) -> Void = { _ in }
     init(store: NoteStore, delayMs: Int) {
         self.delayMs = delayMs
         write = { id, text in try await store.update(id) { $0.body.myNotes = text } }
@@ -87,7 +89,7 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
         let task = Task { () -> StoredNote? in
             defer { changes -= 1 }
             await previous?.value
-            do { let written = try await write(); saved(written); return written }
+            do { let written = try await write(); saved(written); edited(written); return written }
             catch { appLog.error("note-change-failed \((error as NSError).code, privacy: .public)"); return nil }
         }
         saving = Task { _ = await task.value }

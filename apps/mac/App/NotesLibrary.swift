@@ -126,6 +126,9 @@ import Observation
     /// tick or a live line never lists the folder. A changed start time re-sorts; a new id goes to the front (note R7).
     func noteChanged(_ note: StoredNote) { publish(.changed(note)) }
     func audioKeptChanged(_ id: String, _ kept: Bool) { publish(.audio(id, kept)) }
+    /// A title, a line's words or a speaker's name the user changed, after the note's own publication: a search that is
+    /// set runs again (search R2), which a My notes save or a live line never does.
+    func noteEdited(_ id: String) { changed(id, true) }
     private func publish(_ change: Change) {
         duringListing?.append(change)
         let listed: (String, Bool)?
@@ -241,6 +244,7 @@ func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.r
     recording.noteChanged = { publish($0, true) }
     transcription.noteSaved = { publish($0, false) }
     saver.saved = { publish($0, false) }
+    saver.edited = { library.noteEdited($0.header.id) }
     transcription.availabilityChanged = { library.audioKeptChanged($0, $1) }
     let warned = transcription.coordinator.liveWarning
     transcription.coordinator.liveWarning = { warned($0); feed.liveWarning($0) }

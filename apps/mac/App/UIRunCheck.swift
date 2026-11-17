@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings rename trash\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings rename trash search\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -99,6 +99,7 @@ struct UICheckConfig: Decodable {
         try await failedStep()
         try await island(String(count * 1000))
         try await edit(count: count)
+        try await search()
         try menu()
         if !unplain.isEmpty {
             UIRunCheckRules.writeDiagnostic(Data((unplain.sorted().joined(separator: "\n") + "\n").utf8), to: report.appending(path: "plain.txt"))
@@ -536,6 +537,29 @@ struct UICheckConfig: Decodable {
         // The check's own Trash, in its data folder, holds the whole note; the user's Trash is never touched.
         let bin = folder.deletingLastPathComponent().deletingLastPathComponent().appending(path: "check-trash/\(trashed)/note.json")
         try require((try? NoteCodec.decode(Data(contentsOf: bin)))?.header.title == gone, "trash-folder")
+    }
+
+    // MARK: Search
+
+    /// A search set on Notes narrows the list and shows in the toolbar's field; closing the window lets the kept text go,
+    /// and the window opened again, as the menu bar's Open Delia opens it, shows the same field, value and all, and the
+    /// same list; Clear brings every note back (search R1, R2).
+    private func search() async throws {
+        let query = "renamed", found = "Synthetic renamed", other = "Synthetic warnings"
+        show()
+        runtime.library.selection = .page(.notes)
+        runtime.search.query = query // as the field's own typing sets it
+        func field() -> Bool { nodes().contains { $0.value == query && ["AXTextField", "AXSearchField"].contains($0.role) } }
+        try await until("search-list") { let all = nodes(); return UIRunCheckRules.shows(all, found) && !UIRunCheckRules.shows(all, other) && field() }
+        try await until("search-kept") { runtime.search.cachedBytes > 0 }
+        window()?.performClose(nil)
+        try await until("search-close") { window() == nil }
+        try require(runtime.search.cachedBytes == 0, "search-released")
+        show()
+        try await until("search-reopen") { let all = nodes(); return UIRunCheckRules.shows(all, found) && !UIRunCheckRules.shows(all, other) && field() }
+        if let w = window() { try windowImage(w).write(to: report.appending(path: "search.png")) }
+        runtime.search.clear()
+        try await until("search-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
     }
 
     // MARK: The app's menu

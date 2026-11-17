@@ -117,6 +117,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
             let notesConfig: NotesConfig
             do { notesConfig = try bundled("notes") } catch { throw StartupFailure.checkConfiguration }
+            guard notesConfig.search.valid else { throw StartupFailure.checkConfiguration }
             let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) })
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
@@ -348,6 +349,7 @@ private struct TrayLabel: View {
     func windowWillClose(_ notification: Notification) {
         AppRuntime.shared.ui.windowOnScreen = false
         AppRuntime.shared.viewport.close() // the views' teardown is not where the reader is
+        AppRuntime.shared.search.release() // no text is held for a search nobody sees
         Task { await AppRuntime.shared.saver.flush() } // the note page's text goes to disk with the window
         window?.contentView = nil; window = nil
         leaveDockIfNoWindowIsOpen(closing: notification.object as? NSWindow)
