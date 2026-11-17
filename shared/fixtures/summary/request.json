@@ -1,0 +1,450 @@
+{
+  "rules": [
+    "R1",
+    "R2",
+    "R3"
+  ],
+  "prompt": {
+    "system": "You write meeting notes.",
+    "partSystem": "Write notes on this part.",
+    "labels": {
+      "title": "Title",
+      "myNotes": "My notes",
+      "summary": "Summary",
+      "transcript": "Transcript",
+      "transcriptPart": "Transcript, part {0} of {1}",
+      "partNotes": "Notes on the transcript, part by part",
+      "part": "Part {0} of {1}"
+    }
+  },
+  "cases": [
+    {
+      "name": "notes-and-transcript",
+      "rules": [
+        "R1",
+        "R2"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Release planning",
+        "myNotes": "\n\n  Ship Friday\nBudget?\n\n",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Let's ship on Friday."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 4200,
+            "text": "Ставим релиз на пятницу."
+          },
+          {
+            "speaker": "Me",
+            "startMs": 61000,
+            "text": "Budget stays at 10k."
+          }
+        ],
+        "summary": null
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nWrite the notes.",
+          "user": "Title: Release planning\n\nMy notes:\n  Ship Friday\nBudget?\n\nTranscript:\nMe (0:00): Let's ship on Friday.\nPerson 2 (0:04): Ставим релиз на пятницу.\nMe (1:01): Budget stays at 10k."
+        }
+      }
+    },
+    {
+      "name": "transcript-only",
+      "rules": [
+        "R1"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Звонок · 11-17 10:00",
+        "myNotes": "  \n\t\n",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Let's ship on Friday."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 4200,
+            "text": "Ставим релиз на пятницу."
+          },
+          {
+            "speaker": "Me",
+            "startMs": 61000,
+            "text": "Budget stays at 10k."
+          }
+        ],
+        "summary": null
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nWrite the notes.",
+          "user": "Title: Звонок · 11-17 10:00\n\nTranscript:\nMe (0:00): Let's ship on Friday.\nPerson 2 (0:04): Ставим релиз на пятницу.\nMe (1:01): Budget stays at 10k."
+        }
+      }
+    },
+    {
+      "name": "notes-only",
+      "rules": [
+        "R1"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Draft",
+        "myNotes": "Only my notes",
+        "lines": [],
+        "summary": null
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nWrite the notes.",
+          "user": "Title: Draft\n\nMy notes:\nOnly my notes"
+        }
+      }
+    },
+    {
+      "name": "nothing-to-send",
+      "rules": [
+        "R1"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Empty",
+        "myNotes": "\n \n",
+        "lines": [],
+        "summary": null
+      },
+      "expected": {
+        "error": "nothing"
+      }
+    },
+    {
+      "name": "follow-up-with-summary",
+      "rules": [
+        "R1",
+        "R2"
+      ],
+      "instructions": "List the action items.",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Release planning",
+        "myNotes": "Ship Friday",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Let's ship on Friday."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 4200,
+            "text": "Ставим релиз на пятницу."
+          },
+          {
+            "speaker": "Me",
+            "startMs": 61000,
+            "text": "Budget stays at 10k."
+          }
+        ],
+        "summary": "\n## Summary\nShip on Friday.\n\n"
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nList the action items.",
+          "user": "Title: Release planning\n\nMy notes:\nShip Friday\n\nSummary:\n## Summary\nShip on Friday.\n\nTranscript:\nMe (0:00): Let's ship on Friday.\nPerson 2 (0:04): Ставим релиз на пятницу.\nMe (1:01): Budget stays at 10k."
+        }
+      }
+    },
+    {
+      "name": "blank-summary-is-left-out",
+      "rules": [
+        "R1"
+      ],
+      "instructions": "List the action items.",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Release planning",
+        "myNotes": "",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Let's ship on Friday."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 4200,
+            "text": "Ставим релиз на пятницу."
+          },
+          {
+            "speaker": "Me",
+            "startMs": 61000,
+            "text": "Budget stays at 10k."
+          }
+        ],
+        "summary": " \n "
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nList the action items.",
+          "user": "Title: Release planning\n\nTranscript:\nMe (0:00): Let's ship on Friday.\nPerson 2 (0:04): Ставим релиз на пятницу.\nMe (1:01): Budget stays at 10k."
+        }
+      }
+    },
+    {
+      "name": "hour-long-call-clock",
+      "rules": [
+        "R1"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Long",
+        "myNotes": "",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 3725000,
+            "text": "Thanks, everyone."
+          }
+        ],
+        "summary": null
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nWrite the notes.",
+          "user": "Title: Long\n\nTranscript:\nMe (1:02:05): Thanks, everyone."
+        }
+      }
+    },
+    {
+      "name": "long-transcript-in-parts",
+      "rules": [
+        "R3"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 400,
+      "partShare": 0.8,
+      "note": {
+        "title": "Planning",
+        "myNotes": "Plan",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Point number 0 about the plan, with some detail."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 5000,
+            "text": "Point number 1 about the plan, with some detail."
+          },
+          {
+            "speaker": "Me",
+            "startMs": 10000,
+            "text": "Point number 2 about the plan, with some detail."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 15000,
+            "text": "Point number 3 about the plan, with some detail."
+          },
+          {
+            "speaker": "Me",
+            "startMs": 20000,
+            "text": "Point number 4 about the plan, with some detail."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 25000,
+            "text": "Point number 5 about the plan, with some detail."
+          },
+          {
+            "speaker": "Me",
+            "startMs": 30000,
+            "text": "Point number 6 about the plan, with some detail."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 35000,
+            "text": "Point number 7 about the plan, with some detail."
+          },
+          {
+            "speaker": "Me",
+            "startMs": 40000,
+            "text": "Point number 8 about the plan, with some detail."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 45000,
+            "text": "Point number 9 about the plan, with some detail."
+          },
+          {
+            "speaker": "Me",
+            "startMs": 50000,
+            "text": "Point number 10 about the plan, with some detail."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 55000,
+            "text": "Point number 11 about the plan, with some detail."
+          }
+        ],
+        "summary": null
+      },
+      "answers": [
+        "Points 0 to 4.",
+        "  Points 5 to 9.\n",
+        "Points 10 and 11."
+      ],
+      "expected": {
+        "parts": [
+          {
+            "system": "Write notes on this part.",
+            "user": "Title: Planning\n\nTranscript, part 1 of 3:\nMe (0:00): Point number 0 about the plan, with some detail.\nPerson 2 (0:05): Point number 1 about the plan, with some detail.\nMe (0:10): Point number 2 about the plan, with some detail.\nPerson 2 (0:15): Point number 3 about the plan, with some detail.\nMe (0:20): Point number 4 about the plan, with some detail."
+          },
+          {
+            "system": "Write notes on this part.",
+            "user": "Title: Planning\n\nTranscript, part 2 of 3:\nPerson 2 (0:25): Point number 5 about the plan, with some detail.\nMe (0:30): Point number 6 about the plan, with some detail.\nPerson 2 (0:35): Point number 7 about the plan, with some detail.\nMe (0:40): Point number 8 about the plan, with some detail.\nPerson 2 (0:45): Point number 9 about the plan, with some detail."
+          },
+          {
+            "system": "Write notes on this part.",
+            "user": "Title: Planning\n\nTranscript, part 3 of 3:\nMe (0:50): Point number 10 about the plan, with some detail.\nPerson 2 (0:55): Point number 11 about the plan, with some detail."
+          }
+        ],
+        "final": {
+          "system": "You write meeting notes.\n\nWrite the notes.",
+          "user": "Title: Planning\n\nMy notes:\nPlan\n\nNotes on the transcript, part by part:\n\nPart 1 of 3:\nPoints 0 to 4.\n\nPart 2 of 3:\nPoints 5 to 9.\n\nPart 3 of 3:\nPoints 10 and 11."
+        }
+      }
+    },
+    {
+      "name": "a-line-longer-than-a-part-is-a-part-of-its-own",
+      "rules": [
+        "R3"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 120,
+      "partShare": 0.8,
+      "note": {
+        "title": "T",
+        "myNotes": "",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Short one."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 1000,
+            "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          },
+          {
+            "speaker": "Me",
+            "startMs": 2000,
+            "text": "Short two."
+          }
+        ],
+        "summary": null
+      },
+      "answers": [
+        "A",
+        "B",
+        "C"
+      ],
+      "expected": {
+        "parts": [
+          {
+            "system": "Write notes on this part.",
+            "user": "Title: T\n\nTranscript, part 1 of 3:\nMe (0:00): Short one."
+          },
+          {
+            "system": "Write notes on this part.",
+            "user": "Title: T\n\nTranscript, part 2 of 3:\nPerson 2 (0:01): xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          },
+          {
+            "system": "Write notes on this part.",
+            "user": "Title: T\n\nTranscript, part 3 of 3:\nMe (0:02): Short two."
+          }
+        ],
+        "final": {
+          "system": "You write meeting notes.\n\nWrite the notes.",
+          "user": "Title: T\n\nNotes on the transcript, part by part:\n\nPart 1 of 3:\nA\n\nPart 2 of 3:\nB\n\nPart 3 of 3:\nC"
+        }
+      }
+    },
+    {
+      "name": "notes-too-long-even-from-parts",
+      "rules": [
+        "R3"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 300,
+      "partShare": 0.8,
+      "note": {
+        "title": "T",
+        "myNotes": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "lines": [
+          {
+            "speaker": "Me",
+            "startMs": 0,
+            "text": "Point number 0 about the plan, with some detail."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 5000,
+            "text": "Point number 1 about the plan, with some detail."
+          },
+          {
+            "speaker": "Me",
+            "startMs": 10000,
+            "text": "Point number 2 about the plan, with some detail."
+          },
+          {
+            "speaker": "Person 2",
+            "startMs": 15000,
+            "text": "Point number 3 about the plan, with some detail."
+          }
+        ],
+        "summary": null
+      },
+      "answers": [
+        "A",
+        "B"
+      ],
+      "expected": {
+        "parts": [
+          {
+            "system": "Write notes on this part.",
+            "user": "Title: T\n\nTranscript, part 1 of 2:\nMe (0:00): Point number 0 about the plan, with some detail.\nPerson 2 (0:05): Point number 1 about the plan, with some detail.\nMe (0:10): Point number 2 about the plan, with some detail."
+          },
+          {
+            "system": "Write notes on this part.",
+            "user": "Title: T\n\nTranscript, part 2 of 2:\nPerson 2 (0:15): Point number 3 about the plan, with some detail."
+          }
+        ],
+        "final": {
+          "error": "tooLong"
+        }
+      }
+    }
+  ]
+}

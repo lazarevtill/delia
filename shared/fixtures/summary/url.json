@@ -1,0 +1,157 @@
+{
+  "rules": [
+    "R7"
+  ],
+  "cases": [
+    {
+      "text": "https://api.anthropic.com",
+      "expected": {
+        "base": "https://api.anthropic.com"
+      }
+    },
+    {
+      "text": "  https://api.openai.com/v1/  ",
+      "expected": {
+        "base": "https://api.openai.com/v1"
+      }
+    },
+    {
+      "text": "HTTPS://llm.example.org:8443/api/",
+      "expected": {
+        "base": "https://llm.example.org:8443/api"
+      }
+    },
+    {
+      "text": "http://localhost:11434/v1",
+      "expected": {
+        "base": "http://localhost:11434/v1"
+      }
+    },
+    {
+      "text": "http://LOCALHOST:1234/v1",
+      "expected": {
+        "base": "http://LOCALHOST:1234/v1"
+      }
+    },
+    {
+      "text": "http://127.0.0.1:8080",
+      "expected": {
+        "base": "http://127.0.0.1:8080"
+      }
+    },
+    {
+      "text": "http://192.168.1.20:4000/v1",
+      "expected": {
+        "base": "http://192.168.1.20:4000/v1"
+      }
+    },
+    {
+      "text": "http://10.0.0.5/v1",
+      "expected": {
+        "base": "http://10.0.0.5/v1"
+      }
+    },
+    {
+      "text": "http://172.16.3.4",
+      "expected": {
+        "base": "http://172.16.3.4"
+      }
+    },
+    {
+      "text": "http://169.254.10.1",
+      "expected": {
+        "base": "http://169.254.10.1"
+      }
+    },
+    {
+      "text": "http://[::1]:8080/v1",
+      "expected": {
+        "base": "http://[::1]:8080/v1"
+      }
+    },
+    {
+      "text": "http://[fd12:3456::1]/v1",
+      "expected": {
+        "base": "http://[fd12:3456::1]/v1"
+      }
+    },
+    {
+      "text": "http://[fe80::1]",
+      "expected": {
+        "base": "http://[fe80::1]"
+      }
+    },
+    {
+      "text": "http://172.32.0.1",
+      "expected": {
+        "error": "insecure"
+      }
+    },
+    {
+      "text": "http://8.8.8.8/v1",
+      "expected": {
+        "error": "insecure"
+      }
+    },
+    {
+      "text": "http://api.openai.com/v1",
+      "expected": {
+        "error": "insecure"
+      }
+    },
+    {
+      "text": "http://[2001:db8::1]/v1",
+      "expected": {
+        "error": "insecure"
+      }
+    },
+    {
+      "text": "http://localhost.example.com/v1",
+      "expected": {
+        "error": "insecure"
+      }
+    },
+    {
+      "text": "ftp://example.org",
+      "expected": {
+        "error": "scheme"
+      }
+    },
+    {
+      "text": "https://user:secret@example.org/v1",
+      "expected": {
+        "error": "userinfo"
+      }
+    },
+    {
+      "text": "https://example.org/v1?key=1",
+      "expected": {
+        "error": "query"
+      }
+    },
+    {
+      "text": "https://example.org/v1#part",
+      "expected": {
+        "error": "query"
+      }
+    },
+    {
+      "text": "example.org/v1",
+      "expected": {
+        "error": "invalid"
+      }
+    },
+    {
+      "text": "not a url",
+      "expected": {
+        "error": "invalid"
+      }
+    },
+    {
+      "text": "",
+      "expected": {
+        "error": "invalid"
+      }
+    }
+  ]
+}

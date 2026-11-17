@@ -1,0 +1,528 @@
+{
+  "rules": [
+    "R4",
+    "R5",
+    "R6"
+  ],
+  "requests": [
+    {
+      "name": "anthropic-with-key-and-fallback",
+      "rules": [
+        "R4"
+      ],
+      "protocol": "anthropic",
+      "base": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "key": "test-key",
+      "system": "You write meeting notes.\n\nWrite the notes.",
+      "user": "Title: Release planning\n\nTranscript:\nMe (0:00): Ship Friday.",
+      "anthropic": {
+        "path": "/v1/messages",
+        "version": "2026-10-21",
+        "maxTokens": 16000,
+        "effort": "medium",
+        "fallback": {
+          "beta": "server-side-fallback-2026-07-01",
+          "value": "default",
+          "models": [
+            "claude-opus-5-5"
+          ]
+        }
+      },
+      "expected": {
+        "url": "https://api.anthropic.com/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "anthropic-version": "2026-10-21",
+          "x-api-key": "test-key",
+          "anthropic-beta": "server-side-fallback-2026-07-01"
+        },
+        "body": {
+          "model": "claude-opus-5-5",
+          "max_tokens": 16000,
+          "system": "You write meeting notes.\n\nWrite the notes.",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Title: Release planning\n\nTranscript:\nMe (0:00): Ship Friday."
+            }
+          ],
+          "output_config": {
+            "effort": "medium"
+          },
+          "fallbacks": "default"
+        }
+      }
+    },
+    {
+      "name": "anthropic-model-without-fallback-and-no-effort",
+      "rules": [
+        "R4"
+      ],
+      "protocol": "anthropic",
+      "base": "http://localhost:4000",
+      "model": "claude-haiku-5-5",
+      "key": null,
+      "system": "You write meeting notes.\n\nWrite the notes.",
+      "user": "Title: Release planning\n\nTranscript:\nMe (0:00): Ship Friday.",
+      "anthropic": {
+        "path": "/v1/messages",
+        "version": "2026-10-21",
+        "maxTokens": 16000,
+        "effort": "",
+        "fallback": {
+          "beta": "server-side-fallback-2026-07-01",
+          "value": "default",
+          "models": [
+            "claude-opus-5-5"
+          ]
+        }
+      },
+      "expected": {
+        "url": "http://localhost:4000/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "anthropic-version": "2026-10-21"
+        },
+        "body": {
+          "model": "claude-haiku-5-5",
+          "max_tokens": 16000,
+          "system": "You write meeting notes.\n\nWrite the notes.",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Title: Release planning\n\nTranscript:\nMe (0:00): Ship Friday."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "openai-with-key",
+      "rules": [
+        "R5"
+      ],
+      "protocol": "openai",
+      "base": "https://api.openai.com/v1",
+      "model": "model-a",
+      "key": "test-key",
+      "system": "You write meeting notes.\n\nWrite the notes.",
+      "user": "Title: Release planning\n\nTranscript:\nMe (0:00): Ship Friday.",
+      "openaiPath": "/chat/completions",
+      "expected": {
+        "url": "https://api.openai.com/v1/chat/completions",
+        "headers": {
+          "content-type": "application/json",
+          "authorization": "Bearer test-key"
+        },
+        "body": {
+          "model": "model-a",
+          "messages": [
+            {
+              "role": "system",
+              "content": "You write meeting notes.\n\nWrite the notes."
+            },
+            {
+              "role": "user",
+              "content": "Title: Release planning\n\nTranscript:\nMe (0:00): Ship Friday."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "openai-local-without-key",
+      "rules": [
+        "R5"
+      ],
+      "protocol": "openai",
+      "base": "http://localhost:11434/v1",
+      "model": "llama3",
+      "key": null,
+      "system": "You write meeting notes.\n\nWrite the notes.",
+      "user": "Title: Release planning\n\nTranscript:\nMe (0:00): Ship Friday.",
+      "openaiPath": "/chat/completions",
+      "expected": {
+        "url": "http://localhost:11434/v1/chat/completions",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": "llama3",
+          "messages": [
+            {
+              "role": "system",
+              "content": "You write meeting notes.\n\nWrite the notes."
+            },
+            {
+              "role": "user",
+              "content": "Title: Release planning\n\nTranscript:\nMe (0:00): Ship Friday."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "responses": [
+    {
+      "name": "anthropic-text-blocks-joined",
+      "protocol": "anthropic",
+      "status": 200,
+      "body": {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-opus-5-5",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": ""
+          },
+          {
+            "type": "text",
+            "text": "## Summary\n"
+          },
+          {
+            "type": "text",
+            "text": "Ship Friday.\n"
+          }
+        ],
+        "stop_reason": "end_turn",
+        "usage": {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      },
+      "expected": {
+        "text": "## Summary\nShip Friday."
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "anthropic-refusal",
+      "protocol": "anthropic",
+      "status": 200,
+      "body": {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-opus-5-5",
+        "content": [],
+        "stop_reason": "refusal",
+        "usage": {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      },
+      "expected": {
+        "error": "refused",
+        "detail": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "anthropic-cut-at-max-tokens",
+      "protocol": "anthropic",
+      "status": 200,
+      "body": {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-opus-5-5",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": ""
+          },
+          {
+            "type": "text",
+            "text": "## Summary\n"
+          },
+          {
+            "type": "text",
+            "text": "Ship Friday.\n"
+          }
+        ],
+        "stop_reason": "max_tokens",
+        "usage": {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      },
+      "expected": {
+        "error": "cut",
+        "detail": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "anthropic-only-thinking",
+      "protocol": "anthropic",
+      "status": 200,
+      "body": {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-opus-5-5",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": ""
+          }
+        ],
+        "stop_reason": "end_turn",
+        "usage": {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      },
+      "expected": {
+        "error": "empty",
+        "detail": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "anthropic-unauthorized",
+      "protocol": "anthropic",
+      "status": 401,
+      "body": {
+        "type": "error",
+        "error": {
+          "type": "authentication_error",
+          "message": "invalid x-api-key"
+        }
+      },
+      "expected": {
+        "error": "unauthorized",
+        "detail": "invalid x-api-key"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "anthropic-overloaded",
+      "protocol": "anthropic",
+      "status": 529,
+      "body": {
+        "type": "error",
+        "error": {
+          "type": "overloaded_error",
+          "message": "Overloaded"
+        }
+      },
+      "expected": {
+        "error": "server",
+        "detail": "Overloaded"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "anthropic-bad-request-detail-bounded",
+      "protocol": "anthropic",
+      "status": 400,
+      "body": {
+        "type": "error",
+        "error": {
+          "type": "invalid_request_error",
+          "message": "  mmmmmmmmmmmmmmmmmmmmmmmmmmmmmm  "
+        }
+      },
+      "detailChars": 20,
+      "expected": {
+        "error": "rejected",
+        "detail": "mmmmmmmmmmmmmmmmmmmm"
+      },
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "not-found",
+      "protocol": "openai",
+      "status": 404,
+      "body": {
+        "error": {
+          "message": "The model `x` does not exist",
+          "type": "invalid_request_error"
+        }
+      },
+      "expected": {
+        "error": "notFound",
+        "detail": "The model `x` does not exist"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "rate-limited-without-json",
+      "protocol": "openai",
+      "status": 429,
+      "body": "Too Many Requests",
+      "expected": {
+        "error": "rateLimited",
+        "detail": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "redirect",
+      "protocol": "openai",
+      "status": 302,
+      "body": "",
+      "expected": {
+        "error": "redirect",
+        "detail": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "openai-text-trimmed",
+      "protocol": "openai",
+      "status": 200,
+      "body": {
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "  - Ship Friday.  "
+            },
+            "finish_reason": "stop"
+          }
+        ]
+      },
+      "expected": {
+        "text": "- Ship Friday."
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "openai-cut-at-length",
+      "protocol": "openai",
+      "status": 200,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "content": "partial"
+            },
+            "finish_reason": "length"
+          }
+        ]
+      },
+      "expected": {
+        "error": "cut",
+        "detail": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "openai-content-filter",
+      "protocol": "openai",
+      "status": 200,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "content": null
+            },
+            "finish_reason": "content_filter"
+          }
+        ]
+      },
+      "expected": {
+        "error": "refused",
+        "detail": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "openai-empty-content",
+      "protocol": "openai",
+      "status": 200,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "content": " \n"
+            },
+            "finish_reason": "stop"
+          }
+        ]
+      },
+      "expected": {
+        "error": "empty",
+        "detail": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "not-json-on-success",
+      "protocol": "openai",
+      "status": 200,
+      "body": "<html>proxy page</html>",
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    },
+    {
+      "name": "openai-no-choices",
+      "protocol": "openai",
+      "status": 200,
+      "body": {
+        "choices": []
+      },
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ]
+    }
+  ]
+}
