@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
+  afterTrash,
   atBottom,
+  canTrash,
   clock,
   errorLabel,
   jumpToLive,
@@ -187,4 +189,21 @@ test("a progress bar names its value in words and has none while its total is un
   assert.equal(unknown["aria-valuenow"], undefined);
   assert.equal(unknown["aria-valuemax"], undefined);
   assert.equal(unknown["aria-valuetext"], "Telling the voices apart");
+});
+
+// spec: note R17
+test("a note goes to the Recycle Bin unless it records or is transcribed, and the next one shows", () => {
+  const note = (status: string) => ({ status }) as Parameters<typeof canTrash>[0];
+  assert.equal(canTrash(note("ready")), true);
+  assert.equal(canTrash(note("failed")), true);
+  assert.equal(canTrash(note("draft")), true);
+  assert.equal(canTrash(note("recording")), false);
+  assert.equal(canTrash(note("processing")), false);
+  assert.equal(canTrash(null), false);
+  const list = [{ id: "3" }, { id: "2" }, { id: "1" }];
+  assert.equal(afterTrash(list, "3", "3"), "2", "the next one");
+  assert.equal(afterTrash(list, "1", "1"), "2", "the last: the one before");
+  assert.equal(afterTrash([{ id: "1" }], "1", "1"), null, "the only one");
+  assert.equal(afterTrash(list, "9", "9"), null, "not in the list");
+  assert.equal(afterTrash(list, "3", "1"), null, "another note picked meanwhile stays");
 });

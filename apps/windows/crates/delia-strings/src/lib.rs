@@ -1224,6 +1224,24 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn note_trash_recording() -> String {
+        let en = "Stop the recording first.";
+        let ru = "Сначала остановите запись.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn note_trash_writing() -> String {
+        let en = "Wait until Delia finishes writing it.";
+        let ru = "Подождите, пока Delia её допишет.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn note_cancel() -> String {
+        let en = "Cancel";
+        let ru = "Отменить";
+        pick(en, ru).to_string()
+    }
+
     pub fn island_open() -> String {
         let en = "Open note";
         let ru = "Открыть заметку";
@@ -1905,6 +1923,36 @@ pub mod s {
     pub fn summary_templates_default() -> String {
         let en = "Default template";
         let ru = "Шаблон по умолчанию";
+        pick(en, ru).to_string()
+    }
+
+    pub fn note_recycle() -> String {
+        let en = "Move to Recycle Bin";
+        let ru = "Переместить в корзину";
+        pick(en, ru).to_string()
+    }
+
+    pub fn note_recycle_ask(a0: &str) -> String {
+        let en = "Move “{0}” to the Recycle Bin?";
+        let ru = "Переместить «{0}» в корзину?";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn note_recycle_detail() -> String {
+        let en = "Its recording goes too; you can get it back from the Recycle Bin.";
+        let ru = "Запись звонка тоже переместится; заметку можно вернуть из корзины.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn note_recycle_failed() -> String {
+        let en = "Delia couldn't move this note to the Recycle Bin; nothing was deleted.";
+        let ru = "Delia не смогла переместить эту заметку в корзину; ничего не удалено.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn note_recycle_summary() -> String {
+        let en = "Wait until its summary is written.";
+        let ru = "Подождите, пока допишется резюме.";
         pick(en, ru).to_string()
     }
 

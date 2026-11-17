@@ -60,6 +60,22 @@ export function canExport(note: NoteFile | null): boolean {
   return note?.status === "ready";
 }
 
+/** Note R17: Move to Recycle Bin is offered for a note that neither records nor is being transcribed. */
+export function canTrash(note: NoteFile | null): boolean {
+  return note !== null && note.status !== "recording" && note.status !== "processing";
+}
+
+/** Note R17: the note the page shows once `id` went to the Recycle Bin: the next one in `notes`, the list as it was
+ * at the click, else the one before, else none; also none when the user picked another note meanwhile (`selected`,
+ * the note the window's URL keeps), which stays. */
+export function afterTrash(notes: readonly { id: string }[], id: string, selected: string | null): string | null {
+  const at = notes.findIndex((n) => n.id === id);
+  if (at < 0 || selected !== id) {
+    return null;
+  }
+  return notes[at + 1]?.id ?? notes[at - 1]?.id ?? null;
+}
+
 /** Setup R13: a draft opens with the cursor in My notes, so the user can type at once. */
 export function startsInMyNotes(note: NoteFile): boolean {
   return note.status === "draft";
