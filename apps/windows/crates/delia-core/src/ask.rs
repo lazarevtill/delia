@@ -29,7 +29,7 @@ pub struct Call<'a> {
     pub lines: Vec<Line<'a>>,
 }
 
-/// R2: the user's text, how many calls it carries and how many that had something to say were left out.
+/// R2: the user's text, how many calls it carries, and how many calls, from the first that did not fit on, it does not.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Asked {
     pub user: String,
@@ -37,32 +37,90 @@ pub struct Asked {
     pub left: usize,
 }
 
-/// R1, R2: the question, then the newest calls whose block fits within `max_chars` characters with what comes before
-/// it, stopping at the first that does not; none when the question alone is longer.
-pub fn ask(labels: &AskLabels, question: &str, calls: &[Call], max_chars: usize) -> Option<Asked> {
-    let mut user = format!("{}: {}", labels.question, question.trim());
-    if user.chars().count() > max_chars {
-        return None;
+/// What became of a call offered to a request (R2).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Offer {
+    /// It fit and is carried.
+    Carried,
+    /// It has nothing to say and is passed over.
+    Passed,
+    /// It does not fit: the request is full, and no later call is offered.
+    Full,
+}
+
+/// R1, R2: a request being built, the calls offered to it newest first, so a caller reads one call at a time and stops
+/// at the first that does not fit.
+pub struct Building<'a> {
+    labels: &'a AskLabels<'a>,
+    user: String,
+    length: usize,
+    max_chars: usize,
+    taken: usize,
+    full: bool,
+}
+
+/// R1, R2: a request for `question` within `max_chars` characters; none when the question alone is longer.
+pub fn begin<'a>(
+    labels: &'a AskLabels<'a>,
+    question: &str,
+    max_chars: usize,
+) -> Option<Building<'a>> {
+    let user = format!("{}: {}", labels.question, question.trim());
+    let length = user.chars().count();
+    (length <= max_chars).then_some(Building {
+        labels,
+        user,
+        length,
+        max_chars,
+        taken: 0,
+        full: false,
+    })
+}
+
+impl Building<'_> {
+    /// R2: carries `call` when it says something and its block fits after what is carried; once one does not fit, the
+    /// request is full and takes no other call.
+    pub fn offer(&mut self, call: &Call) -> Offer {
+        if self.full {
+            return Offer::Full;
+        }
+        if !has_something(call) {
+            return Offer::Passed;
+        }
+        let block = block(self.labels, self.taken + 1, call);
+        let grown = self.length + 2 + block.chars().count();
+        if grown > self.max_chars {
+            self.full = true;
+            return Offer::Full;
+        }
+        self.user.push_str("\n\n");
+        self.user.push_str(&block);
+        self.length = grown;
+        self.taken += 1;
+        Offer::Carried
     }
-    let usable: Vec<&Call> = calls.iter().filter(|c| has_something(c)).collect();
-    let mut length = user.chars().count();
-    let mut taken = 0;
-    for call in &usable {
-        let block = block(labels, taken + 1, call);
-        let grown = length + 2 + block.chars().count();
-        if grown > max_chars {
+
+    /// The request, with `left` the calls from the first that did not fit to the last.
+    pub fn finish(self, left: usize) -> Asked {
+        Asked {
+            user: self.user,
+            taken: self.taken,
+            left,
+        }
+    }
+}
+
+/// R1, R2: the request for `question` over `calls`, newest first, built as `begin` and `offer` build it.
+pub fn ask(labels: &AskLabels, question: &str, calls: &[Call], max_chars: usize) -> Option<Asked> {
+    let mut building = begin(labels, question, max_chars)?;
+    let mut left = 0;
+    for (i, call) in calls.iter().enumerate() {
+        if building.offer(call) == Offer::Full {
+            left = calls.len() - i;
             break;
         }
-        user.push_str("\n\n");
-        user.push_str(&block);
-        length = grown;
-        taken += 1;
     }
-    Some(Asked {
-        user,
-        taken,
-        left: usable.len() - taken,
-    })
+    Some(building.finish(left))
 }
 
 /// R1: a call says something when it has a summary, My notes or a transcript line.
