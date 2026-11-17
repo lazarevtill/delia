@@ -65,6 +65,8 @@ final class TestSleeper: @unchecked Sendable {
             cancelled?.continuation.resume(throwing: CancellationError())
         }
     }
+    /// How many sleeps were started.
+    var started: Int { lock.withLock { count } }
     /// How long each sleep still asleep asked for, oldest first.
     var asleep: [Int] { lock.withLock { sleeping.map(\.ms) } }
     /// The oldest sleep still asleep wakes.
@@ -107,9 +109,9 @@ final class TestSleeper: @unchecked Sendable {
     try await rig.holding(["us.zoom.xos", "com.apple.Music"], at: 2000)
     #expect(rig.sleeper.asleep == [3000] && detection.offer == nil)
     try await rig.timer(at: 5000)
-    #expect(detection.offer == "Zoom" && detection.wakeAt == nil && rig.sleeper.asleep.isEmpty,
+    #expect(detection.offer?.app == "Zoom" && detection.wakeAt == nil && rig.sleeper.asleep.isEmpty,
             "offered once, by the timer; nothing waits while Zoom holds the microphone")
-    detection.record()
+    detection.record(try #require(detection.offer))
     #expect(rig.recorder.starts == ["Zoom"] && detection.offer == nil)
     try await rig.settled()
     try await rig.holding([], at: 6000)
@@ -124,8 +126,8 @@ final class TestSleeper: @unchecked Sendable {
     // Not now takes the next prompt away; nothing else happens.
     try await rig.holding(["us.zoom.xos"], at: 40000)
     try await rig.timer(at: 45000)
-    #expect(detection.offer == "Zoom")
-    detection.dismiss()
+    #expect(detection.offer?.app == "Zoom")
+    detection.dismiss(try #require(detection.offer))
     #expect(detection.offer == nil && rig.recorder.starts == ["Zoom"])
 }
 
@@ -158,7 +160,7 @@ final class TestSleeper: @unchecked Sendable {
     detection.follow(true)
     try await rig.holding(["com.google.Chrome.helper"], at: 0)
     try await rig.timer(at: 5000)
-    #expect(detection.offer == "Chrome" && rig.recorder.starts.isEmpty)
+    #expect(detection.offer?.app == "Chrome" && rig.recorder.starts.isEmpty)
     rig.recorder.now = RunningRecording(id: "by-hand", paused: false)
     try await rig.settled()
     #expect(detection.offer == nil)
@@ -172,7 +174,7 @@ final class TestSleeper: @unchecked Sendable {
     try await rig.holding(["us.zoom.xos"], at: 0)
     #expect(detection.armed && rig.sleeper.asleep == [5000])
     try await rig.timer(at: 5000)
-    #expect(detection.offer == "Zoom")
+    #expect(detection.offer?.app == "Zoom")
     try await rig.holding([], at: 6000)
     #expect(rig.sleeper.asleep == [20000])
     detection.follow(false)
@@ -207,7 +209,7 @@ final class TestSleeper: @unchecked Sendable {
     rig.clock = 3000; rig.sleeper.wakeOldest(); try await rig.settled()
     #expect(rig.sleeper.asleep == [3000] && detection.offer == nil && detection.wakeAt == 5000)
     try await rig.timer(at: 5000)
-    #expect(detection.offer == "Zoom" && rig.sleeper.asleep.isEmpty)
+    #expect(detection.offer?.app == "Zoom" && rig.sleeper.asleep.isEmpty)
 }
 
 // Each saved switch takes effect on the main actor before its save returns: detection saved off ends the watch, the
@@ -233,7 +235,7 @@ final class TestSleeper: @unchecked Sendable {
     try await rig.holding(["us.zoom.xos"], at: 10000)
     try await settings.update { $0.recordMeetings = false }
     try await rig.timer(at: 15000)
-    #expect(detection.offer == "Zoom" && rig.recorder.starts.isEmpty)
+    #expect(detection.offer?.app == "Zoom" && rig.recorder.starts.isEmpty)
     let check = Rig()
     followSettings(check.detection, settings: settings, allowed: false)
     try await settings.update { $0.recordMeetings = true }
@@ -256,13 +258,13 @@ final class TestSleeper: @unchecked Sendable {
     detection.follow(true)
     try await rig.holding(["us.zoom.xos"], at: 0)
     try await rig.timer(at: 5000)
-    #expect(island.prompt == "Zoom")
+    #expect(island.prompt?.app == "Zoom")
     island.answerPrompt(record: false)
     try await rig.settled()
     #expect(detection.offer == nil && island.prompt == nil && rig.recorder.starts.isEmpty)
     try await rig.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 6000)
     try await rig.timer(at: 11000)
-    #expect(island.prompt == "Chrome")
+    #expect(island.prompt?.app == "Chrome")
     island.answerPrompt(record: true)
     try await rig.settled()
     #expect(rig.recorder.starts == ["Chrome"] && detection.offer == nil && island.prompt == nil)
@@ -271,14 +273,65 @@ final class TestSleeper: @unchecked Sendable {
     connectPrompt(island, detection: second)
     second.follow(true)
     try await other.holding(["us.zoom.xos"], at: 0); try await other.timer(at: 5000)
-    #expect(island.prompt == "Zoom")
+    #expect(island.prompt?.app == "Zoom")
     other.recorder.now = RunningRecording(id: "by-hand", paused: false); try await other.settled()
     #expect(island.prompt == nil && second.offer == nil)
     other.recorder.now = nil
     try await other.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 6000); try await other.timer(at: 11000)
-    #expect(island.prompt == "Chrome")
+    #expect(island.prompt?.app == "Chrome")
     second.follow(false); try await other.settled()
     #expect(island.prompt == nil)
+}
+
+/// An island over a stand-in notched screen, with its prompt's time over a sleep the test wakes and no announcement.
+@MainActor private func promptIsland(pointer: CGPoint? = nil) throws -> (IslandController, TestSleeper) {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let presence = try JSONDecoder().decode(PresenceConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/presence.json")))
+    let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(Color.clear) })
+    let sleeper = TestSleeper()
+    island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -7344, y: 950, width: 200, height: 32), builtin: true)] }
+    island.pointer = { pointer }; island.announce = { _ in }
+    island.promptMs = 30_000; island.sleep = { [sleeper] in try await sleeper.sleep($0) }
+    return (island, sleeper)
+}
+
+// The same app's next episode is a new offer: the prompt takes it with its own time, not what was left of the last.
+// spec: detection R4
+@MainActor @Test(.timeLimit(.minutes(1))) func theSameAppsNextOfferIsANewPromptWithItsOwnTime() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let (island, prompts) = try promptIsland()
+    defer { island.hide() }
+    let rig = Rig(), detection = rig.detection
+    connectPrompt(island, detection: detection)
+    detection.follow(true)
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    try await rig.timer(at: 5000)
+    #expect(island.prompt != nil && prompts.started == 1)
+    try await rig.holding([], at: 6000)
+    try await rig.timer(at: 26000)
+    try await rig.holding(["us.zoom.xos"], at: 27000)
+    try await rig.timer(at: 32000)
+    #expect(island.prompt == detection.offer && island.prompt?.app == "Zoom" && prompts.started == 2 && prompts.asleep == [30_000], "the new offer's own time, alone")
+}
+
+// A prompt's answer is the shown offer's: the old prompt's time running out after a newer offer took its place, before the
+// island showed it, drops nothing but the old offer.
+// spec: detection R4
+@MainActor @Test(.timeLimit(.minutes(1))) func anOldPromptsTimeUpNeverDropsANewerOffer() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let (island, prompts) = try promptIsland()
+    defer { island.hide() }
+    let rig = Rig(), detection = rig.detection
+    connectPrompt(island, detection: detection)
+    detection.follow(true)
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    try await rig.timer(at: 5000)
+    #expect(prompts.asleep == [30_000])
+    try await rig.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 6000)
+    // Chrome's offer comes from the watch's next tell; the old prompt's time is up just after, before the island hears of it.
+    rig.clock = 11000; rig.watch.tell?(["us.zoom.xos", "com.google.Chrome.helper"]); prompts.wakeAll()
+    try await rig.settled()
+    #expect(detection.offer?.app == "Chrome" && island.prompt == detection.offer, "Chrome's offer stays, and the island shows it")
 }
 
 private func recordingConfig() throws -> CaptureConfig {
@@ -308,7 +361,7 @@ private func recordingConfig() throws -> CaptureConfig {
     detection.follow(true)
     try await rig.holding(["us.zoom.xos"], at: 0)
     try await rig.timer(at: 5000)
-    detection.record()
+    detection.record(try #require(detection.offer))
     try await until { controller.state == .recording }
     let id = try #require(controller.lastID)
     #expect(try await store.load(id).header.title.hasPrefix(S.notesTitleApp("Zoom", "")))
@@ -319,7 +372,7 @@ private func recordingConfig() throws -> CaptureConfig {
     // The next call's recording, paused when the call ends, keeps recording.
     try await rig.holding(["us.zoom.xos"], at: 30000)
     try await rig.timer(at: 35000)
-    detection.record()
+    detection.record(try #require(detection.offer))
     try await until { controller.state == .recording }
     await controller.pauseForCheck()
     try await rig.holding([], at: 36000)

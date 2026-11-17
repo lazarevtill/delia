@@ -18,12 +18,12 @@ struct IslandActions {
     /// The open resting island's Record: the app's own Record, as Home's (recording R25, R26).
     var record: () -> Void = {}
     /// A meeting's prompt: its Record, and its Not now, which its time up is too (detection R4, R5).
-    var recordMeeting: () -> Void = {}
-    var dismissMeeting: () -> Void = {}
+    var recordMeeting: (MeetingOffer) -> Void = { _ in }
+    var dismissMeeting: (MeetingOffer) -> Void = { _ in }
 }
 
 @MainActor @Observable final class IslandController {
-    enum Phase: Equatable { case hidden, rest, prompt(app: String), recording(RecordingSummary), ready(noteID: String) }
+    enum Phase: Equatable { case hidden, rest, prompt(MeetingOffer), recording(RecordingSummary), ready(noteID: String) }
     private(set) var phase: Phase = .hidden
     /// Whether the island stays at the notch between recordings (recording R42); the app turns it on.
     private(set) var keepsRest = false
@@ -73,8 +73,8 @@ struct IslandActions {
     }
     var hasPanel: Bool { panel != nil }
     var recording: RecordingSummary? { if case .recording(let s) = phase { s } else { nil } }
-    /// The app a meeting's prompt offers, nil while none shows.
-    var prompt: String? { if case .prompt(let app) = phase { app } else { nil } }
+    /// The offer a meeting's prompt shows, nil while none shows.
+    var prompt: MeetingOffer? { if case .prompt(let offer) = phase { offer } else { nil } }
     var hoverCardVisible: Bool { hovering && visible && phase != .hidden }
     var form: IslandForm? { islandForm(phase, open: hoverCardVisible) }
     /// The top row: the notch, or its stand-in on a screen without one.
@@ -131,14 +131,14 @@ struct IslandActions {
     /// A meeting's offer (detection R4): the prompt shows open on its own, never over a recording, over notes-ready and
     /// rest, for `promptMs`. It appears on the screen under the pointer, named and announced; a newer offer replaces it
     /// with its own time.
-    func showPrompt(_ app: String) {
+    func showPrompt(_ offer: MeetingOffer) {
         guard recording == nil else { return }
         hideTask?.cancel(); hideTask = nil
         if prompt == nil { screen = nil; hovering = false } // a new appearance, as a recording's
-        phase = .prompt(app: app)
+        phase = .prompt(offer)
         present()
         cardChanged()
-        announce(S.detectionPrompt(app))
+        announce(S.detectionPrompt(offer.app))
         endPromptTime()
         let wait = promptMs, sleep = sleep
         promptTask = Task { [weak self] in
@@ -147,10 +147,11 @@ struct IslandActions {
             if hovering { promptTimeUp = true } else { answerPrompt(record: false) }
         }
     }
-    /// The prompt's Record or Not now, also when its time is up: detection takes it, and the prompt goes at once.
+    /// The prompt's Record or Not now, also when its time is up, for the offer it shows: detection takes it, and the
+    /// prompt goes at once.
     func answerPrompt(record: Bool) {
-        guard prompt != nil else { return }
-        if record { actions.recordMeeting() } else { actions.dismissMeeting() }
+        guard let offer = prompt else { return }
+        if record { actions.recordMeeting(offer) } else { actions.dismissMeeting(offer) }
         endPrompt()
     }
     /// The offer is gone, taken, dropped or replaced by a recording (detection R4): the prompt goes at once.
@@ -256,7 +257,7 @@ struct IslandActions {
         if outline != shape { outline = shape }
         panel.setFrame(frame, display: true)
         // A meeting's prompt names the panel, as VoiceOver reads it (detection R8).
-        panel.title = prompt.map { S.detectionPrompt($0) } ?? ""
+        panel.title = prompt.map { S.detectionPrompt($0.app) } ?? ""
         (panel.contentView as? IslandHostView)?.outline = shape
     }
     /// The island opens or closes: its shape and the pointer's area change with it, and the app hears of each change once.

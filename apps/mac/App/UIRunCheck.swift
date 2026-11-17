@@ -458,8 +458,8 @@ struct UICheckConfig: Decodable {
         // A meeting's prompt from a synthetic offer (detection R4, R8): open on its own, without the pointer, the panel named
         // after it, Record and Not now buttons. Neither is pressed; the offer goes, and the island rests with nothing running.
         let offered = S.detectionPrompt("Zoom")
-        island.showPrompt("Zoom")
-        try await until("island-prompt") { island.visibilityChanged(true); return island.prompt == "Zoom" }
+        island.showPrompt(MeetingOffer(app: "Zoom", id: 1))
+        try await until("island-prompt") { island.visibilityChanged(true); return island.prompt?.app == "Zoom" }
         guard let prompt = islandPanel() else { throw UICheckFailure.step("island-prompt-panel") }
         try await sprung(prompt)
         try await until("island-prompt-texts") {
@@ -468,7 +468,7 @@ struct UICheckConfig: Decodable {
                 all.contains { $0.role == "AXButton" && $0.label == label }
             }
         }
-        try require(prompt.title == offered && !island.hoverCardVisible, "island-prompt-named")
+        try require(prompt.title == offered && island.form == .openPrompt, "island-prompt-named")
         try accessibilityTree(prompt).write(to: report.appending(path: "island-prompt-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(prompt).write(to: report.appending(path: "island-prompt.png"))
         island.endPrompt()

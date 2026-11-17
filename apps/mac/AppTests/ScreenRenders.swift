@@ -269,7 +269,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     island.keepAtRest(true)
     try await both("peek")
     island.promptMs = 600_000; island.announce = { _ in } // it stays until it is drawn, and nothing is announced
-    island.showPrompt("Zoom")
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 1))
     try await shoot("prompt")
     island.endPrompt()
     island.showRecording(RecordingSummary(noteID: "r", startMs: start, newestLine: line))

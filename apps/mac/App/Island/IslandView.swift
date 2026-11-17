@@ -112,7 +112,7 @@ struct IslandView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if let r = island.recording { recordingCard(r) }
                     else if case .ready(let id) = island.phase { readyCard(id) }
-                    else if let app = island.prompt { promptCard(app) }
+                    else if let offer = island.prompt { promptCard(offer.app) }
                     else { restCard }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

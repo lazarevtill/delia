@@ -8,6 +8,10 @@ import DeliaCore
 import Foundation
 import Observation
 
+/// One offer of a meeting (R4): its app, and its own number, so the same app's next offer is a new one and an answer to an
+/// offer another replaced does nothing.
+struct MeetingOffer: Equatable, Sendable { let app: String; let id: Int }
+
 /// The recording running now, as detection sees it: one id per Record, and whether it is paused.
 struct RunningRecording: Equatable { let id: String; let paused: Bool }
 
@@ -16,8 +20,9 @@ struct RunningRecording: Equatable { let id: String; let paused: Bool }
 typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> Void) -> @MainActor () -> Void
 
 @MainActor @Observable final class MeetingDetection {
-    /// The app the prompt offers (R4), nil while none: the island's prompt shows it, with `record()` and `dismiss()`.
-    private(set) var offer: String?
+    /// The offer the prompt shows (R4), nil while none, with `record(_:)` and `dismiss(_:)`.
+    private(set) var offer: MeetingOffer?
+    @ObservationIgnored private var offers = 0
     @ObservationIgnored let rules: MeetingRules
     /// The recording running now; read under observation, so its changes step the detector.
     @ObservationIgnored var running: @MainActor () -> RunningRecording? = { nil }
@@ -60,14 +65,14 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
         stopWatch = watch { told in Task { @MainActor [weak self] in self?.watched(told, token) } }
         followRecording(token)
     }
-    /// The prompt's Record (R5): the offered app's recording, which then belongs to it.
-    func record() {
-        guard let app = offer else { return }
+    /// The prompt's Record (R5): the offered app's recording, which then belongs to it; only for the offer still open.
+    func record(_ offered: MeetingOffer) {
+        guard offer == offered else { return }
         offer = nil
-        if let id = start(app) { detector.own(app, recording: id) }
+        if let id = start(offered.app) { detector.own(offered.app, recording: id) }
     }
-    /// The prompt's Not now.
-    func dismiss() { offer = nil }
+    /// The prompt's Not now, also its time up; only for the offer still open.
+    func dismiss(_ offered: MeetingOffer) { if offer == offered { offer = nil } }
 
     /// The detector at this moment: what the watch last told and the recording now. The timer calls it; so do the
     /// watch and the recording when they change.
@@ -77,7 +82,7 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
         let action = detector.step(rules, now: at, holding: holding, recording: current.map { ($0.id, $0.paused) }, automatic: automatic())
         if current != nil { offer = nil } // R4: the prompt goes when a recording starts
         switch action {
-        case .prompt(let app)?: offer = app
+        case .prompt(let app)?: offers += 1; offer = MeetingOffer(app: app, id: offers)
         case .start(let app)?: if let id = start(app) { detector.own(app, recording: id) }
         // R5: still that recording, and not paused, as it is stopped.
         case .stop(let id)?: if running() == RunningRecording(id: id, paused: false) { stop() }
@@ -139,8 +144,8 @@ func continuousMilliseconds() -> @Sendable () -> Int {
 /// R4: the island shows detection's offer as its prompt, whose Record and Not now are detection's; the offer gone, the
 /// prompt goes at once. Only the offer is followed, so nothing else re-shows the prompt.
 @MainActor func connectPrompt(_ island: IslandController, detection: MeetingDetection) {
-    island.actions.recordMeeting = { detection.record() }
-    island.actions.dismissMeeting = { detection.dismiss() }
+    island.actions.recordMeeting = { detection.record($0) }
+    island.actions.dismissMeeting = { detection.dismiss($0) }
     followOffer(island, detection)
 }
 @MainActor private func followOffer(_ island: IslandController, _ detection: MeetingDetection) {

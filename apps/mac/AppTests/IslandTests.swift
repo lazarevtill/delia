@@ -36,7 +36,7 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
 // spec: detection R4 recording R42: a meeting's prompt is open on its own, without the pointer, in a form of its own height;
 // its panel is that open form alone
 @Test func aMeetingsPromptIsOpenWithoutThePointer() {
-    let prompt = IslandController.Phase.prompt(app: "Zoom")
+    let prompt = IslandController.Phase.prompt(MeetingOffer(app: "Zoom", id: 1))
     #expect(islandForm(prompt, open: false) == .openPrompt && islandForm(prompt, open: true) == .openPrompt)
     #expect(islandGeometry(.openPrompt, on: notched, sizes: sizes) == IslandGeometry(rect: CGRect(x: 526, y: 846, width: 460, height: 136), ear: 0, top: 14, bottom: 22))
     #expect(islandPanelFrame(prompt, open: false, on: notched, sizes: sizes) == CGRect(x: 526, y: 846, width: 460, height: 136))
@@ -643,7 +643,7 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
 /// An island for the prompt's tests: its timer over a sleep the test wakes, its announcements and its actions recorded.
 @MainActor private func promptIsland(_ calls: @escaping @MainActor (String) -> Void) -> (IslandController, TestSleeper) {
     let sleeper = TestSleeper()
-    let island = IslandController(presence: presence, actions: IslandActions(recordMeeting: { calls("record") }, dismissMeeting: { calls("dismiss") }),
+    let island = IslandController(presence: presence, actions: IslandActions(recordMeeting: { _ in calls("record") }, dismissMeeting: { _ in calls("dismiss") }),
                                   makeView: { _ in AnyView(Color.clear) })
     island.screens = { [notched, plain] }; island.pointer = { CGPoint(x: 2000, y: 100) }
     island.promptMs = 30_000
@@ -665,25 +665,25 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
     island.visibilityChanged(true)
     await turns()
     #expect(island.phase == .rest && !island.scheduled && sleeper.asleep.isEmpty, "no offer: nothing runs")
-    island.showPrompt("Zoom")
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 1))
     await turns()
-    #expect(island.prompt == "Zoom" && island.form == .openPrompt && !island.hoverCardVisible && island.screen?.id == 2)
+    #expect(island.prompt?.app == "Zoom" && island.form == .openPrompt && !island.hoverCardVisible && island.screen?.id == 2)
     #expect(calls == ["announce \(S.detectionPrompt("Zoom"))"] && sleeper.asleep == [30_000])
     #expect(NSApp.windows.contains { $0 is IslandPanel && $0.isVisible && $0.title == S.detectionPrompt("Zoom") })
     // Notes ready waits under the prompt; a recording replaces it.
     island.showReady(noteID: "n")
-    #expect(island.prompt == "Zoom")
+    #expect(island.prompt?.app == "Zoom")
     island.showRecording(RecordingSummary(noteID: "r", startMs: 0))
     await turns()
     #expect(island.recording?.noteID == "r" && island.prompt == nil && sleeper.asleep.isEmpty)
-    island.showPrompt("Teams")
+    island.showPrompt(MeetingOffer(app: "Teams", id: 2))
     #expect(island.recording?.noteID == "r", "no prompt over a recording")
     island.hide()
     #expect(island.phase == .rest && !island.scheduled)
     // A newer offer replaces the prompt it finds, with its own time; the offer gone, the prompt goes at once.
-    island.showPrompt("Zoom"); island.showPrompt("Teams")
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 3)); island.showPrompt(MeetingOffer(app: "Teams", id: 4))
     await turns()
-    #expect(island.prompt == "Teams" && sleeper.asleep == [30_000])
+    #expect(island.prompt?.app == "Teams" && sleeper.asleep == [30_000])
     island.endPrompt()
     await turns()
     #expect(island.phase == .rest && !island.scheduled && sleeper.asleep.isEmpty)
@@ -699,24 +699,25 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
     island.keepAtRest(true)
     defer { island.keepAtRest(false); island.hide() }
     island.visibilityChanged(true)
-    island.showPrompt("Zoom"); await turns()
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 5)); await turns()
     sleeper.wakeAll(); await turns()
     #expect(calls == ["dismiss"] && island.phase == .rest && !island.scheduled)
     // The pointer over it when its time is up holds it until the pointer leaves.
-    island.showPrompt("Zoom"); await turns()
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 6)); await turns()
     island.pointerInside(true)
     sleeper.wakeAll(); await turns()
-    #expect(island.prompt == "Zoom" && calls == ["dismiss"])
+    #expect(island.prompt?.app == "Zoom" && calls == ["dismiss"])
     island.pointerInside(false)
     #expect(island.phase == .rest && calls == ["dismiss", "dismiss"])
     // Record and Not now act at once, each once, and end the prompt and its timer.
-    island.showPrompt("Zoom"); await turns()
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 7)); await turns()
     island.answerPrompt(record: true)
     #expect(calls == ["dismiss", "dismiss", "record"] && island.phase == .rest)
     await turns()
     #expect(sleeper.asleep.isEmpty && !island.scheduled)
-    island.showPrompt("Chrome"); await turns()
+    island.showPrompt(MeetingOffer(app: "Chrome", id: 8)); await turns()
     island.answerPrompt(record: false)
     island.answerPrompt(record: true) // gone already: nothing
     #expect(calls == ["dismiss", "dismiss", "record", "dismiss"] && island.phase == .rest)
 }
+
