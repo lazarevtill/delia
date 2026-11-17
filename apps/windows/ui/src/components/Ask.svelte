@@ -18,7 +18,10 @@
   let plannedFor = $state<string | null>(null);
   let asking = $state(false);
   let answer = $state<AskAnswer | null>(null);
-  let error = $state<string | null>(null);
+  // Why the plan cannot be read, and why the last question failed: kept apart, so a plan read again never hides a
+  // failed question.
+  let planError = $state<string | null>(null);
+  let sendError = $state<string | null>(null);
   let copied = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -38,11 +41,11 @@
       if (next !== null) {
         plan = next;
         plannedFor = asked;
-        error = null;
+        planError = null;
       }
     } catch (e) {
       plan = null;
-      error = String(e);
+      planError = String(e);
     }
   }
 
@@ -62,13 +65,13 @@
       return;
     }
     asking = true;
-    error = null;
+    sendError = null;
     answer = null;
     copied = false;
     try {
       answer = await invoke<AskAnswer>("ask_send", { question, calls: plan.calls });
     } catch (e) {
-      error = String(e);
+      sendError = String(e);
       void refresh();
     } finally {
       asking = false;
@@ -83,17 +86,19 @@
       await navigator.clipboard.writeText(answer.text);
       copied = true;
     } catch (e) {
-      error = String(e);
+      sendError = String(e);
     }
   }
 
   onMount(() => {
     void refresh();
-    // A call that finishes, or changes, while Home is open is named before it can go.
-    const stop = listen("notes-changed", () => void refresh());
+    // A call that finishes, changes or gets its summary while Home is open is named before it can go.
+    const stops = [listen("notes-changed", () => void refresh()), listen("summary-changed", () => void refresh())];
     return () => {
       clearTimeout(timer);
-      void stop.then((unlisten) => unlisten());
+      for (const stop of stops) {
+        void stop.then((unlisten) => unlisten());
+      }
     };
   });
 </script>
@@ -137,8 +142,11 @@
       <button type="button" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
     </div>
   {/if}
-  {#if error}
-    <p class="error" role="alert">{error}</p>
+  {#if planError}
+    <p class="error" role="alert">{planError}</p>
+  {/if}
+  {#if sendError}
+    <p class="error" role="alert">{sendError}</p>
   {/if}
 </section>
 
