@@ -1547,4 +1547,11 @@ enum S {
         let es = "Cuando se alcanza un límite, Delia borra primero el audio más antiguo, y tus notas y transcripciones siempre se quedan."
         return pick(en, ru, es)
     }
+
+    static func settingsRetentionUnknown() -> String {
+        let en = "Delia lost these choices, so it keeps all audio until you choose again."
+        let ru = "Delia потеряла этот выбор, поэтому хранит всё аудио, пока вы не выберете снова."
+        let es = "Delia perdió estas opciones, así que guarda todo el audio hasta que elijas de nuevo."
+        return pick(en, ru, es)
+    }
 }

@@ -10,10 +10,11 @@ struct RetentionChoices: Decodable { let budgetChoicesGb: [Int]; let keepDaysCho
 
 /// Recording R43: the sweep's budget, the one chosen else `defaultBytes`, and the start before which a ready note's audio
 /// goes, `keepAudioDays` before `nowMs`; a choice the config does not offer is none. While `settings.json` could not be
-/// read, nothing is swept, as the choices it holds may keep more than the defaults.
+/// read, or after one was set aside until the audio choices are saved again, nothing is swept, as the choices it held may
+/// keep more than the defaults.
 func retentionLimits(_ settings: MacSettings, readable: Bool, choices: RetentionChoices, defaultBytes: Int64,
                      nowMs: Int64) -> (budget: Int64, before: Int64?) {
-    guard readable else { return (.max, nil) }
+    guard readable, !settings.retentionUnknown else { return (.max, nil) }
     let gb = settings.audioBudgetGb.flatMap { choices.budgetChoicesGb.contains($0) ? Int64($0) : nil }
     let days = settings.keepAudioDays.flatMap { choices.keepDaysChoices.contains($0) ? Int64($0) : nil }
     return (gb.map { $0 << 30 } ?? defaultBytes, days.map { nowMs - $0 * 86_400_000 })
@@ -31,9 +32,10 @@ func retentionLimits(_ settings: MacSettings, readable: Bool, choices: Retention
 
 extension AppRuntime {
     /// Saved before it is taken, then the audio over the new limits goes at once; a choice that cannot be saved changes
-    /// nothing, and the answer is false.
+    /// nothing, and the answer is false. A saved choice makes the audio choices known again.
     func chooseRetention(_ change: (inout MacSettings) -> Void) async -> Bool {
-        do { try await appSettings.update(change) } catch { appLog.error("settings-save-failed"); return false }
+        do { try await appSettings.update { change(&$0); $0.retentionUnknown = false } }
+        catch { appLog.error("settings-save-failed"); return false }
         await recording.sweepAudio()
         return true
     }
@@ -57,6 +59,7 @@ struct AudioRetentionSection: View {
                 ForEach(choices.keepDaysChoices, id: \.self) { Text(S.settingsRetentionDaysCount(String($0))).tag(Int?.some($0)) }
             }
             Text(S.settingsRetentionKept()).font(.caption).foregroundStyle(.secondary)
+            if value.retentionUnknown { Text(S.settingsRetentionUnknown()).font(.caption) }
             if notSaved { Text(S.captureChoiceNotSaved()).font(.caption) }
         }
     }

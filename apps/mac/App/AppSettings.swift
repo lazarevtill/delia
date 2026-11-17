@@ -26,10 +26,13 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// no limit (recording R43); a value Settings does not offer counts as nil (`retentionLimits`).
     var audioBudgetGb: Int?
     var keepAudioDays: Int?
+    /// A file that could not be read was set aside, so the audio choices it held are unknown: nothing is swept until the
+    /// user saves them again in Settings (recording R43). Written at once, so a later launch keeps it.
+    var retentionUnknown = false
     init() {}
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
-        case detectMeetings, recordMeetings, audioBudgetGb, keepAudioDays
+        case detectMeetings, recordMeetings, audioBudgetGb, keepAudioDays, retentionUnknown
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -47,6 +50,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         // Not a whole number this version reads: the default, as on Windows, never a file set aside.
         audioBudgetGb = (try? c.decodeIfPresent(Int.self, forKey: .audioBudgetGb)) ?? nil
         keepAudioDays = (try? c.decodeIfPresent(Int.self, forKey: .keepAudioDays)) ?? nil
+        retentionUnknown = try c.decodeIfPresent(Bool.self, forKey: .retentionUnknown) ?? false
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -63,6 +67,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(recordMeetings, forKey: .recordMeetings)
         try c.encode(audioBudgetGb, forKey: .audioBudgetGb)
         try c.encode(keepAudioDays, forKey: .keepAudioDays)
+        if retentionUnknown { try c.encode(retentionUnknown, forKey: .retentionUnknown) }
     }
 }
 
@@ -101,6 +106,8 @@ struct MacSettings: Codable, Equatable, Sendable {
                         let code = errno
                         log.error("settings-quarantine \(code, privacy: .public)")
                         writable = false
+                    } else {
+                        loaded.retentionUnknown = true
                     }
                 }
             } catch {
@@ -109,6 +116,14 @@ struct MacSettings: Codable, Equatable, Sendable {
             }
         }
         value = loaded; self.writable = writable
+        // Before any sweep can read it: the defaults with the audio choices unknown, so no later launch sweeps by the
+        // defaults a broken file never chose.
+        if loaded.retentionUnknown {
+            Task {
+                await turn(); defer { done() }
+                do { try await disk.write(value, to: file) } catch { log.error("settings-keep-failed") }
+            }
+        }
     }
     private func turn() async {
         if !saving { saving = true; return }

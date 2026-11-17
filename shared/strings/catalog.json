@@ -3614,6 +3614,14 @@
         "mac"
       ]
     },
+    "settings.retention.unknown": {
+      "en": "Delia lost these choices, so it keeps all audio until you choose again.",
+      "ru": "Delia потеряла этот выбор, поэтому хранит всё аудио, пока вы не выберете снова.",
+      "es": "Delia perdió estas opciones, así que guarda todo el audio hasta que elijas de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.fillers": {
       "en": "Hide filler words in transcripts",
       "ru": "Скрывать слова-паразиты в расшифровках",

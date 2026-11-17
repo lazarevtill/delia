@@ -41,6 +41,33 @@ private func hasAudio(_ store: NoteStore, _ start: Int64) throws -> Bool {
     #expect(retentionLimits(settings, readable: true, choices: choices, defaultBytes: 99, nowMs: now) == (99, nil))
     settings.audioBudgetGb = 1; settings.keepAudioDays = 7
     #expect(retentionLimits(settings, readable: false, choices: choices, defaultBytes: 99, nowMs: now) == (.max, nil))
+    settings.retentionUnknown = true // a file set aside held choices nobody knows now
+    #expect(retentionLimits(settings, readable: true, choices: choices, defaultBytes: 99, nowMs: now) == (.max, nil))
+}
+
+// The user kept 100 GB, then `settings.json` broke in a field that has nothing to do with audio: the launch that sets it
+// aside, and the launches after, sweep nothing until the audio choices are saved again.
+// spec: recording R28 R43
+@MainActor @Test(.timeLimit(.minutes(1))) func afterTheSettingsWereSetAsideNothingIsSweptUntilTheAudioChoicesAreSavedAgain() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    try Data(#"{"version": 1, "launchAtLoginRegistered": "broken", "audioBudgetGb": 100}"#.utf8).write(to: file)
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+    let old = nowMs() - 40 * day
+    try await note(store, start: old, .ready)
+    // Over the 2 GB default; sparse, so it takes no room.
+    let wav = try FileHandle(forWritingTo: store.folder(String(old)).appending(path: "mic.wav"))
+    try wav.truncate(atOffset: 3 << 30); try wav.close()
+    try await runtime.recording.launch()
+    #expect(try hasAudio(store, old) && FileManager.default.fileExists(atPath: file.path + ".bad"))
+    for _ in 0..<200 where !((try? String(contentsOf: file, encoding: .utf8))?.contains("retentionUnknown\" : true") ?? false) {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    let relaunched = try AppRuntime(dir: dir, reconcileModels: false)
+    try await relaunched.recording.launch()
+    #expect(try hasAudio(store, old))
+    #expect(await relaunched.chooseRetention { $0.audioBudgetGb = 1 })
+    #expect(try !hasAudio(store, old) && !relaunched.appSettings.value.retentionUnknown)
 }
 
 // spec: recording R43
