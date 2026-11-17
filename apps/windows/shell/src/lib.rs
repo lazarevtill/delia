@@ -84,6 +84,7 @@ pub fn run() {
             summary::summary_key_clear,
             summary::summary_engines,
             summary::summary_engine_choose,
+            summary::summary_open_mail,
             templates::summary_templates,
             templates::summary_template_add,
             templates::summary_template_edit,
