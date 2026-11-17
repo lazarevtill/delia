@@ -15,6 +15,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import StepList from "../lib/StepList.svelte";
+  import CalendarSettings from "../components/CalendarSettings.svelte";
   import McpServer from "../components/McpServer.svelte";
   import SummaryEngines from "../components/SummaryEngines.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
@@ -297,6 +298,9 @@
   {#if shortcut !== null && !shortcut.registered && !capturing}
     <p class="error" role="alert">{S.settingsShortcutTaken(shortcut.combination)}</p>
   {/if}
+</section>
+<section>
+  <CalendarSettings />
 </section>
 <section>
   <SummaryEngines />

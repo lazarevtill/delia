@@ -1308,4 +1308,74 @@ export const S = {
     const ru = "Delia ещё отключает календарь. Попробуйте ещё раз через минуту.";
     return pick(en, ru);
   },
+  calendarHeading(): string {
+    const en = "Calendar";
+    const ru = "Календарь";
+    return pick(en, ru);
+  },
+  calendarDetail(): string {
+    const en = "Delia reads the events of your Google Calendar. It can only read them, and it sends Google nothing about your calls.";
+    const ru = "Delia читает события вашего Google Календаря. Она может только читать их и ничего не отправляет Google о ваших звонках.";
+    return pick(en, ru);
+  },
+  calendarClientHelp(): string {
+    const en = "Delia signs in with your own Google client. In the Google Cloud console, turn on the Google Calendar API, create an OAuth client of the Desktop app type, then paste its ID and secret here.";
+    const ru = "Delia входит через ваш собственный клиент Google. В консоли Google Cloud включите Google Calendar API, создайте OAuth-клиент типа Desktop app («Приложение для компьютера») и вставьте сюда его ID и секрет.";
+    return pick(en, ru);
+  },
+  calendarClientId(): string {
+    const en = "Client ID";
+    const ru = "ID клиента";
+    return pick(en, ru);
+  },
+  calendarClientSecret(): string {
+    const en = "Client secret";
+    const ru = "Секрет клиента";
+    return pick(en, ru);
+  },
+  calendarSaveClient(): string {
+    const en = "Save client";
+    const ru = "Сохранить клиент";
+    return pick(en, ru);
+  },
+  calendarClient(a0: string): string {
+    const en = "Client: {0}";
+    const ru = "Клиент: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  calendarRemoveClient(): string {
+    const en = "Remove client";
+    const ru = "Удалить клиент";
+    return pick(en, ru);
+  },
+  calendarConnect(): string {
+    const en = "Connect Google Calendar";
+    const ru = "Подключить Google Календарь";
+    return pick(en, ru);
+  },
+  calendarSigningIn(): string {
+    const en = "Finish signing in in your browser.";
+    const ru = "Завершите вход в браузере.";
+    return pick(en, ru);
+  },
+  calendarCancel(): string {
+    const en = "Cancel";
+    const ru = "Отменить";
+    return pick(en, ru);
+  },
+  calendarConnected(): string {
+    const en = "Google Calendar is connected.";
+    const ru = "Google Календарь подключён.";
+    return pick(en, ru);
+  },
+  calendarDisconnect(): string {
+    const en = "Disconnect";
+    const ru = "Отключить";
+    return pick(en, ru);
+  },
+  calendarDisconnecting(): string {
+    const en = "Disconnecting the calendar…";
+    const ru = "Календарь отключается…";
+    return pick(en, ru);
+  },
 };
