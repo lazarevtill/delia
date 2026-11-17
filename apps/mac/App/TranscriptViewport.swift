@@ -53,6 +53,9 @@ import Observation
     func close() {
         noteID = nil; pending = nil; awaitingLayout = nil; requestedY = nil; requestedBottom = false
     }
+    /// Lines came or went throughout the transcript, as filler words shown or hidden (fillers R2): every frame may be from the
+    /// layout before, so they are dropped and a restore goes by estimate until the rows measure again.
+    func relaidOut() { frames = [:]; measured = [:] }
     /// New lines: stale frames of ids that are gone are pruned, so a replaced live id never anchors a restore.
     func lines(_ lines: [NoteLine]) {
         times = Dictionary(lines.map { ($0.id, $0.startMs) }, uniquingKeysWith: { a, _ in a })
@@ -63,6 +66,8 @@ import Observation
     func rowFrame(_ id: String, _ frame: CGRect) {
         guard times[id] != nil else { return }
         frames[id] = frame; measured[id] = restoreGeneration
+        // The reader's row follows the rows' newest measurements, also with no scroll, as after `relaidOut`.
+        firstVisibleID = topRow(visible)?.key
         if case .anchor(let anchored, let offset)? = pending, anchored == id {
             // The anchored row measured in this restore's generation: the exact position, from its newest measurement,
             // as the lazy stack can report a row first where it only passes through. `pending` stays until the view's
@@ -112,10 +117,7 @@ import Observation
         atBottom = self.contentHeight <= rect.maxY + 4 || order.last.flatMap { frames[$0] }.map { $0.maxY <= rect.maxY + 4 } == true
         if requestedBottom && !atBottom { scroll(.greatestFiniteMagnitude) }
         reviseEstimate()
-        // The row at the top edge: the lowest top at or above it, so a row still holding a taller measurement from a
-        // narrower layout never takes the edge from the row really there; else the first row below the edge.
-        let shown = frames.filter { $0.value.maxY > rect.minY && $0.value.minY < rect.maxY }
-        let first = shown.filter { $0.value.minY <= rect.minY }.max { $0.value.minY < $1.value.minY } ?? shown.min { $0.value.minY < $1.value.minY }
+        let first = topRow(rect)
         firstVisibleID = first?.key
         // A pending restore completes from a geometry pass only with the row's frame of this generation, never a stale
         // one: no scroll when the position already matches (or the view is at its end and cannot go further), else
@@ -127,6 +129,12 @@ import Observation
         }
         // The saved anchor stays until a restoration has completed.
         if pending == nil, let first, let id = noteID { anchors[id] = ViewportAnchor(timeMs: times[first.key] ?? 0, offset: Double(rect.minY - first.value.minY)) }
+    }
+    /// The row at the top edge: the lowest top at or above it, so a row still holding a taller measurement from a narrower
+    /// layout never takes the edge from the row really there; else the first row below the edge.
+    private func topRow(_ rect: CGRect) -> (key: String, value: CGRect)? {
+        let shown = frames.filter { $0.value.maxY > rect.minY && $0.value.minY < rect.maxY }
+        return shown.filter { $0.value.minY <= rect.minY }.max { $0.value.minY < $1.value.minY } ?? shown.min { $0.value.minY < $1.value.minY }
     }
     /// After a model update: bottom follows at once; an anchor waits for its row's frame of this generation.
     func restore(_ action: FollowAction, lines: [NoteLine]) {
@@ -145,4 +153,20 @@ import Observation
         case .none: pending = nil; awaitingLayout = nil
         }
     }
+}
+
+/// A restore anchored on a line the transcript does not show, as one of filler words alone (fillers R2), moves to the
+/// nearest line it shows: the next one in the transcript, else the one before, at its top. A line in neither is none.
+func shownFollow(_ action: FollowAction, shown: [NoteLine], all: [NoteLine]) -> FollowAction {
+    guard case .anchor(let id, _) = action, !shown.contains(where: { $0.id == id }) else { return action }
+    guard let at = all.firstIndex(where: { $0.id == id }) else { return .none }
+    let ids = Set(shown.map(\.id))
+    let line = all[(at + 1)...].first { ids.contains($0.id) } ?? all[..<at].last { ids.contains($0.id) }
+    return line.map { .anchor(lineID: $0.id, offset: 0) } ?? .none
+}
+
+/// The part of the transcript's visible rect the reader sees: below the bars over its top, as Speaker insights' (insights
+/// R2), so the reader's place is a line they can see, saved and restored in the same space.
+func unobscured(_ visible: CGRect, top: CGFloat) -> CGRect {
+    CGRect(x: visible.minX, y: visible.minY + top, width: visible.width, height: max(0, visible.height - top))
 }

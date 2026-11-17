@@ -77,15 +77,27 @@ struct TranscriptView: View {
                 if current { viewport.viewport(viewport.visible, contentHeight: $0.height) }
             }
         }
-        .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, rect in
+        .onScrollGeometryChange(for: CGRect.self) { unobscured($0.visibleRect, top: $0.contentInsets.top) } action: { _, rect in
             scroller.seen(rect.minY)
             guard current else { return }
             viewport.scroll = scroller.request // the view reporting geometry is the one on screen
             if let target = scroller.target, abs(rect.minY - target) <= 1 { viewport.applied(at: rect.minY); scroller.target = nil }
             viewport.viewport(rect, contentHeight: viewport.contentHeight); publishAnchor()
         }
-        .onChange(of: model.followRevision) { viewport.restore(model.follow, lines: lines) }
+        .onChange(of: model.followRevision) { viewport.restore(shownFollow(model.follow, shown: lines, all: model.lines), lines: lines) }
         .onChange(of: lines.map(\.id)) { viewport.lines(lines) }
+        // A saved change of Hide filler words keeps the reader at their line's time and offset (fillers R2): the place is
+        // taken now, before the new rows are laid out, and restored once they are, as the lazy stack moves the reader's row
+        // only then; every frame from before is dropped, so the restore goes by estimate until the rows measure again.
+        .onChange(of: fillers != nil) {
+            let atBottom = viewport.atBottom, anchor = viewport.anchor
+            DispatchQueue.main.async {
+                guard current else { return }
+                let lines = shownLines(self.fillers)
+                viewport.relaidOut()
+                viewport.restore(followAction(wasAtBottom: atBottom, anchor: anchor, lines: lines), lines: lines)
+            }
+        }
         // No animation: the reader's place moves only as far as it must, which also honours Reduce Motion.
         .safeAreaInset(edge: .bottom) {
             if !viewport.atBottom, runtime.feed.summary?.noteID == noteID {
@@ -141,10 +153,15 @@ struct TranscriptView: View {
         let atBottom = viewport.atBottom, first = viewport.firstVisibleID
         let offset = first.flatMap { viewport.frames[$0] }.map { Double(viewport.visible.minY - $0.minY) }
         change()
+        restorePlace(atBottom: atBottom, first: first, offset: offset)
+    }
+    /// The reader's place from before a change, restored among the lines shown after it: a line no longer shown, as one
+    /// edited down to filler words, gives its place to the nearest one shown (fillers R2).
+    private func restorePlace(atBottom: Bool, first: String?, offset: Double?) {
         guard current else { return }
         let lines = shownLines(fillers)
         if atBottom { viewport.restore(.bottom, lines: lines) }
-        else if let first, let offset { viewport.restore(.anchor(lineID: first, offset: offset), lines: lines) }
+        else if let first, let offset { viewport.restore(shownFollow(.anchor(lineID: first, offset: offset), shown: lines, all: model.lines), lines: lines) }
     }
     /// The AppKit scroll view SwiftUI hosts the transcript in. A restore scrolls it directly: a SwiftUI scroll position
     /// asked for while the rows move can be dropped, and its own write-back can move the view.

@@ -412,6 +412,25 @@ import Testing
     #expect(v.pending == nil && v.anchor == kept && abs(y - (tops[700] + 12)) <= 1 && passes < 10, "\(passes) passes, at \(y)")
 }
 
+// spec: recording R34 fillers R2: a restore anchored on a line the transcript no longer shows moves to the next line shown, else
+// the one before, at its top; a line still shown, the bottom and none stay as they are, and a line gone altogether is none
+@MainActor @Test func aRestoreOnAHiddenLineMovesToTheNearestShownLine() {
+    let all = (0..<5).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 500), text: "Line \($0)") }
+    let shown = all.filter { $0.id != "l2" && $0.id != "l4" }
+    #expect(shownFollow(.anchor(lineID: "l2", offset: 12), shown: shown, all: all) == .anchor(lineID: "l3", offset: 0))
+    #expect(shownFollow(.anchor(lineID: "l4", offset: 12), shown: shown, all: all) == .anchor(lineID: "l3", offset: 0))
+    #expect(shownFollow(.anchor(lineID: "l1", offset: 12), shown: shown, all: all) == .anchor(lineID: "l1", offset: 12))
+    #expect(shownFollow(.anchor(lineID: "gone", offset: 12), shown: shown, all: all) == FollowAction.none)
+    #expect(shownFollow(.bottom, shown: shown, all: all) == .bottom && shownFollow(.none, shown: [], all: all) == FollowAction.none)
+}
+
+// spec: recording R34 insights R2: the reader's place is measured in the part of the transcript no bar covers, as Speaker
+// insights' over its top
+@MainActor @Test func theReadersViewportStartsBelowTheBarsOverTheTranscript() {
+    #expect(unobscured(CGRect(x: 0, y: -40, width: 300, height: 500), top: 120) == CGRect(x: 0, y: 80, width: 300, height: 380))
+    #expect(unobscured(CGRect(x: 0, y: 10, width: 300, height: 100), top: 140) == CGRect(x: 0, y: 150, width: 300, height: 0))
+}
+
 // spec: note R4 R11: export waits for the My notes save; typing then exporting at once exports the new text
 @MainActor @Test(.timeLimit(.minutes(1))) func exportAfterTypingWaitsForTheSaveAndExportsTheNewText() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
