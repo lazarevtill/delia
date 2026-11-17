@@ -4,7 +4,7 @@
 
 use crate::notes::NotesState;
 use crate::strings::s;
-use delia_store::settings::save_settings;
+use delia_store::settings::{mcp_server_on, save_settings};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -37,11 +37,11 @@ pub struct McpView {
     json: String,
 }
 
-/// R1: the switch as saved, and the setup texts.
+/// R1: the switch as the server reads it from `settings.json`, also in a launch that could not read the file and so
+/// holds the defaults, and the setup texts.
 #[tauri::command(async)]
 pub fn mcp_get(state: tauri::State<NotesState>) -> Result<McpView, String> {
-    let on = state.settings.lock().unwrap().mcp_server;
-    view(on)
+    view(mcp_server_on(state.data_dir.root()))
 }
 
 /// R1: the switch, saved first and only then taken, so a choice that cannot be saved changes nothing (recording

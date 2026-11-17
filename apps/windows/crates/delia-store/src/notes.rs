@@ -22,6 +22,9 @@ pub struct NoteStore {
 pub struct Listing {
     pub notes: Vec<NoteHeader>,
     pub unreadable: Vec<String>,
+    /// Why the notes folder itself could not be read, for the caller to log or answer; the store logs nothing, as the
+    /// local MCP server reads with it (mcp R2).
+    pub folder_error: Option<io::Error>,
 }
 
 impl NoteStore {
@@ -83,12 +86,13 @@ impl NoteStore {
         let mut listing = Listing {
             notes: Vec::new(),
             unreadable: Vec::new(),
+            folder_error: None,
         };
         let entries = match fs::read_dir(&self.root) {
             Ok(entries) => entries,
             Err(e) => {
-                delia_core::log::log("could not read the notes folder", &[("error", &e)]);
                 listing.unreadable.push(self.root.display().to_string());
+                listing.folder_error = Some(e);
                 return listing;
             }
         };

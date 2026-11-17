@@ -321,12 +321,16 @@
               {
                 "name": "read_call",
                 "title": "Read a call",
-                "description": "One ready call, by the id list_calls or search_calls gave, as Markdown: its title, start, length and speakers, the user's notes, its summary and its transcript.",
+                "description": "One ready call, by the id list_calls or search_calls gave, as Markdown: its title, start, length and speakers, the user's notes, its summary and its transcript. A long call comes in parts; each part says which part to read next.",
                 "inputSchema": {
                   "type": "object",
                   "properties": {
                     "id": {
                       "type": "string"
+                    },
+                    "part": {
+                      "type": "integer",
+                      "minimum": 1
                     }
                   },
                   "required": [
@@ -583,12 +587,16 @@
               {
                 "name": "read_call",
                 "title": "Read a call",
-                "description": "One ready call, by the id list_calls or search_calls gave, as Markdown: its title, start, length and speakers, the user's notes, its summary and its transcript.",
+                "description": "One ready call, by the id list_calls or search_calls gave, as Markdown: its title, start, length and speakers, the user's notes, its summary and its transcript. A long call comes in parts; each part says which part to read next.",
                 "inputSchema": {
                   "type": "object",
                   "properties": {
                     "id": {
                       "type": "string"
+                    },
+                    "part": {
+                      "type": "integer",
+                      "minimum": 1
                     }
                   },
                   "required": [
@@ -1528,6 +1536,54 @@
               "io.modelcontextprotocol/clientCapabilities": {}
             }
           }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "method": "tools/call",
+          "params": {
+            "name": "read_call",
+            "arguments": {
+              "id": "1762070400000",
+              "part": 1
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "method": "tools/call",
+          "params": {
+            "name": "read_call",
+            "arguments": {
+              "id": "1762070400000",
+              "part": 2
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "method": "tools/call",
+          "params": {
+            "name": "read_call",
+            "arguments": {
+              "id": "1762070400000",
+              "part": 0
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
         }
       ],
       "replies": [
@@ -1602,6 +1658,69 @@
               {
                 "type": "text",
                 "text": "No ready call has the id 999."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "# Release planning\n\n_2025-11-02 11:00 · 63 min_\n\n_Me, Person 2, Person 3_\n\n## My notes\n\nRelease on Friday 🚀\nСпросить про \"beta\" в C:\\delia\n\n## Summary\n\n### Summary\nShip the release on **Friday**.\n\n### Action items\n- [ ] Me: send the build to QA\nContext xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx budget yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n## Transcript\n\n**Person 2** (1:15): Ставим релиз на пятницу.\n\n**Me** (1:21): The \"beta\" build is in C:\\delia now.\n\n**Person 3** (10:00): Paste it as name\tvalue\u0001\b\f\u001f then.\n\n**Me** (1:02:05): Thanks, everyone.\n"
+              }
+            ],
+            "isError": false,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "This call has no part 2; it has 1."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "These arguments do not match the tool's input schema."
               }
             ],
             "isError": true,

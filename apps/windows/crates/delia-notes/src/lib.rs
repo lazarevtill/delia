@@ -584,6 +584,9 @@ impl Notes {
         open: Open,
     ) -> Notes {
         let listing = store.list();
+        if let Some(e) = &listing.folder_error {
+            log("could not read the notes folder", &[("error", e)]);
+        }
         let mut unreadable = listing.unreadable.len();
         let mut queued = Vec::new();
         let mut kept = Vec::new();
