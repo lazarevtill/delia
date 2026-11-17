@@ -124,9 +124,11 @@ struct Run {
 }
 
 static RUNS: LazyLock<Mutex<HashMap<String, Run>>> = LazyLock::new(Mutex::default);
-/// Note R17: whether a run of the note goes on, so the note is not moved away under it.
-pub(crate) fn running(id: &str) -> bool {
-    RUNS.lock().unwrap().contains_key(id)
+/// Note R17: `act`, the note's move away, only while no run of it goes on, with the runs held meanwhile, so none starts
+/// until the move is done; a run that starts after it finds no note (`start`). `None` when a run goes on.
+pub(crate) fn unless_running<T>(id: &str, act: impl FnOnce() -> T) -> Option<T> {
+    let runs = RUNS.lock().unwrap();
+    (!runs.contains_key(id)).then(act)
 }
 
 /// R14: why a note's last run wrote nothing, until its next run starts; memory only.
@@ -259,6 +261,11 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
                 committing: false,
             },
         );
+    }
+    // Note R17: a note moved away while this run was admitted is gone now; its run sends nothing.
+    if state.notes.note_status(&id).is_none() {
+        RUNS.lock().unwrap().remove(&id);
+        return Err(s::notes_error_gone());
     }
     FAILED.lock().unwrap().remove(&id);
     let worker = app.clone();
@@ -757,6 +764,26 @@ mod tests {
         assert!(!may_commit("test-no-run"));
         RUNS.lock().unwrap().remove("test-cancel-first");
         RUNS.lock().unwrap().remove("test-commit-first");
+    }
+
+    // spec: note R17
+    #[test]
+    fn a_note_moves_away_only_while_no_run_of_it_goes_on() {
+        RUNS.lock().unwrap().insert(
+            "test-trash-running".into(),
+            Run {
+                kind: "summary".into(),
+                cancel: Default::default(),
+                committing: false,
+            },
+        );
+        assert_eq!(super::unless_running("test-trash-running", || 1), None);
+        RUNS.lock().unwrap().remove("test-trash-running");
+        // While the move runs, the runs are held, so no run is admitted until it is done.
+        assert_eq!(
+            super::unless_running("test-trash-idle", || RUNS.try_lock().is_err()),
+            Some(true)
+        );
     }
 
     // spec: summary R14

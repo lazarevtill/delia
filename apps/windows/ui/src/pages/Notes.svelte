@@ -27,6 +27,7 @@
   } from "../lib/notes.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
+  import { noteOf } from "../lib/view.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
   import MyNotes, { myNotes } from "../components/MyNotes.svelte";
@@ -110,10 +111,11 @@
 
   // Note R17: the note goes to the Recycle Bin; the page then shows the next note in the list, else the one before.
   function trash(id: string) {
-    const next = afterTrash(list.notes, id);
+    const notes = list.notes;
     void act(async () => {
       await invoke("notes_trash", { id });
       trashing = null;
+      const next = afterTrash(notes, id, noteOf(new URL(location.href)));
       if (next !== null) {
         onSelect(next);
       }
