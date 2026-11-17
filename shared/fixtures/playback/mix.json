@@ -1,0 +1,250 @@
+{
+  "rules": [
+    "R1",
+    "R4"
+  ],
+  "sampleRate": 16000,
+  "mixes": [
+    {
+      "name": "each sample is the two tracks' sum, and the longer track sets the length",
+      "mic": [
+        8191,
+        8191,
+        24575,
+        0
+      ],
+      "system": [
+        8191,
+        -8191,
+        24575
+      ],
+      "mixed": [
+        16382,
+        0,
+        32767,
+        0
+      ]
+    },
+    {
+      "name": "the sum is held within full scale at the bottom too",
+      "mic": [
+        -30000,
+        30000
+      ],
+      "system": [
+        -30000,
+        30000
+      ],
+      "mixed": [
+        -32768,
+        32767
+      ]
+    },
+    {
+      "name": "a missing track is silence",
+      "mic": null,
+      "system": [
+        100,
+        -100,
+        5
+      ],
+      "mixed": [
+        100,
+        -100,
+        5
+      ]
+    },
+    {
+      "name": "no track is no sound",
+      "mic": null,
+      "system": null,
+      "mixed": []
+    }
+  ],
+  "clips": [
+    {
+      "name": "a clip is the mix from its start to its end, 16 samples a millisecond",
+      "mic": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48
+      ],
+      "system": null,
+      "startMs": 1,
+      "endMs": 2,
+      "samples": [
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32
+      ]
+    },
+    {
+      "name": "a clip that runs past the end stops at it",
+      "mic": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "system": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "startMs": 1,
+      "endMs": 5,
+      "samples": [
+        18,
+        19,
+        19,
+        20
+      ]
+    },
+    {
+      "name": "an empty clip is a WAV with no samples",
+      "mic": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48
+      ],
+      "system": null,
+      "startMs": 0,
+      "endMs": 0,
+      "samples": []
+    }
+  ]
+}
