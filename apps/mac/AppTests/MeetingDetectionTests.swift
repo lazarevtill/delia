@@ -350,6 +350,24 @@ final class TestSleeper: @unchecked Sendable {
     #expect(island.prompt == rig.detection.offer && island.prompt?.app == "Chrome")
 }
 
+// A click on Record is the user's choice: on a prompt a newer offer replaced before the island showed it, it records the
+// app the prompt showed, which owns the recording, as a Record clicked after the app let go does (R5).
+// spec: detection R4 R5
+@MainActor @Test(.timeLimit(.minutes(1))) func recordOnAReplacedPromptRecordsTheShownApp() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let (island, _, rig, gate) = try await replacedBeforeShown()
+    defer { island.hide() }
+    island.answerPrompt(record: true)
+    try await rig.settled()
+    #expect(rig.recorder.starts == ["Zoom"] && island.prompt == nil && rig.detection.offer == nil, "Chrome's offer goes with the recording")
+    gate.release()
+    #expect(island.prompt == nil)
+    // Zoom's episode ends: its recording stops.
+    try await rig.holding(["com.google.Chrome.helper"], at: 12000)
+    try await rig.timer(at: 32000)
+    #expect(rig.recorder.stops == 1)
+}
+
 private func recordingConfig() throws -> CaptureConfig {
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "shared/config/recording.json"))) as? [String: Any])

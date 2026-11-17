@@ -65,11 +65,11 @@ typealias StartMicrophoneWatch = @MainActor (@escaping @Sendable ([String]?) -> 
         stopWatch = watch { told in Task { @MainActor [weak self] in self?.watched(told, token) } }
         followRecording(token)
     }
-    /// The prompt's Record (R5): the offered app's recording, which then belongs to it; only for the offer still open.
+    /// The prompt's Record (R5): the shown app's recording, which then belongs to it. A click is the user's choice, so it
+    /// records the app the prompt showed also when a newer offer replaced it before the island showed that one.
     func record(_ offered: MeetingOffer) {
-        guard offer == offered else { return }
-        offer = nil
-        if let id = start(offered.app) { detector.own(offered.app, recording: id) }
+        if offer == offered { offer = nil }
+        if let id = start(offered.app), on { detector.own(offered.app, recording: id) }
     }
     /// The prompt's Not now, also its time up; only for the offer still open.
     func dismiss(_ offered: MeetingOffer) { if offer == offered { offer = nil } }
