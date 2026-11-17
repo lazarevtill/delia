@@ -72,6 +72,7 @@ Anti-goals: Delia fails even if it works when any of these happens.
 - **Spanish:** transcribed by the same multilingual model (§7.8).
 - **NPU on Windows** through OpenVINO, accepted by a tolerance rule (§7.8).
 - **Interface languages:** English and Russian until the first release.
+- **Bluedot's paid features** (2026-11-17): everything Bluedot's paid plans offer that a local, single-user app can do comes to Delia (`plans/2026-11-17-bluedot-parity.md`).
 
 **Structure:**
 - Two native apps: Swift on the Mac, Tauri on Windows. They share specs, strings and data (§4), and nothing else.
