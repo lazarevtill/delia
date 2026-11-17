@@ -1,5 +1,5 @@
 // Spec: docs/specs/note.md
-//! The Markdown export of a note (R4).
+//! The Markdown export of a note (R4), with its summary (docs/specs/summary.md R17).
 
 use crate::note::Note;
 
@@ -8,10 +8,11 @@ pub struct MarkdownLabels<'a> {
     pub transcript: &'a str,
     pub minutes: &'a str,
     pub my_notes: &'a str,
+    pub summary: &'a str,
 }
 
-/// The note as Markdown, exactly as the algorithm in the spec builds it.
-pub fn markdown(note: &Note, labels: &MarkdownLabels) -> String {
+/// The note as Markdown, exactly as the algorithm in the spec builds it, with the note's saved summary when it has one.
+pub fn markdown(note: &Note, summary: Option<&str>, labels: &MarkdownLabels) -> String {
     let end = note.end_ms.unwrap_or(note.start_ms);
     // i128: a hand-edited file can hold any two i64 times, and their difference must not overflow.
     let minutes = ((end as i128 - note.start_ms as i128 + 30_000) / 60_000).max(1);
@@ -26,6 +27,9 @@ pub fn markdown(note: &Note, labels: &MarkdownLabels) -> String {
     out += "\n";
     if let Some(text) = trimmed_notes(&note.my_notes) {
         out += &format!("\n## {}\n\n{text}\n", labels.my_notes);
+    }
+    if let Some(text) = summary.and_then(trimmed_notes) {
+        out += &format!("\n## {}\n\n{}\n", labels.summary, nested(text));
     }
     if !note.lines.is_empty() {
         let lines: Vec<String> = note
@@ -54,6 +58,32 @@ pub(crate) fn trimmed_notes(notes: &str) -> Option<&str> {
     Some(notes[from..].trim_end())
 }
 
+/// The summary with its headings moved down so the shallowest is the third level, under the export's own section,
+/// and none past the sixth (summary R17). A heading is a line that is, after its indent, one to six `#` and whitespace,
+/// as the note page reads it (summary R16).
+fn nested(text: &str) -> String {
+    let level = |line: &str| {
+        let rest = line.trim_start();
+        let n = rest.chars().take_while(|&c| c == '#').count();
+        ((1..=6).contains(&n) && rest[n..].starts_with(char::is_whitespace)).then_some(n)
+    };
+    let more = match text.split('\n').filter_map(level).min() {
+        Some(shallowest) if shallowest < 3 => 3 - shallowest,
+        _ => return text.to_owned(),
+    };
+    text.split('\n')
+        .map(|line| match level(line) {
+            Some(n) => {
+                let indent = line.len() - line.trim_start().len();
+                let added = "#".repeat((n + more).min(6) - n);
+                format!("{}{added}{}", &line[..indent], &line[indent..])
+            }
+            None => line.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// `m:ss`, or `h:mm:ss` from one hour on: a line's start in the export, and the elapsed time in the tray menu.
 pub fn clock(ms: u64) -> String {
     let s = ms / 1000;
@@ -73,6 +103,7 @@ mod tests {
         transcript: "Transcript ",
         minutes: "min",
         my_notes: "My notes ",
+        summary: "Summary",
     };
 
     fn plan() -> Note {
@@ -110,7 +141,7 @@ mod tests {
     #[test]
     fn no_exported_line_ends_in_whitespace() {
         assert_eq!(
-            markdown(&plan(), &LABELS),
+            markdown(&plan(), None, &LABELS),
             format!("# Plan\n\n_2025-11-03 10:00 · 1 min_\n\n_Me_\n\n{TRANSCRIPT}")
         );
     }
@@ -123,14 +154,14 @@ mod tests {
         for blank in ["", " ", "\n\n", " \t\n\u{a0}\n "] {
             note.my_notes = blank.to_string();
             assert_eq!(
-                markdown(&note, &LABELS),
+                markdown(&note, None, &LABELS),
                 format!("{head}{TRANSCRIPT}"),
                 "{blank:?}"
             );
         }
         note.my_notes = "\n \n  - indented 😀 \n\n\nПривет\t\n\n".to_string();
         assert_eq!(
-            markdown(&note, &LABELS),
+            markdown(&note, None, &LABELS),
             format!("{head}## My notes\n\n  - indented 😀\n\n\nПривет\n\n{TRANSCRIPT}")
         );
 
@@ -139,7 +170,7 @@ mod tests {
         note.speakers.clear();
         note.my_notes = "Agenda".to_string();
         assert_eq!(
-            markdown(&note, &LABELS),
+            markdown(&note, None, &LABELS),
             "# Plan\n\n_2025-11-03 10:00 · 1 min_\n\n## My notes\n\nAgenda\n"
         );
     }

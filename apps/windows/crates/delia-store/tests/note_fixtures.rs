@@ -124,8 +124,9 @@ fn export_fixtures_match() {
             transcript: case["labels"]["transcript"].as_str().unwrap(),
             minutes: case["labels"]["minutes"].as_str().unwrap(),
             my_notes: case["labels"]["myNotes"].as_str().unwrap(),
+            summary: "", // a note with no summary has no summary section (summary R17)
         };
         let expected = std::fs::read_to_string(path("markdown")).unwrap();
-        assert_eq!(markdown(&note, &labels), expected, "{name}");
+        assert_eq!(markdown(&note, None, &labels), expected, "{name}");
     }
 }

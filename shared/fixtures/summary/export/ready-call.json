@@ -1,0 +1,14 @@
+{
+  "rules": [
+    "R17"
+  ],
+  "note": "../note/valid/ready-call.json",
+  "summary": "\n\n## Summary  \nShip the release on **Friday**.\n#release stays\n\n## Action items\n- [ ] Me: send the build to QA\n- [x] Person 2: book the room\t\n\n",
+  "labels": {
+    "transcript": "Transcript",
+    "minutes": "min",
+    "myNotes": "My notes",
+    "summary": "Summary"
+  },
+  "markdown": "export/ready-call.md"
+}

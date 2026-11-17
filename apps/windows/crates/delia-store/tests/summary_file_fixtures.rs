@@ -1,6 +1,8 @@
 // Spec: docs/specs/summary.md
-// Replays shared/fixtures/summary/file/ through a note's summary file.
+// Replays shared/fixtures/summary/file/ through a note's summary file, and summary/export/ through the Markdown export.
 
+use delia_core::markdown::{MarkdownLabels, markdown};
+use delia_store::note_file::parse_note;
 use delia_store::notes::NoteStore;
 use delia_store::summary_file::{Answer, Loaded, Summary, SummaryFile};
 use std::fs;
@@ -148,4 +150,42 @@ fn a_save_the_reader_would_reject_is_refused_and_the_earlier_file_stays() {
     let refused = s.store.save_summary(&s.id, &file);
     assert_eq!(refused.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
     assert_eq!(fs::read(s.file()).unwrap(), good, "the earlier file stays");
+}
+
+// spec: summary R17
+#[test]
+fn export_fixtures_match() {
+    let area = fixtures().join("..");
+    let mut cases: Vec<_> = fs::read_dir(area.join("export"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    cases.sort();
+    assert!(!cases.is_empty(), "no export fixture");
+    for path in cases {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let case: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let file = |key: &str| {
+            area.join(
+                case[key]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{name}: {key}")),
+            )
+        };
+        let note = parse_note(&fs::read(file("note")).unwrap()).unwrap();
+        let label = |key: &str| case["labels"][key].as_str().unwrap();
+        let labels = MarkdownLabels {
+            transcript: label("transcript"),
+            minutes: label("minutes"),
+            my_notes: label("myNotes"),
+            summary: label("summary"),
+        };
+        let expected = fs::read_to_string(file("markdown")).unwrap();
+        assert_eq!(
+            markdown(&note, case["summary"].as_str(), &labels),
+            expected,
+            "{name}"
+        );
+    }
 }

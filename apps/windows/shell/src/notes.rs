@@ -17,6 +17,7 @@ use delia_store::DataDir;
 use delia_store::note_file::write_note;
 use delia_store::notes::NoteStore;
 use delia_store::settings::{Settings, load_settings};
+use delia_store::summary_file::Loaded;
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -411,6 +412,8 @@ pub async fn notes_export(
     id: String,
 ) -> Result<Option<String>, String> {
     let notes = Arc::clone(&state.notes);
+    let store =
+        NoteStore::open(&state.data_dir).map_err(|e| s::notes_error_export(&e.to_string()))?;
     let owner = app
         .get_webview_window("main")
         .and_then(|window| window.hwnd().ok())
@@ -424,8 +427,11 @@ pub async fn notes_export(
             transcript: &s::export_transcript(),
             minutes: &s::export_minutes(),
             my_notes: &s::export_my_notes(),
+            summary: &s::export_summary(),
         };
-        let text = delia_core::markdown::markdown(&note, &labels);
+        let summary =
+            saved_summary(&store, &id).map_err(|e| s::notes_error_export(&e.to_string()))?;
+        let text = delia_core::markdown::markdown(&note, summary.as_deref(), &labels);
         let name = export_file_name(&note.title);
         let chosen = export::choose_path(owner, &name, &s::notes_action_export())
             .map_err(|e| s::notes_error_export(&e))?;
@@ -433,6 +439,14 @@ pub async fn notes_export(
     })
     .await
     .map_err(join_error)?
+}
+
+/// Summary R17: the note's saved summary for its export; none when it has none or a newer version wrote its file.
+fn saved_summary(store: &NoteStore, id: &str) -> std::io::Result<Option<String>> {
+    Ok(match store.load_summary(id)? {
+        Loaded::File(file) => file.summary.map(|summary| summary.text),
+        Loaded::None | Loaded::Newer => None,
+    })
 }
 
 /// The recorder's lock is held while a source reopens, up to `deviceAnswerMs` per source, so the status is read on a
@@ -451,9 +465,61 @@ pub async fn notes_status(
 
 #[cfg(test)]
 mod tests {
-    use super::{Changed, SourceView, StatusView, export_file_name, list_item, progress_view};
+    use super::{
+        Changed, SourceView, StatusView, export_file_name, list_item, progress_view, saved_summary,
+    };
     use delia_notes::{Progress, ProgressStage};
     use delia_store::note_file::parse_note;
+    use delia_store::notes::NoteStore;
+    use delia_store::summary_file::{Answer, Summary, SummaryFile};
+
+    // spec: summary R17
+    #[test]
+    fn the_export_takes_the_saved_summary_only() {
+        let root =
+            std::env::temp_dir().join(format!("delia-export-summary-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = NoteStore::at(root.clone()).unwrap();
+        let id = store.create(1_763_380_000_000).unwrap();
+        assert_eq!(saved_summary(&store, &id).unwrap(), None, "no summary file");
+
+        let answer = Answer {
+            text: "- [ ] Me: send it".into(),
+            preset: "custom".into(),
+            model: "local".into(),
+            created_ms: 1,
+        };
+        let mut file = SummaryFile::default();
+        file.follow_ups.insert("actions".into(), answer);
+        store.save_summary(&id, &file).unwrap();
+        assert_eq!(
+            saved_summary(&store, &id).unwrap(),
+            None,
+            "follow-ups are not exported"
+        );
+
+        file.summary = Some(Summary {
+            text: "## Summary\nShip on Friday.".into(),
+            template: "general".into(),
+            preset: "custom".into(),
+            model: "local".into(),
+            created_ms: 2,
+        });
+        store.save_summary(&id, &file).unwrap();
+        assert_eq!(
+            saved_summary(&store, &id).unwrap().as_deref(),
+            Some("## Summary\nShip on Friday.")
+        );
+
+        let newer = include_bytes!("../../../../shared/fixtures/summary/file/newer.json");
+        std::fs::write(root.join(&id).join("summary.json"), newer).unwrap();
+        assert_eq!(
+            saved_summary(&store, &id).unwrap(),
+            None,
+            "a file a newer version wrote"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     // The three events the window listens to keep the shapes its code reads (ui/src/lib/note-file.ts).
     #[test]
