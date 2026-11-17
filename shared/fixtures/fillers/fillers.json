@@ -1,0 +1,156 @@
+{
+  "rules": [
+    "R1"
+  ],
+  "words": [
+    "um",
+    "uh",
+    "hmm",
+    "эм",
+    "хм",
+    "eh",
+    "er"
+  ],
+  "cases": [
+    {
+      "name": "a filler first goes, and the next word takes its capital",
+      "text": "Um, we ship on Friday.",
+      "expected": "We ship on Friday."
+    },
+    {
+      "name": "a filler inside goes with its comma",
+      "text": "We ship, um, on Friday.",
+      "expected": "We ship, on Friday."
+    },
+    {
+      "name": "a filler last gives its full stop to the word before",
+      "text": "We ship on Friday, um.",
+      "expected": "We ship on Friday."
+    },
+    {
+      "name": "a question mark too, in place of the comma before it",
+      "text": "Is it ready, um?",
+      "expected": "Is it ready?"
+    },
+    {
+      "name": "Russian",
+      "text": "Эм, отчёт будет готов к среде.",
+      "expected": "Отчёт будет готов к среде."
+    },
+    {
+      "name": "a word that is not on the list stays",
+      "text": "Ну, это хм сложно.",
+      "expected": "Ну, это сложно."
+    },
+    {
+      "name": "Spanish, with an opening question mark",
+      "text": "Eh, ¿mañana?",
+      "expected": "¿Mañana?"
+    },
+    {
+      "name": "a word that starts like a filler stays",
+      "text": "Umbrella is here.",
+      "expected": "Umbrella is here."
+    },
+    {
+      "name": "a word joined to a filler stays",
+      "text": "Uh-huh, right.",
+      "expected": "Uh-huh, right."
+    },
+    {
+      "name": "only fillers: nothing",
+      "text": "Um. Uh...",
+      "expected": ""
+    },
+    {
+      "name": "white space between words becomes one space",
+      "text": "We  um   ship",
+      "expected": "We ship"
+    },
+    {
+      "name": "no filler: as it is",
+      "text": "We ship on Friday.",
+      "expected": "We ship on Friday."
+    },
+    {
+      "name": "no filler: the line stays as it is, its tabs too",
+      "text": "Paste it as name\tvalue.",
+      "expected": "Paste it as name\tvalue."
+    },
+    {
+      "name": "a filler in capitals is an abbreviation and stays",
+      "text": "We need an ER diagram, er, today.",
+      "expected": "We need an ER diagram, today."
+    },
+    {
+      "name": "a filler sentence after an ended one leaves its end alone",
+      "text": "Is it ready? Um.",
+      "expected": "Is it ready?"
+    },
+    {
+      "name": "between two sentences",
+      "text": "We agreed. Um. Next item.",
+      "expected": "We agreed. Next item."
+    },
+    {
+      "name": "a quote a filler opened stays with the next word",
+      "text": "He said \"Um, we should wait.\"",
+      "expected": "He said \"we should wait.\""
+    },
+    {
+      "name": "a bracket too",
+      "text": "We should (um, probably) wait.",
+      "expected": "We should (probably) wait."
+    },
+    {
+      "name": "a closing bracket a filler ended goes to the word before, in place of its comma",
+      "text": "We should (probably, um) wait.",
+      "expected": "We should (probably) wait."
+    },
+    {
+      "name": "and keeps what follows it",
+      "text": "We should (probably, um), then wait.",
+      "expected": "We should (probably), then wait."
+    },
+    {
+      "name": "a closing quote goes after the sentence end it takes",
+      "text": "He said \"we should wait, um.\"",
+      "expected": "He said \"we should wait.\""
+    },
+    {
+      "name": "a closing quote keeps the comma before it",
+      "text": "He said \"well, um\" and left.",
+      "expected": "He said \"well,\" and left."
+    },
+    {
+      "name": "an ended sentence keeps its end and takes the closing bracket",
+      "text": "(We left. Um.) Then we ate.",
+      "expected": "(We left.) Then we ate."
+    },
+    {
+      "name": "a filler in a pair of its own goes with the pair",
+      "text": "I think (um) we (\"uh\") should.",
+      "expected": "I think we should."
+    },
+    {
+      "name": "and so does a pair around fillers alone",
+      "text": "We (um uh) agree.",
+      "expected": "We agree."
+    },
+    {
+      "name": "at the start of the line too",
+      "text": "(Um uh) we agree.",
+      "expected": "We agree."
+    },
+    {
+      "name": "a sentence ended inside a quote keeps its end",
+      "text": "He said \"yes.\" Um.",
+      "expected": "He said \"yes.\""
+    },
+    {
+      "name": "a sentence end goes after a closing quote, in place of the comma before it",
+      "text": "He said \"we wait,\" um.",
+      "expected": "He said \"we wait\"."
+    }
+  ]
+}

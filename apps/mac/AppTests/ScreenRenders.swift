@@ -192,29 +192,39 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     try await shoot(SettingsPage(runtime: rest), "13-settings-troubleshooting", to: folder, settings: true)
 }
 
-// The resting island for a person to look at (recording R42), opt-in with `DELIA_SCREENS` as above: at rest and with
-// its card open, over a light and a dark stand-in menu bar with a menu left of the notch and icons right of it, and the
-// hardware notch drawn above everything, as the hardware hides what is under it. The island's own panel is placed off
-// screen; its real view is drawn in a window of the test process. Only a screen with a notch has a resting island.
-@MainActor @Test(.timeLimit(.minutes(3))) func renderTheRestingIslandForAPersonToLookAt() async throws {
+// The island for a person to look at (recording R40, R42), opt-in with `DELIA_SCREENS` as above: each state closed and
+// open, the peek at rest, recording, paused and notes ready, over a light and a dark stand-in desktop whose menu bar has a
+// menu left of the notch and icons right of it, with the hardware notch drawn above everything, as the hardware hides
+// what is under it, as `island-<state>[-open]-<scheme>.png`. The island's own panel is placed off screen; its real view is
+// drawn in a window of the test process, with stand-in levels, so nothing records. `DELIA_SCREENS_LANG=ru` or `es` as above.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheIslandForAPersonToLookAt() async throws {
     guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] { // as above, never saved
+        UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain)
+    }
     let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let rt = try await runtime(root, "island")
+    let language = Locale.preferredLanguages.first.map { $0.hasPrefix("en") ? "" : "-" + $0.prefix(2) } ?? ""
     let builtIn = AudioDevice(uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone", transport: "bltn", inputStreams: 1, aggregate: false)
     let microphones = MicrophoneList(limit: 4, read: { AudioDevices(all: [builtIn], defaultInput: builtIn) })
-    let island = IslandController(presence: rt.mascot.presence, actions: IslandActions(), makeView: { _ in AnyView(EmptyView()) })
+    let p = rt.mascot.presence // notes ready stays until it is drawn
+    let presence = PresenceConfig(waveFps: p.waveFps, levelIntervalMs: p.levelIntervalMs, blinkMinMs: p.blinkMinMs, blinkMaxMs: p.blinkMaxMs,
+                                  blinkMs: p.blinkMs, readySpinMs: p.readySpinMs, readyCheckMs: p.readyCheckMs, readyHideMs: 600_000,
+                                  hoverCardTransitionMs: p.hoverCardTransitionMs, readyFadeMs: p.readyFadeMs, mascotPoints: p.mascotPoints, island: p.island)
+    let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(EmptyView()) })
     defer { island.keepAtRest(false) }
     let screen = ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -8000 + 656, y: 950, width: 200, height: 32), builtin: true)
     let notch = try #require(screen.notch)
     island.pointer = { nil }; island.screens = { [screen] }
-    island.keepAtRest(true); island.visibilityChanged(true)
-    for hovered in [false, true] {
-        island.pointerInside(hovered)
-        let frame = hovered ? islandFrame(on: screen, side: island.side, pillGap: island.pillGap, pillHeight: island.pillHeight, cardHeight: island.cardHeight,
-                                           cardWidth: island.presence.hoverCardMinWidthPoints) : notch
+    var mic = SourceInfo(.microphone); mic.received = true
+    island.levels = { [SourceSnapshot(info: mic, connected: true, level: 0.55), SourceSnapshot(info: SourceInfo(.system), connected: true, level: 0.3)] }
+    let start = Int64(Date().timeIntervalSince1970 * 1000) - 65_000, line = "Great. Then the only open question is the pricing page."
+    func shoot(_ name: String) async throws {
+        island.visibilityChanged(true)
+        let frame = islandPanelFrame(island.phase, open: island.hoverCardVisible, on: screen, sizes: presence.island)
         for (scheme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let light = scheme == "light"
             let view = ZStack(alignment: .top) {
@@ -224,7 +234,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
                     HStack {
                         Text("Safari   File   Edit   View   History").padding(.leading, 12)
                         Spacer()
-                        Text(Image(systemName: "wifi")) + Text("   ") + Text(Image(systemName: "battery.75percent")) + Text("   Wed 13:33")
+                        (Text(Image(systemName: "wifi")) + Text("   ") + Text(Image(systemName: "battery.75percent")) + Text("   Wed 13:33")).padding(.trailing, 12)
                     }
                     .font(.system(size: 13)).foregroundStyle(light ? .black : .white)
                     .frame(height: notch.height).background(light ? Color.white.opacity(0.75) : Color.black.opacity(0.45))
@@ -235,16 +245,36 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
                 // The hardware, above what is drawn under it.
                 UnevenRoundedRectangle(bottomLeadingRadius: 8, bottomTrailingRadius: 8).fill(.black).frame(width: notch.width, height: notch.height)
             }
-            .frame(width: 640, height: 240)
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 240), styleMask: [.borderless], backing: .buffered, defer: false)
+            .frame(width: 960, height: 260)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 260), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: appearance)
             window.contentView = NSHostingView(rootView: view)
             window.setFrameOrigin(NSPoint(x: -4000, y: 0))
             window.orderFrontRegardless() // a window of the test process, off screen; no input
-            try await settle()
-            try image(window).write(to: folder.appending(path: "island-notch-\(hovered ? "hover" : "rest")-\(scheme).png"))
+            try await settle(60)
+            // The window server now and then gives a smaller image of a window just shown; it is asked again.
+            var png = try image(window)
+            for _ in 0..<10 where (NSBitmapImageRep(data: png)?.pixelsWide ?? 0) < Int(window.frame.width * window.backingScaleFactor) {
+                try await settle(10); png = try image(window)
+            }
+            try png.write(to: folder.appending(path: "island-\(name)-\(scheme)\(language).png"))
             window.close()
         }
     }
-    island.pointerInside(false)
+    func both(_ name: String) async throws {
+        island.pointerInside(false); try await shoot(name)
+        island.pointerInside(true); try await shoot(name + "-open")
+        island.pointerInside(false)
+    }
+    island.keepAtRest(true)
+    try await both("peek")
+    island.showRecording(RecordingSummary(noteID: "r", startMs: start, newestLine: line))
+    island.visibilityChanged(true)
+    for _ in 0..<200 where island.sources.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try await both("recording")
+    island.showRecording(RecordingSummary(noteID: "r", startMs: start, pauseState: .paused, newestLine: line))
+    try await both("paused")
+    island.hide()
+    island.showReady(noteID: "r")
+    try await both("ready")
 }

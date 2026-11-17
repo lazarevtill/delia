@@ -2038,6 +2038,14 @@
       "ru": "Заметки готовы",
       "es": "Notas listas"
     },
+    "island.rest-ready": {
+      "en": "Ready to record",
+      "ru": "Готова к записи",
+      "es": "Lista para grabar",
+      "platforms": [
+        "mac"
+      ]
+    },
     "detection.prompt": {
       "en": "Meeting detected · {0}",
       "ru": "Обнаружена встреча · {0}",
@@ -3594,6 +3602,22 @@
       "en": "{0} days",
       "ru": "{0} дней",
       "es": "{0} días",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.fillers": {
+      "en": "Hide filler words in transcripts",
+      "ru": "Скрывать слова-паразиты в расшифровках",
+      "es": "Ocultar muletillas en las transcripciones",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.fillers.detail": {
+      "en": "The transcript and its export leave out um, uh and the like; the saved transcript keeps them.",
+      "ru": "Расшифровка и её экспорт не показывают «э», «эм» и подобные слова; в сохранённой расшифровке они остаются.",
+      "es": "La transcripción y su exportación omiten «eh», «em» y similares; la transcripción guardada las conserva.",
       "platforms": [
         "windows"
       ]
