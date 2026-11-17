@@ -5,41 +5,67 @@ import Foundation
 import Testing
 
 /// The audio server's process objects, held by the test: which exist, who they are and which run input. A notification
-/// fires its listeners as the real server's does; nothing runs unless the test fires one.
+/// fires its listeners as the real server's does; nothing runs unless the test fires one. Like the real server, it
+/// holds no reference to a listener: it keeps only its address, so a listener the watch lets go of is gone.
 private final class FakeProcesses: ProcessAudio, @unchecked Sendable {
-    private struct Listening { let object: AudioObjectID; let selector: AudioObjectPropertySelector; let listener: ProcessListener }
+    private struct Listening { let object: AudioObjectID; let selector: AudioObjectPropertySelector; weak var listener: ProcessListener? }
     private let lock = NSLock()
     private var list: [AudioObjectID] = []
     private var names: [AudioObjectID: (String, pid_t)] = [:]
     private var input: Set<AudioObjectID> = []
     private var listeners: [Listening] = []
-    private var refuseListening = false, refuseReading = false
+    /// Each object's failure for reads, registrations and removals: `kAudioHardwareBadObjectError` for one that vanished.
+    private var failing: [AudioObjectID: OSStatus] = [:]
+    private var failingRemoval: [AudioObjectID: OSStatus] = [:]
     func set(_ list: [AudioObjectID], names: [AudioObjectID: (String, pid_t)] = [:], input: Set<AudioObjectID>) {
         lock.withLock { self.list = list; self.names.merge(names) { $1 }; self.input = input }
     }
-    func refuse(listening: Bool = false, reading: Bool = false) { lock.withLock { refuseListening = listening; refuseReading = reading } }
+    /// From now on, `object`'s reads and registrations fail with `status`.
+    func fail(_ object: AudioObjectID, _ status: OSStatus) { lock.withLock { failing[object] = status } }
+    /// From now on, removing a listener from `object` fails with `status`; the listener stays registered.
+    func failRemoval(_ object: AudioObjectID, _ status: OSStatus) { lock.withLock { failingRemoval[object] = status } }
+    /// The server restarts: it forgets every listener on a process, and those processes are gone.
+    func restart() {
+        lock.withLock {
+            for listening in listeners where listening.object != system { failing[listening.object] = kAudioHardwareBadObjectError }
+            listeners.removeAll { $0.object != system }
+        }
+    }
     var listened: [AudioObjectID] { lock.withLock { listeners.map(\.object).sorted() } }
+    func listener(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> ProcessListener? {
+        lock.withLock { listeners.first { $0.object == object && $0.selector == selector }?.listener }
+    }
     func fire(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) {
-        for listening in lock.withLock({ listeners.filter { $0.object == object && $0.selector == selector } }) { listening.listener.fire() }
+        for listening in lock.withLock({ listeners.filter { $0.object == object && $0.selector == selector } }) { listening.listener?.fire() }
     }
 
     func processes() throws -> [AudioObjectID] {
         try lock.withLock {
-            if refuseReading { throw HALFailure(status: kAudioHardwareNotRunningError) }
+            if let status = failing[system] { throw HALFailure(status: status) }
             return list
         }
     }
     func identity(_ process: AudioObjectID) -> (bundleID: String, pid: pid_t)? { lock.withLock { names[process].map { ($0.0, $0.1) } } }
-    func runsInput(_ process: AudioObjectID) -> Bool { lock.withLock { input.contains(process) } }
+    func runsInput(_ process: AudioObjectID) throws -> Bool {
+        try lock.withLock {
+            if let status = failing[process] { throw HALFailure(status: status) }
+            return input.contains(process)
+        }
+    }
     func listen(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener) throws {
         try lock.withLock {
-            if refuseListening { throw HALFailure(status: kAudioHardwareNotRunningError) }
+            if let status = failing[object] { throw HALFailure(status: status) }
             listeners.append(Listening(object: object, selector: selector, listener: listener))
         }
     }
-    func unlisten(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener) {
-        // Only the very listener that was added comes off, as with the real server.
-        lock.withLock { listeners.removeAll { $0.object == object && $0.selector == selector && $0.listener === listener } }
+    func unlisten(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener) -> OSStatus {
+        lock.withLock {
+            if let status = failingRemoval[object] { return status }
+            // Only the very listener that was added comes off, as with the real server.
+            let before = listeners.count
+            listeners.removeAll { $0.object == object && $0.selector == selector && $0.listener === listener }
+            return listeners.count < before ? noErr : kAudioHardwareBadObjectError
+        }
     }
 }
 
@@ -55,6 +81,7 @@ private final class Told: @unchecked Sendable {
 
 private let system = AudioObjectID(kAudioObjectSystemObject)
 private let input = kAudioProcessPropertyIsRunningInput, list = kAudioHardwarePropertyProcessObjectList
+private let restarted = kAudioHardwarePropertyServiceRestarted
 
 // spec: detection R1 R7
 @Test func theWatchListensToEachProcessAndTellsOnlyItsChanges() {
@@ -63,16 +90,16 @@ private let input = kAudioProcessPropertyIsRunningInput, list = kAudioHardwarePr
     fake.set([10, 11, 12], names: [10: ("us.zoom.xos", 100), 11: ("cloud.lazarev.delia", 200)], input: [11, 12])
     let watch = MicrophoneWatch(audio: fake, own: 200) { told.append($0) }
     settle(watch)
-    #expect(told.all == [[]] && fake.listened == [system, 10])
+    #expect(told.all == [[]] && fake.listened == [system, system, 10])
     fake.set([10, 11, 12], input: [10, 11, 12]); fake.fire(10, input); settle(watch)
     #expect(told.all == [[], ["us.zoom.xos"]])
     fake.fire(10, input); settle(watch)
     #expect(told.all.count == 2, "nothing changed, so nothing is told")
     // A process that comes is listened to, and one that goes no longer.
     fake.set([10, 13], names: [13: ("com.google.Chrome.helper", 300)], input: [10, 13]); fake.fire(system, list); settle(watch)
-    #expect(told.all.last == ["com.google.Chrome.helper", "us.zoom.xos"] && fake.listened == [system, 10, 13])
+    #expect(told.all.last == ["com.google.Chrome.helper", "us.zoom.xos"] && fake.listened == [system, system, 10, 13])
     fake.set([13], input: [13]); fake.fire(system, list); settle(watch)
-    #expect(told.all.last == ["com.google.Chrome.helper"] && fake.listened == [system, 13])
+    #expect(told.all.last == ["com.google.Chrome.helper"] && fake.listened == [system, system, 13])
     // Stop takes every listener away: nothing is told after it.
     watch.stop(); settle(watch)
     #expect(fake.listened.isEmpty && told.all.count == 4)
@@ -81,7 +108,7 @@ private let input = kAudioProcessPropertyIsRunningInput, list = kAudioHardwarePr
 // spec: detection R7
 @Test func aWatchTheAudioServerRefusesSaysSoOnceAndListensToNothing() {
     let fake = FakeProcesses(), told = Told()
-    fake.refuse(listening: true)
+    fake.fail(system, kAudioHardwareNotRunningError)
     let refused = MicrophoneWatch(audio: fake, own: 1) { told.append($0) }
     settle(refused)
     #expect(told.all == [nil] && fake.listened.isEmpty)
@@ -90,8 +117,79 @@ private let input = kAudioProcessPropertyIsRunningInput, list = kAudioHardwarePr
     later.set([10], names: [10: ("us.zoom.xos", 100)], input: [10])
     let watch = MicrophoneWatch(audio: later, own: 1) { toldLater.append($0) }
     settle(watch)
-    later.refuse(reading: true); later.fire(system, list); settle(watch)
+    later.fail(system, kAudioHardwareNotRunningError); later.fire(system, list); settle(watch)
     #expect(toldLater.all == [["us.zoom.xos"], nil] && later.listened.isEmpty)
     watch.stop(); settle(watch)
     #expect(toldLater.all.count == 2)
+}
+
+// A process that vanished (the server's `kAudioHardwareBadObjectError`) no longer holds the microphone; any other
+// failure to read a process or to listen to it ends the watch as a refused one, and never reads as letting go.
+// spec: detection R1 R7
+@Test func aVanishedProcessLetsGoButAnyOtherFailureEndsTheWatch() {
+    let fake = FakeProcesses(), told = Told()
+    fake.set([10, 11], names: [10: ("us.zoom.xos", 100), 11: ("com.google.Chrome.helper", 110)], input: [10, 11])
+    let watch = MicrophoneWatch(audio: fake, own: 1) { told.append($0) }
+    settle(watch)
+    #expect(told.all == [["com.google.Chrome.helper", "us.zoom.xos"]])
+    // Zoom vanishes before the list says so: it holds nothing, and the watch goes on.
+    fake.fail(10, kAudioHardwareBadObjectError); fake.fire(11, input); settle(watch)
+    #expect(told.all.last == ["com.google.Chrome.helper"])
+    // A new process that vanishes before it is listened to is left out; the watch goes on.
+    fake.set([10, 11, 12], names: [12: ("com.tinyspeck.slackmacgap", 120)], input: [10, 11, 12]); fake.fail(12, kAudioHardwareBadObjectError)
+    fake.fire(system, list); settle(watch)
+    #expect(told.all.count == 2 && fake.listened.contains(11))
+    // Chrome's input can't be read, for another reason: the watch ends and says so, it does not let go.
+    fake.fail(11, kAudioHardwareUnspecifiedError); fake.fire(11, input); settle(watch)
+    #expect(told.all.last == .some(nil) && told.all.count == 3 && fake.listened.isEmpty)
+
+    let other = FakeProcesses(), toldOther = Told()
+    other.set([10], names: [10: ("us.zoom.xos", 100)], input: [10])
+    let refused = MicrophoneWatch(audio: other, own: 1) { toldOther.append($0) }
+    settle(refused)
+    // A new process that can't be listened to, for another reason than vanishing, ends the watch the same way.
+    other.set([10, 13], names: [13: ("com.google.Chrome.helper", 130)], input: [10, 13]); other.fail(13, kAudioHardwareIllegalOperationError)
+    other.fire(system, list); settle(refused)
+    #expect(toldOther.all == [["us.zoom.xos"], nil] && other.listened.isEmpty)
+}
+
+// The server may call a listener until its removal is confirmed, so one whose removal fails is kept alive for good,
+// and one removed is let go with the watch.
+// spec: detection R7
+@Test func aListenerWhoseRemovalFailsIsKeptAliveAndOneRemovedIsLetGo() {
+    let fake = FakeProcesses(), told = Told()
+    fake.set([10], names: [10: ("us.zoom.xos", 100)], input: [10])
+    weak var processListener: ProcessListener?, listListener: ProcessListener?
+    let queue: DispatchQueue
+    do {
+        let watch = MicrophoneWatch(audio: fake, own: 1) { told.append($0) }
+        settle(watch); queue = watch.queue
+        processListener = fake.listener(10, input); listListener = fake.listener(system, list)
+        #expect(processListener != nil && listListener != nil)
+        fake.failRemoval(10, kAudioHardwareUnspecifiedError)
+        watch.stop(); settle(watch)
+    }
+    #expect(processListener != nil, "its removal failed, so the server may still call it")
+    #expect(listListener == nil, "removed, so let go")
+    fake.fire(10, input); queue.sync {}
+    #expect(told.all == [["us.zoom.xos"]], "a kept listener tells nothing once the watch is gone")
+}
+
+// After the audio server restarts, its processes and the listeners on them are gone: the watch listens again from the
+// start, to the processes there are now.
+// spec: detection R7
+@Test func aRestartOfTheAudioServerRebuildsTheWatch() {
+    let fake = FakeProcesses(), told = Told()
+    fake.set([10], names: [10: ("us.zoom.xos", 100)], input: [10])
+    let watch = MicrophoneWatch(audio: fake, own: 1) { told.append($0) }
+    settle(watch)
+    #expect(told.all == [["us.zoom.xos"]] && fake.listened == [system, system, 10])
+    fake.restart()
+    fake.set([20], names: [20: ("us.zoom.xos", 100)], input: [])
+    fake.fire(system, restarted); settle(watch)
+    #expect(told.all.last == [] && fake.listened == [system, system, 20])
+    fake.set([20], input: [20]); fake.fire(20, input); settle(watch)
+    #expect(told.all.last == ["us.zoom.xos"])
+    watch.stop(); settle(watch)
+    #expect(fake.listened.isEmpty)
 }

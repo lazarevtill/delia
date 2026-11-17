@@ -12,11 +12,11 @@ private struct NamedHere: ProcessAudio {
     func identity(_ process: AudioObjectID) -> (bundleID: String, pid: pid_t)? {
         real.identity(process).map { $0.pid == getpid() ? ("held-by-test", $0.pid) : $0 }
     }
-    func runsInput(_ process: AudioObjectID) -> Bool { real.runsInput(process) }
+    func runsInput(_ process: AudioObjectID) throws -> Bool { try real.runsInput(process) }
     func listen(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener) throws {
         try real.listen(object, selector, listener)
     }
-    func unlisten(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener) {
+    func unlisten(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener) -> OSStatus {
         real.unlisten(object, selector, listener)
     }
 }

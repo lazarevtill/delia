@@ -31,11 +31,12 @@ public protocol ProcessAudio: Sendable {
     func processes() throws -> [AudioObjectID]
     /// The process's bundle id and pid, nil when the server will not give them.
     func identity(_ process: AudioObjectID) -> (bundleID: String, pid: pid_t)?
-    /// `kAudioProcessPropertyIsRunningInput`; false when it cannot be read.
-    func runsInput(_ process: AudioObjectID) -> Bool
+    /// `kAudioProcessPropertyIsRunningInput`; a process that vanished throws `kAudioHardwareBadObjectError`.
+    func runsInput(_ process: AudioObjectID) throws -> Bool
     /// Fires `listener` each time `selector` of `object` changes, until `unlisten` with the same listener.
     func listen(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener) throws
-    func unlisten(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener)
+    /// The server's status: `noErr` once removed, `kAudioHardwareBadObjectError` for an object that vanished.
+    func unlisten(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener) -> OSStatus
 }
 
 /// The real audio server.
@@ -49,23 +50,24 @@ public struct HALProcesses: ProcessAudio {
               let id: CFString = try? halRead(process, kAudioProcessPropertyBundleID, initial: "" as CFString) else { return nil }
         return (id as String, pid)
     }
-    public func runsInput(_ process: AudioObjectID) -> Bool {
-        ((try? halRead(process, kAudioProcessPropertyIsRunningInput, initial: UInt32(0))) ?? 0) != 0
+    public func runsInput(_ process: AudioObjectID) throws -> Bool {
+        try halRead(process, kAudioProcessPropertyIsRunningInput, initial: UInt32(0)) != 0
     }
     public func listen(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener) throws {
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         try halCheck(AudioObjectAddPropertyListener(object, &address, listenerWoke, Unmanaged.passUnretained(listener).toOpaque()))
     }
-    public func unlisten(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener) {
+    public func unlisten(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ listener: ProcessListener) -> OSStatus {
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        // A process already gone took its listener with it.
-        _ = AudioObjectRemovePropertyListener(object, &address, listenerWoke, Unmanaged.passUnretained(listener).toOpaque())
+        return AudioObjectRemovePropertyListener(object, &address, listenerWoke, Unmanaged.passUnretained(listener).toOpaque())
     }
 }
 
 /// Watches which processes run input and tells `changed` their bundle ids, sorted, at the start and at each change;
-/// Delia's own process (`own`) never counts, nor one that will not say who it is (R1). A watch the audio server refuses
-/// is logged and told as nil, and then watches nothing. `stop` ends it; nothing is told after.
+/// Delia's own process (`own`) never counts, nor one that will not say who it is (R1). A process that vanished holds
+/// nothing. A watch the audio server refuses, or any other failure to read or listen, is logged and told as nil once,
+/// and then it watches nothing; it never reads as the microphone let go. After the server restarts, it listens again
+/// from the start. `stop` ends it; nothing is told after.
 public final class MicrophoneWatch: @unchecked Sendable {
     // The state below `queue` is touched only on it.
     private let audio: any ProcessAudio
@@ -73,18 +75,20 @@ public final class MicrophoneWatch: @unchecked Sendable {
     private let changed: @Sendable ([String]?) -> Void
     let queue = DispatchQueue(label: "meeting-detection")
     private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "detection")
+    private var restartListener: ProcessListener!
     private var listChanged: ProcessListener!
     private var inputChanged: ProcessListener!
     /// The processes whose input is listened to, by bundle id.
     private var named: [AudioObjectID: String] = [:]
     /// Delia's own process and those without a name: never listened to.
     private var unnamed: Set<AudioObjectID> = []
-    private var listening = false
+    private var listeningRestart = false, listeningList = false
     private var told: [String]?
     private var stopped = false
 
     public init(audio: any ProcessAudio = HALProcesses(), own: pid_t = getpid(), changed: @escaping @Sendable ([String]?) -> Void) {
         self.audio = audio; self.own = own; self.changed = changed
+        restartListener = ProcessListener(queue: queue) { [weak self] in self?.restarted() }
         listChanged = ProcessListener(queue: queue) { [weak self] in self?.refresh() }
         inputChanged = ProcessListener(queue: queue) { [weak self] in self?.tell() }
         queue.async { self.start() }
@@ -93,10 +97,23 @@ public final class MicrophoneWatch: @unchecked Sendable {
 
     private func start() {
         guard !stopped else { return }
+        do { try audio.listen(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyServiceRestarted, restartListener) }
+        catch { return refused(error) }
+        listeningRestart = true
+        build()
+    }
+    /// Listens to the process list and to each process's input, from nothing.
+    private func build() {
         do { try audio.listen(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList, listChanged) }
         catch { return refused(error) }
-        listening = true
+        listeningList = true
         refresh()
+    }
+    /// The server restarted: its processes, and the listeners on them, are gone.
+    private func restarted() {
+        guard !stopped else { return }
+        teardown()
+        build()
     }
     /// The process list changed: new processes are listened to, gone ones no longer.
     private func refresh() {
@@ -105,13 +122,14 @@ public final class MicrophoneWatch: @unchecked Sendable {
         do { now = try audio.processes() } catch { return refused(error) }
         let current = Set(now)
         for (process, _) in named where !current.contains(process) {
-            audio.unlisten(process, kAudioProcessPropertyIsRunningInput, inputChanged); named[process] = nil
+            removed(audio.unlisten(process, kAudioProcessPropertyIsRunningInput, inputChanged), inputChanged); named[process] = nil
         }
         unnamed.formIntersection(current)
         for process in now where named[process] == nil && !unnamed.contains(process) {
             guard let identity = audio.identity(process), identity.pid != own, !identity.bundleID.isEmpty else { unnamed.insert(process); continue }
-            // One that cannot be listened to is gone already; the next list says so.
-            guard (try? audio.listen(process, kAudioProcessPropertyIsRunningInput, inputChanged)) != nil else { continue }
+            do { try audio.listen(process, kAudioProcessPropertyIsRunningInput, inputChanged) }
+            catch where vanished(error) { continue } // the next list leaves it out
+            catch { return refused(error) }
             named[process] = identity.bundleID
         }
         tell()
@@ -119,21 +137,41 @@ public final class MicrophoneWatch: @unchecked Sendable {
     /// Tells the processes running input, when they changed.
     private func tell() {
         guard !stopped else { return }
-        let holding = named.filter { audio.runsInput($0.key) }.map(\.value).sorted()
+        var holding: [String] = []
+        for (process, name) in named {
+            do { if try audio.runsInput(process) { holding.append(name) } }
+            catch where vanished(error) { continue }
+            catch { return refused(error) }
+        }
+        holding.sort()
         guard holding != told else { return }
         told = holding
         changed(holding)
     }
+    private func vanished(_ error: Error) -> Bool { halStatus(error) == kAudioHardwareBadObjectError }
     private func refused(_ error: Error) {
         log.error("meeting-detection-watch-failed \(halStatus(error) ?? 0, privacy: .public)")
         end()
         changed(nil)
     }
+    /// Removes the list's and the processes' listeners.
+    private func teardown() {
+        if listeningList { removed(audio.unlisten(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList, listChanged), listChanged) }
+        for process in named.keys { removed(audio.unlisten(process, kAudioProcessPropertyIsRunningInput, inputChanged), inputChanged) }
+        named = [:]; unnamed = []; listeningList = false
+    }
     private func end() {
         guard !stopped else { return }
         stopped = true
-        if listening { audio.unlisten(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList, listChanged) }
-        for process in named.keys { audio.unlisten(process, kAudioProcessPropertyIsRunningInput, inputChanged) }
-        named = [:]; unnamed = []; listening = false
+        teardown()
+        if listeningRestart { removed(audio.unlisten(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyServiceRestarted, restartListener), restartListener) }
+        listeningRestart = false
+    }
+    /// A listener the server may still call, its removal not confirmed, is kept alive for good, so the call never
+    /// reaches freed memory; it only wakes a watch that is gone. One on a vanished object is gone with it.
+    private func removed(_ status: OSStatus, _ listener: ProcessListener) {
+        guard status != noErr, status != kAudioHardwareBadObjectError else { return }
+        log.error("meeting-detection-unlisten-failed \(status, privacy: .public)")
+        _ = Unmanaged.passRetained(listener)
     }
 }

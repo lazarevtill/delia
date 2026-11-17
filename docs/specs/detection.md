@@ -39,7 +39,7 @@ Windows implements these rules. The Mac follows them too, except for the prompt 
 ## Failure and privacy
 
 - Detection reads which processes hold a capture session, or on the Mac which run input, and their executable names or bundle ids, never their audio. Nothing of it leaves the computer or is saved.
-- A watch Windows refuses, as when its audio service is not running, is logged as `meeting detection could not watch the microphone` with the HRESULT, and on the Mac as `meeting-detection-watch-failed` with the status; Delia works on without detection until the next launch or the next time it is turned on.
+- A watch Windows refuses, as when its audio service is not running, is logged as `meeting detection could not watch the microphone` with the HRESULT, and on the Mac as `meeting-detection-watch-failed` with the status, as is any later failure to read which processes run input other than a process that vanished; Delia works on without detection until the next launch or the next time it is turned on. After the Mac's audio server restarts, the watch starts again by itself.
 - A process whose name Windows or the Mac will not give, as a protected one, counts as no app.
 
 ## Fixtures
