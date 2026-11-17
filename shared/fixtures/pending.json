@@ -8,6 +8,9 @@
   "detection": [
     "mac"
   ],
+  "insights": [
+    "mac"
+  ],
   "mac-capture": [
     "windows"
   ],
