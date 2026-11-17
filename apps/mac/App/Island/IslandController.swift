@@ -134,9 +134,11 @@ struct IslandActions {
     func showPrompt(_ offer: MeetingOffer) {
         guard recording == nil else { return }
         hideTask?.cancel(); hideTask = nil
-        if prompt == nil { screen = nil; hovering = false } // a new appearance, as a recording's
+        if prompt == nil { screen = nil } // a new appearance, as a recording's
         phase = .prompt(offer)
         present()
+        // A pointer already over the drawn prompt holds it, though no tracking area reports an entry for it.
+        hovering = pointerOver()
         cardChanged()
         announce(S.detectionPrompt(offer.app))
         endPromptTime()
@@ -161,6 +163,12 @@ struct IslandActions {
         hide()
     }
     private func endPromptTime() { promptTask?.cancel(); promptTask = nil; promptTimeUp = false }
+    /// Whether the pointer, from the island's own source, is on the drawn outline of the placed panel.
+    private func pointerOver() -> Bool {
+        guard let point = pointer(), let panel, let outline else { return false }
+        let frame = panel.frame
+        return IslandShape(outline).path(in: CGRect(origin: .zero, size: frame.size)).contains(CGPoint(x: point.x - frame.minX, y: frame.maxY - point.y))
+    }
     /// Turns rest on or off (recording R42): on, an island with nothing to show rests at the notch; off, it goes.
     func keepAtRest(_ on: Bool) {
         guard on != keepsRest else { return }

@@ -721,3 +721,24 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
     #expect(calls == ["dismiss", "dismiss", "record", "dismiss"] && island.phase == .rest)
 }
 
+// spec: detection R4: a prompt that opens under a pointer already over it is held: the pointer counts as over the drawn
+// prompt from the start, though no tracking area reports an entry, and the prompt goes only once the pointer leaves
+@MainActor @Test(.timeLimit(.minutes(1))) func aPromptOpeningUnderAStillPointerIsHeldByIt() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    var calls: [String] = []
+    let (island, sleeper) = promptIsland { if !$0.hasPrefix("announce") { calls.append($0) } }
+    island.pointer = { CGPoint(x: 756, y: 900) } // over the prompt's card on the notched screen, and still
+    island.keepAtRest(true)
+    defer { island.keepAtRest(false); island.hide() }
+    island.visibilityChanged(true)
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 9)); await turns()
+    #expect(island.hovering)
+    sleeper.wakeAll(); await turns()
+    #expect(island.prompt != nil && calls.isEmpty, "held while the pointer is over it")
+    island.pointerInside(false)
+    #expect(island.prompt == nil && calls == ["dismiss"])
+    // Opening where the pointer is not, it is not held.
+    island.pointer = { CGPoint(x: 100, y: 100) }
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 10)); await turns()
+    #expect(!island.hovering)
+}
