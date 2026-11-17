@@ -103,9 +103,8 @@ struct TranscriptView: View {
         // stack moves the reader's row only then. With no row shown now, the place from before the rows went stays.
         .onChange(of: fillers != nil) {
             if let first = viewport.firstVisibleID {
-                // A row going from view has lost its frame already; the saved anchor holds its offset.
-                let offset = viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? viewport.anchor?.offset ?? 0
-                held.place = (viewport.atBottom, first, offset)
+                // The offset measured for that row; a row going from view has lost its frame already, and comes back at its top.
+                held.place = (viewport.atBottom, first, viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? 0)
             }
             guard let place = held.place else { return }
             DispatchQueue.main.async { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset, relaidOut: true) }

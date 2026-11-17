@@ -523,7 +523,8 @@ import Testing
     }
 
     // spec: recording R34 fillers R2: a transcript of filler words alone, hidden and shown again, comes back at the reader's line,
-    // not at its end: the empty view in between is no place the reader chose. No input is sent.
+    // at its top, not at the transcript's end: the empty view in between is no place the reader chose, and the line's offset
+    // went with its frame as it was hidden. No input is sent.
     @Test(.timeLimit(.minutes(1))) func showingAgainATranscriptOfFillersAloneComesBackAtTheReadersLine() async throws {
         func text(_ n: Int) -> String { n % 2 == 0 ? "Um." : "Uh." }
         let (runtime, window, _, dir) = try await page(300, at: 150, offset: 12, hide: false, text: text)
@@ -537,11 +538,12 @@ import Testing
         let generation = viewport.restoreGeneration
         func restored() -> Bool {
             viewport.restoreGeneration > generation && viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == "l150"
-                && top(window, label).map { abs($0 - before) <= 1 } ?? false
+                && viewport.anchor.map { abs($0.offset) < 1 } ?? false && top(window, label).map { abs($0 - (before - 12)) <= 1 } ?? false
         }
         try await runtime.appSettings.update { $0.hideFillers = false }
         try await until(restored)
-        #expect(restored(), "line 150 comes back, 12 points into it, at \(before), not \(String(describing: top(window, label)))")
+        // Screen points, y up: at its top, the line sits the 12 points lower that it was scrolled past.
+        #expect(restored(), "line 150 comes back at its top, at \(before - 12), not \(String(describing: top(window, label)))")
     }
 
     // spec: recording R34 fillers R2 note R20: the place kept through an empty view is forgotten once a line is edited: shown
@@ -560,8 +562,9 @@ import Testing
         let editor = try #require(window.firstResponder as? NSTextView)
         editor.selectAll(nil); editor.insertText("Um.", replacementRange: NSRange(location: NSNotFound, length: 0))
         window.makeFirstResponder(nil) // clicking away saves
-        try await until { model.lines[200].text == "Um." && viewport.frames.isEmpty }
-        try #require(model.lines[200].text == "Um." && viewport.frames.isEmpty, "no line is shown")
+        func empty() -> Bool { model.lines[200].text == "Um." && viewport.frames.isEmpty && viewport.firstVisibleID == nil }
+        try await until(empty)
+        try #require(empty(), "the edit is shown and no line is")
         try await runtime.appSettings.update { $0.hideFillers = false }
         func settled() -> Bool { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID != nil && viewport.contentHeight > 5000 }
         try await until(settled)
