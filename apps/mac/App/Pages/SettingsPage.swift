@@ -3,7 +3,8 @@ import ServiceManagement
 import SwiftUI
 
 /// Settings, the standard macOS Settings window (⌘, and the app menu): Recording, the microphone and the call's sound
-/// (recording R41) and meeting detection's switches (detection R6); Shortcut, Record and Stop's (recording R28); General, launch at login (setup R19); and
+/// (recording R41) and meeting detection's switches (detection R6); Recordings' audio, the most audio kept and the days kept
+/// (recording R43); Shortcut, Record and Stop's (recording R28); General, launch at login (setup R19); and
 /// Troubleshooting, the setup steps (setup R14), closed unless a step failed.
 struct SettingsPage: View {
     let runtime: AppRuntime
@@ -28,6 +29,7 @@ struct SettingsPage: View {
                     RecordingNotice(recording: runtime.recording).font(.caption)
                 }
             }
+            AudioRetentionSection(runtime: runtime)
             Section(S.settingsShortcutSection()) {
                 // The setting is observed, so a saved change shows at once.
                 ShortcutRecorder(shortcut: runtime.recordShortcut) { change($0) }

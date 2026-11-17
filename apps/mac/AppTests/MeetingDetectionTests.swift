@@ -28,12 +28,14 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     var starts: [String] = []
     var stops = 0
     func connect(_ detection: MeetingDetection) {
-        detection.running = { [unowned self] in now }
-        detection.start = { [unowned self] app in
+        // Weak: the detection can outlive the test's rig, and a late event then finds no recorder.
+        detection.running = { [weak self] in self?.now }
+        detection.start = { [weak self] app in
+            guard let self else { return nil }
             starts.append(app)
             let id = "r\(starts.count)"; now = RunningRecording(id: id, paused: false); return id
         }
-        detection.stop = { [unowned self] in stops += 1; now = nil }
+        detection.stop = { [weak self] in self?.stops += 1; self?.now = nil }
     }
 }
 
@@ -81,10 +83,11 @@ final class TestSleeper: @unchecked Sendable {
     let watch = FakeWatch(), recorder = FakeRecorder(), sleeper = TestSleeper()
     var automatic = false
     lazy var detection: MeetingDetection = {
-        let detection = MeetingDetection(rules: meetings, watch: { [watch] in watch.start($0) }, now: { [unowned self] in clock },
+        // Weak: a test's detection, held by its controller's callbacks, can see a late event after the rig is gone.
+        let detection = MeetingDetection(rules: meetings, watch: { [watch] in watch.start($0) }, now: { [weak self] in self?.clock ?? 0 },
                                          sleep: { [sleeper] in try await sleeper.sleep($0) })
         recorder.connect(detection)
-        detection.automatic = { [unowned self] in automatic }
+        detection.automatic = { [weak self] in self?.automatic ?? false }
         return detection
     }()
     /// The watch tells these bundle ids at `at`, and the detection has taken them.
