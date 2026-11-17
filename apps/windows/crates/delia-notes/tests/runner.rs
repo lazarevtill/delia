@@ -1712,6 +1712,37 @@ fn audio_older_than_the_days_kept_goes_whatever_the_budget() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: collections R3
+#[test]
+fn a_note_saved_ready_is_heard_once_as_ready() {
+    let (root, store) = temp_store("ready-event");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let ready = Arc::clone(&heard);
+    let notes = Notes::open(
+        store,
+        FakeEngines::new(),
+        Arc::new(SystemRequired::new("Delia test")),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        u64::MAX,
+        Arc::new(move |event| {
+            if let NotesEvent::Ready(id) = event {
+                ready.lock().unwrap().push(id);
+            }
+        }),
+    );
+    assert!(notes.wait_idle(IDLE));
+    assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
+    assert_eq!(*heard.lock().unwrap(), vec![id.clone()]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: import R3
 #[test]
 fn an_imported_file_is_a_note_in_its_place_transcribed_as_the_others() {

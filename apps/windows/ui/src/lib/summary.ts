@@ -70,17 +70,22 @@ export function engineName(id: string): string {
   }
 }
 
-/** R16, R20: where the picker starts: the saved summary's template while it is there, else the default while it is
- * there, else the first built-in template. */
+/** R16, R20, collections R4: where the picker starts: the saved summary's template while it is there, else the
+ * template of the note's collection while it is there, else the default while it is there, else the first built-in
+ * template. */
 export function startTemplate(
   builtIn: readonly string[],
   custom: readonly string[],
   chosenDefault: string | null,
   saved: string | null,
+  collection: string | null = null,
 ): string {
   const there = (id: string | null): id is string => id !== null && (builtIn.includes(id) || custom.includes(id));
   if (there(saved)) {
     return saved;
+  }
+  if (there(collection)) {
+    return collection;
   }
   return there(chosenDefault) ? chosenDefault : builtIn[0];
 }
@@ -102,6 +107,7 @@ export function pickTemplate(
   saved: { template?: string; createdMs: number } | null,
   own: readonly string[] | null,
   chosenDefault: string | null,
+  collection: string | null = null,
 ): Picker {
   const newer = saved !== null && saved.createdMs !== picker.pickedFrom;
   const pickedFrom = saved !== null && newer ? saved.createdMs : picker.pickedFrom;
@@ -111,7 +117,7 @@ export function pickTemplate(
     return { ...picker, pickedFrom };
   }
   return {
-    template: startTemplate(TEMPLATES, own ?? [], chosenDefault, saved?.template ?? null),
+    template: startTemplate(TEMPLATES, own ?? [], chosenDefault, saved?.template ?? null, collection),
     chosen: false,
     pickedFrom,
   };
