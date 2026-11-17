@@ -1,0 +1,157 @@
+<script lang="ts">
+  // Settings > Summaries (docs/specs/summary.md R12, R13): the engine summaries go to, its address and model, its key,
+  // which is saved in Credential Manager and never shown back, and the check that sends the engine one fixed line.
+  import { onMount } from "svelte";
+  import { invoke } from "@tauri-apps/api/core";
+  import { S } from "../lib/strings.ts";
+  import { type EngineView, type EnginesView, engineName } from "../lib/summary.ts";
+
+  let view = $state<EnginesView | null>(null);
+  let baseUrl = $state("");
+  let model = $state("");
+  let key = $state("");
+  let error = $state<string | null>(null);
+  let answer = $state<string | null>(null);
+  let busy = $state(false);
+
+  const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
+
+  async function load() {
+    try {
+      view = await invoke<EnginesView>("summary_engines");
+      const engine = view.engines.find((e) => e.id === view?.chosen);
+      baseUrl = engine?.baseUrl ?? "";
+      model = engine?.model ?? "";
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  // One action at a time; each shows its own result and reads the engines again, so the page shows what is saved.
+  async function act(action: () => Promise<void>) {
+    if (busy) {
+      return;
+    }
+    busy = true;
+    error = null;
+    answer = null;
+    try {
+      await action();
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = false;
+      await load();
+    }
+  }
+
+  function choose(select: HTMLSelectElement) {
+    const engine = select.value === "" ? null : select.value;
+    void act(() => invoke("summary_engine_choose", { engine }));
+  }
+
+  function saveEngine(id: string) {
+    void act(() => invoke("summary_engine_edit", { id, baseUrl, model }));
+  }
+
+  // An empty field never saves: an empty key would remove the saved one, which Remove key does on purpose.
+  function saveKey(id: string) {
+    if (key.trim() === "") {
+      return;
+    }
+    void act(async () => {
+      await invoke("summary_key_set", { preset: id, key });
+      key = "";
+    });
+  }
+
+  function removeKey(id: string) {
+    void act(() => invoke("summary_key_clear", { preset: id }));
+  }
+
+  function check(id: string) {
+    void act(async () => {
+      answer = await invoke<string>("summary_check", { id });
+    });
+  }
+
+  onMount(() => {
+    void load();
+  });
+</script>
+
+<h2>{S.summarySettingsHeading()}</h2>
+<p class="detail">{S.summarySettingsDetail()}</p>
+{#if view !== null}
+  <label class="field">
+    {S.summaryEngine()}
+    <select value={view.chosen ?? ""} onchange={(event) => choose(event.currentTarget)} aria-disabled={busy}>
+      <option value="">{S.summaryEngineNone()}</option>
+      {#each view.engines as engine (engine.id)}
+        <option value={engine.id}>{engineName(engine.id)}</option>
+      {/each}
+    </select>
+  </label>
+  {#if chosen}
+    {@const engine = chosen}
+    <label class="field">
+      {S.summaryBaseUrl()}
+      <input type="url" bind:value={baseUrl} spellcheck="false" autocomplete="off" />
+    </label>
+    <label class="field">
+      {S.summaryModel()}
+      <input type="text" bind:value={model} spellcheck="false" autocomplete="off" />
+    </label>
+    <button type="button" onclick={() => saveEngine(engine.id)} aria-disabled={busy}>{S.summarySave()}</button>
+    {#if engine.endpoint}
+      <p class="detail">{S.summaryEndpoint(engine.endpoint)}</p>
+    {/if}
+    <label class="field">
+      {S.summaryKey()}
+      <input type="password" bind:value={key} spellcheck="false" autocomplete="off" />
+    </label>
+    <p class="detail">{engine.keySaved ? S.summaryKeySaved() : S.summaryKeyNone()}</p>
+    <div class="row">
+      <button type="button" onclick={() => saveKey(engine.id)} aria-disabled={busy || key.trim() === ""}>
+        {S.summaryKeySave()}
+      </button>
+      {#if engine.keySaved}
+        <button type="button" onclick={() => removeKey(engine.id)} aria-disabled={busy}>{S.summaryKeyRemove()}</button>
+      {/if}
+      <button type="button" onclick={() => check(engine.id)} aria-disabled={busy}>{S.summaryCheck()}</button>
+    </div>
+  {/if}
+{/if}
+{#if answer !== null}
+  <p class="detail" role="status">{S.summaryCheckOk(answer)}</p>
+{/if}
+{#if error}
+  <p class="error" role="alert">{error}</p>
+{/if}
+
+<style>
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0;
+    max-width: 480px;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 8px 0;
+  }
+  .detail {
+    color: var(--delia-muted);
+  }
+  .error {
+    color: var(--delia-coral);
+  }
+  button[aria-disabled="true"],
+  select[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+  }
+</style>

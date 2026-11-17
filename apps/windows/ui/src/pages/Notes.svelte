@@ -28,6 +28,7 @@
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
   import MyNotes, { myNotes } from "../components/MyNotes.svelte";
+  import SummaryPanel from "../components/SummaryPanel.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
 
   let {
@@ -228,6 +229,9 @@
       {/if}
       {#key detail.id}
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
+        {#if detail.status === "ready"}
+          <SummaryPanel id={detail.id} />
+        {/if}
       {/key}
       {#if detail.lines.length === 0 && detail.status === "ready"}
         <p class="empty">{S.notesNoSpeech()}</p>

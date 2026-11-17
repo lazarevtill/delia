@@ -1,0 +1,72 @@
+// The safe Markdown subset of summaries (docs/specs/summary.md R16).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { blocks, runs } from "../src/lib/markdown.ts";
+
+const plain = (text: string) => ({ text, strong: false, em: false, code: false });
+
+// spec: summary R16
+test("headings, paragraphs, lists and task lists become blocks", () => {
+  const text = [
+    "## Summary",
+    "Ship on **Friday**.",
+    "Budget stays.",
+    "",
+    "### Action items",
+    "- [ ] Me: send the build",
+    "- [x] Anna: book the room",
+    "- plain point",
+    "1. first",
+    "2) second",
+  ].join("\r\n");
+  assert.deepEqual(blocks(text), [
+    { kind: "heading", level: 2, runs: [plain("Summary")] },
+    {
+      kind: "paragraph",
+      runs: [plain("Ship on "), { text: "Friday", strong: true, em: false, code: false }, plain(". Budget stays.")],
+    },
+    { kind: "heading", level: 3, runs: [plain("Action items")] },
+    {
+      kind: "list",
+      ordered: false,
+      items: [
+        { runs: [plain("Me: send the build")], task: false },
+        { runs: [plain("Anna: book the room")], task: true },
+        { runs: [plain("plain point")], task: null },
+      ],
+    },
+    {
+      kind: "list",
+      ordered: true,
+      items: [
+        { runs: [plain("first")], task: null },
+        { runs: [plain("second")], task: null },
+      ],
+    },
+  ]);
+});
+
+// spec: summary R16
+test("HTML, links and images stay text, and deep headings are the third level", () => {
+  const evil = '<img src=x onerror="alert(1)"> [click](javascript:alert(1)) ![i](http://x/i.png)';
+  assert.deepEqual(blocks(evil), [{ kind: "paragraph", runs: [plain(evil)] }]);
+  assert.deepEqual(blocks("###### Deep ##"), [{ kind: "heading", level: 3, runs: [plain("Deep")] }]);
+  assert.deepEqual(blocks("#no space"), [{ kind: "paragraph", runs: [plain("#no space")] }]);
+  assert.deepEqual(blocks(" \n\n "), []);
+});
+
+// spec: summary R16
+test("inline marks: strong, emphasis and code; snake_case words stay whole", () => {
+  assert.deepEqual(runs("a **b** *c* _d_ `e*f*` snake_case_name"), [
+    plain("a "),
+    { text: "b", strong: true, em: false, code: false },
+    plain(" "),
+    { text: "c", strong: false, em: true, code: false },
+    plain(" "),
+    { text: "d", strong: false, em: true, code: false },
+    plain(" "),
+    { text: "e*f*", strong: false, em: false, code: true },
+    plain(" snake_case_name"),
+  ]);
+  assert.deepEqual(runs("2 * 3 * 4"), [plain("2 * 3 * 4")]);
+});
