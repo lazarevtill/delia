@@ -30,7 +30,7 @@
 | Custom vocabulary | Windows Task 14 | FluidAudio's Parakeet: check whether it takes context biasing, else the same replacements. |
 | Ready notification | Windows Task 15 | UNUserNotificationCenter, asked for on first use. |
 | Video and screen recording | Windows Task 16 (own plan) | ScreenCaptureKit and AVAssetWriter. |
-| Spanish in the interface | The string catalog's `es`, landing with the Windows pull request that adds Spanish | That pull request teaches `tools/delialib/strings.py` a third language for all three generated accessors, the Swift one picking Spanish when the first preferred language is Spanish. Once it is on `main`: regenerate, then check the menus, Settings and the island in Spanish. |
+| Spanish in the interface | The string catalog's `es`, landing with the Windows pull request that adds Spanish | That pull request teaches `tools/delialib/strings.py` a third language for all three generated accessors, the Swift one picking Spanish when the first preferred language is Spanish. Once it is on `main`: run `apps/mac/scripts/privacy-strings.py`, which writes `es.lproj`, and `xcodegen`, then check the menus, Settings, the island and the permission prompts in Spanish. |
 
 ## Done when
 
