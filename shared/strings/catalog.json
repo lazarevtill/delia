@@ -2023,6 +2023,14 @@
       "ru": "Заметки готовы",
       "es": "Notas listas"
     },
+    "island.rest-ready": {
+      "en": "Ready to record",
+      "ru": "Готова к записи",
+      "es": "Lista para grabar",
+      "platforms": [
+        "mac"
+      ]
+    },
     "detection.prompt": {
       "en": "Meeting detected · {0}",
       "ru": "Обнаружена встреча · {0}",
@@ -3515,6 +3523,70 @@
       "en": "The email is too long for a mail link: its text is on the clipboard to paste.",
       "ru": "Письмо слишком длинное для почтовой ссылки: его текст скопирован, вставьте его.",
       "es": "El correo es demasiado largo para un enlace: su texto está en el portapapeles para pegarlo.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention": {
+      "en": "Recordings' audio",
+      "ru": "Аудио записей",
+      "es": "Audio de las grabaciones",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.detail": {
+      "en": "Delia keeps each call's audio so you can play it or transcribe it again; when a limit is reached, the oldest audio goes first. Notes and transcripts always stay.",
+      "ru": "Delia хранит аудио звонков, чтобы их можно было прослушать или расшифровать заново; когда предел достигнут, первым удаляется самое старое аудио. Заметки и расшифровки остаются всегда.",
+      "es": "Delia guarda el audio de cada llamada para que puedas escucharlo o transcribirlo de nuevo; cuando se alcanza un límite, se borra primero el más antiguo. Las notas y transcripciones siempre se quedan.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.budget": {
+      "en": "Keep up to",
+      "ru": "Хранить не больше",
+      "es": "Guardar hasta",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.default": {
+      "en": "{0} (default)",
+      "ru": "{0} (по умолчанию)",
+      "es": "{0} (predeterminado)",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.gb": {
+      "en": "{0} GB",
+      "ru": "{0} ГБ",
+      "es": "{0} GB",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.days": {
+      "en": "Delete audio older than",
+      "ru": "Удалять аудио старше",
+      "es": "Borrar el audio de más de",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.never": {
+      "en": "Never",
+      "ru": "Никогда",
+      "es": "Nunca",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.retention.days-count": {
+      "en": "{0} days",
+      "ru": "{0} дней",
+      "es": "{0} días",
       "platforms": [
         "windows"
       ]

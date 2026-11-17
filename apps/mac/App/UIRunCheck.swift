@@ -404,7 +404,7 @@ struct UICheckConfig: Decodable {
         // window server's word.
         try await until("island-card") { island.visibilityChanged(true); island.pointerInside(true); return island.hoverCardVisible }
         guard let panel = islandPanel() else { throw UICheckFailure.step("island-panel") }
-        await frame(panel)
+        try await sprung(panel)
         let texts = [S.islandMascotRecording(), "Synthetic live line", S.recordStop(), S.recordPause(), S.islandOpen()]
         try await until("island-texts") { let all = read(accessibilityNodes(panel)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         try accessibilityTree(panel).write(to: report.appending(path: "island-tree.txt"), atomically: true, encoding: .utf8)
@@ -416,10 +416,16 @@ struct UICheckConfig: Decodable {
             let all = read(accessibilityNodes(panel))
             return UIRunCheckRules.shows(all, S.islandNotesReady()) && UIRunCheckRules.shows(all, S.islandMascotReady())
         }
-        island.hide()
-        // At rest (recording R42), as the app keeps it once Get started was clicked: nothing runs until the pointer is
-        // over it, then the resting card shows Record, the microphone and Open Delia, never Settings. Record is not pressed.
-        // Only a screen with a notch has a resting island: with the lid closed, or on a Mac without one, a stand-in.
+        try await until("island-ready-card") { island.visibilityChanged(true); island.pointerInside(true); return island.hoverCardVisible }
+        guard let ready = islandPanel() else { throw UICheckFailure.step("island-ready-panel") }
+        try await sprung(ready)
+        try await until("island-ready-texts") { UIRunCheckRules.shows(read(accessibilityNodes(ready)), S.islandOpen()) }
+        try windowImage(ready).write(to: report.appending(path: "island-ready.png"))
+        island.pointerInside(false); island.hide()
+        // At rest (recording R42), as the app keeps it once Get started was clicked: the peek with the mascot still in it,
+        // nothing running until the pointer is over it, then the open island shows Record, the microphone and Open Delia,
+        // never Settings. Record is not pressed. Only a screen with a notch has a resting island: with the lid closed, or
+        // on a Mac without one, a stand-in.
         let screens = island.screens
         if chooseScreen(pointer: nil, screens: screens())?.notch == nil, let first = screens().first {
             let notch = CGRect(x: first.frame.midX - 100, y: first.frame.maxY - 32, width: 200, height: 32)
@@ -428,9 +434,17 @@ struct UICheckConfig: Decodable {
         island.keepAtRest(true)
         defer { island.keepAtRest(false); island.screens = screens }
         try require(island.phase == .rest && !island.scheduled && !island.hoverCardVisible, "island-rest")
+        guard let peek = islandPanel() else { throw UICheckFailure.step("island-peek-panel") }
+        try await until("island-peek") {
+            let all = read(accessibilityNodes(peek))
+            return all.contains { $0.role == "AXImage" && $0.label == S.appName() } && !UIRunCheckRules.shows(all, S.recordStart())
+        }
+        try require(!island.scheduled, "island-peek-idle")
+        await frame(peek)
+        try windowImage(peek).write(to: report.appending(path: "island-peek.png"))
         try await until("island-rest-card") { island.visibilityChanged(true); island.pointerInside(true); return island.hoverCardVisible }
         guard let rest = islandPanel() else { throw UICheckFailure.step("island-rest-panel") }
-        await frame(rest)
+        try await sprung(rest)
         let restTexts = [S.recordStart(), S.captureSourceState(S.recordSourceMicrophone(), ""), S.trayOpen()]
         try await until("island-rest-texts") {
             let all = read(accessibilityNodes(rest))
@@ -551,6 +565,12 @@ struct UICheckConfig: Decodable {
             guard clock.now < limit else { throw UICheckFailure.step(name) }
             try await Task.sleep(for: .milliseconds(config.pollMs))
         }
+    }
+    /// The island has sprung open: twice its spring's response passes, then a rendered frame, so its image is the open
+    /// island and not one between its forms.
+    private func sprung(_ panel: NSWindow) async throws {
+        try await Task.sleep(for: .milliseconds(2 * runtime.island.presence.island.springResponseMs))
+        await frame(panel)
     }
     /// A rendered-frame barrier: the window draws what it has, then one main-queue turn passes.
     private func frame(_ target: NSWindow? = nil) async {

@@ -12,18 +12,45 @@ struct PresenceConfig: Decodable, Sendable, Equatable {
     let readySpinMs: Int
     let readyCheckMs: Int
     let readyHideMs: Int
-    /// The island's hover card fades in and out over this; Reduce Motion shows it at once.
+    /// Under Reduce Motion the island cross-fades its content over this instead of springing.
     let hoverCardTransitionMs: Int
     /// The Home screen's "Ready." fades out over this; Reduce Motion hides it at once.
     let readyFadeMs: Int
+    /// The mascot at the notch: in the peek and beside the time.
     let mascotPoints: Double
-    /// The island's open card is at least this wide, so a screen without a notch has room for its buttons.
-    let hoverCardMinWidthPoints: Double
+    let island: IslandSizes
     func validate() throws {
         // The level is read no faster than the wave may redraw (docs/brand/motion.md).
         guard waveFps > 0, levelIntervalMs > 0, Double(levelIntervalMs) >= 1000 / Double(waveFps), blinkMinMs > 0, blinkMaxMs >= blinkMinMs,
               blinkMs > 0, readySpinMs > 0, readyCheckMs >= readySpinMs, readyHideMs >= readyCheckMs, hoverCardTransitionMs > 0, readyFadeMs > 0,
-              mascotPoints > 0, hoverCardMinWidthPoints > 0 else { throw CaptureRuleError.invalid }
+              mascotPoints > 0, island.valid else { throw CaptureRuleError.invalid }
+    }
+}
+
+/// `island` in `shared/config/presence.json`: the notch island's sizes in points, its corners and its spring
+/// (docs/architecture/configuration.md).
+struct IslandSizes: Decodable, Sendable, Equatable {
+    /// Each side of the notch, in the peek at rest and in the compact island.
+    let peekSidePoints, compactSidePoints: Double
+    /// The notch's stand-in on a screen without one: the gap between the two sides, and the row's height.
+    let pillGapPoints, pillHeightPoints: Double
+    /// The open island; a recording's is taller.
+    let openWidthPoints, openHeightPoints, recordingOpenHeightPoints: Double
+    /// The concave ears while small, which are the convex top corners when open; the bottom corners, small and open.
+    let earPoints, cornerPoints, openCornerPoints: Double
+    let springResponseMs: Int
+    let springDamping: Double
+    let cardMascotPoints, cardCornerPoints, cardPaddingPoints: Double
+    /// The card's margin inside the open island, at its sides and bottom.
+    let cardInsetPoints: Double
+    /// Each capsule's padding around its label, and each source's level meter.
+    let capsuleHorizontalPoints, capsuleVerticalPoints, meterWidthPoints, meterHeightPoints: Double
+    var valid: Bool {
+        let sizes = [peekSidePoints, compactSidePoints, pillGapPoints, pillHeightPoints, openWidthPoints, openHeightPoints, recordingOpenHeightPoints,
+                     earPoints, cornerPoints, openCornerPoints, cardMascotPoints, cardCornerPoints, cardPaddingPoints, cardInsetPoints,
+                     capsuleHorizontalPoints, capsuleVerticalPoints, meterWidthPoints, meterHeightPoints]
+        return sizes.allSatisfy { $0 > 0 } && springResponseMs > 0 && springDamping > 0 && springDamping <= 1
+            && peekSidePoints <= compactSidePoints && recordingOpenHeightPoints >= openHeightPoints
     }
 }
 
