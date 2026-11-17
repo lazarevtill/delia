@@ -18,7 +18,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Manager, Wry};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     RegisterWindowMessageW, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_SETTINGCHANGE,
@@ -91,22 +91,14 @@ fn light(value: Option<u32>) -> bool {
 
 /// `SystemUsesLightTheme` under `HKCU\...\Themes\Personalize`, read now; `None` when it cannot be read.
 fn system_uses_light_theme() -> Option<u32> {
-    let mut value = 0u32;
-    let mut size = size_of::<u32>() as u32;
-    // SAFETY: both strings are NUL-terminated literals, and `value` and `size` are valid out pointers
-    // for the one DWORD that RRF_RT_REG_DWORD allows.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
-            w!("SystemUsesLightTheme"),
-            RRF_RT_REG_DWORD,
-            std::ptr::null_mut(),
-            (&raw mut value).cast(),
-            &mut size,
-        )
-    };
-    (status == 0).then_some(value)
+    match crate::system::read(
+        HKEY_CURRENT_USER,
+        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        "SystemUsesLightTheme",
+    ) {
+        Ok(Some((REG_DWORD, bytes))) => bytes.try_into().ok().map(u32::from_le_bytes),
+        _ => None,
+    }
 }
 
 /// Inverts the colour channels of RGBA pixels and keeps their alpha.

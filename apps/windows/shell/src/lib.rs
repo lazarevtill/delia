@@ -65,6 +65,7 @@ pub fn run() {
             notes::notes_export,
             notes::notes_status,
             notes::notes_retranscribe,
+            notes::notes_audio_kept,
             notes::notes_set_my_notes,
             login::login_get,
             login::login_set,

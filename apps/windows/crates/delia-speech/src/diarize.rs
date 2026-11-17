@@ -4,8 +4,7 @@
 //! The voices of a recording: sherpa-onnx's diarizer, pyannote's segmentation with the CAM++ embedding, splits it into
 //! turns, and one embedding extractor gives each long-enough turn its voice print (voice-prints R1).
 
-use crate::engine::threads;
-use crate::{SAMPLE_RATE, config, samples};
+use crate::{SAMPLE_RATE, config, cpu_threads, samples};
 use delia_core::note::SourceKind;
 use delia_core::transcript::Turn;
 use delia_core::voice::{FragmentParams, linking_parts, merging_fragments, print_of, print_span};
@@ -139,13 +138,6 @@ pub fn diarize_in_parts(
 
 fn model(models_dir: &Path, file: &str) -> PathBuf {
     models_dir.join(diarizer_set()).join(file)
-}
-
-fn cpu_threads() -> i32 {
-    threads(
-        config().threads,
-        std::thread::available_parallelism().map_or(1, |n| n.get()),
-    )
 }
 
 /// The turns of 16 kHz mono `samples`, sorted by start, with no prints; none for a recording under `minSeconds`.
@@ -378,14 +370,7 @@ mod tests {
             std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
             "diarizer_tells_two_voices_apart loads the diarizer: set DELIA_HW_TESTS=1 to run it"
         );
-        let models = std::env::var_os("DELIA_MODELS_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                delia_store::DataDir::system()
-                    .expect("the data folder")
-                    .root()
-                    .join("models")
-            });
+        let models = crate::hardware_models();
         assert!(
             diarizer_installed(&models),
             "{} is not installed in {}: run Delia's setup first",
@@ -483,14 +468,7 @@ mod tests {
             std::env::var("DELIA_HW_TESTS").as_deref() == Ok("1"),
             "diarizer_joins_the_same_voice_across_parts loads the diarizer: set DELIA_HW_TESTS=1 to run it"
         );
-        let models = std::env::var_os("DELIA_MODELS_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                delia_store::DataDir::system()
-                    .expect("the data folder")
-                    .root()
-                    .join("models")
-            });
+        let models = crate::hardware_models();
         assert!(
             diarizer_installed(&models),
             "{} is not installed in {}",
@@ -783,14 +761,7 @@ mod tests {
     }
 
     fn models_dir() -> PathBuf {
-        let models = std::env::var_os("DELIA_MODELS_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                delia_store::DataDir::system()
-                    .expect("the data folder")
-                    .root()
-                    .join("models")
-            });
+        let models = crate::hardware_models();
         assert!(
             diarizer_installed(&models),
             "{} is not installed in {}",

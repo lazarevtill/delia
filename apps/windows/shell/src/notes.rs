@@ -98,8 +98,6 @@ struct NoteListItem {
     end_ms: Option<i64>,
     start_local: String,
     status: String,
-    /// R32: the note's audio is still in its folder, ready to be transcribed again.
-    audio_kept: bool,
     /// R30: the setup step of the engine, while the note waits for it.
     waiting_for: Option<&'static str>,
 }
@@ -188,7 +186,7 @@ fn status_view(app: &AppHandle, status: &RecorderStatus) -> StatusView {
     }
 }
 
-fn list_item(note: &NoteHeader, audio_kept: bool, waiting: bool) -> NoteListItem {
+fn list_item(note: &NoteHeader, waiting: bool) -> NoteListItem {
     NoteListItem {
         id: note.id.clone(),
         title: note.title.clone(),
@@ -196,7 +194,6 @@ fn list_item(note: &NoteHeader, audio_kept: bool, waiting: bool) -> NoteListItem
         end_ms: note.end_ms,
         start_local: note.start_local.clone(),
         status: note.status.as_str().into(),
-        audio_kept,
         waiting_for: waiting.then(crate::setup::engine_step),
     }
 }
@@ -285,23 +282,24 @@ pub async fn notes_set_my_notes(
     .map_err(join_error)?
 }
 
-/// The list, from the notes' headers (note R15), with each note's audio and whether it waits for the engine.
+/// The list, from the notes' headers (note R15), with whether each note waits for the engine.
 #[tauri::command(async)]
 pub fn notes_list(state: State<NotesState>) -> ListAnswer {
     let (notes, unreadable) = state.notes.list();
     ListAnswer {
         notes: notes
             .iter()
-            .map(|note| {
-                list_item(
-                    note,
-                    state.notes.audio_kept(&note.id),
-                    state.notes.waiting(&note.id),
-                )
-            })
+            .map(|note| list_item(note, state.notes.waiting(&note.id)))
             .collect(),
         unreadable,
     }
+}
+
+/// R32: whether the note's audio is still in its folder, every source of it, read now: asked for the note shown, so
+/// the list never checks every note's files.
+#[tauri::command(async)]
+pub fn notes_audio_kept(state: State<NotesState>, id: String) -> bool {
+    state.notes.audio_kept(&id)
 }
 
 /// The note file as it is stored, verbatim.
@@ -509,7 +507,7 @@ mod tests {
         ))
         .unwrap()
         .header();
-        let item = |waiting| serde_json::to_value(list_item(&note, true, waiting)).unwrap();
+        let item = |waiting| serde_json::to_value(list_item(&note, waiting)).unwrap();
         assert_eq!(item(true)["waitingFor"], "model-parakeet");
         assert!(item(false)["waitingFor"].is_null());
     }
