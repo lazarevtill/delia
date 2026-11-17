@@ -485,10 +485,7 @@
     "notes.title.app": {
       "en": "{0} · {1}",
       "ru": "{0} · {1}",
-      "es": "{0} · {1}",
-      "platforms": [
-        "windows"
-      ]
+      "es": "{0} · {1}"
     },
     "notes.speaker.me": {
       "en": "Me",
@@ -819,34 +816,22 @@
     "settings.detect-meetings": {
       "en": "Detect meetings",
       "ru": "Замечать встречи",
-      "es": "Detectar reuniones",
-      "platforms": [
-        "windows"
-      ]
+      "es": "Detectar reuniones"
     },
     "settings.detect-meetings.detail": {
       "en": "Offer to record when a meeting app starts using the microphone.",
       "ru": "Предлагать запись, когда приложение для встреч начинает использовать микрофон.",
-      "es": "Ofrecer grabar cuando una aplicación de reuniones empiece a usar el micrófono.",
-      "platforms": [
-        "windows"
-      ]
+      "es": "Ofrecer grabar cuando una aplicación de reuniones empiece a usar el micrófono."
     },
     "settings.record-meetings": {
       "en": "Record meetings automatically",
       "ru": "Записывать встречи автоматически",
-      "es": "Grabar reuniones automáticamente",
-      "platforms": [
-        "windows"
-      ]
+      "es": "Grabar reuniones automáticamente"
     },
     "settings.record-meetings.detail": {
       "en": "Starts recording without asking in meeting apps; a meeting in a browser always asks.",
       "ru": "Запись начинается без вопроса в приложениях для встреч; встреча в браузере всегда спрашивает.",
-      "es": "Empieza a grabar sin preguntar en las aplicaciones de reuniones; una reunión en el navegador siempre pregunta.",
-      "platforms": [
-        "windows"
-      ]
+      "es": "Empieza a grabar sin preguntar en las aplicaciones de reuniones; una reunión en el navegador siempre pregunta."
     },
     "settings.launch-at-login.open": {
       "en": "Open Startup apps",
@@ -2049,18 +2034,12 @@
     "detection.prompt": {
       "en": "Meeting detected · {0}",
       "ru": "Обнаружена встреча · {0}",
-      "es": "Reunión detectada · {0}",
-      "platforms": [
-        "windows"
-      ]
+      "es": "Reunión detectada · {0}"
     },
     "detection.dismiss": {
       "en": "Not now",
       "ru": "Не сейчас",
-      "es": "Ahora no",
-      "platforms": [
-        "windows"
-      ]
+      "es": "Ahora no"
     },
     "island.mascot.recording": {
       "en": "Delia is recording",

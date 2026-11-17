@@ -319,14 +319,16 @@ struct UICheckConfig: Decodable {
         guard let w = window() else { throw UICheckFailure.step("settings-sidebar") }
         try require(pressAccessibilityElement(w, label: S.pageSettings()), "settings-sidebar")
         let settings = try await settingsOpened()
-        let texts = [S.settingsRecording(), S.recordSourceMicrophone(), S.settingsCallSound(), S.settingsShortcutSection(), S.settingsShortcut(),
+        let texts = [S.settingsRecording(), S.recordSourceMicrophone(), S.settingsCallSound(), S.settingsDetectMeetings(), S.settingsDetectMeetingsDetail(),
+                     S.settingsRecordMeetings(), S.settingsRecordMeetingsDetail(), S.settingsShortcutSection(), S.settingsShortcut(),
                      runtime.recordShortcut.display, S.settingsShortcutDetail(), S.settingsShortcutHint(), S.settingsGeneral(), S.settingsLaunchAtLogin(),
                      S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsTroubleshooting()]
         try await until("settings") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         let all = read(accessibilityNodes(settings))
         try require(!UIRunCheckRules.shows(all, S.setupStepOsVersion()) && !UIRunCheckRules.shows(all, S.setupActionSkip()), "settings-closed")
         // Each control has the label VoiceOver reads.
-        let controls = [("AXCheckBox", S.settingsLaunchAtLogin()), ("AXCheckBox", S.settingsCallSound()), ("AXPopUpButton", S.recordSourceMicrophone()),
+        let controls = [("AXCheckBox", S.settingsLaunchAtLogin()), ("AXCheckBox", S.settingsCallSound()), ("AXCheckBox", S.settingsDetectMeetings()),
+                        ("AXCheckBox", S.settingsRecordMeetings()), ("AXPopUpButton", S.recordSourceMicrophone()),
                         ("AXTextField", S.settingsShortcut())]
         try require(controls.allSatisfy { role, label in all.contains { $0.role == role && $0.label == label } }, "settings-labels")
         try accessibilityTree(settings).write(to: report.appending(path: "settings-tree.txt"), atomically: true, encoding: .utf8)
@@ -453,6 +455,24 @@ struct UICheckConfig: Decodable {
         try windowImage(rest).write(to: report.appending(path: "island-rest.png"))
         island.pointerInside(false)
         try require(!island.hoverCardVisible && !island.scheduled, "island-rest-idle")
+        // A meeting's prompt from a synthetic offer (detection R4, R8): open on its own, without the pointer, the panel named
+        // after it, Record and Not now buttons. Neither is pressed; the offer goes, and the island rests with nothing running.
+        let offered = S.detectionPrompt("Zoom")
+        island.showPrompt(MeetingOffer(app: "Zoom", id: 1))
+        try await until("island-prompt") { island.visibilityChanged(true); return island.prompt?.app == "Zoom" }
+        guard let prompt = islandPanel() else { throw UICheckFailure.step("island-prompt-panel") }
+        try await sprung(prompt)
+        try await until("island-prompt-texts") {
+            let all = read(accessibilityNodes(prompt))
+            return UIRunCheckRules.shows(all, offered) && [S.recordStart(), S.detectionDismiss()].allSatisfy { label in
+                all.contains { $0.role == "AXButton" && $0.label == label }
+            }
+        }
+        try require(prompt.title == offered && island.form == .openPrompt, "island-prompt-named")
+        try accessibilityTree(prompt).write(to: report.appending(path: "island-prompt-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(prompt).write(to: report.appending(path: "island-prompt.png"))
+        island.endPrompt()
+        try require(island.phase == .rest && !island.scheduled, "island-prompt-gone")
     }
 
     /// The island's panel on screen; a dismissed one stays in the app's windows, empty, until it is released.

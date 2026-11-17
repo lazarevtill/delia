@@ -9,7 +9,7 @@ import Testing
 private let notched = ScreenInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGRect(x: 656, y: 950, width: 200, height: 32), builtin: true)
 private let plain = ScreenInfo(id: 2, frame: CGRect(x: 1512, y: 0, width: 2560, height: 1440), notch: nil, builtin: false)
 private let sizes = IslandSizes(peekSidePoints: 38, compactSidePoints: 76, pillGapPoints: 8, pillHeightPoints: 24, openWidthPoints: 460,
-                                openHeightPoints: 166, recordingOpenHeightPoints: 196, earPoints: 14, cornerPoints: 14, openCornerPoints: 22,
+                                openHeightPoints: 166, recordingOpenHeightPoints: 196, promptOpenHeightPoints: 136, earPoints: 14, cornerPoints: 14, openCornerPoints: 22,
                                 springResponseMs: 500, springDamping: 0.72, cardMascotPoints: 56, cardCornerPoints: 20, cardPaddingPoints: 16,
                                 cardInsetPoints: 10, capsuleHorizontalPoints: 12, capsuleVerticalPoints: 7, meterWidthPoints: 64,
                                 meterHeightPoints: 3)
@@ -31,6 +31,18 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     #expect(islandForm(.rest, open: false) == .peek && islandForm(.rest, open: true) == .open)
     #expect(islandForm(recording, open: false) == .compact && islandForm(recording, open: true) == .openRecording)
     #expect(islandForm(.ready(noteID: "n"), open: false) == .compact && islandForm(.ready(noteID: "n"), open: true) == .open)
+}
+
+// spec: detection R4 recording R42: a meeting's prompt is open on its own, without the pointer, in a form of its own height;
+// its panel is that open form alone
+@Test func aMeetingsPromptIsOpenWithoutThePointer() {
+    let prompt = IslandController.Phase.prompt(MeetingOffer(app: "Zoom", id: 1))
+    #expect(islandForm(prompt, open: false) == .openPrompt && islandForm(prompt, open: true) == .openPrompt)
+    #expect(islandGeometry(.openPrompt, on: notched, sizes: sizes) == IslandGeometry(rect: CGRect(x: 526, y: 846, width: 460, height: 136), ear: 0, top: 14, bottom: 22))
+    #expect(islandPanelFrame(prompt, open: false, on: notched, sizes: sizes) == CGRect(x: 526, y: 846, width: 460, height: 136))
+    #expect(islandPanelFrame(prompt, open: true, on: notched, sizes: sizes) == CGRect(x: 526, y: 846, width: 460, height: 136))
+    // Without a notch it hangs from the top centre, as an open recording's island does there.
+    #expect(islandGeometry(.openPrompt, on: plain, sizes: sizes).rect == CGRect(x: 2562, y: 1304, width: 460, height: 136))
 }
 
 // spec: recording R40 R42: the Mac island is one shape out of the top of the screen: the rect of its body, with ears
@@ -626,4 +638,107 @@ private func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
     let plain = try #require(render(false)), strong = try #require(render(true))
     // The card's left edge, 10 points in, halfway down.
     #expect(pixel(plain, x: 10, y: 110)[3] == 255 && Int(pixel(strong, x: 10, y: 110)[0]) > Int(pixel(plain, x: 10, y: 110)[0]) + 40)
+}
+
+/// An island for the prompt's tests: its timer over a sleep the test wakes, its announcements and its actions recorded.
+@MainActor private func promptIsland(_ calls: @escaping @MainActor (String) -> Void) -> (IslandController, TestSleeper) {
+    let sleeper = TestSleeper()
+    let island = IslandController(presence: presence, actions: IslandActions(recordMeeting: { _ in calls("record") }, dismissMeeting: { _ in calls("dismiss") }),
+                                  makeView: { _ in AnyView(Color.clear) })
+    island.screens = { [notched, plain] }; island.pointer = { CGPoint(x: 2000, y: 100) }
+    island.promptMs = 30_000
+    island.sleep = { [sleeper] in try await sleeper.sleep($0) }
+    island.announce = { calls("announce \($0)") }
+    return (island, sleeper)
+}
+@MainActor private func turns() async { for _ in 0..<20 { await Task.yield() } }
+
+// spec: detection R4 R8 recording R40: on the Mac, a recording comes first, then a meeting's prompt, then notes ready, then
+// rest. The prompt shows open on its own, on the screen under the pointer, and is announced once as it appears; the
+// panel is named after it. Nothing of it runs while no offer is open.
+@MainActor @Test(.timeLimit(.minutes(1))) func aMeetingsPromptComesAfterARecordingAndBeforeNotesReady() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    var calls: [String] = []
+    let (island, sleeper) = promptIsland { calls.append($0) }
+    island.keepAtRest(true)
+    defer { island.keepAtRest(false); island.hide() }
+    island.visibilityChanged(true)
+    await turns()
+    #expect(island.phase == .rest && !island.scheduled && sleeper.asleep.isEmpty, "no offer: nothing runs")
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 1))
+    await turns()
+    #expect(island.prompt?.app == "Zoom" && island.form == .openPrompt && !island.hoverCardVisible && island.screen?.id == 2)
+    #expect(calls == ["announce \(S.detectionPrompt("Zoom"))"] && sleeper.asleep == [30_000])
+    #expect(NSApp.windows.contains { $0 is IslandPanel && $0.isVisible && $0.title == S.detectionPrompt("Zoom") })
+    // Notes ready waits under the prompt; a recording replaces it.
+    island.showReady(noteID: "n")
+    #expect(island.prompt?.app == "Zoom")
+    island.showRecording(RecordingSummary(noteID: "r", startMs: 0))
+    await turns()
+    #expect(island.recording?.noteID == "r" && island.prompt == nil && sleeper.asleep.isEmpty)
+    island.showPrompt(MeetingOffer(app: "Teams", id: 2))
+    #expect(island.recording?.noteID == "r", "no prompt over a recording")
+    island.hide()
+    #expect(island.phase == .rest && !island.scheduled)
+    // A newer offer replaces the prompt it finds, with its own time; the offer gone, the prompt goes at once.
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 3)); island.showPrompt(MeetingOffer(app: "Teams", id: 4))
+    await turns()
+    #expect(island.prompt?.app == "Teams" && sleeper.asleep == [30_000])
+    island.endPrompt()
+    await turns()
+    #expect(island.phase == .rest && !island.scheduled && sleeper.asleep.isEmpty)
+    #expect(!calls.contains("record") && !calls.contains("dismiss"))
+}
+
+// spec: detection R4: the prompt goes after `promptSeconds` by its real timer, or, with the pointer over it then, once the
+// pointer leaves; at once at Record or Not now. Its time up is a Not now.
+@MainActor @Test(.timeLimit(.minutes(1))) func aMeetingsPromptGoesWhenItsTimeIsUpUnlessThePointerHoldsIt() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    var calls: [String] = []
+    let (island, sleeper) = promptIsland { if !$0.hasPrefix("announce") { calls.append($0) } }
+    island.keepAtRest(true)
+    defer { island.keepAtRest(false); island.hide() }
+    island.visibilityChanged(true)
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 5)); await turns()
+    sleeper.wakeAll(); await turns()
+    #expect(calls == ["dismiss"] && island.phase == .rest && !island.scheduled)
+    // The pointer over it when its time is up holds it until the pointer leaves.
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 6)); await turns()
+    island.pointerInside(true)
+    sleeper.wakeAll(); await turns()
+    #expect(island.prompt?.app == "Zoom" && calls == ["dismiss"])
+    island.pointerInside(false)
+    #expect(island.phase == .rest && calls == ["dismiss", "dismiss"])
+    // Record and Not now act at once, each once, and end the prompt and its timer.
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 7)); await turns()
+    island.answerPrompt(record: true)
+    #expect(calls == ["dismiss", "dismiss", "record"] && island.phase == .rest)
+    await turns()
+    #expect(sleeper.asleep.isEmpty && !island.scheduled)
+    island.showPrompt(MeetingOffer(app: "Chrome", id: 8)); await turns()
+    island.answerPrompt(record: false)
+    island.answerPrompt(record: true) // gone already: nothing
+    #expect(calls == ["dismiss", "dismiss", "record", "dismiss"] && island.phase == .rest)
+}
+
+// spec: detection R4: a prompt that opens under a pointer already over it is held: the pointer counts as over the drawn
+// prompt from the start, though no tracking area reports an entry, and the prompt goes only once the pointer leaves
+@MainActor @Test(.timeLimit(.minutes(1))) func aPromptOpeningUnderAStillPointerIsHeldByIt() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    var calls: [String] = []
+    let (island, sleeper) = promptIsland { if !$0.hasPrefix("announce") { calls.append($0) } }
+    island.pointer = { CGPoint(x: 756, y: 900) } // over the prompt's card on the notched screen, and still
+    island.keepAtRest(true)
+    defer { island.keepAtRest(false); island.hide() }
+    island.visibilityChanged(true)
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 9)); await turns()
+    #expect(island.hovering)
+    sleeper.wakeAll(); await turns()
+    #expect(island.prompt != nil && calls.isEmpty, "held while the pointer is over it")
+    island.pointerInside(false)
+    #expect(island.prompt == nil && calls == ["dismiss"])
+    // Opening where the pointer is not, it is not held.
+    island.pointer = { CGPoint(x: 100, y: 100) }
+    island.showPrompt(MeetingOffer(app: "Zoom", id: 10)); await turns()
+    #expect(!island.hovering)
 }

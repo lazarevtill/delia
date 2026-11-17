@@ -337,6 +337,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func notesTitleApp(_ a0: String, _ a1: String) -> String {
+        let en = "{0} · {1}"
+        let ru = "{0} · {1}"
+        let es = "{0} · {1}"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
     static func notesSpeakerMe() -> String {
         let en = "Me"
         let ru = "Я"
@@ -523,6 +530,34 @@ enum S {
         let en = "Start Delia when you sign in"
         let ru = "Запускать Delia при входе в систему"
         let es = "Abrir Delia al iniciar sesión"
+        return pick(en, ru, es)
+    }
+
+    static func settingsDetectMeetings() -> String {
+        let en = "Detect meetings"
+        let ru = "Замечать встречи"
+        let es = "Detectar reuniones"
+        return pick(en, ru, es)
+    }
+
+    static func settingsDetectMeetingsDetail() -> String {
+        let en = "Offer to record when a meeting app starts using the microphone."
+        let ru = "Предлагать запись, когда приложение для встреч начинает использовать микрофон."
+        let es = "Ofrecer grabar cuando una aplicación de reuniones empiece a usar el micrófono."
+        return pick(en, ru, es)
+    }
+
+    static func settingsRecordMeetings() -> String {
+        let en = "Record meetings automatically"
+        let ru = "Записывать встречи автоматически"
+        let es = "Grabar reuniones automáticamente"
+        return pick(en, ru, es)
+    }
+
+    static func settingsRecordMeetingsDetail() -> String {
+        let en = "Starts recording without asking in meeting apps; a meeting in a browser always asks."
+        let ru = "Запись начинается без вопроса в приложениях для встреч; встреча в браузере всегда спрашивает."
+        let es = "Empieza a grabar sin preguntar en las aplicaciones de reuniones; una reunión en el navegador siempre pregunta."
         return pick(en, ru, es)
     }
 
@@ -1027,6 +1062,20 @@ enum S {
         let en = "Ready to record"
         let ru = "Готова к записи"
         let es = "Lista para grabar"
+        return pick(en, ru, es)
+    }
+
+    static func detectionPrompt(_ a0: String) -> String {
+        let en = "Meeting detected · {0}"
+        let ru = "Обнаружена встреча · {0}"
+        let es = "Reunión detectada · {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func detectionDismiss() -> String {
+        let en = "Not now"
+        let ru = "Не сейчас"
+        let es = "Ahora no"
         return pick(en, ru, es)
     }
 
