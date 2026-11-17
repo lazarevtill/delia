@@ -2704,6 +2704,97 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn notes_import() -> String {
+        let en = "Import audio or video…";
+        let ru = "Импортировать аудио или видео…";
+        let es = "Importar audio o video…";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_import_hint() -> String {
+        let en = "Or drop a file on this window.";
+        let ru = "Или перетащите файл в это окно.";
+        let es = "O suelta un archivo en esta ventana.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_importing(a0: &str) -> String {
+        let en = "Importing {0}…";
+        let ru = "Импорт: {0}…";
+        let es = "Importando {0}…";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_import_waiting(a0: &str) -> String {
+        let en = "{0} more waiting.";
+        let ru = "Ещё в очереди: {0}.";
+        let es = "{0} más en espera.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn import_dialog_title() -> String {
+        let en = "Import audio or video";
+        let ru = "Импорт аудио или видео";
+        let es = "Importar audio o video";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn import_filter() -> String {
+        let en = "Audio and video";
+        let ru = "Аудио и видео";
+        let es = "Audio y video";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn import_filter_all() -> String {
+        let en = "All files";
+        let ru = "Все файлы";
+        let es = "Todos los archivos";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn import_error_no_audio(a0: &str) -> String {
+        let en = "{0} has no sound to transcribe.";
+        let ru = "В файле {0} нет звука для расшифровки.";
+        let es = "{0} no tiene sonido para transcribir.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn import_error_protected(a0: &str) -> String {
+        let en = "{0} is protected, so its sound can't be read.";
+        let ru = "Файл {0} защищён, поэтому его звук не прочитать.";
+        let es = "{0} está protegido, así que no se puede leer su sonido.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn import_error_unreadable(a0: &str, a1: &str) -> String {
+        let en = "{0} could not be read as audio or video ({1}).";
+        let ru = "Не удалось прочитать {0} как аудио или видео ({1}).";
+        let es = "No se pudo leer {0} como audio o video ({1}).";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn import_error_disk(a0: &str) -> String {
+        let en = "There isn't enough free space to import {0}.";
+        let ru = "Недостаточно свободного места, чтобы импортировать {0}.";
+        let es = "No hay suficiente espacio libre para importar {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn import_error_save(a0: &str, a1: &str) -> String {
+        let en = "{0} could not be saved as a note: {1}";
+        let ru = "Не удалось сохранить {0} как заметку: {1}";
+        let es = "No se pudo guardar {0} como nota: {1}";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn import_error_unavailable() -> String {
+        let en = "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack.";
+        let ru = "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack.";
+        let es = "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn collections_error_name() -> String {
         let en = "Name the collection.";
         let ru = "Дайте коллекции название.";

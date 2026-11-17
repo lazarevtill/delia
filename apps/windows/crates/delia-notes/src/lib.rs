@@ -760,6 +760,70 @@ impl Notes {
         Ok(id)
     }
 
+    /// Import R3: a new note from an imported file's sound, already written to `audio`, a temp file of
+    /// `NoteStore::import_temp`: its folder is made, its note saved as processing with the computer's sound as its one
+    /// source, the sound moved in as that source's WAV, and it is transcribed as a stopped recording is. It takes its
+    /// place in the list by its start. On any failure nothing is left behind, the temp file included, and the answer is
+    /// what Windows said.
+    pub fn import(
+        &self,
+        title: String,
+        start_ms: i64,
+        start_local: String,
+        audio: &Path,
+        length_ms: u64,
+    ) -> Result<String, String> {
+        let store = &self.inner.store;
+        let id = match store.create(start_ms) {
+            Ok(id) => id,
+            Err(e) => {
+                let _ = std::fs::remove_file(audio);
+                return Err(os_detail("could not make an imported note", &e));
+            }
+        };
+        let note = Note {
+            id: id.clone(),
+            title,
+            start_ms,
+            end_ms: Some(start_ms.saturating_add(i64::try_from(length_ms).unwrap_or(i64::MAX))),
+            start_local,
+            status: NoteStatus::Processing,
+            language: delia_core::note::Language::Auto,
+            error: None,
+            my_notes: String::new(),
+            sources: vec![SourceInfo {
+                kind: SourceKind::System,
+                devices: Vec::new(),
+                received: true,
+                peak_permille: 0,
+                warnings: Vec::new(),
+            }],
+            speakers: Vec::new(),
+            lines: Vec::new(),
+        };
+        let placed = store
+            .save(&note)
+            .and_then(|()| std::fs::rename(audio, store.audio_path(&id, SourceKind::System)));
+        if let Err(e) = placed {
+            let _ = std::fs::remove_file(audio);
+            let _ = store.delete(&id);
+            return Err(os_detail("could not save an imported note", &e));
+        }
+        {
+            let mut notes = self.inner.notes.lock().unwrap();
+            // Newest first, as the store lists them (R7).
+            let key = (start_ms, id.len(), id.as_str());
+            let at = notes
+                .iter()
+                .position(|n| (n.header.start_ms, n.header.id.len(), n.header.id.as_str()) < key)
+                .unwrap_or(notes.len());
+            notes.insert(at, Held::new(note, true));
+        }
+        (self.inner.emit)(NotesEvent::Changed(id.clone()));
+        self.inner.queue(runner::Job::Stop(id.clone()));
+        Ok(id)
+    }
+
     /// R25, R26: starts a recording from one click, whatever the engines are doing (R30): into the draft `into`
     /// names (note R14), else into a new note. Both sources open onto one timeline; a source that does not open
     /// records alone with `unavailable`, and when neither opens the start leaves nothing behind.

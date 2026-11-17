@@ -6,6 +6,7 @@ pub mod collections;
 pub mod cut;
 pub mod detection;
 pub mod fillers;
+pub mod import;
 pub mod insights;
 pub mod log;
 pub mod markdown;
