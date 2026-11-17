@@ -1720,11 +1720,20 @@ fn a_note_saved_ready_is_written_by_the_users_vocabulary() {
     store.save(&note(&id, NoteStatus::Processing)).unwrap();
     // The fake decoder hears "hello" in loud audio.
     write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.3);
-    let notes = open(store, FakeEngines::new());
-    notes.set_vocabulary(vec![("HELLO".into(), "Hallo".into())]);
-    // The note was queued at launch: a run started before the vocabulary was set is transcribed again by it.
-    assert!(notes.wait_idle(IDLE));
-    notes.retranscribe(&id).unwrap();
+    // The note queued at launch is written by the vocabulary the notes open with.
+    let notes = Notes::open_with_vocabulary(
+        store,
+        FakeEngines::new(),
+        Arc::new(SystemRequired::new("Delia test")),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        u64::MAX,
+        vec![("HELLO".into(), "Hallo".into())],
+        Arc::new(|_| ()),
+    );
     assert!(notes.wait_idle(IDLE));
     let done = notes.get(&id).unwrap();
     assert_eq!(done.status, NoteStatus::Ready);

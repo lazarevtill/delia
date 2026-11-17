@@ -75,7 +75,8 @@ pub fn checked(entries: &[Entry], limits: Limits) -> Result<Vec<Entry>, Vocabula
         if said.chars().count() > limits.max_chars || written.chars().count() > limits.max_chars {
             return Err(VocabularyError::Long);
         }
-        if !heard.insert(said.to_lowercase()) {
+        // Caseless as the match is, Greek's final sigma as any other.
+        if !heard.insert(said.to_lowercase().replace('ς', "σ")) {
             return Err(VocabularyError::Twice);
         }
         out.push(Entry {

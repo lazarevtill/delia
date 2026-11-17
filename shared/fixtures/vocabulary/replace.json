@@ -70,7 +70,7 @@
       "expected": "Перевод в Сбер и в сбербанк"
     },
     {
-      "name": "entries in the user's order, each on what the ones before it left",
+      "name": "the first row in the user's order takes a place, and no row is matched in what another wrote",
       "text": "a b c",
       "entries": [
         [
@@ -86,7 +86,7 @@
           "Z"
         ]
       ],
-      "expected": "Z c"
+      "expected": "X c"
     },
     {
       "name": "what an entry writes is not matched again by it",
@@ -104,6 +104,32 @@
       "text": "Ship on Friday.",
       "entries": [],
       "expected": "Ship on Friday."
+    },
+    {
+      "name": "rows never expand one another",
+      "text": "a",
+      "entries": [
+        [
+          "a",
+          "b b"
+        ],
+        [
+          "b",
+          "c c"
+        ]
+      ],
+      "expected": "b b"
+    },
+    {
+      "name": "caseless, Greek's final sigma included",
+      "text": "ΝΊΚΟΣ ήρθε",
+      "entries": [
+        [
+          "Νίκος",
+          "Nikos"
+        ]
+      ],
+      "expected": "Nikos ήρθε"
     }
   ]
 }

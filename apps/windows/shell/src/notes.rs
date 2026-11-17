@@ -61,7 +61,7 @@ pub fn open(
         NotesEvent::NeedsEngine => handle.state::<crate::setup::Setup>().prefer(),
     });
     let settings = load_settings(&data_dir);
-    let notes = Arc::new(Notes::open(
+    let notes = Arc::new(Notes::open_with_vocabulary(
         store,
         Arc::new(SpeechEngines { models_dir }),
         Arc::new(SystemRequired::new(&s::record_awake())),
@@ -71,6 +71,8 @@ pub fn open(
             others: s::notes_speaker_others(),
         },
         crate::retention::budget(&settings),
+        // Vocabulary R3: in place before the launch's first run.
+        crate::vocabulary::saved(&data_dir),
         emit,
     ));
     // Recording R43: audio older than the days kept goes at launch too, unless the settings could not be read.

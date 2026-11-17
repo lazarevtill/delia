@@ -581,12 +581,34 @@ impl Notes {
         retention_bytes: u64,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     ) -> Notes {
+        Notes::open_with_vocabulary(
+            store,
+            engines,
+            power,
+            labels,
+            retention_bytes,
+            Vec::new(),
+            emit,
+        )
+    }
+
+    /// `Notes::open` with the user's vocabulary in place before the launch's first run (vocabulary R3).
+    pub fn open_with_vocabulary(
+        store: NoteStore,
+        engines: Arc<dyn Engines>,
+        power: Arc<dyn Power>,
+        labels: Labels,
+        retention_bytes: u64,
+        vocabulary: Vec<(String, String)>,
+        emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
+    ) -> Notes {
         Notes::open_with(
             store,
             engines,
             power,
             labels,
             retention_bytes,
+            vocabulary,
             emit,
             Recorder::start,
         )
@@ -599,6 +621,7 @@ impl Notes {
         power: Arc<dyn Power>,
         labels: Labels,
         retention_bytes: u64,
+        vocabulary: Vec<(String, String)>,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
         open: Open,
     ) -> Notes {
@@ -667,7 +690,7 @@ impl Notes {
             open,
             labels,
             retention: Mutex::new((retention_bytes, None)),
-            vocabulary: Mutex::new(Vec::new()),
+            vocabulary: Mutex::new(vocabulary),
             emit,
             notes: Mutex::new(kept),
             unreadable,
@@ -1609,6 +1632,7 @@ mod tests {
                 others: "Others".into(),
             },
             u64::MAX,
+            Vec::new(),
             Arc::new(|_| ()),
             open,
         );

@@ -77,6 +77,22 @@
       }
     },
     {
+      "name": "the same heard twice by Greek's final sigma is refused",
+      "entries": [
+        {
+          "heard": "ΝΊΚΟΣ",
+          "written": "Nikos"
+        },
+        {
+          "heard": "νίκος",
+          "written": "Nick"
+        }
+      ],
+      "expected": {
+        "error": "twice"
+      }
+    },
+    {
       "name": "more than maxEntries is refused",
       "entries": [
         {

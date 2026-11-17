@@ -73,10 +73,12 @@ pub fn vocabulary_set(state: State<NotesState>, entries: Vec<Entry>) -> Result<(
     Ok(())
 }
 
-/// R3: at launch, the saved vocabulary goes to the notes; with none, or one this version cannot read, none does.
-pub(crate) fn opened(state: &NotesState) {
-    if let Ok(Loaded::File(entries)) = load_vocabulary(&state.data_dir, *LIMITS) {
-        state.notes.set_vocabulary(pairs(&entries));
+/// R3: the vocabulary the notes open with at launch, before their first run; none when there is none, or one this
+/// version cannot read.
+pub(crate) fn saved(data_dir: &delia_store::DataDir) -> Vec<(String, String)> {
+    match load_vocabulary(data_dir, *LIMITS) {
+        Ok(Loaded::File(entries)) => pairs(&entries),
+        _ => Vec::new(),
     }
 }
 

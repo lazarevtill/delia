@@ -238,8 +238,6 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     });
     // The notes open after the setup state: their runner then finds the models setup reports installed.
     app.manage(notes::open(app.handle(), models, store, notes_dir));
-    // Vocabulary R3: the runs write the notes' lines by the saved vocabulary.
-    vocabulary::opened(&app.state::<notes::NotesState>());
     app.manage(import::Importer::default());
     // The tray after the notes: its menu reads the last note (recording R37).
     tray::create(app).map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;
