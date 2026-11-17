@@ -8,6 +8,9 @@
   "fillers": [
     "mac"
   ],
+  "import": [
+    "mac"
+  ],
   "insights": [
     "mac"
   ],

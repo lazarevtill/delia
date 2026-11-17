@@ -2294,6 +2294,84 @@ export const S = {
     const es = "La grabación de esta llamada ya no se conserva.";
     return pick(en, ru, es);
   },
+  notesImport(): string {
+    const en = "Import audio or video…";
+    const ru = "Импортировать аудио или видео…";
+    const es = "Importar audio o video…";
+    return pick(en, ru, es);
+  },
+  notesImportHint(): string {
+    const en = "Or drop a file on this window.";
+    const ru = "Или перетащите файл в это окно.";
+    const es = "O suelta un archivo en esta ventana.";
+    return pick(en, ru, es);
+  },
+  notesImporting(a0: string): string {
+    const en = "Importing {0}…";
+    const ru = "Импорт: {0}…";
+    const es = "Importando {0}…";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  notesImportWaiting(a0: string): string {
+    const en = "{0} more waiting.";
+    const ru = "Ещё в очереди: {0}.";
+    const es = "{0} más en espera.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  importDialogTitle(): string {
+    const en = "Import audio or video";
+    const ru = "Импорт аудио или видео";
+    const es = "Importar audio o video";
+    return pick(en, ru, es);
+  },
+  importFilter(): string {
+    const en = "Audio and video";
+    const ru = "Аудио и видео";
+    const es = "Audio y video";
+    return pick(en, ru, es);
+  },
+  importFilterAll(): string {
+    const en = "All files";
+    const ru = "Все файлы";
+    const es = "Todos los archivos";
+    return pick(en, ru, es);
+  },
+  importErrorNoAudio(a0: string): string {
+    const en = "{0} has no sound to transcribe.";
+    const ru = "В файле {0} нет звука для расшифровки.";
+    const es = "{0} no tiene sonido para transcribir.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  importErrorProtected(a0: string): string {
+    const en = "{0} is protected, so its sound can't be read.";
+    const ru = "Файл {0} защищён, поэтому его звук не прочитать.";
+    const es = "{0} está protegido, así que no se puede leer su sonido.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  importErrorUnreadable(a0: string, a1: string): string {
+    const en = "{0} could not be read as audio or video ({1}).";
+    const ru = "Не удалось прочитать {0} как аудио или видео ({1}).";
+    const es = "No se pudo leer {0} como audio o video ({1}).";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  importErrorDisk(a0: string): string {
+    const en = "There isn't enough free space to import {0}.";
+    const ru = "Недостаточно свободного места, чтобы импортировать {0}.";
+    const es = "No hay suficiente espacio libre para importar {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  importErrorSave(a0: string, a1: string): string {
+    const en = "{0} could not be saved as a note: {1}";
+    const ru = "Не удалось сохранить {0} как заметку: {1}";
+    const es = "No se pudo guardar {0} como nota: {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  importErrorUnavailable(): string {
+    const en = "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack.";
+    const ru = "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack.";
+    const es = "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.";
+    return pick(en, ru, es);
+  },
   settingsVocabulary(): string {
     const en = "Vocabulary";
     const ru = "Словарь";
