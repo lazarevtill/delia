@@ -237,6 +237,8 @@ The window talks to the recorder, the notes and the settings through these comma
 | `calendar_disconnect()` | Cancels a sign-in under way, removes the refresh token on this computer, then revokes it at Google, and returns once the revoke is done (R9). |
 | `notes_marks(id)`, `notes_mark(id, line, marked, comment)` | A ready note's highlights, `{"marks": [{"line", "startMs", "comment"}], "newer"}`, and one line highlighted with its comment or its highlight taken off, saved before `marks-changed` ([Highlights](../specs/marks.md) R1, R2). |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
+| `notes_import_choose()` | Shows the Open dialog and adds the file chosen to the imports; a cancel adds none ([Import audio or video](../specs/import.md) R1). |
+| `import_get()` | Where the imports are, `{"importing", "waiting", "error"}` (R5). |
 
 | Event | Payload |
 |---|---|
@@ -250,6 +252,8 @@ The window talks to the recorder, the notes and the settings through these comma
 | `recorder-status` | `{"seq", "recording", "elapsedMs", "paused", "sources", "progress"}`: the recording's id or `null`, the elapsed time on its timeline, which counts a pause, whether it is paused (R36), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
 | `marks-changed` | `{"id"}`: the note's highlights changed; ask `notes_marks` ([Highlights](../specs/marks.md) R2). |
 | `open-note` | `{"id"}`: Open last note in the tray (R37): the window selects that note and shows Notes, as a click in the list and the sidebar does. Sent only while the window is open; a closed window is made again on `?note=<id>#notes`. A window being made by another Open at that moment shows where that Open makes it. |
+| `import-changed` | `{"importing", "waiting", "error"}`: a file joined the imports, one started, or the last one ended ([Import audio or video](../specs/import.md) R5). Files dropped on the window join the imports through Tauri's drag-and-drop handler, which the window keeps on, in Rust (R1). |
+| `open-note` | `{"id"}`: Open last note in the tray (R37), or a note an import made (import R5): the window selects that note and shows Notes, as a click in the list and the sidebar does. Sent only while the window is open; a closed window is made again on `?note=<id>#notes`. A window being made by another Open at that moment shows where that Open makes it. |
 
 `ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`. The shell allocates this number while serializing a status, after the recorder snapshot was read, so it orders serialization rather than capture. The window asks `notes_status()` again after a note change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.
 
