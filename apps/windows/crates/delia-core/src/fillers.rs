@@ -3,12 +3,13 @@
 //! on the list, with their sentence's end and its first capital kept.
 
 /// R1: `text` without the words of `fillers` (lower case), each a word between white space once its punctuation at
-/// either end is set apart; the words left are joined by single spaces. A filler's `.`, `!`, `?` or `…` goes to the word
+/// either end is set apart; the words left are joined by single spaces, and a line with no filler stays as it is. A filler's `.`, `!`, `?` or `…` goes to the word
 /// before it, in place of a comma, colon or semicolon there; a filler that opened the line gives its capital to the
 /// first word left.
 pub fn without_fillers(text: &str, fillers: &[String]) -> String {
     let mut kept: Vec<String> = Vec::new();
     let mut capital = false;
+    let mut any = false;
     for word in text.split_whitespace() {
         let core = word.trim_matches(|c: char| !c.is_alphanumeric());
         if core.is_empty() || !fillers.iter().any(|f| *f == core.to_lowercase()) {
@@ -20,6 +21,7 @@ pub fn without_fillers(text: &str, fillers: &[String]) -> String {
             capital = false;
             continue;
         }
+        any = true;
         if kept.is_empty() && core.chars().next().is_some_and(char::is_uppercase) {
             capital = true;
         }
@@ -34,7 +36,11 @@ pub fn without_fillers(text: &str, fillers: &[String]) -> String {
             before.push_str(&end);
         }
     }
-    kept.join(" ")
+    if any {
+        kept.join(" ")
+    } else {
+        text.to_string()
+    }
 }
 
 /// The word with its first letter in capitals.

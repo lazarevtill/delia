@@ -2333,6 +2333,62 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn notes_search() -> String {
+        let en = "Search notes";
+        let ru = "Поиск по заметкам";
+        let es = "Buscar notas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_search_person() -> String {
+        let en = "Person";
+        let ru = "Участник";
+        let es = "Persona";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_search_anyone() -> String {
+        let en = "Anyone";
+        let ru = "Любой";
+        let es = "Cualquiera";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_search_from() -> String {
+        let en = "From";
+        let ru = "С";
+        let es = "Desde";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_search_to() -> String {
+        let en = "To";
+        let ru = "По";
+        let es = "Hasta";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_search_clear() -> String {
+        let en = "Clear";
+        let ru = "Сбросить";
+        let es = "Limpiar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_search_none() -> String {
+        let en = "No notes match.";
+        let ru = "Подходящих заметок нет.";
+        let es = "Ninguna nota coincide.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_search_long(a0: &str) -> String {
+        let en = "The search is too long: at most {0} characters.";
+        let ru = "Запрос слишком длинный: не больше {0} символов.";
+        let es = "La búsqueda es demasiado larga: como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn settings_fillers() -> String {
         let en = "Hide filler words in transcripts";
         let ru = "Скрывать слова-паразиты в расшифровках";

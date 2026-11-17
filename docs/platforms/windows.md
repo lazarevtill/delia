@@ -199,6 +199,8 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_pause()` | Pauses the recording: both devices close and the pause becomes silence on its timeline; a second Pause changes nothing ([Recording and transcription](../specs/recording.md) R36). |
 | `notes_resume()` | Resumes the paused recording on the same note and timeline; refused with `record.error.no-audio` when neither source reopens, which leaves it paused, and changes nothing while recording (R36). |
 | `notes_retry(id)` | Runs a failed note again. |
+| `notes_search(query, person, from, to)` | The notes that match the query and pass the filters, newest first, `[{"id", "snippet": {"in", "text"} | null}]`; a query over `search.queryMaxChars` characters gives none ([Search](../specs/search.md) R1, R2). |
+| `notes_people()` | Everyone in the calls' people once, sorted by name (R2). |
 | `notes_insights(id)` | The speaker insights of a note's transcript, most talk first, `[{"speaker", "talkMs", "share", "words", "wpm", "fast", "longestMs", "questions", "segments"}]` ([Speaker insights](../specs/insights.md) R1). |
 | `fillers_get()`, `fillers_set(on)` | Whether transcripts are shown and exported without filler words, and the switch, saved before it is taken ([Filler words](../specs/fillers.md) R2). |
 | `notes_trash(id)` | Moves a note's folder to the Recycle Bin; refused in words while it records, is being transcribed or has a summary run going, or when the move fails, which deletes nothing ([Note file](../specs/note.md) R17). |
@@ -232,7 +234,7 @@ The window talks to the recorder, the notes and the settings through these comma
 
 | Event | Payload |
 |---|---|
-| `meeting-changed` | `{"id"}`: a recording of a calendar event filled the note's meeting file; a page showing the note's people reads them again unless a change of its own is still to save ([People and the meeting](../specs/people.md) R4). |
+| `meeting-changed` | `{"id"}`: a recording of a calendar event filled the note's meeting file, or the user's change of its people was saved; a page showing the note's people reads them again unless a change of its own is still to save ([People and the meeting](../specs/people.md) R4); the Notes page's search runs again ([Search](../specs/search.md) R2). |
 | `calendar-changed` | No payload: the calendar's sign-in, connection, events or failure changed; ask `calendar_get` ([Calendar](../specs/calendar.md) R9). |
 | `templates-changed` | Nothing, when the user's templates or the default template changed; ask `summary_templates` (R19, R20). |
 | `fillers-changed` | The switch's new state: the note page shows the transcript again with or without filler words (R2). |

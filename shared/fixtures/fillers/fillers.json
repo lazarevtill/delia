@@ -70,6 +70,11 @@
       "name": "no filler: as it is",
       "text": "We ship on Friday.",
       "expected": "We ship on Friday."
+    },
+    {
+      "name": "no filler: the line stays as it is, its tabs too",
+      "text": "Paste it as name\tvalue.",
+      "expected": "Paste it as name\tvalue."
     }
   ]
 }

@@ -26,12 +26,13 @@ function capitalized(word: string): string {
   return chars.join("");
 }
 
-/** R1: `text` without the words of `fillers`, the words left joined by single spaces; a filler's sentence end goes to
+/** R1: `text` without the words of `fillers`, the words left joined by single spaces, a line with no filler as it is; a filler's sentence end goes to
  * the word before it, in place of a comma, colon or semicolon there, and one that opened the line gives its capital to
  * the first word left. */
 export function withoutFillers(text: string, fillers: readonly string[] = FILLERS): string {
   const kept: string[] = [];
   let capital = false;
+  let any = false;
   for (const word of text.split(/\s+/u).filter((w) => w !== "")) {
     const [, core, after] = split(word);
     if (core === "" || !fillers.includes(core.toLowerCase())) {
@@ -39,6 +40,7 @@ export function withoutFillers(text: string, fillers: readonly string[] = FILLER
       capital = false;
       continue;
     }
+    any = true;
     if (kept.length === 0 && /^\p{Lu}/u.test(core)) {
       capital = true;
     }
@@ -47,5 +49,5 @@ export function withoutFillers(text: string, fillers: readonly string[] = FILLER
       kept[kept.length - 1] = kept[kept.length - 1].replace(/[,;:]+$/u, "") + end;
     }
   }
-  return kept.join(" ");
+  return any ? kept.join(" ") : text;
 }
