@@ -3,22 +3,29 @@
 //! source reader as 32-bit float at the file's own rate and channels, then mixed to mono and resampled here.
 
 use crate::{Resampler, SAMPLE_RATE, WavWriter};
+use std::ffi::c_void;
 use std::io;
 use std::path::Path;
+use std::sync::OnceLock;
 use windows::Win32::Media::MediaFoundation::{
     IMFMediaType, IMFSourceReader, MF_E_INVALIDSTREAMNUMBER, MF_E_UNSUPPORTED_BYTESTREAM_TYPE,
     MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
     MF_PD_DURATION, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
     MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED,
-    MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFAudioFormat_Float, MFCreateMediaType,
-    MFCreateSourceReaderFromURL, MFMediaType_Audio, MFSTARTUP_LITE, MFShutdown, MFStartup,
+    MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFAudioFormat_Float, MFMediaType_Audio,
+    MFSTARTUP_LITE,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
-use windows::core::HSTRING;
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
+use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, s, w};
 
 /// Why a file was not imported (R4).
 #[derive(Debug)]
 pub enum ImportError {
+    /// This Windows has no Media Foundation, as an N edition without the Media Feature Pack.
+    Unavailable,
     /// The file holds no audio stream.
     NoAudio,
     /// The file is protected (DRM), so its sound cannot be read.
@@ -51,29 +58,83 @@ impl From<io::Error> for ImportError {
     }
 }
 
+/// Media Foundation's functions, looked up from System32 when the first import starts and never linked: Delia starts on
+/// an edition of Windows without them, as an N edition without the Media Feature Pack, and only importing says so.
+struct MediaFoundation {
+    startup: unsafe extern "system" fn(u32, u32) -> HRESULT,
+    shutdown: unsafe extern "system" fn() -> HRESULT,
+    create_media_type: unsafe extern "system" fn(*mut *mut c_void) -> HRESULT,
+    create_reader: unsafe extern "system" fn(PCWSTR, *mut c_void, *mut *mut c_void) -> HRESULT,
+}
+
+fn media_foundation() -> Option<&'static MediaFoundation> {
+    static FOUND: OnceLock<Option<MediaFoundation>> = OnceLock::new();
+    FOUND
+        .get_or_init(|| unsafe {
+            let plat = LoadLibraryExW(w!("mfplat.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
+            let readwrite =
+                LoadLibraryExW(w!("mfreadwrite.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
+            // SAFETY: each name is the documented export with exactly the signature it is read as.
+            Some(MediaFoundation {
+                startup: std::mem::transmute(GetProcAddress(plat, s!("MFStartup"))?),
+                shutdown: std::mem::transmute(GetProcAddress(plat, s!("MFShutdown"))?),
+                create_media_type: std::mem::transmute(GetProcAddress(
+                    plat,
+                    s!("MFCreateMediaType"),
+                )?),
+                create_reader: std::mem::transmute(GetProcAddress(
+                    readwrite,
+                    s!("MFCreateSourceReaderFromURL"),
+                )?),
+            })
+        })
+        .as_ref()
+}
+
 /// COM on this thread and Media Foundation, left again in reverse order when the guard drops.
 struct Started {
     com: bool,
+    mf: &'static MediaFoundation,
 }
 
 impl Started {
     fn enter() -> Result<Started, ImportError> {
+        let mf = media_foundation().ok_or(ImportError::Unavailable)?;
         // A thread already in another apartment keeps it; Media Foundation's source reader works in either.
         let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-        if let Err(e) = unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) } {
+        if let Err(e) = unsafe { (mf.startup)(MF_VERSION, MFSTARTUP_LITE) }.ok() {
             if com {
                 unsafe { CoUninitialize() };
             }
             return Err(e.into());
         }
-        Ok(Started { com })
+        Ok(Started { com, mf })
+    }
+
+    fn reader(&self, file: &Path) -> windows::core::Result<IMFSourceReader> {
+        let url = HSTRING::from(file.as_os_str());
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: the URL lives through the call and `raw` takes the reader it makes, owned by the interface after.
+        unsafe {
+            (self.mf.create_reader)(PCWSTR(url.as_ptr()), std::ptr::null_mut(), &mut raw).ok()?;
+            Ok(IMFSourceReader::from_raw(raw))
+        }
+    }
+
+    fn media_type(&self) -> windows::core::Result<IMFMediaType> {
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: `raw` takes the media type the call makes, owned by the interface after.
+        unsafe {
+            (self.mf.create_media_type)(&mut raw).ok()?;
+            Ok(IMFMediaType::from_raw(raw))
+        }
     }
 }
 
 impl Drop for Started {
     fn drop(&mut self) {
         unsafe {
-            let _ = MFShutdown();
+            let _ = (self.mf.shutdown)();
             if self.com {
                 CoUninitialize();
             }
@@ -87,15 +148,14 @@ const FIRST_AUDIO: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
 /// resampled from its rate, and returns its length in ms. A file whose sound would take more than `free_bytes` as
 /// that WAV is refused before anything is written.
 pub fn import_file(file: &Path, out: &Path, free_bytes: u64) -> Result<u64, ImportError> {
-    let _started = Started::enter()?;
-    let reader = unsafe { MFCreateSourceReaderFromURL(&HSTRING::from(file.as_os_str()), None) }
-        .map_err(|e| {
-            if e.code() == MF_E_UNSUPPORTED_BYTESTREAM_TYPE {
-                ImportError::Unreadable(format!("0x{:08X}", e.code().0 as u32))
-            } else {
-                e.into()
-            }
-        })?;
+    let started = Started::enter()?;
+    let reader = started.reader(file).map_err(|e| {
+        if e.code() == MF_E_UNSUPPORTED_BYTESTREAM_TYPE {
+            ImportError::Unreadable(format!("0x{:08X}", e.code().0 as u32))
+        } else {
+            e.into()
+        }
+    })?;
     unsafe {
         reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
         if let Err(e) = reader.SetStreamSelection(FIRST_AUDIO, true) {
@@ -110,7 +170,7 @@ pub fn import_file(file: &Path, out: &Path, free_bytes: u64) -> Result<u64, Impo
     if seconds * u64::from(SAMPLE_RATE) * 2 > free_bytes {
         return Err(ImportError::Disk);
     }
-    let (mut channels, mut rate, mut resampler) = float_output(&reader)?;
+    let (mut channels, mut rate, mut resampler) = float_output(&started, &reader)?;
     let mut writer = WavWriter::create(out)?;
     let (mut mono, mut resampled) = (Vec::new(), Vec::new());
     // How far the media timeline is written, in 100 ns units.
@@ -131,7 +191,7 @@ pub fn import_file(file: &Path, out: &Path, free_bytes: u64) -> Result<u64, Impo
         };
         if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
             // A stream that changes its rate or channels midway is read on at the new ones.
-            (channels, rate, resampler) = float_output(&reader)?;
+            (channels, rate, resampler) = float_output(&started, &reader)?;
         }
         if let Some(sample) = sample {
             let buffer = unsafe { sample.ConvertToContiguousBuffer()? };
@@ -145,8 +205,21 @@ pub fn import_file(file: &Path, out: &Path, free_bytes: u64) -> Result<u64, Impo
             let frames = floats.len() / channels;
             // The buffer goes where its time says: after silence for a gap, without what overlaps the sound written.
             let (silence, skip) = placed(written_to, timestamp, frames, rate);
+            // A gap's silence goes a second at a time, so a long one is never held whole.
+            let mut left = silence;
+            while left > 0 {
+                let part = left.min(rate as usize);
+                mono.clear();
+                mono.resize(part, 0.0);
+                resampled.clear();
+                resampler.process(&mono, &mut resampled);
+                writer.write(&resampled)?;
+                if 44 + 2 * writer.written() as u64 > free_bytes {
+                    return Err(ImportError::Disk);
+                }
+                left -= part;
+            }
             mono.clear();
-            mono.resize(silence, 0.0);
             mono.extend(
                 floats
                     .chunks_exact(channels)
@@ -197,9 +270,12 @@ fn placed(written_to: i64, start: i64, frames: usize, rate: u32) -> (usize, usiz
 
 /// Sets the first audio stream to 32-bit float, at the file's own rate and channels, and gives its channels, its rate
 /// and a resampler from it.
-fn float_output(reader: &IMFSourceReader) -> Result<(usize, u32, Resampler), ImportError> {
+fn float_output(
+    started: &Started,
+    reader: &IMFSourceReader,
+) -> Result<(usize, u32, Resampler), ImportError> {
     unsafe {
-        let wanted: IMFMediaType = MFCreateMediaType()?;
+        let wanted = started.media_type()?;
         wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
         wanted.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_Float)?;
         reader.SetCurrentMediaType(FIRST_AUDIO, None, &wanted)?;

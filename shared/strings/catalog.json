@@ -3981,6 +3981,14 @@
       "platforms": [
         "windows"
       ]
+    },
+    "import.error.unavailable": {
+      "en": "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack.",
+      "ru": "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack.",
+      "es": "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

@@ -171,6 +171,7 @@ fn import_one(app: &AppHandle, path: &Path) -> Result<String, String> {
         Err(e) => {
             let _ = std::fs::remove_file(&temp);
             Err(match e {
+                ImportError::Unavailable => s::import_error_unavailable(),
                 ImportError::NoAudio => s::import_error_no_audio(&name),
                 ImportError::Protected => s::import_error_protected(&name),
                 ImportError::Unreadable(code) => s::import_error_unreadable(&name, &code),

@@ -2788,6 +2788,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0, a1])
     }
 
+    pub fn import_error_unavailable() -> String {
+        let en = "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack.";
+        let ru = "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack.";
+        let es = "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.";
+        pick(en, ru, es).to_string()
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

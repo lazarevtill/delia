@@ -2366,4 +2366,10 @@ export const S = {
     const es = "No se pudo guardar {0} como nota: {1}";
     return fill(pick(en, ru, es), [a0, a1]);
   },
+  importErrorUnavailable(): string {
+    const en = "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack.";
+    const ru = "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack.";
+    const es = "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.";
+    return pick(en, ru, es);
+  },
 };
