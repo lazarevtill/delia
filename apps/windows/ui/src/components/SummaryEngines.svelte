@@ -53,9 +53,15 @@
   }
 
   function choose(select: HTMLSelectElement) {
+    // The list shows the saved engine afterwards, also when the choice is not taken (an action waits) or fails.
+    const showSaved = () => (select.value = view?.chosen ?? "");
+    if (busy) {
+      showSaved();
+      return;
+    }
     const engine = select.value === "" ? null : select.value;
     key = ""; // a key typed for one engine is never saved for, or sent to, another
-    void act(() => invoke("summary_engine_choose", { engine }));
+    void act(() => invoke("summary_engine_choose", { engine })).then(showSaved);
   }
 
   function saveEngine(id: string) {
@@ -72,12 +78,13 @@
 
   // An empty field never saves: an empty key would remove the saved one, which Remove key does on purpose.
   function saveKey(engine: EngineView) {
-    if (key.trim() === "") {
+    const typed = key; // what was typed at the click, whatever happens to the field while the address saves
+    if (typed.trim() === "") {
       return;
     }
     void act(async () => {
       await saveShown(engine);
-      await invoke("summary_key_set", { preset: engine.id, key });
+      await invoke("summary_key_set", { preset: engine.id, key: typed });
       key = "";
     });
   }
@@ -126,7 +133,7 @@
     {/if}
     <label class="field">
       {S.summaryKey()}
-      <input type="password" bind:value={key} spellcheck="false" autocomplete="off" />
+      <input type="password" bind:value={key} readonly={busy} spellcheck="false" autocomplete="off" />
     </label>
     <p class="detail">{engine.keySaved ? S.summaryKeySaved() : S.summaryKeyNone()}</p>
     <div class="row">
