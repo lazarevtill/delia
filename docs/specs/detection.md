@@ -6,7 +6,7 @@ Windows implements these rules. The Mac has no detection yet; [its plan](../../p
 
 ## What the user sees
 
-- A call starts in Teams, Zoom, Webex, Slack or Discord, or a meeting in Chrome, Edge, Firefox or Brave, and the app starts using the microphone. A few seconds later the pill opens beside it with "Meeting detected · Zoom", Record and Not now.
+- A call starts in Teams, Zoom, Webex, Slack, Discord or, on the Mac, FaceTime, or a meeting in Chrome, Edge, Firefox, Brave or, on the Mac, Safari, and the app starts using the microphone. A few seconds later the pill opens beside it with "Meeting detected · Zoom", Record and Not now.
 - Record starts a recording in a note named after the app. Once the app has let go of the microphone for a while, as at the end of the call, the recording stops by itself and the note is transcribed.
 - With "Record meetings automatically" on, a meeting app's call is recorded without the question, and stops the same way. A meeting in a browser is only ever offered.
 - A recording started by hand is never stopped by detection.
@@ -14,7 +14,7 @@ Windows implements these rules. The Mac has no detection yet; [its plan](../../p
 
 ## Rules
 
-- **R1** An app holds the microphone while one of its processes has an active capture session on an active capture device, whichever device it is. The process is named by its executable's file name without `.exe`, compared without regard to case with the names `apps[].windows` in `shared/config/detection.json` lists for each app. Delia's own process never counts. When several apps hold it, they are taken in the file's order.
+- **R1** An app holds the microphone while one of its processes has an active capture session on an active capture device, whichever device it is. On Windows a process is named by its executable's file name without `.exe`, compared without regard to case with the names `apps[].windows` in `shared/config/detection.json` lists for each app. On the Mac a process is named by its bundle id, compared the same way with `apps[].mac`, which also lists the helper processes an app records the microphone in, as a browser's audio process, FaceTime's call service and Safari's WebKit process. Delia's own process never counts. When several apps hold it, they are taken in the file's order.
 - **R2** An app's episode starts when it starts holding the microphone. It ends `graceSeconds` after the app last let go of it; holding it again before then continues the same episode, so a mute or a change of device that lets go for a moment is one episode. An end whose moment passed unseen, as across a sleep, is the end all the same: holding the microphone again after it is a new episode.
 - **R3** While no recording runs, an app's episode is offered once, at the first moment the app holds the microphone and the episode started at least `sustainSeconds` before. When several apps are due at once, the first in the file's order is offered and the episodes of the others count as offered. An episode that sees a recording run, started by hand or by detection, counts as offered, so stopping a recording during a call offers nothing.
 - **R4** An offer is the prompt on the pill: "Meeting detected · Zoom" (`detection.prompt`), with Record (`record.start`) and Not now (`detection.dismiss`). With `recordMeetings` on, a native app's offer, one whose `browser` is false, starts the recording instead (R5); a browser's is always the prompt. A newer offer replaces the prompt it finds. With the pill turned off ([Recording and transcription](recording.md) R40) a prompt shows nowhere, while an automatic start still records. The prompt goes after `promptSeconds`, or later, once the pointer has left the pill or UI Automation's Collapse; at once at Not now, at Record, when a recording starts, and when detection is turned off.
@@ -32,7 +32,7 @@ Windows implements these rules. The Mac has no detection yet; [its plan](../../p
 | `sustainSeconds` | 5 | How long an app's episode must have lasted before it is offered (R3). |
 | `graceSeconds` | 20 | How long after an app last let go of the microphone its episode ends (R2), and a recording it owns stops (R5). |
 | `promptSeconds` | 30 | How long the prompt shows when the pointer is not over the pill (R4). |
-| `apps` | Teams, Zoom, Webex, Slack, Discord, Chrome, Edge, Firefox, Brave | Each app's `name` as the prompt and the note show it, `windows`, the executable names of its processes on Windows (R1), and `browser`, true for a browser, which is only ever offered (R4). |
+| `apps` | Teams, Zoom, Webex, Slack, Discord, FaceTime, Chrome, Edge, Firefox, Brave, Safari | Each app's `name` as the prompt and the note show it, `windows`, the executable names of its processes on Windows, empty for FaceTime and Safari, which only the Mac has, `mac`, the bundle ids of its processes on the Mac (R1), and `browser`, true for a browser, which is only ever offered (R4). |
 
 `settings.json`: `detectMeetings` (true) and `recordMeetings` (false), R6. A file written before them gives the defaults.
 

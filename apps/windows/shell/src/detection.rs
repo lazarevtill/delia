@@ -32,7 +32,11 @@ struct Config {
 #[serde(deny_unknown_fields)]
 struct App {
     name: String,
+    /// Empty for an app only the Mac has, as FaceTime.
     windows: Vec<String>,
+    /// The Mac's bundle ids (R1), which Windows does not read.
+    #[serde(rename = "mac")]
+    _mac: Vec<String>,
     browser: bool,
 }
 
@@ -394,10 +398,10 @@ mod tests {
         assert!(config.sustain_seconds > 0 && config.sustain_seconds < config.grace_seconds);
         assert!(prompt_ms() > 0);
         let rules = rules();
-        assert!(rules.apps.iter().any(|app| app.browser));
-        assert!(rules.apps.iter().any(|app| !app.browser));
+        // An app only the Mac has, as FaceTime and Safari, lists no executable.
+        assert!(rules.apps.iter().any(|app| app.browser && !app.windows.is_empty()));
+        assert!(rules.apps.iter().any(|app| !app.browser && !app.windows.is_empty()));
         for app in &rules.apps {
-            assert!(!app.windows.is_empty(), "{}", app.name);
             for name in &app.windows {
                 assert!(
                     !name.ends_with(".exe") && *name == name.to_lowercase(),

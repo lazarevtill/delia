@@ -3,14 +3,16 @@
   "graceSeconds": 20,
   "promptSeconds": 30,
   "apps": [
-    {"name": "Teams", "windows": ["ms-teams", "teams"], "browser": false},
-    {"name": "Zoom", "windows": ["zoom"], "browser": false},
-    {"name": "Webex", "windows": ["webex", "ciscocollabhost"], "browser": false},
-    {"name": "Slack", "windows": ["slack"], "browser": false},
-    {"name": "Discord", "windows": ["discord"], "browser": false},
-    {"name": "Chrome", "windows": ["chrome"], "browser": true},
-    {"name": "Edge", "windows": ["msedge"], "browser": true},
-    {"name": "Firefox", "windows": ["firefox"], "browser": true},
-    {"name": "Brave", "windows": ["brave"], "browser": true}
+    {"name": "Teams", "windows": ["ms-teams", "teams"], "mac": ["com.microsoft.teams2", "com.microsoft.teams2.helper"], "browser": false},
+    {"name": "Zoom", "windows": ["zoom"], "mac": ["us.zoom.xos"], "browser": false},
+    {"name": "Webex", "windows": ["webex", "ciscocollabhost"], "mac": ["Cisco-Systems.Spark"], "browser": false},
+    {"name": "Slack", "windows": ["slack"], "mac": ["com.tinyspeck.slackmacgap", "com.tinyspeck.slackmacgap.helper"], "browser": false},
+    {"name": "Discord", "windows": ["discord"], "mac": ["com.hnc.Discord", "com.hnc.Discord.helper"], "browser": false},
+    {"name": "FaceTime", "windows": [], "mac": ["com.apple.FaceTime", "com.apple.avconferenced"], "browser": false},
+    {"name": "Chrome", "windows": ["chrome"], "mac": ["com.google.Chrome", "com.google.Chrome.helper"], "browser": true},
+    {"name": "Edge", "windows": ["msedge"], "mac": ["com.microsoft.edgemac", "com.microsoft.edgemac.helper"], "browser": true},
+    {"name": "Firefox", "windows": ["firefox"], "mac": ["org.mozilla.firefox", "org.mozilla.plugincontainer"], "browser": true},
+    {"name": "Brave", "windows": ["brave"], "mac": ["com.brave.Browser", "com.brave.Browser.helper"], "browser": true},
+    {"name": "Safari", "windows": [], "mac": ["com.apple.Safari", "com.apple.WebKit.GPU"], "browser": true}
   ]
 }
