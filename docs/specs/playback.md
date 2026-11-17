@@ -1,6 +1,6 @@
 # Playback
 
-Hearing a call's kept recording in the note page and saving a part of it: the byte range in `apps/windows/crates/delia-core/src/playback.rs`, the two tracks mixed on demand in `apps/windows/crates/delia-audio/src/mix.rs`, the protocol and the clip command in `apps/windows/shell/src/playback.rs`, the player in `apps/windows/ui/src/components/Player.svelte` with its state in `apps/windows/ui/src/lib/player.ts`, the transcript's times and the clip in `apps/windows/ui/src/pages/Notes.svelte`, a speaker's Play in `apps/windows/ui/src/components/SpeakerInsights.svelte`, the settings in `shared/config/playback.json` and the fixtures in `shared/fixtures/playback/`.
+Hearing a call's kept recording in the note page and saving a part of it: the byte range in `apps/windows/crates/delia-core/src/playback.rs`, the two tracks mixed on demand in `apps/windows/crates/delia-audio/src/mix.rs`, the protocol and the clip command in `apps/windows/shell/src/playback.rs`, the player in `apps/windows/ui/src/components/Player.svelte` with its state in `apps/windows/ui/src/lib/player.ts`, the transcript's times and the clip in `apps/windows/ui/src/pages/Notes.svelte`, a speaker's Play in `apps/windows/ui/src/components/SpeakerInsights.svelte`, on the Mac the rules in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Playback.swift`, the settings in `shared/config/playback.json` and the fixtures in `shared/fixtures/playback/`.
 
 ## What the user sees
 
@@ -26,7 +26,7 @@ Hearing a call's kept recording in the note page and saving a part of it: the by
 
 ## Fixtures
 
-`shared/fixtures/playback/`, replayed by the Windows tests; the Mac has them pending:
+`shared/fixtures/playback/`, replayed by the Windows tests, and `mix.json` and `player.json` by the Mac's, which has no byte ranges:
 
 - `ranges.json` (R1): `{"rules", "cases": [{"name", "header", "total", "maxPart", "expected": {"start", "end", "partial"} | null}]}`.
 - `mix.json` (R1, R4): `{"rules", "sampleRate", "mixes": [{"name", "mic", "system", "mixed"}], "clips": [{"name", "mic", "system", "startMs", "endMs", "samples"}]}`: the two tracks' 16-bit samples, a missing one null, the mix of them, and a clip's samples.
@@ -35,3 +35,4 @@ Hearing a call's kept recording in the note page and saving a part of it: the by
 ## Code
 
 - Windows: the range (R1) in `byte_range` of `apps/windows/crates/delia-core/src/playback.rs`, tested against the fixture in `apps/windows/crates/delia-core/tests/playback_fixtures.rs`; the mix and the clip's WAV (R1, R4) in `apps/windows/crates/delia-audio/src/mix.rs`, tested there against `mix.json`; the protocol `serve` and the command `notes_save_clip` in `apps/windows/shell/src/playback.rs`, with the Save As dialog of `apps/windows/shell/src/export.rs`; the line being heard, a speaker's runs and the clip's span (R2 to R4) in `apps/windows/ui/src/lib/player.ts`, tested in `apps/windows/ui/tests/player.test.ts`.
+- Mac: the line heard (R2), a speaker's next run (R3), a clip's span, the mix, a clip's samples and the clip's WAV header (R1, R4) in `heardLine`, `nextRun`, `clipSpan`, `mixed`, `clipRange` and `wavHeader` of `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Playback.swift`, tested against `player.json` and `mix.json` in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/PlaybackTests.swift`.
