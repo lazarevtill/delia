@@ -798,6 +798,126 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn summary_error_detail(a0: &str, a1: &str) -> String {
+        let en = "{0} The engine said: {1}";
+        let ru = "{0} Ответ сервиса: {1}";
+        fill(pick(en, ru), &[a0, a1])
+    }
+
+    pub fn summary_error_redirect() -> String {
+        let en = "The engine sent the request elsewhere. Check its address.";
+        let ru = "Сервис перенаправил запрос. Проверьте адрес.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_unauthorized() -> String {
+        let en = "The engine did not accept the key.";
+        let ru = "Сервис не принял ключ.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_not_found() -> String {
+        let en = "The engine does not know this address or model.";
+        let ru = "Сервис не знает такого адреса или модели.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_rate_limited() -> String {
+        let en = "The engine is busy or over its limit. Try again later.";
+        let ru = "Сервис занят или исчерпал лимит. Попробуйте позже.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_server() -> String {
+        let en = "The engine had a problem. Try again later.";
+        let ru = "У сервиса сбой. Попробуйте позже.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_rejected() -> String {
+        let en = "The engine refused the request.";
+        let ru = "Сервис отклонил запрос.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_invalid() -> String {
+        let en = "The engine's answer could not be read.";
+        let ru = "Не удалось прочитать ответ сервиса.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_refused() -> String {
+        let en = "The engine declined to answer.";
+        let ru = "Сервис отказался отвечать.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_cut() -> String {
+        let en = "The engine stopped before it finished.";
+        let ru = "Сервис остановился, не закончив.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_empty() -> String {
+        let en = "The engine answered with no text.";
+        let ru = "Сервис ответил без текста.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_insecure() -> String {
+        let en = "This address is not safe: use https, or http only on this computer or your own network.";
+        let ru = "Адрес небезопасен: нужен https, а http — только на этом компьютере или в вашей сети.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_timeout() -> String {
+        let en = "The engine did not answer in time.";
+        let ru = "Сервис не ответил вовремя.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_too_large() -> String {
+        let en = "The engine's answer was too long.";
+        let ru = "Ответ сервиса слишком длинный.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_network() -> String {
+        let en = "Could not reach the engine.";
+        let ru = "Не удалось связаться с сервисом.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_no_key() -> String {
+        let en = "This engine needs a key. Add it in Settings.";
+        let ru = "Этому сервису нужен ключ. Добавьте его в настройках.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_url_invalid() -> String {
+        let en = "Enter the engine's address, such as https://api.example.com/v1.";
+        let ru = "Введите адрес сервиса, например https://api.example.com/v1.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_url_scheme() -> String {
+        let en = "The address must start with https:// or http://.";
+        let ru = "Адрес должен начинаться с https:// или http://.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_url_userinfo() -> String {
+        let en = "Take the name and password out of the address; the key has its own field.";
+        let ru = "Уберите имя и пароль из адреса: для ключа есть своё поле.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_url_query() -> String {
+        let en = "Take the part after ? or # out of the address.";
+        let ru = "Уберите из адреса часть после ? или #.";
+        pick(en, ru).to_string()
+    }
+
     pub fn error_unexpected(a0: &str) -> String {
         let en = "Something went wrong: {0}";
         let ru = "Что-то пошло не так: {0}";

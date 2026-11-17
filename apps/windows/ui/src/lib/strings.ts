@@ -643,6 +643,106 @@ export const S = {
     const ru = "Windows не удалось сохранить ключ: {0}";
     return fill(pick(en, ru), [a0]);
   },
+  summaryErrorDetail(a0: string, a1: string): string {
+    const en = "{0} The engine said: {1}";
+    const ru = "{0} Ответ сервиса: {1}";
+    return fill(pick(en, ru), [a0, a1]);
+  },
+  summaryErrorRedirect(): string {
+    const en = "The engine sent the request elsewhere. Check its address.";
+    const ru = "Сервис перенаправил запрос. Проверьте адрес.";
+    return pick(en, ru);
+  },
+  summaryErrorUnauthorized(): string {
+    const en = "The engine did not accept the key.";
+    const ru = "Сервис не принял ключ.";
+    return pick(en, ru);
+  },
+  summaryErrorNotFound(): string {
+    const en = "The engine does not know this address or model.";
+    const ru = "Сервис не знает такого адреса или модели.";
+    return pick(en, ru);
+  },
+  summaryErrorRateLimited(): string {
+    const en = "The engine is busy or over its limit. Try again later.";
+    const ru = "Сервис занят или исчерпал лимит. Попробуйте позже.";
+    return pick(en, ru);
+  },
+  summaryErrorServer(): string {
+    const en = "The engine had a problem. Try again later.";
+    const ru = "У сервиса сбой. Попробуйте позже.";
+    return pick(en, ru);
+  },
+  summaryErrorRejected(): string {
+    const en = "The engine refused the request.";
+    const ru = "Сервис отклонил запрос.";
+    return pick(en, ru);
+  },
+  summaryErrorInvalid(): string {
+    const en = "The engine's answer could not be read.";
+    const ru = "Не удалось прочитать ответ сервиса.";
+    return pick(en, ru);
+  },
+  summaryErrorRefused(): string {
+    const en = "The engine declined to answer.";
+    const ru = "Сервис отказался отвечать.";
+    return pick(en, ru);
+  },
+  summaryErrorCut(): string {
+    const en = "The engine stopped before it finished.";
+    const ru = "Сервис остановился, не закончив.";
+    return pick(en, ru);
+  },
+  summaryErrorEmpty(): string {
+    const en = "The engine answered with no text.";
+    const ru = "Сервис ответил без текста.";
+    return pick(en, ru);
+  },
+  summaryErrorInsecure(): string {
+    const en = "This address is not safe: use https, or http only on this computer or your own network.";
+    const ru = "Адрес небезопасен: нужен https, а http — только на этом компьютере или в вашей сети.";
+    return pick(en, ru);
+  },
+  summaryErrorTimeout(): string {
+    const en = "The engine did not answer in time.";
+    const ru = "Сервис не ответил вовремя.";
+    return pick(en, ru);
+  },
+  summaryErrorTooLarge(): string {
+    const en = "The engine's answer was too long.";
+    const ru = "Ответ сервиса слишком длинный.";
+    return pick(en, ru);
+  },
+  summaryErrorNetwork(): string {
+    const en = "Could not reach the engine.";
+    const ru = "Не удалось связаться с сервисом.";
+    return pick(en, ru);
+  },
+  summaryErrorNoKey(): string {
+    const en = "This engine needs a key. Add it in Settings.";
+    const ru = "Этому сервису нужен ключ. Добавьте его в настройках.";
+    return pick(en, ru);
+  },
+  summaryUrlInvalid(): string {
+    const en = "Enter the engine's address, such as https://api.example.com/v1.";
+    const ru = "Введите адрес сервиса, например https://api.example.com/v1.";
+    return pick(en, ru);
+  },
+  summaryUrlScheme(): string {
+    const en = "The address must start with https:// or http://.";
+    const ru = "Адрес должен начинаться с https:// или http://.";
+    return pick(en, ru);
+  },
+  summaryUrlUserinfo(): string {
+    const en = "Take the name and password out of the address; the key has its own field.";
+    const ru = "Уберите имя и пароль из адреса: для ключа есть своё поле.";
+    return pick(en, ru);
+  },
+  summaryUrlQuery(): string {
+    const en = "Take the part after ? or # out of the address.";
+    const ru = "Уберите из адреса часть после ? или #.";
+    return pick(en, ru);
+  },
   errorUnexpected(a0: string): string {
     const en = "Something went wrong: {0}";
     const ru = "Что-то пошло не так: {0}";
