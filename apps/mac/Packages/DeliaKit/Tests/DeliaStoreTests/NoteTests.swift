@@ -82,6 +82,25 @@ import Testing
     }
 }
 
+// spec: recording R43
+@Test func theDaysKeptSweepOlderReadyAudioUnderTheBudgetAndNeverTouchARecordingOrATranscription() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    for (start, status) in [(Int64(1), NoteStatus.recording), (2, .processing), (3, .ready), (4, .ready), (20, .ready)] {
+        var note = try await store.create(startMs: start, title: "test", startLocal: "test")
+        note.header.status = status; note.header.recorded = [.microphone]; note.body.myNotes = "kept"
+        try await store.save(note)
+        try Data(repeating: 0, count: 46).write(to: store.folder(note.header.id).appending(path: "mic.wav"))
+    }
+    #expect(try await store.sweep(budget: .max, before: 10).changed == ["3", "4"])
+    #expect(try await store.sweepAvailability(budget: .max, before: 10).availability.isEmpty)
+    for id in ["1", "2", "3", "4", "20"] {
+        #expect(FileManager.default.fileExists(atPath: try store.folder(id).appending(path: "mic.wav").path) == !["3", "4"].contains(id))
+        #expect(try await store.load(id).body.myNotes == "kept", "the note and its text always stay")
+    }
+}
+
 // spec: note R3 R6
 // spec: recording R31
 @Test func retentionPreservesAudioWhenAReadyHeaderHasACorruptBody() async throws {

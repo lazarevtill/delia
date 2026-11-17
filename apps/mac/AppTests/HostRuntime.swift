@@ -26,6 +26,7 @@ import SwiftUI
     let island: IslandController
     let appSettings: AppSettings
     let shortcuts: ShortcutsConfig
+    let retention: RetentionChoices
     let microphones: MicrophoneList
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
@@ -54,6 +55,7 @@ import SwiftUI
         let config: CaptureConfig = try json("config/recording.json")
         let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, atomicWrite: noteWrite, removeRetainedFile: removeRetainedFile)
         shortcuts = try json("config/shortcuts.json")
+        retention = try json("config/retention.json")
         let steps: ModelStepConfig = try json("config/model-steps-mac.json")
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)
         appSettings = AppSettings(dir: dir, write: settingsWrite)
@@ -78,5 +80,6 @@ import SwiftUI
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                      island: island)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
+        connectRetention(settings: appSettings, recording: recording, choices: retention)
     }
 }

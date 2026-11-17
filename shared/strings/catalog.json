@@ -3526,7 +3526,8 @@
       "ru": "Аудио записей",
       "es": "Audio de las grabaciones",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.retention.detail": {
@@ -3542,7 +3543,8 @@
       "ru": "Хранить не больше",
       "es": "Guardar hasta",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.retention.default": {
@@ -3550,7 +3552,8 @@
       "ru": "{0} (по умолчанию)",
       "es": "{0} (predeterminado)",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.retention.gb": {
@@ -3558,7 +3561,8 @@
       "ru": "{0} ГБ",
       "es": "{0} GB",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.retention.days": {
@@ -3566,7 +3570,8 @@
       "ru": "Удалять аудио старше",
       "es": "Borrar el audio de más de",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.retention.never": {
@@ -3574,7 +3579,8 @@
       "ru": "Никогда",
       "es": "Nunca",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.retention.days-count": {
@@ -3582,7 +3588,16 @@
       "ru": "{0} дней",
       "es": "{0} días",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "settings.retention.kept": {
+      "en": "When a limit is reached, Delia deletes the oldest audio first, and your notes and transcripts always stay.",
+      "ru": "Когда предел достигнут, Delia сначала удаляет самое старое аудио, а заметки и расшифровки остаются всегда.",
+      "es": "Cuando se alcanza un límite, Delia borra primero el audio más antiguo, y tus notas y transcripciones siempre se quedan.",
+      "platforms": [
+        "mac"
       ]
     },
     "settings.fillers": {

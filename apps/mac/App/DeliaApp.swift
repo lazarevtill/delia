@@ -36,6 +36,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     /// registration there (setup R18, R19).
     let appSettings: AppSettings
     let shortcuts: ShortcutsConfig
+    /// The audio budgets and days kept Settings offers (recording R43).
+    let retention: RetentionChoices
     let microphones: MicrophoneList
     let login: LaunchAtLogin
     /// Meeting detection (docs/specs/detection.md): what it offers now, and the watch it runs while "Detect meetings" is on.
@@ -48,12 +50,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
-                 appSettings: AppSettings, shortcuts: ShortcutsConfig, microphones: MicrophoneList, login: LaunchAtLogin,
+                 appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
-        self.appSettings = appSettings; self.shortcuts = shortcuts; self.microphones = microphones; self.login = login
+        self.appSettings = appSettings; self.shortcuts = shortcuts; self.retention = retention; self.microphones = microphones; self.login = login
         self.detection = detection; self.synthetic = synthetic
     }
     /// Keeps an observation bridge for the life of the app.
@@ -75,8 +77,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let config: CaptureConfig
             do { config = try bundled("recording"); try config.validate() }
             catch { throw StartupFailure.checkConfiguration }
-            let shortcuts: ShortcutsConfig
-            do { shortcuts = try bundled("shortcuts") } catch { throw StartupFailure.checkConfiguration }
+            let shortcuts: ShortcutsConfig, retention: RetentionChoices
+            do { shortcuts = try bundled("shortcuts"); retention = try bundled("retention") } catch { throw StartupFailure.checkConfiguration }
             let mascot = try MascotResources.load(.main)
             let meetings: MeetingRules, detectionConfig: DetectionConfig
             do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
@@ -127,6 +129,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
             connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: realAudio)
+            connectRetention(settings: appSettings, recording: recording, choices: retention)
             let detection = MeetingDetection(rules: meetings, watch: { told in
                 let watch = MicrophoneWatch(changed: told)
                 return { watch.stop() }
@@ -135,7 +138,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             connectPrompt(island, detection: detection)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
-                              island: island, appSettings: appSettings, shortcuts: shortcuts,
+                              island: island, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
                               microphones: microphones, login: login, detection: detection, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed

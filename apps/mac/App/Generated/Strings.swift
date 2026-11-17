@@ -1442,4 +1442,60 @@ enum S {
         let es = "Algo no funcionó; el paso de abajo indica qué hacer."
         return pick(en, ru, es)
     }
+
+    static func settingsRetention() -> String {
+        let en = "Recordings' audio"
+        let ru = "Аудио записей"
+        let es = "Audio de las grabaciones"
+        return pick(en, ru, es)
+    }
+
+    static func settingsRetentionBudget() -> String {
+        let en = "Keep up to"
+        let ru = "Хранить не больше"
+        let es = "Guardar hasta"
+        return pick(en, ru, es)
+    }
+
+    static func settingsRetentionDefault(_ a0: String) -> String {
+        let en = "{0} (default)"
+        let ru = "{0} (по умолчанию)"
+        let es = "{0} (predeterminado)"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func settingsRetentionGb(_ a0: String) -> String {
+        let en = "{0} GB"
+        let ru = "{0} ГБ"
+        let es = "{0} GB"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func settingsRetentionDays() -> String {
+        let en = "Delete audio older than"
+        let ru = "Удалять аудио старше"
+        let es = "Borrar el audio de más de"
+        return pick(en, ru, es)
+    }
+
+    static func settingsRetentionNever() -> String {
+        let en = "Never"
+        let ru = "Никогда"
+        let es = "Nunca"
+        return pick(en, ru, es)
+    }
+
+    static func settingsRetentionDaysCount(_ a0: String) -> String {
+        let en = "{0} days"
+        let ru = "{0} дней"
+        let es = "{0} días"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func settingsRetentionKept() -> String {
+        let en = "When a limit is reached, Delia deletes the oldest audio first, and your notes and transcripts always stay."
+        let ru = "Когда предел достигнут, Delia сначала удаляет самое старое аудио, а заметки и расшифровки остаются всегда."
+        let es = "Cuando se alcanza un límite, Delia borra primero el audio más antiguo, y tus notas y transcripciones siempre se quedan."
+        return pick(en, ru, es)
+    }
 }

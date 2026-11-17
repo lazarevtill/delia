@@ -22,10 +22,14 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// "Detect meetings" and "Record meetings automatically" (detection R6).
     var detectMeetings = true
     var recordMeetings = false
+    /// The most audio kept in gigabytes and the days a ready note's audio is kept, nil for `audioRetentionBytes` and for
+    /// no limit (recording R43); a value Settings does not offer counts as nil (`retentionLimits`).
+    var audioBudgetGb: Int?
+    var keepAudioDays: Int?
     init() {}
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
-        case detectMeetings, recordMeetings
+        case detectMeetings, recordMeetings, audioBudgetGb, keepAudioDays
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -40,6 +44,9 @@ struct MacSettings: Codable, Equatable, Sendable {
         welcomed = try c.decodeIfPresent(Bool.self, forKey: .welcomed) ?? false
         detectMeetings = try c.decodeIfPresent(Bool.self, forKey: .detectMeetings) ?? true
         recordMeetings = try c.decodeIfPresent(Bool.self, forKey: .recordMeetings) ?? false
+        // Not a whole number this version reads: the default, as on Windows, never a file set aside.
+        audioBudgetGb = (try? c.decodeIfPresent(Int.self, forKey: .audioBudgetGb)) ?? nil
+        keepAudioDays = (try? c.decodeIfPresent(Int.self, forKey: .keepAudioDays)) ?? nil
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -54,13 +61,17 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(welcomed, forKey: .welcomed)
         try c.encode(detectMeetings, forKey: .detectMeetings)
         try c.encode(recordMeetings, forKey: .recordMeetings)
+        try c.encode(audioBudgetGb, forKey: .audioBudgetGb)
+        try c.encode(keepAudioDays, forKey: .keepAudioDays)
     }
 }
 
 @MainActor @Observable final class AppSettings {
     private(set) var value: MacSettings
     private let file: URL
-    private let writable: Bool
+    /// False while `settings.json` could not be read, or set aside, at launch: saves are refused, and no audio is swept,
+    /// as the choices it holds may keep more than the defaults (recording R43).
+    let writable: Bool
     /// Every save runs on this one worker, off the main actor; the main actor never waits on the file.
     private let disk: SettingsDisk
     /// Saves take turns, in the order they were asked for, each starting from the setting the one before left.
