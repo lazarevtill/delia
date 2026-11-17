@@ -193,7 +193,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 }
 
 // The island for a person to look at (recording R40, R42), opt-in with `DELIA_SCREENS` as above: each state closed and
-// open, the peek at rest, recording, paused and notes ready, over a light and a dark stand-in desktop whose menu bar has a
+// open, the peek at rest, a meeting's prompt (open on its own), recording, paused and notes ready, over a light and a dark stand-in desktop whose menu bar has a
 // menu left of the notch and icons right of it, with the hardware notch drawn above everything, as the hardware hides
 // what is under it, as `island-<state>[-open]-<scheme>.png`. The island's own panel is placed off screen; its real view is
 // drawn in a window of the test process, with stand-in levels, so nothing records. `DELIA_SCREENS_LANG=ru` or `es` as above.
@@ -268,6 +268,10 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     }
     island.keepAtRest(true)
     try await both("peek")
+    island.promptMs = 600_000; island.announce = { _ in } // it stays until it is drawn, and nothing is announced
+    island.showPrompt("Zoom")
+    try await shoot("prompt")
+    island.endPrompt()
     island.showRecording(RecordingSummary(noteID: "r", startMs: start, newestLine: line))
     island.visibilityChanged(true)
     for _ in 0..<200 where island.sources.isEmpty { try await Task.sleep(for: .milliseconds(10)) }

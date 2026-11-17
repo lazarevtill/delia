@@ -2034,18 +2034,12 @@
     "detection.prompt": {
       "en": "Meeting detected · {0}",
       "ru": "Обнаружена встреча · {0}",
-      "es": "Reunión detectada · {0}",
-      "platforms": [
-        "windows"
-      ]
+      "es": "Reunión detectada · {0}"
     },
     "detection.dismiss": {
       "en": "Not now",
       "ru": "Не сейчас",
-      "es": "Ahora no",
-      "platforms": [
-        "windows"
-      ]
+      "es": "Ahora no"
     },
     "island.mascot.recording": {
       "en": "Delia is recording",

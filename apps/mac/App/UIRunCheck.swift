@@ -455,6 +455,24 @@ struct UICheckConfig: Decodable {
         try windowImage(rest).write(to: report.appending(path: "island-rest.png"))
         island.pointerInside(false)
         try require(!island.hoverCardVisible && !island.scheduled, "island-rest-idle")
+        // A meeting's prompt from a synthetic offer (detection R4, R8): open on its own, without the pointer, the panel named
+        // after it, Record and Not now buttons. Neither is pressed; the offer goes, and the island rests with nothing running.
+        let offered = S.detectionPrompt("Zoom")
+        island.showPrompt("Zoom")
+        try await until("island-prompt") { island.visibilityChanged(true); return island.prompt == "Zoom" }
+        guard let prompt = islandPanel() else { throw UICheckFailure.step("island-prompt-panel") }
+        try await sprung(prompt)
+        try await until("island-prompt-texts") {
+            let all = read(accessibilityNodes(prompt))
+            return UIRunCheckRules.shows(all, offered) && [S.recordStart(), S.detectionDismiss()].allSatisfy { label in
+                all.contains { $0.role == "AXButton" && $0.label == label }
+            }
+        }
+        try require(prompt.title == offered && !island.hoverCardVisible, "island-prompt-named")
+        try accessibilityTree(prompt).write(to: report.appending(path: "island-prompt-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(prompt).write(to: report.appending(path: "island-prompt.png"))
+        island.endPrompt()
+        try require(island.phase == .rest && !island.scheduled, "island-prompt-gone")
     }
 
     /// The island's panel on screen; a dismissed one stays in the app's windows, empty, until it is released.

@@ -78,8 +78,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let shortcuts: ShortcutsConfig
             do { shortcuts = try bundled("shortcuts") } catch { throw StartupFailure.checkConfiguration }
             let mascot = try MascotResources.load(.main)
-            let meetings: MeetingRules
-            do { meetings = try (bundled("detection") as DetectionConfig).macRules() } catch { throw StartupFailure.checkConfiguration }
+            let meetings: MeetingRules, detectionConfig: DetectionConfig
+            do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
             // Application data is opened or created only after path validation and the instance lease.
             let dir: DataDir
@@ -131,6 +131,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 let watch = MicrophoneWatch(changed: told)
                 return { watch.stop() }
             })
+            island.promptMs = detectionConfig.promptSeconds * 1000
+            connectPrompt(island, detection: detection)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts,

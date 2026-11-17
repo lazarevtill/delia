@@ -1,7 +1,7 @@
 // The island's content (Mac design 6): one black shape out of the notch that springs between its forms (recording R40,
 // R42). At rest the notch a little wider with the mascot in it, still; while recording or with notes ready, wider, with
-// her left of the notch and the time or "Notes ready" right of it; under the pointer, one black panel with a dark card.
-// Its controls are real buttons outside the mascot's Canvas.
+// her left of the notch and the time or "Notes ready" right of it; under the pointer, one black panel with a dark card,
+// and so is a meeting's prompt, on its own (detection R4). Its controls are real buttons outside the mascot's Canvas.
 
 import DeliaCore
 import SwiftUI
@@ -27,14 +27,14 @@ struct IslandView: View {
 
     private var mascotState: MascotState {
         switch island.phase {
-        case .hidden, .rest: .idle
+        case .hidden, .rest, .prompt: .idle
         case .recording(let r): r.paused ? .paused : .listening(level: island.sources.map(\.level).max() ?? 0)
         case .ready: .ready(since: island.readySince)
         }
     }
     private var mascotLabel: String {
         switch island.phase {
-        case .hidden, .rest: S.appName()
+        case .hidden, .rest, .prompt: S.appName()
         case .recording(let r): r.paused ? S.islandMascotPaused() : S.islandMascotRecording()
         case .ready: S.islandMascotReady()
         }
@@ -46,7 +46,7 @@ struct IslandView: View {
             // at once, as the panel shrinks to it, so nothing outside the closed island takes a click. Only the shape and its
             // mask animate, so the content that leaves goes at once, and with it a closed card's work (its microphone
             // read, its clocks).
-            let opening = form == .open || form == .openRecording
+            let opening = form != .peek && form != .compact
             let shape = IslandShape(outline), motion = still || !opening ? nil : spring
             ZStack(alignment: .top) {
                 shape.fill(Color.black).animation(motion, value: outline).id(island.closings)
@@ -112,6 +112,7 @@ struct IslandView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if let r = island.recording { recordingCard(r) }
                     else if case .ready(let id) = island.phase { readyCard(id) }
+                    else if let app = island.prompt { promptCard(app) }
                     else { restCard }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -188,6 +189,22 @@ struct IslandView: View {
             Button(S.islandOpen()) { island.actions.open(r.noteID) }.buttonStyle(IslandCapsule(primary: false, strong: strong, sizes: sizes))
         }
         .layoutPriority(1)
+    }
+
+    /// A meeting's prompt (detection R4, R8): "Meeting detected · Zoom", Record and Not now, named after the prompt.
+    @ViewBuilder private func promptCard(_ app: String) -> some View {
+        Text(S.detectionPrompt(app)).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.85)
+            .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 6) {
+            Button { island.answerPrompt(record: true) } label: {
+                HStack(spacing: 6) {
+                    Circle().fill(red).frame(width: 7, height: 7).accessibilityHidden(true)
+                    Text(S.recordStart())
+                }
+            }
+            .buttonStyle(IslandCapsule(primary: true, strong: strong, sizes: sizes))
+            Button(S.detectionDismiss()) { island.answerPrompt(record: false) }.buttonStyle(IslandCapsule(primary: false, strong: strong, sizes: sizes))
+        }
     }
 
     /// Notes ready: Open note opens the note and returns the island to rest.

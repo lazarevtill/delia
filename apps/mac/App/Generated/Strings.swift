@@ -1065,6 +1065,20 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func detectionPrompt(_ a0: String) -> String {
+        let en = "Meeting detected · {0}"
+        let ru = "Обнаружена встреча · {0}"
+        let es = "Reunión detectada · {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func detectionDismiss() -> String {
+        let en = "Not now"
+        let ru = "Не сейчас"
+        let es = "Ahora no"
+        return pick(en, ru, es)
+    }
+
     static func islandMascotRecording() -> String {
         let en = "Delia is recording"
         let ru = "Delia записывает"

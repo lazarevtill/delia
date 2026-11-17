@@ -136,6 +136,18 @@ func continuousMilliseconds() -> @Sendable () -> Int {
     detection.follow(allowed && settings.value.detectMeetings)
 }
 
+/// R4: the island shows detection's offer as its prompt, whose Record and Not now are detection's; the offer gone, the
+/// prompt goes at once. Only the offer is followed, so nothing else re-shows the prompt.
+@MainActor func connectPrompt(_ island: IslandController, detection: MeetingDetection) {
+    island.actions.recordMeeting = { detection.record() }
+    island.actions.dismissMeeting = { detection.dismiss() }
+    followOffer(island, detection)
+}
+@MainActor private func followOffer(_ island: IslandController, _ detection: MeetingDetection) {
+    let offer = withObservationTracking { detection.offer } onChange: { Task { @MainActor in followOffer(island, detection) } }
+    if let offer { island.showPrompt(offer) } else { island.endPrompt() }
+}
+
 /// The app's wiring of detection to the recording (R5): Record's start as the island's, in a new note named after the
 /// meeting, whose failure shows the window on Home; the recording's id is the controller's, one per Record.
 @MainActor func connectDetection(_ detection: MeetingDetection, recording: RecordingController, library: NotesLibrary,

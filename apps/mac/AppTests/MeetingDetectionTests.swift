@@ -1,8 +1,10 @@
+import AppKit
 @testable import DeliaAudio
 import DeliaCore
 import DeliaStore
 import Foundation
 import Observation
+import SwiftUI
 import Testing
 
 private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
@@ -35,8 +37,8 @@ private let meetings = MeetingRules(sustainMs: 5000, graceMs: 20000, apps: [
     }
 }
 
-/// The timer's sleep, held by the test: each sleep waits until the test wakes it, or until its task is cancelled.
-private final class Sleeper: @unchecked Sendable {
+/// A timer's sleep, held by the test: each sleep waits until the test wakes it, or until its task is cancelled.
+final class TestSleeper: @unchecked Sendable {
     private struct Sleep { let id: Int; let ms: Int; let continuation: CheckedContinuation<Void, Error> }
     private let lock = NSLock()
     private var sleeping: [Sleep] = []
@@ -74,7 +76,7 @@ private final class Sleeper: @unchecked Sendable {
 /// The detection, on a clock the test moves, with its real timer over a sleep the test wakes.
 @MainActor private final class Rig {
     var clock = 0
-    let watch = FakeWatch(), recorder = FakeRecorder(), sleeper = Sleeper()
+    let watch = FakeWatch(), recorder = FakeRecorder(), sleeper = TestSleeper()
     var automatic = false
     lazy var detection: MeetingDetection = {
         let detection = MeetingDetection(rules: meetings, watch: { [watch] in watch.start($0) }, now: { [unowned self] in clock },
@@ -236,6 +238,47 @@ private final class Sleeper: @unchecked Sendable {
     followSettings(check.detection, settings: settings, allowed: false)
     try await settings.update { $0.recordMeetings = true }
     #expect(check.watch.starts == 0 && !check.detection.armed)
+}
+
+// The island shows detection's offer as its prompt, and its Record and Not now are detection's; a recording that starts
+// and detection turned off take the prompt away at once.
+// spec: detection R4
+@MainActor @Test(.timeLimit(.minutes(1))) func theIslandShowsTheOfferAndAnswersIt() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let presence = try JSONDecoder().decode(PresenceConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/presence.json")))
+    let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(Color.clear) })
+    island.screens = { [ScreenInfo(id: 1, frame: CGRect(x: -8000, y: 0, width: 1512, height: 982), notch: CGRect(x: -7344, y: 950, width: 200, height: 32), builtin: true)] }
+    island.pointer = { nil }; island.announce = { _ in }
+    defer { island.hide() }
+    let rig = Rig(), detection = rig.detection
+    connectPrompt(island, detection: detection)
+    detection.follow(true)
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    try await rig.timer(at: 5000)
+    #expect(island.prompt == "Zoom")
+    island.answerPrompt(record: false)
+    try await rig.settled()
+    #expect(detection.offer == nil && island.prompt == nil && rig.recorder.starts.isEmpty)
+    try await rig.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 6000)
+    try await rig.timer(at: 11000)
+    #expect(island.prompt == "Chrome")
+    island.answerPrompt(record: true)
+    try await rig.settled()
+    #expect(rig.recorder.starts == ["Chrome"] && detection.offer == nil && island.prompt == nil)
+    // A recording started by hand takes the prompt away; so does turning detection off.
+    let other = Rig(), second = other.detection
+    connectPrompt(island, detection: second)
+    second.follow(true)
+    try await other.holding(["us.zoom.xos"], at: 0); try await other.timer(at: 5000)
+    #expect(island.prompt == "Zoom")
+    other.recorder.now = RunningRecording(id: "by-hand", paused: false); try await other.settled()
+    #expect(island.prompt == nil && second.offer == nil)
+    other.recorder.now = nil
+    try await other.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 6000); try await other.timer(at: 11000)
+    #expect(island.prompt == "Chrome")
+    second.follow(false); try await other.settled()
+    #expect(island.prompt == nil)
 }
 
 private func recordingConfig() throws -> CaptureConfig {
