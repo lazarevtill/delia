@@ -113,7 +113,7 @@ fn decode(text: &str) -> String {
 }
 
 /// R5: the code of the redirect's first request line, `GET /?…code=…&state=… HTTP/1.1`, when its `state` is this
-/// sign-in's; a refusal (`error`) is `Denied`.
+/// sign-in's; a refusal (`error`) with this sign-in's `state` is `Denied`.
 pub fn read_redirect(request_line: &str, state: &str) -> Result<String, RedirectError> {
     let mut parts = request_line.split(' ');
     let (Some("GET"), Some(target)) = (parts.next(), parts.next()) else {
@@ -133,11 +133,12 @@ pub fn read_redirect(request_line: &str, state: &str) -> Result<String, Redirect
             .find(|(k, _)| k == key)
             .map(|(_, v)| v.as_str())
     };
-    if get("error").is_some() {
-        return Err(RedirectError::Denied);
-    }
+    // The state first: a refusal that is not this sign-in's must not end it.
     if get("state") != Some(state) {
         return Err(RedirectError::State);
+    }
+    if get("error").is_some() {
+        return Err(RedirectError::Denied);
     }
     match get("code") {
         Some(code) if !code.is_empty() => Ok(code.to_string()),
