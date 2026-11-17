@@ -54,6 +54,8 @@
   import SpeakerInsights from "../components/SpeakerInsights.svelte";
   import Player from "../components/Player.svelte";
   import { clipRange, heardIn, lineAt, player } from "../lib/player.ts";
+  import { lineForTime } from "../lib/times.ts";
+  import Ask from "../components/Ask.svelte";
 
   let {
     status,
@@ -81,6 +83,28 @@
   let error = $state<string | null>(null);
   // Playback R2: the line being heard, marked in the transcript while the player plays.
   let heard = $state<{ note: string; line: string | null } | null>(null);
+  // Summary R22: the line a time in the summary or an answer showed, marked in the transcript of its note.
+  let marked = $state<{ note: string; line: string | null } | null>(null);
+  function showTime(ms: number) {
+    if (detail === null) {
+      return;
+    }
+    // A line the transcript shows: one of only filler words is hidden while the switch is on (fillers R2).
+    const shownLines = hideFillers ? detail.lines.filter((l) => withoutFillers(l.text) !== "") : detail.lines;
+    const line = lineForTime(shownLines, ms);
+    if (line === null) {
+      return;
+    }
+    marked = { note: detail.id, line: line.id };
+    void tick().then(() =>
+      document
+        .querySelector(`ul.lines li[data-line-id="${CSS.escape(line.id)}"]`)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" }),
+    );
+    if (playable) {
+      player.playFrom(line.startMs);
+    }
+  }
   onMount(() =>
     player.listen((ms) => (heard = detail === null ? null : { note: detail.id, line: lineAt(detail.lines, ms) })),
   );
@@ -489,7 +513,8 @@
         <CollectionPick id={detail.id} />
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
         {#if detail.status === "ready"}
-          <SummaryPanel id={detail.id} />
+          <SummaryPanel id={detail.id} ontime={showTime} />
+          <Ask only={detail.id} ontime={showTime} />
           <WebhookSend id={detail.id} />
           <SpeakerInsights note={detail} {playable} />
         {/if}
@@ -507,7 +532,9 @@
             {#each detail.lines as line (line.id)}
               {@const text = hideFillers ? withoutFillers(line.text) : line.text}
               {#if text !== ""}
-                <li data-line-id={line.id} class:heard={playable && heardIn(heard, detail.id) === line.id}>
+                <li data-line-id={line.id} class:heard={playable && heardIn(heard, detail.id) === line.id}
+                  class:marked={heardIn(marked, detail.id) === line.id}
+                >
                   <span class="speaker">{speakerName(detail, line.speaker)}</span>
                   {#if playable}
                     <button
@@ -715,6 +742,10 @@
   }
   .lines li.heard {
     background: var(--delia-surface);
+    border-radius: 4px;
+  }
+  .lines li.marked {
+    outline: 2px solid var(--delia-accent);
     border-radius: 4px;
   }
   .clip {

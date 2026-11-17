@@ -2991,6 +2991,41 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn ask_call_heading() -> String {
+        let en = "Ask about this call";
+        let ru = "Спросить об этом звонке";
+        let es = "Preguntar sobre esta llamada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_call_placeholder() -> String {
+        let en = "A question about this call";
+        let ru = "Вопрос об этом звонке";
+        let es = "Una pregunta sobre esta llamada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_call_sends(a0: &str) -> String {
+        let en = "Sends your question to {0} with this call's notes, summary and transcript.";
+        let ru = "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.";
+        let es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn ask_call_none() -> String {
+        let en = "This call has nothing to ask about yet, or it is too long for the engine.";
+        let ru = "В этом звонке пока не о чем спросить, или он слишком длинный для движка.";
+        let es = "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_time_show(a0: &str) -> String {
+        let en = "Show {0} in the transcript";
+        let ru = "Показать {0} в расшифровке";
+        let es = "Mostrar {0} en la transcripción";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

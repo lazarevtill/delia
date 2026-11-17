@@ -1,0 +1,137 @@
+{
+  "rules": [
+    "R22"
+  ],
+  "cases": [
+    {
+      "name": "a time in parentheses, minutes and seconds",
+      "text": "Ana agreed (1:15).",
+      "parts": [
+        {
+          "text": "Ana agreed "
+        },
+        {
+          "time": "1:15",
+          "ms": 75000
+        },
+        {
+          "text": "."
+        }
+      ]
+    },
+    {
+      "name": "hours, minutes and seconds",
+      "text": "(1:02:05) Thanks",
+      "parts": [
+        {
+          "time": "1:02:05",
+          "ms": 3725000
+        },
+        {
+          "text": " Thanks"
+        }
+      ]
+    },
+    {
+      "name": "two times",
+      "text": "From (0:05) to (10:00)",
+      "parts": [
+        {
+          "text": "From "
+        },
+        {
+          "time": "0:05",
+          "ms": 5000
+        },
+        {
+          "text": " to "
+        },
+        {
+          "time": "10:00",
+          "ms": 600000
+        }
+      ]
+    },
+    {
+      "name": "seconds past 59 are no time",
+      "text": "Score (1:75)",
+      "parts": [
+        {
+          "text": "Score (1:75)"
+        }
+      ]
+    },
+    {
+      "name": "minutes past 59 with hours are no time",
+      "text": "(1:60:00)",
+      "parts": [
+        {
+          "text": "(1:60:00)"
+        }
+      ]
+    },
+    {
+      "name": "a time without its parentheses stays text",
+      "text": "At 12:05 we left",
+      "parts": [
+        {
+          "text": "At 12:05 we left"
+        }
+      ]
+    },
+    {
+      "name": "a ratio in parentheses is no time",
+      "text": "Odds (3:1)",
+      "parts": [
+        {
+          "text": "Odds (3:1)"
+        }
+      ]
+    },
+    {
+      "name": "no time",
+      "text": "Ship Friday.",
+      "parts": [
+        {
+          "text": "Ship Friday."
+        }
+      ]
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "startMs": 0
+    },
+    {
+      "id": "l2",
+      "startMs": 75400
+    },
+    {
+      "id": "l3",
+      "startMs": 600000
+    }
+  ],
+  "targets": [
+    {
+      "name": "the line that starts in that second",
+      "ms": 75000,
+      "line": "l2"
+    },
+    {
+      "name": "a time between lines: the last line started by then",
+      "ms": 300000,
+      "line": "l2"
+    },
+    {
+      "name": "a time before every line: the first",
+      "ms": 0,
+      "line": "l1"
+    },
+    {
+      "name": "a time past the last line: the last",
+      "ms": 900000,
+      "line": "l3"
+    }
+  ]
+}

@@ -1,9 +1,16 @@
 <script lang="ts">
   // An engine's answer from the safe Markdown subset (docs/specs/summary.md R16): blocks and runs shown as elements,
-  // never as HTML, so a tag, link or image in the text stays text. With `ontick`, its task boxes can be ticked (R18).
+  // never as HTML, so a tag, link or image in the text stays text. With `ontick`, its task boxes can be ticked (R18);
+  // with `ontime`, its transcript times are buttons that show that moment (R22).
   import { type Block, type Item, type Run, blocks } from "../lib/markdown.ts";
+  import { splitTimes } from "../lib/times.ts";
+  import { S } from "../lib/strings.ts";
 
-  let { text, ontick }: { text: string; ontick?: (index: number, checked: boolean) => void } = $props();
+  let {
+    text,
+    ontick,
+    ontime,
+  }: { text: string; ontick?: (index: number, checked: boolean) => void; ontime?: (ms: number) => void } = $props();
 
   // Each task numbered in the order of the text, as the shell counts them when one is ticked (R18).
   type Numbered = Item & { index: number | null };
@@ -25,8 +32,19 @@
   }
 </script>
 
+{#snippet timed(text: string)}
+  {#if ontime}{#each splitTimes(text) as part, k (k)}{#if "time" in part}<button
+          type="button"
+          class="time"
+          onclick={() => ontime(part.ms)}
+          aria-label={S.summaryTimeShow(part.time)}>({part.time})</button
+        >{:else}{part.text}{/if}{/each}{:else}{text}{/if}
+{/snippet}
+
 {#snippet line(runs: Run[])}
-  {#each runs as run, i (i)}{#if run.code}<code>{run.text}</code>{:else if run.strong}<strong>{run.text}</strong>{:else if run.em}<em>{run.text}</em>{:else}{run.text}{/if}{/each}
+  {#each runs as run, i (i)}{#if run.code}<code>{run.text}</code>{:else if run.strong}<strong
+        >{@render timed(run.text)}</strong
+      >{:else if run.em}<em>{@render timed(run.text)}</em>{:else}{@render timed(run.text)}{/if}{/each}
 {/snippet}
 
 {#each shown as block, i (i)}
@@ -66,5 +84,14 @@
   .tasks {
     list-style: none;
     padding-left: 4px;
+  }
+  .time {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--delia-accent);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
   }
 </style>

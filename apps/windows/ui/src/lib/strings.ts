@@ -2540,4 +2540,34 @@ export const S = {
     const es = "Cualquiera";
     return pick(en, ru, es);
   },
+  askCallHeading(): string {
+    const en = "Ask about this call";
+    const ru = "Спросить об этом звонке";
+    const es = "Preguntar sobre esta llamada";
+    return pick(en, ru, es);
+  },
+  askCallPlaceholder(): string {
+    const en = "A question about this call";
+    const ru = "Вопрос об этом звонке";
+    const es = "Una pregunta sobre esta llamada";
+    return pick(en, ru, es);
+  },
+  askCallSends(a0: string): string {
+    const en = "Sends your question to {0} with this call's notes, summary and transcript.";
+    const ru = "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.";
+    const es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  askCallNone(): string {
+    const en = "This call has nothing to ask about yet, or it is too long for the engine.";
+    const ru = "В этом звонке пока не о чем спросить, или он слишком длинный для движка.";
+    const es = "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.";
+    return pick(en, ru, es);
+  },
+  summaryTimeShow(a0: string): string {
+    const en = "Show {0} in the transcript";
+    const ru = "Показать {0} в расшифровке";
+    const es = "Mostrar {0} en la transcripción";
+    return fill(pick(en, ru, es), [a0]);
+  },
 };

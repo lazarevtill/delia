@@ -4192,6 +4192,46 @@
       "platforms": [
         "windows"
       ]
+    },
+    "ask.call-heading": {
+      "en": "Ask about this call",
+      "ru": "Спросить об этом звонке",
+      "es": "Preguntar sobre esta llamada",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-placeholder": {
+      "en": "A question about this call",
+      "ru": "Вопрос об этом звонке",
+      "es": "Una pregunta sobre esta llamada",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-sends": {
+      "en": "Sends your question to {0} with this call's notes, summary and transcript.",
+      "ru": "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.",
+      "es": "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-none": {
+      "en": "This call has nothing to ask about yet, or it is too long for the engine.",
+      "ru": "В этом звонке пока не о чем спросить, или он слишком длинный для движка.",
+      "es": "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.time-show": {
+      "en": "Show {0} in the transcript",
+      "ru": "Показать {0} в расшифровке",
+      "es": "Mostrar {0} en la transcripción",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }
