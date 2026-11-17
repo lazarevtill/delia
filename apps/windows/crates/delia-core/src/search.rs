@@ -65,19 +65,21 @@ pub fn found(
 /// R1: the line, trimmed, when it holds a word, cut to `max` characters around its first word that matches.
 fn snippet(line: &str, words: &[String], max: usize) -> Option<String> {
     let line = line.trim();
-    // A line without a word is passed over at once, so a long line costs one fold, not one per character.
     let folded = fold(line);
-    if !words.iter().any(|w| folded.contains(w.as_str())) {
-        return None;
-    }
+    // The first place a word starts in the folded line, found once, so a long line costs one fold.
+    let at = words.iter().filter_map(|w| folded.find(w.as_str())).min()?;
+    // Back to the line's characters: each folds to as many bytes alone as in context, since the one letter whose
+    // fold depends on its place, Σ, lowers to σ or ς of the same length, and ё and е have the same length too.
     let chars: Vec<char> = line.chars().collect();
-    // Each place folds only as many characters as the longest word has, and one more, which settles a final sigma.
-    let reach = words.iter().map(|w| w.chars().count()).max().unwrap_or(0) + 1;
-    let first = (0..chars.len()).find(|&i| {
-        let window: String = chars[i..chars.len().min(i + reach)].iter().collect();
-        let window = fold(&window);
-        words.iter().any(|w| window.starts_with(w.as_str()))
-    })?;
+    let mut offset = 0;
+    let first = chars
+        .iter()
+        .position(|c| {
+            let start = offset;
+            offset += fold(&c.to_string()).len();
+            start <= at && at < offset
+        })
+        .unwrap_or(0);
     if chars.len() <= max {
         return Some(line.to_string());
     }

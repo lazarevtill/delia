@@ -96,6 +96,24 @@
       ]
     },
     {
+      "name": "a sigma followed by an apostrophe still finds its place for the snippet",
+      "fields": [
+        [
+          "myNotes",
+          "one two three four ΟΣ'Α"
+        ]
+      ],
+      "query": "οσ'α",
+      "maxChars": 10,
+      "perCall": 1,
+      "expected": [
+        [
+          "myNotes",
+          "… four ΟΣ'Α"
+        ]
+      ]
+    },
+    {
       "name": "a word inside another word matches",
       "fields": [
         [
