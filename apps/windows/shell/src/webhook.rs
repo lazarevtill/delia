@@ -36,6 +36,29 @@ fn target() -> String {
     credentials::named("webhook")
 }
 
+/// R1: where the address is kept: Credential Manager in the app; the tests keep it in memory, so they never write the
+/// user's Credential Manager.
+pub(crate) trait Keys {
+    fn read(&self, target: &str) -> std::io::Result<Option<credentials::Saved>>;
+    fn save(&self, target: &str, key: &str, host: &str) -> std::io::Result<()>;
+    fn delete(&self, target: &str) -> std::io::Result<()>;
+}
+
+/// Credential Manager.
+struct System;
+
+impl Keys for System {
+    fn read(&self, target: &str) -> std::io::Result<Option<credentials::Saved>> {
+        credentials::read(target)
+    }
+    fn save(&self, target: &str, key: &str, host: &str) -> std::io::Result<()> {
+        credentials::save(target, key, host)
+    }
+    fn delete(&self, target: &str) -> std::io::Result<()> {
+        credentials::delete(target)
+    }
+}
+
 /// R4: the webhook's revision, one more at each Save or Remove, held while the address and the format change or are
 /// taken for a send, so a send goes only as the page showed it before the click.
 static REVISION: Mutex<u64> = Mutex::new(0);
@@ -78,12 +101,20 @@ pub fn webhook_get(state: State<NotesState>) -> Result<WebhookView, String> {
 /// one. The format is saved in `settings.json` before it is taken (recording R28).
 #[tauri::command(async)]
 pub fn webhook_set(state: State<NotesState>, url: String, format: String) -> Result<(), String> {
-    set(&target(), &state.settings, &state.data_dir, &url, &format)
+    set(
+        &System,
+        &target(),
+        &state.settings,
+        &state.data_dir,
+        &url,
+        &format,
+    )
 }
 
 /// R1: `webhook_set` on the credential `target`; when the format cannot be saved, the address saved before is put
 /// back, so the address and the format a send takes stay the pair Settings shows.
 fn set(
+    keys: &dyn Keys,
     target: &str,
     settings: &Mutex<Settings>,
     dir: &DataDir,
@@ -107,13 +138,13 @@ fn set(
     changed.webhook_format = Some(format.name().to_string());
     let mut before = None;
     if let Some((url, host)) = typed {
-        before = Some(credentials::read(target).map_err(key_error)?);
-        credentials::save(target, &url, &host).map_err(key_error)?;
+        before = Some(keys.read(target).map_err(key_error)?);
+        keys.save(target, &url, &host).map_err(key_error)?;
     }
     if let Err(e) = save_settings(dir, &changed) {
         let put_back = match before {
-            Some(Some(saved)) => credentials::save(target, &saved.key, &saved.host),
-            Some(None) => credentials::delete(target),
+            Some(Some(saved)) => keys.save(target, &saved.key, &saved.host),
+            Some(None) => keys.delete(target),
             None => Ok(()),
         };
         if let Err(e) = put_back {
@@ -138,6 +169,7 @@ pub fn webhook_clear() -> Result<(), String> {
 
 /// R4: the saved address and format, while they are still those of revision `shown`.
 fn taken(
+    keys: &dyn Keys,
     target: &str,
     settings: &Mutex<Settings>,
     shown: u64,
@@ -146,7 +178,7 @@ fn taken(
     if *revision != shown {
         return Err(s::webhook_error_changed());
     }
-    let Some(saved) = credentials::read(target).map_err(key_error)? else {
+    let Some(saved) = keys.read(target).map_err(key_error)? else {
         return Err(s::webhook_error_none());
     };
     Ok((saved, format_of(settings)))
@@ -227,7 +259,7 @@ pub async fn notes_webhook(
     id: String,
     revision: u64,
 ) -> Result<(), String> {
-    let (saved, format) = taken(&target(), &state.settings, revision)?;
+    let (saved, format) = taken(&System, &target(), &state.settings, revision)?;
     let notes = Arc::clone(&state.notes);
     tauri::async_runtime::spawn_blocking(move || {
         let Some(note) = notes.get(&id) else {
@@ -278,7 +310,7 @@ pub async fn notes_webhook(
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, REVISION, post_to, saved_parts, set, taken, test_body};
+    use super::{CONFIG, Keys, REVISION, post_to, saved_parts, set, taken, test_body};
     use crate::credentials;
     use delia_net::webhook::Format;
     use delia_store::DataDir;
@@ -291,13 +323,38 @@ mod tests {
     /// The tests that change the revision run one at a time.
     static SERIAL: Mutex<()> = Mutex::new(());
 
-    /// A credential and a data folder of the test's own, removed again by it.
+    /// Saved addresses in memory, by credential name.
+    #[derive(Default)]
+    struct Memory(Mutex<std::collections::HashMap<String, (String, String)>>);
+
+    impl Keys for Memory {
+        fn read(&self, target: &str) -> std::io::Result<Option<credentials::Saved>> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .get(target)
+                .map(|(key, host)| credentials::Saved {
+                    key: key.clone(),
+                    host: host.clone(),
+                }))
+        }
+        fn save(&self, target: &str, key: &str, host: &str) -> std::io::Result<()> {
+            self.0
+                .lock()
+                .unwrap()
+                .insert(target.to_string(), (key.to_string(), host.to_string()));
+            Ok(())
+        }
+        fn delete(&self, target: &str) -> std::io::Result<()> {
+            self.0.lock().unwrap().remove(target);
+            Ok(())
+        }
+    }
+
+    /// A credential name and a data folder of the test's own, the folder removed again by it.
     fn throwaway(name: &str) -> (String, DataDir) {
-        let target = format!(
-            "delia-test-{}-webhook-{name}.{}",
-            std::process::id(),
-            crate::login::value_name()
-        );
+        let target = format!("webhook-{name}");
         let root =
             std::env::temp_dir().join(format!("delia-webhook-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -310,12 +367,13 @@ mod tests {
     fn an_address_whose_format_cannot_be_saved_puts_back_the_one_saved_before() {
         let _serial = SERIAL.lock().unwrap();
         let (target, dir) = throwaway("put-back");
+        let keys = Memory::default();
         // Settings read from a file another program held are never saved (recording R28).
         let held = Mutex::new(Settings {
             unreadable: true,
             ..Settings::default()
         });
-        credentials::save(
+        keys.save(
             &target,
             "https://hooks.example.com/old",
             "hooks.example.com",
@@ -323,6 +381,7 @@ mod tests {
         .unwrap();
         assert!(
             set(
+                &keys,
                 &target,
                 &held,
                 &dir,
@@ -331,14 +390,15 @@ mod tests {
             )
             .is_err()
         );
-        let saved = credentials::read(&target).unwrap().unwrap();
+        let saved = keys.read(&target).unwrap().unwrap();
         assert_eq!(
             (saved.key.as_str(), saved.host.as_str()),
             ("https://hooks.example.com/old", "hooks.example.com")
         );
-        credentials::delete(&target).unwrap();
+        keys.delete(&target).unwrap();
         assert!(
             set(
+                &keys,
                 &target,
                 &held,
                 &dir,
@@ -347,7 +407,7 @@ mod tests {
             )
             .is_err()
         );
-        assert!(credentials::read(&target).unwrap().is_none());
+        assert!(keys.read(&target).unwrap().is_none());
         let _ = std::fs::remove_dir_all(dir.root());
     }
 
@@ -384,8 +444,10 @@ mod tests {
     fn a_send_goes_only_as_the_page_showed_the_webhook() {
         let _serial = SERIAL.lock().unwrap();
         let (target, dir) = throwaway("revision");
+        let keys = Memory::default();
         let settings = Mutex::new(Settings::default());
         set(
+            &keys,
             &target,
             &settings,
             &dir,
@@ -394,7 +456,7 @@ mod tests {
         )
         .unwrap();
         let shown = *REVISION.lock().unwrap();
-        let (saved, format) = taken(&target, &settings, shown).unwrap();
+        let (saved, format) = taken(&keys, &target, &settings, shown).unwrap();
         assert_eq!(
             (saved.host.as_str(), format),
             ("hooks.example.com", Format::Slack)
@@ -402,6 +464,7 @@ mod tests {
         // A refused address changes nothing, so what the page showed still holds.
         assert!(
             set(
+                &keys,
                 &target,
                 &settings,
                 &dir,
@@ -410,13 +473,16 @@ mod tests {
             )
             .is_err()
         );
-        assert!(taken(&target, &settings, shown).is_ok());
+        assert!(taken(&keys, &target, &settings, shown).is_ok());
         // Saved again after the page showed it, to JSON: what was shown no longer holds, and nothing is taken.
-        set(&target, &settings, &dir, "", "json").unwrap();
-        assert!(taken(&target, &settings, shown).is_err());
+        set(&keys, &target, &settings, &dir, "", "json").unwrap();
+        assert!(taken(&keys, &target, &settings, shown).is_err());
         let now = *REVISION.lock().unwrap();
-        assert_eq!(taken(&target, &settings, now).unwrap().1, Format::Json);
-        credentials::delete(&target).unwrap();
+        assert_eq!(
+            taken(&keys, &target, &settings, now).unwrap().1,
+            Format::Json
+        );
+        keys.delete(&target).unwrap();
         let _ = std::fs::remove_dir_all(dir.root());
     }
 
