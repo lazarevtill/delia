@@ -823,6 +823,11 @@ export const S = {
     const ru = "В звонке не больше {0} участников.";
     return fill(pick(en, ru), [a0]);
   },
+  peopleUnsaved(): string {
+    const en = "The call's people could not be saved first";
+    const ru = "Участники звонка не сохранились";
+    return pick(en, ru);
+  },
   peopleErrorNewer(): string {
     const en = "A newer version of Delia wrote this call's people, so this one leaves them as they are.";
     const ru = "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет.";
@@ -1019,8 +1024,8 @@ export const S = {
     return pick(en, ru);
   },
   summarySettingsDetail(): string {
-    const en = "Delia sends a note's title, your notes and its transcript only to the engine you choose, and only when you click.";
-    const ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку только выбранному сервису и только по нажатию.";
+    const en = "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose, and only when you click.";
+    const ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису и только по нажатию.";
     return pick(en, ru);
   },
   summaryEngine(): string {
@@ -1144,8 +1149,8 @@ export const S = {
     return pick(en, ru);
   },
   summarySends(a0: string): string {
-    const en = "Sends the title, your notes and the transcript to {0}.";
-    const ru = "Отправит заголовок, ваши заметки и расшифровку на {0}.";
+    const en = "Sends the title, the people, the agenda, your notes and the transcript to {0}.";
+    const ru = "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на {0}.";
     return fill(pick(en, ru), [a0]);
   },
   summaryChooseEngine(): string {

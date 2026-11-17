@@ -39,6 +39,8 @@ export interface PeopleSaves {
   change(id: string, list: string[]): Promise<void>;
   /** Resolves once every change queued is saved or failed, as when the window closes. */
   flushAll(): Promise<void>;
+  /** Waits for the note's changes queued; resolves whether the last of them was saved, true when none was made. */
+  saved(id: string): Promise<boolean>;
   /** Tells the page open on a note how each of its saves ended: null when saved, else why not. Returns the unwatch. */
   watch(id: string, listener: (error: string | null) => void): () => void;
 }
@@ -48,6 +50,8 @@ export interface PeopleSaves {
 export function peopleSaves(save: (id: string, list: string[]) => Promise<unknown>): PeopleSaves {
   const pending = new Map<string, { list: string[]; turn: number }>();
   const listeners = new Map<string, (error: string | null) => void>();
+  // The notes whose last save failed.
+  const failed = new Set<string>();
   let queue: Promise<unknown> = Promise.resolve();
   let turns = 0;
   return {
@@ -58,6 +62,11 @@ export function peopleSaves(save: (id: string, list: string[]) => Promise<unknow
       const ended = (error: string | null) => {
         if (pending.get(id)?.turn === turn) {
           pending.delete(id);
+          if (error === null) {
+            failed.delete(id);
+          } else {
+            failed.add(id);
+          }
         }
         listeners.get(id)?.(error);
       };
@@ -78,6 +87,13 @@ export function peopleSaves(save: (id: string, list: string[]) => Promise<unknow
       () => {},
       () => {},
     ),
+    async saved(id) {
+      await queue.then(
+        () => {},
+        () => {},
+      );
+      return !failed.has(id);
+    },
     watch(id, listener) {
       listeners.set(id, listener);
       return () => {

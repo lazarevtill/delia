@@ -115,3 +115,22 @@ test("the page watching a note hears how each of its saves ended, also one an ea
   await settle();
   assert.deepEqual(heard, [null, "disk full"], "nothing after the page left");
 });
+
+// spec: people R3
+test("saved(id) waits for the note's changes queued and says whether the last of them was saved", async () => {
+  const { asked, save } = saves();
+  const people = peopleSaves(save);
+  assert.equal(await people.saved("a"), true, "nothing queued");
+  void people.change("a", ["Ana"]).catch(() => {});
+  let done: boolean | null = null;
+  void people.saved("a").then((ok) => (done = ok));
+  await settle();
+  assert.equal(done, null, "it waits");
+  asked[0].reject("disk full");
+  await settle();
+  assert.equal(done, false, "the last change of the note failed");
+  void people.change("a", ["Bob"]).catch(() => {});
+  await settle();
+  asked[1].resolve();
+  assert.equal(await people.saved("a"), true, "a later change saved");
+});

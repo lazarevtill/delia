@@ -17,6 +17,7 @@
   } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
   import { myNotes } from "./MyNotes.svelte";
+  import { peopleQueue } from "./People.svelte";
 
   let { id }: { id: string } = $props();
 
@@ -54,9 +55,13 @@
   async function start(command: "notes_summarize" | "notes_follow_up", args: Record<string, string>) {
     error = null;
     try {
-      // The run reads the saved note, so My notes typed a moment ago are saved first (R14, note R12).
+      // The run reads the saved note, so My notes typed a moment ago and the people changed are saved first (R14,
+      // note R12, people R3).
       if (!(await myNotes.saved(id))) {
         throw S.notesMyNotesUnsaved();
+      }
+      if (!(await peopleQueue.saved(id))) {
+        throw S.peopleUnsaved();
       }
       await invoke(command, { id, ...args });
     } catch (e) {
