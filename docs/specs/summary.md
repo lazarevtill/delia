@@ -1,8 +1,8 @@
 # Summary and follow-ups
 
-What a summary or a follow-up of a note asks the engine the user chose, and what its answer means: the request builder in `apps/windows/crates/delia-core/src/summary.rs`, the wire rules in `apps/windows/crates/delia-net/src/summary.rs`, the engines, prompt and limits in `shared/config/summary.json` and the fixtures in `shared/fixtures/summary/`.
+What a summary or a follow-up of a note asks the engine the user chose, and what its answer means: the request builder in `apps/windows/crates/delia-core/src/summary.rs`, the wire rules and the sending in `apps/windows/crates/delia-net/src/summary.rs`, the engines' keys in `apps/windows/shell/src/credentials.rs` and `apps/windows/shell/src/summary.rs`, the engines, prompt and limits in `shared/config/summary.json` and the fixtures in `shared/fixtures/summary/`.
 
-Windows implements these rules as pure functions, replayed against the fixtures; no part of the app sends a request yet. The [phase 3 plan](../../plans/2026-11-17-phase-3-windows-summary.md) adds the client, the key, the note's summary file and the pages. The Mac has none of it yet (`shared/fixtures/pending.json`).
+Windows implements these rules, replayed against the fixtures and a fake engine on `127.0.0.1`, and keeps an engine's key; no part of the app sends a request yet. The [phase 3 plan](../../plans/2026-11-17-phase-3-windows-summary.md) adds the note's summary file, the runner and the pages. The Mac has none of it yet (`shared/fixtures/pending.json`).
 
 ## What the user sees
 
@@ -17,6 +17,8 @@ Nothing yet: the rules below are the contract the app's summary and follow-ups w
 - **R5** An engine of the `openai` protocol gets a POST to its base URL plus `openai.path`, with `content-type: application/json` and, when the engine has a key, `authorization: Bearer <key>`. The body names the model and two messages, the system text as `system` and R1's text as `user`.
 - **R6** An answer with a 2xx status is the summary: the `text` blocks of `content`, joined, for `anthropic`, and `choices[0].message.content` for `openai`, trimmed. It is no summary when the engine refused (`stop_reason` `refusal`, a nonblank `message.refusal`, or `finish_reason` `content_filter`: `refused`), when it stopped at its length limit (`max_tokens` or `length`: `cut`), when no text is left (`empty`), or when the body is not that shape (`invalid`). Any other status is a failure: 3xx `redirect`, 401 and 403 `unauthorized`, 404 `notFound`, 429 `rateLimited`, 500 and above `server`, any other `rejected`. A failure keeps the engine's own message, `error.message` of a JSON body, trimmed, with every copy of the request's key replaced by `***`, then cut to `detailChars` characters, so the page can show it and an echoed key never stays in it; nothing else of the body is kept.
 - **R7** An engine's base URL is used trimmed, with its scheme in lower case and no slash at the end. It is refused when it is not a URL with a host (`invalid`), when its scheme is neither `https` nor `http` (`scheme`), when it holds a user name or password (`userinfo`) or a query or fragment (`query`), and when it is `http` to a host other than `localhost`, a loopback, private or link-local IPv4 address, or a loopback, unique-local or link-local IPv6 address (`insecure`), so a key and a transcript cross a network in the clear only inside the user's own.
+- **R8** A request is sent as a POST, with the User-Agent of model downloads ([Model downloads](models.md)), and no redirect is followed: a 3xx comes back as the answer, which R6 calls `redirect`. A host that R7 lets through over `http`, this computer or the user's own network, is reached directly, with no proxy; any other only over `https`, through the proxy and the certificate store the model downloads use, and a URL that is neither is not sent (`insecure`). Connecting is bounded by `connectTimeoutSeconds` of `shared/config/net.json`, and the whole request by `requestSeconds`, not each read, since an engine writes nothing until its answer is done (`timeout`). An answer longer than `maxAnswerBytes` is refused (`tooLarge`); no connection, or one that breaks, is `network`.
+- **R9** An engine's key is kept only in Windows' Credential Manager, as a generic credential named `summary-<engine>.<identifier>`, with the identifier of `shared/config/app.json`, kept on this computer, its text in UTF-8. It is saved trimmed; an empty key removes the credential, and removing one that is not there is no error. The window learns only whether a key is saved, and only for an engine the config names; the key is read when a request is sent. A save, read or removal that Windows refuses is refused with `summary.error.key` and what Windows said.
 
 ## Settings and defaults
 
@@ -30,6 +32,8 @@ Nothing yet: the rules below are the contract the app's summary and follow-ups w
 | `openai.path` | `/chat/completions` | The chat completions request (R5). |
 | `partShare` | 0.8 | The share of `maxRequestChars` a part's transcript may take (R3). |
 | `detailChars` | 500 | How much of an engine's error message is kept (R6). |
+| `requestSeconds` | 600 | The longest a whole request may take (R8). |
+| `maxAnswerBytes` | 4194304 | The largest answer read (R8). |
 | `prompt` | | The system texts, the labels, the templates `general`, `one-on-one` and `standup`, and the follow-ups `actions` and `email` (R1 to R3). |
 
 ## Fixtures
@@ -42,4 +46,5 @@ Nothing yet: the rules below are the contract the app's summary and follow-ups w
 
 ## Code
 
+- Windows: the sending (R8) in `send` of `apps/windows/crates/delia-net/src/summary.rs`, through `Http::engine` and `Http::post` of `apps/windows/crates/delia-net/src/download.rs`, tested against a fake engine on `127.0.0.1` in the same file; the key (R9) in `apps/windows/shell/src/credentials.rs`, tested against a throwaway credential, and its commands in `apps/windows/shell/src/summary.rs`.
 - Windows: the request builder (R1 to R3) in `apps/windows/crates/delia-core/src/summary.rs`, with My notes trimmed by the export's `trimmed_notes` in `apps/windows/crates/delia-core/src/markdown.rs`, and its fixture test in `apps/windows/crates/delia-core/tests/summary_fixtures.rs`; the wire rules (R4 to R7) in `apps/windows/crates/delia-net/src/summary.rs`, with their fixture tests in `apps/windows/crates/delia-net/tests/summary_fixtures.rs`.

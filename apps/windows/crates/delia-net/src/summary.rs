@@ -1,7 +1,8 @@
 // Spec: docs/specs/summary.md
-//! What a summary request looks like on the wire (R4, R5), what its answer means (R6), and which base URLs an engine
-//! may have (R7). Pure: the request is sent by the client of `download.rs`.
+//! What a summary request looks like on the wire (R4, R5), what its answer means (R6), which base URLs an engine may
+//! have (R7), and its sending through the client of `download.rs` (R8).
 
+use crate::download::Http;
 use serde_json::{Value, json};
 use std::net::IpAddr;
 use ureq::http::Uri;
@@ -86,6 +87,61 @@ fn local(host: &str) -> bool {
         }
         Err(_) => false,
     }
+}
+
+/// R8: how long a request may take, and how large its answer may be.
+pub struct SendLimits {
+    pub request_seconds: u64,
+    pub max_answer_bytes: u64,
+}
+
+/// Why a request got no answer (R8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendError {
+    /// `http` to a host R7 does not let through: nothing was sent.
+    Insecure,
+    /// The answer did not come within `requestSeconds`.
+    Timeout,
+    /// The answer was longer than `maxAnswerBytes`.
+    TooLarge,
+    /// No connection, or it broke.
+    Network,
+}
+
+impl SendError {
+    /// The code the window words the failure by.
+    pub fn code(self) -> &'static str {
+        match self {
+            SendError::Insecure => "insecure",
+            SendError::Timeout => "timeout",
+            SendError::TooLarge => "tooLarge",
+            SendError::Network => "network",
+        }
+    }
+}
+
+/// R8: `request` sent as a POST: the answer's status and body for `answer`, or why there is none. No redirect is
+/// followed: a 3xx comes back as it is. A host on this computer or the user's own network is reached directly; any
+/// other only over `https`, through the proxy the model downloads use.
+pub fn send(request: &WireRequest, limits: &SendLimits) -> Result<(u16, Vec<u8>), SendError> {
+    let uri: Uri = request.url.parse().map_err(|_| SendError::Network)?;
+    let local = uri.host().is_some_and(local);
+    if !local && uri.scheme_str() != Some("https") {
+        return Err(SendError::Insecure);
+    }
+    let body = serde_json::to_vec(&request.body).map_err(|_| SendError::Network)?;
+    Http::engine(local, limits.request_seconds)
+        .post(
+            &request.url,
+            &request.headers,
+            &body,
+            limits.max_answer_bytes,
+        )
+        .map_err(|e| match e {
+            ureq::Error::Timeout(_) => SendError::Timeout,
+            ureq::Error::BodyExceedsLimit(_) => SendError::TooLarge,
+            _ => SendError::Network,
+        })
 }
 
 /// The two protocols an engine speaks.
@@ -268,4 +324,193 @@ pub fn answer(
         return Err(fail("empty"));
     }
     Ok(text.trim().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SendError, SendLimits, WireRequest, send};
+    use serde_json::json;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// One request a fake engine on 127.0.0.1 took: its request line, its headers in lower case and its body.
+    struct Seen {
+        line: String,
+        headers: Vec<(String, String)>,
+        body: Vec<u8>,
+    }
+
+    /// A fake engine that answers each request with `answer`, after `delay`, and reports what it took.
+    fn engine(answer: Vec<u8>, delay: Duration) -> (String, mpsc::Receiver<Seen>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                let _ = reader.read_line(&mut line);
+                let mut headers = Vec::new();
+                loop {
+                    let mut header = String::new();
+                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
+                        break;
+                    }
+                    if let Some((name, value)) = header.split_once(':') {
+                        headers.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
+                    }
+                }
+                let length = headers
+                    .iter()
+                    .find(|(n, _)| n == "content-length")
+                    .and_then(|(_, v)| v.parse().ok())
+                    .unwrap_or(0);
+                let mut body = vec![0; length];
+                let _ = reader.read_exact(&mut body);
+                let _ = tx.send(Seen {
+                    line: line.trim().to_string(),
+                    headers,
+                    body,
+                });
+                std::thread::sleep(delay);
+                let _ = stream.write_all(&answer);
+            }
+        });
+        (url, rx)
+    }
+
+    fn reply(status: &str, extra: &str, body: &[u8]) -> Vec<u8> {
+        let head = format!(
+            "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        [head.as_bytes(), body].concat()
+    }
+
+    fn request(url: String) -> WireRequest {
+        WireRequest {
+            url,
+            headers: vec![
+                ("content-type", "application/json".to_string()),
+                ("x-api-key", "test-key".to_string()),
+            ],
+            body: json!({"model": "m", "messages": [{"role": "user", "content": "Звонок"}]}),
+        }
+    }
+
+    const LIMITS: SendLimits = SendLimits {
+        request_seconds: 10,
+        max_answer_bytes: 1000,
+    };
+
+    // spec: summary R8
+    #[test]
+    fn a_request_goes_as_a_post_with_its_headers_and_body_and_the_answer_comes_back() {
+        let (url, seen) = engine(reply("200 OK", "", br#"{"ok": true}"#), Duration::ZERO);
+        let answer = send(&request(format!("{url}/v1/messages")), &LIMITS);
+        assert_eq!(answer, Ok((200, br#"{"ok": true}"#.to_vec())));
+        let seen = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(seen.line, "POST /v1/messages HTTP/1.1");
+        let header = |name: &str| {
+            seen.headers
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(header("content-type"), Some("application/json"));
+        assert_eq!(header("x-api-key"), Some("test-key"));
+        assert!(header("user-agent").is_some_and(|ua| ua.starts_with("Delia/")));
+        let body: serde_json::Value = serde_json::from_slice(&seen.body).unwrap();
+        assert_eq!(body["messages"][0]["content"], "Звонок");
+    }
+
+    // spec: summary R8
+    #[test]
+    fn a_redirect_comes_back_as_it_is_and_is_never_followed() {
+        let (other, followed) = engine(reply("200 OK", "", b"{}"), Duration::ZERO);
+        let (url, _) = engine(
+            reply(
+                "302 Found",
+                &format!("Location: {other}/v1/messages\r\n"),
+                b"",
+            ),
+            Duration::ZERO,
+        );
+        let answer = send(&request(format!("{url}/v1/messages")), &LIMITS);
+        assert_eq!(answer.map(|(status, _)| status), Ok(302));
+        assert!(
+            followed.recv_timeout(Duration::from_millis(300)).is_err(),
+            "the redirect's target got no request"
+        );
+    }
+
+    // spec: summary R8
+    #[test]
+    fn an_engine_that_answers_too_late_times_out() {
+        let (url, _) = engine(reply("200 OK", "", b"{}"), Duration::from_secs(4));
+        let limits = SendLimits {
+            request_seconds: 1,
+            max_answer_bytes: 1000,
+        };
+        assert_eq!(
+            send(&request(format!("{url}/v1/messages")), &limits),
+            Err(SendError::Timeout)
+        );
+    }
+
+    // spec: summary R8
+    #[test]
+    fn an_answer_over_the_cap_is_refused() {
+        let (url, _) = engine(reply("200 OK", "", &[b'x'; 2000]), Duration::ZERO);
+        assert_eq!(
+            send(&request(format!("{url}/v1/messages")), &LIMITS),
+            Err(SendError::TooLarge)
+        );
+    }
+
+    // spec: summary R8
+    #[test]
+    fn an_answer_at_the_cap_or_below_is_taken() {
+        for length in [999, 1000] {
+            let (url, _) = engine(reply("200 OK", "", &vec![b'x'; length]), Duration::ZERO);
+            let answer = send(&request(format!("{url}/v1/messages")), &LIMITS);
+            assert_eq!(
+                answer.map(|(_, body)| body.len()),
+                Ok(length),
+                "{length} bytes"
+            );
+        }
+    }
+
+    // spec: summary R8
+    #[test]
+    fn plain_http_to_a_host_outside_the_users_network_is_never_sent() {
+        assert_eq!(
+            send(
+                &request("http://example.com/v1/messages".to_string()),
+                &LIMITS
+            ),
+            Err(SendError::Insecure)
+        );
+    }
+
+    // spec: summary R8
+    #[test]
+    fn a_closed_port_is_a_network_failure() {
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        assert_eq!(
+            send(
+                &request(format!("http://127.0.0.1:{port}/v1/messages")),
+                &LIMITS
+            ),
+            Err(SendError::Network)
+        );
+    }
 }
