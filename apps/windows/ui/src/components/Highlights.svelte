@@ -27,11 +27,12 @@
   /** What is typed in each comment until it is saved, kept by note and line while another note or page is shown. */
   let drafts = $state<Record<string, string>>({});
   /** The comment typed for `line` and not saved, here or before the note was left; none when nothing is typed. */
-  function draft(line: string): string | undefined {
-    return drafts[line] ?? commentDrafts.get(draftKey(note, line));
+  function draft(line: Line): string | undefined {
+    const key = draftKey(note, line);
+    return drafts[key] ?? commentDrafts.get(key);
   }
-  function typed(line: string, text: string) {
-    drafts[line] = text;
+  function typed(line: Line, text: string) {
+    drafts[draftKey(note, line)] = text;
     commentDrafts.set(draftKey(note, line), text);
   }
 </script>
@@ -52,20 +53,20 @@
           <span>{line.text}</span>
           <div class="row">
             <input
-              value={draft(line.id) ?? mark.comment ?? ""}
-              oninput={(event) => typed(line.id, event.currentTarget.value)}
+              value={draft(line) ?? mark.comment ?? ""}
+              oninput={(event) => typed(line, event.currentTarget.value)}
               placeholder={S.notesHighlightComment()}
               aria-label={S.notesHighlightComment()}
             />
             <button
               type="button"
               onclick={() => {
-                const sent = draft(line.id) ?? mark.comment;
+                const sent = draft(line) ?? mark.comment;
                 // The draft goes once it is saved and nothing was typed meanwhile, here or on a page opened since; a
                 // refused one stays to correct.
                 void onmark(line.id, true, sent).then((saved) => {
-                  if (saved && dropSaved(note, line.id, sent)) {
-                    delete drafts[line.id];
+                  if (saved && dropSaved(note, line, sent)) {
+                    delete drafts[draftKey(note, line)];
                   }
                 });
               }}

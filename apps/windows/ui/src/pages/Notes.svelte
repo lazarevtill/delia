@@ -114,7 +114,16 @@
         void loadMarks(detail.id);
       }
     });
-    return () => void stop.then((unlisten) => unlisten());
+    // A save that fails says why, also on a page opened after the one that asked for it.
+    const unwatch = markQueue.watch((id, error) => {
+      if (error !== null) {
+        markError = { note: id, text: error };
+      }
+    });
+    return () => {
+      unwatch();
+      void stop.then((unlisten) => unlisten());
+    };
   });
   const shownMarks = $derived(detail !== null && marks.note === detail.id ? marks.view.marks : []);
   /** R2: highlights the line, with its comment, or takes its highlight off; the note is the one shown at the click.
@@ -125,16 +134,7 @@
     }
     const id = detail.id;
     markError = null;
-    let failure = "";
-    const saved = await markQueue.run(id, () =>
-      invoke("notes_mark", { id, line, marked, comment }).catch((e) => {
-        failure = String(e);
-        throw e;
-      }),
-    );
-    if (!saved) {
-      markError = { note: id, text: failure };
-    }
+    const saved = await markQueue.run(id, () => invoke("notes_mark", { id, line, marked, comment }));
     // A note opened meanwhile keeps its own read.
     if (detail?.id === id) {
       await loadMarks(id);

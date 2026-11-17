@@ -73,10 +73,37 @@ test("the window's one queue keeps every note's saves across pages, and a close 
 
 // spec: marks R2
 test("a saved comment's draft goes, unless a newer one was typed meanwhile", () => {
-  commentDrafts.set(draftKey("n", "l1"), "newer");
-  assert.equal(dropSaved("n", "l1", "older"), false, "a newer draft stays");
-  assert.equal(commentDrafts.get(draftKey("n", "l1")), "newer");
-  assert.equal(dropSaved("n", "l1", "newer"), true);
-  assert.equal(commentDrafts.has(draftKey("n", "l1")), false);
-  assert.equal(dropSaved("n", "l1", "newer"), true, "none left is gone too");
+  const l1 = { id: "l1", startMs: 1000 };
+  commentDrafts.set(draftKey("n", l1), "newer");
+  assert.equal(dropSaved("n", l1, "older"), false, "a newer draft stays");
+  assert.equal(commentDrafts.get(draftKey("n", l1)), "newer");
+  assert.equal(dropSaved("n", l1, "newer"), true);
+  assert.equal(commentDrafts.has(draftKey("n", l1)), false);
+  assert.equal(dropSaved("n", l1, "newer"), true, "none left is gone too");
+});
+
+// spec: marks R2
+test("a comment's draft is its line's, by id and start, so a line re-transcribed under the same id starts empty", () => {
+  assert.notEqual(draftKey("n", { id: "l1", startMs: 1000 }), draftKey("n", { id: "l1", startMs: 2000 }));
+  assert.notEqual(draftKey("n", { id: "l1", startMs: 1000 }), draftKey("m", { id: "l1", startMs: 1000 }));
+});
+
+// spec: marks R2
+test("a page shown while a save runs hears how it ended, also one opened after the page that asked for it", async () => {
+  const saves = markSaves();
+  let fail!: (e: unknown) => void;
+  const asked = saves.run("1", () => new Promise<void>((_, reject) => (fail = reject)));
+  const heard: [string, string | null][] = [];
+  const unwatch = saves.watch((id, error) => heard.push([id, error]));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  fail("disk full");
+  assert.equal(await asked, false);
+  assert.equal(await saves.run("1", async () => {}), true);
+  assert.deepEqual(heard, [
+    ["1", "disk full"],
+    ["1", null],
+  ]);
+  unwatch();
+  await saves.run("1", async () => {});
+  assert.equal(heard.length, 2, "an unwatched page hears nothing");
 });
