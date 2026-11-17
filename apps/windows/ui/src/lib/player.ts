@@ -52,11 +52,12 @@ export function clipRange(
 class Player {
   #audio: HTMLAudioElement | null = null;
   #runs: [number, number][] | null = null;
+  #timer: ReturnType<typeof setTimeout> | undefined;
   #listeners = new Set<(ms: number) => void>();
 
   attach(audio: HTMLAudioElement | null): void {
     this.#audio = audio;
-    this.#runs = null;
+    this.#stopRuns();
   }
 
   get ready(): boolean {
@@ -65,7 +66,7 @@ class Player {
 
   /** R2: plays from `ms`; a speaker's runs stop playing in turn. */
   playFrom(ms: number): void {
-    this.#runs = null;
+    this.#stopRuns();
     this.#start(ms);
   }
 
@@ -83,10 +84,13 @@ class Player {
     if (this.#runs !== null && this.#audio !== null) {
       const next = nextRun(this.#runs, ms);
       if (next === "stop") {
-        this.#runs = null;
+        this.#stopRuns();
         this.#audio.pause();
       } else if (next !== null) {
         this.#audio.currentTime = next / 1000;
+        this.#watch(next);
+      } else {
+        this.#watch(ms);
       }
     }
     for (const listener of this.#listeners) {
@@ -94,10 +98,33 @@ class Player {
     }
   }
 
+  /** The element paused: a run's end needs no watching until it plays again. */
+  paused(): void {
+    clearTimeout(this.#timer);
+  }
+
   /** Hears where the player is; the returned function stops hearing. */
   listen(listener: (ms: number) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /** R3: the end of the run being played, at `ms`, kept by a timer at the playing speed, as the element reports its
+   * time only now and then. */
+  #watch(ms: number): void {
+    clearTimeout(this.#timer);
+    const audio = this.#audio;
+    const run = this.#runs?.find(([start, end]) => start <= ms && ms < end);
+    if (audio === null || run === undefined || audio.paused) {
+      return;
+    }
+    const wait = (run[1] - ms) / (audio.playbackRate || 1);
+    this.#timer = setTimeout(() => this.heard(audio.currentTime * 1000), Math.max(0, wait));
+  }
+
+  #stopRuns(): void {
+    this.#runs = null;
+    clearTimeout(this.#timer);
   }
 
   #start(ms: number): void {

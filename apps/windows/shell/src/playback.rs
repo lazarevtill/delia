@@ -129,6 +129,10 @@ pub async fn notes_save_clip(
         else {
             return Ok(None);
         };
+        // The dialog may have stood open while another note's end swept this one's audio.
+        if !notes.audio_kept(&id) {
+            return Err(s::playback_gone());
+        }
         let store = notes.store();
         write_clip(
             &store.audio_path(&id, SourceKind::Microphone),

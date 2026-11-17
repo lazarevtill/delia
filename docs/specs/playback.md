@@ -10,8 +10,8 @@ Hearing a call's kept recording in the note page and saving a part of it: the by
 
 - **R1** The window asks for a note's audio at `http://<scheme>.localhost/<note id>`, with `scheme` of `shared/config/playback.json`, and the shell answers from the note's two kept tracks as one 16 kHz mono 16-bit WAV that is never written: its length is the longer track's, each sample the sum of the two tracks' samples at that place on their one timeline, held within full scale, a missing or ended track adding silence. A request with no `Range` gets the whole WAV (200); one with a single `bytes=` range gets those bytes (206, with `Content-Range`): `a-b` up to the end, `a-` at most `maxPartBytes` from `a`, `-n` the last `n`; a range that starts past the end, ends before it starts, holds two ranges or another unit is refused (416). A note that is not in the list, or whose audio is no longer kept, is not found (404), so no request names a path of its own. The window's content security policy lets media come from that address only.
 - **R2 (manual)** While a ready note's audio is kept, the note page shows the player: the system's audio controls over R1's address and a speed of `speeds`, which the player plays at with the pitch kept. A transcript line's time is a button that plays from the line's start, named for screen readers. The line being heard, the last one that started at or before the player's time and has not ended, is marked. A recording that cannot be read says the audio is no longer kept (`playback.gone`).
-- **R3** A speaker's Play in Speaker insights ([Speaker insights](insights.md) R1) plays that speaker's runs in order: from the first run's start, on to the next run's start when the player leaves a run, and pausing after the last. Playing from a line, or another speaker's Play, ends it.
-- **R4** Save clip takes the lines of the transcript the user's selection touches; with none it says to select lines first (`playback.clip-select`). The clip spans the first selected line's start to the last's end, as a WAV of R1's mix, written where the Save As dialog says, which confirms before overwriting; a cancel writes nothing. A note whose audio is no longer kept is refused (`playback.gone`), and a write that fails says why (`playback.clip-failed`).
+- **R3** A speaker's Play in Speaker insights ([Speaker insights](insights.md) R1) plays that speaker's runs in order: from the first run's start, on to the next run's start when the player leaves a run, and pausing after the last. The end of the run being played is kept by a timer set for it at the playing speed, not only by the player's time reports, so another speaker is not heard in between. Playing from a line, or another speaker's Play, ends it.
+- **R4** Save clip takes the lines of the transcript the user's selection touches; with none it says to select lines first (`playback.clip-select`). The clip spans the first selected line's start to the last's end, as a WAV of R1's mix, written where the Save As dialog says, which confirms before overwriting, to a file beside it that then takes its place, so a write that fails leaves an earlier file there as it was; a cancel writes nothing. A note whose audio is no longer kept, checked again once the dialog closes, is refused (`playback.gone`), and a write that fails says why (`playback.clip-failed`).
 
 ## Settings and defaults
 
@@ -19,13 +19,16 @@ Hearing a call's kept recording in the note page and saving a part of it: the by
 
 | Key | Default | Meaning |
 |---|---|---|
-| `scheme` | `delia-audio` | The protocol the window asks for a note's audio by (R1); `apps/windows/shell/tauri.conf.json`'s `media-src` names it too. |
+| `scheme` | `delia-audio` | The protocol the window asks for a note's audio by (R1); `apps/windows/shell/tauri.conf.json`'s `media-src` names it too, which `python tools/delia.py check` checks. |
 | `maxPartBytes` | 1048576 | The most bytes an open range gets (R1). |
 | `speeds` | 1, 1.25, 1.5, 1.75, 2 | The speeds the player offers (R2). |
 
 ## Fixtures
 
-`shared/fixtures/playback/ranges.json` (R1), replayed by the Windows tests; the Mac has it pending: `{"rules", "cases": [{"name", "header", "total", "maxPart", "expected": {"start", "end", "partial"} | null}]}`.
+`shared/fixtures/playback/`, replayed by the Windows tests; the Mac has them pending:
+
+- `ranges.json` (R1): `{"rules", "cases": [{"name", "header", "total", "maxPart", "expected": {"start", "end", "partial"} | null}]}`.
+- `player.json` (R2 to R4): `{"rules", "lines", "heard": [{"name", "ms", "line"}], "runs", "next": [{"name", "ms", "next"}], "clips": [{"name", "selected", "clip"}]}`: the line heard at a time, where a speaker's runs go next, and a clip's span.
 
 ## Code
 

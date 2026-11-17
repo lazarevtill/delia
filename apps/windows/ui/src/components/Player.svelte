@@ -32,7 +32,14 @@
       controls
       preload="metadata"
       ontimeupdate={() => audio !== null && player.heard(audio.currentTime * 1000)}
-      onratechange={() => audio !== null && (speed = audio.playbackRate)}
+      onplaying={() => audio !== null && player.heard(audio.currentTime * 1000)}
+      onpause={() => player.paused()}
+      onratechange={() => {
+        if (audio !== null) {
+          speed = audio.playbackRate;
+          player.heard(audio.currentTime * 1000);
+        }
+      }}
       onerror={() => (gone = true)}
     ></audio>
     <label>

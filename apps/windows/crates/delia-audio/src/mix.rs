@@ -82,29 +82,32 @@ pub fn mixed_bytes(mic: &Path, system: &Path, start: u64, end: u64) -> io::Resul
     Ok(out)
 }
 
-/// R4: writes the mixed call from `start_ms` to `end_ms` to `out` as a WAV of its own.
-pub fn write_clip(
-    mic: &Path,
-    system: &Path,
-    start_ms: u64,
-    end_ms: u64,
-    out: &Path,
-) -> io::Result<()> {
+/// R4: writes the mixed call from `start_ms` to `end_ms` to `out` as a WAV of its own: to a file beside it first,
+/// which then takes its place, so a write that fails leaves an earlier file at `out` as it was.
+pub fn write_clip(mic: &Path, system: &Path, start_ms: u64, end_ms: u64, out: &Path) -> io::Result<()> {
     let at = |ms: u64| (ms * u64::from(SAMPLE_RATE) / 1000) as usize;
     let (first, last) = (at(start_ms), at(end_ms));
     let samples = mixed(mic, system, first, last.saturating_sub(first))?;
-    let file = File::create(out)?;
-    let mut writer = BufWriter::new(&file);
-    write_header(
-        &mut writer,
-        u32::try_from(samples.len()).unwrap_or(u32::MAX),
-    )?;
-    for s in samples {
-        writer.write_all(&s.to_le_bytes())?;
+    let mut temp = out.as_os_str().to_os_string();
+    temp.push(format!(".{}.tmp", std::process::id()));
+    let temp = std::path::PathBuf::from(temp);
+    let written = (|| {
+        let file = File::create(&temp)?;
+        let mut writer = BufWriter::new(&file);
+        write_header(&mut writer, u32::try_from(samples.len()).unwrap_or(u32::MAX))?;
+        for s in &samples {
+            writer.write_all(&s.to_le_bytes())?;
+        }
+        writer.flush()?;
+        drop(writer);
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temp, out)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
     }
-    writer.flush()?;
-    drop(writer);
-    file.sync_all()
+    written
 }
 
 #[cfg(test)]
