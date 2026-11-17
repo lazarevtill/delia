@@ -426,9 +426,10 @@ fn may_sign_in(inner: &Inner) -> Result<(), String> {
     Ok(())
 }
 
-/// R9: forgets the calendar here: a sign-in under way is cancelled, and a read under way dropped; `revokes` counts the
-/// revoke the caller sends next.
-fn forget(inner: &mut Inner, revokes: bool) {
+/// R9: forgets the calendar here: a sign-in under way is cancelled, and a read under way dropped. `revokes` says
+/// whether the caller sends a revoke next, counted; `None` when the refresh token could not be read, so no revoke can
+/// be sent, which the page says.
+fn forget(inner: &mut Inner, revokes: Option<bool>) {
     if let Some(cancel) = &inner.signing_in {
         cancel.store(true, Ordering::SeqCst);
     }
@@ -436,8 +437,8 @@ fn forget(inner: &mut Inner, revokes: bool) {
     inner.connected = false;
     inner.access = None;
     inner.events.clear();
-    inner.error = None;
-    inner.revoking += u32::from(revokes);
+    inner.error = revokes.is_none().then(s::calendar_error_revoke);
+    inner.revoking += u32::from(revokes == Some(true));
 }
 
 /// What the end of a sign-in leaves.
@@ -507,12 +508,12 @@ pub async fn calendar_disconnect(
 ) -> Result<CalendarView, String> {
     let saved = {
         let mut inner = state.lock();
-        // A sign-in that cannot be read is still removed; only its revoke is skipped.
-        let saved = saved_connection().ok().flatten();
+        // A sign-in that cannot be read is still removed; its revoke cannot be sent, and the page says so.
+        let saved = saved_connection();
         credentials::delete(&refresh_target())
             .map_err(|e| s::calendar_error_key(&e.to_string()))?;
-        forget(&mut inner, saved.is_some());
-        saved
+        forget(&mut inner, saved.as_ref().ok().map(Option::is_some));
+        saved.ok().flatten()
     };
     state.wake.notify_all();
     log("a calendar was disconnected", &[]);
@@ -836,10 +837,21 @@ mod tests {
             signing_in: Some(cancel.clone()),
             ..connected()
         };
-        forget(&mut inner, true);
+        forget(&mut inner, Some(true));
         assert!(cancel.load(Ordering::SeqCst));
         assert!(!inner.connected && inner.events.is_empty() && inner.access.is_none());
-        assert_eq!((inner.epoch, inner.revoking), (4, 1));
+        assert_eq!(
+            (inner.epoch, inner.revoking, inner.error.clone()),
+            (4, 1, None)
+        );
+        // A refresh token that could not be read cannot be revoked, and the page says so.
+        let mut unread = connected();
+        forget(&mut unread, None);
+        assert_eq!(unread.revoking, 0);
+        assert_eq!(unread.error, Some(s::calendar_error_revoke()));
+        let mut nothing = connected();
+        forget(&mut nothing, Some(false));
+        assert_eq!((nothing.revoking, nothing.error), (0, None));
         let fetched = Fetched {
             events: vec![event("late")],
             token: None,
