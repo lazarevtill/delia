@@ -101,6 +101,36 @@
       "name": "a bracket too",
       "text": "We should (um, probably) wait.",
       "expected": "We should (probably) wait."
+    },
+    {
+      "name": "a closing bracket a filler ended goes to the word before, in place of its comma",
+      "text": "We should (probably, um) wait.",
+      "expected": "We should (probably) wait."
+    },
+    {
+      "name": "and keeps what follows it",
+      "text": "We should (probably, um), then wait.",
+      "expected": "We should (probably), then wait."
+    },
+    {
+      "name": "a closing quote goes after the sentence end it takes",
+      "text": "He said \"we should wait, um.\"",
+      "expected": "He said \"we should wait.\""
+    },
+    {
+      "name": "a closing quote keeps the comma before it",
+      "text": "He said \"well, um\" and left.",
+      "expected": "He said \"well,\" and left."
+    },
+    {
+      "name": "an ended sentence keeps its end and takes the closing bracket",
+      "text": "(We left. Um.) Then we ate.",
+      "expected": "(We left.) Then we ate."
+    },
+    {
+      "name": "a filler in a pair of its own goes with the pair",
+      "text": "I think (um) we (\"uh\") should.",
+      "expected": "I think we should."
     }
   ]
 }

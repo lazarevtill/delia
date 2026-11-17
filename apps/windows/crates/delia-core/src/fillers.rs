@@ -4,8 +4,9 @@
 
 /// R1: `text` without the words of `fillers` (lower case), each a word between white space once its punctuation at
 /// either end is set apart; the words left are joined by single spaces, and a line with no filler stays as it is. A filler's `.`, `!`, `?` or `…` goes to the word
-/// before it, in place of a comma, colon or semicolon there; a filler that opened the line gives its capital to the
-/// first word left, and its opening punctuation, as a quote or a bracket, to the next word left.
+/// before it, in place of a comma, colon or semicolon there, and so does its punctuation from its first closing quote
+/// or bracket on; a filler that opened the line gives its capital to the first word left, and its opening
+/// punctuation, as a quote or a bracket, to the next word left; a pair around the filler alone goes with it.
 pub fn without_fillers(text: &str, fillers: &[String]) -> String {
     let mut kept: Vec<String> = Vec::new();
     let mut capital = false;
@@ -31,26 +32,59 @@ pub fn without_fillers(text: &str, fillers: &[String]) -> String {
             capital = true;
         }
         let at = word.find(core).unwrap_or(0);
-        opening.push_str(&word[..at]);
+        let mut open = word[..at].to_string();
         let tail = &word[at + core.len()..];
-        let end: String = tail
+        // The tail up to its first closing quote or bracket is the filler's own; from it on, the text around it.
+        let split = tail.find(CLOSING).unwrap_or(tail.len());
+        let mut close = &tail[split..];
+        // A filler in a pair of its own goes with the pair.
+        while let (Some(o), Some(c)) = (open.chars().last(), close.chars().next())
+            && pair(o) == Some(c)
+        {
+            open.pop();
+            close = &close[c.len_utf8()..];
+        }
+        opening.push_str(&open);
+        let end: String = tail[..split]
             .chars()
             .filter(|c| matches!(c, '.' | '!' | '?' | '…'))
             .collect();
+        let Some(before) = kept.last_mut() else {
+            continue;
+        };
         // A word that already ends its sentence keeps its own end.
-        let closed = |w: &String| w.ends_with(['.', '!', '?', '…']);
-        if let (Some(before), false) = (kept.last_mut(), end.is_empty())
-            && !closed(before)
-        {
-            let trimmed = before.trim_end_matches([',', ';', ':']).len();
-            before.truncate(trimmed);
+        if !end.is_empty() && !before.ends_with(['.', '!', '?', '…']) {
+            before.truncate(before.trim_end_matches([',', ';', ':']).len());
             before.push_str(&end);
         }
+        // A comma never comes before a closing bracket; a closing quote keeps the one before it.
+        if close.starts_with([')', ']', '}']) {
+            before.truncate(before.trim_end_matches([',', ';', ':']).len());
+        }
+        before.push_str(close);
     }
     if any {
         kept.join(" ")
     } else {
         text.to_string()
+    }
+}
+
+/// The closing quotes and brackets.
+const CLOSING: [char; 8] = [')', ']', '}', '"', '\'', '»', '”', '’'];
+
+/// The closing quote or bracket of an opening one.
+fn pair(open: char) -> Option<char> {
+    match open {
+        '(' => Some(')'),
+        '[' => Some(']'),
+        '{' => Some('}'),
+        '"' => Some('"'),
+        '\'' => Some('\''),
+        '«' => Some('»'),
+        '“' => Some('”'),
+        '‘' => Some('’'),
+        _ => None,
     }
 }
 

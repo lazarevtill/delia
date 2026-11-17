@@ -7,6 +7,19 @@ export const FILLERS: string[] = config.words;
 
 const ALNUM = /[\p{L}\p{N}]/u;
 
+/** The closing quote or bracket of each opening one. */
+const PAIRS: Record<string, string> = {
+  "(": ")",
+  "[": "]",
+  "{": "}",
+  '"': '"',
+  "'": "'",
+  "«": "»",
+  "“": "”",
+  "‘": "’",
+};
+const CLOSING = Object.values(PAIRS);
+
 /** The word with its punctuation at either end set apart: [before, core, after]. */
 function split(word: string): [string, string, string] {
   const chars = [...word];
@@ -27,8 +40,9 @@ function capitalized(word: string): string {
 }
 
 /** R1: `text` without the words of `fillers`, the words left joined by single spaces, a line with no filler as it is; a filler's sentence end goes to
- * the word before it, in place of a comma, colon or semicolon there, and one that opened the line gives its capital to
- * the first word left. */
+ * the word before it, in place of a comma, colon or semicolon there, and so does its punctuation from its first
+ * closing quote or bracket on; one that opened the line gives its capital to the first word left, and its opening
+ * punctuation to the next word left; a pair around the filler alone goes with it. */
 export function withoutFillers(text: string, fillers: readonly string[] = FILLERS): string {
   const kept: string[] = [];
   let capital = false;
@@ -46,16 +60,36 @@ export function withoutFillers(text: string, fillers: readonly string[] = FILLER
       capital = false;
       continue;
     }
-    opening += before;
     any = true;
     if (kept.length === 0 && /^\p{Lu}/u.test(core)) {
       capital = true;
     }
-    const end = [...after].filter((c) => ".!?…".includes(c)).join("");
-    // A word that already ends its sentence keeps its own end.
-    if (kept.length > 0 && end !== "" && !/[.!?…]$/u.test(kept[kept.length - 1])) {
-      kept[kept.length - 1] = kept[kept.length - 1].replace(/[,;:]+$/u, "") + end;
+    // The tail up to its first closing quote or bracket is the filler's own; from it on, the text around it.
+    const tail = [...after];
+    const at = tail.findIndex((c) => CLOSING.includes(c));
+    const own = at < 0 ? tail : tail.slice(0, at);
+    const close = at < 0 ? [] : tail.slice(at);
+    const open = [...before];
+    // A filler in a pair of its own goes with the pair.
+    while (open.length > 0 && close.length > 0 && PAIRS[open[open.length - 1]] === close[0]) {
+      open.pop();
+      close.shift();
     }
+    opening += open.join("");
+    if (kept.length === 0) {
+      continue;
+    }
+    let last = kept[kept.length - 1];
+    const end = own.filter((c) => ".!?…".includes(c)).join("");
+    // A word that already ends its sentence keeps its own end.
+    if (end !== "" && !/[.!?…]$/u.test(last)) {
+      last = last.replace(/[,;:]+$/u, "") + end;
+    }
+    // A comma never comes before a closing bracket; a closing quote keeps the one before it.
+    if (")]}".includes(close[0] ?? "x")) {
+      last = last.replace(/[,;:]+$/u, "");
+    }
+    kept[kept.length - 1] = last + close.join("");
   }
   return any ? kept.join(" ") : text;
 }
