@@ -51,7 +51,11 @@
     return done;
   }
 
+  // While an action runs nothing else opens, so what was typed in the form being saved stays its own.
   function open(id: string | null) {
+    if (busy) {
+      return;
+    }
     const mine = view?.templates.find((t) => t.id === id);
     editing = id;
     name = mine?.name ?? "";
@@ -71,6 +75,12 @@
     });
     if (done) {
       editing = undefined;
+    }
+  }
+
+  function askDelete(id: string) {
+    if (!busy) {
+      deleting = id;
     }
   }
 
@@ -128,7 +138,7 @@
             <button type="button" onclick={() => (deleting = null)}>{S.summaryTemplatesCancel()}</button>
           {:else}
             <button type="button" onclick={() => open(t.id)} aria-disabled={busy}>{S.summaryTemplatesEdit()}</button>
-            <button type="button" onclick={() => (deleting = t.id)} aria-disabled={busy}>
+            <button type="button" onclick={() => askDelete(t.id)} aria-disabled={busy}>
               {S.summaryTemplatesDelete()}
             </button>
           {/if}
