@@ -1,0 +1,192 @@
+{
+  "rules": [
+    "R1",
+    "R2"
+  ],
+  "labels": {
+    "question": "Question",
+    "call": "Call {0}",
+    "minutes": "min",
+    "people": "People",
+    "agenda": "Agenda",
+    "myNotes": "My notes",
+    "summary": "Summary",
+    "transcript": "Transcript"
+  },
+  "cases": [
+    {
+      "name": "every call fits: newest first, a summary instead of the transcript, an empty call left out",
+      "question": "  When do we ship? ",
+      "calls": [
+        {
+          "title": "Release planning",
+          "start": "2026-11-17 11:00",
+          "minutes": 63,
+          "people": [
+            "Ana Ruiz",
+            "Боб"
+          ],
+          "agenda": "  Ship date\n",
+          "myNotes": "\n  Ship Friday\n\n",
+          "summary": "## Summary\nShip on **Friday**.\n",
+          "lines": [
+            {
+              "speaker": "Me",
+              "startMs": 0,
+              "text": "never sent: it has a summary"
+            }
+          ]
+        },
+        {
+          "title": "Weekly sync",
+          "start": "2026-11-16 10:00",
+          "minutes": 30,
+          "people": [],
+          "agenda": null,
+          "myNotes": "",
+          "summary": null,
+          "lines": [
+            {
+              "speaker": "Me",
+              "startMs": 75000,
+              "text": "Budget stays."
+            },
+            {
+              "speaker": "Ana Ruiz",
+              "startMs": 3725000,
+              "text": "Agreed."
+            }
+          ]
+        },
+        {
+          "title": "Empty draft",
+          "start": "2026-11-15 09:00",
+          "minutes": 1,
+          "people": [],
+          "agenda": null,
+          "myNotes": " \n ",
+          "summary": null,
+          "lines": []
+        },
+        {
+          "title": "Hiring loop",
+          "start": "2026-11-14 15:00",
+          "minutes": 45,
+          "people": [],
+          "agenda": null,
+          "myNotes": "Hire two",
+          "summary": null,
+          "lines": []
+        }
+      ],
+      "maxChars": 4000,
+      "expected": {
+        "user": "Question: When do we ship?\n\nCall 1: Release planning (2026-11-17 11:00, 63 min)\nPeople: Ana Ruiz, Боб\nAgenda:\nShip date\nMy notes:\n  Ship Friday\nSummary:\n## Summary\nShip on **Friday**.\n\nCall 2: Weekly sync (2026-11-16 10:00, 30 min)\nTranscript:\nMe (1:15): Budget stays.\nAna Ruiz (1:02:05): Agreed.\n\nCall 3: Hiring loop (2026-11-14 15:00, 45 min)\nMy notes:\nHire two",
+        "taken": 3,
+        "left": 0
+      }
+    },
+    {
+      "name": "the newest calls that fit go, never a cut one, and the rest are counted",
+      "question": "When do we ship?",
+      "calls": [
+        {
+          "title": "Release planning",
+          "start": "2026-11-17 11:00",
+          "minutes": 63,
+          "people": [
+            "Ana Ruiz",
+            "Боб"
+          ],
+          "agenda": "  Ship date\n",
+          "myNotes": "\n  Ship Friday\n\n",
+          "summary": "## Summary\nShip on **Friday**.\n",
+          "lines": [
+            {
+              "speaker": "Me",
+              "startMs": 0,
+              "text": "never sent: it has a summary"
+            }
+          ]
+        },
+        {
+          "title": "Weekly sync",
+          "start": "2026-11-16 10:00",
+          "minutes": 30,
+          "people": [],
+          "agenda": null,
+          "myNotes": "",
+          "summary": null,
+          "lines": [
+            {
+              "speaker": "Me",
+              "startMs": 75000,
+              "text": "Budget stays."
+            },
+            {
+              "speaker": "Ana Ruiz",
+              "startMs": 3725000,
+              "text": "Agreed."
+            }
+          ]
+        },
+        {
+          "title": "Hiring loop",
+          "start": "2026-11-14 15:00",
+          "minutes": 45,
+          "people": [],
+          "agenda": null,
+          "myNotes": "Hire two",
+          "summary": null,
+          "lines": []
+        }
+      ],
+      "maxChars": 200,
+      "expected": {
+        "user": "Question: When do we ship?\n\nCall 1: Release planning (2026-11-17 11:00, 63 min)\nPeople: Ana Ruiz, Боб\nAgenda:\nShip date\nMy notes:\n  Ship Friday\nSummary:\n## Summary\nShip on **Friday**.",
+        "taken": 1,
+        "left": 2
+      }
+    },
+    {
+      "name": "a question longer than the engine takes",
+      "question": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "calls": [
+        {
+          "title": "Release planning",
+          "start": "2026-11-17 11:00",
+          "minutes": 63,
+          "people": [
+            "Ana Ruiz",
+            "Боб"
+          ],
+          "agenda": "  Ship date\n",
+          "myNotes": "\n  Ship Friday\n\n",
+          "summary": "## Summary\nShip on **Friday**.\n",
+          "lines": [
+            {
+              "speaker": "Me",
+              "startMs": 0,
+              "text": "never sent: it has a summary"
+            }
+          ]
+        }
+      ],
+      "maxChars": 40,
+      "expected": {
+        "error": "tooLong"
+      }
+    },
+    {
+      "name": "no call",
+      "question": "Anything?",
+      "calls": [],
+      "maxChars": 4000,
+      "expected": {
+        "user": "Question: Anything?",
+        "taken": 0,
+        "left": 0
+      }
+    }
+  ]
+}

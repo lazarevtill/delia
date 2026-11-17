@@ -1,6 +1,7 @@
 //! The Windows app shell (design 6.2, 7.9, 7.11): startup, the main window, the tray and the guided setup.
 //! Tauri commands only parse input, call a module and return.
 
+mod ask;
 mod credentials;
 mod detection;
 mod export;
@@ -82,6 +83,8 @@ pub fn run() {
             summary_run::notes_follow_up,
             summary_run::notes_summary_cancel,
             summary_run::notes_summary_tick,
+            ask::ask_plan,
+            ask::ask_send,
             mcp::mcp_get,
             people::notes_meeting,
             people::notes_set_attendees,

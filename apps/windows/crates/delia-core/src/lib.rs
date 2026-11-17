@@ -1,5 +1,6 @@
 //! The pure rules of Delia's Windows app: no I/O, no clock, no OS calls; and `log`, the one writer of `delia.log`.
 
+pub mod ask;
 pub mod calendar;
 pub mod cut;
 pub mod detection;

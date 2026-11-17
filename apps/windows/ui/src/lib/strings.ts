@@ -828,6 +828,76 @@ export const S = {
     const ru = "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет.";
     return pick(en, ru);
   },
+  askHeading(): string {
+    const en = "Ask about your calls";
+    const ru = "Спросить о звонках";
+    return pick(en, ru);
+  },
+  askPlaceholder(): string {
+    const en = "A question about your calls";
+    const ru = "Вопрос о ваших звонках";
+    return pick(en, ru);
+  },
+  askButton(): string {
+    const en = "Ask";
+    const ru = "Спросить";
+    return pick(en, ru);
+  },
+  askAsking(): string {
+    const en = "Asking…";
+    const ru = "Спрашиваю…";
+    return pick(en, ru);
+  },
+  askSends(a0: string, a1: string): string {
+    const en = "Sends your question to {1} with the notes on the newest calls: {0}.";
+    const ru = "Отправит ваш вопрос на {1} вместе с записями о последних звонках: {0}.";
+    return fill(pick(en, ru), [a0, a1]);
+  },
+  askLeft(a0: string): string {
+    const en = "Older calls that do not fit stay out: {0}.";
+    const ru = "Не поместятся и не отправятся более старые звонки: {0}.";
+    return fill(pick(en, ru), [a0]);
+  },
+  askNone(): string {
+    const en = "No call to ask about yet.";
+    const ru = "Пока не о чем спрашивать: звонков нет.";
+    return pick(en, ru);
+  },
+  askChooseEngine(): string {
+    const en = "Choose an engine in Settings to ask about your calls.";
+    const ru = "Выберите сервис в настройках, чтобы спрашивать о звонках.";
+    return pick(en, ru);
+  },
+  askFrom(a0: string): string {
+    const en = "From: {0}";
+    const ru = "По звонкам: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  askCopy(): string {
+    const en = "Copy";
+    const ru = "Копировать";
+    return pick(en, ru);
+  },
+  askCopied(): string {
+    const en = "Copied";
+    const ru = "Скопировано";
+    return pick(en, ru);
+  },
+  askErrorBlank(): string {
+    const en = "Type a question first.";
+    const ru = "Сначала введите вопрос.";
+    return pick(en, ru);
+  },
+  askErrorTooLong(): string {
+    const en = "The question is longer than the engine takes.";
+    const ru = "Вопрос длиннее, чем принимает сервис.";
+    return pick(en, ru);
+  },
+  askErrorRunning(): string {
+    const en = "A question is being asked; wait for its answer.";
+    const ru = "Вопрос уже задан; дождитесь ответа.";
+    return pick(en, ru);
+  },
   summaryErrorAnswerChanged(): string {
     const en = "This answer changed meanwhile. Tick the task again.";
     const ru = "Этот ответ успел измениться. Отметьте задачу ещё раз.";
