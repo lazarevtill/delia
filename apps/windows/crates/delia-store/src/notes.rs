@@ -1,8 +1,9 @@
 // Spec: docs/specs/note.md
 //! The note store: one folder per note in `<data>/notes`, holding `note.json` and the call's audio (R5 to R8).
 
+use crate::meeting_file::MeetingFile;
 use crate::note_file::{parse_note, valid_id, write_note};
-use crate::summary_file::{self, Loaded, SUMMARY_VERSION, SummaryFile};
+use crate::summary_file::{Loaded, SummaryFile};
 use crate::{DataDir, write_atomic};
 use delia_core::note::{Note, NoteHeader, SourceKind};
 use std::cmp::Reverse;
@@ -169,16 +170,48 @@ impl NoteStore {
     /// Summary R11: the note's summary file. A missing one is none; one this version cannot read is renamed to
     /// `summary.json.bad`, replacing an earlier one, and is none; one a newer version wrote is left as it is.
     pub fn load_summary(&self, id: &str) -> io::Result<Loaded> {
-        let path = self.folder(id)?.join(summary_file::FILE);
+        self.load_side(id)
+    }
+
+    /// Summary R11 for a reader that changes nothing (mcp R7): the note's summary file, or none when it is missing,
+    /// is one this version cannot read or one a newer version wrote; nothing is set aside.
+    pub fn read_summary(&self, id: &str) -> io::Result<Option<SummaryFile>> {
+        self.read_side(id)
+    }
+
+    /// Summary R10, R11: writes the note's summary file whole. A file the reader would reject, which the next read
+    /// would set aside with every answer in it, and one a newer version wrote are never written: the save is refused
+    /// with `InvalidData` and the earlier file stays.
+    pub fn save_summary(&self, id: &str, file: &SummaryFile) -> io::Result<()> {
+        self.save_side(id, file)
+    }
+
+    /// People R2: the note's meeting file, read as the summary file is.
+    pub fn load_meeting(&self, id: &str) -> io::Result<Loaded<MeetingFile>> {
+        self.load_side(id)
+    }
+
+    /// People R2: the note's meeting file for a reader that changes nothing.
+    pub fn read_meeting(&self, id: &str) -> io::Result<Option<MeetingFile>> {
+        self.read_side(id)
+    }
+
+    /// People R2: writes the note's meeting file whole, refused as the summary file's save is.
+    pub fn save_meeting(&self, id: &str, file: &MeetingFile) -> io::Result<()> {
+        self.save_side(id, file)
+    }
+
+    fn load_side<T: Side>(&self, id: &str) -> io::Result<Loaded<T>> {
+        let path = self.folder(id)?.join(T::FILE);
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Loaded::None),
             Err(e) => return Err(e),
         };
-        if summary_file::version(&bytes).is_some_and(|v| v > SUMMARY_VERSION) {
+        if side_version(&bytes).is_some_and(|v| v > T::VERSION) {
             return Ok(Loaded::Newer);
         }
-        match summary_file::parse(&bytes) {
+        match T::parse(&bytes) {
             Some(file) => Ok(Loaded::File(file)),
             None => {
                 let mut bad = path.into_os_string();
@@ -191,39 +224,33 @@ impl NoteStore {
         }
     }
 
-    /// Summary R11 for a reader that changes nothing (mcp R7): the note's summary file, or none when it is missing,
-    /// is one this version cannot read or one a newer version wrote; nothing is set aside.
-    pub fn read_summary(&self, id: &str) -> io::Result<Option<SummaryFile>> {
-        let bytes = match fs::read(self.folder(id)?.join(summary_file::FILE)) {
+    fn read_side<T: Side>(&self, id: &str) -> io::Result<Option<T>> {
+        let bytes = match fs::read(self.folder(id)?.join(T::FILE)) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
         };
-        if summary_file::version(&bytes).is_some_and(|v| v > SUMMARY_VERSION) {
+        if side_version(&bytes).is_some_and(|v| v > T::VERSION) {
             return Ok(None);
         }
-        Ok(summary_file::parse(&bytes))
+        Ok(T::parse(&bytes))
     }
 
-    /// Summary R10, R11: writes the note's summary file whole. A file the reader would reject, which the next read
-    /// would set aside with every answer in it, and one a newer version wrote are never written: the save is refused
-    /// with `InvalidData` and the earlier file stays.
-    pub fn save_summary(&self, id: &str, file: &SummaryFile) -> io::Result<()> {
-        let bytes = summary_file::write(file);
-        if summary_file::parse(&bytes).is_none() {
+    fn save_side<T: Side + PartialEq>(&self, id: &str, file: &T) -> io::Result<()> {
+        let bytes = file.write();
+        if T::parse(&bytes).is_none() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "the summary file would not read back",
+                format!("{} would not read back", T::FILE),
             ));
         }
-        if self.load_summary(id)? == Loaded::Newer {
+        if self.load_side::<T>(id)? == Loaded::Newer {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "a newer version of Delia wrote this summary",
+                format!("a newer version of Delia wrote {}", T::FILE),
             ));
         }
-        let path = self.folder(id)?.join(summary_file::FILE);
-        write_atomic(&path, &bytes)
+        write_atomic(&self.folder(id)?.join(T::FILE), &bytes)
     }
 
     /// Deletes the note's whole folder, as when a recording can't start; a folder that is already gone is fine.
@@ -242,6 +269,25 @@ impl NoteStore {
             ))
         }
     }
+}
+
+/// A file beside a note's own, with its own name and version: the summary file (summary R10) and the meeting file
+/// (people R1), each read, set aside and written the same way.
+pub trait Side: Sized {
+    const FILE: &'static str;
+    const VERSION: i64;
+    /// The file as this version reads it; `None` when it is not valid.
+    fn parse(bytes: &[u8]) -> Option<Self>;
+    /// Its bytes as this version writes them.
+    fn write(&self) -> Vec<u8>;
+}
+
+/// A side file's version, if it is a JSON object with an integer `version`.
+fn side_version(bytes: &[u8]) -> Option<i64> {
+    serde_json::from_slice::<serde_json::Value>(bytes)
+        .ok()?
+        .get("version")?
+        .as_i64()
 }
 
 fn missing_ok(result: io::Result<()>) -> io::Result<()> {

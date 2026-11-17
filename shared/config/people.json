@@ -1,0 +1,5 @@
+{
+  "maxAttendees": 30,
+  "maxNameChars": 80,
+  "maxAgendaChars": 2000
+}

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "attendees": [
+    "Ana Ruiz",
+    "Боб",
+    "x@example"
+  ],
+  "agenda": null,
+  "event": null
+}
