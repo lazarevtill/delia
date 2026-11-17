@@ -1826,6 +1826,14 @@
         "mac"
       ]
     },
+    "note.changed": {
+      "en": "This note changed in the meantime; try again.",
+      "ru": "Заметка за это время изменилась; попробуйте ещё раз.",
+      "es": "Esta nota cambió mientras tanto; inténtalo de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "note.action.failed": {
       "en": "Delia couldn't do that just now; try again in a moment.",
       "ru": "Delia не смогла сделать это сейчас; попробуйте ещё раз чуть позже.",
@@ -2395,6 +2403,14 @@
       "en": "Try again",
       "ru": "Попробовать снова",
       "es": "Volver a intentar",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "notes.status.waiting": {
+      "en": "Waiting to be finished",
+      "ru": "Ждёт завершения",
+      "es": "Pendiente de terminar",
       "platforms": [
         "mac"
       ]
@@ -3483,6 +3499,22 @@
       "en": "The search is too long: at most {0} characters.",
       "ru": "Запрос слишком длинный: не больше {0} символов.",
       "es": "La búsqueda es demasiado larga: como máximo {0} caracteres.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.open-mail": {
+      "en": "Open in mail app",
+      "ru": "Открыть в почте",
+      "es": "Abrir en el correo",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.open-mail.long": {
+      "en": "The email is too long for a mail link: its text is on the clipboard to paste.",
+      "ru": "Письмо слишком длинное для почтовой ссылки: его текст скопирован, вставьте его.",
+      "es": "El correo es demasiado largo para un enlace: su texto está en el portapapeles para pegarlo.",
       "platforms": [
         "windows"
       ]

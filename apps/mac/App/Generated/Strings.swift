@@ -883,6 +883,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func noteChanged() -> String {
+        let en = "This note changed in the meantime; try again."
+        let ru = "Заметка за это время изменилась; попробуйте ещё раз."
+        let es = "Esta nota cambió mientras tanto; inténtalo de nuevo."
+        return pick(en, ru, es)
+    }
+
     static func noteActionFailed() -> String {
         let en = "Delia couldn't do that just now; try again in a moment."
         let ru = "Delia не смогла сделать это сейчас; попробуйте ещё раз чуть позже."
@@ -1370,6 +1377,13 @@ enum S {
         let en = "Try again"
         let ru = "Попробовать снова"
         let es = "Volver a intentar"
+        return pick(en, ru, es)
+    }
+
+    static func notesStatusWaiting() -> String {
+        let en = "Waiting to be finished"
+        let ru = "Ждёт завершения"
+        let es = "Pendiente de terminar"
         return pick(en, ru, es)
     }
 

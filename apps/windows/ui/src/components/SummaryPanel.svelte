@@ -18,6 +18,7 @@
     templateName,
   } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
+  import { mailDraft } from "../lib/mailto.ts";
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
 
@@ -98,6 +99,29 @@
       error = String(e);
     }
     await load();
+  }
+
+  // R21: the follow-up email as a draft in the user's mail app, to the call's people that are addresses; a text too
+  // long for a mail link goes on the clipboard instead, and the page says so.
+  let mailNote = $state<string | null>(null);
+  async function openMail(text: string) {
+    error = null;
+    mailNote = null;
+    try {
+      // The people as the page shows them: changes still saving go first.
+      if (!(await peopleQueue.saved(id))) {
+        throw S.peopleUnsaved();
+      }
+      const meeting = await invoke<{ attendees: string[] }>("notes_meeting", { id });
+      const draft = mailDraft(text, meeting.attendees);
+      if (draft.cut) {
+        await navigator.clipboard.writeText(text);
+        mailNote = S.summaryOpenMailLong();
+      }
+      await invoke("summary_open_mail", { url: draft.url });
+    } catch (e) {
+      error = String(e);
+    }
   }
 
   async function copy(key: string, text: string) {
@@ -200,6 +224,12 @@
           <button type="button" onclick={() => copy(kind, text)}>
             {copied === kind ? S.summaryCopied() : S.summaryCopy()}
           </button>
+          {#if kind === "email"}
+            <button type="button" onclick={() => openMail(text)}>{S.summaryOpenMail()}</button>
+            {#if mailNote !== null}
+              <p class="detail" role="status">{mailNote}</p>
+            {/if}
+          {/if}
         </div>
       {/if}
     {/each}

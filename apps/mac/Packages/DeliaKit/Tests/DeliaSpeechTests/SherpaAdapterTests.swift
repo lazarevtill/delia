@@ -16,7 +16,7 @@ func sherpaAdapterReadsBothReferencesWithLocalWindowsModels() async throws {
     try await engine.prepare()
     var rows:[[String:Any]]=[]
     for name in ["two-voices","ami-es2004a"] {
-        let file=root.appending(path:"shared/fixtures/speech/"+name+".wav"),total=try wavSampleCount(file)
+        let file=root.appending(path:"shared/fixtures/speech/"+name+".wav"),total=try recordedSampleCount(file)
         let turns=try await engine.diarize(total:total,read:{try readWav(file,offset:$0,count:$1)},progress:{_,_ in})
         #expect(!turns.isEmpty);#expect(turns.compactMap(\.print).allSatisfy{$0.count==192 && $0.allSatisfy(\.isFinite)})
         rows.append(["fixture":name,"turns":turns.map{["speaker":$0.speaker,"start":$0.start,"end":$0.end,"print":$0.print as Any]}])

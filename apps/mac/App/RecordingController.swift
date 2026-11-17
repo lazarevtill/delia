@@ -214,18 +214,22 @@ import os
         guard current(value.generation, id: value.recordingID), state == .starting || state == .recording,
               value.sequence > sequence else { return }
         sequence = value.sequence
-        do {
-            // Store validates the same identity/sequence on its serial owner before writing.
-            let updated = try await persistStatus(value)
-            guard current(value.generation, id: value.recordingID), value.sequence == sequence,
-                  state == .starting || state == .recording, let updated else { return }
-            note = updated; snapshots = value.sources; noteChanged(updated)
-            if value.lookupStalled { notice = .lookupStalled } else if notice == .lookupStalled { notice = nil }
-        } catch {
-            guard current(value.generation, id: value.recordingID), value.sequence == sequence,
-                  state == .starting || state == .recording else { return }
-            notice = .saveFailed
+        // The sources' saved infos rarely change after the first seconds: a status that changes none is not saved again.
+        if value.sources.map(\.info) != note?.header.sources {
+            do {
+                // Store validates the same identity/sequence on its serial owner before writing.
+                let updated = try await persistStatus(value)
+                guard current(value.generation, id: value.recordingID), value.sequence == sequence,
+                      state == .starting || state == .recording, let updated else { return }
+                note = updated; noteChanged(updated)
+            } catch {
+                guard current(value.generation, id: value.recordingID), value.sequence == sequence,
+                      state == .starting || state == .recording else { return }
+                notice = .saveFailed; return
+            }
         }
+        snapshots = value.sources
+        if value.lookupStalled { notice = .lookupStalled } else if notice == .lookupStalled { notice = nil }
     }
     func stop() {
         let tick = mach_continuous_time() // spec: recording R13: before any wait

@@ -32,7 +32,7 @@ struct NotePage: View {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         TitleField(runtime: runtime, library: library, header: note.header)
-                        Text(note.header.startLocal + " · " + statusText(note.header)).font(.caption).foregroundStyle(.secondary)
+                        Text(note.header.startLocal + " · " + statusText(note.header, recording: runtime.feed.summary?.noteID)).font(.caption).foregroundStyle(.secondary)
                     }
                     capture(note)
                     transcription(note)
@@ -121,7 +121,7 @@ struct NotePage: View {
                     Text(S.noteWaitingSetup())
                 }
             } else if note.header.status == .processing {
-                ProgressLine(progress: runtime.transcription.progress)
+                ProgressLine(progress: runtime.transcription.progress, recorded: note.header.recorded)
             } else if note.header.status == .failed, let failure = note.body.error {
                 let shown = failureText(failure.code)
                 Text(shown.text)
@@ -160,7 +160,7 @@ struct NotePage: View {
     private func act(_ work: @escaping @MainActor () async throws -> Void) {
         Task {
             do { try await work(); runtime.ui.noteMessage = "" }
-            catch { appLog.error("note-action-failed \((error as NSError).code, privacy: .public)"); runtime.ui.noteMessage = S.noteActionFailed() }
+            catch { appLog.error("note-action-failed \((error as NSError).code, privacy: .public)"); runtime.ui.noteMessage = actionFailureText(error) }
         }
     }
 }
@@ -253,21 +253,35 @@ func transcriptEditable(_ header: NoteHeader, closed: Set<String> = []) -> Bool 
     return response == .alertFirstButtonReturn
 }
 
+/// A note action's failure in one plain sentence: one the note's state no longer allows, as a second Transcribe Again for a
+/// note already queued or being transcribed again (recording R32), says the note changed meanwhile.
+func actionFailureText(_ error: any Error) -> String {
+    switch error {
+    case RunStoreError.invalidState, RunStoreError.stale: S.noteChanged()
+    default: S.noteActionFailed()
+    }
+}
+
 /// Export is offered for a ready note that was recorded: a draft has nothing but My notes yet.
 func canExport(_ header: NoteHeader) -> Bool { header.status == .ready && !isDraft(header) }
 
 struct ProgressLine: View {
     let progress: ProgressModel
-    var body: some View {
-        if let value = progress.value {
-            switch value.stage {
-            case .transcribing(let source, _):
-                Text(source == 0 ? S.notesStageMicrophone(String(value.completed), String(value.total)) : S.notesStageSystem(String(value.completed), String(value.total)))
-            case .diarizing: Text(S.notesStageSpeakers())
-            case .saving: Text(S.notesStageSaving())
-            default: Text(S.notesStatusProcessing())
-            }
-        } else { Text(S.notesStatusProcessing()) }
+    let recorded: [CaptureSource]
+    var body: some View { Text(progressText(progress.value, recorded: recorded)) }
+}
+
+/// The run's progress in words. `NoteRunner` numbers only the note's recorded sources, in `CaptureSource` order, so the
+/// source being transcribed is named from them: with the microphone off, source 0 is the computer's sound.
+func progressText(_ value: RunProgress?, recorded: [CaptureSource]) -> String {
+    guard let value else { return S.notesStatusProcessing() }
+    switch value.stage {
+    case .transcribing(let index, _):
+        let sources = CaptureSource.allCases.filter(recorded.contains), completed = String(value.completed), total = String(value.total)
+        return sources.indices.contains(index) && sources[index] == .system ? S.notesStageSystem(completed, total) : S.notesStageMicrophone(completed, total)
+    case .diarizing: return S.notesStageSpeakers()
+    case .saving: return S.notesStageSaving()
+    default: return S.notesStatusProcessing()
     }
 }
 
