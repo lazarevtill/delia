@@ -2,6 +2,7 @@
 //! The note store: one folder per note in `<data>/notes`, holding `note.json` and the call's audio (R5 to R8).
 
 use crate::note_file::{parse_note, valid_id, write_note};
+use crate::summary_file::{self, Loaded, SUMMARY_VERSION, SummaryFile};
 use crate::{DataDir, write_atomic};
 use delia_core::note::{Note, NoteHeader, SourceKind};
 use std::cmp::Reverse;
@@ -145,6 +146,52 @@ impl NoteStore {
             }
         }
         outcome
+    }
+
+    /// Summary R11: the note's summary file. A missing one is none; one this version cannot read is renamed to
+    /// `summary.json.bad`, replacing an earlier one, and is none; one a newer version wrote is left as it is.
+    pub fn load_summary(&self, id: &str) -> io::Result<Loaded> {
+        let path = self.folder(id)?.join(summary_file::FILE);
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Loaded::None),
+            Err(e) => return Err(e),
+        };
+        if summary_file::version(&bytes).is_some_and(|v| v > SUMMARY_VERSION) {
+            return Ok(Loaded::Newer);
+        }
+        match summary_file::parse(&bytes) {
+            Some(file) => Ok(Loaded::File(file)),
+            None => {
+                let mut bad = path.into_os_string();
+                // The next save writes a whole new file whether or not this rename succeeds.
+                let set_aside = bad.clone();
+                bad.push(".bad");
+                let _ = fs::rename(set_aside, bad);
+                Ok(Loaded::None)
+            }
+        }
+    }
+
+    /// Summary R10, R11: writes the note's summary file whole. A file the reader would reject, which the next read
+    /// would set aside with every answer in it, and one a newer version wrote are never written: the save is refused
+    /// with `InvalidData` and the earlier file stays.
+    pub fn save_summary(&self, id: &str, file: &SummaryFile) -> io::Result<()> {
+        let bytes = summary_file::write(file);
+        if summary_file::parse(&bytes).is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the summary file would not read back",
+            ));
+        }
+        if self.load_summary(id)? == Loaded::Newer {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "a newer version of Delia wrote this summary",
+            ));
+        }
+        let path = self.folder(id)?.join(summary_file::FILE);
+        write_atomic(&path, &bytes)
     }
 
     /// Deletes the note's whole folder, as when a recording can't start; a folder that is already gone is fine.
