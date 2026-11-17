@@ -14,6 +14,7 @@ mod mcp;
 mod notes;
 mod people;
 mod permissions;
+mod playback;
 mod recycle;
 mod retention;
 mod search;
@@ -63,6 +64,9 @@ pub fn run() {
                 show_main(app)
             }
         }))
+        .register_asynchronous_uri_scheme_protocol(playback::scheme(), |ctx, request, responder| {
+            playback::serve(ctx.app_handle(), request, responder)
+        })
         .invoke_handler(tauri::generate_handler![
             setup::setup_view,
             setup::setup_retry,
@@ -85,6 +89,7 @@ pub fn run() {
             notes::notes_trash,
             import::import_get,
             import::notes_import_choose,
+            playback::notes_save_clip,
             fillers::fillers_get,
             fillers::fillers_set,
             retention::retention_get,

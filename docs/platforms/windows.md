@@ -202,6 +202,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_search(query, person, from, to)` | The notes that match the query and pass the filters, newest first, `[{"id", "snippet": {"in", "text"} | null}]`; a query over `search.queryMaxChars` characters gives none ([Search](../specs/search.md) R1, R2). |
 | `notes_people()` | Everyone in the calls' people once, sorted by name (R2). |
 | `notes_insights(id)` | The speaker insights of a note's transcript, most talk first, `[{"speaker", "talkMs", "share", "words", "wpm", "fast", "longestMs", "questions", "segments"}]` ([Speaker insights](../specs/insights.md) R1). |
+| `notes_save_clip(id, startMs, endMs)` | Saves the mixed call from `startMs` to `endMs` as a WAV where the Save As dialog says, the path or null when cancelled ([Playback](../specs/playback.md) R4). |
 | `fillers_get()`, `fillers_set(on)` | Whether transcripts are shown and exported without filler words, and the switch, saved before it is taken ([Filler words](../specs/fillers.md) R2). |
 | `retention_get()`, `retention_set(budgetGb, keepDays)` | The audio budget and the days kept, `{"budgetGb", "keepDays", "defaultBytes"}`, null for the defaults, and their save, which sweeps at once ([Recording and transcription](../specs/recording.md) R43). |
 | `notes_trash(id)` | Moves a note's folder to the Recycle Bin; refused in words while it records, is being transcribed or has a summary run going, or when the move fails, which deletes nothing ([Note file](../specs/note.md) R17). |

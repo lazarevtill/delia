@@ -7,6 +7,7 @@ mod capture;
 mod device;
 mod import;
 mod live;
+pub mod mix;
 mod probe;
 mod resample;
 mod ring;

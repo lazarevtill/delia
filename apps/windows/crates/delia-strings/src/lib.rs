@@ -2641,6 +2641,69 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn playback_player() -> String {
+        let en = "Recording";
+        let ru = "Запись";
+        let es = "Grabación";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn playback_speed() -> String {
+        let en = "Speed";
+        let ru = "Скорость";
+        let es = "Velocidad";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn playback_seek(a0: &str) -> String {
+        let en = "Play from {0}";
+        let ru = "Воспроизвести с {0}";
+        let es = "Reproducir desde {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn playback_play_speaker(a0: &str) -> String {
+        let en = "Play {0}'s lines";
+        let ru = "Прослушать реплики: {0}";
+        let es = "Reproducir lo que dijo {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn playback_clip() -> String {
+        let en = "Save clip";
+        let ru = "Сохранить фрагмент";
+        let es = "Guardar clip";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn playback_clip_select() -> String {
+        let en = "Select lines of the transcript, then save them as a clip.";
+        let ru = "Выделите строки расшифровки, затем сохраните их как фрагмент.";
+        let es = "Selecciona líneas de la transcripción y guárdalas como clip.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn playback_clip_saved(a0: &str) -> String {
+        let en = "Clip saved to {0}";
+        let ru = "Фрагмент сохранён: {0}";
+        let es = "Clip guardado en {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn playback_clip_failed(a0: &str) -> String {
+        let en = "The clip could not be saved: {0}";
+        let ru = "Не удалось сохранить фрагмент: {0}";
+        let es = "No se pudo guardar el clip: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn playback_gone() -> String {
+        let en = "This call's recording is no longer kept.";
+        let ru = "Запись этого звонка больше не хранится.";
+        let es = "La grabación de esta llamada ya no se conserva.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_import() -> String {
         let en = "Import audio or video…";
         let ru = "Импортировать аудио или видео…";

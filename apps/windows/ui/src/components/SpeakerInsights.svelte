@@ -4,6 +4,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import type { NoteFile } from "../lib/note-file.ts";
   import { clock, speakerName } from "../lib/notes.ts";
+  import { player } from "../lib/player.ts";
   import { S } from "../lib/strings.ts";
 
   /** One speaker's insights as `notes_insights` gives them (R1). */
@@ -19,7 +20,7 @@
     segments: [number, number][];
   }
 
-  let { note }: { note: NoteFile } = $props();
+  let { note, playable = false }: { note: NoteFile; playable?: boolean } = $props();
 
   // Read again when the shown note or its transcript changes, as after Re-transcribe; only the newest read shows.
   let rows = $state<SpeakerInsight[]>([]);
@@ -64,6 +65,11 @@
               <span class="run" style:left={pct(start)} style:width={pct(end - start)}></span>
             {/each}
           </div>
+          {#if playable}
+            <button type="button" class="play" onclick={() => player.playRuns(row.segments)}>
+              {S.playbackPlaySpeaker(name)}
+            </button>
+          {/if}
           <p class="facts">
             {S.insightsTalk(clock(row.talkMs))} · {S.insightsMonologue(clock(row.longestMs))}
             {#if row.wpm !== null}
@@ -126,6 +132,9 @@
     bottom: 0;
     min-width: 2px;
     background: var(--delia-accent);
+  }
+  .play {
+    margin-top: 4px;
   }
   .fast {
     color: var(--delia-coral);

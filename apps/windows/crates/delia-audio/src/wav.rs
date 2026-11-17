@@ -83,7 +83,7 @@ impl WavWriter {
     }
 }
 
-fn write_header(out: &mut impl Write, samples: u32) -> io::Result<()> {
+pub(crate) fn write_header(out: &mut impl Write, samples: u32) -> io::Result<()> {
     let data = samples.saturating_mul(2);
     out.write_all(b"RIFF")?;
     out.write_all(&36u32.saturating_add(data).to_le_bytes())?;
