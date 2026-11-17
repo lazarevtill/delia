@@ -309,17 +309,19 @@ pub async fn calendar_connect(
     app: AppHandle,
     state: State<'_, CalendarState>,
 ) -> Result<CalendarView, String> {
-    let Some(client) = saved_client()? else {
-        return Err(s::calendar_error_no_client());
-    };
     let random = random::<48>().map_err(|e| s::error_unexpected(&e.to_string()))?;
     let cancel = Arc::new(AtomicBool::new(false));
-    {
+    // The client is read under the lock that starts the sign-in, so it cannot change before the sign-in begins.
+    let client = {
         let mut inner = state.lock();
         may_sign_in(&inner)?;
+        let Some(client) = saved_client()? else {
+            return Err(s::calendar_error_no_client());
+        };
         inner.signing_in = Some(cancel.clone());
         inner.error = None;
-    }
+        client
+    };
     changed(&app);
     let (waiting, main) = (cancel.clone(), app.clone());
     let signed = tauri::async_runtime::spawn_blocking(move || {
@@ -357,40 +359,48 @@ pub async fn calendar_connect(
                 token.refresh
             }
             Ended::Keep(token) => {
-                let refresh = token.refresh.unwrap_or_default();
-                match credentials::save(&refresh_target(), &refresh, &client.id) {
-                    Err(e) => inner.error = Some(s::calendar_error_key(&e.to_string())),
-                    Ok(()) => {
-                        log("a calendar was connected", &[]);
-                        inner.epoch += 1;
-                        inner.connected = true;
-                        inner.access = Some((token.access, expiry(token.expires_in)));
-                        inner.events.clear();
-                        inner.woken = true;
-                    }
-                }
-                None
+                let refresh = token.refresh.clone().unwrap_or_default();
+                let saved = credentials::save(&refresh_target(), &refresh, &client.id);
+                kept(&mut inner, token, saved)
             }
         }
     };
     start(&app);
     changed(&app);
     if let Some(refresh) = revoke {
-        // A sign-in the user cancelled leaves no refresh token at Google either.
+        // A refresh token Delia keeps nowhere is revoked at Google too, so no grant stays that Disconnect cannot end.
         let revoked = tauri::async_runtime::spawn_blocking(move || {
             with_google(&client, |google| google::revoke(google, &refresh))
         })
         .await;
         if let Ok(Err(e)) = revoked {
-            log(
-                "a cancelled sign-in's revoke failed",
-                &[("code", &e.code())],
-            );
+            log("an unkept sign-in's revoke failed", &[("code", &e.code())]);
         }
         state.lock().revoking -= 1;
         changed(&app);
     }
     view(&state)
+}
+
+/// R7, R9: takes a sign-in's token once Credential Manager has `saved` its refresh token: the calendar connects. When
+/// it could not keep it, the token's refresh comes back for the caller to revoke, counted as a revoke on its way.
+fn kept(inner: &mut Inner, token: Token, saved: io::Result<()>) -> Option<String> {
+    match saved {
+        Err(e) => {
+            inner.error = Some(s::calendar_error_key(&e.to_string()));
+            inner.revoking += 1;
+            Some(token.refresh.unwrap_or_default())
+        }
+        Ok(()) => {
+            log("a calendar was connected", &[]);
+            inner.epoch += 1;
+            inner.connected = true;
+            inner.access = Some((token.access, expiry(token.expires_in)));
+            inner.events.clear();
+            inner.woken = true;
+            None
+        }
+    }
 }
 
 /// R9: a sign-in starts only with no calendar connected, no other sign-in and no revoke on its way.
@@ -832,6 +842,29 @@ mod tests {
         };
         assert!(!take(&mut inner, 3, Ok(fetched)));
         assert!(inner.events.is_empty());
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn a_refresh_token_credential_manager_cannot_keep_is_revoked_not_dropped() {
+        let token = || Token {
+            access: "ya29.tok".into(),
+            expires_in: 3599,
+            refresh: Some("1//ref".into()),
+        };
+        let mut inner = Inner::default();
+        let refused = kept(&mut inner, token(), Err(io::Error::other("no store")));
+        assert_eq!(refused.as_deref(), Some("1//ref"));
+        assert!(!inner.connected && inner.error.is_some());
+        assert_eq!(inner.revoking, 1);
+
+        let mut inner = Inner::default();
+        assert_eq!(kept(&mut inner, token(), Ok(())), None);
+        assert!(inner.connected && inner.woken && inner.revoking == 0);
+        assert_eq!(
+            (inner.epoch, inner.access.unwrap().0.as_str()),
+            (1, "ya29.tok")
+        );
     }
 
     // spec: calendar R7
