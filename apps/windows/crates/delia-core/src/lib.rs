@@ -4,6 +4,7 @@ pub mod ask;
 pub mod calendar;
 pub mod cut;
 pub mod detection;
+pub mod fillers;
 pub mod import;
 pub mod insights;
 pub mod log;

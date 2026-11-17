@@ -17,6 +17,7 @@
   import StepList from "../lib/StepList.svelte";
   import CalendarSettings from "../components/CalendarSettings.svelte";
   import McpServer from "../components/McpServer.svelte";
+  import WebhookSettings from "../components/WebhookSettings.svelte";
   import RetentionSettings from "../components/RetentionSettings.svelte";
   import SummaryEngines from "../components/SummaryEngines.svelte";
   import SummaryTemplates from "../components/SummaryTemplates.svelte";
@@ -49,6 +50,8 @@
   // Whether the floating pill shows (recording R40); null until read.
   let pill = $state<boolean | null>(null);
   let pillError = $state<string | null>(null);
+  let fillers = $state<boolean | null>(null);
+  let fillersError = $state<string | null>(null);
   // Whether meetings are detected, and recorded with no question (detection R6); null until read.
   let detect = $state<boolean | null>(null);
   let record = $state<boolean | null>(null);
@@ -66,6 +69,19 @@
   function switchPill(on: boolean) {
     pillError = null;
     void pillSaved.change(on);
+  }
+
+  // Fillers R2: saved in the order clicked, as the pill's switch is.
+  const fillersSaved = pillSwitch(
+    () => invoke<boolean>("fillers_get"),
+    (on) => invoke("fillers_set", { on }),
+    (on) => (fillers = on),
+    (e) => (fillersError = e),
+  );
+
+  function switchFillers(on: boolean) {
+    fillersError = null;
+    void fillersSaved.change(on);
   }
 
   // Detection R6: each switch saves in the order clicked, as the pill's does; Record meetings automatically acts only
@@ -160,6 +176,7 @@
   // registers Delia while the page is open (`login-changed`).
   onMount(() => {
     void pillSaved.refresh();
+    void fillersSaved.refresh();
     void detectSaved.refresh();
     void recordSaved.refresh();
     void loadShortcut();
@@ -250,6 +267,23 @@
     <input
       type="checkbox"
       role="switch"
+      aria-describedby="fillers-detail"
+      checked={fillers === true}
+      disabled={fillers === null}
+      onchange={(event) => switchFillers(event.currentTarget.checked)}
+    />
+    {S.settingsFillers()}
+  </label>
+  <p class="detail" id="fillers-detail">{S.settingsFillersDetail()}</p>
+  {#if fillersError}
+    <p class="error" role="alert">{fillersError}</p>
+  {/if}
+</section>
+<section>
+  <label>
+    <input
+      type="checkbox"
+      role="switch"
       aria-describedby="detect-meetings-detail"
       checked={detect === true}
       disabled={detect === null}
@@ -311,6 +345,7 @@
   <SummaryTemplates />
 </section>
 <section>
+  <WebhookSettings />
   <RetentionSettings />
 </section>
 <section>

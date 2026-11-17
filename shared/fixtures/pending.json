@@ -8,6 +8,9 @@
   "detection": [
     "mac"
   ],
+  "fillers": [
+    "mac"
+  ],
   "import": [
     "mac"
   ],
@@ -45,6 +48,9 @@
     "mac"
   ],
   "summary": [
+    "mac"
+  ],
+  "webhook": [
     "mac"
   ]
 }

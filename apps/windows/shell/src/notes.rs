@@ -579,10 +579,15 @@ pub async fn notes_export(
         .and_then(|window| window.hwnd().ok())
         .map(|hwnd| hwnd.0 as isize)
         .unwrap_or(0);
+    // Fillers R2: the export leaves out the filler words while the switch is on.
+    let hide_fillers = state.settings.lock().unwrap().hide_fillers;
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(note) = notes.get(&id) else {
+        let Some(mut note) = notes.get(&id) else {
             return Err(s::notes_error_gone());
         };
+        if hide_fillers {
+            crate::fillers::tidy(&mut note);
+        }
         let labels = MarkdownLabels {
             transcript: &s::export_transcript(),
             minutes: &s::export_minutes(),

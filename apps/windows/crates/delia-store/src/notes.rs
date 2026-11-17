@@ -197,15 +197,7 @@ impl NoteStore {
     /// Summary R11 for a reader that changes nothing and must tell no file from one it cannot read (ask R2): the
     /// note's summary file, without setting anything aside.
     pub fn peek_summary(&self, id: &str) -> io::Result<Peeked<SummaryFile>> {
-        let bytes = match fs::read(self.folder(id)?.join(<SummaryFile as Side>::FILE)) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Peeked::Missing),
-            Err(e) => return Err(e),
-        };
-        if side_version(&bytes).is_some_and(|v| v > <SummaryFile as Side>::VERSION) {
-            return Ok(Peeked::Unreadable);
-        }
-        Ok(SummaryFile::parse(&bytes).map_or(Peeked::Unreadable, Peeked::File))
+        self.peek_side(id)
     }
 
     /// People R2: the note's meeting file, read as the summary file is.
@@ -216,6 +208,24 @@ impl NoteStore {
     /// People R2: the note's meeting file for a reader that changes nothing.
     pub fn read_meeting(&self, id: &str) -> io::Result<Option<MeetingFile>> {
         self.read_side(id)
+    }
+
+    /// People R2: the note's meeting file for a reader that changes nothing and must tell no file from one it cannot
+    /// read (webhook R4).
+    pub fn peek_meeting(&self, id: &str) -> io::Result<Peeked<MeetingFile>> {
+        self.peek_side(id)
+    }
+
+    fn peek_side<T: Side>(&self, id: &str) -> io::Result<Peeked<T>> {
+        let bytes = match fs::read(self.folder(id)?.join(T::FILE)) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Peeked::Missing),
+            Err(e) => return Err(e),
+        };
+        if side_version(&bytes).is_some_and(|v| v > T::VERSION) {
+            return Ok(Peeked::Unreadable);
+        }
+        Ok(T::parse(&bytes).map_or(Peeked::Unreadable, Peeked::File))
     }
 
     /// People R2: writes the note's meeting file whole, refused as the summary file's save is.

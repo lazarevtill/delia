@@ -26,6 +26,7 @@
     waitingView,
     warningLabel,
   } from "../lib/notes.ts";
+  import { withoutFillers } from "../lib/fillers.ts";
   import {
     EMPTY,
     type Hit,
@@ -45,6 +46,7 @@
   import MyNotes, { myNotes } from "../components/MyNotes.svelte";
   import People from "../components/People.svelte";
   import SummaryPanel from "../components/SummaryPanel.svelte";
+  import WebhookSend from "../components/WebhookSend.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
   import SpeakerInsights from "../components/SpeakerInsights.svelte";
 
@@ -72,6 +74,25 @@
 
   let pending = $state(false);
   let error = $state<string | null>(null);
+  // Fillers R2: the transcript is shown without filler words while the switch is on; the saved lines keep them.
+  let hideFillers = $state(true);
+  onMount(() => {
+    // The listener is up before the first read, and a change it hears wins over a read that answers later.
+    let heard = false;
+    const stop = listen<boolean>("fillers-changed", (event) => {
+      heard = true;
+      hideFillers = event.payload;
+    });
+    void stop
+      .then(() => invoke<boolean>("fillers_get"))
+      .then((on) => {
+        if (!heard) {
+          hideFillers = on;
+        }
+      });
+    return () => void stop.then((unlisten) => unlisten());
+  });
+
   // Search R2: the box and the filters, the people to pick from, and the newest search's hits (null: the whole list).
   let fields = $state<SearchFields>({ ...EMPTY });
   let people = $state<string[]>([]);
@@ -374,6 +395,7 @@
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
         {#if detail.status === "ready"}
           <SummaryPanel id={detail.id} />
+          <WebhookSend id={detail.id} />
           <SpeakerInsights note={detail} />
         {/if}
       {/key}
@@ -388,11 +410,14 @@
             aria-relevant={liveLines(detail) === undefined ? undefined : "additions"}
           >
             {#each detail.lines as line (line.id)}
-              <li>
-                <span class="speaker">{speakerName(detail, line.speaker)}</span>
-                <span class="time">({clock(line.startMs)})</span>
-                <span>{line.text}</span>
-              </li>
+              {@const text = hideFillers ? withoutFillers(line.text) : line.text}
+              {#if text !== ""}
+                <li>
+                  <span class="speaker">{speakerName(detail, line.speaker)}</span>
+                  <span class="time">({clock(line.startMs)})</span>
+                  <span>{text}</span>
+                </li>
+              {/if}
             {/each}
           </ul>
         {/key}
