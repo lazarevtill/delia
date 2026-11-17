@@ -40,7 +40,7 @@ Start at [docs/README.md](docs/README.md): every doc, one line each.
 - **Data folder:** Windows `%LOCALAPPDATA%\cloud.lazarev.delia\`, never `%APPDATA%`; Mac `~/Library/Application Support/cloud.lazarev.delia/`.
 - **Versions:** every dependency, toolchain and GitHub Action is the latest stable release that is at least 14 days old, checked against upstream and pinned exactly: Cargo `=x.y.z`, npm without `^` or `~`, Actions by full commit SHA with the version in a comment. Never adopt a replacement package from an unknown single maintainer to fix an advisory. Each one is listed in `docs/architecture/dependencies.md` with why it is needed and when it was checked.
 - **Nothing hardcoded:** identity, repo coordinates, URLs, limits and timings live in `shared/config/`. Apps read shared data at build time or from their own bundle, never from a path on the user's machine.
-- **Strings:** only through `shared/strings/catalog.json` (English and Russian), with literal keys and the generated typed accessors.
+- **Strings:** only through `shared/strings/catalog.json` (English, Russian and Spanish), with literal keys and the generated typed accessors.
 - **Secrets:** only in the OS store (Keychain, Credential Manager). Never in code, commands, files, logs, errors or fixtures.
 - **Docs:** current state only; git keeps the history. Each doc is `# Title` plus one scope line naming its code paths. A behaviour change and its docs land in the same commit. `docs/README.md` is generated.
 - **Tests:** pure rules run the shared fixtures in `shared/fixtures/`. Tests name the rules they pin (`spec: <spec> R<n>`). A bug fix starts with a failing test. Hardware tests are opt-in and marked.
