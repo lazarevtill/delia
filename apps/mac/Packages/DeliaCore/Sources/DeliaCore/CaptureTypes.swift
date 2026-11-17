@@ -139,12 +139,16 @@ public struct RetainedAudio: Sendable {
         self.id = id; self.startMs = startMs; self.status = status; self.bytes = bytes; self.stuck = stuck
     }
 }
-// spec: recording R31
-public func retentionOrder(_ notes: [RetainedAudio], budget: Int64) -> [String] {
+// spec: recording R31 R43
+/// The ready notes whose audio goes, in order: oldest first, ties by id, each that started before `before` whatever the
+/// budget (the days kept, R43), then each while the ready notes' audio is over `budget`. The ones before `before` are the
+/// oldest, so one pass in start order gives both.
+public func retentionOrder(_ notes: [RetainedAudio], budget: Int64, before: Int64? = nil) -> [String] {
     let ready = notes.filter { $0.status == .ready }
     var total = ready.reduce(Int64(0)) { $0 + $1.bytes }
     var result: [String] = []
-    for n in ready.sorted(by: { ($0.startMs, $0.id) < ($1.startMs, $1.id) }) where total > budget && n.bytes > 0 && !n.stuck {
+    for n in ready.sorted(by: { ($0.startMs, $0.id) < ($1.startMs, $1.id) })
+    where (total > budget || n.startMs < before ?? .min) && n.bytes > 0 && !n.stuck {
         result.append(n.id); total -= n.bytes
     }
     return result

@@ -1,0 +1,50 @@
+import DeliaCore
+import Foundation
+import Testing
+
+// Replays `shared/fixtures/search/search.json` (docs/specs/search.md) through the match and its snippets (R1) and the
+// Notes list's filters (R2), as Windows' `search_fixtures.rs` does.
+private let fixture = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared/fixtures/search/search.json")
+
+private struct Fixture: Decodable {
+    struct Found: Decodable { let name: String; let fields: [[String]]; let query: String; let maxChars: Int; let perCall: Int; let expected: [[String]]? }
+    struct Filter: Decodable { let person: String?; let from: String?; let to: String? }
+    struct Passes: Decodable { let name: String; let startLocal: String; let people: [String]; let filter: Filter; let passes: Bool }
+    let rules: [String]; let found: [Found]; let filters: [Passes]
+}
+
+private func load() throws -> Fixture { try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: fixture)) }
+
+// spec: search R1
+@Test func aCallMatchesWhenEveryWordIsInItWithItsSnippets() throws {
+    let cases = try load().found
+    #expect(!cases.isEmpty)
+    for c in cases {
+        let lines = c.fields.map { SearchLine($0[0], $0[1]) }
+        let got = Search.found(Search.Text(lines), words: Search.words(c.query), maxChars: c.maxChars, perCall: c.perCall)
+        #expect(got == c.expected?.map { SearchLine($0[0], $0[1]) }, "\(c.name)")
+    }
+}
+
+// spec: search R2
+@Test func theFiltersPassACallByItsDayAndItsPeople() throws {
+    let fixture = try load()
+    #expect(fixture.rules == ["R1", "R2"] && !fixture.filters.isEmpty)
+    for c in fixture.filters {
+        let filter = SearchFilter(person: c.filter.person, from: c.filter.from, to: c.filter.to)
+        #expect(Search.passes(startLocal: c.startLocal, people: c.people, filter: filter) == c.passes, "\(c.name)")
+    }
+}
+
+// spec: search R1
+@Test func aNoteIsReadAsTitleMyNotesAndTranscriptWithEachSpeakersName() {
+    var note = StoredNote(header: NoteHeader(id: "1", title: "Planning", startMs: 0, startLocal: "2026-11-17 09:00"))
+    note.body.myNotes = "first\n\nsecond\r\nthird"
+    note.body.speakers = [NoteSpeaker(id: "p1", name: "Ana", color: 0, isMe: false)]
+    note.body.lines = [NoteLine(id: "a", speaker: "p1", startMs: 0, endMs: 1, text: "We ship."),
+                       NoteLine(id: "b", speaker: "p9", startMs: 1, endMs: 2, text: "Who?")]
+    #expect(Search.fields(note) == [SearchLine("title", "Planning"), SearchLine("myNotes", "first"), SearchLine("myNotes", "second"),
+                                    SearchLine("myNotes", "third"), SearchLine("transcript", "Ana: We ship."), SearchLine("transcript", "p9: Who?")])
+}

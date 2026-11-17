@@ -1,6 +1,6 @@
 # Search
 
-Finding calls by their words and narrowing the Notes list by person and day: the match, the snippets and the filters in `apps/windows/crates/delia-core/src/search.rs`, the Notes page's commands in `apps/windows/shell/src/search.rs`, its search box and filters in `apps/windows/ui/src/pages/Notes.svelte` with their state in `apps/windows/ui/src/lib/search.ts`, the local MCP server's `search_calls` ([Local MCP server](mcp.md) R9), the timings and limits in `shared/config/notes.json` and the fixtures in `shared/fixtures/search/`.
+Finding calls by their words and narrowing the Notes list by person and day: the match, the snippets and the filters in `apps/windows/crates/delia-core/src/search.rs`, the Notes page's commands in `apps/windows/shell/src/search.rs`, its search box and filters in `apps/windows/ui/src/pages/Notes.svelte` with their state in `apps/windows/ui/src/lib/search.ts`, the local MCP server's `search_calls` ([Local MCP server](mcp.md) R9), the Mac's match, snippets and filters in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Search.swift`, the timings and limits in `shared/config/notes.json` and the fixtures in `shared/fixtures/search/`.
 
 ## What the user sees
 
@@ -23,8 +23,9 @@ Finding calls by their words and narrowing the Notes list by person and day: the
 
 ## Fixtures
 
-`shared/fixtures/search/search.json`, replayed by the Windows tests; the Mac has it pending: `{"rules", "found": [{"name", "fields": [[<field>, <line>]], "query", "maxChars", "perCall", "expected": [[<field>, <snippet>]] | null}], "filters": [{"name", "startLocal", "people", "filter": {"person"?, "from"?, "to"?}, "passes"}]}`.
+`shared/fixtures/search/search.json`, replayed by the Windows tests and by the Mac's DeliaCore tests: `{"rules", "found": [{"name", "fields": [[<field>, <line>]], "query", "maxChars", "perCall", "expected": [[<field>, <snippet>]] | null}], "filters": [{"name", "startLocal", "people", "filter": {"person"?, "from"?, "to"?}, "passes"}]}`.
 
 ## Code
 
 - Windows: the match and the snippets (R1) in `found`, `words` and `fields` of `apps/windows/crates/delia-core/src/search.rs`, the filters (R2) in `passes`, both tested against the fixture in `apps/windows/crates/delia-core/tests/search_fixtures.rs`; the commands `notes_search` and `notes_people` in `apps/windows/shell/src/search.rs`; the page's state in `apps/windows/ui/src/lib/search.ts`, tested in `apps/windows/ui/tests/search.test.ts`.
+- Mac: the match and the snippets (R1) in `Search.fold`, `words`, `fields` and `found` of `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Search.swift`, the filters (R2) in `Search.passes`, both tested against the fixture in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/SearchTests.swift`. The Mac lowers text with Foundation's `lowercased(with:)`, which follows a letter's place as R1 asks, and cuts a snippet in characters as a person sees them.

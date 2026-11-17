@@ -67,6 +67,24 @@ private let checkout = URL(filePath: #filePath).deletingLastPathComponent().dele
         #expect(retentionOrder(notes, budget: try #require(c["budget"] as? Int64)) == (c["swept"] as? [String]))
     }
 }
+// spec: recording R43
+@Test func sharedRetentionAgeCases() throws {
+    // The days kept: audio older than the cut-off goes first, whatever the budget, then the budget's sweep.
+    let data = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: checkout.appending(path: "shared/fixtures/retention/age.json"))) as? [String: Any])
+    #expect(Set(data.keys) == ["rules", "cases"] && data["rules"] as? [String] == ["R43"])
+    let cases = try #require(data["cases"] as? [[String: Any]])
+    #expect(!cases.isEmpty)
+    for c in cases {
+        #expect(Set(c.keys) == ["name", "budget", "beforeMs", "notes", "swept"])
+        let notes = try #require(c["notes"] as? [[String: Any]]).map { n in
+            let status = try #require(NoteStatus(rawValue: n["status"] as? String ?? ""))
+            return RetainedAudio(id: try #require(n["id"] as? String), startMs: try #require(n["startMs"] as? Int64),
+                                 status: status, bytes: try #require(n["bytes"] as? Int64))
+        }
+        let order = retentionOrder(notes, budget: try #require(c["budget"] as? Int64), before: c["beforeMs"] as? Int64)
+        #expect(order == (c["swept"] as? [String]), "\(c["name"] ?? "")")
+    }
+}
 
 // Which microphones are offered, in which order and how many, and when the headphones tip shows, over real-looking
 // devices: built-in, AirPods, Bluetooth, USB, iPhone and the headphone jack offered; aggregates, Delia's own, app-made
