@@ -7,6 +7,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import askConfig from "../../../../../shared/config/ask.json" with { type: "json" };
   import { type CalendarView, nextChange, nextMidnight, todaysMeetings } from "../lib/calendar.ts";
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
@@ -84,6 +85,43 @@
     }
   }
 
+  // An open brief not sent yet reads its plan again `planDelayMs` after its calls may have changed: a read of the
+  // calendar, a summary, or a call becoming ready or going; a live recording's changes leave the ready calls as they
+  // are, so they read nothing again (ask R3, R5).
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function replan() {
+    const id = briefing;
+    if (id === null || answer !== null) {
+      return;
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (briefing === id && answer === null) {
+        void planBrief(id);
+      }
+    }, askConfig.planDelayMs);
+  }
+
+  let ready = "";
+  async function noteChanged() {
+    if (briefing === null) {
+      return;
+    }
+    try {
+      const list = await invoke<{ notes: { id: string; status: string }[] }>("notes_list");
+      const now = list.notes
+        .filter((n) => n.status === "ready")
+        .map((n) => n.id)
+        .join(",");
+      if (now !== ready) {
+        ready = now;
+        replan();
+      }
+    } catch {
+      // The plan stays; Send still sends only the calls it named.
+    }
+  }
+
   function openBrief(id: string) {
     briefing = id;
     plan = null;
@@ -154,7 +192,10 @@
     let gone = false;
     let stop: (() => void) | null = null;
     // Listening before the first read, so a change between the two is not missed.
-    void listen("calendar-changed", () => void load()).then((unlisten) => {
+    void listen("calendar-changed", () => {
+      void load();
+      replan();
+    }).then((unlisten) => {
       if (gone) {
         unlisten();
         return;
@@ -162,9 +203,14 @@
       stop = unlisten;
       void load();
     });
+    const others = [listen("notes-changed", () => void noteChanged()), listen("summary-changed", replan)];
     return () => {
       gone = true;
       stop?.();
+      clearTimeout(timer);
+      for (const other of others) {
+        void other.then((unlisten) => unlisten());
+      }
     };
   });
 </script>
@@ -213,10 +259,15 @@
           {#if briefing === meeting.id}
             <li class="brief" aria-label={S.briefLabel(meeting.title)}>
               {#if plan !== null && answer === null}
-                {#if plan.taken === 0}
+                {#if plan.taken === 0 && plan.left === 0}
                   <p class="detail">{S.briefNone()}</p>
-                {:else if host !== null}
+                {:else if plan.taken > 0 && host !== null}
                   <p class="detail">{S.briefSends(String(plan.taken), host)}</p>
+                {/if}
+                {#if plan.left > 0}
+                  <p class="detail">{S.askLeft(String(plan.left))}</p>
+                {/if}
+                {#if plan.taken > 0 && host !== null}
                   <button type="button" onclick={() => sendBrief(meeting.id)} aria-disabled={sending}>
                     {S.briefSend()}
                   </button>
