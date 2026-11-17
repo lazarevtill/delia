@@ -88,7 +88,7 @@ pub fn edited_base(before: &str, text: &str) -> Result<(String, bool), UrlError>
 }
 
 /// This computer or a private network: `localhost`, a loopback, private or link-local address.
-fn local(host: &str) -> bool {
+pub(crate) fn local(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
         return true;
     }

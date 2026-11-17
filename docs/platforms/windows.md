@@ -202,6 +202,8 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_search(query, person, from, to)` | The notes that match the query and pass the filters, newest first, `[{"id", "snippet": {"in", "text"} | null}]`; a query over `search.queryMaxChars` characters gives none ([Search](../specs/search.md) R1, R2). |
 | `notes_people()` | Everyone in the calls' people once, sorted by name (R2). |
 | `notes_insights(id)` | The speaker insights of a note's transcript, most talk first, `[{"speaker", "talkMs", "share", "words", "wpm", "fast", "longestMs", "questions", "segments"}]` ([Speaker insights](../specs/insights.md) R1). |
+| `notes_save_clip(id, startMs, endMs)` | Saves the mixed call from `startMs` to `endMs` as a WAV where the Save As dialog says, the path or null when cancelled ([Playback](../specs/playback.md) R4). |
+| `fillers_get()`, `fillers_set(on)` | Whether transcripts are shown and exported without filler words, and the switch, saved before it is taken ([Filler words](../specs/fillers.md) R2). |
 | `retention_get()`, `retention_set(budgetGb, keepDays)` | The audio budget and the days kept, `{"budgetGb", "keepDays", "defaultBytes"}`, null for the defaults, and their save, which sweeps at once ([Recording and transcription](../specs/recording.md) R43). |
 | `notes_trash(id)` | Moves a note's folder to the Recycle Bin; refused in words while it records, is being transcribed or has a summary run going, or when the move fails, which deletes nothing ([Note file](../specs/note.md) R17). |
 | `notes_retranscribe(id)` | Transcribes a ready note again from its kept audio (R32); refused with the words of R30 while the engine is not installed. |
@@ -212,6 +214,8 @@ The window talks to the recorder, the notes and the settings through these comma
 | `summary_templates()` | The user's own templates, the default template and whether a newer version wrote the file, `{"templates": [{"id", "name", "instructions"}], "default", "newer"}` ([Summary and follow-ups](../specs/summary.md) R19, R20). |
 | `summary_template_add(name, instructions)`, `summary_template_edit(id, name, instructions)`, `summary_template_delete(id)` | Change the user's templates, one at a time; `add` returns the new id; a change R19 refuses is refused in words. |
 | `summary_template_default(id)` | Saves the default template; an id that is neither built in nor the user's is refused (R20). |
+| `webhook_get()`, `webhook_set(url, format)`, `webhook_clear()` | The webhook's host, never its address, its format and their revision; saving an address, taken by R1, in Credential Manager, and the format; removing it ([Webhook](../specs/webhook.md) R1). |
+| `webhook_test()`, `notes_webhook(id, revision)` | Sends the fixed test line, or a ready call, to the saved address, the call only while the webhook is still the one `webhook_get` gave at `revision`; refused in words when there is none, it changed or it did not take it (R3, R4). |
 | `summary_open_mail(url)` | Opens a `mailto:` link within `mailto.maxChars` in the mail app Windows uses; another link is refused ([Summary and follow-ups](../specs/summary.md) R21). |
 | `summary_check(id)` | Sends the engine the fixed check line and returns its answer, or refuses with why there is none (R13). |
 | `notes_summary(id)` | The note's summary file and its run, `{"summary", "followUps", "running", "failure", "newer"}`: the summary and each follow-up's answer, the run in progress (`summary` or a follow-up's id) or null, why the last run wrote nothing or null, and whether a newer version wrote the file ([Summary and follow-ups](../specs/summary.md) R10, R11, R14). |
@@ -238,6 +242,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `meeting-changed` | `{"id"}`: a recording of a calendar event filled the note's meeting file, or the user's change of its people was saved; a page showing the note's people reads them again unless a change of its own is still to save ([People and the meeting](../specs/people.md) R4); the Notes page's search runs again ([Search](../specs/search.md) R2). |
 | `calendar-changed` | No payload: the calendar's sign-in, connection, events or failure changed; ask `calendar_get` ([Calendar](../specs/calendar.md) R9). |
 | `templates-changed` | Nothing, when the user's templates or the default template changed; ask `summary_templates` (R19, R20). |
+| `fillers-changed` | The switch's new state: the note page shows the transcript again with or without filler words (R2). |
 | `summary-changed` | The note's id, when one of its summary runs starts and when it ends; ask `notes_summary` for what it is now (R14). |
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). |

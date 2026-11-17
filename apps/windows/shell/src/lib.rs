@@ -6,12 +6,14 @@ mod calendar;
 mod credentials;
 mod detection;
 mod export;
+mod fillers;
 mod island;
 mod login;
 mod mcp;
 mod notes;
 mod people;
 mod permissions;
+mod playback;
 mod recycle;
 mod retention;
 mod search;
@@ -23,6 +25,7 @@ mod summary_run;
 mod system;
 mod templates;
 mod tray;
+mod webhook;
 
 use delia_core::log::log;
 use delia_core::setup::SetupEvent;
@@ -60,6 +63,9 @@ pub fn run() {
                 show_main(app)
             }
         }))
+        .register_asynchronous_uri_scheme_protocol(playback::scheme(), |ctx, request, responder| {
+            playback::serve(ctx.app_handle(), request, responder)
+        })
         .invoke_handler(tauri::generate_handler![
             setup::setup_view,
             setup::setup_retry,
@@ -80,6 +86,9 @@ pub fn run() {
             search::notes_people,
             notes::notes_insights,
             notes::notes_trash,
+            playback::notes_save_clip,
+            fillers::fillers_get,
+            fillers::fillers_set,
             retention::retention_get,
             retention::retention_set,
             notes::notes_audio_kept,
@@ -87,6 +96,11 @@ pub fn run() {
             summary::summary_key_clear,
             summary::summary_engines,
             summary::summary_engine_choose,
+            webhook::webhook_get,
+            webhook::webhook_set,
+            webhook::webhook_clear,
+            webhook::webhook_test,
+            webhook::notes_webhook,
             summary::summary_open_mail,
             templates::summary_templates,
             templates::summary_template_add,

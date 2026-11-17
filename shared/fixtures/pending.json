@@ -5,6 +5,9 @@
   "calendar": [
     "mac"
   ],
+  "fillers": [
+    "mac"
+  ],
   "insights": [
     "mac"
   ],
@@ -29,6 +32,9 @@
   "people": [
     "mac"
   ],
+  "playback": [
+    "mac"
+  ],
   "retention": [
     "mac"
   ],
@@ -39,6 +45,9 @@
     "mac"
   ],
   "summary": [
+    "mac"
+  ],
+  "webhook": [
     "mac"
   ]
 }

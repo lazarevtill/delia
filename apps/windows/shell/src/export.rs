@@ -33,7 +33,18 @@ impl Drop for Apartment {
     }
 }
 
-fn configured_dialog(name: &str, title: &str) -> windows::core::Result<IFileSaveDialog> {
+/// What a Save As offers to write: a Markdown export, or a clip's sound (playback R4).
+#[derive(Clone, Copy)]
+pub enum Kind {
+    Markdown,
+    Wave,
+}
+
+fn configured_dialog(
+    name: &str,
+    title: &str,
+    kind: Kind,
+) -> windows::core::Result<IFileSaveDialog> {
     unsafe {
         let dialog: IFileSaveDialog =
             CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
@@ -41,12 +52,16 @@ fn configured_dialog(name: &str, title: &str) -> windows::core::Result<IFileSave
         let options = dialog.GetOptions()?;
         dialog
             .SetOptions(options | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST)?;
+        let (type_name, spec, extension) = match kind {
+            Kind::Markdown => (w!("Markdown"), w!("*.md"), w!("md")),
+            Kind::Wave => (w!("WAV"), w!("*.wav"), w!("wav")),
+        };
         dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
-            pszName: w!("Markdown"),
-            pszSpec: w!("*.md"),
+            pszName: type_name,
+            pszSpec: spec,
         }])?;
         dialog.SetFileTypeIndex(1)?;
-        dialog.SetDefaultExtension(w!("md"))?;
+        dialog.SetDefaultExtension(extension)?;
         dialog.SetFileName(&HSTRING::from(name))?;
         dialog.SetTitle(&HSTRING::from(title))?;
         Ok(dialog)
@@ -54,9 +69,14 @@ fn configured_dialog(name: &str, title: &str) -> windows::core::Result<IFileSave
 }
 
 /// Shows the dialog over `owner`. `None` when the user cancelled.
-fn show(owner: isize, name: &str, title: &str) -> windows::core::Result<Option<PathBuf>> {
+fn show(
+    owner: isize,
+    name: &str,
+    title: &str,
+    kind: Kind,
+) -> windows::core::Result<Option<PathBuf>> {
     let _apartment = Apartment::enter()?;
-    let dialog = configured_dialog(name, title)?;
+    let dialog = configured_dialog(name, title, kind)?;
     unsafe {
         if let Err(error) = dialog.Show(Some(HWND(owner as *mut _))) {
             return if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
@@ -74,14 +94,19 @@ fn show(owner: isize, name: &str, title: &str) -> windows::core::Result<Option<P
 
 /// The dialog on a dedicated single-threaded apartment, so a reused blocking worker's MTA is not inherited.
 /// Blocks until the user answers; run it away from the UI thread.
-pub fn choose_path(owner: isize, name: &str, title: &str) -> Result<Option<PathBuf>, String> {
+pub fn choose_path(
+    owner: isize,
+    name: &str,
+    title: &str,
+    kind: Kind,
+) -> Result<Option<PathBuf>, String> {
     let (send, receive) = mpsc::channel();
     let name = name.to_string();
     let title = title.to_string();
     std::thread::Builder::new()
         .name("delia-note-export".into())
         .spawn(move || {
-            let _ = send.send(show(owner, &name, &title).map_err(|e| e.to_string()));
+            let _ = send.send(show(owner, &name, &title, kind).map_err(|e| e.to_string()));
         })
         .map_err(|e| e.to_string())?;
     receive.recv().map_err(|e| e.to_string())?
@@ -106,7 +131,8 @@ mod tests {
     fn native_save_dialog_retains_overwrite_and_filesystem_checks() {
         let check = || {
             let _apartment = Apartment::enter().unwrap();
-            let dialog = configured_dialog("Synthetic call.md", "Export").unwrap();
+            let dialog =
+                configured_dialog("Synthetic call.md", "Export", super::Kind::Markdown).unwrap();
             unsafe {
                 let options = dialog.GetOptions().unwrap();
                 for flag in [FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_FORCEFILESYSTEM] {

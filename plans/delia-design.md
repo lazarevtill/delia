@@ -46,6 +46,7 @@ Non-goals:
 Anti-goals: Delia fails even if it works when any of these happens.
 - **Data leaves the computer beyond this list:**
   - The summary request goes only to the AI provider the user chose. It holds the transcript, the user's notes, the title, attendees and agenda. With a self-hosted endpoint, it stays on the user's own machines.
+  - A webhook the user saves (owner, 2026-11-17: Bluedot's paid features), only on a click: the call, as JSON or a Slack message, to that address alone.
   - Calendar reads (Windows), model downloads and the update check carry no call content.
   - If the user turns on the local MCP server, a connected client such as Claude Code can send call content to its own provider. Delia says so when the server is turned on.
 - **Telemetry** or analytics of any kind.

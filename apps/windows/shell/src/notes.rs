@@ -545,10 +545,15 @@ pub async fn notes_export(
         .and_then(|window| window.hwnd().ok())
         .map(|hwnd| hwnd.0 as isize)
         .unwrap_or(0);
+    // Fillers R2: the export leaves out the filler words while the switch is on.
+    let hide_fillers = state.settings.lock().unwrap().hide_fillers;
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(note) = notes.get(&id) else {
+        let Some(mut note) = notes.get(&id) else {
             return Err(s::notes_error_gone());
         };
+        if hide_fillers {
+            crate::fillers::tidy(&mut note);
+        }
         let labels = MarkdownLabels {
             transcript: &s::export_transcript(),
             minutes: &s::export_minutes(),
@@ -559,8 +564,13 @@ pub async fn notes_export(
             saved_summary(notes.store(), &id).map_err(|e| s::notes_error_export(&e.to_string()))?;
         let text = delia_core::markdown::markdown(&note, summary.as_deref(), &labels);
         let name = export_file_name(&note.title);
-        let chosen = export::choose_path(owner, &name, &s::notes_action_export())
-            .map_err(|e| s::notes_error_export(&e))?;
+        let chosen = export::choose_path(
+            owner,
+            &name,
+            &s::notes_action_export(),
+            export::Kind::Markdown,
+        )
+        .map_err(|e| s::notes_error_export(&e))?;
         export::write_selected(chosen, &text).map_err(|e| s::notes_error_export(&e))
     })
     .await

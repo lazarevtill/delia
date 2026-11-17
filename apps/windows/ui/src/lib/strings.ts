@@ -2084,4 +2084,214 @@ export const S = {
     const es = "{0} días";
     return fill(pick(en, ru, es), [a0]);
   },
+  settingsFillers(): string {
+    const en = "Hide filler words in transcripts";
+    const ru = "Скрывать слова-паразиты в расшифровках";
+    const es = "Ocultar muletillas en las transcripciones";
+    return pick(en, ru, es);
+  },
+  settingsFillersDetail(): string {
+    const en = "The transcript and its export leave out um, uh and the like; the saved transcript keeps them.";
+    const ru = "Расшифровка и её экспорт не показывают «э», «эм» и подобные слова; в сохранённой расшифровке они остаются.";
+    const es = "La transcripción y su exportación omiten «eh», «em» y similares; la transcripción guardada las conserva.";
+    return pick(en, ru, es);
+  },
+  webhookErrorKey(a0: string): string {
+    const en = "The webhook's address could not be saved or read: {0}";
+    const ru = "Не удалось сохранить или прочитать адрес вебхука: {0}";
+    const es = "No se pudo guardar o leer la dirección del webhook: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  webhookErrorUrl(a0: string): string {
+    const en = "This address can't be used ({0}): use https, or http only to this computer or your own network, with no name, password or # part.";
+    const ru = "Этот адрес не подходит ({0}): нужен https, а http только для этого компьютера или своей сети, без имени, пароля и части после #.";
+    const es = "Esta dirección no se puede usar ({0}): usa https, o http solo hacia esta computadora o tu propia red, sin nombre, contraseña ni parte con #.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  webhookErrorNone(): string {
+    const en = "Save a webhook address in Settings first.";
+    const ru = "Сначала сохраните адрес вебхука в настройках.";
+    const es = "Primero guarda una dirección de webhook en Configuración.";
+    return pick(en, ru, es);
+  },
+  webhookErrorStatus(a0: string): string {
+    const en = "The webhook answered with status {0}.";
+    const ru = "Вебхук ответил кодом {0}.";
+    const es = "El webhook respondió con el estado {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  webhookErrorSend(a0: string): string {
+    const en = "The webhook could not be reached ({0}).";
+    const ru = "Не удалось связаться с вебхуком ({0}).";
+    const es = "No se pudo contactar con el webhook ({0}).";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  webhookErrorChanged(): string {
+    const en = "The webhook changed in Settings after this page showed it, so nothing was sent. Check what it says now and send again.";
+    const ru = "Вебхук изменили в настройках после того, как страница его показала, поэтому ничего не отправлено. Проверьте, что указано сейчас, и отправьте снова.";
+    const es = "El webhook cambió en Configuración después de que esta página lo mostrara, así que no se envió nada. Revisa lo que dice ahora y vuelve a enviar.";
+    return pick(en, ru, es);
+  },
+  webhookErrorRead(a0: string): string {
+    const en = "The call's saved files could not be read, so nothing was sent: {0}";
+    const ru = "Не удалось прочитать сохранённые файлы звонка, поэтому ничего не отправлено: {0}";
+    const es = "No se pudieron leer los archivos guardados de la llamada, así que no se envió nada: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  webhookTestLine(): string {
+    const en = "Delia: this is a test from Settings.";
+    const ru = "Delia: это проверка из настроек.";
+    const es = "Delia: esta es una prueba desde Configuración.";
+    return pick(en, ru, es);
+  },
+  settingsWebhook(): string {
+    const en = "Webhook";
+    const ru = "Вебхук";
+    const es = "Webhook";
+    return pick(en, ru, es);
+  },
+  settingsWebhookDetail(): string {
+    const en = "Send a call to Zapier, Make, Slack or your own service, only when you click Send on its note. The address is kept in Credential Manager and never shown again.";
+    const ru = "Отправляйте звонок в Zapier, Make, Slack или свой сервис, только по кнопке в заметке. Адрес хранится в Credential Manager и больше не показывается.";
+    const es = "Envía una llamada a Zapier, Make, Slack o tu propio servicio, solo cuando hagas clic en Enviar en su nota. La dirección se guarda en el Administrador de credenciales y no se vuelve a mostrar.";
+    return pick(en, ru, es);
+  },
+  settingsWebhookUrl(): string {
+    const en = "Address";
+    const ru = "Адрес";
+    const es = "Dirección";
+    return pick(en, ru, es);
+  },
+  settingsWebhookFormat(): string {
+    const en = "Format";
+    const ru = "Формат";
+    const es = "Formato";
+    return pick(en, ru, es);
+  },
+  settingsWebhookJson(): string {
+    const en = "JSON (Zapier, Make or your own service)";
+    const ru = "JSON (Zapier, Make или свой сервис)";
+    const es = "JSON (Zapier, Make o tu propio servicio)";
+    return pick(en, ru, es);
+  },
+  settingsWebhookSlack(): string {
+    const en = "Slack message";
+    const ru = "Сообщение Slack";
+    const es = "Mensaje de Slack";
+    return pick(en, ru, es);
+  },
+  settingsWebhookSave(): string {
+    const en = "Save";
+    const ru = "Сохранить";
+    const es = "Guardar";
+    return pick(en, ru, es);
+  },
+  settingsWebhookSaved(a0: string): string {
+    const en = "Sends to {0}.";
+    const ru = "Отправляет на {0}.";
+    const es = "Envía a {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  settingsWebhookNone(): string {
+    const en = "No address saved.";
+    const ru = "Адрес не сохранён.";
+    const es = "No hay dirección guardada.";
+    return pick(en, ru, es);
+  },
+  settingsWebhookTest(): string {
+    const en = "Test";
+    const ru = "Проверить";
+    const es = "Probar";
+    return pick(en, ru, es);
+  },
+  settingsWebhookTested(): string {
+    const en = "The webhook took the test.";
+    const ru = "Вебхук принял проверку.";
+    const es = "El webhook aceptó la prueba.";
+    return pick(en, ru, es);
+  },
+  settingsWebhookRemove(): string {
+    const en = "Remove";
+    const ru = "Удалить";
+    const es = "Quitar";
+    return pick(en, ru, es);
+  },
+  notesWebhook(): string {
+    const en = "Send to webhook";
+    const ru = "Отправить в вебхук";
+    const es = "Enviar al webhook";
+    return pick(en, ru, es);
+  },
+  notesWebhookSends(a0: string): string {
+    const en = "Sends the title, start, length, people, agenda, your notes, summary and transcript to {0}.";
+    const ru = "Отправит заголовок, начало, длительность, участников, повестку, ваши заметки, резюме и расшифровку на {0}.";
+    const es = "Envía el título, el inicio, la duración, las personas, la agenda, tus notas, el resumen y la transcripción a {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  notesWebhookSendsSlack(a0: string): string {
+    const en = "Sends the title, start, length and summary to {0}.";
+    const ru = "Отправит заголовок, начало, длительность и резюме на {0}.";
+    const es = "Envía el título, el inicio, la duración y el resumen a {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  notesWebhookSent(): string {
+    const en = "Sent.";
+    const ru = "Отправлено.";
+    const es = "Enviado.";
+    return pick(en, ru, es);
+  },
+  playbackPlayer(): string {
+    const en = "Recording";
+    const ru = "Запись";
+    const es = "Grabación";
+    return pick(en, ru, es);
+  },
+  playbackSpeed(): string {
+    const en = "Speed";
+    const ru = "Скорость";
+    const es = "Velocidad";
+    return pick(en, ru, es);
+  },
+  playbackSeek(a0: string): string {
+    const en = "Play from {0}";
+    const ru = "Воспроизвести с {0}";
+    const es = "Reproducir desde {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  playbackPlaySpeaker(a0: string): string {
+    const en = "Play {0}'s lines";
+    const ru = "Прослушать реплики: {0}";
+    const es = "Reproducir lo que dijo {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  playbackClip(): string {
+    const en = "Save clip";
+    const ru = "Сохранить фрагмент";
+    const es = "Guardar clip";
+    return pick(en, ru, es);
+  },
+  playbackClipSelect(): string {
+    const en = "Select lines of the transcript, then save them as a clip.";
+    const ru = "Выделите строки расшифровки, затем сохраните их как фрагмент.";
+    const es = "Selecciona líneas de la transcripción y guárdalas como clip.";
+    return pick(en, ru, es);
+  },
+  playbackClipSaved(a0: string): string {
+    const en = "Clip saved to {0}";
+    const ru = "Фрагмент сохранён: {0}";
+    const es = "Clip guardado en {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  playbackClipFailed(a0: string): string {
+    const en = "The clip could not be saved: {0}";
+    const ru = "Не удалось сохранить фрагмент: {0}";
+    const es = "No se pudo guardar el clip: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  playbackGone(): string {
+    const en = "This call's recording is no longer kept.";
+    const ru = "Запись этого звонка больше не хранится.";
+    const es = "La grabación de esta llamada ya no se conserva.";
+    return pick(en, ru, es);
+  },
 };
