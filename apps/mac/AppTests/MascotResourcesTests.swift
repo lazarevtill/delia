@@ -49,6 +49,7 @@ private func bundle(without: String? = nil, editing file: String? = nil, _ old: 
         try bundle(editing: "presence.json", "\"springResponseMs\": 500", "\"springResponseMs\": 0.5"),
         try bundle(editing: "presence.json", "\"recordingOpenHeightPoints\": 204", "\"recordingOpenHeightPoints\": 100"),
         try bundle(editing: "presence.json", "\"island\": {", "\"islands\": {"),
+        try bundle(editing: "presence.json", "\"meterHeightPoints\": 3", "\"meterHeightPoints\": 0"),
     ]
     for fault in faults {
         #expect(throws: StartupFailure.checkConfiguration, "\(fault.bundleURL.lastPathComponent)") { try MascotResources.load(fault) }

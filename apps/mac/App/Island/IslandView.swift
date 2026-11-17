@@ -144,8 +144,8 @@ struct IslandView: View {
                     Text(S.recordStart())
                 }
             }
-            .buttonStyle(IslandCapsule(primary: true, strong: strong))
-            Button(S.trayOpen()) { island.actions.open(nil) }.buttonStyle(IslandCapsule(primary: false, strong: strong))
+            .buttonStyle(IslandCapsule(primary: true, strong: strong, sizes: sizes))
+            Button(S.trayOpen()) { island.actions.open(nil) }.buttonStyle(IslandCapsule(primary: false, strong: strong, sizes: sizes))
         }
         microphone.font(.system(size: 11)).foregroundStyle(secondary)
     }
@@ -172,6 +172,7 @@ struct IslandView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(S.captureSourceState(name, state)).font(.system(size: 11)).foregroundStyle(secondary).lineLimit(1).minimumScaleFactor(0.8)
                         LevelBar(level: r.paused ? 0 : Double(source.level), name: name)
+                            .frame(width: sizes.meterWidthPoints, height: sizes.meterHeightPoints)
                         ForEach(source.info.warnings, id: \.self) {
                             Text(warningText($0, source: source.info.kind)).font(.system(size: 10)).foregroundStyle(secondary).lineLimit(2)
                         }
@@ -181,9 +182,9 @@ struct IslandView: View {
         }
         Spacer(minLength: 0)
         HStack(spacing: 6) {
-            Button(S.recordStop()) { island.actions.stop() }.buttonStyle(IslandCapsule(primary: true, strong: strong))
-            Button(r.paused ? S.recordResume() : S.recordPause()) { island.togglePause() }.buttonStyle(IslandCapsule(primary: false, strong: strong))
-            Button(S.islandOpen()) { island.actions.open(r.noteID) }.buttonStyle(IslandCapsule(primary: false, strong: strong))
+            Button(S.recordStop()) { island.actions.stop() }.buttonStyle(IslandCapsule(primary: true, strong: strong, sizes: sizes))
+            Button(r.paused ? S.recordResume() : S.recordPause()) { island.togglePause() }.buttonStyle(IslandCapsule(primary: false, strong: strong, sizes: sizes))
+            Button(S.islandOpen()) { island.actions.open(r.noteID) }.buttonStyle(IslandCapsule(primary: false, strong: strong, sizes: sizes))
         }
         .layoutPriority(1)
     }
@@ -191,7 +192,7 @@ struct IslandView: View {
     /// Notes ready: Open note opens the note and returns the island to rest.
     @ViewBuilder private func readyCard(_ id: String) -> some View {
         title(S.appName(), S.islandNotesReady())
-        Button(S.islandOpen()) { island.actions.open(id); island.hide() }.buttonStyle(IslandCapsule(primary: true, strong: strong))
+        Button(S.islandOpen()) { island.actions.open(id); island.hide() }.buttonStyle(IslandCapsule(primary: true, strong: strong, sizes: sizes))
     }
 
     private func mascot(_ size: Double, glow: Bool = false) -> some View {
@@ -244,11 +245,12 @@ struct IslandShape: Shape {
 private struct IslandCapsule: ButtonStyle {
     let primary: Bool
     let strong: Bool
+    let sizes: IslandSizes
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
             .foregroundStyle(primary ? Color.black : .white)
-            .padding(.horizontal, 12).padding(.vertical, 7)
+            .padding(.horizontal, sizes.capsuleHorizontalPoints).padding(.vertical, sizes.capsuleVerticalPoints)
             .background(Capsule().fill(primary ? Color.white : Color.white.opacity(0.12)).opacity(configuration.isPressed ? 0.7 : 1))
             .overlay { if strong && !primary { Capsule().strokeBorder(Color.white.opacity(0.7), lineWidth: 1) } }
             .contentShape(Capsule())
@@ -264,7 +266,6 @@ private struct LevelBar: View {
             .overlay(alignment: .leading) {
                 GeometryReader { g in Capsule().fill(Color.white).frame(width: g.size.width * min(1, max(0, level))) }
             }
-            .frame(width: 64, height: 3)
             .accessibilityRepresentation { ProgressView(value: min(1, max(0, level)), total: 1).accessibilityLabel(name) }
     }
 }

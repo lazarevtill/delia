@@ -43,9 +43,12 @@ struct IslandSizes: Decodable, Sendable, Equatable {
     let cardMascotPoints, cardCornerPoints, cardPaddingPoints: Double
     /// The card's margin inside the open island, at its sides and bottom.
     let cardInsetPoints: Double
+    /// Each capsule's padding around its label, and each source's level meter.
+    let capsuleHorizontalPoints, capsuleVerticalPoints, meterWidthPoints, meterHeightPoints: Double
     var valid: Bool {
         let sizes = [peekSidePoints, compactSidePoints, pillGapPoints, pillHeightPoints, openWidthPoints, openHeightPoints, recordingOpenHeightPoints,
-                     earPoints, cornerPoints, openCornerPoints, cardMascotPoints, cardCornerPoints, cardPaddingPoints, cardInsetPoints]
+                     earPoints, cornerPoints, openCornerPoints, cardMascotPoints, cardCornerPoints, cardPaddingPoints, cardInsetPoints,
+                     capsuleHorizontalPoints, capsuleVerticalPoints, meterWidthPoints, meterHeightPoints]
         return sizes.allSatisfy { $0 > 0 } && springResponseMs > 0 && springDamping > 0 && springDamping <= 1
             && peekSidePoints <= compactSidePoints && recordingOpenHeightPoints >= openHeightPoints
     }

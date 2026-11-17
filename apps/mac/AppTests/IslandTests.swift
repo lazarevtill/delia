@@ -11,7 +11,8 @@ private let plain = ScreenInfo(id: 2, frame: CGRect(x: 1512, y: 0, width: 2560, 
 private let sizes = IslandSizes(peekSidePoints: 38, compactSidePoints: 76, pillGapPoints: 8, pillHeightPoints: 24, openWidthPoints: 460,
                                 openHeightPoints: 166, recordingOpenHeightPoints: 196, earPoints: 14, cornerPoints: 14, openCornerPoints: 22,
                                 springResponseMs: 500, springDamping: 0.72, cardMascotPoints: 56, cardCornerPoints: 20, cardPaddingPoints: 16,
-                                cardInsetPoints: 10)
+                                cardInsetPoints: 10, capsuleHorizontalPoints: 12, capsuleVerticalPoints: 7, meterWidthPoints: 64,
+                                meterHeightPoints: 3)
 private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMinMs: 5000, blinkMaxMs: 8000, blinkMs: 120, readySpinMs: 1,
                                       readyCheckMs: 2, readyHideMs: 40, hoverCardTransitionMs: 150, readyFadeMs: 600, mascotPoints: 24,
                                       island: sizes)
