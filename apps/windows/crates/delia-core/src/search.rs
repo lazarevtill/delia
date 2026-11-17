@@ -65,9 +65,19 @@ pub fn found(
 /// R1: the line, trimmed, when it holds a word, cut to `max` characters around its first word that matches.
 fn snippet(line: &str, words: &[String], max: usize) -> Option<String> {
     let line = line.trim();
+    // A line without a word is passed over at once, so a long line costs one fold, not one per character.
+    let folded = fold(line);
+    if !words.iter().any(|w| folded.contains(w.as_str())) {
+        return None;
+    }
     let chars: Vec<char> = line.chars().collect();
-    let first =
-        (0..chars.len()).find(|&i| words.iter().any(|w| starts_with_word(&chars[i..], w)))?;
+    // Each place folds only as many characters as the longest word has, and one more, which settles a final sigma.
+    let reach = words.iter().map(|w| w.chars().count()).max().unwrap_or(0) + 1;
+    let first = (0..chars.len()).find(|&i| {
+        let window: String = chars[i..chars.len().min(i + reach)].iter().collect();
+        let window = fold(&window);
+        words.iter().any(|w| window.starts_with(w.as_str()))
+    })?;
     if chars.len() <= max {
         return Some(line.to_string());
     }
@@ -82,11 +92,6 @@ fn snippet(line: &str, words: &[String], max: usize) -> Option<String> {
         out.push('…');
     }
     Some(out)
-}
-
-/// Whether `chars`, the rest of a line, start with `word`, which `fold` gave, once folded whole as the line is.
-fn starts_with_word(chars: &[char], word: &str) -> bool {
-    fold(&chars.iter().collect::<String>()).starts_with(word)
 }
 
 /// R2: the Notes page's filters: a person and the first and last day, each optional.
