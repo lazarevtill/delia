@@ -314,7 +314,10 @@
             <button type="button" bind:this={trashButton} onclick={() => trash(detail.id)} aria-disabled={pending}>
               {S.noteRecycle()}
             </button>
-            <button type="button" onclick={() => (trashing = null)}>{S.noteCancel()}</button>
+            <!-- Once the move is asked for it cannot be taken back, so Cancel waits with the rest. -->
+            <button type="button" onclick={() => pending || (trashing = null)} aria-disabled={pending}>
+              {S.noteCancel()}
+            </button>
           </div>
         {:else}
           <div class="trash">

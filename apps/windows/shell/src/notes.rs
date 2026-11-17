@@ -441,9 +441,13 @@ pub async fn notes_retranscribe(state: State<'_, NotesState>, id: String) -> Res
 /// Note R17: moves the note's folder to the Recycle Bin; refused while it records, is being transcribed or has a summary
 /// run going. A move that fails deletes nothing.
 #[tauri::command]
-pub async fn notes_trash(state: State<'_, NotesState>, id: String) -> Result<(), String> {
+pub async fn notes_trash(
+    app: AppHandle,
+    state: State<'_, NotesState>,
+    id: String,
+) -> Result<(), String> {
     let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || {
+    let moved = tauri::async_runtime::spawn_blocking(move || {
         let Some(moved) =
             crate::summary_run::unless_running(&id, || notes.trash(&id, crate::recycle::recycle))
         else {
@@ -463,7 +467,11 @@ pub async fn notes_trash(state: State<'_, NotesState>, id: String) -> Result<(),
         })
     })
     .await
-    .map_err(join_error)?
+    .map_err(join_error)?;
+    if moved.is_ok() {
+        crate::tray::note_gone(&app);
+    }
+    moved
 }
 
 /// The Markdown export (note R9): ask where with the Save As dialog, which confirms before overwriting; cancelling
