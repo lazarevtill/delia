@@ -294,6 +294,9 @@ pub enum FlowError {
     Listen,
     /// A token request gave no token, or a sign-in's gave no refresh token (`Invalid`).
     Token(TokenError),
+    /// A sign-in's answer had no refresh token, and the revoke of its access token failed: the grant may stay at
+    /// Google.
+    Unrevoked,
     /// A read whose access token Google no longer takes.
     Unauthorized,
     /// Any other status of a read or a revoke.
@@ -318,6 +321,7 @@ impl FlowError {
             FlowError::Browser => "browser",
             FlowError::Listen => "listen",
             FlowError::Token(e) => e.code(),
+            FlowError::Unrevoked => "unrevoked",
             FlowError::Unauthorized => "unauthorized",
             FlowError::Status(_) => "status",
             FlowError::Invalid => "invalid",
@@ -410,8 +414,10 @@ pub fn sign_in(
     )?;
     if token.refresh.is_none() {
         // A grant Delia cannot keep is ended at Google too; revoking its access token ends the grant.
-        let _ = revoke(google, &token.access);
-        return Err(FlowError::Token(TokenError::Invalid));
+        return Err(match revoke(google, &token.access) {
+            Ok(()) => FlowError::Token(TokenError::Invalid),
+            Err(_) => FlowError::Unrevoked,
+        });
     }
     Ok(token)
 }
@@ -975,6 +981,19 @@ mod tests {
         assert_eq!(seen.len(), 2);
         assert_eq!(seen[1].target, "/revoke");
         assert_eq!(seen[1].body, revoke_form("ya29.tok"));
+
+        // A revoke that fails says so.
+        let (endpoints, _) = fake_google(|path| match path {
+            "/token" => reply("200 OK", r#"{"access_token":"ya29.tok","expires_in":3599}"#),
+            _ => reply("503 Service Unavailable", ""),
+        });
+        let google = Google {
+            endpoints: &endpoints,
+            ..google
+        };
+        let (open, _answers) = browser(vec![Visit::Get("/?code=c1&state={state}".into())]);
+        let result = sign_in(&google, &RANDOM, &AtomicBool::new(false), &PAGES, open);
+        assert_eq!(result.unwrap_err(), FlowError::Unrevoked);
     }
 
     // spec: calendar R7
