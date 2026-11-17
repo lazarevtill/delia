@@ -613,7 +613,9 @@ mod tests {
         let read = |budget: &str, days: &str| {
             std::fs::write(
                 &file,
-                format!("{{\"version\": 1, \"audioBudgetGb\": {budget}, \"keepAudioDays\": {days}}}"),
+                format!(
+                    "{{\"version\": 1, \"audioBudgetGb\": {budget}, \"keepAudioDays\": {days}}}"
+                ),
             )
             .unwrap();
             let settings = load_settings(&dir);

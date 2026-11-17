@@ -73,7 +73,7 @@ pub fn retention_set(
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, GIB, budget};
+    use super::{GIB, RETENTION, budget};
     use delia_store::settings::Settings;
 
     // spec: recording R43
