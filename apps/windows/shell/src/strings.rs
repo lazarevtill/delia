@@ -900,6 +900,42 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn summary_error_no_engine() -> String {
+        let en = "Choose a summary engine in Settings first.";
+        let ru = "Сначала выберите сервис для резюме в настройках.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_running() -> String {
+        let en = "This note's summary is being written already.";
+        let ru = "Резюме этой заметки уже пишется.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_newer() -> String {
+        let en = "A newer Delia wrote this note's summary; this one leaves it as it is.";
+        let ru = "Резюме этой заметки записала более новая Delia; эта его не трогает.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_nothing() -> String {
+        let en = "This note has no transcript or notes to summarize.";
+        let ru = "В этой заметке нет ни расшифровки, ни заметок для резюме.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_too_long() -> String {
+        let en = "This call is too long for this engine, even read in parts.";
+        let ru = "Этот звонок слишком длинный для этого сервиса даже по частям.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_changed() -> String {
+        let en = "The note changed while the summary was written. Write it again.";
+        let ru = "Заметка изменилась, пока писалось резюме. Напишите его заново.";
+        pick(en, ru).to_string()
+    }
+
     pub fn summary_url_invalid() -> String {
         let en = "Enter the engine's address, such as https://api.example.com/v1.";
         let ru = "Введите адрес сервиса, например https://api.example.com/v1.";

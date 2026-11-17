@@ -1,0 +1,605 @@
+// Spec: docs/specs/summary.md
+//! A note's summary and follow-ups (R14, R15): written on a click only, for a ready note, one at a time per note, by the
+//! engine the user chose, with a long transcript read in parts that a Cancel stops between requests, and saved in the
+//! note's summary file only while the note is still as it was read.
+
+use crate::credentials;
+use crate::notes::NotesState;
+use crate::strings::s;
+use crate::summary::{self, Engine};
+use delia_core::log::log;
+use delia_core::note::{Note, NoteStatus};
+use delia_core::summary::{Input, Labels, Line, Plan, PlanError, Prompt, from_parts, plan};
+use delia_store::notes::NoteStore;
+use delia_store::summary_file::{Answer, Loaded, Summary, SummaryFile};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Instant;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+/// The prompt and `partShare` of `shared/config/summary.json`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Config {
+    part_share: f64,
+    prompt: PromptJson,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PromptJson {
+    system: String,
+    part_system: String,
+    labels: LabelsJson,
+    templates: Vec<Instructions>,
+    follow_ups: Vec<Instructions>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LabelsJson {
+    title: String,
+    my_notes: String,
+    summary: String,
+    transcript: String,
+    transcript_part: String,
+    part_notes: String,
+    part: String,
+}
+
+#[derive(Deserialize)]
+struct Instructions {
+    id: String,
+    instructions: String,
+}
+
+static CONFIG: LazyLock<Config> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../shared/config/summary.json"))
+        .expect("shared/config/summary.json is valid; a test parses it")
+});
+
+fn prompt() -> Prompt<'static> {
+    let p = &CONFIG.prompt;
+    Prompt {
+        system: &p.system,
+        part_system: &p.part_system,
+        labels: Labels {
+            title: &p.labels.title,
+            my_notes: &p.labels.my_notes,
+            summary: &p.labels.summary,
+            transcript: &p.labels.transcript,
+            transcript_part: &p.labels.transcript_part,
+            part_notes: &p.labels.part_notes,
+            part: &p.labels.part,
+        },
+    }
+}
+
+/// What a run writes: the summary with a template, or a follow-up's answer.
+#[derive(Clone)]
+enum Kind {
+    Summary(String),
+    FollowUp(String),
+}
+
+impl Kind {
+    /// The template's or follow-up's instructions; an id the config does not name is refused.
+    fn instructions(&self) -> Result<&'static str, String> {
+        let (list, id) = match self {
+            Kind::Summary(id) => (&CONFIG.prompt.templates, id),
+            Kind::FollowUp(id) => (&CONFIG.prompt.follow_ups, id),
+        };
+        list.iter()
+            .find(|i| &i.id == id)
+            .map(|i| i.instructions.as_str())
+            .ok_or_else(|| s::error_unexpected(id))
+    }
+
+    /// The name the page knows a run by: `summary`, or the follow-up's id.
+    fn name(&self) -> String {
+        match self {
+            Kind::Summary(_) => "summary".into(),
+            Kind::FollowUp(id) => id.clone(),
+        }
+    }
+}
+
+/// R14: the run of each note that has one, with its Cancel.
+struct Run {
+    kind: String,
+    cancel: Arc<AtomicBool>,
+}
+
+static RUNS: LazyLock<Mutex<HashMap<String, Run>>> = LazyLock::new(Mutex::default);
+/// R14: why a note's last run wrote nothing, until its next run starts; memory only.
+static FAILED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+
+/// A note's summary file as the page shows it, with the run in progress and the last failure.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryView {
+    summary: Option<Summary>,
+    follow_ups: BTreeMap<String, Answer>,
+    running: Option<String>,
+    failure: Option<String>,
+    newer: bool,
+}
+
+/// R10, R11, R14: the note's summary and follow-up answers, what is being written and why the last run wrote nothing.
+#[tauri::command(async)]
+pub fn notes_summary(state: State<NotesState>, id: String) -> Result<SummaryView, String> {
+    let store =
+        NoteStore::open(&state.data_dir).map_err(|e| s::error_unexpected(&e.to_string()))?;
+    let loaded = store
+        .load_summary(&id)
+        .map_err(|e| s::error_unexpected(&e.to_string()))?;
+    let newer = loaded == Loaded::Newer;
+    let file = match loaded {
+        Loaded::File(file) => file,
+        _ => SummaryFile::default(),
+    };
+    Ok(SummaryView {
+        summary: file.summary,
+        follow_ups: file.follow_ups,
+        running: RUNS.lock().unwrap().get(&id).map(|r| r.kind.clone()),
+        failure: FAILED.lock().unwrap().get(&id).cloned(),
+        newer,
+    })
+}
+
+/// R14: writes the note's summary with the template `template`.
+#[tauri::command(async)]
+pub fn notes_summarize(
+    app: AppHandle,
+    state: State<NotesState>,
+    id: String,
+    template: String,
+) -> Result<(), String> {
+    start(&app, &state, id, Kind::Summary(template))
+}
+
+/// R15: writes the follow-up `kind` of the note.
+#[tauri::command(async)]
+pub fn notes_follow_up(
+    app: AppHandle,
+    state: State<NotesState>,
+    id: String,
+    kind: String,
+) -> Result<(), String> {
+    start(&app, &state, id, Kind::FollowUp(kind))
+}
+
+/// R14: stops the note's run after the request it is waiting for; that answer and every later one are not saved.
+#[tauri::command(async)]
+pub fn notes_summary_cancel(id: String) {
+    if let Some(run) = RUNS.lock().unwrap().get(&id) {
+        run.cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+/// R14, R15: checks everything a run needs, takes the note's slot and starts the run; the page hears
+/// `summary-changed` when it ends.
+fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<(), String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let Some(engine_id) = settings.summary_engine.clone() else {
+        return Err(s::summary_error_no_engine());
+    };
+    let engine = summary::engine(&settings, &engine_id)?;
+    let instructions = kind.instructions()?;
+    let note = state.notes.get(&id).ok_or_else(s::notes_error_gone)?;
+    if note.status != NoteStatus::Ready {
+        return Err(s::notes_error_changed());
+    }
+    let store =
+        NoteStore::open(&state.data_dir).map_err(|e| s::error_unexpected(&e.to_string()))?;
+    let summary_text = match store
+        .load_summary(&id)
+        .map_err(|e| s::error_unexpected(&e.to_string()))?
+    {
+        Loaded::Newer => return Err(s::summary_error_newer()),
+        Loaded::File(file) => file.summary.map(|s| s.text),
+        Loaded::None => None,
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut runs = RUNS.lock().unwrap();
+        if runs.contains_key(&id) {
+            return Err(s::summary_error_running());
+        }
+        runs.insert(
+            id.clone(),
+            Run {
+                kind: kind.name(),
+                cancel: Arc::clone(&cancel),
+            },
+        );
+    }
+    FAILED.lock().unwrap().remove(&id);
+    let worker = app.clone();
+    let started = std::thread::Builder::new()
+        .name("delia-summary".into())
+        .spawn({
+            let id = id.clone();
+            move || {
+                let began = Instant::now();
+                let key = credentials::read(&credentials::target(engine.preset_id()))
+                    .map_err(|e| ("keyRead", s::summary_error_key(&e.to_string())));
+                let outcome = key.and_then(|key| {
+                    run(
+                        &engine,
+                        key.as_ref(),
+                        &note,
+                        summary_text.as_deref(),
+                        instructions,
+                        &cancel,
+                    )
+                });
+                finish(&worker, &id, &kind, &engine, &note, outcome, began);
+            }
+        });
+    if started.is_err() {
+        RUNS.lock().unwrap().remove(&id);
+        return Err(s::error_unexpected("the summary could not start"));
+    }
+    let _ = app.emit("summary-changed", &id);
+    Ok(())
+}
+
+/// R1 to R3, R14: the note's requests, in order, and the last answer; a Cancel between requests ends it.
+fn run(
+    engine: &Engine,
+    key: Option<&credentials::Saved>,
+    note: &Note,
+    summary_text: Option<&str>,
+    instructions: &str,
+    cancel: &AtomicBool,
+) -> Result<String, (&'static str, String)> {
+    let input = Input {
+        title: &note.title,
+        my_notes: &note.my_notes,
+        lines: note
+            .lines
+            .iter()
+            .map(|line| Line {
+                speaker: note
+                    .speakers
+                    .iter()
+                    .find(|s| s.id == line.speaker)
+                    .map_or(line.speaker.as_str(), |s| s.name.as_str()),
+                start_ms: line.start_ms,
+                text: &line.text,
+            })
+            .collect(),
+        summary: summary_text,
+    };
+    let prompt = prompt();
+    let max_chars = engine.max_request_chars();
+    let planned =
+        plan(&prompt, &input, instructions, max_chars, CONFIG.part_share).map_err(plan_words)?;
+    let request = match planned {
+        Plan::Single(request) => request,
+        Plan::Parts(parts) => {
+            let mut answers = Vec::with_capacity(parts.len());
+            for part in &parts {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(("cancelled", String::new()));
+                }
+                answers.push(summary::ask(engine, key, &part.system, &part.user)?);
+            }
+            from_parts(&prompt, &input, instructions, &answers, max_chars).map_err(plan_words)?
+        }
+    };
+    if cancel.load(Ordering::SeqCst) {
+        return Err(("cancelled", String::new()));
+    }
+    let text = summary::ask(engine, key, &request.system, &request.user)?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err(("cancelled", String::new()));
+    }
+    Ok(text)
+}
+
+fn plan_words(error: PlanError) -> (&'static str, String) {
+    match error {
+        PlanError::Nothing => ("nothing", s::summary_error_nothing()),
+        PlanError::TooLong => ("tooLong", s::summary_error_too_long()),
+    }
+}
+
+/// R14, R15: saves the answer, but only while the note is still ready with the transcript and notes it was read with;
+/// otherwise, and on a failure, the note keeps what it had and the page learns why. The note's slot is freed last.
+fn finish(
+    app: &AppHandle,
+    id: &str,
+    kind: &Kind,
+    engine: &Engine,
+    before: &Note,
+    outcome: Result<String, (&'static str, String)>,
+    began: Instant,
+) {
+    let state = app.state::<NotesState>();
+    let failure = match outcome {
+        Ok(text) => {
+            if unchanged(before, state.notes.get(id).as_ref()) {
+                save(&state, id, kind, engine, text).err()
+            } else {
+                Some(s::summary_error_changed())
+            }
+        }
+        Err(("cancelled", _)) => None,
+        Err((code, words)) => {
+            log("a summary run failed", &[("code", &code)]);
+            Some(words)
+        }
+    };
+    match &failure {
+        Some(words) => {
+            FAILED.lock().unwrap().insert(id.to_string(), words.clone());
+        }
+        None => log("a summary run ended", &[("duration", &began.elapsed())]),
+    }
+    RUNS.lock().unwrap().remove(id);
+    let _ = app.emit("summary-changed", id);
+}
+
+/// R14: whether the note is still what the run read: ready, with the same title, My notes and transcript.
+fn unchanged(before: &Note, now: Option<&Note>) -> bool {
+    now.is_some_and(|n| {
+        n.status == NoteStatus::Ready
+            && n.lines == before.lines
+            && n.my_notes == before.my_notes
+            && n.title == before.title
+    })
+}
+
+/// R10, R15: the summary replaces the note's summary, a follow-up its earlier answer of that kind; the rest stays.
+fn save(
+    state: &NotesState,
+    id: &str,
+    kind: &Kind,
+    engine: &Engine,
+    text: String,
+) -> Result<(), String> {
+    let store =
+        NoteStore::open(&state.data_dir).map_err(|e| s::error_unexpected(&e.to_string()))?;
+    let mut file = match store
+        .load_summary(id)
+        .map_err(|e| s::error_unexpected(&e.to_string()))?
+    {
+        Loaded::File(file) => file,
+        Loaded::None => SummaryFile::default(),
+        Loaded::Newer => return Err(s::summary_error_newer()),
+    };
+    let created_ms = delia_store::now_ms();
+    match kind {
+        Kind::Summary(template) => {
+            file.summary = Some(Summary {
+                text,
+                template: template.clone(),
+                preset: engine.preset_id().to_string(),
+                model: engine.model().to_string(),
+                created_ms,
+            });
+        }
+        Kind::FollowUp(follow_up) => {
+            file.follow_ups.insert(
+                follow_up.clone(),
+                Answer {
+                    text,
+                    preset: engine.preset_id().to_string(),
+                    model: engine.model().to_string(),
+                    created_ms,
+                },
+            );
+        }
+    }
+    store
+        .save_summary(id, &file)
+        .map_err(|e| s::notes_error_save_failed(&e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CONFIG, Kind, run, unchanged};
+    use crate::summary::{edited, engine};
+    use delia_core::note::{Language, Line, Note, NoteStatus, Speaker};
+    use delia_store::settings::Settings;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::mpsc;
+
+    fn note(lines: usize, text: &str) -> Note {
+        Note {
+            id: "1763380800000".into(),
+            title: "Release planning".into(),
+            start_ms: 1_763_380_800_000,
+            end_ms: Some(1_763_380_860_000),
+            start_local: "2026-11-17 12:00".into(),
+            status: NoteStatus::Ready,
+            language: Language::Auto,
+            error: None,
+            my_notes: "Ship Friday".into(),
+            sources: Vec::new(),
+            speakers: vec![Speaker {
+                id: "me".into(),
+                name: "Me".into(),
+                color: 0,
+                is_me: true,
+                voice_print: None,
+            }],
+            lines: (0..lines)
+                .map(|i| Line {
+                    id: format!("l{i}"),
+                    speaker: "me".into(),
+                    start_ms: i as u64 * 1000,
+                    end_ms: i as u64 * 1000 + 500,
+                    text: text.into(),
+                })
+                .collect(),
+        }
+    }
+
+    /// A fake engine on 127.0.0.1 that answers every request with the text `answer` and reports each user text.
+    fn engine_answering(answer: &'static str) -> (String, mpsc::Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut sent = vec![0; length];
+                reader.read_exact(&mut sent).unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&sent).unwrap();
+                let _ = tx.send(body["messages"][1]["content"].as_str().unwrap().to_string());
+                let reply = serde_json::json!({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]})
+                    .to_string();
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    reply.len()
+                );
+                let _ = stream.write_all((head + &reply).as_bytes());
+            }
+        });
+        (url, rx)
+    }
+
+    fn local(url: &str) -> crate::summary::Engine {
+        let (settings, _) = edited(
+            &Settings::default(),
+            "custom",
+            &format!("{url}/v1"),
+            "local",
+        )
+        .unwrap();
+        engine(&settings, "custom").unwrap()
+    }
+
+    // spec: summary R14
+    #[test]
+    fn a_note_is_summarized_in_one_request_with_its_notes_and_transcript() {
+        let (url, sent) = engine_answering("## Summary\nShip on Friday.");
+        let general = Kind::Summary("general".into()).instructions().unwrap();
+        let text = run(
+            &local(&url),
+            None,
+            &note(2, "Let's ship."),
+            None,
+            general,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(text, Ok("## Summary\nShip on Friday.".to_string()));
+        let user = sent.recv().unwrap();
+        assert!(user.contains("My notes:\nShip Friday"), "{user}");
+        assert!(user.contains("Me (0:01): Let's ship."), "{user}");
+        assert!(sent.try_recv().is_err(), "one request");
+    }
+
+    // spec: summary R3 R14
+    #[test]
+    fn a_long_call_is_read_in_parts_then_summarized_from_their_notes() {
+        let (url, sent) = engine_answering("notes");
+        let general = Kind::Summary("general".into()).instructions().unwrap();
+        // About 30,000 characters of transcript, over the custom engine's 24,000.
+        let long = note(300, &"word ".repeat(19));
+        let text = run(
+            &local(&url),
+            None,
+            &long,
+            None,
+            general,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(text, Ok("notes".to_string()));
+        let users: Vec<String> = sent.try_iter().collect();
+        assert!(
+            users.len() >= 3,
+            "two parts and the last request: {}",
+            users.len()
+        );
+        assert!(users[0].contains("Transcript, part 1 of"), "{}", users[0]);
+        assert!(
+            users
+                .last()
+                .unwrap()
+                .contains("Notes on the transcript, part by part")
+        );
+    }
+
+    // spec: summary R14
+    #[test]
+    fn a_cancelled_run_sends_nothing_more_and_saves_nothing() {
+        let (url, sent) = engine_answering("notes");
+        let general = Kind::Summary("general".into()).instructions().unwrap();
+        let text = run(
+            &local(&url),
+            None,
+            &note(300, &"word ".repeat(19)),
+            None,
+            general,
+            &AtomicBool::new(true),
+        );
+        assert_eq!(text.map_err(|(code, _)| code), Err("cancelled"));
+        assert!(sent.try_recv().is_err(), "no request");
+    }
+
+    // spec: summary R15
+    #[test]
+    fn a_follow_up_carries_the_notes_summary() {
+        let (url, sent) = engine_answering("- [ ] Me: send the build");
+        let actions = Kind::FollowUp("actions".into()).instructions().unwrap();
+        let text = run(
+            &local(&url),
+            None,
+            &note(1, "Send it."),
+            Some("Ship on Friday."),
+            actions,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(text, Ok("- [ ] Me: send the build".to_string()));
+        assert!(sent.recv().unwrap().contains("Summary:\nShip on Friday."));
+    }
+
+    // spec: summary R14
+    #[test]
+    fn an_answer_is_saved_only_while_the_note_is_still_as_it_was_read() {
+        let before = note(2, "Let's ship.");
+        assert!(unchanged(&before, Some(&before.clone())));
+        let mut retranscribed = before.clone();
+        retranscribed.lines[0].text = "Let us ship.".into();
+        assert!(!unchanged(&before, Some(&retranscribed)));
+        let mut typed = before.clone();
+        typed.my_notes.push_str(" and Monday");
+        assert!(!unchanged(&before, Some(&typed)));
+        let mut processing = before.clone();
+        processing.status = NoteStatus::Processing;
+        assert!(!unchanged(&before, Some(&processing)));
+        assert!(!unchanged(&before, None), "a deleted note");
+    }
+
+    // spec: summary R14 R15
+    #[test]
+    fn a_run_takes_only_a_template_or_follow_up_the_config_names() {
+        assert!(Kind::Summary("general".into()).instructions().is_ok());
+        assert!(Kind::FollowUp("email".into()).instructions().is_ok());
+        assert!(Kind::Summary("email".into()).instructions().is_err());
+        assert!(Kind::FollowUp("general".into()).instructions().is_err());
+        assert_eq!(Kind::Summary("standup".into()).name(), "summary");
+        assert_eq!(Kind::FollowUp("actions".into()).name(), "actions");
+        assert!(CONFIG.part_share > 0.0 && CONFIG.part_share < 1.0);
+    }
+}

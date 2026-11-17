@@ -200,10 +200,14 @@ The window talks to the recorder, the notes and the settings through these comma
 | `summary_engine_choose(engine)` | Saves the engine summaries go to, or null (R12). |
 | `summary_engine_edit(id, baseUrl, model)` | Saves an engine's base URL and model; a refused base URL is refused in words, and a new host removes the engine's key first (R12). |
 | `summary_check(id)` | Sends the engine the fixed check line and returns its answer, or refuses with why there is none (R13). |
+| `notes_summary(id)` | The note's summary file and its run, `{"summary", "followUps", "running", "failure", "newer"}`: the summary and each follow-up's answer, the run in progress (`summary` or a follow-up's id) or null, why the last run wrote nothing or null, and whether a newer version wrote the file ([Summary and follow-ups](../specs/summary.md) R10, R11, R14). |
+| `notes_summarize(id, template)`, `notes_follow_up(id, kind)` | Start the note's summary with a template, or a follow-up; refused in words when no engine is chosen, the note is not ready, or a run of it is going (R14, R15). |
+| `notes_summary_cancel(id)` | Stops the note's run after the request it waits for (R14). |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
 
 | Event | Payload |
 |---|---|
+| `summary-changed` | The note's id, when one of its summary runs starts and when it ends; ask `notes_summary` for what it is now (R14). |
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). |
 | `recorder-status` | `{"seq", "recording", "elapsedMs", "paused", "sources", "progress"}`: the recording's id or `null`, the elapsed time on its timeline, which counts a pause, whether it is paused (R36), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |

@@ -37,6 +37,7 @@ struct Preset {
     base_url: String,
     model: String,
     key: String,
+    max_request_chars: usize,
 }
 
 #[derive(Deserialize)]
@@ -103,6 +104,21 @@ pub(crate) struct Engine {
     preset: &'static Preset,
     base: String,
     model: String,
+}
+
+impl Engine {
+    pub(crate) fn preset_id(&self) -> &'static str {
+        &self.preset.id
+    }
+
+    pub(crate) fn model(&self) -> &str {
+        &self.model
+    }
+
+    /// R3: the longest user's text the engine takes.
+    pub(crate) fn max_request_chars(&self) -> usize {
+        self.preset.max_request_chars
+    }
 }
 
 pub(crate) fn engine(settings: &Settings, id: &str) -> Result<Engine, String> {
