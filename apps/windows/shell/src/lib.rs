@@ -2,6 +2,7 @@
 //! Tauri commands only parse input, call a module and return.
 
 mod ask;
+mod calendar;
 mod credentials;
 mod detection;
 mod export;
@@ -84,6 +85,11 @@ pub fn run() {
             summary_run::notes_summary_cancel,
             summary_run::notes_summary_tick,
             ask::ask_plan,
+            calendar::calendar_get,
+            calendar::calendar_set_client,
+            calendar::calendar_connect,
+            calendar::calendar_cancel,
+            calendar::calendar_disconnect,
             ask::ask_send,
             mcp::mcp_get,
             people::notes_meeting,
@@ -199,6 +205,9 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     island::start(app.handle());
     // Meeting detection, while its switch is on (detection R6).
     detection::follow(app.handle());
+    // The calendar's reads, while one is connected (calendar R9).
+    app.manage(calendar::CalendarState::open());
+    calendar::start(app.handle());
     // Every launch by the user opens the window, on the first run's draft while setup is not complete (setup R13). A
     // launch at login makes neither the window nor a draft (R18); the first Open does.
     if opens_at_launch(&std::env::args().collect::<Vec<_>>()) {

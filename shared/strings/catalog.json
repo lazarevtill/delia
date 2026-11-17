@@ -2379,6 +2379,153 @@
       "platforms": [
         "windows"
       ]
+    },
+    "calendar.page.done": {
+      "en": "Delia has Google's answer. You can close this tab and go back to Delia.",
+      "ru": "Delia получила ответ Google. Закройте эту вкладку и вернитесь в Delia.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.page.failed": {
+      "en": "Delia was not connected to your Google Calendar. You can close this tab and try again in Delia.",
+      "ru": "Delia не подключена к Google Календарю. Закройте вкладку и попробуйте ещё раз в Delia.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.no-client": {
+      "en": "Add your Google client first.",
+      "ru": "Сначала добавьте клиент Google.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.client": {
+      "en": "Enter both the client ID and its secret.",
+      "ru": "Введите и ID клиента, и его секрет.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.connected": {
+      "en": "Disconnect the calendar first.",
+      "ru": "Сначала отключите календарь.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.running": {
+      "en": "A sign-in is already open in your browser.",
+      "ru": "Вход уже открыт в браузере.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.key": {
+      "en": "Windows could not keep the calendar's sign-in: {0}",
+      "ru": "Windows не удалось сохранить вход в календарь: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.timed-out": {
+      "en": "The sign-in took too long. Try again.",
+      "ru": "Вход занял слишком много времени. Попробуйте ещё раз.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.denied": {
+      "en": "Google did not allow the calendar to connect.",
+      "ru": "Google не разрешил подключить календарь.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.browser": {
+      "en": "Windows could not open your browser.",
+      "ru": "Windows не удалось открыть браузер.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.listen": {
+      "en": "Delia could not wait for Google's answer on this computer.",
+      "ru": "Delia не смогла дождаться ответа Google на этом компьютере.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.revoked": {
+      "en": "Google no longer lets Delia read the calendar. Connect it again.",
+      "ru": "Google больше не разрешает Delia читать календарь. Подключите его снова.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.refused": {
+      "en": "Google refused the client. Check its ID and secret.",
+      "ru": "Google отклонил клиент. Проверьте его ID и секрет.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.invalid": {
+      "en": "Google gave an answer Delia cannot read.",
+      "ru": "Google дал ответ, который Delia не может прочитать.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.unauthorized": {
+      "en": "Google refused to show the calendar.",
+      "ru": "Google отказался показать календарь.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.status": {
+      "en": "Google answered with an error ({0}).",
+      "ru": "Google ответил ошибкой ({0}).",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.timeout": {
+      "en": "Google did not answer in time.",
+      "ru": "Google не ответил вовремя.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.too-large": {
+      "en": "The calendar's answer is too large.",
+      "ru": "Ответ календаря слишком большой.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.network": {
+      "en": "Delia could not reach Google. Check the connection.",
+      "ru": "Delia не смогла связаться с Google. Проверьте подключение.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.revoke": {
+      "en": "The calendar is disconnected on this computer, but Google could not be told. You can remove Delia's access in your Google account.",
+      "ru": "Календарь отключён на этом компьютере, но сообщить об этом Google не удалось. Доступ Delia можно убрать в аккаунте Google.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.error.disconnecting": {
+      "en": "Delia is still disconnecting the calendar. Try again in a moment.",
+      "ru": "Delia ещё отключает календарь. Попробуйте ещё раз через минуту.",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

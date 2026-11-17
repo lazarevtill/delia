@@ -13,6 +13,10 @@ pub struct EventLimits<'a> {
     pub max_agenda_chars: usize,
 }
 
+/// R8: the fields of an `events.list` answer that `events` reads, and the next page's token: all a read asks for.
+pub const FIELDS: &str = "nextPageToken,items(id,summary,status,start(dateTime),end(dateTime),\
+attendees(displayName,email,self,resource,responseStatus),hangoutLink,conferenceData(entryPoints(uri)),location,description)";
+
 /// R1: the answer's events, in its order.
 pub fn events(answer: &Value, limits: &EventLimits) -> Vec<Event> {
     let items = answer["items"]

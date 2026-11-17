@@ -101,6 +101,16 @@
       "error": "denied"
     },
     {
+      "line": "GET /?error=access_denied&state=other HTTP/1.1",
+      "state": "s1",
+      "error": "state"
+    },
+    {
+      "line": "GET /?error=access_denied HTTP/1.1",
+      "state": "s1",
+      "error": "state"
+    },
+    {
       "line": "GET /favicon.ico HTTP/1.1",
       "state": "s1",
       "error": "notRedirect"

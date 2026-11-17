@@ -1,0 +1,938 @@
+// Spec: docs/specs/calendar.md
+//! A connected Google Calendar (R7 to R9): the user's own OAuth client and the refresh token in Credential Manager,
+//! the sign-in in the browser, and, while a calendar is connected, a thread of its own that reads the next events
+//! every `refreshMinutes` and does nothing else.
+
+use crate::credentials;
+use crate::strings::s;
+use crate::system::open_uri;
+use delia_core::calendar::Event;
+use delia_core::log::log;
+use delia_net::Http;
+use delia_net::calendar::EventLimits;
+use delia_net::google::{
+    self, Client, Endpoints, Fetched, FlowError, Google, Limits, Pages, Token, TokenError, Window,
+};
+use delia_store::now_ms;
+use serde::{Deserialize, Serialize};
+use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager, State};
+use windows_sys::Win32::Security::Cryptography::{
+    BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
+};
+
+/// `shared/config/calendar.json`; the keys a recording and the home read come with them.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Config {
+    google: Endpoints,
+    refresh_minutes: u64,
+    max_attendees: usize,
+    max_agenda_chars: usize,
+    conference_hosts: Vec<String>,
+    sign_in_timeout_seconds: u64,
+    poll_milliseconds: u64,
+    connection_milliseconds: u64,
+    max_head_bytes: usize,
+    request_timeout_seconds: u64,
+    max_response_bytes: u64,
+    max_events: u32,
+    max_pages: u32,
+    window_hours: i64,
+    expiry_skew_seconds: u64,
+}
+
+fn config() -> &'static Config {
+    static CONFIG: OnceLock<Config> = OnceLock::new();
+    CONFIG.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../../shared/config/calendar.json"))
+            .expect("shared/config/calendar.json; a test reads it")
+    })
+}
+
+fn limits() -> Limits {
+    let config = config();
+    Limits {
+        sign_in: Duration::from_secs(config.sign_in_timeout_seconds),
+        poll: Duration::from_millis(config.poll_milliseconds),
+        connection: Duration::from_millis(config.connection_milliseconds),
+        max_head_bytes: config.max_head_bytes,
+        max_answer_bytes: config.max_response_bytes,
+    }
+}
+
+fn event_limits() -> EventLimits<'static> {
+    let config = config();
+    EventLimits {
+        conference_hosts: &config.conference_hosts,
+        max_attendees: config.max_attendees,
+        max_agenda_chars: config.max_agenda_chars,
+    }
+}
+
+/// R9: the credential that holds the user's client: its ID as the user name and its secret as the blob.
+fn client_target() -> String {
+    credentials::named("calendar-client")
+}
+
+/// R9: the credential that holds the refresh token, with the ID of the client Google gave it to as the user name.
+fn refresh_target() -> String {
+    credentials::named("calendar-refresh")
+}
+
+/// The user's client as saved. It holds the secret, so it has no `Debug`.
+struct SavedClient {
+    id: String,
+    secret: String,
+}
+
+impl SavedClient {
+    fn client(&self) -> Client<'_> {
+        Client {
+            id: &self.id,
+            secret: &self.secret,
+        }
+    }
+}
+
+fn saved_client() -> Result<Option<SavedClient>, String> {
+    credentials::read(&client_target())
+        .map(|saved| {
+            saved.map(|saved| SavedClient {
+                id: saved.host,
+                secret: saved.key,
+            })
+        })
+        .map_err(|e| s::calendar_error_key(&e.to_string()))
+}
+
+/// R9: the saved client and the refresh token Google gave that client; none when either is missing, as a refresh
+/// token of a client the user has replaced since.
+fn saved_connection() -> Result<Option<(SavedClient, String)>, String> {
+    let Some(client) = saved_client()? else {
+        return Ok(None);
+    };
+    let refresh =
+        credentials::read(&refresh_target()).map_err(|e| s::calendar_error_key(&e.to_string()))?;
+    Ok(refresh
+        .filter(|saved| saved.host == client.id)
+        .map(|saved| (client, saved.key)))
+}
+
+/// The calendar's state; nothing in it is kept in a file.
+pub struct CalendarState {
+    inner: Mutex<Inner>,
+    wake: Condvar,
+}
+
+#[derive(Default)]
+struct Inner {
+    /// Bumped by each connect and disconnect, so a read that began before one is dropped.
+    epoch: u64,
+    connected: bool,
+    /// The cancel of the sign-in under way.
+    signing_in: Option<Arc<AtomicBool>>,
+    /// The access token and when to stop using it.
+    access: Option<(String, Instant)>,
+    events: Vec<Event>,
+    /// Why the last sign-in, read or disconnect failed, worded.
+    error: Option<String>,
+    /// Whether the reading thread runs.
+    reading: bool,
+    /// Set when a read is due before the next tick.
+    woken: bool,
+    /// Revokes on their way to Google. No sign-in starts meanwhile: a late revoke would end its grant too.
+    revoking: u32,
+}
+
+impl CalendarState {
+    /// R9: connected when a refresh token for the saved client is in Credential Manager.
+    pub fn open() -> CalendarState {
+        let connected = match saved_connection() {
+            Ok(found) => found.is_some(),
+            Err(_) => {
+                log("the calendar's sign-in could not be read", &[]);
+                false
+            }
+        };
+        CalendarState {
+            inner: Mutex::new(Inner {
+                connected,
+                woken: connected,
+                ..Inner::default()
+            }),
+            wake: Condvar::new(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// An event as the page shows it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventView {
+    id: String,
+    title: String,
+    start_ms: i64,
+    end_ms: i64,
+    conference: bool,
+    attendees: Vec<String>,
+    agenda: String,
+}
+
+/// What Settings and the home show; the client's secret and the tokens never leave the shell.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarView {
+    client_id: Option<String>,
+    connected: bool,
+    signing_in: bool,
+    /// A revoke is on its way to Google, and Connect waits for it.
+    disconnecting: bool,
+    events: Vec<EventView>,
+    error: Option<String>,
+}
+
+fn view(state: &CalendarState) -> Result<CalendarView, String> {
+    let client_id = saved_client()?.map(|client| client.id);
+    let inner = state.lock();
+    Ok(CalendarView {
+        client_id,
+        connected: inner.connected,
+        signing_in: inner.signing_in.is_some(),
+        disconnecting: inner.revoking > 0,
+        events: inner
+            .events
+            .iter()
+            .map(|e| EventView {
+                id: e.id.clone(),
+                title: e.title.clone(),
+                start_ms: e.start_ms,
+                end_ms: e.end_ms,
+                conference: e.conference,
+                attendees: e.attendees.clone(),
+                agenda: e.agenda.clone(),
+            })
+            .collect(),
+        error: inner.error.clone(),
+    })
+}
+
+fn changed(app: &AppHandle) {
+    let _ = app.emit("calendar-changed", ());
+}
+
+/// The words for a failure, by its code; a cancel has none.
+fn words(error: FlowError) -> Option<String> {
+    Some(match error {
+        FlowError::Cancelled => return None,
+        FlowError::TimedOut => s::calendar_error_timed_out(),
+        FlowError::Denied => s::calendar_error_denied(),
+        FlowError::Browser => s::calendar_error_browser(),
+        FlowError::Listen => s::calendar_error_listen(),
+        FlowError::Token(TokenError::Revoked) => s::calendar_error_revoked(),
+        FlowError::Token(TokenError::Refused) => s::calendar_error_refused(),
+        FlowError::Token(TokenError::Invalid) | FlowError::Invalid => s::calendar_error_invalid(),
+        FlowError::Unrevoked => s::calendar_error_revoke(),
+        FlowError::Unauthorized => s::calendar_error_unauthorized(),
+        FlowError::Status(status) => s::calendar_error_status(&status.to_string()),
+        FlowError::Timeout => s::calendar_error_timeout(),
+        FlowError::TooLarge => s::calendar_error_too_large(),
+        FlowError::Network => s::calendar_error_network(),
+    })
+}
+
+/// R7: `N` bytes from the system's preferred random number generator.
+fn random<const N: usize>() -> io::Result<[u8; N]> {
+    let mut bytes = [0; N];
+    let length = u32::try_from(N).map_err(|_| io::ErrorKind::InvalidInput)?;
+    // SAFETY: the buffer outlives the call and holds `length` bytes.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            bytes.as_mut_ptr(),
+            length,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    match status {
+        0 => Ok(bytes),
+        status => Err(io::Error::other(format!("BCryptGenRandom {status:#x}"))),
+    }
+}
+
+/// When to stop using an access token that lives `expires_in` seconds: `expirySkewSeconds` before Google does.
+fn expiry(expires_in: u64) -> Instant {
+    Instant::now() + Duration::from_secs(expires_in.saturating_sub(config().expiry_skew_seconds))
+}
+
+#[tauri::command]
+pub fn calendar_get(state: State<CalendarState>) -> Result<CalendarView, String> {
+    view(&state)
+}
+
+/// R9: saves the user's client, the ID and the secret trimmed; both empty removes it. Not while a calendar is
+/// connected or a sign-in is under way, so a refresh token always belongs to the saved client.
+#[tauri::command]
+pub fn calendar_set_client(
+    app: AppHandle,
+    state: State<CalendarState>,
+    id: String,
+    secret: String,
+) -> Result<CalendarView, String> {
+    let (id, secret) = (id.trim(), secret.trim());
+    {
+        let mut inner = state.lock();
+        if inner.connected || inner.signing_in.is_some() {
+            return Err(s::calendar_error_connected());
+        }
+        match (id.is_empty(), secret.is_empty()) {
+            (true, true) => credentials::delete(&client_target()),
+            (false, false) => credentials::save(&client_target(), secret, id),
+            _ => return Err(s::calendar_error_client()),
+        }
+        .map_err(|e| s::calendar_error_key(&e.to_string()))?;
+        inner.error = None;
+    }
+    changed(&app);
+    view(&state)
+}
+
+/// R7: signs in in the browser with the saved client and keeps the refresh token; the first read follows at once.
+#[tauri::command]
+pub async fn calendar_connect(
+    app: AppHandle,
+    state: State<'_, CalendarState>,
+) -> Result<CalendarView, String> {
+    let random = random::<48>().map_err(|e| s::error_unexpected(&e.to_string()))?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    // The client is read under the lock that starts the sign-in, so it cannot change before the sign-in begins.
+    let client = {
+        let mut inner = state.lock();
+        may_sign_in(&inner)?;
+        let Some(client) = saved_client()? else {
+            return Err(s::calendar_error_no_client());
+        };
+        inner.signing_in = Some(cancel.clone());
+        inner.error = None;
+        client
+    };
+    changed(&app);
+    let (waiting, main) = (cancel.clone(), app.clone());
+    let signed = tauri::async_runtime::spawn_blocking(move || {
+        let (done, failed) = (s::calendar_page_done(), s::calendar_page_failed());
+        let pages = Pages {
+            done: &done,
+            failed: &failed,
+        };
+        let signed = with_google(&client, |google| {
+            google::sign_in(google, &random, &waiting, &pages, |address| {
+                open_on_main(&main, address)
+            })
+        });
+        (client, signed)
+    })
+    .await;
+    let (client, signed) = match signed {
+        Ok(ended) => ended,
+        Err(e) => {
+            let mut inner = state.lock();
+            inner.signing_in = None;
+            inner.error = Some(s::error_unexpected(&e.to_string()));
+            drop(inner);
+            changed(&app);
+            return view(&state);
+        }
+    };
+    let revoke = {
+        let mut inner = state.lock();
+        // The cancel is read under the lock: a Cancel before this point wins over an answer that came meanwhile.
+        match ended(&mut inner, cancel.load(Ordering::SeqCst), signed) {
+            Ended::Failed => None,
+            Ended::Revoke(token) => {
+                inner.revoking += u32::from(token.refresh.is_some());
+                token.refresh
+            }
+            Ended::Keep(token) => {
+                let refresh = token.refresh.clone().unwrap_or_default();
+                let saved = credentials::save(&refresh_target(), &refresh, &client.id);
+                kept(&mut inner, token, saved)
+            }
+        }
+    };
+    start(&app);
+    changed(&app);
+    if let Some(refresh) = revoke {
+        // A refresh token Delia keeps nowhere is revoked at Google too, so no grant stays that Disconnect cannot end.
+        let revoked = tauri::async_runtime::spawn_blocking(move || {
+            with_google(&client, |google| google::revoke(google, &refresh))
+        })
+        .await;
+        if let Ok(Err(e)) = &revoked {
+            log("an unkept sign-in's revoke failed", &[("code", &e.code())]);
+        }
+        revoke_ended(&mut state.lock(), matches!(revoked, Ok(Ok(()))));
+        changed(&app);
+    }
+    view(&state)
+}
+
+/// R7, R9: takes a sign-in's token once Credential Manager has `saved` its refresh token: the calendar connects. When
+/// it could not keep it, the token's refresh comes back for the caller to revoke, counted as a revoke on its way.
+fn kept(inner: &mut Inner, token: Token, saved: io::Result<()>) -> Option<String> {
+    match saved {
+        Err(e) => {
+            inner.error = Some(s::calendar_error_key(&e.to_string()));
+            inner.revoking += 1;
+            Some(token.refresh.unwrap_or_default())
+        }
+        Ok(()) => {
+            log("a calendar was connected", &[]);
+            inner.epoch += 1;
+            inner.connected = true;
+            inner.access = Some((token.access, expiry(token.expires_in)));
+            inner.events.clear();
+            inner.woken = true;
+            None
+        }
+    }
+}
+
+/// R9: the end of a revoke: one that failed, or could not be sent, says so while no calendar is connected, since the
+/// grant it was to end stays at Google and only the user can remove it there.
+fn revoke_ended(inner: &mut Inner, done: bool) {
+    inner.revoking -= 1;
+    if !done && !inner.connected {
+        inner.error = Some(s::calendar_error_revoke());
+    }
+}
+
+/// R9: a sign-in starts only with no calendar connected, no other sign-in and no revoke on its way.
+fn may_sign_in(inner: &Inner) -> Result<(), String> {
+    if inner.connected {
+        return Err(s::calendar_error_connected());
+    }
+    if inner.signing_in.is_some() {
+        return Err(s::calendar_error_running());
+    }
+    if inner.revoking > 0 {
+        return Err(s::calendar_error_disconnecting());
+    }
+    Ok(())
+}
+
+/// R9: forgets the calendar here: a sign-in under way is cancelled, and a read under way dropped. `revokes` says
+/// whether the caller sends a revoke next, counted; `None` when the refresh token could not be read, so no revoke can
+/// be sent, which the page says.
+fn forget(inner: &mut Inner, revokes: Option<bool>) {
+    if let Some(cancel) = &inner.signing_in {
+        cancel.store(true, Ordering::SeqCst);
+    }
+    inner.epoch += 1;
+    inner.connected = false;
+    inner.access = None;
+    inner.events.clear();
+    inner.error = revokes.is_none().then(s::calendar_error_revoke);
+    inner.revoking += u32::from(revokes == Some(true));
+}
+
+/// What the end of a sign-in leaves.
+enum Ended {
+    /// A token to keep: the calendar connects.
+    Keep(Token),
+    /// A token that came after the user cancelled: it is revoked, not kept.
+    Revoke(Token),
+    Failed,
+}
+
+/// R7: ends the sign-in: a token is kept only when the user did not cancel first; a failure but a cancel is worded.
+fn ended(inner: &mut Inner, cancelled: bool, signed: Result<Token, FlowError>) -> Ended {
+    inner.signing_in = None;
+    match signed {
+        Ok(token) if cancelled => Ended::Revoke(token),
+        Ok(token) => Ended::Keep(token),
+        Err(e) => {
+            log("a calendar sign-in ended", &[("code", &e.code())]);
+            inner.error = words(e);
+            Ended::Failed
+        }
+    }
+}
+
+/// R7: opens the sign-in address in the browser from the main thread, whose COM the shell call may need.
+fn open_on_main(app: &AppHandle, address: &str) -> io::Result<()> {
+    let (sender, opened) = std::sync::mpsc::channel();
+    let address = address.to_string();
+    app.run_on_main_thread(move || {
+        let _ = sender.send(open_uri(&address));
+    })
+    .map_err(io::Error::other)?;
+    opened
+        .recv()
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)
+}
+
+/// R8: `act` with the Google client of `client`, and the endpoints and limits of the shipped config.
+fn with_google<T>(client: &SavedClient, act: impl FnOnce(&Google) -> T) -> T {
+    let config = config();
+    let http = Http::google(config.request_timeout_seconds);
+    let limits = limits();
+    act(&Google {
+        http: &http,
+        endpoints: &config.google,
+        client: client.client(),
+        limits: &limits,
+    })
+}
+
+/// R7: ends the sign-in under way.
+#[tauri::command]
+pub fn calendar_cancel(state: State<CalendarState>) {
+    if let Some(cancel) = &state.lock().signing_in {
+        cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+/// R9: forgets the calendar on this computer at once, a sign-in under way with it, then revokes the refresh token at
+/// Google; a revoke that fails leaves the calendar forgotten here and says so.
+#[tauri::command]
+pub async fn calendar_disconnect(
+    app: AppHandle,
+    state: State<'_, CalendarState>,
+) -> Result<CalendarView, String> {
+    let saved = {
+        let mut inner = state.lock();
+        // A sign-in that cannot be read is still removed; its revoke cannot be sent, and the page says so.
+        let saved = saved_connection();
+        credentials::delete(&refresh_target())
+            .map_err(|e| s::calendar_error_key(&e.to_string()))?;
+        forget(&mut inner, saved.as_ref().ok().map(Option::is_some));
+        saved.ok().flatten()
+    };
+    state.wake.notify_all();
+    log("a calendar was disconnected", &[]);
+    changed(&app);
+    if let Some((client, refresh)) = saved {
+        let revoked = tauri::async_runtime::spawn_blocking(move || {
+            with_google(&client, |google| google::revoke(google, &refresh))
+        })
+        .await;
+        if let Ok(Err(e)) = &revoked {
+            log("a calendar revoke failed", &[("code", &e.code())]);
+        }
+        revoke_ended(&mut state.lock(), matches!(revoked, Ok(Ok(()))));
+        changed(&app);
+    }
+    view(&state)
+}
+
+/// R9: starts the reading thread while a calendar is connected and none runs; wakes the one that runs.
+pub(crate) fn start(app: &AppHandle) {
+    let state = app.state::<CalendarState>();
+    let mut inner = state.lock();
+    if !inner.connected {
+        return;
+    }
+    if inner.reading {
+        inner.woken = true;
+        state.wake.notify_all();
+        return;
+    }
+    inner.reading = true;
+    let app = app.clone();
+    std::thread::spawn(move || read_while_connected(&app));
+}
+
+/// R9: reads now and every `refreshMinutes` until the calendar is disconnected; it waits on nothing else.
+fn read_while_connected(app: &AppHandle) {
+    let state = app.state::<CalendarState>();
+    let every = Duration::from_secs(config().refresh_minutes * 60);
+    loop {
+        let (epoch, access) = {
+            let mut inner = state.lock();
+            if !inner.connected {
+                inner.reading = false;
+                return;
+            }
+            inner.woken = false;
+            let access = inner
+                .access
+                .as_ref()
+                .filter(|(_, until)| Instant::now() < *until)
+                .map(|(token, _)| token.clone());
+            (inner.epoch, access)
+        };
+        let outcome = read(access);
+        {
+            let mut inner = state.lock();
+            if take(&mut inner, epoch, outcome) {
+                log("the calendar's refresh token was revoked", &[]);
+                if let Err(e) = credentials::delete(&refresh_target()) {
+                    log(
+                        "the calendar's refresh token could not be removed",
+                        &[("error", &e)],
+                    );
+                }
+            }
+        }
+        changed(app);
+        let inner = state.lock();
+        drop(
+            state
+                .wake
+                .wait_timeout_while(inner, every, |i| i.connected && !i.woken)
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+    }
+}
+
+/// Why a read gave no events.
+enum Failure {
+    Flow(FlowError),
+    /// Credential Manager could not be read, worded.
+    Key(String),
+}
+
+/// R8: one read of the next `windowHours`, with the saved refresh token when the access token is missing or refused.
+fn read(access: Option<String>) -> Result<Fetched, Failure> {
+    let (client, refresh) = match saved_connection() {
+        Ok(Some(saved)) => saved,
+        // The refresh token is gone, as the calendar no longer is connected.
+        Ok(None) => return Err(Failure::Flow(FlowError::Token(TokenError::Revoked))),
+        Err(words) => return Err(Failure::Key(words)),
+    };
+    let config = config();
+    let now = now_ms();
+    let window = Window {
+        from_ms: now,
+        to_ms: now + config.window_hours * 3_600_000,
+        max: config.max_events,
+        max_pages: config.max_pages,
+    };
+    with_google(&client, |google| {
+        google::read(
+            google,
+            &refresh,
+            access.as_deref(),
+            &window,
+            &event_limits(),
+        )
+    })
+    .map_err(|e| {
+        log("a calendar read failed", &[("code", &e.code())]);
+        Failure::Flow(e)
+    })
+}
+
+/// R9: takes a read's outcome when no connect or disconnect came since it began at `epoch`. A revoked refresh token
+/// disconnects the calendar, and the answer says so, for the caller to remove it; any other failure keeps it
+/// connected, with the last events, until the next read.
+fn take(inner: &mut Inner, epoch: u64, outcome: Result<Fetched, Failure>) -> bool {
+    if inner.epoch != epoch || !inner.connected {
+        return false;
+    }
+    match outcome {
+        Ok(fetched) => {
+            inner.events = fetched.events;
+            inner.error = None;
+            if let Some(token) = fetched.token {
+                inner.access = Some((token.access, expiry(token.expires_in)));
+            }
+            false
+        }
+        Err(Failure::Flow(FlowError::Token(TokenError::Revoked))) => {
+            inner.epoch += 1;
+            inner.connected = false;
+            inner.access = None;
+            inner.events.clear();
+            inner.error = Some(s::calendar_error_revoked());
+            true
+        }
+        Err(failure) => {
+            inner.error = match failure {
+                Failure::Key(words) => Some(words),
+                Failure::Flow(e) => {
+                    // A token Google refused is not used again.
+                    if e == FlowError::Unauthorized {
+                        inner.access = None;
+                    }
+                    words(e)
+                }
+            };
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(id: &str) -> Event {
+        Event {
+            id: id.into(),
+            title: "Sync".into(),
+            start_ms: 0,
+            end_ms: 1,
+            conference: false,
+            attendees: Vec::new(),
+            agenda: String::new(),
+        }
+    }
+
+    fn connected() -> Inner {
+        Inner {
+            epoch: 3,
+            connected: true,
+            events: vec![event("old")],
+            access: Some(("ya29.old".into(), Instant::now() + Duration::from_secs(60))),
+            ..Inner::default()
+        }
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn the_shipped_config_reads() {
+        let config = config();
+        assert!(config.refresh_minutes > 0 && config.max_events > 0 && config.window_hours > 0);
+        assert!(config.google.events_url.starts_with("https://"));
+        assert!(limits().sign_in > limits().connection);
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn a_read_that_began_before_a_connect_or_a_disconnect_is_dropped() {
+        let mut inner = connected();
+        let fetched = || {
+            Ok(Fetched {
+                events: vec![event("new")],
+                token: None,
+            })
+        };
+        assert!(!take(&mut inner, 2, fetched()));
+        assert_eq!(inner.events[0].id, "old");
+        inner.connected = false;
+        assert!(!take(&mut inner, 3, fetched()));
+        assert_eq!(inner.events[0].id, "old");
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn a_read_keeps_its_events_and_the_access_token_it_got() {
+        let mut inner = connected();
+        inner.error = Some("before".into());
+        let fetched = Fetched {
+            events: vec![event("new")],
+            token: Some(Token {
+                access: "ya29.new".into(),
+                expires_in: 3599,
+                refresh: None,
+            }),
+        };
+        assert!(!take(&mut inner, 3, Ok(fetched)));
+        assert_eq!(inner.events[0].id, "new");
+        assert_eq!(inner.error, None);
+        assert_eq!(inner.access.as_ref().unwrap().0, "ya29.new");
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn only_a_revoked_refresh_token_disconnects_the_calendar() {
+        for failure in [
+            Failure::Flow(FlowError::Network),
+            Failure::Flow(FlowError::Token(TokenError::Refused)),
+            Failure::Key("no store".into()),
+        ] {
+            let mut inner = connected();
+            assert!(!take(&mut inner, 3, Err(failure)));
+            assert!(inner.connected);
+            assert_eq!(inner.events[0].id, "old", "the last events stay");
+            assert!(inner.error.is_some());
+            assert!(inner.access.is_some());
+        }
+        let mut inner = connected();
+        assert!(!take(
+            &mut inner,
+            3,
+            Err(Failure::Flow(FlowError::Unauthorized))
+        ));
+        assert!(inner.connected && inner.access.is_none());
+
+        let mut inner = connected();
+        let revoked = Failure::Flow(FlowError::Token(TokenError::Revoked));
+        assert!(take(&mut inner, 3, Err(revoked)));
+        assert!(!inner.connected);
+        assert!(inner.events.is_empty() && inner.access.is_none());
+        assert_eq!(inner.epoch, 4);
+        assert_eq!(inner.error, Some(s::calendar_error_revoked()));
+    }
+
+    // spec: calendar R7
+    #[test]
+    fn a_token_that_comes_after_a_cancel_is_not_kept() {
+        let token = || Token {
+            access: "ya29.tok".into(),
+            expires_in: 3599,
+            refresh: Some("1//ref".into()),
+        };
+        let signing = || Inner {
+            signing_in: Some(Arc::new(AtomicBool::new(false))),
+            ..Inner::default()
+        };
+        let mut inner = signing();
+        let ended_ = ended(&mut inner, true, Ok(token()));
+        assert!(matches!(ended_, Ended::Revoke(t) if t.refresh.as_deref() == Some("1//ref")));
+        assert!(inner.signing_in.is_none() && !inner.connected && inner.error.is_none());
+
+        let mut inner = signing();
+        assert!(matches!(
+            ended(&mut inner, false, Ok(token())),
+            Ended::Keep(_)
+        ));
+
+        let mut inner = signing();
+        let cancelled = ended(&mut inner, true, Err(FlowError::Cancelled));
+        assert!(matches!(cancelled, Ended::Failed) && inner.error.is_none());
+        let mut inner = signing();
+        let denied = ended(&mut inner, false, Err(FlowError::Denied));
+        assert!(matches!(denied, Ended::Failed));
+        assert_eq!(inner.error, Some(s::calendar_error_denied()));
+        assert!(inner.signing_in.is_none());
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn no_sign_in_starts_while_one_runs_a_calendar_is_connected_or_a_revoke_is_on_its_way() {
+        assert_eq!(may_sign_in(&Inner::default()), Ok(()));
+        assert_eq!(
+            may_sign_in(&connected()),
+            Err(s::calendar_error_connected())
+        );
+        let signing = Inner {
+            signing_in: Some(Arc::new(AtomicBool::new(false))),
+            ..Inner::default()
+        };
+        assert_eq!(may_sign_in(&signing), Err(s::calendar_error_running()));
+        let revoking = Inner {
+            revoking: 1,
+            ..Inner::default()
+        };
+        assert_eq!(
+            may_sign_in(&revoking),
+            Err(s::calendar_error_disconnecting())
+        );
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn a_disconnect_cancels_the_sign_in_under_way_and_drops_the_read_under_way() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut inner = Inner {
+            signing_in: Some(cancel.clone()),
+            ..connected()
+        };
+        forget(&mut inner, Some(true));
+        assert!(cancel.load(Ordering::SeqCst));
+        assert!(!inner.connected && inner.events.is_empty() && inner.access.is_none());
+        assert_eq!(
+            (inner.epoch, inner.revoking, inner.error.clone()),
+            (4, 1, None)
+        );
+        // A refresh token that could not be read cannot be revoked, and the page says so.
+        let mut unread = connected();
+        forget(&mut unread, None);
+        assert_eq!(unread.revoking, 0);
+        assert_eq!(unread.error, Some(s::calendar_error_revoke()));
+        let mut nothing = connected();
+        forget(&mut nothing, Some(false));
+        assert_eq!((nothing.revoking, nothing.error), (0, None));
+        let fetched = Fetched {
+            events: vec![event("late")],
+            token: None,
+        };
+        assert!(!take(&mut inner, 3, Ok(fetched)));
+        assert!(inner.events.is_empty());
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn a_refresh_token_credential_manager_cannot_keep_is_revoked_not_dropped() {
+        let token = || Token {
+            access: "ya29.tok".into(),
+            expires_in: 3599,
+            refresh: Some("1//ref".into()),
+        };
+        let mut inner = Inner::default();
+        let refused = kept(&mut inner, token(), Err(io::Error::other("no store")));
+        assert_eq!(refused.as_deref(), Some("1//ref"));
+        assert!(!inner.connected && inner.error.is_some());
+        assert_eq!(inner.revoking, 1);
+
+        let mut inner = Inner::default();
+        assert_eq!(kept(&mut inner, token(), Ok(())), None);
+        assert!(inner.connected && inner.woken && inner.revoking == 0);
+        assert_eq!(
+            (inner.epoch, inner.access.unwrap().0.as_str()),
+            (1, "ya29.tok")
+        );
+    }
+
+    // spec: calendar R9
+    #[test]
+    fn a_revoke_that_fails_says_so_while_no_calendar_is_connected() {
+        let mut inner = Inner {
+            revoking: 2,
+            ..Inner::default()
+        };
+        revoke_ended(&mut inner, true);
+        assert_eq!((inner.revoking, inner.error.clone()), (1, None));
+        revoke_ended(&mut inner, false);
+        assert_eq!(inner.revoking, 0);
+        assert_eq!(inner.error, Some(s::calendar_error_revoke()));
+        let mut inner = Inner {
+            revoking: 1,
+            ..connected()
+        };
+        revoke_ended(&mut inner, false);
+        assert_eq!((inner.revoking, inner.error), (0, None));
+    }
+
+    // spec: calendar R7
+    #[test]
+    fn two_draws_from_the_system_differ() {
+        let (a, b) = (random::<48>().unwrap(), random::<48>().unwrap());
+        assert_ne!(a, b);
+    }
+
+    // spec: calendar R7
+    #[test]
+    fn every_failure_but_a_cancel_has_words() {
+        assert_eq!(words(FlowError::Cancelled), None);
+        for e in [
+            FlowError::TimedOut,
+            FlowError::Denied,
+            FlowError::Browser,
+            FlowError::Listen,
+            FlowError::Token(TokenError::Revoked),
+            FlowError::Token(TokenError::Refused),
+            FlowError::Token(TokenError::Invalid),
+            FlowError::Unrevoked,
+            FlowError::Unauthorized,
+            FlowError::Status(503),
+            FlowError::Invalid,
+            FlowError::Timeout,
+            FlowError::TooLarge,
+            FlowError::Network,
+        ] {
+            assert!(words(e).is_some_and(|w| !w.is_empty()), "{e:?}");
+        }
+        assert!(words(FlowError::Status(503)).unwrap().contains("503"));
+    }
+}

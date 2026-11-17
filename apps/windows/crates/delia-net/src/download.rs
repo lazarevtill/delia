@@ -82,8 +82,14 @@ impl Http {
 
     /// For the in-crate tests: also allows `http://127.0.0.1`, and never goes through a proxy.
     #[cfg(test)]
-    fn loopback() -> Http {
+    pub(crate) fn loopback() -> Http {
         Http::with(false, None, None)
+    }
+
+    /// Calendar R8: the Google client, https only and through the proxy the model downloads use, each request bounded
+    /// as a whole by `request_seconds`.
+    pub fn google(request_seconds: u64) -> Http {
+        Http::with(true, ureq::Proxy::try_from_env(), Some(request_seconds))
     }
 
     /// Summary R8: a summary engine's client. The whole request is bounded by `request_seconds` and no single read is,
@@ -145,19 +151,40 @@ impl Http {
         for (name, value) in headers {
             request = request.header(*name, value);
         }
-        let mut response = request.send(body)?;
-        let status = response.status().as_u16();
-        // ureq's limit fails a body of exactly the limit, so the read may take one byte more and the length decides.
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(max_bytes.saturating_add(1))
-            .read_to_vec()?;
-        if bytes.len() as u64 > max_bytes {
-            return Err(ureq::Error::BodyExceedsLimit(max_bytes));
-        }
-        Ok((status, bytes))
+        capped(request.send(body)?, max_bytes)
     }
+
+    /// Calendar R8: a GET with `headers`; the answer's status and body, at most `max_bytes` of it.
+    pub(crate) fn get(
+        &self,
+        url: &str,
+        headers: &[(&'static str, String)],
+        max_bytes: u64,
+    ) -> Result<(u16, Vec<u8>), ureq::Error> {
+        let mut request = self.agent.get(url);
+        for (name, value) in headers {
+            request = request.header(*name, value);
+        }
+        capped(request.call()?, max_bytes)
+    }
+}
+
+/// An answer's status and body, at most `max_bytes` of it.
+fn capped(
+    mut response: Response<ureq::Body>,
+    max_bytes: u64,
+) -> Result<(u16, Vec<u8>), ureq::Error> {
+    let status = response.status().as_u16();
+    // ureq's limit fails a body of exactly the limit, so the read may take one byte more and the length decides.
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(max_bytes.saturating_add(1))
+        .read_to_vec()?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(ureq::Error::BodyExceedsLimit(max_bytes));
+    }
+    Ok((status, bytes))
 }
 
 impl Default for Http {

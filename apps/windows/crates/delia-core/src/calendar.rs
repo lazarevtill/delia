@@ -1,6 +1,6 @@
 // Spec: docs/specs/calendar.md
-//! The calendar's pure rules (R1 to R4): reading an event's time, the event a recording takes, which events get a
-//! heads-up, and when a recording takes the event's title.
+//! The calendar's pure rules (R1 to R4, R8): reading an event's time and writing a read's, the event a recording
+//! takes, which events get a heads-up, and when a recording takes the event's title.
 
 /// A timed event the user goes to, as read from a calendar (R1).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,6 +101,28 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let doy = (153 * mp + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
+}
+
+/// R8: the RFC 3339 UTC time of `ms`, to the second it falls in, as `2026-11-18T09:00:00Z`.
+pub fn utc_time(ms: i64) -> String {
+    let seconds = ms.div_euclid(1_000);
+    let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    // Howard Hinnant's `civil_from_days`, the inverse of `days_from_civil`.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3_600,
+        rest % 3_600 / 60,
+        rest % 60
+    )
 }
 
 /// R2: the event a recording at `now_ms` takes: one under way or starting within `lead_ms`, `start − lead ≤ now < end`;
