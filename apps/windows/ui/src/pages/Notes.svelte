@@ -2,6 +2,7 @@
   // The Notes page (recording R22 to R25, R30, note R9): Record pinned at the top, the list newest first, and the
   // detail of the selected note.
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { onMount, tick } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import {
@@ -67,11 +68,22 @@
   // keystroke in My notes changes none of them, so a recording does not search every second.
   const listKey = $derived(JSON.stringify(list.notes.map((n) => [n.id, n.status, n.title])));
 
-  // Search R2: runs `search.delayMs` after the last change of the box or a filter, and again when `listKey` changes;
-  // only the newest search's answer shows.
+  // Search R2: a summary written or the people of a call saved change what a search finds, as `listKey` does not.
+  let saved = $state(0);
+  onMount(() => {
+    const stops = [
+      listen("summary-changed", () => saved++),
+      listen("meeting-changed", () => saved++),
+    ];
+    return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
+  });
+
+  // Search R2: runs `search.delayMs` after the last change of the box or a filter, and again when `listKey` or `saved`
+  // changes; only the newest search's answer shows.
   $effect(() => {
     const now = { ...fields };
     void listKey;
+    void saved;
     const mine = ++searches;
     if (!active(now) || tooLong(now.query)) {
       hits = null;

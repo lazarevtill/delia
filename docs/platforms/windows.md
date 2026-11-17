@@ -227,7 +227,7 @@ The window talks to the recorder, the notes and the settings through these comma
 
 | Event | Payload |
 |---|---|
-| `meeting-changed` | `{"id"}`: a recording of a calendar event filled the note's meeting file; a page showing the note's people reads them again unless a change of its own is still to save ([People and the meeting](../specs/people.md) R4). |
+| `meeting-changed` | `{"id"}`: a recording of a calendar event filled the note's meeting file, or the user's change of its people was saved; a page showing the note's people reads them again unless a change of its own is still to save ([People and the meeting](../specs/people.md) R4); the Notes page's search runs again ([Search](../specs/search.md) R2). |
 | `calendar-changed` | No payload: the calendar's sign-in, connection, events or failure changed; ask `calendar_get` ([Calendar](../specs/calendar.md) R9). |
 | `summary-changed` | The note's id, when one of its summary runs starts and when it ends; ask `notes_summary` for what it is now (R14). |
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |

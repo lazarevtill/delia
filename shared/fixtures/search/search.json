@@ -78,6 +78,24 @@
       ]
     },
     {
+      "name": "the text is lowered whole, so a final sigma matches and gives its snippet",
+      "fields": [
+        [
+          "title",
+          "ΟΣ"
+        ]
+      ],
+      "query": "ος",
+      "maxChars": 80,
+      "perCall": 3,
+      "expected": [
+        [
+          "title",
+          "ΟΣ"
+        ]
+      ]
+    },
+    {
       "name": "a word inside another word matches",
       "fields": [
         [

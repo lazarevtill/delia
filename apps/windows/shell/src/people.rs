@@ -11,7 +11,7 @@ use delia_store::meeting_file::{FromEvent, LIMITS, MeetingFile, with_event};
 use delia_store::summary_file::Loaded;
 use serde::Serialize;
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 /// Every write of a meeting file reads and writes it under this lock, so two changes never undo each other; a summary
 /// run's last check that the people it sent are still the note's holds it too (summary R14).
@@ -61,6 +61,7 @@ pub fn notes_meeting(state: State<NotesState>, id: String) -> Result<MeetingView
 /// R3: saves the call's people, taken by R1's rules, and keeps the rest of its meeting file.
 #[tauri::command(async)]
 pub fn notes_set_attendees(
+    app: AppHandle,
     state: State<NotesState>,
     id: String,
     attendees: Vec<String>,
@@ -83,6 +84,8 @@ pub fn notes_set_attendees(
     store
         .save_meeting(&id, &file)
         .map_err(|e| s::notes_error_save_failed(&e.to_string()))?;
+    // Search R2: a search narrowed by person runs again.
+    let _ = app.emit("meeting-changed", &crate::notes::Changed { id: &id });
     Ok(view(Loaded::File(file)))
 }
 

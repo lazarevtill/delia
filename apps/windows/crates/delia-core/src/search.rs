@@ -4,12 +4,10 @@
 
 use crate::note::Note;
 
-/// R1: text as a search compares it: in lower case, with ё read as е.
+/// R1: text as a search compares it: in lower case, the whole text at once so a letter's case can follow its place,
+/// as Greek's final sigma does, with ё read as е.
 pub fn fold(text: &str) -> String {
-    text.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| if c == 'ё' { 'е' } else { c })
-        .collect()
+    text.to_lowercase().replace('ё', "е")
 }
 
 /// R1: the query's words, split at white space, as `fold` gives them.
@@ -86,16 +84,9 @@ fn snippet(line: &str, words: &[String], max: usize) -> Option<String> {
     Some(out)
 }
 
-/// Whether `chars`, as `fold` gives them, start with `word`, which `fold` gave.
+/// Whether `chars`, the rest of a line, start with `word`, which `fold` gave, once folded whole as the line is.
 fn starts_with_word(chars: &[char], word: &str) -> bool {
-    let mut folded = String::new();
-    for c in chars {
-        if folded.len() >= word.len() {
-            break;
-        }
-        folded.push_str(&fold(&c.to_string()));
-    }
-    folded.starts_with(word)
+    fold(&chars.iter().collect::<String>()).starts_with(word)
 }
 
 /// R2: the Notes page's filters: a person and the first and last day, each optional.
