@@ -57,7 +57,7 @@ class CheckCommand(unittest.TestCase):
     def test_a_file_that_cannot_be_read_or_written_is_an_error_line_that_names_it(self):
         # a tree that passes every check, so that check reads every kind of file
         self.write("docs/specs/x.md", "# X\n\nScope.\n\n## Rules\n\n- **R1** A rule.\n")
-        self.write("docs/architecture/apps.md", "# Apps\n\nThe modules `apps/windows/shell` and `apps/mac/App`.\n")
+        self.write("docs/architecture/apps.md", "# Apps\n\nThe modules `apps/windows/shell`, `apps/windows/crates/delia-strings` and `apps/mac/App`.\n")
         self.write(strings.CATALOG, json.dumps({"languages": ["en", "ru"], "strings": {"app.name": {"en": "Delia", "ru": "Delia"}}}))
         self.write("apps/windows/shell/src/lib.rs", "fn f() { s::app_name(); }\n#[cfg(test)]\n// spec: x R1\n")
         self.write(fixtures.PENDING, "{}\n")

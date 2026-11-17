@@ -1,0 +1,57 @@
+{
+  "server": {
+    "name": "delia",
+    "title": "Delia"
+  },
+  "versions": {
+    "modern": ["2026-07-28"],
+    "legacy": ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+  },
+  "instructions": "Delia's saved calls on this computer. list_calls gives the newest ready calls, search_calls finds calls by words in their title, the user's notes, summary or transcript, and read_call gives one call as Markdown with the user's notes, its summary and its transcript.",
+  "limits": {
+    "listDefault": 20,
+    "listMax": 100,
+    "searchDefault": 10,
+    "searchMax": 50,
+    "queryMaxChars": 200,
+    "snippetsPerCall": 3,
+    "snippetChars": 160
+  },
+  "tools": [
+    {
+      "name": "list_calls",
+      "title": "List calls",
+      "description": "The newest ready calls recorded with Delia, newest first: each call's id, title, local start, length in minutes and whether it has a summary."
+    },
+    {
+      "name": "search_calls",
+      "title": "Search calls",
+      "description": "Ready calls whose title, the user's notes, summary or transcript hold every word of the query, ignoring case, newest first, each with the lines that hold a word."
+    },
+    {
+      "name": "read_call",
+      "title": "Read a call",
+      "description": "One ready call, by the id list_calls or search_calls gave, as Markdown: its title, start, length and speakers, the user's notes, its summary and its transcript."
+    }
+  ],
+  "messages": {
+    "off": "Delia's MCP server is turned off. The user can turn it on in Delia's Settings, under AI apps.",
+    "notFound": "No ready call has the id {0}.",
+    "badArguments": "These arguments do not match the tool's input schema.",
+    "unreadable": "Delia's notes could not be read: {0}"
+  },
+  "errors": {
+    "parse": "Parse error",
+    "invalidRequest": "Invalid request",
+    "methodNotFound": "Method not found",
+    "invalidParams": "Invalid params",
+    "missingMeta": "Missing io.modelcontextprotocol/protocolVersion or io.modelcontextprotocol/clientCapabilities in _meta",
+    "unsupportedVersion": "Unsupported protocol version",
+    "unknownTool": "Unknown tool: {0}"
+  },
+  "setup": {
+    "exe": "delia-mcp.exe",
+    "claudeCode": "claude mcp add --scope user delia -- \"{0}\"",
+    "json": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"
+  }
+}

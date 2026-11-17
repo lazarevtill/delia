@@ -1048,6 +1048,62 @@
         "windows"
       ]
     },
+    "mcp.heading": {
+      "en": "AI apps",
+      "ru": "ИИ-приложения",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.switch": {
+      "en": "Let AI apps read my calls",
+      "ru": "Разрешить ИИ-приложениям читать мои звонки",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.detail": {
+      "en": "AI apps on this computer, such as Claude Code, can list, search and read your saved calls through Delia's MCP server.",
+      "ru": "ИИ-приложения на этом компьютере, например Claude Code, смогут через MCP-сервер Delia видеть список ваших звонков, искать в них и читать их.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.provider": {
+      "en": "An app you connect can send what it reads to its own AI provider.",
+      "ru": "Подключённое приложение может отправить прочитанное своему ИИ-провайдеру.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.claude-code": {
+      "en": "Add Delia to Claude Code:",
+      "ru": "Добавьте Delia в Claude Code:",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.json": {
+      "en": "For other apps, add this to their MCP settings file:",
+      "ru": "Для других приложений добавьте это в их файл настроек MCP:",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.copy": {
+      "en": "Copy",
+      "ru": "Копировать",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.copied": {
+      "en": "Copied",
+      "ru": "Скопировано",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.error.answer-changed": {
       "en": "This answer changed meanwhile. Tick the task again.",
       "ru": "Этот ответ успел измениться. Отметьте задачу ещё раз.",

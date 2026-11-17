@@ -32,6 +32,8 @@ pub struct Settings {
     pub summary_engine: Option<String>,
     /// Summary R12: each engine's base URL and model, where the user changed them from the config's.
     pub summary_engines: BTreeMap<String, EngineChoice>,
+    /// Mcp R1: the local MCP server may answer AI apps; off until the user turns it on.
+    pub mcp_server: bool,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -47,6 +49,7 @@ impl Default for Settings {
             record_meetings: false,
             summary_engine: None,
             summary_engines: BTreeMap::new(),
+            mcp_server: false,
             unreadable: false,
         }
     }
@@ -106,6 +109,9 @@ struct File {
     /// Missing in a file written before the field: no engine changed.
     #[serde(default)]
     summary_engines: BTreeMap<String, EngineChoice>,
+    /// Missing in a file written before the field: off.
+    #[serde(default)]
+    mcp_server: bool,
 }
 
 fn shown() -> bool {
@@ -139,6 +145,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             record_meetings: file.record_meetings,
             summary_engine: file.summary_engine,
             summary_engines: file.summary_engines,
+            mcp_server: file.mcp_server,
             unreadable: false,
         })
     })
@@ -171,13 +178,23 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         record_meetings: settings.record_meetings,
         summary_engine: settings.summary_engine.clone(),
         summary_engines: settings.summary_engines.clone(),
+        mcp_server: settings.mcp_server,
     };
     write_json(&dir.root().join(FILE), &file)
 }
 
+/// Mcp R2: whether the local MCP server is on, read as `load_settings` reads the file but without changing anything or
+/// logging: a file that is not there, cannot be read, is not version 1 or lacks `mcpServer` is off.
+pub fn mcp_server_on(data_root: &std::path::Path) -> bool {
+    std::fs::read(data_root.join(FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<File>(&bytes).ok())
+        .is_some_and(|file| file.version == 1 && file.mcp_server)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Settings, default_record_shortcut, load_settings, save_settings};
+    use super::{Settings, default_record_shortcut, load_settings, mcp_server_on, save_settings};
     use crate::DataDir;
     use delia_core::shortcut::Shortcut;
     use std::path::PathBuf;
@@ -204,12 +221,44 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {}\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"mcpServer\": false\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
         assert!(dir.root().join("settings.json.bad").is_file());
         assert!(!dir.root().join("settings.json").exists());
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: mcp R2
+    #[test]
+    fn the_mcp_switch_is_read_without_changing_anything_and_is_off_unless_on() {
+        let dir = dir("mcp-switch");
+        let file = dir.root().join("settings.json");
+        assert!(!mcp_server_on(dir.root()), "no file");
+        save_settings(&dir, &Settings::default()).unwrap();
+        assert!(!mcp_server_on(dir.root()), "off by default");
+        let on = Settings {
+            mcp_server: true,
+            ..Settings::default()
+        };
+        save_settings(&dir, &on).unwrap();
+        assert!(mcp_server_on(dir.root()));
+        assert!(load_settings(&dir).mcp_server);
+        for bad in [
+            "not json",
+            "{\"version\": 2, \"mcpServer\": true}",
+            "{\"version\": 1}",
+        ] {
+            std::fs::write(&file, bad).unwrap();
+            assert!(!mcp_server_on(dir.root()), "{bad}");
+            assert_eq!(
+                std::fs::read_to_string(&file).unwrap(),
+                bad,
+                "left as it is"
+            );
+        }
+        assert!(!dir.root().join("settings.json.bad").exists());
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 
@@ -258,6 +307,7 @@ mod tests {
                 record_meetings: true,
                 summary_engine: None,
                 summary_engines: Default::default(),
+                mcp_server: false,
                 unreadable: false,
             }
         );
@@ -357,6 +407,7 @@ mod tests {
                     record_meetings: false,
                     summary_engine: None,
                     summary_engines: Default::default(),
+                    mcp_server: false,
                     unreadable: false,
                 },
                 "{value}"

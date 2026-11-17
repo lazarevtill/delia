@@ -6,11 +6,12 @@ mod detection;
 mod export;
 mod island;
 mod login;
+mod mcp;
 mod notes;
 mod permissions;
 mod setup;
 mod shortcuts;
-pub mod strings;
+pub use delia_strings as strings;
 mod summary;
 mod summary_run;
 mod system;
@@ -80,6 +81,8 @@ pub fn run() {
             summary_run::notes_follow_up,
             summary_run::notes_summary_cancel,
             summary_run::notes_summary_tick,
+            mcp::mcp_get,
+            mcp::mcp_set,
             notes::notes_set_my_notes,
             login::login_get,
             login::login_set,

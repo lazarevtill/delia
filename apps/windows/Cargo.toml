@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/delia-audio", "crates/delia-core", "crates/delia-net", "crates/delia-notes", "crates/delia-speech", "crates/delia-store", "shell"]
+members = ["crates/delia-audio", "crates/delia-core", "crates/delia-mcp", "crates/delia-net", "crates/delia-notes", "crates/delia-speech", "crates/delia-store", "crates/delia-strings", "shell"]
 resolver = "3"
 
 # The app's one version: every crate takes it, so the User-Agent of a download names the app's release.

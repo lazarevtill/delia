@@ -15,6 +15,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import StepList from "../lib/StepList.svelte";
+  import McpServer from "../components/McpServer.svelte";
   import SummaryEngines from "../components/SummaryEngines.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import { pillSwitch } from "../lib/pill.ts";
@@ -299,6 +300,9 @@
 </section>
 <section>
   <SummaryEngines />
+</section>
+<section>
+  <McpServer />
 </section>
 <section>
   <h2>{S.pageSetup()}</h2>
