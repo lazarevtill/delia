@@ -55,6 +55,8 @@ pub struct RecorderStatus {
 /// while the engine is not installed, whose download then goes first (R30, setup R17).
 pub enum NotesEvent {
     Changed(String),
+    /// A run saved the note as ready (collections R3).
+    Ready(String),
     Progress(Progress),
     Recorder(RecorderStatus),
     NeedsEngine,

@@ -1712,16 +1712,16 @@ fn audio_older_than_the_days_kept_goes_whatever_the_budget() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-// spec: vocabulary R3
+// spec: collections R3
 #[test]
-fn a_note_saved_ready_is_written_by_the_users_vocabulary() {
-    let (root, store) = temp_store("vocabulary");
+fn a_note_saved_ready_is_heard_once_as_ready() {
+    let (root, store) = temp_store("ready-event");
     let id = store.create(1000).unwrap();
     store.save(&note(&id, NoteStatus::Processing)).unwrap();
-    // The fake decoder hears "hello" in loud audio.
-    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.3);
-    // The note queued at launch is written by the vocabulary the notes open with.
-    let notes = Notes::open_with_vocabulary(
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let ready = Arc::clone(&heard);
+    let notes = Notes::open(
         store,
         FakeEngines::new(),
         Arc::new(SystemRequired::new("Delia test")),
@@ -1731,20 +1731,15 @@ fn a_note_saved_ready_is_written_by_the_users_vocabulary() {
             others: "Others".into(),
         },
         u64::MAX,
-        vec![("HELLO".into(), "Hallo".into())],
-        Arc::new(|_| ()),
+        Arc::new(move |event| {
+            if let NotesEvent::Ready(id) = event {
+                ready.lock().unwrap().push(id);
+            }
+        }),
     );
     assert!(notes.wait_idle(IDLE));
-    let done = notes.get(&id).unwrap();
-    assert_eq!(done.status, NoteStatus::Ready);
-    assert!(!done.lines.is_empty());
-    assert!(
-        done.lines
-            .iter()
-            .all(|l| l.text.contains("Hallo") && !l.text.contains("hello")),
-        "{:?}",
-        done.lines
-    );
+    assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
+    assert_eq!(*heard.lock().unwrap(), vec![id.clone()]);
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1819,5 +1814,41 @@ fn an_import_that_cannot_be_placed_leaves_nothing_behind() {
     );
     assert!(notes.list().0.is_empty());
     assert!(!root.join("3000").exists(), "no folder is left");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: vocabulary R3
+#[test]
+fn a_note_saved_ready_is_written_by_the_users_vocabulary() {
+    let (root, store) = temp_store("vocabulary");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Processing)).unwrap();
+    // The fake decoder hears "hello" in loud audio.
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.3);
+    // The note queued at launch is written by the vocabulary the notes open with.
+    let notes = Notes::open_with_vocabulary(
+        store,
+        FakeEngines::new(),
+        Arc::new(SystemRequired::new("Delia test")),
+        Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+        },
+        u64::MAX,
+        vec![("HELLO".into(), "Hallo".into())],
+        Arc::new(|_| ()),
+    );
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert!(!done.lines.is_empty());
+    assert!(
+        done.lines
+            .iter()
+            .all(|l| l.text.contains("Hallo") && !l.text.contains("hello")),
+        "{:?}",
+        done.lines
+    );
     let _ = std::fs::remove_dir_all(root);
 }

@@ -3969,6 +3969,270 @@
         "windows"
       ]
     },
+    "collections.error.name": {
+      "en": "Name the collection.",
+      "ru": "Дайте коллекции название.",
+      "es": "Ponle nombre a la colección.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.name-long": {
+      "en": "A collection's name can be at most {0} characters.",
+      "ru": "Название коллекции — не длиннее {0} символов.",
+      "es": "El nombre de una colección puede tener como máximo {0} caracteres.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.name-taken": {
+      "en": "Another collection has that name.",
+      "ru": "Коллекция с таким названием уже есть.",
+      "es": "Ya hay otra colección con ese nombre.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.full": {
+      "en": "There can be at most {0} collections.",
+      "ru": "Коллекций может быть не больше {0}.",
+      "es": "Puede haber como máximo {0} colecciones.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.rule": {
+      "en": "Each rule needs words to look for.",
+      "ru": "Каждому правилу нужен текст для поиска.",
+      "es": "Cada regla necesita palabras que buscar.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.rule-long": {
+      "en": "A rule can be at most {0} characters.",
+      "ru": "Правило — не длиннее {0} символов.",
+      "es": "Una regla puede tener como máximo {0} caracteres.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.rules": {
+      "en": "A collection can have at most {0} rules.",
+      "ru": "У коллекции может быть не больше {0} правил.",
+      "es": "Una colección puede tener como máximo {0} reglas.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.missing": {
+      "en": "That collection is gone; the page shows what is saved now.",
+      "ru": "Этой коллекции больше нет; на странице то, что сохранено сейчас.",
+      "es": "Esa colección ya no existe; la página muestra lo que está guardado ahora.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.newer": {
+      "en": "A newer version of Delia saved the collections, so this one leaves them as they are.",
+      "ru": "Коллекции сохранила более новая версия Delia, поэтому эта их не меняет.",
+      "es": "Una versión más reciente de Delia guardó las colecciones, así que esta las deja como están.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.save": {
+      "en": "The collections could not be saved: {0}",
+      "ru": "Не удалось сохранить коллекции: {0}",
+      "es": "No se pudieron guardar las colecciones: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections": {
+      "en": "Collections",
+      "ru": "Коллекции",
+      "es": "Colecciones",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-detail": {
+      "en": "Group your calls. A call that becomes ready goes to the first collection with a rule it matches; you can move any call yourself on its page.",
+      "ru": "Группируйте звонки. Готовый звонок попадает в первую коллекцию, правилу которой он подходит; любой звонок можно перенести вручную на его странице.",
+      "es": "Agrupa tus llamadas. Una llamada lista va a la primera colección con una regla que cumpla; puedes mover cualquier llamada tú mismo desde su página.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-none": {
+      "en": "No collections yet.",
+      "ru": "Коллекций пока нет.",
+      "es": "Todavía no hay colecciones.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-name": {
+      "en": "Name",
+      "ru": "Название",
+      "es": "Nombre",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-add": {
+      "en": "Add collection",
+      "ru": "Добавить коллекцию",
+      "es": "Añadir colección",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rename": {
+      "en": "Rename",
+      "ru": "Переименовать",
+      "es": "Cambiar nombre",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-delete": {
+      "en": "Delete collection",
+      "ru": "Удалить коллекцию",
+      "es": "Eliminar colección",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-template": {
+      "en": "Summary template",
+      "ru": "Шаблон сводки",
+      "es": "Plantilla de resumen",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-template-default": {
+      "en": "The default template",
+      "ru": "Шаблон по умолчанию",
+      "es": "La plantilla predeterminada",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rules": {
+      "en": "Rules",
+      "ru": "Правила",
+      "es": "Reglas",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rule-title": {
+      "en": "Title contains",
+      "ru": "Название содержит",
+      "es": "El título contiene",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rule-person": {
+      "en": "Person is (or @domain)",
+      "ru": "Участник (или @домен)",
+      "es": "La persona es (o @dominio)",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rule-add": {
+      "en": "Add rule",
+      "ru": "Добавить правило",
+      "es": "Añadir regla",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rule-remove": {
+      "en": "Remove rule",
+      "ru": "Удалить правило",
+      "es": "Quitar regla",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rules-save": {
+      "en": "Save rules",
+      "ru": "Сохранить правила",
+      "es": "Guardar reglas",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.collection": {
+      "en": "Collection",
+      "ru": "Коллекция",
+      "es": "Colección",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.collection-none": {
+      "en": "None",
+      "ru": "Нет",
+      "es": "Ninguna",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.search-any-collection": {
+      "en": "Any",
+      "ru": "Любая",
+      "es": "Cualquiera",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-heading": {
+      "en": "Ask about this call",
+      "ru": "Спросить об этом звонке",
+      "es": "Preguntar sobre esta llamada",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-placeholder": {
+      "en": "A question about this call",
+      "ru": "Вопрос об этом звонке",
+      "es": "Una pregunta sobre esta llamada",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-sends": {
+      "en": "Sends your question to {0} with this call's notes, summary and transcript.",
+      "ru": "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.",
+      "es": "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-none": {
+      "en": "This call has nothing to ask about yet, or it is too long for the engine.",
+      "ru": "В этом звонке пока не о чем спросить, или он слишком длинный для движка.",
+      "es": "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.time-show": {
+      "en": "Show {0} in the transcript",
+      "ru": "Показать {0} в расшифровке",
+      "es": "Mostrar {0} en la transcripción",
+      "platforms": [
+        "windows"
+      ]
+    },
     "settings.vocabulary": {
       "en": "Vocabulary",
       "ru": "Словарь",

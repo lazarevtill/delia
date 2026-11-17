@@ -22,6 +22,7 @@
   import SummaryEngines from "../components/SummaryEngines.svelte";
   import SummaryTemplates from "../components/SummaryTemplates.svelte";
   import VocabularySettings from "../components/VocabularySettings.svelte";
+  import CollectionsSettings from "../components/CollectionsSettings.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import { pillSwitch } from "../lib/pill.ts";
   import type { Action, StepView } from "../lib/setup.ts";
@@ -347,6 +348,7 @@
 </section>
 <section>
   <VocabularySettings />
+  <CollectionsSettings />
 </section>
 <section>
   <WebhookSettings />

@@ -1,11 +1,11 @@
 // Spec: docs/specs/ask.md
 // Replays shared/fixtures/ask/request.json through the request a question across the calls makes.
 
-use delia_core::ask::{AskLabels, Asked, Call, ask};
+use delia_core::ask::{AskLabels, Asked, Call, ask, ask_one};
 use delia_core::summary::Line;
 use serde_json::Value;
 
-// spec: ask R1 R2
+// spec: ask R1 R2 R6
 #[test]
 fn every_question_builds_what_the_fixture_expects() {
     let fixture: Value = serde_json::from_str(include_str!(
@@ -64,12 +64,15 @@ fn every_question_builds_what_the_fixture_expects() {
                     .collect(),
             })
             .collect();
-        let got = ask(
-            &labels,
+        let (question, max) = (
             case["question"].as_str().unwrap(),
-            &calls,
             case["maxChars"].as_u64().unwrap() as usize,
         );
+        let got = if case["one"] == true {
+            ask_one(&labels, question, &calls[0], max)
+        } else {
+            ask(&labels, question, &calls, max)
+        };
         let expected = &case["expected"];
         match expected["error"].as_str() {
             Some("tooLong") => assert_eq!(got, None, "{name}"),

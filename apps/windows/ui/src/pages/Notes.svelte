@@ -45,12 +45,17 @@
   import Import from "../components/Import.svelte";
   import MyNotes, { myNotes } from "../components/MyNotes.svelte";
   import People from "../components/People.svelte";
+  import CollectionPick from "../components/CollectionPick.svelte";
+  import { NO_COLLECTIONS, inCollection, keptFilter, type CollectionsView } from "../lib/collections.ts";
+  import { latestRead } from "../lib/summary.ts";
   import SummaryPanel from "../components/SummaryPanel.svelte";
   import WebhookSend from "../components/WebhookSend.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
   import SpeakerInsights from "../components/SpeakerInsights.svelte";
   import Player from "../components/Player.svelte";
   import { clipRange, heardIn, lineAt, player } from "../lib/player.ts";
+  import { lineForTime } from "../lib/times.ts";
+  import Ask from "../components/Ask.svelte";
 
   let {
     status,
@@ -78,6 +83,28 @@
   let error = $state<string | null>(null);
   // Playback R2: the line being heard, marked in the transcript while the player plays.
   let heard = $state<{ note: string; line: string | null } | null>(null);
+  // Summary R22: the line a time in the summary or an answer showed, marked in the transcript of its note.
+  let marked = $state<{ note: string; line: string | null } | null>(null);
+  function showTime(ms: number) {
+    if (detail === null) {
+      return;
+    }
+    // A line the transcript shows: one of only filler words is hidden while the switch is on (fillers R2).
+    const shownLines = hideFillers ? detail.lines.filter((l) => withoutFillers(l.text) !== "") : detail.lines;
+    const line = lineForTime(shownLines, ms);
+    if (line === null) {
+      return;
+    }
+    marked = { note: detail.id, line: line.id };
+    void tick().then(() =>
+      document
+        .querySelector(`ul.lines li[data-line-id="${CSS.escape(line.id)}"]`)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" }),
+    );
+    if (playable) {
+      player.playFrom(line.startMs);
+    }
+  }
   onMount(() =>
     player.listen((ms) => (heard = detail === null ? null : { note: detail.id, line: lineAt(detail.lines, ms) })),
   );
@@ -194,7 +221,45 @@
     readPeople();
   });
 
-  const visible = $derived(hits === null ? list.notes.map((n) => ({ ...n, snippet: null })) : shown(list.notes, hits));
+  // Collections R5: the list narrowed to one collection, with the search and the filters above.
+  let collections = $state<CollectionsView>(NO_COLLECTIONS);
+  let collectionFilter = $state("");
+  const latestCollections = latestRead(() => invoke<CollectionsView>("collections_get"));
+  async function readCollections() {
+    try {
+      const answer = await latestCollections();
+      if (answer !== null) {
+        collections = answer;
+        collectionFilter = keptFilter(collections, collectionFilter);
+      }
+    } catch {
+      // The list stays whole; Settings says why the collections cannot be read.
+    }
+  }
+  onMount(() => {
+    let gone = false;
+    let stop: (() => void) | null = null;
+    void listen("collections-changed", () => void readCollections()).then((unlisten) => {
+      if (gone) {
+        unlisten();
+        return;
+      }
+      stop = unlisten;
+      void readCollections();
+    });
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  });
+
+  const visible = $derived(
+    inCollection(
+      hits === null ? list.notes.map((n) => ({ ...n, snippet: null })) : shown(list.notes, hits),
+      collections,
+      collectionFilter,
+    ),
+  );
 
   /** Where the last export was saved, shown only with the note it was made from. */
   let exported = $state<{ id: string; text: string } | null>(null);
@@ -333,12 +398,30 @@
           {/each}
         </select>
       </label>
+      {#if collections.collections.length > 0}
+        <label>
+          {S.notesCollection()}
+          <select bind:value={collectionFilter}>
+            <option value="">{S.notesSearchAnyCollection()}</option>
+            {#each collections.collections as collection (collection.id)}
+              <option value={collection.id}>{collection.name}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       <div class="days">
         <label>{S.notesSearchFrom()} <input type="date" bind:value={fields.from} /></label>
         <label>{S.notesSearchTo()} <input type="date" bind:value={fields.to} /></label>
       </div>
-      {#if active(fields)}
-        <button type="button" class="clear" onclick={() => (fields = { ...EMPTY })}>{S.notesSearchClear()}</button>
+      {#if active(fields) || collectionFilter !== ""}
+        <button
+          type="button"
+          class="clear"
+          onclick={() => {
+            fields = { ...EMPTY };
+            collectionFilter = "";
+          }}>{S.notesSearchClear()}</button
+        >
       {/if}
       {#if tooLong(fields.query)}
         <p class="unreadable" role="status">{S.notesSearchLong(String(SEARCH.queryMaxChars))}</p>
@@ -427,9 +510,11 @@
       {/if}
       {#key detail.id}
         <People id={detail.id} />
+        <CollectionPick id={detail.id} />
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
         {#if detail.status === "ready"}
-          <SummaryPanel id={detail.id} />
+          <SummaryPanel id={detail.id} ontime={showTime} />
+          <Ask only={detail.id} ontime={showTime} />
           <WebhookSend id={detail.id} />
           <SpeakerInsights note={detail} {playable} />
         {/if}
@@ -447,7 +532,9 @@
             {#each detail.lines as line (line.id)}
               {@const text = hideFillers ? withoutFillers(line.text) : line.text}
               {#if text !== ""}
-                <li data-line-id={line.id} class:heard={playable && heardIn(heard, detail.id) === line.id}>
+                <li data-line-id={line.id} class:heard={playable && heardIn(heard, detail.id) === line.id}
+                  class:marked={heardIn(marked, detail.id) === line.id}
+                >
                   <span class="speaker">{speakerName(detail, line.speaker)}</span>
                   {#if playable}
                     <button
@@ -655,6 +742,10 @@
   }
   .lines li.heard {
     background: var(--delia-surface);
+    border-radius: 4px;
+  }
+  .lines li.marked {
+    outline: 2px solid var(--delia-accent);
     border-radius: 4px;
   }
   .clip {
