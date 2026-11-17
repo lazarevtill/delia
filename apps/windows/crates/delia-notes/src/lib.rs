@@ -1121,10 +1121,10 @@ impl Notes {
     }
 
     /// R31, R43: the audio budget and the days a ready note's audio is kept, as the user set them; the audio over
-    /// either goes at once, and the app hears of each note whose audio went.
-    pub fn set_retention(&self, budget: u64, keep_days: Option<u32>) -> io::Result<()> {
+    /// either goes by a sweep on the runner, after the run under way, and the app hears of each note whose audio went.
+    pub fn set_retention(&self, budget: u64, keep_days: Option<u32>) {
         *self.inner.retention.lock().unwrap() = (budget, keep_days);
-        runner::keep_or_sweep(&self.inner)
+        self.inner.queue(runner::Job::Sweep);
     }
 
     /// R32: whether the note's audio is still in its folder, every source of it, ready to be transcribed again.

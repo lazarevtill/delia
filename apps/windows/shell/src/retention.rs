@@ -24,8 +24,12 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
 
 const GIB: u64 = 1 << 30;
 
-/// R43: the budget the settings give, in bytes: the user's choice, else `audioRetentionBytes`.
+/// R43: the budget the settings give, in bytes: the user's choice, else `audioRetentionBytes`; none at all while
+/// `settings.json` could not be read, as its choice may be larger than the default and audio swept is gone.
 pub(crate) fn budget(settings: &Settings) -> u64 {
+    if settings.unreadable {
+        return u64::MAX;
+    }
     settings
         .audio_budget_gb
         .map_or_else(delia_audio::audio_retention_bytes, |gb| u64::from(gb) * GIB)
@@ -77,8 +81,8 @@ pub fn retention_set(
     };
     state
         .notes
-        .set_retention(budget(&changed), changed.keep_audio_days)
-        .map_err(|e| s::settings_retention_error_sweep(&e.to_string()))
+        .set_retention(budget(&changed), changed.keep_audio_days);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -94,5 +98,8 @@ mod tests {
         assert_eq!(budget(&settings), delia_audio::audio_retention_bytes());
         settings.audio_budget_gb = Some(5);
         assert_eq!(budget(&settings), 5 * GIB);
+        // Settings another program held at launch sweep nothing.
+        settings.unreadable = true;
+        assert_eq!(budget(&settings), u64::MAX);
     }
 }

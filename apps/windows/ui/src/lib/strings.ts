@@ -2072,10 +2072,4 @@ export const S = {
     const es = "{0} días";
     return fill(pick(en, ru, es), [a0]);
   },
-  settingsRetentionErrorSweep(a0: string): string {
-    const en = "The choice was saved, but some audio could not be deleted: {0}";
-    const ru = "Выбор сохранён, но часть аудио удалить не удалось: {0}";
-    const es = "Se guardó la elección, pero no se pudo borrar parte del audio: {0}";
-    return fill(pick(en, ru, es), [a0]);
-  },
 };

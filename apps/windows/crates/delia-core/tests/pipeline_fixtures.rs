@@ -255,9 +255,6 @@ struct Retention {
 struct RetentionCase {
     name: String,
     budget: u64,
-    /// Audio of ready notes that started before this goes whatever the budget (keep for days).
-    #[serde(default)]
-    before_ms: Option<i64>,
     notes: Vec<RetentionNote>,
     swept: Vec<String>,
 }
@@ -293,8 +290,7 @@ fn retention(text: &str) {
             })
             .collect();
         let mut swept = Vec::new();
-        while let Some(id) = next_to_sweep(&notes, case.budget, case.before_ms).map(str::to_string)
-        {
+        while let Some(id) = next_to_sweep(&notes, case.budget, None).map(str::to_string) {
             let note = notes.iter_mut().find(|n| n.id == id).unwrap();
             note.bytes = 0;
             swept.push(id);

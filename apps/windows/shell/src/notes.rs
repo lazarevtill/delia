@@ -73,11 +73,9 @@ pub fn open(
         crate::retention::budget(&settings),
         emit,
     ));
-    // Recording R43: audio older than the days kept goes at launch too.
-    if let Some(days) = settings.keep_audio_days
-        && let Err(e) = notes.set_retention(crate::retention::budget(&settings), Some(days))
-    {
-        log("could not sweep kept audio at launch", &[("error", &e)]);
+    // Recording R43: audio older than the days kept goes at launch too, unless the settings could not be read.
+    if let (Some(days), false) = (settings.keep_audio_days, settings.unreadable) {
+        notes.set_retention(crate::retention::budget(&settings), Some(days));
     }
     NotesState {
         notes,

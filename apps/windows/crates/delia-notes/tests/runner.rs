@@ -1701,7 +1701,8 @@ fn audio_older_than_the_days_kept_goes_whatever_the_budget() {
         notes.audio_kept(&old) && notes.audio_kept(&new),
         "no limit: both stay"
     );
-    notes.set_retention(u64::MAX, Some(7)).unwrap();
+    notes.set_retention(u64::MAX, Some(7));
+    assert!(notes.wait_idle(IDLE), "the sweep runs on the runner");
     assert!(!notes.audio_kept(&old), "older than the days kept: gone");
     assert!(notes.audio_kept(&new), "newer: kept");
     assert!(

@@ -3565,14 +3565,6 @@
       "platforms": [
         "windows"
       ]
-    },
-    "settings.retention.error.sweep": {
-      "en": "The choice was saved, but some audio could not be deleted: {0}",
-      "ru": "Выбор сохранён, но часть аудио удалить не удалось: {0}",
-      "es": "Se guardó la elección, pero no se pudo borrar parte del audio: {0}",
-      "platforms": [
-        "windows"
-      ]
     }
   }
 }

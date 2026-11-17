@@ -24,12 +24,18 @@ pub(crate) enum Job {
     Retry(String),
     /// R32: a ready note transcribed again.
     Retranscribe(String),
+    /// R43: the audio over a budget or days kept the user just chose, swept between runs, never during one.
+    Sweep,
 }
+
+/// The name a sweep is queued by; no note id is a word.
+const SWEEP: &str = "sweep";
 
 impl Job {
     pub(crate) fn id(&self) -> &str {
         match self {
             Job::Stop(id) | Job::Retry(id) | Job::Retranscribe(id) => id,
+            Job::Sweep => SWEEP,
         }
     }
 }
@@ -113,7 +119,7 @@ pub(crate) fn run(inner: &Inner, id: &str, job: Job) {
     });
     let mut event = match &job {
         Job::Retry(_) => Ev::Retry,
-        Job::Stop(_) | Job::Retranscribe(..) => Ev::Stop,
+        Job::Stop(_) | Job::Retranscribe(..) | Job::Sweep => Ev::Stop,
     };
     let mut plan = Plan::default();
     let mut state = RunState {
@@ -441,7 +447,13 @@ pub(crate) fn serve(inner: Arc<Inner>, jobs: Receiver<Job>) {
     crate::power::run_at_low_priority();
     while let Ok(job) = jobs.recv() {
         let id = job.id().to_string();
-        run(&inner, &id, job);
+        if matches!(job, Job::Sweep) {
+            if let Err(e) = keep_or_sweep(&inner) {
+                log("could not sweep kept audio", &[("error", &e)]);
+            }
+        } else {
+            run(&inner, &id, job);
+        }
         inner.job_done(&id);
     }
 }

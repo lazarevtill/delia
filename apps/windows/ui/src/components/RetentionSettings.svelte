@@ -22,11 +22,22 @@
     }
   }
 
-  // "" for the default; the selects show what is saved once the save is done, also when it was refused.
-  async function save(budget: string, days: string) {
-    if (busy) {
-      return;
+  const saved = (which: "budget" | "days") => {
+    const value = which === "budget" ? view?.budgetGb : view?.keepDays;
+    return value === null || value === undefined ? "" : String(value);
+  };
+
+  // "" for the default. A change while another saves is not taken, and after each the select shows what is saved,
+  // also when the change was refused: the page sets it, as the saved value may be the one it showed before.
+  async function change(select: HTMLSelectElement, which: "budget" | "days") {
+    const chosen = select.value;
+    if (!busy) {
+      await save(which === "budget" ? chosen : saved("budget"), which === "days" ? chosen : saved("days"));
     }
+    select.value = saved(which);
+  }
+
+  async function save(budget: string, days: string) {
     busy = true;
     error = null;
     try {
@@ -55,7 +66,7 @@
   {@const days = current.keepDays === null ? "" : String(current.keepDays)}
   <label class="field">
     {S.settingsRetentionBudget()}
-    <select value={budget} onchange={(event) => save(event.currentTarget.value, days)} aria-disabled={busy}>
+    <select value={budget} onchange={(event) => change(event.currentTarget, "budget")} aria-disabled={busy}>
       <option value="">
         {S.settingsRetentionDefault(S.settingsRetentionGb(String(Math.round(current.defaultBytes / GIB))))}
       </option>
@@ -66,7 +77,7 @@
   </label>
   <label class="field">
     {S.settingsRetentionDays()}
-    <select value={days} onchange={(event) => save(budget, event.currentTarget.value)} aria-disabled={busy}>
+    <select value={days} onchange={(event) => change(event.currentTarget, "days")} aria-disabled={busy}>
       <option value="">{S.settingsRetentionNever()}</option>
       {#each config.keepDaysChoices as count (count)}
         <option value={String(count)}>{S.settingsRetentionDaysCount(String(count))}</option>

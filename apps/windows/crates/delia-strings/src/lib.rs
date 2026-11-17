@@ -2445,13 +2445,6 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
-    pub fn settings_retention_error_sweep(a0: &str) -> String {
-        let en = "The choice was saved, but some audio could not be deleted: {0}";
-        let ru = "Выбор сохранён, но часть аудио удалить не удалось: {0}";
-        let es = "Se guardó la elección, pero no se pudo borrar parte del audio: {0}";
-        fill(pick(en, ru, es), &[a0])
-    }
-
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {
