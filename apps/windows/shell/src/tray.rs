@@ -441,6 +441,17 @@ pub fn recorder(app: &AppHandle, status: RecorderStatus) {
     let _ = app.run_on_main_thread(move || render(&handle));
 }
 
+/// Note R17: a note moved to the Recycle Bin may have been the last note (R37); the menu takes the list's newest again.
+pub fn note_gone(app: &AppHandle) {
+    let Some(tray) = app.try_state::<Tray>() else {
+        return;
+    };
+    let last = last_note(&app.state::<NotesState>().notes.list().0);
+    tray.state.lock().unwrap().1 = last;
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || render(&handle));
+}
+
 /// The global combination changed (shortcuts R8): Record and Stop show it, or none when Windows does not give it.
 pub fn shortcut(app: &AppHandle, shortcut: Option<String>) {
     let Some(tray) = app.try_state::<Tray>() else {

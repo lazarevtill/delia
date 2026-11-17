@@ -12,7 +12,7 @@ use delia_core::markdown::MarkdownLabels;
 use delia_core::note::NoteHeader;
 use delia_notes::{
     ActionError, Labels, Notes, NotesEvent, Progress, RecorderStatus, SpeechEngines, StartError,
-    SystemRequired,
+    SystemRequired, TrashError,
 };
 use delia_store::DataDir;
 use delia_store::note_file::write_note;
@@ -489,6 +489,42 @@ pub fn notes_insights(state: State<NotesState>, id: String) -> Result<Vec<Insigh
             segments: it.segments,
         })
         .collect())
+}
+
+/// Note R17: moves the note's folder to the Recycle Bin; refused while it records, is being transcribed or has a summary
+/// run going. A move that fails deletes nothing.
+#[tauri::command]
+pub async fn notes_trash(
+    app: AppHandle,
+    state: State<'_, NotesState>,
+    id: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    let moved = tauri::async_runtime::spawn_blocking(move || {
+        let Some(moved) =
+            crate::summary_run::unless_running(&id, || notes.trash(&id, crate::recycle::recycle))
+        else {
+            return Err(s::note_recycle_summary());
+        };
+        moved.map_err(|e| match e {
+            TrashError::NoNote => s::notes_error_gone(),
+            TrashError::Recording => s::note_trash_recording(),
+            TrashError::Writing => s::note_trash_writing(),
+            TrashError::Failed(detail) => {
+                log(
+                    "could not move a note to the Recycle Bin",
+                    &[("error", &detail)],
+                );
+                s::note_recycle_failed()
+            }
+        })
+    })
+    .await
+    .map_err(join_error)?;
+    if moved.is_ok() {
+        crate::tray::note_gone(&app);
+    }
+    moved
 }
 
 /// The Markdown export (note R9): ask where with the Save As dialog, which confirms before overwriting; cancelling

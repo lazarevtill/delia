@@ -19,6 +19,8 @@ use delia_core::note::{
 use delia_core::retention::{KeptAudio, next_to_sweep};
 use delia_store::notes::NoteStore;
 use recorder::Recorder;
+use std::io;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, Weak};
@@ -82,6 +84,19 @@ pub enum ActionError {
     ModelMissing,
     /// The note could not be saved and stays as it was; what Windows said, or empty.
     SaveFailed(String),
+}
+
+/// Note R17: why a note was not moved to the Recycle Bin.
+#[derive(Debug)]
+pub enum TrashError {
+    /// No note has that id.
+    NoNote,
+    /// The note records, or a recording is starting.
+    Recording,
+    /// The note is being transcribed, or waits for a run.
+    Writing,
+    /// The move failed and nothing was deleted; what Windows said.
+    Failed(io::Error),
 }
 
 /// One open recording, its watch thread and its live transcript thread (R34), and the power request that keeps the
@@ -1060,6 +1075,49 @@ impl Notes {
             .map_err(ActionError::SaveFailed)
     }
 
+    /// Note R17: moves the note's whole folder away with `move_folder`, the Recycle Bin, under the lock every note change
+    /// takes, so no save lands in it afterwards; the note then leaves the list. Refused for a note that records, that a
+    /// recording is starting into, that is being transcribed or waits for a run; a move that fails keeps the note.
+    pub fn trash(
+        &self,
+        id: &str,
+        move_folder: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<(), TrashError> {
+        let recording = self
+            .inner
+            .recorder
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|live| live.recorder.id.clone());
+        let mut notes = self.inner.notes.lock().unwrap();
+        let at = notes
+            .iter()
+            .position(|n| n.header.id == id)
+            .ok_or(TrashError::NoNote)?;
+        match notes[at].header.status {
+            NoteStatus::Recording => return Err(TrashError::Recording),
+            NoteStatus::Processing => return Err(TrashError::Writing),
+            _ => {}
+        }
+        if recording.as_deref() == Some(id) || self.inner.starting.load(Ordering::SeqCst) {
+            return Err(TrashError::Recording);
+        }
+        if self.inner.queued(id) {
+            return Err(TrashError::Writing);
+        }
+        let folder = self
+            .inner
+            .store
+            .note_folder(id)
+            .map_err(TrashError::Failed)?;
+        move_folder(&folder).map_err(TrashError::Failed)?;
+        notes.remove(at);
+        drop(notes);
+        (self.inner.emit)(NotesEvent::Changed(id.to_string()));
+        Ok(())
+    }
+
     /// R32: whether the note's audio is still in its folder, every source of it, ready to be transcribed again.
     pub fn audio_kept(&self, id: &str) -> bool {
         self.inner.audio_kept(id)
@@ -1189,7 +1247,7 @@ impl Notes {
 mod tests {
     use super::{
         ActionError, Begun, Decoder, Engines, Held, Labels, Live, Notes, Open, Power, Recorder,
-        SpeechEngines, StartError, add_live_line, opened_sources, pin_stop, runner,
+        SpeechEngines, StartError, TrashError, add_live_line, opened_sources, pin_stop, runner,
     };
     use delia_audio::{TrackStatus, WavWriter};
     use delia_core::note::{CaptureWarning, Language, Line, Note, NoteStatus, SourceKind};
@@ -1836,5 +1894,61 @@ mod tests {
             drop(notes);
             let _ = std::fs::remove_dir_all(root);
         }
+    }
+
+    // spec: note R17
+    #[test]
+    fn a_note_goes_to_the_recycle_bin_whole_and_only_while_nothing_writes_it() {
+        let (root, notes) = notes_at("trash", Arc::new(Parakeet(AtomicBool::new(false))));
+        let draft = notes
+            .draft("Call · 11-17 09:00".into(), "2026-11-17 09:00".into())
+            .unwrap();
+        let bin = root.with_extension("bin");
+        let _ = std::fs::remove_dir_all(&bin);
+        // A move that fails keeps the note and its folder.
+        assert!(matches!(
+            notes.trash(&draft, |_| Err(std::io::Error::other("held"))),
+            Err(TrashError::Failed(_))
+        ));
+        assert!(notes.get(&draft).is_some());
+        assert!(root.join(&draft).join("note.json").is_file());
+        // A note that records or is written is refused, and nothing moves.
+        for (status, refused) in [
+            (NoteStatus::Recording, TrashError::Recording),
+            (NoteStatus::Processing, TrashError::Writing),
+        ] {
+            notes.inner.update(&draft, |note| {
+                note.status = status;
+                true
+            });
+            let got = notes.trash(&draft, |_| panic!("moved"));
+            assert_eq!(format!("{got:?}"), format!("{:?}", Err::<(), _>(refused)));
+        }
+        notes.inner.update(&draft, |note| {
+            note.status = NoteStatus::Ready;
+            true
+        });
+        assert!(
+            notes
+                .trash(&draft, |folder| std::fs::rename(folder, &bin))
+                .is_ok()
+        );
+        assert!(notes.get(&draft).is_none());
+        assert!(notes.list().0.is_empty());
+        assert!(bin.join("note.json").is_file(), "the whole folder moved");
+        assert!(!root.join(&draft).exists());
+        // My notes typed after the move find no note, and nothing makes the folder again.
+        assert_eq!(
+            notes.set_my_notes(&draft, "late".into()),
+            Err(ActionError::NoNote)
+        );
+        assert!(!root.join(&draft).exists());
+        assert!(matches!(
+            notes.trash(&draft, |_| panic!("moved")),
+            Err(TrashError::NoNote)
+        ));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(bin);
     }
 }

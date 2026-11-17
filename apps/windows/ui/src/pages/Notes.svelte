@@ -5,8 +5,10 @@
   import { onMount, tick } from "svelte";
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import {
+    afterTrash,
     atBottom,
     canExport,
+    canTrash,
     clock,
     errorLabel,
     jumpToLive,
@@ -25,6 +27,7 @@
   } from "../lib/notes.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
+  import { noteOf } from "../lib/view.ts";
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
   import MyNotes, { myNotes } from "../components/MyNotes.svelte";
@@ -59,6 +62,9 @@
   let error = $state<string | null>(null);
   /** Where the last export was saved, shown only with the note it was made from. */
   let exported = $state<{ id: string; text: string } | null>(null);
+  /** Note R17: the note whose Move to Recycle Bin waits for its one question's answer. */
+  let trashing = $state<string | null>(null);
+  let trashButton = $state<HTMLButtonElement | null>(null);
 
   // One action at a time. Buttons are aria-disabled while one runs, not disabled, so keyboard focus stays on them.
   async function act(action: () => Promise<void>) {
@@ -93,6 +99,26 @@
       const path = await invoke<string | null>("notes_export", { id });
       if (path !== null) {
         exported = { id, text: S.notesExported(path) };
+      }
+    });
+  }
+
+  // Note R17: asks once on the page, with the focus on its answer.
+  function askTrash(id: string) {
+    trashing = id;
+    error = null;
+    void tick().then(() => trashButton?.focus());
+  }
+
+  // Note R17: the note goes to the Recycle Bin; the page then shows the next note in the list, else the one before.
+  function trash(id: string) {
+    const notes = list.notes;
+    void act(async () => {
+      await invoke("notes_trash", { id });
+      trashing = null;
+      const next = afterTrash(notes, id, noteOf(new URL(location.href)));
+      if (next !== null) {
+        onSelect(next);
       }
     });
   }
@@ -282,6 +308,25 @@
       {#if exported !== null && exported.id === detail.id}
         <p class="exported" role="status">{exported.text}</p>
       {/if}
+      {#if canTrash(detail)}
+        {#if trashing === detail.id}
+          <div class="trash" role="group" aria-labelledby="trash-ask">
+            <p id="trash-ask">{S.noteRecycleAsk(detail.title)}</p>
+            <p class="meta">{S.noteRecycleDetail()}</p>
+            <button type="button" bind:this={trashButton} onclick={() => trash(detail.id)} aria-disabled={pending}>
+              {S.noteRecycle()}
+            </button>
+            <!-- Once the move is asked for it cannot be taken back, so Cancel waits with the rest. -->
+            <button type="button" onclick={() => pending || (trashing = null)} aria-disabled={pending}>
+              {S.noteCancel()}
+            </button>
+          </div>
+        {:else}
+          <div class="trash">
+            <button type="button" onclick={() => askTrash(detail.id)} aria-disabled={pending}>{S.noteRecycle()}</button>
+          </div>
+        {/if}
+      {/if}
     {/if}
   </section>
 </div>
@@ -406,6 +451,17 @@
   }
   .exported {
     color: var(--delia-muted);
+  }
+  .trash {
+    margin-top: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .trash p {
+    flex-basis: 100%;
+    margin: 0;
   }
   /* In a Windows contrast theme the selected note takes its selection colours, Export its button edge, and a control
      while an action runs GrayText, as Windows draws a disabled control. Without forced-color-adjust, the selected

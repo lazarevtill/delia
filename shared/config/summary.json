@@ -20,6 +20,7 @@
   "detailChars": 500,
   "requestSeconds": 600,
   "maxAnswerBytes": 4194304,
+  "customTemplates": {"maxTemplates": 50, "maxNameChars": 60, "maxInstructionsChars": 8000},
   "check": {"system": "Answer with exactly one word.", "user": "Reply with the word OK."},
   "prompt": {
     "system": "You write meeting notes for the person who recorded this call, from its transcript and their own notes. Write in the language most of the transcript is in. Use Markdown headings and lists. Never add a fact that is not in the transcript, the notes or the summary you are given.",
