@@ -57,6 +57,13 @@ mod tests {
     #[test]
     fn a_note_loses_its_fillers_and_a_line_of_nothing_else() {
         assert!(CONFIG.words.iter().all(|w| *w == w.to_lowercase()));
+        // Words that are also units or words of their own are not on the list: "5 mm", "5 мм", "get 'em".
+        assert!(
+            !CONFIG
+                .words
+                .iter()
+                .any(|w| ["mm", "мм", "em"].contains(&w.as_str()))
+        );
         let line = |id: &str, text: &str| Line {
             id: id.into(),
             speaker: "me".into(),

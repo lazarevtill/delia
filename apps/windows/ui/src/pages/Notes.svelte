@@ -75,8 +75,19 @@
   // Fillers R2: the transcript is shown without filler words while the switch is on; the saved lines keep them.
   let hideFillers = $state(true);
   onMount(() => {
-    void invoke<boolean>("fillers_get").then((on) => (hideFillers = on));
-    const stop = listen<boolean>("fillers-changed", (event) => (hideFillers = event.payload));
+    // The listener is up before the first read, and a change it hears wins over a read that answers later.
+    let heard = false;
+    const stop = listen<boolean>("fillers-changed", (event) => {
+      heard = true;
+      hideFillers = event.payload;
+    });
+    void stop
+      .then(() => invoke<boolean>("fillers_get"))
+      .then((on) => {
+        if (!heard) {
+          hideFillers = on;
+        }
+      });
     return () => void stop.then((unlisten) => unlisten());
   });
 
