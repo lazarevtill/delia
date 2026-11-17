@@ -185,11 +185,13 @@ pub struct Failure {
     pub detail: Option<String>,
 }
 
-/// R6: the text of an answer, or why there is none. `detail_chars` bounds the engine's own error message.
+/// R6: the text of an answer, or why there is none. The engine's own error message has the request's `key` masked,
+/// wherever it is echoed, and is cut to `detail_chars` characters after that.
 pub fn answer(
     protocol: Protocol,
     status: u16,
     body: &[u8],
+    key: Option<&str>,
     detail_chars: usize,
 ) -> Result<String, Failure> {
     let json: Option<Value> = serde_json::from_slice(body).ok();
@@ -198,6 +200,10 @@ pub fn answer(
         .and_then(|j| j["error"]["message"].as_str())
         .map(str::trim)
         .filter(|m| !m.is_empty())
+        .map(|m| match key.filter(|k| !k.is_empty()) {
+            Some(key) => m.replace(key, "***"),
+            None => m.to_string(),
+        })
         .map(|m| m.chars().take(detail_chars).collect());
     let fail = |code| Failure {
         code,
@@ -234,6 +240,12 @@ pub fn answer(
         }
         Protocol::OpenAi => {
             let choice = &json["choices"][0];
+            if choice["message"]["refusal"]
+                .as_str()
+                .is_some_and(|r| !r.trim().is_empty())
+            {
+                return Err(fail("refused"));
+            }
             let Some(text) = choice["message"]["content"].as_str() else {
                 return match choice["finish_reason"].as_str() {
                     Some("content_filter") => Err(fail("refused")),

@@ -168,6 +168,7 @@
       "name": "anthropic-text-blocks-joined",
       "protocol": "anthropic",
       "status": 200,
+      "key": null,
       "body": {
         "id": "msg_1",
         "type": "message",
@@ -193,18 +194,19 @@
           "output_tokens": 5
         }
       },
-      "expected": {
-        "text": "## Summary\nShip Friday."
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "text": "## Summary\nShip Friday."
+      }
     },
     {
       "name": "anthropic-refusal",
       "protocol": "anthropic",
       "status": 200,
+      "key": null,
       "body": {
         "id": "msg_1",
         "type": "message",
@@ -217,19 +219,20 @@
           "output_tokens": 5
         }
       },
-      "expected": {
-        "error": "refused",
-        "detail": null
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "refused",
+        "detail": null
+      }
     },
     {
       "name": "anthropic-cut-at-max-tokens",
       "protocol": "anthropic",
       "status": 200,
+      "key": null,
       "body": {
         "id": "msg_1",
         "type": "message",
@@ -255,19 +258,20 @@
           "output_tokens": 5
         }
       },
-      "expected": {
-        "error": "cut",
-        "detail": null
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "cut",
+        "detail": null
+      }
     },
     {
       "name": "anthropic-only-thinking",
       "protocol": "anthropic",
       "status": 200,
+      "key": null,
       "body": {
         "id": "msg_1",
         "type": "message",
@@ -285,19 +289,20 @@
           "output_tokens": 5
         }
       },
-      "expected": {
-        "error": "empty",
-        "detail": null
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "empty",
+        "detail": null
+      }
     },
     {
       "name": "anthropic-unauthorized",
       "protocol": "anthropic",
       "status": 401,
+      "key": null,
       "body": {
         "type": "error",
         "error": {
@@ -305,19 +310,20 @@
           "message": "invalid x-api-key"
         }
       },
-      "expected": {
-        "error": "unauthorized",
-        "detail": "invalid x-api-key"
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "unauthorized",
+        "detail": "invalid x-api-key"
+      }
     },
     {
       "name": "anthropic-overloaded",
       "protocol": "anthropic",
       "status": 529,
+      "key": null,
       "body": {
         "type": "error",
         "error": {
@@ -325,19 +331,20 @@
           "message": "Overloaded"
         }
       },
-      "expected": {
-        "error": "server",
-        "detail": "Overloaded"
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "server",
+        "detail": "Overloaded"
+      }
     },
     {
       "name": "anthropic-bad-request-detail-bounded",
       "protocol": "anthropic",
       "status": 400,
+      "key": null,
       "body": {
         "type": "error",
         "error": {
@@ -346,65 +353,69 @@
         }
       },
       "detailChars": 20,
+      "rules": [
+        "R6"
+      ],
       "expected": {
         "error": "rejected",
         "detail": "mmmmmmmmmmmmmmmmmmmm"
-      },
-      "rules": [
-        "R6"
-      ]
+      }
     },
     {
       "name": "not-found",
       "protocol": "openai",
       "status": 404,
+      "key": null,
       "body": {
         "error": {
           "message": "The model `x` does not exist",
           "type": "invalid_request_error"
         }
       },
-      "expected": {
-        "error": "notFound",
-        "detail": "The model `x` does not exist"
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "notFound",
+        "detail": "The model `x` does not exist"
+      }
     },
     {
       "name": "rate-limited-without-json",
       "protocol": "openai",
       "status": 429,
+      "key": null,
       "body": "Too Many Requests",
-      "expected": {
-        "error": "rateLimited",
-        "detail": null
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "rateLimited",
+        "detail": null
+      }
     },
     {
       "name": "redirect",
       "protocol": "openai",
       "status": 302,
+      "key": null,
       "body": "",
-      "expected": {
-        "error": "redirect",
-        "detail": null
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "redirect",
+        "detail": null
+      }
     },
     {
       "name": "openai-text-trimmed",
       "protocol": "openai",
       "status": 200,
+      "key": null,
       "body": {
         "choices": [
           {
@@ -417,18 +428,19 @@
           }
         ]
       },
-      "expected": {
-        "text": "- Ship Friday."
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "text": "- Ship Friday."
+      }
     },
     {
       "name": "openai-cut-at-length",
       "protocol": "openai",
       "status": 200,
+      "key": null,
       "body": {
         "choices": [
           {
@@ -439,19 +451,20 @@
           }
         ]
       },
-      "expected": {
-        "error": "cut",
-        "detail": null
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "cut",
+        "detail": null
+      }
     },
     {
       "name": "openai-content-filter",
       "protocol": "openai",
       "status": 200,
+      "key": null,
       "body": {
         "choices": [
           {
@@ -462,19 +475,20 @@
           }
         ]
       },
-      "expected": {
-        "error": "refused",
-        "detail": null
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "refused",
+        "detail": null
+      }
     },
     {
       "name": "openai-empty-content",
       "protocol": "openai",
       "status": 200,
+      "key": null,
       "body": {
         "choices": [
           {
@@ -485,44 +499,112 @@
           }
         ]
       },
-      "expected": {
-        "error": "empty",
-        "detail": null
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "empty",
+        "detail": null
+      }
     },
     {
       "name": "not-json-on-success",
       "protocol": "openai",
       "status": 200,
+      "key": null,
       "body": "<html>proxy page</html>",
-      "expected": {
-        "error": "invalid",
-        "detail": null
-      },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
     },
     {
       "name": "openai-no-choices",
       "protocol": "openai",
       "status": 200,
+      "key": null,
       "body": {
         "choices": []
-      },
-      "expected": {
-        "error": "invalid",
-        "detail": null
       },
       "detailChars": 500,
       "rules": [
         "R6"
-      ]
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "echoed-key-is-masked",
+      "protocol": "anthropic",
+      "status": 401,
+      "key": "test-key",
+      "body": {
+        "type": "error",
+        "error": {
+          "type": "authentication_error",
+          "message": "key test-key is not valid; test-key again"
+        }
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "unauthorized",
+        "detail": "key *** is not valid; *** again"
+      }
+    },
+    {
+      "name": "echoed-key-masked-before-the-cut",
+      "protocol": "openai",
+      "status": 400,
+      "key": "test-key",
+      "body": {
+        "error": {
+          "message": "abc test-key"
+        }
+      },
+      "detailChars": 6,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "rejected",
+        "detail": "abc **"
+      }
+    },
+    {
+      "name": "openai-refusal-field",
+      "protocol": "openai",
+      "status": 200,
+      "key": null,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "role": "assistant",
+              "content": null,
+              "refusal": "I can't help with that."
+            },
+            "finish_reason": "stop"
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "refused",
+        "detail": null
+      }
     }
   ]
 }

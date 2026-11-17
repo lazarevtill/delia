@@ -126,6 +126,7 @@ fn every_answer_case_gives_the_text_or_the_failure_the_fixture_says() {
             protocol,
             case["status"].as_u64().unwrap() as u16,
             &body,
+            case["key"].as_str(),
             case["detailChars"].as_u64().unwrap() as usize,
         );
         let expected = &case["expected"];
