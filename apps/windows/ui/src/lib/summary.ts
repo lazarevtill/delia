@@ -97,3 +97,21 @@ export function hostOf(endpoint: string | null): string | null {
     return null;
   }
 }
+
+/** Wraps a read of the page's state so only the latest call's answer counts: an earlier call that answers or fails
+ * later gives null, so a page refreshed at a run's start and again at its end never goes back to the start (R16). */
+export function newest<T>(load: () => Promise<T>): () => Promise<T | null> {
+  let latest = 0;
+  return async () => {
+    const mine = ++latest;
+    try {
+      const value = await load();
+      return mine === latest ? value : null;
+    } catch (e) {
+      if (mine === latest) {
+        throw e;
+      }
+      return null;
+    }
+  };
+}

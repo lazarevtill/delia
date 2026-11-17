@@ -5,7 +5,6 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
-  import { blocks } from "../lib/markdown.ts";
   import {
     type EnginesView,
     type SummaryView,
@@ -13,8 +12,11 @@
     TEMPLATES,
     followUpName,
     hostOf,
+    newest,
     templateName,
   } from "../lib/summary.ts";
+  import Markdown from "./Markdown.svelte";
+  import { myNotes } from "./MyNotes.svelte";
 
   let { id }: { id: string } = $props();
 
@@ -24,12 +26,18 @@
   let error = $state<string | null>(null);
   let copied = $state<string | null>(null);
 
+  // A run's start and end each refresh the panel; only the latest read is shown.
+  const read = newest(() =>
+    Promise.all([invoke<SummaryView>("notes_summary", { id }), invoke<EnginesView>("summary_engines")]),
+  );
+
   async function load() {
     try {
-      const [summary, engines] = await Promise.all([
-        invoke<SummaryView>("notes_summary", { id }),
-        invoke<EnginesView>("summary_engines"),
-      ]);
+      const answer = await read();
+      if (answer === null) {
+        return;
+      }
+      const [summary, engines] = answer;
       view = summary;
       host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
       if (summary.summary?.template) {
@@ -43,6 +51,10 @@
   async function start(command: "notes_summarize" | "notes_follow_up", args: Record<string, string>) {
     error = null;
     try {
+      // The run reads the saved note, so My notes typed a moment ago are saved first (R14, note R12).
+      if (!(await myNotes.saved(id))) {
+        throw S.notesMyNotesUnsaved();
+      }
       await invoke(command, { id, ...args });
     } catch (e) {
       error = String(e);
@@ -75,6 +87,7 @@
 <section class="summary" aria-label={S.summaryHeading()}>
   <h3>{S.summaryHeading()}</h3>
   {#if view !== null}
+    {@const sendable = host !== null && !view.newer}
     {#if view.newer}
       <p class="detail">{S.summaryErrorNewer()}</p>
     {:else if host === null}
@@ -106,32 +119,13 @@
     {#if view.summary}
       {@const text = view.summary.text}
       <div class="answer">
-        {#each blocks(text) as block, i (i)}
-          {#if block.kind === "heading"}
-            <svelte:element this={`h${block.level + 3}`} class="heading">
-              {#each block.runs as run, j (j)}{#if run.code}<code>{run.text}</code>{:else if run.strong}<strong>{run.text}</strong>{:else if run.em}<em>{run.text}</em>{:else}{run.text}{/if}{/each}
-            </svelte:element>
-          {:else if block.kind === "paragraph"}
-            <p>
-              {#each block.runs as run, j (j)}{#if run.code}<code>{run.text}</code>{:else if run.strong}<strong>{run.text}</strong>{:else if run.em}<em>{run.text}</em>{:else}{run.text}{/if}{/each}
-            </p>
-          {:else}
-            <svelte:element this={block.ordered ? "ol" : "ul"} class:tasks={block.items.some((item) => item.task !== null)}>
-              {#each block.items as item, j (j)}
-                <li>
-                  {#if item.task !== null}<input type="checkbox" checked={item.task} disabled />{/if}
-                  {#each item.runs as run, k (k)}{#if run.code}<code>{run.text}</code>{:else if run.strong}<strong>{run.text}</strong>{:else if run.em}<em>{run.text}</em>{:else}{run.text}{/if}{/each}
-                </li>
-              {/each}
-            </svelte:element>
-          {/if}
-        {/each}
+        <Markdown {text} />
         <button type="button" onclick={() => copy("summary", text)}>
           {copied === "summary" ? S.summaryCopied() : S.summaryCopy()}
         </button>
       </div>
     {/if}
-    {#if host !== null && !view.newer}
+    {#if sendable}
       <div class="row">
         {#each FOLLOW_UPS as kind (kind)}
           <button
@@ -144,32 +138,19 @@
           </button>
         {/each}
       </div>
-      {#each FOLLOW_UPS as kind (kind)}
-        {#if view.followUps[kind]}
-          {@const text = view.followUps[kind].text}
-          <div class="answer">
-            <h4 class="heading">{followUpName(kind)}</h4>
-            {#each blocks(text) as block, i (i)}
-              {#if block.kind === "list"}
-                <svelte:element this={block.ordered ? "ol" : "ul"} class:tasks={block.items.some((item) => item.task !== null)}>
-                  {#each block.items as item, j (j)}
-                    <li>
-                      {#if item.task !== null}<input type="checkbox" checked={item.task} disabled />{/if}
-                      {#each item.runs as run, k (k)}{run.text}{/each}
-                    </li>
-                  {/each}
-                </svelte:element>
-              {:else}
-                <p>{#each block.runs as run, j (j)}{run.text}{/each}</p>
-              {/if}
-            {/each}
-            <button type="button" onclick={() => copy(kind, text)}>
-              {copied === kind ? S.summaryCopied() : S.summaryCopy()}
-            </button>
-          </div>
-        {/if}
-      {/each}
     {/if}
+    {#each FOLLOW_UPS as kind (kind)}
+      {#if view.followUps[kind]}
+        {@const text = view.followUps[kind].text}
+        <div class="answer">
+          <h4 class="title">{followUpName(kind)}</h4>
+          <Markdown {text} />
+          <button type="button" onclick={() => copy(kind, text)}>
+            {copied === kind ? S.summaryCopied() : S.summaryCopy()}
+          </button>
+        </div>
+      {/if}
+    {/each}
   {/if}
   {#if error}
     <p class="error" role="alert">{error}</p>
@@ -198,14 +179,10 @@
     border-radius: 8px;
     background: var(--delia-surface);
   }
-  .heading {
-    margin: 8px 0 4px;
+  .title {
+    margin: 0 0 4px;
     font-size: 14px;
     font-weight: 600;
-  }
-  .tasks {
-    list-style: none;
-    padding-left: 4px;
   }
   .detail {
     color: var(--delia-muted);

@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
-  import { type EngineView, type EnginesView, engineName } from "../lib/summary.ts";
+  import { type EngineView, type EnginesView, engineName, newest } from "../lib/summary.ts";
 
   let view = $state<EnginesView | null>(null);
   let baseUrl = $state("");
@@ -16,10 +16,17 @@
 
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
 
+  // The first read and each action's read can overlap; only the latest one is shown.
+  const read = newest(() => invoke<EnginesView>("summary_engines"));
+
   async function load() {
     try {
-      view = await invoke<EnginesView>("summary_engines");
-      const engine = view.engines.find((e) => e.id === view?.chosen);
+      const answer = await read();
+      if (answer === null) {
+        return;
+      }
+      view = answer;
+      const engine = answer.engines.find((e) => e.id === answer.chosen);
       baseUrl = engine?.baseUrl ?? "";
       model = engine?.model ?? "";
     } catch (e) {
