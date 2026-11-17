@@ -11,6 +11,7 @@ use crate::json_file::{read_or_set_aside, write_json};
 use delia_core::shortcut::Shortcut;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 const FILE: &str = "settings.json";
 
@@ -91,6 +92,27 @@ pub fn default_record_shortcut() -> Shortcut {
         .expect("the default is a combination (shortcuts R1); a test reads it")
 }
 
+/// `shared/config/retention.json`: the budgets and the days kept the user may choose (recording R43).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetentionChoices {
+    pub budget_choices_gb: Vec<u32>,
+    pub keep_days_choices: Vec<u32>,
+}
+
+pub static RETENTION: LazyLock<RetentionChoices> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../shared/config/retention.json"))
+        .expect("shared/config/retention.json is valid; a test reads it")
+});
+
+/// R43: a value the file holds, when it is one of `choices`; anything else is none.
+fn offered(value: Option<serde_json::Value>, choices: &[u32]) -> Option<u32> {
+    value
+        .and_then(|v| v.as_u64())
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| choices.contains(n))
+}
+
 /// Fields this version does not know, as `meetingLanguage` of an earlier one, are ignored: the rest of the file is read.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -168,14 +190,8 @@ pub fn load_settings(dir: &DataDir) -> Settings {
                 .summary_template
                 .and_then(|v| v.as_str().map(str::to_string)),
             mcp_server: file.mcp_server,
-            audio_budget_gb: file
-                .audio_budget_gb
-                .and_then(|v| v.as_u64())
-                .and_then(|n| u32::try_from(n).ok()),
-            keep_audio_days: file
-                .keep_audio_days
-                .and_then(|v| v.as_u64())
-                .and_then(|n| u32::try_from(n).ok()),
+            audio_budget_gb: offered(file.audio_budget_gb, &RETENTION.budget_choices_gb),
+            keep_audio_days: offered(file.keep_audio_days, &RETENTION.keep_days_choices),
             unreadable: false,
         })
     })
@@ -586,6 +602,28 @@ mod tests {
         drop(other);
         assert!(!dir.root().join("settings.json.bad").exists());
         assert!(!load_settings(&dir).show_pill, "the file is still there");
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: recording R43
+    #[test]
+    fn a_retention_choice_the_config_does_not_offer_is_read_as_none() {
+        let dir = dir("retention-choices");
+        let file = dir.root().join("settings.json");
+        let read = |budget: &str, days: &str| {
+            std::fs::write(
+                &file,
+                format!("{{\"version\": 1, \"audioBudgetGb\": {budget}, \"keepAudioDays\": {days}}}"),
+            )
+            .unwrap();
+            let settings = load_settings(&dir);
+            (settings.audio_budget_gb, settings.keep_audio_days)
+        };
+        assert_eq!(read("5", "30"), (Some(5), Some(30)));
+        // A budget of nothing would sweep every ready note's audio at launch.
+        assert_eq!(read("0", "0"), (None, None));
+        assert_eq!(read("3", "31"), (None, None));
+        assert_eq!(read("\"5\"", "-7"), (None, None));
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 

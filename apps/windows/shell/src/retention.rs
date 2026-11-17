@@ -4,23 +4,9 @@
 
 use crate::notes::NotesState;
 use crate::strings::s;
-use delia_store::settings::{Settings, save_settings};
-use serde::{Deserialize, Serialize};
-use std::sync::LazyLock;
+use delia_store::settings::{RETENTION, Settings, save_settings};
+use serde::Serialize;
 use tauri::State;
-
-/// `shared/config/retention.json`.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Config {
-    budget_choices_gb: Vec<u32>,
-    keep_days_choices: Vec<u32>,
-}
-
-static CONFIG: LazyLock<Config> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../shared/config/retention.json"))
-        .expect("shared/config/retention.json is valid; a test parses it")
-});
 
 const GIB: u64 = 1 << 30;
 
@@ -64,8 +50,8 @@ pub fn retention_set(
 ) -> Result<(), String> {
     let offered =
         |choice: Option<u32>, choices: &[u32]| choice.is_none_or(|c| choices.contains(&c));
-    if !offered(budget_gb, &CONFIG.budget_choices_gb)
-        || !offered(keep_days, &CONFIG.keep_days_choices)
+    if !offered(budget_gb, &RETENTION.budget_choices_gb)
+        || !offered(keep_days, &RETENTION.keep_days_choices)
     {
         return Err(s::error_unexpected("retention"));
     }
@@ -93,7 +79,7 @@ mod tests {
     // spec: recording R43
     #[test]
     fn the_budget_is_the_users_choice_else_the_default() {
-        assert!(!CONFIG.budget_choices_gb.is_empty() && !CONFIG.keep_days_choices.is_empty());
+        assert!(!RETENTION.budget_choices_gb.is_empty() && !RETENTION.keep_days_choices.is_empty());
         let mut settings = Settings::default();
         assert_eq!(budget(&settings), delia_audio::audio_retention_bytes());
         settings.audio_budget_gb = Some(5);
