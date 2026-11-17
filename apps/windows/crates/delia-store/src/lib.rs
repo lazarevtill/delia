@@ -15,6 +15,7 @@ pub mod settings;
 mod setup_state;
 pub mod summary_file;
 pub mod templates_file;
+pub mod vocabulary_file;
 
 pub use atomic::{remove_stale_temps, write_atomic};
 pub use data_dir::DataDir;
