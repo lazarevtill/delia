@@ -28,6 +28,7 @@
   import { S } from "../lib/strings.ts";
   import RecordControl from "../components/RecordControl.svelte";
   import MyNotes, { myNotes } from "../components/MyNotes.svelte";
+  import People from "../components/People.svelte";
   import SummaryPanel from "../components/SummaryPanel.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
 
@@ -228,6 +229,7 @@
         <p class="progress" {...progressbar(S.notesStatusProcessing(), doneMs, totalMs, label)}>{label}</p>
       {/if}
       {#key detail.id}
+        <People id={detail.id} />
         <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
         {#if detail.status === "ready"}
           <SummaryPanel id={detail.id} />

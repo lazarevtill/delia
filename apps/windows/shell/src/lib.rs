@@ -8,6 +8,7 @@ mod island;
 mod login;
 mod mcp;
 mod notes;
+mod people;
 mod permissions;
 mod setup;
 mod shortcuts;
@@ -82,6 +83,8 @@ pub fn run() {
             summary_run::notes_summary_cancel,
             summary_run::notes_summary_tick,
             mcp::mcp_get,
+            people::notes_meeting,
+            people::notes_set_attendees,
             mcp::mcp_set,
             notes::notes_set_my_notes,
             login::login_get,

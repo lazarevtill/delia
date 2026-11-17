@@ -206,6 +206,8 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_summarize(id, template)`, `notes_follow_up(id, kind)` | Start the note's summary with a template, or a follow-up; refused in words when no engine is chosen, the note is not ready, or a run of it is going (R14, R15). |
 | `notes_summary_cancel(id)` | Stops the note's run after the request it waits for (R14). |
 | `notes_summary_tick(id, answer, createdMs, index, checked)` | Ticks or unticks a task of the summary or a follow-up's answer, while that answer is the one shown (R18). |
+| `notes_meeting(id)` | A note's people and agenda from its meeting file, and whether a newer version wrote it ([People and the meeting](../specs/people.md) R3). |
+| `notes_set_attendees(id, attendees)` | Saves a note's people, taken by the file's rules first (R3). |
 | `mcp_get()` | The AI apps switch and the setup texts with the path of `delia-mcp.exe` ([Local MCP server](../specs/mcp.md) R1). |
 | `mcp_set(on)` | Saves the AI apps switch first, then takes it (R1). |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |

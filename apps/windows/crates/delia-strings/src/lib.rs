@@ -984,6 +984,42 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn people_heading() -> String {
+        let en = "People";
+        let ru = "Участники";
+        pick(en, ru).to_string()
+    }
+
+    pub fn people_add() -> String {
+        let en = "Add person";
+        let ru = "Добавить участника";
+        pick(en, ru).to_string()
+    }
+
+    pub fn people_remove(a0: &str) -> String {
+        let en = "Remove {0}";
+        let ru = "Убрать: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn people_error_too_long(a0: &str) -> String {
+        let en = "A name holds at most {0} characters.";
+        let ru = "В имени не больше {0} символов.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn people_error_too_many(a0: &str) -> String {
+        let en = "A call holds at most {0} people.";
+        let ru = "В звонке не больше {0} участников.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn people_error_newer() -> String {
+        let en = "A newer version of Delia wrote this call's people, so this one leaves them as they are.";
+        let ru = "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет.";
+        pick(en, ru).to_string()
+    }
+
     pub fn summary_error_answer_changed() -> String {
         let en = "This answer changed meanwhile. Tick the task again.";
         let ru = "Этот ответ успел измениться. Отметьте задачу ещё раз.";
