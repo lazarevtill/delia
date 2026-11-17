@@ -1740,6 +1740,9 @@ fn a_note_saved_ready_is_heard_once_as_ready() {
     assert!(notes.wait_idle(IDLE));
     assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Ready);
     assert_eq!(*heard.lock().unwrap(), vec![id.clone()]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: import R3
 #[test]
 fn an_imported_file_is_a_note_in_its_place_transcribed_as_the_others() {
