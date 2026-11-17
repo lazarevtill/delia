@@ -38,7 +38,9 @@
     Promise.all([
       invoke<SummaryView>("notes_summary", { id }),
       invoke<EnginesView>("summary_engines"),
-      invoke<TemplatesView>("summary_templates"),
+      // The user's templates only add to the picker: a read that fails leaves the summary, its answers and its run
+      // shown, with the picker as it was.
+      invoke<TemplatesView>("summary_templates").catch(() => null),
     ]),
   );
 
@@ -51,18 +53,21 @@
       const [summary, engines, templates] = answer;
       view = summary;
       host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
-      own = templates.templates;
+      if (templates !== null) {
+        own = templates.templates;
+      }
       // R16, R20: the picker starts at the saved summary's template or the default, again when a newer summary is
-      // saved or the template it shows was deleted, and otherwise keeps the user's choice.
+      // saved or the template it shows was deleted, and otherwise keeps the user's choice. Until the user's templates
+      // are read it starts from what is known, and starts again once they are.
       const ids = own.map((t) => t.id);
       const newer = summary.summary !== null && summary.summary.createdMs !== pickedFrom;
       if (newer) {
         pickedFrom = summary.summary?.createdMs ?? null;
       }
       if (!started || newer || !([...TEMPLATES, ...ids] as string[]).includes(template)) {
-        template = startTemplate(TEMPLATES, ids, templates.default, summary.summary?.template ?? null);
+        template = startTemplate(TEMPLATES, ids, templates?.default ?? null, summary.summary?.template ?? null);
       }
-      started = true;
+      started ||= templates !== null;
     } catch (e) {
       error = String(e);
     }

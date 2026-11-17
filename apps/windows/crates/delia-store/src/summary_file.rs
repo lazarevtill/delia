@@ -6,8 +6,9 @@ use crate::notes::Side;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// The version this app writes and reads (R10).
-pub const SUMMARY_VERSION: i64 = 1;
+/// The newest version this app reads and writes (R10): a file is version 2 exactly when an id holds a digit, as the
+/// user's own templates' ids do, else 1, so a Delia that reads only version 1 leaves it alone (R11).
+pub const SUMMARY_VERSION: i64 = 2;
 
 /// R10: what the file holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -68,19 +69,35 @@ impl Side for SummaryFile {
             summary: on_disk.summary,
             follow_ups: on_disk.follow_ups,
         };
-        (on_disk.version == SUMMARY_VERSION && valid(&file)).then_some(file)
+        (on_disk.version == file.version() && valid(&file)).then_some(file)
     }
 
     /// R10: the file's bytes, indented JSON with a final newline.
     fn write(&self) -> Vec<u8> {
         let mut text = serde_json::to_string_pretty(&OnDisk {
-            version: SUMMARY_VERSION,
+            version: self.version(),
             summary: self.summary.clone(),
             follow_ups: self.follow_ups.clone(),
         })
         .expect("a summary file always serializes");
         text.push('\n');
         text.into_bytes()
+    }
+}
+
+impl SummaryFile {
+    /// R10: 2 when an id holds a digit, else 1.
+    fn version(&self) -> i64 {
+        let digit = |s: &str| s.bytes().any(|b| b.is_ascii_digit());
+        let summary = self
+            .summary
+            .as_ref()
+            .is_some_and(|s| digit(&s.template) || digit(&s.preset));
+        let answers = self
+            .follow_ups
+            .iter()
+            .any(|(kind, a)| digit(kind) || digit(&a.preset));
+        if summary || answers { 2 } else { 1 }
     }
 }
 
