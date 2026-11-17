@@ -35,7 +35,9 @@ export function withoutFillers(text: string, fillers: readonly string[] = FILLER
   let any = false;
   for (const word of text.split(/\s+/u).filter((w) => w !== "")) {
     const [, core, after] = split(word);
-    if (core === "" || !fillers.includes(core.toLowerCase())) {
+    // A word in capitals of two letters or more is an abbreviation, as "ER", never a filler.
+    const abbreviation = [...core].length > 1 && core === core.toUpperCase() && core !== core.toLowerCase();
+    if (core === "" || abbreviation || !fillers.includes(core.toLowerCase())) {
       kept.push(capital && kept.length === 0 ? capitalized(word) : word);
       capital = false;
       continue;
@@ -45,7 +47,8 @@ export function withoutFillers(text: string, fillers: readonly string[] = FILLER
       capital = true;
     }
     const end = [...after].filter((c) => ".!?…".includes(c)).join("");
-    if (kept.length > 0 && end !== "") {
+    // A word that already ends its sentence keeps its own end.
+    if (kept.length > 0 && end !== "" && !/[.!?…]$/u.test(kept[kept.length - 1])) {
       kept[kept.length - 1] = kept[kept.length - 1].replace(/[,;:]+$/u, "") + end;
     }
   }

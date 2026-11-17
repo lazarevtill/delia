@@ -12,7 +12,9 @@ pub fn without_fillers(text: &str, fillers: &[String]) -> String {
     let mut any = false;
     for word in text.split_whitespace() {
         let core = word.trim_matches(|c: char| !c.is_alphanumeric());
-        if core.is_empty() || !fillers.iter().any(|f| *f == core.to_lowercase()) {
+        // A word in capitals of two letters or more is an abbreviation, as "ER", never a filler.
+        let abbreviation = core.chars().count() > 1 && core.chars().all(|c| !c.is_lowercase());
+        if core.is_empty() || abbreviation || !fillers.iter().any(|f| *f == core.to_lowercase()) {
             if capital && kept.is_empty() {
                 kept.push(capitalized(word));
             } else {
@@ -30,7 +32,11 @@ pub fn without_fillers(text: &str, fillers: &[String]) -> String {
             .chars()
             .filter(|c| matches!(c, '.' | '!' | '?' | '…'))
             .collect();
-        if let (Some(before), false) = (kept.last_mut(), end.is_empty()) {
+        // A word that already ends its sentence keeps its own end.
+        let closed = |w: &String| w.ends_with(['.', '!', '?', '…']);
+        if let (Some(before), false) = (kept.last_mut(), end.is_empty())
+            && !closed(before)
+        {
             let trimmed = before.trim_end_matches([',', ';', ':']).len();
             before.truncate(trimmed);
             before.push_str(&end);
