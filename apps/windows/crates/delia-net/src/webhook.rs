@@ -110,11 +110,7 @@ pub fn payload(call: &Call, format: Format, minutes_label: &str, slack_chars: us
             })).collect::<Vec<_>>(),
         }),
         Format::Slack => {
-            let body = call
-                .summary
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| call.my_notes.trim());
+            let body = call.summary.map_or("", str::trim);
             let mut text = format!(
                 "*{}*\n{} · {} {minutes_label}",
                 call.title, call.start, call.minutes

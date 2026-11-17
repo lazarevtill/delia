@@ -146,7 +146,7 @@
       }
     },
     {
-      "name": "Slack without a summary carries My notes",
+      "name": "Slack without a summary carries no notes",
       "call": {
         "title": "Release planning",
         "start": "2025-11-02 11:00",
@@ -170,7 +170,7 @@
       "format": "slack",
       "slackChars": 3000,
       "expected": {
-        "text": "*Release planning*\n2025-11-02 11:00 · 63 min\n\nRelease on Friday"
+        "text": "*Release planning*\n2025-11-02 11:00 · 63 min"
       }
     },
     {
