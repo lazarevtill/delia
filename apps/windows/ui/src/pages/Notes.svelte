@@ -54,6 +54,8 @@
   import SpeakerInsights from "../components/SpeakerInsights.svelte";
   import Player from "../components/Player.svelte";
   import { clipRange, heardIn, lineAt, player } from "../lib/player.ts";
+  import { NO_MARKS, markOf, markQueue, type MarksView } from "../lib/marks.ts";
+  import Highlights from "../components/Highlights.svelte";
   import { lineForTime } from "../lib/times.ts";
   import Ask from "../components/Ask.svelte";
 
@@ -83,6 +85,81 @@
   let error = $state<string | null>(null);
   // Playback R2: the line being heard, marked in the transcript while the player plays.
   let heard = $state<{ note: string; line: string | null } | null>(null);
+
+  // Marks R2: the highlights of the ready note shown, read again when they change; only the newest read shows.
+  let marks = $state<{ note: string; view: MarksView }>({ note: "", view: NO_MARKS });
+  let markError = $state<{ note: string; text: string } | null>(null);
+  let marksRead = 0;
+  async function loadMarks(id: string) {
+    const mine = ++marksRead;
+    try {
+      const view = await invoke<MarksView>("notes_marks", { id });
+      if (mine === marksRead) {
+        marks = { note: id, view };
+      }
+    } catch (e) {
+      if (mine === marksRead) {
+        markError = { note: id, text: String(e) };
+      }
+    }
+  }
+  $effect(() => {
+    if (detail !== null && detail.status === "ready") {
+      void loadMarks(detail.id);
+    }
+  });
+  onMount(() => {
+    const stop = listen<{ id: string }>("marks-changed", (event) => {
+      if (detail !== null && event.payload.id === detail.id) {
+        void loadMarks(detail.id);
+      }
+    });
+    // A save that fails says why, and one saved is read, also on a page opened while it ran, which may have missed its
+    // `marks-changed` while it started listening.
+    const unwatch = markQueue.watch((id, error) => {
+      if (error !== null) {
+        markError = { note: id, text: error };
+      } else if (detail !== null && detail.id === id) {
+        void loadMarks(id);
+      }
+    });
+    return () => {
+      unwatch();
+      void stop.then((unlisten) => unlisten());
+    };
+  });
+  const shownMarks = $derived(detail !== null && marks.note === detail.id ? marks.view.marks : []);
+  /** R2: highlights the line, by its id and start, with its comment, or takes its highlight off; the note is the one
+   * shown at the click. Whether it was saved comes back. */
+  async function mark(
+    line: { id: string; startMs: number },
+    marked: boolean,
+    comment: string | null,
+  ): Promise<boolean> {
+    if (detail === null) {
+      return false;
+    }
+    const id = detail.id;
+    markError = null;
+    const saved = await markQueue.run(id, () =>
+      invoke("notes_mark", { id, line: line.id, startMs: line.startMs, marked, comment }),
+    );
+    // A note opened meanwhile keeps its own read.
+    if (detail?.id === id) {
+      await loadMarks(id);
+    }
+    return saved;
+  }
+  /** R3: a highlight's time shows its line in the transcript and plays from it while the audio is kept. */
+  function showLine(line: { id: string; startMs: number }) {
+    document
+      .querySelector(`ul.lines li[data-line-id="${CSS.escape(line.id)}"]`)
+      ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (playable) {
+      player.playFrom(line.startMs);
+    }
+  }
+
   // Summary R22: the line a time in the summary or an answer showed, marked in the transcript of its note.
   let marked = $state<{ note: string; line: string | null } | null>(null);
   function showTime(ms: number) {
@@ -297,6 +374,8 @@
       if (!(await myNotes.saved(id))) {
         throw S.notesErrorExport(S.notesMyNotesUnsaved());
       }
+      // Marks R3: the highlights saving go first.
+      await markQueue.ended(id);
       const path = await invoke<string | null>("notes_export", { id });
       if (path !== null) {
         exported = { id, text: S.notesExported(path) };
@@ -532,9 +611,23 @@
             {#each detail.lines as line (line.id)}
               {@const text = hideFillers ? withoutFillers(line.text) : line.text}
               {#if text !== ""}
-                <li data-line-id={line.id} class:heard={playable && heardIn(heard, detail.id) === line.id}
+                {@const starred = markOf(shownMarks, line) !== null}
+                <li
+                  data-line-id={line.id}
+                  class:heard={playable && heardIn(heard, detail.id) === line.id}
                   class:marked={heardIn(marked, detail.id) === line.id}
+                  class:highlighted={starred}
                 >
+                  {#if detail.status === "ready" && marks.note === detail.id && !marks.view.newer}
+                    <button
+                      type="button"
+                      class="mark"
+                      aria-pressed={starred}
+                      aria-label={starred ? S.notesUnhighlight() : S.notesHighlight()}
+                      onclick={() => mark(line, !starred, markOf(shownMarks, line)?.comment ?? null)}
+                      >{starred ? "★" : "☆"}</button
+                    >
+                  {/if}
                   <span class="speaker">{speakerName(detail, line.speaker)}</span>
                   {#if playable}
                     <button
@@ -552,6 +645,28 @@
             {/each}
           </ul>
         {/key}
+        {#if detail.status === "ready"}
+          {#key detail.id}
+            <Highlights
+              note={detail.id}
+              lines={hideFillers
+                ? detail.lines
+                    .map((l) => ({ ...l, text: withoutFillers(l.text) }))
+                    .filter((l) => l.text !== "")
+                : detail.lines}
+              marks={shownMarks}
+              speakerName={(speaker) => (detail === null ? speaker : speakerName(detail, speaker))}
+              onshow={showLine}
+              onmark={mark}
+            />
+          {/key}
+          {#if marks.view.newer && marks.note === detail.id}
+            <p class="error" role="alert">{S.marksErrorNewer()}</p>
+          {/if}
+          {#if markError !== null && markError.note === detail.id}
+            <p class="error" role="alert">{markError.text}</p>
+          {/if}
+        {/if}
         {#if jumpToLive(detail, following)}
           <button type="button" class="jump" onclick={toLive}>{S.notesJumpToLive()}</button>
         {/if}
@@ -739,6 +854,18 @@
     font: inherit;
     cursor: pointer;
     text-decoration: underline dotted;
+  }
+  .lines li.highlighted {
+    border-left: 3px solid var(--delia-peach);
+    padding-left: 6px;
+  }
+  .lines .mark {
+    padding: 0 4px 0 0;
+    border: none;
+    background: none;
+    color: var(--delia-accent);
+    font: inherit;
+    cursor: pointer;
   }
   .lines li.heard {
     background: var(--delia-surface);

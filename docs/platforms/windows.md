@@ -238,6 +238,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `calendar_connect()` | Signs in in the browser with the saved client, keeps the refresh token and starts the reads; returns when the sign-in ends, with its failure's words in `error`; refused while a calendar is connected, signing in or being revoked (R7, R9). |
 | `calendar_cancel()` | Ends the sign-in under way (R7). |
 | `calendar_disconnect()` | Cancels a sign-in under way, removes the refresh token on this computer, then revokes it at Google, and returns once the revoke is done (R9). |
+| `notes_marks(id)`, `notes_mark(id, line, startMs, marked, comment)` | A ready note's highlights, `{"marks": [{"line", "startMs", "comment"}], "newer"}`, and one line, by its id and start, highlighted with its comment or its highlight taken off, saved before `marks-changed` ([Highlights](../specs/marks.md) R1, R2). |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
 | `notes_import_choose()` | Shows the Open dialog and adds the file chosen to the imports; a cancel adds none ([Import audio or video](../specs/import.md) R1). |
 | `import_get()` | Where the imports are, `{"importing", "waiting", "error"}` (R5). |
@@ -253,6 +254,8 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). |
 | `recorder-status` | `{"seq", "recording", "elapsedMs", "paused", "sources", "progress"}`: the recording's id or `null`, the elapsed time on its timeline, which counts a pause, whether it is paused (R36), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
+| `marks-changed` | `{"id"}`: the note's highlights changed; ask `notes_marks` ([Highlights](../specs/marks.md) R2). |
+| `open-note` | `{"id"}`: Open last note in the tray (R37): the window selects that note and shows Notes, as a click in the list and the sidebar does. Sent only while the window is open; a closed window is made again on `?note=<id>#notes`. A window being made by another Open at that moment shows where that Open makes it. |
 | `import-changed` | `{"importing", "waiting", "error"}`: a file joined the imports, one started, or the last one ended ([Import audio or video](../specs/import.md) R5). Files dropped on the window join the imports through Tauri's drag-and-drop handler, which the window keeps on, in Rust (R1). |
 | `open-note` | `{"id"}`: Open last note in the tray (R37), or a note an import made (import R5): the window selects that note and shows Notes, as a click in the list and the sidebar does. Sent only while the window is open; a closed window is made again on `?note=<id>#notes`. A window being made by another Open at that moment shows where that Open makes it. |
 

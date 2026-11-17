@@ -4344,6 +4344,94 @@
       "platforms": [
         "windows"
       ]
+    },
+    "export.highlights": {
+      "en": "Highlights",
+      "ru": "Выделенное",
+      "es": "Destacados",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.highlights": {
+      "en": "Highlights",
+      "ru": "Выделенное",
+      "es": "Destacados",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.highlight": {
+      "en": "Highlight this line",
+      "ru": "Выделить эту строку",
+      "es": "Destacar esta línea",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.unhighlight": {
+      "en": "Remove the highlight",
+      "ru": "Снять выделение",
+      "es": "Quitar el destacado",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.highlight-comment": {
+      "en": "Comment",
+      "ru": "Комментарий",
+      "es": "Comentario",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.highlight-save": {
+      "en": "Save comment",
+      "ru": "Сохранить комментарий",
+      "es": "Guardar comentario",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.highlight-show": {
+      "en": "Show {0} in the transcript",
+      "ru": "Показать {0} в расшифровке",
+      "es": "Mostrar {0} en la transcripción",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "marks.error.comment-long": {
+      "en": "A comment can be at most {0} characters.",
+      "ru": "Комментарий — не длиннее {0} символов.",
+      "es": "Un comentario puede tener como máximo {0} caracteres.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "marks.error.full": {
+      "en": "A note can have at most {0} highlights.",
+      "ru": "В заметке может быть не больше {0} выделений.",
+      "es": "Una nota puede tener como máximo {0} destacados.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "marks.error.newer": {
+      "en": "A newer version of Delia saved this note's highlights, so this one leaves them as they are.",
+      "ru": "Выделения этой заметки сохранила более новая версия Delia, поэтому эта их не меняет.",
+      "es": "Una versión más reciente de Delia guardó los destacados de esta nota, así que esta los deja como están.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "marks.error.save": {
+      "en": "The highlights could not be saved or read: {0}",
+      "ru": "Не удалось сохранить или прочитать выделения: {0}",
+      "es": "No se pudieron guardar ni leer los destacados: {0}",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

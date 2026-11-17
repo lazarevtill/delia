@@ -1,0 +1,240 @@
+{
+  "rules": [
+    "R1",
+    "R2",
+    "R3"
+  ],
+  "limits": {
+    "maxMarks": 500,
+    "maxCommentChars": 1000
+  },
+  "files": [
+    {
+      "name": "no marks",
+      "bytes": "{\"version\": 1, \"marks\": []}",
+      "valid": true
+    },
+    {
+      "name": "a mark with a comment and one without",
+      "bytes": "{\"version\": 1, \"marks\": [{\"line\": \"l2\", \"startMs\": 81000, \"comment\": \"Send it today\"}, {\"line\": \"l1\", \"startMs\": 75000, \"comment\": null}]}",
+      "valid": true
+    },
+    {
+      "name": "a line marked twice",
+      "bytes": "{\"version\": 1, \"marks\": [{\"line\": \"l1\", \"startMs\": 75000, \"comment\": null}, {\"line\": \"l1\", \"startMs\": 75000, \"comment\": \"again\"}]}",
+      "valid": false
+    },
+    {
+      "name": "a blank line id",
+      "bytes": "{\"version\": 1, \"marks\": [{\"line\": \" \", \"startMs\": 1, \"comment\": null}]}",
+      "valid": false
+    },
+    {
+      "name": "a blank comment",
+      "bytes": "{\"version\": 1, \"marks\": [{\"line\": \"l1\", \"startMs\": 75000, \"comment\": \" \"}]}",
+      "valid": false
+    },
+    {
+      "name": "a comment with white space at an end",
+      "bytes": "{\"version\": 1, \"marks\": [{\"line\": \"l1\", \"startMs\": 75000, \"comment\": \"Send \"}]}",
+      "valid": false
+    },
+    {
+      "name": "a comment over maxCommentChars",
+      "bytes": "{\"version\": 1, \"marks\": [{\"line\": \"l1\", \"startMs\": 75000, \"comment\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}]}",
+      "valid": false
+    },
+    {
+      "name": "an unknown key",
+      "bytes": "{\"version\": 1, \"marks\": [], \"color\": \"yellow\"}",
+      "valid": false
+    },
+    {
+      "name": "another version",
+      "bytes": "{\"version\": 2, \"marks\": []}",
+      "valid": false
+    }
+  ],
+  "changes": [
+    {
+      "name": "a line highlighted goes last, its comment trimmed",
+      "before": [
+        {
+          "line": "l2",
+          "startMs": 81000,
+          "comment": "Send it today"
+        }
+      ],
+      "line": "l1",
+      "marked": true,
+      "comment": "  Friday! ",
+      "expected": {
+        "after": [
+          {
+            "line": "l2",
+            "startMs": 81000,
+            "comment": "Send it today"
+          },
+          {
+            "line": "l1",
+            "startMs": 75000,
+            "comment": "Friday!"
+          }
+        ]
+      },
+      "startMs": 75000
+    },
+    {
+      "name": "a blank comment is none",
+      "before": [],
+      "line": "l1",
+      "marked": true,
+      "comment": "   ",
+      "expected": {
+        "after": [
+          {
+            "line": "l1",
+            "startMs": 75000,
+            "comment": null
+          }
+        ]
+      },
+      "startMs": 75000
+    },
+    {
+      "name": "a line highlighted again takes the new comment in its place",
+      "before": [
+        {
+          "line": "l2",
+          "startMs": 81000,
+          "comment": "Send it today"
+        },
+        {
+          "line": "l1",
+          "startMs": 75000,
+          "comment": null
+        }
+      ],
+      "line": "l2",
+      "marked": true,
+      "comment": "Done",
+      "expected": {
+        "after": [
+          {
+            "line": "l2",
+            "startMs": 81000,
+            "comment": "Done"
+          },
+          {
+            "line": "l1",
+            "startMs": 75000,
+            "comment": null
+          }
+        ]
+      },
+      "startMs": 81000
+    },
+    {
+      "name": "a highlight taken off goes",
+      "before": [
+        {
+          "line": "l2",
+          "startMs": 81000,
+          "comment": "Send it today"
+        }
+      ],
+      "line": "l2",
+      "marked": false,
+      "comment": null,
+      "expected": {
+        "after": []
+      },
+      "startMs": 81000
+    },
+    {
+      "name": "taking off a line not highlighted changes nothing",
+      "before": [
+        {
+          "line": "l2",
+          "startMs": 81000,
+          "comment": "Send it today"
+        }
+      ],
+      "line": "l4",
+      "marked": false,
+      "comment": null,
+      "expected": {
+        "after": [
+          {
+            "line": "l2",
+            "startMs": 81000,
+            "comment": "Send it today"
+          }
+        ]
+      },
+      "startMs": 3725000
+    },
+    {
+      "name": "a comment over maxCommentChars is refused",
+      "before": [],
+      "line": "l1",
+      "marked": true,
+      "comment": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "expected": {
+        "error": "comment-long"
+      },
+      "startMs": 75000
+    }
+  ],
+  "export": [
+    {
+      "name": "highlights after the summary, in the transcript's order, a line gone or re-transcribed under its id left out",
+      "note": "../note/valid/ready-call.json",
+      "summary": "Ship on Friday.",
+      "marks": [
+        {
+          "line": "l4",
+          "startMs": 3725000,
+          "comment": "Close"
+        },
+        {
+          "line": "gone",
+          "startMs": 1,
+          "comment": "Never shown"
+        },
+        {
+          "line": "l1",
+          "startMs": 75000,
+          "comment": null
+        },
+        {
+          "line": "l2",
+          "startMs": 999,
+          "comment": "A line re-transcribed under the same id"
+        }
+      ],
+      "labels": {
+        "transcript": "Transcript",
+        "minutes": "min",
+        "myNotes": "My notes",
+        "summary": "Summary"
+      },
+      "highlights": "Highlights",
+      "markdown": "export-marked.md"
+    },
+    {
+      "name": "no marks: no Highlights",
+      "note": "../note/valid/ready-call.json",
+      "summary": null,
+      "marks": [],
+      "labels": {
+        "transcript": "Transcript",
+        "minutes": "min",
+        "myNotes": "My notes",
+        "summary": "Summary"
+      },
+      "highlights": "Highlights",
+      "markdown": "export-unmarked.md"
+    }
+  ]
+}

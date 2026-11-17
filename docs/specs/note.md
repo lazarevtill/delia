@@ -121,6 +121,12 @@ notes = myNotes from the start of its first line holding a non-whitespace charac
 if notes is not empty: out += "\n## " + labels.myNotes + "\n\n" + notes + "\n"
 summary = the note's saved summary taken as notes are, its headings nested (summary.md R17); empty when it has none
 if summary is not empty: out += "\n## " + labels.summary + "\n\n" + summary + "\n"
+marked = the transcript lines with a mark by their id and start (marks.md R3), in the transcript's order
+if marked is not empty (Windows):
+  out += "\n## " + labels.highlights + "\n\n"
+  out += (for each: "- **" + its speaker's name + "** (" + clock(line.startMs) + "): " + line.text +
+          (" — " + comment when it has one)) joined by "\n"
+  out += "\n"
 if lines is not empty:
   out += "\n## " + labels.transcript + "\n\n"
   out += (for each line: "**" + its speaker's name + "** (" + clock(line.startMs) + "): " + line.text) joined by "\n\n"

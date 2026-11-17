@@ -605,7 +605,20 @@ pub async fn notes_export(
         };
         let summary =
             saved_summary(notes.store(), &id).map_err(|e| s::notes_error_export(&e.to_string()))?;
-        let text = delia_core::markdown::markdown(&note, summary.as_deref(), &labels);
+        // Marks R3: the lines the user highlighted, after the summary.
+        let marks = crate::marks::exported(notes.store(), &id)
+            .map_err(|e| s::notes_error_export(&e.to_string()))?;
+        let marks: Vec<(&str, u64, Option<&str>)> = marks
+            .iter()
+            .map(|m| (m.line.as_str(), m.start_ms, m.comment.as_deref()))
+            .collect();
+        let text = delia_core::markdown::markdown_marked(
+            &note,
+            summary.as_deref(),
+            &marks,
+            &s::export_highlights(),
+            &labels,
+        );
         let name = export_file_name(&note.title);
         let chosen = export::choose_path(
             owner,

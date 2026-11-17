@@ -11,6 +11,7 @@ mod fillers;
 mod import;
 mod island;
 mod login;
+mod marks;
 mod mcp;
 mod notes;
 mod people;
@@ -89,6 +90,8 @@ pub fn run() {
             search::notes_people,
             notes::notes_insights,
             notes::notes_trash,
+            marks::notes_marks,
+            marks::notes_mark,
             vocabulary::vocabulary_get,
             vocabulary::vocabulary_set,
             collections::collections_get,
