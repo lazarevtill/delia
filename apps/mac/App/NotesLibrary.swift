@@ -211,11 +211,12 @@ func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.r
 @MainActor func connectNotes(recording: RecordingController, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
                              saver: NoteSaver, live: LiveVisibility, island: IslandController) {
     var statuses: [String: NoteStatus] = [:]
-    let publish: (StoredNote) -> Void = { note in
+    // `fromRecording`: the recording controller's own publication, the only one that may start the recording feed.
+    let publish: (StoredNote, Bool) -> Void = { note, fromRecording in
         let id = note.header.id
         let previous = statuses.updateValue(note.header.status, forKey: id)
             ?? (recording.pending.contains { $0.id == id } ? .processing : nil)
-        library.noteChanged(note); feed.noteChanged(note)
+        library.noteChanged(note); feed.noteChanged(note, starts: fromRecording)
         if note.header.status == .ready || note.header.status == .failed { recording.transcriptSettled(id) }
         if live.recordingNoteID != feed.summary?.noteID { live.recordingNoteID = feed.summary?.noteID }
         if previous == .processing, note.header.status == .ready { island.showReady(noteID: id) }
@@ -224,9 +225,9 @@ func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.r
     library.didSelect = { transcription.select($0) }
     library.didTrash = { saver.forget($0) }
     library.captureRetained = { recording.retainsCapture(of: $0) }
-    recording.noteChanged = publish
-    transcription.noteSaved = publish
-    saver.saved = publish
+    recording.noteChanged = { publish($0, true) }
+    transcription.noteSaved = { publish($0, false) }
+    saver.saved = { publish($0, false) }
     transcription.availabilityChanged = { library.audioKeptChanged($0, $1) }
     let warned = transcription.coordinator.liveWarning
     transcription.coordinator.liveWarning = { warned($0); feed.liveWarning($0) }

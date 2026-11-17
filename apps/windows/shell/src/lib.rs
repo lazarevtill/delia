@@ -14,6 +14,7 @@ mod people;
 mod permissions;
 mod playback;
 mod recycle;
+mod retention;
 mod search;
 mod setup;
 mod shortcuts;
@@ -84,6 +85,8 @@ pub fn run() {
             notes::notes_insights,
             notes::notes_trash,
             playback::notes_save_clip,
+            retention::retention_get,
+            retention::retention_set,
             notes::notes_audio_kept,
             summary::summary_key_set,
             summary::summary_key_clear,

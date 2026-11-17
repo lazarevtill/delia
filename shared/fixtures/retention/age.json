@@ -1,0 +1,93 @@
+{
+  "rules": [
+    "R43"
+  ],
+  "cases": [
+    {
+      "name": "audio older than the days kept goes, even under the budget, oldest first",
+      "budget": 1000,
+      "beforeMs": 10,
+      "notes": [
+        {
+          "id": "new",
+          "startMs": 20,
+          "status": "ready",
+          "bytes": 10
+        },
+        {
+          "id": "old2",
+          "startMs": 5,
+          "status": "ready",
+          "bytes": 10
+        },
+        {
+          "id": "old1",
+          "startMs": 1,
+          "status": "ready",
+          "bytes": 10
+        }
+      ],
+      "swept": [
+        "old1",
+        "old2"
+      ]
+    },
+    {
+      "name": "the days kept leave failed notes' audio, then the budget goes on",
+      "budget": 15,
+      "beforeMs": 10,
+      "notes": [
+        {
+          "id": "failed",
+          "startMs": 1,
+          "status": "failed",
+          "bytes": 100
+        },
+        {
+          "id": "old",
+          "startMs": 2,
+          "status": "ready",
+          "bytes": 10
+        },
+        {
+          "id": "a",
+          "startMs": 11,
+          "status": "ready",
+          "bytes": 10
+        },
+        {
+          "id": "b",
+          "startMs": 12,
+          "status": "ready",
+          "bytes": 10
+        }
+      ],
+      "swept": [
+        "old",
+        "a"
+      ]
+    },
+    {
+      "name": "no days kept: the budget alone",
+      "budget": 15,
+      "beforeMs": null,
+      "notes": [
+        {
+          "id": "a",
+          "startMs": 1,
+          "status": "ready",
+          "bytes": 10
+        },
+        {
+          "id": "b",
+          "startMs": 2,
+          "status": "ready",
+          "bytes": 10
+        }
+      ],
+      "swept": [
+        "a"
+      ]
+    }
+  ]
+}

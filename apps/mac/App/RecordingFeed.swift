@@ -19,9 +19,12 @@ struct RecordingSummary: Equatable {
 
 @MainActor @Observable final class RecordingFeed {
     private(set) var summary: RecordingSummary?
-    /// A recording note starts or updates the summary; the same note in any other status ends it.
-    func noteChanged(_ note: StoredNote) {
+    /// A recording note updates its summary, and starts one only when `starts`: only the recording controller's own
+    /// publications start it, so a note another reader publishes recording, as one a failed launch recovery left for the
+    /// next launch (recording R22), never shows as a recording. The same note in any other status ends it.
+    func noteChanged(_ note: StoredNote, starts: Bool) {
         if note.header.status == .recording {
+            guard starts || summary?.noteID == note.header.id else { return }
             var next = summary?.noteID == note.header.id ? summary! : RecordingSummary(noteID: note.header.id, startMs: note.header.startMs)
             next.startMs = note.header.startMs
             if let newest = note.body.lines.filter({ $0.id.hasPrefix("live-") }).max(by: { $0.startMs < $1.startMs })?.text { next.newestLine = newest }

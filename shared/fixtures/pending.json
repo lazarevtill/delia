@@ -35,6 +35,9 @@
   "playback": [
     "mac"
   ],
+  "retention": [
+    "mac"
+  ],
   "search": [
     "mac"
   ],
