@@ -101,6 +101,8 @@ enum IslandForm: Equatable, Sendable {
     case compact
     /// Under the pointer: one panel with its card; a recording's is taller.
     case open, openRecording
+    /// A meeting's prompt: open on its own, without the pointer (detection R4).
+    case openPrompt
 }
 
 /// The island's outline in screen coordinates: `rect` is its body, flush with the top of the screen; `ear` the radius of
@@ -113,10 +115,11 @@ struct IslandGeometry: Equatable, Sendable {
     var bottom: CGFloat
 }
 
-/// The form of each state: hidden has none; under the pointer every other state opens.
+/// The form of each state: hidden has none; a meeting's prompt is open on its own; under the pointer every other state opens.
 func islandForm(_ phase: IslandController.Phase, open: Bool) -> IslandForm? {
     switch phase {
     case .hidden: nil
+    case .prompt: .openPrompt
     case .rest: open ? .open : .peek
     case .recording: open ? .openRecording : .compact
     case .ready: open ? .open : .compact
@@ -141,6 +144,7 @@ func islandGeometry(_ form: IslandForm, on screen: ScreenInfo, sizes: IslandSize
     case .compact: (compact, row.height)
     case .open: (open, max(sizes.openHeightPoints, row.height))
     case .openRecording: (open, max(sizes.recordingOpenHeightPoints, row.height))
+    case .openPrompt: (open, max(sizes.promptOpenHeightPoints, row.height))
     }
     let small = form == .peek || form == .compact
     return IslandGeometry(rect: CGRect(x: row.midX - width / 2, y: row.maxY - height, width: width, height: height),

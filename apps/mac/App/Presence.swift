@@ -34,8 +34,8 @@ struct IslandSizes: Decodable, Sendable, Equatable {
     let peekSidePoints, compactSidePoints: Double
     /// The notch's stand-in on a screen without one: the gap between the two sides, and the row's height.
     let pillGapPoints, pillHeightPoints: Double
-    /// The open island; a recording's is taller.
-    let openWidthPoints, openHeightPoints, recordingOpenHeightPoints: Double
+    /// The open island; a recording's is taller, a meeting's prompt shorter.
+    let openWidthPoints, openHeightPoints, recordingOpenHeightPoints, promptOpenHeightPoints: Double
     /// The concave ears while small, which are the convex top corners when open; the bottom corners, small and open.
     let earPoints, cornerPoints, openCornerPoints: Double
     let springResponseMs: Int
@@ -47,7 +47,7 @@ struct IslandSizes: Decodable, Sendable, Equatable {
     let capsuleHorizontalPoints, capsuleVerticalPoints, meterWidthPoints, meterHeightPoints: Double
     var valid: Bool {
         let sizes = [peekSidePoints, compactSidePoints, pillGapPoints, pillHeightPoints, openWidthPoints, openHeightPoints, recordingOpenHeightPoints,
-                     earPoints, cornerPoints, openCornerPoints, cardMascotPoints, cardCornerPoints, cardPaddingPoints, cardInsetPoints,
+                     promptOpenHeightPoints, earPoints, cornerPoints, openCornerPoints, cardMascotPoints, cardCornerPoints, cardPaddingPoints, cardInsetPoints,
                      capsuleHorizontalPoints, capsuleVerticalPoints, meterWidthPoints, meterHeightPoints]
         return sizes.allSatisfy { $0 > 0 } && springResponseMs > 0 && springDamping > 0 && springDamping <= 1
             && peekSidePoints <= compactSidePoints && recordingOpenHeightPoints >= openHeightPoints

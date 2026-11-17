@@ -27,6 +27,21 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     #expect(FileManager.default.fileExists(atPath: dir.root.appending(path: "settings.json.bad").path))
 }
 
+// "Detect meetings" is on and "Record meetings automatically" off by default, also in a file written before them; each
+// is saved before it is taken, and one that cannot be saved changes nothing.
+// spec: detection R6
+@MainActor @Test func theMeetingSwitchesHaveTheirDefaultsAndAreSavedBeforeTaken() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    try Data(#"{"version": 1, "launchAtLoginRegistered": true}"#.utf8).write(to: dir.root.appending(path: "settings.json"))
+    let older = AppSettings(dir: dir)
+    #expect(older.value.launchAtLoginRegistered && older.value.detectMeetings && !older.value.recordMeetings)
+    try await older.update { $0.recordMeetings = true }
+    #expect(AppSettings(dir: dir).value.recordMeetings && AppSettings(dir: dir).value.detectMeetings)
+    let held = AppSettings(dir: dir, write: { _, _ in throw POSIXError(.EIO) })
+    await #expect(throws: POSIXError.self) { try await held.update { $0.detectMeetings = false } }
+    #expect(held.value.detectMeetings && AppSettings(dir: dir).value.detectMeetings)
+}
+
 // spec: recording R28
 @MainActor @Test func anUnreadableSettingsFileIsLeftAloneAndRefusesSaves() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
