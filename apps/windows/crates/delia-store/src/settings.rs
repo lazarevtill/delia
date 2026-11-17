@@ -10,6 +10,7 @@ use crate::DataDir;
 use crate::json_file::{read_or_set_aside, write_json};
 use delia_core::shortcut::Shortcut;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 const FILE: &str = "settings.json";
 
@@ -27,6 +28,10 @@ pub struct Settings {
     pub detect_meetings: bool,
     /// Detection R6: a meeting app's offer records with no question, while detection is on.
     pub record_meetings: bool,
+    /// Summary R12: the summary engine the user chose, by its id in `shared/config/summary.json`; none until they do.
+    pub summary_engine: Option<String>,
+    /// Summary R12: each engine's base URL and model, where the user changed them from the config's.
+    pub summary_engines: BTreeMap<String, EngineChoice>,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
     /// this launch saves nothing that would replace what the file holds.
     pub unreadable: bool,
@@ -40,9 +45,19 @@ impl Default for Settings {
             show_pill: true,
             detect_meetings: true,
             record_meetings: false,
+            summary_engine: None,
+            summary_engines: BTreeMap::new(),
             unreadable: false,
         }
     }
+}
+
+/// Summary R12: an engine's base URL and model as the user set them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineChoice {
+    pub base_url: String,
+    pub model: String,
 }
 
 /// Shortcuts R2: the global combination of a file that names none, `recordStop.windows` in
@@ -85,6 +100,12 @@ struct File {
     /// Missing in a file written before the field: off.
     #[serde(default)]
     record_meetings: bool,
+    /// Missing in a file written before the field: no engine chosen.
+    #[serde(default)]
+    summary_engine: Option<String>,
+    /// Missing in a file written before the field: no engine changed.
+    #[serde(default)]
+    summary_engines: BTreeMap<String, EngineChoice>,
 }
 
 fn shown() -> bool {
@@ -116,6 +137,8 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             show_pill: file.show_pill,
             detect_meetings: file.detect_meetings,
             record_meetings: file.record_meetings,
+            summary_engine: file.summary_engine,
+            summary_engines: file.summary_engines,
             unreadable: false,
         })
     })
@@ -146,6 +169,8 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         show_pill: settings.show_pill,
         detect_meetings: settings.detect_meetings,
         record_meetings: settings.record_meetings,
+        summary_engine: settings.summary_engine.clone(),
+        summary_engines: settings.summary_engines.clone(),
     };
     write_json(&dir.root().join(FILE), &file)
 }
@@ -179,7 +204,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {}\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -231,6 +256,8 @@ mod tests {
                 show_pill: false,
                 detect_meetings: false,
                 record_meetings: true,
+                summary_engine: None,
+                summary_engines: Default::default(),
                 unreadable: false,
             }
         );
@@ -328,6 +355,8 @@ mod tests {
                     show_pill: true,
                     detect_meetings: true,
                     record_meetings: false,
+                    summary_engine: None,
+                    summary_engines: Default::default(),
                     unreadable: false,
                 },
                 "{value}"
@@ -467,6 +496,42 @@ mod tests {
         drop(other);
         assert!(!dir.root().join("settings.json.bad").exists());
         assert!(!load_settings(&dir).show_pill, "the file is still there");
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: summary R12
+    #[test]
+    fn the_engine_choice_is_saved_and_a_file_without_it_has_none() {
+        let dir = dir("summary-engine");
+        std::fs::write(
+            dir.root().join("settings.json"),
+            "{\"version\": 1, \"launchAtLoginRegistered\": true}",
+        )
+        .unwrap();
+        let older = load_settings(&dir);
+        assert_eq!(older.summary_engine, None);
+        assert!(older.summary_engines.is_empty());
+        let mut chosen = older.clone();
+        chosen.summary_engine = Some("ollama".into());
+        chosen.summary_engines.insert(
+            "ollama".into(),
+            super::EngineChoice {
+                base_url: "http://localhost:11434/v1".into(),
+                model: "llama3".into(),
+            },
+        );
+        save_settings(&dir, &chosen).unwrap();
+        let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
+        assert!(text.contains("\"summaryEngine\": \"ollama\""), "{text}");
+        assert!(
+            text.contains("\"baseUrl\": \"http://localhost:11434/v1\""),
+            "{text}"
+        );
+        assert!(
+            !text.to_lowercase().contains("key"),
+            "no key in the settings: {text}"
+        );
+        assert_eq!(load_settings(&dir), chosen);
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 }

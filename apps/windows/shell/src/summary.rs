@@ -1,21 +1,70 @@
 // Spec: docs/specs/summary.md
-//! The summary engines as the window sees them: which engines there are, from `shared/config/summary.json`, and each
-//! engine's key, kept in Credential Manager (R9).
+//! The summary engines as the window sees them (R12, R13): which engines there are, from `shared/config/summary.json`,
+//! the one the user chose with its base URL and model, each engine's key in Credential Manager (R9), and the check
+//! that sends an engine one fixed line.
 
 use crate::credentials;
+use crate::notes::NotesState;
 use crate::strings::s;
-use serde::Deserialize;
+use delia_core::log::log;
+use delia_net::summary::{
+    AnthropicConfig, Failure, Protocol, SendError, SendLimits, UrlError, WireRequest, answer,
+    anthropic_request, base_url, edited_base, host, openai_request, send,
+};
+use delia_store::settings::{EngineChoice, Settings, save_settings};
+use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
+use tauri::State;
 
-/// The part of `shared/config/summary.json` the window needs: the engines.
+/// The part of `shared/config/summary.json` the app reads here.
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Config {
     presets: Vec<Preset>,
+    anthropic: AnthropicJson,
+    openai: OpenAiJson,
+    detail_chars: usize,
+    request_seconds: u64,
+    max_answer_bytes: u64,
+    check: CheckJson,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Preset {
     id: String,
+    protocol: String,
+    base_url: String,
+    model: String,
+    key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AnthropicJson {
+    path: String,
+    version: String,
+    max_tokens: u32,
+    effort: String,
+    fallback: FallbackJson,
+}
+
+#[derive(Deserialize)]
+struct FallbackJson {
+    beta: String,
+    value: String,
+    models: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiJson {
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct CheckJson {
+    system: String,
+    user: String,
 }
 
 static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -24,45 +73,304 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
 });
 
 /// An engine the config names; any other text the window sends is refused.
-fn preset(id: &str) -> Result<&'static str, String> {
+fn preset(id: &str) -> Result<&'static Preset, String> {
     CONFIG
         .presets
         .iter()
         .find(|p| p.id == id)
-        .map(|p| p.id.as_str())
         .ok_or_else(|| s::error_unexpected(id))
 }
 
-/// R9: whether the engine has a key saved; the key itself never reaches the window.
-#[tauri::command(async)]
-pub fn summary_key_saved(preset: String) -> Result<bool, String> {
-    let target = credentials::target(self::preset(&preset)?);
-    credentials::read(&target)
-        .map(|key| key.is_some())
-        .map_err(|e| s::summary_error_key(&e.to_string()))
+impl Preset {
+    fn protocol(&self) -> Protocol {
+        match self.protocol.as_str() {
+            "anthropic" => Protocol::Anthropic,
+            _ => Protocol::OpenAi,
+        }
+    }
+
+    fn path(&self) -> &'static str {
+        match self.protocol() {
+            Protocol::Anthropic => &CONFIG.anthropic.path,
+            Protocol::OpenAi => &CONFIG.openai.path,
+        }
+    }
 }
 
-/// R9: saves the engine's key, trimmed; an empty one removes it.
+/// R12: an engine as the user has it: the config's preset, with the base URL and model the user set, else the config's.
+#[derive(Clone)]
+pub(crate) struct Engine {
+    preset: &'static Preset,
+    base: String,
+    model: String,
+}
+
+pub(crate) fn engine(settings: &Settings, id: &str) -> Result<Engine, String> {
+    let preset = preset(id)?;
+    let choice = settings.summary_engines.get(id);
+    Ok(Engine {
+        preset,
+        base: choice.map_or(preset.base_url.clone(), |c| c.base_url.clone()),
+        model: choice.map_or(preset.model.clone(), |c| c.model.clone()),
+    })
+}
+
+/// One engine as the page shows it. `endpoint` is where its requests go, when its base URL is taken (R7).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineView {
+    id: &'static str,
+    protocol: &'static str,
+    base_url: String,
+    model: String,
+    key_needed: bool,
+    key_saved: bool,
+    endpoint: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct EnginesView {
+    chosen: Option<String>,
+    engines: Vec<EngineView>,
+}
+
+/// R12: every engine, with the one chosen; whether a key is saved, never the key.
 #[tauri::command(async)]
-pub fn summary_key_set(preset: String, key: String) -> Result<(), String> {
-    let target = credentials::target(self::preset(&preset)?);
-    credentials::save(&target, &key).map_err(|e| s::summary_error_key(&e.to_string()))
+pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let engines = CONFIG
+        .presets
+        .iter()
+        .map(|p| {
+            let engine = engine(&settings, &p.id)?;
+            // A key saved for another host is no key for this engine (R12).
+            let key_saved = credentials::read(&credentials::target(&p.id))
+                .map_err(|e| s::summary_error_key(&e.to_string()))?
+                .is_some_and(|saved| Some(saved.host) == host(&engine.base));
+            Ok(EngineView {
+                id: &p.id,
+                protocol: &p.protocol,
+                endpoint: base_url(&engine.base)
+                    .ok()
+                    .map(|b| format!("{b}{}", p.path())),
+                base_url: engine.base,
+                model: engine.model,
+                key_needed: p.key == "required",
+                key_saved,
+            })
+        })
+        .collect::<Result<_, String>>()?;
+    Ok(EnginesView {
+        chosen: settings.summary_engine,
+        engines,
+    })
+}
+
+/// R12: the engine summaries go to, or none; saved before it is taken.
+#[tauri::command(async)]
+pub fn summary_engine_choose(
+    state: State<NotesState>,
+    engine: Option<String>,
+) -> Result<(), String> {
+    let engine = engine
+        .map(|id| preset(&id).map(|p| p.id.clone()))
+        .transpose()?;
+    let mut settings = state.settings.lock().unwrap();
+    let mut changed = settings.clone();
+    changed.summary_engine = engine;
+    save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
+    *settings = changed;
+    Ok(())
+}
+
+/// R12: the settings with an engine's new base URL and model, and whether its key must go first: a key belongs to the
+/// host it was saved for, so a new host drops it. A base URL R7 refuses is refused here; an empty one is kept empty.
+pub(crate) fn edited(
+    settings: &Settings,
+    id: &str,
+    base: &str,
+    model: &str,
+) -> Result<(Settings, bool), String> {
+    let before = engine(settings, id)?;
+    let (base, drop_key) = edited_base(&before.base, base).map_err(url_words)?;
+    let mut changed = settings.clone();
+    changed.summary_engines.insert(
+        before.preset.id.clone(),
+        EngineChoice {
+            base_url: base,
+            model: model.trim().to_string(),
+        },
+    );
+    Ok((changed, drop_key))
+}
+
+/// R12: saves an engine's base URL and model; a new host removes its key first, so the key never goes to it.
+#[tauri::command(async)]
+pub fn summary_engine_edit(
+    state: State<NotesState>,
+    id: String,
+    base_url: String,
+    model: String,
+) -> Result<(), String> {
+    let mut settings = state.settings.lock().unwrap();
+    let (changed, drop_key) = edited(&settings, &id, &base_url, &model)?;
+    if drop_key {
+        credentials::delete(&credentials::target(&id))
+            .map_err(|e| s::summary_error_key(&e.to_string()))?;
+    }
+    save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
+    *settings = changed;
+    Ok(())
+}
+
+/// R9, R12: saves the engine's key, trimmed, for the host of its base URL now; an empty one removes it.
+#[tauri::command(async)]
+pub fn summary_key_set(
+    state: State<NotesState>,
+    preset: String,
+    key: String,
+) -> Result<(), String> {
+    let engine = engine(&state.settings.lock().unwrap(), &preset)?;
+    let host = host(&engine.base).unwrap_or_default();
+    credentials::save(&credentials::target(&engine.preset.id), &key, &host)
+        .map_err(|e| s::summary_error_key(&e.to_string()))
 }
 
 /// R9: removes the engine's key.
 #[tauri::command(async)]
 pub fn summary_key_clear(preset: String) -> Result<(), String> {
-    let target = credentials::target(self::preset(&preset)?);
+    let target = credentials::target(&self::preset(&preset)?.id);
     credentials::delete(&target).map_err(|e| s::summary_error_key(&e.to_string()))
+}
+
+/// R4, R5, R8, R12: `system` and `user` sent to the engine with its saved key, and its answer, or the code and the words
+/// for why not. The base URL is taken again at sending (R7), as the settings file may have been edited by hand; a key is
+/// sent only to the host it was saved for, and an engine that needs a key is not sent to without one.
+pub(crate) fn ask(
+    engine: &Engine,
+    saved: Option<&credentials::Saved>,
+    system: &str,
+    user: &str,
+) -> Result<String, (&'static str, String)> {
+    let base = base_url(&engine.base).map_err(|e| (e.code(), url_words(e)))?;
+    if saved.is_some_and(|s| Some(&s.host) != host(&base).as_ref()) {
+        return Err(("keyHost", s::summary_error_key_host()));
+    }
+    let key = saved.map(|s| s.key.as_str());
+    if engine.preset.key == "required" && key.is_none() {
+        return Err(("noKey", s::summary_error_no_key()));
+    }
+    let request: WireRequest = match engine.preset.protocol() {
+        Protocol::Anthropic => {
+            let a = &CONFIG.anthropic;
+            anthropic_request(
+                &base,
+                &engine.model,
+                key,
+                system,
+                user,
+                &AnthropicConfig {
+                    path: &a.path,
+                    version: &a.version,
+                    max_tokens: a.max_tokens,
+                    effort: &a.effort,
+                    fallback_beta: &a.fallback.beta,
+                    fallback_value: &a.fallback.value,
+                    fallback_models: &a.fallback.models,
+                },
+            )
+        }
+        Protocol::OpenAi => {
+            openai_request(&base, &CONFIG.openai.path, &engine.model, key, system, user)
+        }
+    };
+    let limits = SendLimits {
+        request_seconds: CONFIG.request_seconds,
+        max_answer_bytes: CONFIG.max_answer_bytes,
+    };
+    let (status, body) = send(&request, &limits).map_err(|e| (e.code(), send_words(e)))?;
+    answer(
+        engine.preset.protocol(),
+        status,
+        &body,
+        key,
+        CONFIG.detail_chars,
+    )
+    .map_err(|f| (f.code, failure_words(&f)))
+}
+
+/// R13: sends the engine the config's fixed check, no call content, and gives back its answer.
+#[tauri::command]
+pub async fn summary_check(state: State<'_, NotesState>, id: String) -> Result<String, String> {
+    let engine = engine(&state.settings.lock().unwrap(), &id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = credentials::read(&credentials::target(&engine.preset.id))
+            .map_err(|e| s::summary_error_key(&e.to_string()))?;
+        ask(
+            &engine,
+            key.as_ref(),
+            &CONFIG.check.system,
+            &CONFIG.check.user,
+        )
+        .inspect_err(|(code, _)| log("the summary engine check failed", &[("code", code)]))
+        .map_err(|(_, words)| words)
+    })
+    .await
+    .map_err(|e| s::error_unexpected(&e.to_string()))?
+}
+
+/// R7: why a base URL is refused, in the user's words.
+fn url_words(error: UrlError) -> String {
+    match error {
+        UrlError::Invalid => s::summary_url_invalid(),
+        UrlError::Scheme => s::summary_url_scheme(),
+        UrlError::Userinfo => s::summary_url_userinfo(),
+        UrlError::Query => s::summary_url_query(),
+        UrlError::Insecure => s::summary_error_insecure(),
+    }
+}
+
+/// R8: why a request got no answer.
+fn send_words(error: SendError) -> String {
+    match error {
+        SendError::Insecure => s::summary_error_insecure(),
+        SendError::Timeout => s::summary_error_timeout(),
+        SendError::TooLarge => s::summary_error_too_large(),
+        SendError::Network => s::summary_error_network(),
+    }
+}
+
+/// R6: why an answer is no summary, with the engine's own message when it gave one.
+fn failure_words(failure: &Failure) -> String {
+    let words = match failure.code {
+        "redirect" => s::summary_error_redirect(),
+        "unauthorized" => s::summary_error_unauthorized(),
+        "notFound" => s::summary_error_not_found(),
+        "rateLimited" => s::summary_error_rate_limited(),
+        "server" => s::summary_error_server(),
+        "refused" => s::summary_error_refused(),
+        "cut" => s::summary_error_cut(),
+        "empty" => s::summary_error_empty(),
+        "invalid" => s::summary_error_invalid(),
+        _ => s::summary_error_rejected(),
+    };
+    match &failure.detail {
+        Some(detail) => s::summary_error_detail(&words, detail),
+        None => words,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, preset};
+    use super::{CONFIG, ask, edited, engine, preset};
+    use crate::credentials::Saved;
+    use delia_store::settings::{EngineChoice, Settings};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
 
-    // spec: summary R9
+    // spec: summary R9 R12
     #[test]
-    fn only_an_engine_the_config_names_has_a_key() {
+    fn only_an_engine_the_config_names_is_taken() {
         let ids: Vec<&str> = CONFIG.presets.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -76,9 +384,164 @@ mod tests {
                 "custom"
             ]
         );
-        assert_eq!(preset("ollama"), Ok("ollama"));
+        assert!(preset("ollama").is_ok());
         for other in ["", "Anthropic", "../anthropic", "anthropic.cloud"] {
             assert!(preset(other).is_err(), "{other}");
         }
+    }
+
+    // spec: summary R12
+    #[test]
+    fn an_engine_has_the_configs_base_url_and_model_until_the_user_changes_them() {
+        let settings = Settings::default();
+        let claude = engine(&settings, "anthropic").unwrap();
+        assert_eq!(claude.base, "https://api.anthropic.com");
+        assert_eq!(claude.model, "claude-opus-5-5");
+        let (changed, drop_key) = edited(
+            &settings,
+            "ollama",
+            " http://localhost:11434/v1/ ",
+            " llama3 ",
+        )
+        .unwrap();
+        assert!(!drop_key, "the same host keeps the key");
+        let ollama = engine(&changed, "ollama").unwrap();
+        assert_eq!(
+            (ollama.base.as_str(), ollama.model.as_str()),
+            ("http://localhost:11434/v1", "llama3")
+        );
+    }
+
+    // spec: summary R12
+    #[test]
+    fn a_new_host_drops_the_engines_key_and_a_refused_url_changes_nothing() {
+        let settings = Settings::default();
+        let (_, drop_key) = edited(
+            &settings,
+            "anthropic",
+            "https://llm.example.org/anthropic",
+            "claude-opus-5-5",
+        )
+        .unwrap();
+        assert!(drop_key, "another host");
+        let (_, same) = edited(
+            &settings,
+            "anthropic",
+            "https://API.anthropic.com/",
+            "claude-sonnet-5-5",
+        )
+        .unwrap();
+        assert!(!same, "the same host, written otherwise");
+        assert!(edited(&settings, "openai", "http://api.openai.com/v1", "m").is_err());
+        assert!(edited(&settings, "openai", "https://u:p@api.openai.com/v1", "m").is_err());
+    }
+
+    /// A fake engine on 127.0.0.1 that answers one request with `body` and gives back what it was sent.
+    fn engine_once(body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap();
+                }
+                head.push_str(&line);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let mut sent = vec![0; length];
+            reader.read_exact(&mut sent).unwrap();
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(reply.as_bytes()).unwrap();
+            head + &String::from_utf8(sent).unwrap()
+        });
+        (url, handle)
+    }
+
+    // spec: summary R13
+    #[test]
+    fn the_check_sends_the_fixed_line_to_a_local_engine_and_gives_back_its_answer() {
+        let (url, sent) = engine_once(
+            r#"{"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}"#,
+        );
+        let (settings, _) = edited(
+            &Settings::default(),
+            "custom",
+            &format!("{url}/v1"),
+            "local",
+        )
+        .unwrap();
+        let custom = engine(&settings, "custom").unwrap();
+        let reply = ask(&custom, None, &CONFIG.check.system, &CONFIG.check.user);
+        assert_eq!(reply, Ok("OK".to_string()));
+        let sent = sent.join().unwrap();
+        assert!(sent.starts_with("POST /v1/chat/completions"), "{sent}");
+        assert!(sent.contains(&CONFIG.check.user), "{sent}");
+        assert!(
+            !sent.to_lowercase().contains("authorization"),
+            "no key: {sent}"
+        );
+    }
+
+    // spec: summary R12 R13
+    #[test]
+    fn an_engine_that_needs_a_key_is_not_sent_to_without_one_nor_to_a_url_r7_refuses() {
+        let claude = engine(&Settings::default(), "anthropic").unwrap();
+        assert_eq!(
+            ask(&claude, None, "s", "u").map_err(|(code, _)| code),
+            Err("noKey")
+        );
+        // A base URL edited by hand in settings.json is taken again at sending.
+        let mut settings = Settings::default();
+        settings.summary_engines.insert(
+            "openai".into(),
+            EngineChoice {
+                base_url: "http://api.openai.com/v1".into(),
+                model: "m".into(),
+            },
+        );
+        let edited_by_hand = engine(&settings, "openai").unwrap();
+        let saved = Saved {
+            key: "test-key".into(),
+            host: "api.openai.com".into(),
+        };
+        assert_eq!(
+            ask(&edited_by_hand, Some(&saved), "s", "u").map_err(|(code, _)| code),
+            Err("insecure")
+        );
+    }
+
+    // spec: summary R12
+    #[test]
+    fn a_key_saved_for_another_host_is_never_sent() {
+        // The engine's host changed by hand in settings.json after the key was saved for the old one.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        listener.set_nonblocking(true).unwrap();
+        let (settings, _) =
+            edited(&Settings::default(), "litellm", &format!("{url}/v1"), "m").unwrap();
+        let litellm = engine(&settings, "litellm").unwrap();
+        let saved = Saved {
+            key: "test-key".into(),
+            host: "llm.example.org".into(),
+        };
+        assert_eq!(
+            ask(&litellm, Some(&saved), "s", "u").map_err(|(code, _)| code),
+            Err("keyHost")
+        );
+        assert!(
+            listener.accept().is_err(),
+            "nothing reached the engine's new host"
+        );
     }
 }

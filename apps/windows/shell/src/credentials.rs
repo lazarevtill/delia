@@ -1,6 +1,7 @@
 // Spec: docs/specs/summary.md
 //! Summary R9: a summary engine's key in Windows' Credential Manager, a generic credential named after the engine and
-//! the app's identifier, kept on this computer. Nothing else holds it: not the settings, the log, an error or the page.
+//! the app's identifier, kept on this computer, with the host it was saved for as its user name (R12). Nothing else
+//! holds the key: not the settings, the log, an error or the page.
 
 use crate::system::wide;
 use std::io;
@@ -15,31 +16,39 @@ pub(crate) fn target(preset: &str) -> String {
     format!("summary-{preset}.{}", crate::login::value_name())
 }
 
-/// R9: saves the key, trimmed; an empty one removes the credential.
-pub(crate) fn save(target: &str, key: &str) -> io::Result<()> {
+/// R9, R12: a saved key and the host it was saved for. It holds the key, so it is never formatted: it has no `Debug`.
+pub(crate) struct Saved {
+    pub(crate) key: String,
+    pub(crate) host: String,
+}
+
+/// R9, R12: saves the key, trimmed, for `host`; an empty key removes the credential.
+pub(crate) fn save(target: &str, key: &str, host: &str) -> io::Result<()> {
     let key = key.trim();
     if key.is_empty() {
         return delete(target);
     }
     let mut name = wide(target);
+    let mut user = wide(host);
     let mut blob = key.as_bytes().to_vec();
     let credential = CREDENTIALW {
         Type: CRED_TYPE_GENERIC,
         TargetName: name.as_mut_ptr(),
+        UserName: user.as_mut_ptr(),
         CredentialBlobSize: u32::try_from(blob.len()).map_err(|_| io::ErrorKind::InvalidInput)?,
         CredentialBlob: blob.as_mut_ptr(),
         Persist: CRED_PERSIST_LOCAL_MACHINE,
         ..CREDENTIALW::default()
     };
-    // SAFETY: the name is NUL-terminated and both buffers outlive the call, which copies them.
+    // SAFETY: the name and the user name are NUL-terminated and every buffer outlives the call, which copies them.
     if unsafe { CredWriteW(&credential, 0) } == 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
 }
 
-/// R9: the saved key, read when a request is sent; `None` when there is none.
-pub(crate) fn read(target: &str) -> io::Result<Option<String>> {
+/// R9, R12: the saved key and its host, read when a request is sent; `None` when there is none.
+pub(crate) fn read(target: &str) -> io::Result<Option<Saved>> {
     let name = wide(target);
     let mut found: *mut CREDENTIALW = std::ptr::null_mut();
     // SAFETY: the name is NUL-terminated; on success `found` points at a credential that CredFree releases.
@@ -50,8 +59,9 @@ pub(crate) fn read(target: &str) -> io::Result<Option<String>> {
             _ => Err(error),
         };
     }
-    // SAFETY: CredReadW succeeded, so `found` and its blob of `CredentialBlobSize` bytes are valid until CredFree.
-    let bytes = unsafe {
+    // SAFETY: CredReadW succeeded, so `found`, its blob of `CredentialBlobSize` bytes and its NUL-terminated user name,
+    // when there is one, are valid until CredFree.
+    let (bytes, host) = unsafe {
         let credential = &*found;
         let blob = match credential.CredentialBlob.is_null() {
             true => Vec::new(),
@@ -61,12 +71,21 @@ pub(crate) fn read(target: &str) -> io::Result<Option<String>> {
             )
             .to_vec(),
         };
+        let host = match credential.UserName.is_null() {
+            true => String::new(),
+            false => {
+                let mut length = 0;
+                while *credential.UserName.add(length) != 0 {
+                    length += 1;
+                }
+                String::from_utf16_lossy(std::slice::from_raw_parts(credential.UserName, length))
+            }
+        };
         CredFree(found.cast());
-        blob
+        (blob, host)
     };
-    String::from_utf8(bytes)
-        .map(Some)
-        .map_err(|_| io::ErrorKind::InvalidData.into())
+    let key = String::from_utf8(bytes).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+    Ok(Some(Saved { key, host }))
 }
 
 /// R9: removes the credential; one that is not there is removed already.
@@ -105,24 +124,31 @@ mod tests {
     #[test]
     fn a_key_is_saved_trimmed_read_back_replaced_and_removed() {
         let target = throwaway("roundtrip");
-        assert_eq!(read(&target).unwrap(), None);
-        save(&target, "  sk-test-1 \r\n").unwrap();
-        assert_eq!(read(&target).unwrap().as_deref(), Some("sk-test-1"));
-        save(&target, "sk-test-2").unwrap();
-        assert_eq!(read(&target).unwrap().as_deref(), Some("sk-test-2"));
+        let saved = |target: &str| read(target).unwrap().map(|s| (s.key, s.host));
+        assert!(saved(&target).is_none());
+        save(&target, "  sk-test-1 \r\n", "api.anthropic.com").unwrap();
+        assert_eq!(
+            saved(&target),
+            Some(("sk-test-1".into(), "api.anthropic.com".into()))
+        );
+        save(&target, "sk-test-2", "llm.example.org").unwrap();
+        assert_eq!(
+            saved(&target),
+            Some(("sk-test-2".into(), "llm.example.org".into()))
+        );
         // An empty key removes it, and removing it twice is no error.
-        save(&target, " \n").unwrap();
-        assert_eq!(read(&target).unwrap(), None);
+        save(&target, " \n", "llm.example.org").unwrap();
+        assert!(saved(&target).is_none());
         delete(&target).unwrap();
-        assert_eq!(read(&target).unwrap(), None);
+        assert!(saved(&target).is_none());
     }
 
     // spec: summary R9
     #[test]
     fn a_key_with_any_text_comes_back_as_it_was_saved() {
         let target = throwaway("unicode");
-        save(&target, "ключ-🔑-key").unwrap();
-        assert_eq!(read(&target).unwrap().as_deref(), Some("ключ-🔑-key"));
+        save(&target, "ключ-🔑-key", "localhost").unwrap();
+        assert_eq!(read(&target).unwrap().unwrap().key, "ключ-🔑-key");
         delete(&target).unwrap();
     }
 }

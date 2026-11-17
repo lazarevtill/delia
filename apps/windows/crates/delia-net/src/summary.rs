@@ -70,6 +70,23 @@ pub fn base_url(text: &str) -> Result<String, UrlError> {
     ))
 }
 
+/// R12: the host of a base URL that R7 takes, in lower case; the key of an engine belongs to it.
+pub fn host(base: &str) -> Option<String> {
+    let uri: Uri = base_url(base).ok()?.parse().ok()?;
+    uri.host().map(|h| h.to_ascii_lowercase())
+}
+
+/// R12: an engine's base URL as the user typed it over `before`: the base as kept, empty when the text is, and
+/// whether the engine's key must go first, because the host is another one; or why R7 refuses it.
+pub fn edited_base(before: &str, text: &str) -> Result<(String, bool), UrlError> {
+    let base = match text.trim() {
+        "" => String::new(),
+        text => base_url(text)?,
+    };
+    let drop_key = host(before) != host(&base);
+    Ok((base, drop_key))
+}
+
 /// This computer or a private network: `localhost`, a loopback, private or link-local address.
 fn local(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
@@ -162,8 +179,8 @@ pub struct AnthropicConfig<'a> {
     pub fallback_models: &'a [String],
 }
 
-/// One request on the wire: where it goes, its headers and its JSON body.
-#[derive(Debug, PartialEq)]
+/// One request on the wire: where it goes, its headers and its JSON body. It carries the engine's key, so it is never
+/// formatted for a log or a panic: it has no `Debug`.
 pub struct WireRequest {
     pub url: String,
     pub headers: Vec<(&'static str, String)>,
