@@ -25,7 +25,7 @@ struct TranscriptView: View {
     /// The AppKit scroll view the transcript is hosted in; restores scroll it directly.
     @State private var scroller = Scroller()
     /// The reader's place as last taken at a change of Hide filler words: kept through a change that leaves no line to show,
-    /// as an empty view is no place the reader chose (fillers R2).
+    /// as an empty view is no place the reader chose (fillers R2), and forgotten at a line's edit and at a new transcript.
     @State private var held = Held()
     final class Held { var place: (atBottom: Bool, first: String, offset: Double)? }
     /// Between this view's appearance and its disappearance: a window can briefly hold both the inline and the
@@ -92,14 +92,20 @@ struct TranscriptView: View {
         .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { [ui = runtime.ui] _, height in
             if current { ui.transcriptHeight = height }
         }
-        .onChange(of: model.followRevision) { viewport.restore(shownFollow(model.follow, shown: lines, all: model.lines), lines: lines) }
+        // A new transcript, as Transcribe Again's, whose ids can stand for other times, forgets the place kept for the switch.
+        .onChange(of: model.followRevision) {
+            held.place = nil
+            viewport.restore(shownFollow(model.follow, shown: lines, all: model.lines), lines: lines)
+        }
         .onChange(of: lines.map(\.id)) { viewport.lines(lines) }
         // A saved change of Hide filler words keeps the reader on their row at its offset, or the nearest row shown when theirs
         // goes (fillers R2): the place is taken now, before the new rows are laid out, and restored once they are, as the lazy
         // stack moves the reader's row only then. With no row shown now, the place from before the rows went stays.
         .onChange(of: fillers != nil) {
             if let first = viewport.firstVisibleID {
-                held.place = (viewport.atBottom, first, viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? 0)
+                // A row going from view has lost its frame already; the saved anchor holds its offset.
+                let offset = viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? viewport.anchor?.offset ?? 0
+                held.place = (viewport.atBottom, first, offset)
             }
             guard let place = held.place else { return }
             DispatchQueue.main.async { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset, relaidOut: true) }
@@ -129,6 +135,7 @@ struct TranscriptView: View {
         keepingPlace { editingLine = nil }
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines), note = noteID, store = runtime.recording.store
         guard !text.isEmpty, text != line.text else { return }
+        held.place = nil // the place kept for the switch is from before the edit
         change { try await store.editLine(note, line: line.id, text: text) }
     }
     /// The open edit ends as Return would end it, with the words typed so far.

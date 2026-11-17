@@ -391,9 +391,9 @@ import Testing
     }
 
     /// A ready note of `count` lines, starting at `start` (half a second apart unless given), spoken in turn by `speakers`
-    /// people, shown on its page in a window `height` points high with filler words hidden or not, and the reader on line `at`
-    /// at its top once the place is restored.
-    private func page(_ count: Int, at line: Int?, height: CGFloat = 700, speakers: Int = 1, hide: Bool = true,
+    /// people, shown on its page in a window `height` points high with filler words hidden or not, and the reader on line `at`,
+    /// `offset` points into it, once the place is restored.
+    private func page(_ count: Int, at line: Int?, offset: Double = 0, height: CGFloat = 700, speakers: Int = 1, hide: Bool = true,
                       start: (Int) -> Int64 = { Int64($0 * 500) }, text: (Int) -> String = { "Line \($0)" })
         async throws -> (runtime: AppRuntime, window: NSWindow, id: String, dir: DataDir) {
         let dir = try tempDir()
@@ -411,16 +411,19 @@ import Testing
         NSApp.finishLaunching(); askOwnAccessibility()
         let viewport = runtime.viewport
         try await until { viewport.frames["l0"] != nil }
-        if let line { try await read(runtime, "l\(line)") }
+        if let line { try await read(runtime, "l\(line)", offset: offset) }
         return (runtime, window, note.header.id, dir)
     }
-    /// Restores the reader to `id` at its top and waits until the view is there.
-    private func read(_ runtime: AppRuntime, _ id: String) async throws {
+    /// Restores the reader to `id`, `offset` points into it, and waits until the view is there.
+    private func read(_ runtime: AppRuntime, _ id: String, offset: Double = 0) async throws {
         let viewport = runtime.viewport, words = runtime.fillerWords
         let shown = runtime.transcription.transcript.lines.filter { !runtime.appSettings.value.hideFillers || !onlyFillers($0.text, fillers: words) }
-        viewport.restore(.anchor(lineID: id, offset: 0), lines: shown)
-        try await until { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == id && viewport.anchor != nil }
-        try #require(viewport.firstVisibleID == id)
+        viewport.restore(.anchor(lineID: id, offset: offset), lines: shown)
+        func there() -> Bool {
+            viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == id && viewport.anchor.map { abs($0.offset - offset) < 1 } ?? false
+        }
+        try await until(there)
+        try #require(there())
     }
     /// Opens Speaker insights through the disclosure's own accessibility press.
     private func openInsights(_ window: NSWindow) async throws {
@@ -490,15 +493,19 @@ import Testing
     @Test(.timeLimit(.minutes(1))) func switchingFillerWordsKeepsTheReadersRowOfTwoAtOneTime() async throws {
         // Two lines start together, as the microphone's and the call's can; every sixth line is a filler alone.
         func text(_ n: Int) -> String { n % 6 == 3 ? "Um." : "Line " + String(n) }
-        let (runtime, window, _, dir) = try await page(500, at: 250, start: { Int64($0 / 2 * 1000) }, text: text)
+        let (runtime, window, _, dir) = try await page(500, at: 250, offset: 12, start: { Int64($0 / 2 * 1000) }, text: text)
         defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
         let label = clockText(125_000) + ", Me, Line 250", before = try #require(top(window, label))
         let viewport = runtime.viewport
         for hide in [false, true] {
             let generation = viewport.restoreGeneration
+            func restored() -> Bool {
+                viewport.restoreGeneration > generation && viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == "l250"
+                    && top(window, label).map { abs($0 - before) <= 1 } ?? false
+            }
             try await runtime.appSettings.update { $0.hideFillers = hide }
-            try await until { viewport.restoreGeneration > generation && viewport.pending == nil && top(window, label).map { abs($0 - before) <= 1 } ?? false }
-            #expect(top(window, label).map { abs($0 - before) <= 1 } ?? false, "hidden \(hide): line 250 stays at \(before)")
+            try await until(restored)
+            #expect(restored(), "hidden \(hide): line 250 is restored, 12 points into it, at \(before)")
         }
     }
 
@@ -519,14 +526,66 @@ import Testing
     // not at its end: the empty view in between is no place the reader chose. No input is sent.
     @Test(.timeLimit(.minutes(1))) func showingAgainATranscriptOfFillersAloneComesBackAtTheReadersLine() async throws {
         func text(_ n: Int) -> String { n % 2 == 0 ? "Um." : "Uh." }
-        let (runtime, window, _, dir) = try await page(300, at: 150, hide: false, text: text)
+        let (runtime, window, _, dir) = try await page(300, at: 150, offset: 12, hide: false, text: text)
         defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport
         let label = clockText(75_000) + ", Me, Um.", before = try #require(top(window, label))
         try await runtime.appSettings.update { $0.hideFillers = true }
-        try await until { runtime.viewport.frames.isEmpty && top(window, label) == nil }
+        func empty() -> Bool { viewport.frames.isEmpty && viewport.firstVisibleID == nil && top(window, label) == nil }
+        try await until(empty)
+        try #require(empty(), "every line is hidden")
+        let generation = viewport.restoreGeneration
+        func restored() -> Bool {
+            viewport.restoreGeneration > generation && viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == "l150"
+                && top(window, label).map { abs($0 - before) <= 1 } ?? false
+        }
         try await runtime.appSettings.update { $0.hideFillers = false }
-        try await until { top(window, label).map { abs($0 - before) <= 1 } ?? false }
-        #expect(top(window, label).map { abs($0 - before) <= 1 } ?? false, "line 150 comes back at \(before)")
+        try await until(restored)
+        #expect(restored(), "line 150 comes back, 12 points into it, at \(before), not \(String(describing: top(window, label)))")
+    }
+
+    // spec: recording R34 fillers R2 note R20: the place kept through an empty view is forgotten once a line is edited: shown
+    // again, the transcript follows its usual place-keeping from the edit, never a line read before it. Through the row's own
+    // accessibility action; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func anEditForgetsThePlaceKeptThroughAnEmptyView() async throws {
+        func text(_ n: Int) -> String { n == 200 ? "Line 200" : "Um." }
+        let (runtime, window, _, dir) = try await page(300, at: 150, hide: false, text: text)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, model = runtime.transcription.transcript
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        try await until { viewport.firstVisibleID == "l200" }
+        try #require(viewport.firstVisibleID == "l200", "the one line left is read")
+        #expect(performAccessibilityAction(window, label: clockText(100_000) + ", Me, Line 200", action: S.noteLineEdit()))
+        try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == "Line 200" } ?? false }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Um.", replacementRange: NSRange(location: NSNotFound, length: 0))
+        window.makeFirstResponder(nil) // clicking away saves
+        try await until { model.lines[200].text == "Um." && viewport.frames.isEmpty }
+        try #require(model.lines[200].text == "Um." && viewport.frames.isEmpty, "no line is shown")
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        func settled() -> Bool { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID != nil && viewport.contentHeight > 5000 }
+        try await until(settled)
+        for _ in 0..<10 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+        #expect(settled() && viewport.firstVisibleID != "l150" && viewport.anchor?.timeMs != 75_000,
+                "not line 150, read before the edit: \(String(describing: viewport.firstVisibleID))")
+    }
+
+    // spec: recording R34 R35 fillers R2: the place kept through an empty view is forgotten once a new transcript comes, as
+    // Transcribe Again's does, whose lines reuse the ids at other times: shown again, it starts at its top. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func aNewTranscriptForgetsThePlaceKeptThroughAnEmptyView() async throws {
+        let (runtime, window, id, dir) = try await page(300, at: 150, hide: false, text: { _ in "Um." })
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, model = runtime.transcription.transcript
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        try await until { viewport.frames.isEmpty && viewport.firstVisibleID == nil }
+        try #require(viewport.frames.isEmpty && viewport.firstVisibleID == nil, "every line is hidden")
+        let lines = (0..<300).map { (n: Int) -> NoteLine in
+            NoteLine(id: "l\(n)", speaker: "me", startMs: Int64(n * 2000), endMs: Int64(n * 2000 + 400), text: "Um.")
+        }
+        model.apply(.replace(BuiltTranscript(speakers: model.speakers, lines: lines)), stamp: try #require(model.stamp(id)), wasAtBottom: false, anchor: nil)
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        try await until { viewport.firstVisibleID == "l0" && viewport.pending == nil }
+        #expect(viewport.firstVisibleID == "l0" && viewport.pending == nil, "the top, not line 150 of the old transcript")
     }
 
     // spec: recording R34 insights R2: with Speaker insights open, the reader's line is the first one below the panel, not one
