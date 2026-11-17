@@ -173,9 +173,17 @@ impl NoteStore {
         }
     }
 
-    /// Summary R10, R11: writes the note's summary file whole. One a newer version wrote is never replaced: the save
-    /// is refused with `InvalidData`.
+    /// Summary R10, R11: writes the note's summary file whole. A file the reader would reject, which the next read
+    /// would set aside with every answer in it, and one a newer version wrote are never written: the save is refused
+    /// with `InvalidData` and the earlier file stays.
     pub fn save_summary(&self, id: &str, file: &SummaryFile) -> io::Result<()> {
+        let bytes = summary_file::write(file);
+        if summary_file::parse(&bytes).is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the summary file would not read back",
+            ));
+        }
         if self.load_summary(id)? == Loaded::Newer {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -183,7 +191,7 @@ impl NoteStore {
             ));
         }
         let path = self.folder(id)?.join(summary_file::FILE);
-        write_atomic(&path, &summary_file::write(file))
+        write_atomic(&path, &bytes)
     }
 
     /// Deletes the note's whole folder, as when a recording can't start; a folder that is already gone is fine.

@@ -132,3 +132,20 @@ fn a_note_without_a_file_has_none_and_a_saved_one_reads_back() {
     s.store.delete(&s.id).unwrap();
     assert!(!s.file().exists());
 }
+
+// spec: summary R10
+#[test]
+fn a_save_the_reader_would_reject_is_refused_and_the_earlier_file_stays() {
+    let s = Store::new("refused");
+    let good = fs::read(fixtures().join("valid/full.json")).unwrap();
+    fs::write(s.file(), &good).unwrap();
+    let Loaded::File(mut file) = s.store.load_summary(&s.id).unwrap() else {
+        panic!("full.json did not read");
+    };
+    let mut blank = file.follow_ups["actions"].clone();
+    blank.text = " ".into();
+    file.follow_ups.insert("actions".into(), blank);
+    let refused = s.store.save_summary(&s.id, &file);
+    assert_eq!(refused.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(fs::read(s.file()).unwrap(), good, "the earlier file stays");
+}
