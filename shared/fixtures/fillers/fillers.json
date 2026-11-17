@@ -91,6 +91,16 @@
       "name": "between two sentences",
       "text": "We agreed. Um. Next item.",
       "expected": "We agreed. Next item."
+    },
+    {
+      "name": "a quote a filler opened stays with the next word",
+      "text": "He said \"Um, we should wait.\"",
+      "expected": "He said \"we should wait.\""
+    },
+    {
+      "name": "a bracket too",
+      "text": "We should (um, probably) wait.",
+      "expected": "We should (probably) wait."
     }
   ]
 }

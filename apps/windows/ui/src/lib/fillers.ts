@@ -33,15 +33,20 @@ export function withoutFillers(text: string, fillers: readonly string[] = FILLER
   const kept: string[] = [];
   let capital = false;
   let any = false;
+  // A filler's opening punctuation, as a quote or a bracket, goes to the next word left.
+  let opening = "";
   for (const word of text.split(/\s+/u).filter((w) => w !== "")) {
-    const [, core, after] = split(word);
+    const [before, core, after] = split(word);
     // A word in capitals of two letters or more is an abbreviation, as "ER", never a filler.
     const abbreviation = [...core].length > 1 && core === core.toUpperCase() && core !== core.toLowerCase();
     if (core === "" || abbreviation || !fillers.includes(core.toLowerCase())) {
-      kept.push(capital && kept.length === 0 ? capitalized(word) : word);
+      const whole = opening + word;
+      opening = "";
+      kept.push(capital && kept.length === 0 ? capitalized(whole) : whole);
       capital = false;
       continue;
     }
+    opening += before;
     any = true;
     if (kept.length === 0 && /^\p{Lu}/u.test(core)) {
       capital = true;
