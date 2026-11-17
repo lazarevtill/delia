@@ -1608,4 +1608,44 @@ export const S = {
     const ru = "Подождите, пока допишется резюме.";
     return pick(en, ru);
   },
+  insightsHeading(): string {
+    const en = "Speaker insights";
+    const ru = "Статистика спикеров";
+    return pick(en, ru);
+  },
+  insightsShare(a0: string): string {
+    const en = "{0}% of the talk";
+    const ru = "{0}% разговора";
+    return fill(pick(en, ru), [a0]);
+  },
+  insightsTalk(a0: string): string {
+    const en = "Talk time {0}";
+    const ru = "Время речи {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  insightsMonologue(a0: string): string {
+    const en = "Longest monologue {0}";
+    const ru = "Самый длинный монолог {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  insightsPace(a0: string): string {
+    const en = "{0} words a minute";
+    const ru = "{0} слов в минуту";
+    return fill(pick(en, ru), [a0]);
+  },
+  insightsPaceFast(a0: string): string {
+    const en = "{0} words a minute, fast";
+    const ru = "{0} слов в минуту, быстро";
+    return fill(pick(en, ru), [a0]);
+  },
+  insightsQuestions(a0: string): string {
+    const en = "Questions: {0}";
+    const ru = "Вопросов: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  insightsTimeline(a0: string): string {
+    const en = "When {0} spoke";
+    const ru = "Когда звучал голос: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
 };
