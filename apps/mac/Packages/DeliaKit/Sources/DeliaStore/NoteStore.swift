@@ -107,6 +107,13 @@ public actor NoteStore {
             throw NoteFileError.invalid
         }
     }
+    /// The note as its file holds it, read off the actor and changing nothing, not even an invalid file's quarantine: for
+    /// search, which reads many notes and must never hold a save (search R1). Atomic writes let it read beside them.
+    public nonisolated func read(_ id: String) throws -> StoredNote {
+        let note = try NoteCodec.decode(Data(contentsOf: folder(id).appending(path: "note.json")))
+        guard note.header.id == id else { throw NoteFileError.invalid }
+        return note
+    }
     private nonisolated func readHeader(_ folder: URL) throws -> NoteHeader {
         let file = try FileHandle(forReadingFrom: folder.appending(path: "note.json"))
         defer { try? file.close() }
@@ -337,7 +344,9 @@ public actor NoteStore {
         guard status != .recording, status != .processing else { throw NoteFileError.invalid }
         return try trashItem(dir)
     }
-    public func sweep(budget: Int64) throws -> RetentionResult {
+    /// Recording R31, and R43 with `before`: the ready notes' audio over `budget` goes, oldest first, and before that the
+    /// audio of each ready note that started before `before`, whatever the budget.
+    public func sweep(budget: Int64, before: Int64? = nil) throws -> RetentionResult {
         var result = RetentionResult()
         var rows: [RetainedAudio] = []
         for entry in try mutationListing().notes where entry.header.status == .ready {
@@ -348,7 +357,7 @@ public actor NoteStore {
             }
             rows.append(RetainedAudio(id: entry.id, startMs: entry.header.startMs, status: .ready, bytes: bytes))
         }
-        while let id = retentionOrder(rows, budget: budget).first {
+        while let id = retentionOrder(rows, budget: budget, before: before).first {
             let index = rows.firstIndex { $0.id == id }!
             do {
                 // Header listing is not proof that the note's transcript and other body fields are valid.
@@ -423,7 +432,9 @@ extension NoteStore {
         return RetentionUpdate(availability: availability, failures: failures)
     }
     /// The sweep on its own, after a separate ready save: a failed sweep never turns that save into a failure.
-    public func sweepAvailability(budget: Int64) throws -> RetentionUpdate { availability(after: try sweep(budget: budget)) }
+    public func sweepAvailability(budget: Int64, before: Int64? = nil) throws -> RetentionUpdate {
+        availability(after: try sweep(budget: budget, before: before))
+    }
     /// Saves the language and its next revision before anyone uses it; a failed save changes nothing.
     /// After Stop has saved its cutoff, the language changes only with a re-transcription.
     public func setLanguage(_ id: String, expectedRevision: Int, to language: MeetingLanguage) throws -> StoredNote {

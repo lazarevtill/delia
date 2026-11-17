@@ -79,8 +79,11 @@ import os
     let name: String
     /// Told of each capture transition; it only schedules work, so Record and Stop never wait for a model.
     var transcription: TranscriptionCoordinator?
-    /// Which notes keep their audio after the launch sweep.
+    /// Which notes keep their audio after the launch sweep, or the one a change of the audio Settings keep starts.
     var retentionChanged: ([AudioAvailability]) -> Void = { _ in }
+    /// The sweep's budget and the start before which a ready note's audio goes (recording R31, R43), read at each sweep;
+    /// `audioRetentionBytes` alone unless the app sets it from Settings (`connectRetention`).
+    @ObservationIgnored var retentionLimits: @MainActor () -> (budget: Int64, before: Int64?)
     var allowed: () -> Set<CaptureSource> = { [] }
     /// The chosen microphone and whether the call's sound is recorded (recording R41), read at each Record and handed to
     /// the running recording by `choicesChanged()`.
@@ -102,6 +105,7 @@ import os
     var snapshotSession: @Sendable (CaptureSession) async throws -> [SourceSnapshot] = { try await $0.snapshot() }
     init(store: NoteStore, config: CaptureConfig, name: String) {
         self.store = store; self.config = config; self.name = name
+        retentionLimits = { [budget = config.audioRetentionBytes] in (budget, nil) }
         persistStatus = { value in
             try await store.captureStatus(value.recordingID, generation: value.generation,
                 sequence: value.sequence, sources: value.sources.map(\.info))
@@ -110,12 +114,23 @@ import os
     func launch() async throws {
         let recovery = try await store.recover(length: { try recordedSampleCount($0) }, reconcile: { try reconcileRecordedWav($0, samples: $1) })
         pending = recovery.pending
-        let retention = await store.availability(after: try await store.sweep(budget: config.audioRetentionBytes))
+        let limits = retentionLimits()
+        let retention = await store.availability(after: try await store.sweep(budget: limits.budget, before: limits.before))
         let codes = Set((recovery.failures + retention.failures).map(\.code)).sorted()
         for code in codes { log.error("\(code, privacy: .public)") }
         if !codes.isEmpty { notice = .recoveryFailed }
         retentionChanged(retention.availability)
         transcription?.recovered(pending)
+    }
+    /// The sweep a change of the audio Settings starts, once it is saved (recording R43): only ready notes' audio goes, never
+    /// a note that records or is transcribed, and a deletion that fails is logged and its audio stays.
+    func sweepAudio() async {
+        let limits = retentionLimits()
+        do {
+            let result = try await store.sweepAvailability(budget: limits.budget, before: limits.before)
+            for code in Set(result.failures.map(\.code)).sorted() { log.error("\(code, privacy: .public)") }
+            retentionChanged(result.availability)
+        } catch { log.error("retention-failed") }
     }
     /// `draft` is the open draft note Record attaches to (note R16); nil makes a new note, titled after `meeting` when
     /// detection starts it (detection R5).

@@ -82,6 +82,40 @@ import Testing
     }
 }
 
+// spec: search R1: search reads each note off the store's actor and changes nothing, not even an invalid file
+@Test func aSearchReadChangesNothing() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var note = try await store.create(startMs: 1, title: "test", startLocal: "test", status: .ready)
+    note.body.myNotes = "budget"; try await store.save(note)
+    #expect(try store.read("1").body.myNotes == "budget")
+    let file = try store.folder("1").appending(path: "note.json")
+    try Data("{".utf8).write(to: file)
+    #expect(throws: (any Error).self) { try store.read("1") }
+    #expect(throws: (any Error).self) { try store.read("../1") }
+    #expect(FileManager.default.fileExists(atPath: file.path) && !FileManager.default.fileExists(atPath: file.path + ".bad"))
+}
+
+// spec: recording R43
+@Test func theDaysKeptSweepOlderReadyAudioUnderTheBudgetAndNeverTouchARecordingOrATranscription() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    for (start, status) in [(Int64(1), NoteStatus.recording), (2, .processing), (3, .ready), (4, .ready), (20, .ready)] {
+        var note = try await store.create(startMs: start, title: "test", startLocal: "test")
+        note.header.status = status; note.header.recorded = [.microphone]; note.body.myNotes = "kept"
+        try await store.save(note)
+        try Data(repeating: 0, count: 46).write(to: store.folder(note.header.id).appending(path: "mic.wav"))
+    }
+    #expect(try await store.sweep(budget: .max, before: 10).changed == ["3", "4"])
+    #expect(try await store.sweepAvailability(budget: .max, before: 10).availability.isEmpty)
+    for id in ["1", "2", "3", "4", "20"] {
+        #expect(FileManager.default.fileExists(atPath: try store.folder(id).appending(path: "mic.wav").path) == !["3", "4"].contains(id))
+        #expect(try await store.load(id).body.myNotes == "kept", "the note and its text always stay")
+    }
+}
+
 // spec: note R3 R6
 // spec: recording R31
 @Test func retentionPreservesAudioWhenAReadyHeaderHasACorruptBody() async throws {

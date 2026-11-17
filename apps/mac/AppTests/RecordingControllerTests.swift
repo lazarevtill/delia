@@ -79,7 +79,7 @@ func soundingStart(_ ring: PacketRing) -> @Sendable (AudioObjectID, AudioDeviceI
         transfer: json("net.json"), storage: json("storage.json"), steps: steps.steps,
         recording: RecordingController(store: store, config: config, name: "test"),
         setup: SetupController(dir: dir, config: json("setup.json"), modelSteps: steps.steps), reconcileModels: false)
-    #expect(transcription.coordinator.budget == 1)
+    #expect(transcription.coordinator.retention() == (1, nil))
 }
 
 // spec: note R6 recording R22

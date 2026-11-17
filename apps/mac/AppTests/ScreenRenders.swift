@@ -36,7 +36,9 @@ import Testing
 @MainActor private func shoot(_ view: some View, _ name: String, to folder: URL, settings: Bool = false, before: () -> Void = {},
                               act: (NSWindow) async throws -> [NSWindow] = { _ in [] }) async throws {
     for (scheme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-        before()
+        // The appearance before the window is built, as a person's windows are: a window switched after it is built drew
+        // the toolbar search field's words in the appearance before, which left them unseen in light.
+        before(); NSApp.appearance = NSAppearance(named: appearance)
         let host = NSHostingView(rootView: view)
         let window = settings ? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 400), styleMask: [.titled, .closable],
                                          backing: .buffered, defer: false) : makeMainWindow(host)
@@ -54,7 +56,7 @@ import Testing
         for (index, other) in opened.enumerated() {
             try image(other).write(to: folder.appending(path: "\(name)-\(scheme)\(language)-\(index + 1).png"))
         }
-        window.close()
+        window.close(); NSApp.appearance = nil
     }
 }
 
@@ -160,6 +162,26 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 
     rest.library.selection = .page(.notes)
     try await shoot(window(rest), "10-notes", to: folder)
+    // Search (search R1, R2): a word found in a transcript and My notes, a day set, and the day filter's popover, opened
+    // through its button's own accessibility press.
+    rest.search.query = "pricing"; rest.search.from = "2026-11-07"
+    await rest.search.run()
+    // The toolbar's field holds the words, also in a window built after the search was set.
+    try await shoot(window(rest), "10a-notes-search", to: folder, act: { w in
+        #expect(w.toolbar?.items.compactMap { ($0 as? NSSearchToolbarItem)?.searchField.stringValue } == ["pricing"])
+        return []
+    })
+    rest.search.query = "zebra"; await rest.search.run()
+    try await shoot(window(rest), "10b-notes-search-none", to: folder)
+    rest.search.clear(); rest.search.from = "2026-11-07"; await rest.search.run()
+    NSApp.finishLaunching() // the test process's app answers its own accessibility client only once launched
+    askOwnAccessibility()
+    try await shoot(window(rest), "10c-notes-days", to: folder, act: { w in
+        #expect(pressAccessibilityElement(w, label: S.notesSearchDays()))
+        try await settle(20)
+        return NSApp.windows.filter { $0 !== w && $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
+    })
+    rest.search.clear(); await rest.search.run()
     await rest.library.select(try #require(rest.library.rows.first).id)
     try await settle(10)
     try await shoot(window(rest), "11-note", to: folder)

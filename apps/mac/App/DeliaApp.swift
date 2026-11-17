@@ -22,6 +22,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let transcription: TranscriptionApp
     /// The notes list (headers only) and what the menu knows of the recording.
     let library: NotesLibrary
+    /// The Notes list's search and day filter (search R1, R2).
+    let search: NoteSearch
     let feed: RecordingFeed
     let ui = UIState()
     let settingsWork = SettingsWork()
@@ -36,6 +38,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     /// registration there (setup R18, R19).
     let appSettings: AppSettings
     let shortcuts: ShortcutsConfig
+    /// The audio budgets and days kept Settings offers (recording R43).
+    let retention: RetentionChoices
     let microphones: MicrophoneList
     let login: LaunchAtLogin
     /// Meeting detection (docs/specs/detection.md): what it offers now, and the watch it runs while "Detect meetings" is on.
@@ -49,14 +53,14 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     private(set) lazy var hotKeys = HotKey.Registry { [unowned self] in toggleRecording(self, library) }
     private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
-                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
+                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, search: NoteSearch, feed: RecordingFeed,
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
-                 appSettings: AppSettings, shortcuts: ShortcutsConfig, microphones: MicrophoneList, login: LaunchAtLogin,
+                 appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
-        self.transcription = transcription; self.library = library; self.feed = feed
+        self.transcription = transcription; self.library = library; self.search = search; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
-        self.appSettings = appSettings; self.shortcuts = shortcuts; self.microphones = microphones; self.login = login
+        self.appSettings = appSettings; self.shortcuts = shortcuts; self.retention = retention; self.microphones = microphones; self.login = login
         self.detection = detection; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.synthetic = synthetic
     }
     /// Keeps an observation bridge for the life of the app.
@@ -78,8 +82,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let config: CaptureConfig
             do { config = try bundled("recording"); try config.validate() }
             catch { throw StartupFailure.checkConfiguration }
-            let shortcuts: ShortcutsConfig
-            do { shortcuts = try bundled("shortcuts") } catch { throw StartupFailure.checkConfiguration }
+            let shortcuts: ShortcutsConfig, retention: RetentionChoices
+            do { shortcuts = try bundled("shortcuts"); retention = try bundled("retention") } catch { throw StartupFailure.checkConfiguration }
             let mascot = try MascotResources.load(.main)
             let meetings: MeetingRules, detectionConfig: DetectionConfig
             do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
@@ -116,6 +120,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                 settings: settings, speech: Data(contentsOf: speech), manifestData: Data(contentsOf: manifest), transfer: bundled("net"),
                 storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup, reconcileModels: !synthetic)
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
+            let notesConfig: NotesConfig
+            do { notesConfig = try bundled("notes") } catch { throw StartupFailure.checkConfiguration }
+            guard notesConfig.search.valid else { throw StartupFailure.checkConfiguration }
+            let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) })
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
             let liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
@@ -132,6 +140,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
             connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: realAudio)
+            connectRetention(settings: appSettings, recording: recording, choices: retention)
             let detection = MeetingDetection(rules: meetings, watch: { told in
                 let watch = MicrophoneWatch(changed: told)
                 return { watch.stop() }
@@ -139,8 +148,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
-                              transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
-                              island: island, appSettings: appSettings, shortcuts: shortcuts,
+                              transcription: transcription, library: library, search: search, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
+                              island: island, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
                               microphones: microphones, login: login, detection: detection, fillerWords: fillers.words,
                               insightLimits: insightLimits, synthetic: synthetic)
         } catch {
@@ -324,6 +333,7 @@ private struct TrayLabel: View {
         if window == nil {
             let w = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: AppRuntime.shared, library: AppRuntime.shared.library)))
             w.delegate = self; w.center(); window = w
+            AppRuntime.shared.search.resume() // the list shows again, searched again
         }
         NSApp.setActivationPolicy(.regular); NSApp.unhide(nil); window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
@@ -346,6 +356,7 @@ private struct TrayLabel: View {
     func windowWillClose(_ notification: Notification) {
         AppRuntime.shared.ui.windowOnScreen = false
         AppRuntime.shared.viewport.close() // the views' teardown is not where the reader is
+        AppRuntime.shared.search.suspend() // nothing searches, and no text is held, for a list nobody sees
         Task { await AppRuntime.shared.saver.flush() } // the note page's text goes to disk with the window
         window?.contentView = nil; window = nil
         leaveDockIfNoWindowIsOpen(closing: notification.object as? NSWindow)

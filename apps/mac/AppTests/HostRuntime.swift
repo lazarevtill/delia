@@ -16,6 +16,7 @@ import SwiftUI
     let mascot: MascotResources
     let transcription: TranscriptionApp
     let library: NotesLibrary
+    let search: NoteSearch
     let feed = RecordingFeed()
     let ui = UIState()
     let settingsWork = SettingsWork()
@@ -26,6 +27,7 @@ import SwiftUI
     let island: IslandController
     let appSettings: AppSettings
     let shortcuts: ShortcutsConfig
+    let retention: RetentionChoices
     let microphones: MicrophoneList
     let fillerWords: [String]
     let insightLimits: InsightLimits
@@ -58,6 +60,7 @@ import SwiftUI
         shortcuts = try json("config/shortcuts.json")
         fillerWords = try (json("config/fillers.json") as FillerWords).words
         insightLimits = try json("config/insights.json")
+        retention = try json("config/retention.json")
         let steps: ModelStepConfig = try json("config/model-steps-mac.json")
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)
         appSettings = AppSettings(dir: dir, write: settingsWrite)
@@ -73,6 +76,7 @@ import SwiftUI
         self.transcription = transcription
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
+        search = NoteSearch(library: library, limits: (try json("config/notes.json") as NotesConfig).search, read: { try store.read($0) })
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones
@@ -82,5 +86,6 @@ import SwiftUI
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
                      island: island)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
+        connectRetention(settings: appSettings, recording: recording, choices: retention)
     }
 }

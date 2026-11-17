@@ -16,8 +16,9 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
     public let store:NoteStore,pool:DecoderPool
     private var parameters:RunParameters
     private let liveConfig:LiveParameters
-    /// The ready-audio budget of the sweep after a run's ready save (recording R31).
-    let budget:Int64
+    /// The budget and the start before which a ready note's audio goes, of the sweep after a run's ready save, read when
+    /// it sweeps (recording R31, R43); `budget` alone unless the app sets it from the user's choices.
+    public var retention:@MainActor ()->(budget:Int64,before:Int64?)
     private let download:ModelWorkQueue.Action,cancelDownload:@Sendable(String)async->Void,loader:ModelLoader
     /// The diarizer's model set: a run that needs it waits for it before decoding anything.
     private let diarizerSet:String
@@ -57,7 +58,7 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
         saved:@escaping @MainActor (StoredNote)->Void,progress:@escaping @MainActor (RunProgress)->Void,
         retained:@escaping @MainActor (RetentionUpdate)->Void,modelState:@escaping @MainActor (String,Int,ModelState)->Void,liveClock:LiveClock = .continuous()) {
         self.liveClock=liveClock
-        self.store=store;self.pool=pool;self.parameters=parameters;liveConfig=live;self.budget=budget
+        self.store=store;self.pool=pool;self.parameters=parameters;liveConfig=live;retention={(budget,nil)}
         self.download=download;self.cancelDownload=cancelDownload;self.loader=loader;self.diarizerSet=diarizerSet;self.diarizer=diarizer
         self.speakerNames=speakerNames;self.saved=saved;self.progress=progress;self.retained=retained;self.modelState=modelState
     }
@@ -202,7 +203,10 @@ private let runLog=Logger(subsystem:Bundle.main.bundleIdentifier ?? "",category:
         let io=RunIO(length:{try recordedSampleCount($0)},read:{try readWav($0,offset:$1,count:$2)},diarize:{[diarizer] url,total,progress in
             let engine=try diarizer()
             return try await engine.diarize(total:total,read:{try readWav(url,offset:$0,count:$1)},progress:progress)
-        },sweep:{[store,budget] in try await store.sweepAvailability(budget:budget)},publish:{[weak self] note in
+        },sweep:{[weak self,store] in
+            guard let limits=await self?.retention() else{return RetentionUpdate()}
+            return try await store.sweepAvailability(budget:limits.budget,before:limits.before)
+        },publish:{[weak self] note in
             await self?.publishCurrent(note,stamp:stamp)
         },started:{[weak self] token in await self?.runStarted(token)},progress:{[weak self] value in await self?.publishProgress(value)},retention:{[weak self] values in await self?.retained(values)})
         try await NoteRunner(store:store,pool:pool).run(id:request.id,purpose:.stopped,parameters:parameters,io:io,expected:RunExpectation(note.header))

@@ -23,7 +23,8 @@ func tempDir() throws -> DataDir { try DataDir.at(FileManager.default.temporaryD
     #expect(shortcut.sameKeys(as: Shortcut(keyCode: 15, modifiers: ["shift", "command"], key: "r")))
     try Data("{".utf8).write(to: dir.root.appending(path: "settings.json"))
     let recovered = AppSettings(dir: dir)
-    #expect(recovered.value == MacSettings())
+    var defaults = MacSettings(); defaults.retentionUnknown = true // the audio choices the bad file held are unknown (R43)
+    #expect(recovered.value == defaults)
     #expect(FileManager.default.fileExists(atPath: dir.root.appending(path: "settings.json.bad").path))
 }
 
