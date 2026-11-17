@@ -76,6 +76,17 @@ pub fn host(base: &str) -> Option<String> {
     uri.host().map(|h| h.to_ascii_lowercase())
 }
 
+/// R12: an engine's base URL as the user typed it over `before`: the base as kept, empty when the text is, and
+/// whether the engine's key must go first, because the host is another one; or why R7 refuses it.
+pub fn edited_base(before: &str, text: &str) -> Result<(String, bool), UrlError> {
+    let base = match text.trim() {
+        "" => String::new(),
+        text => base_url(text)?,
+    };
+    let drop_key = host(before) != host(&base);
+    Ok((base, drop_key))
+}
+
 /// This computer or a private network: `localhost`, a loopback, private or link-local address.
 fn local(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
