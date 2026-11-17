@@ -591,6 +591,38 @@ import Testing
         #expect(viewport.firstVisibleID == "l0" && viewport.pending == nil, "the top, not line 150 of the old transcript")
     }
 
+    // spec: recording R34 fillers R2: switching Hide filler words at the end of a transcript whose rows keep their size drops the
+    // rows' frames, and the rows measure again: a scroll up within the rows already drawn is the reader's place, which leaving
+    // the note and coming back restores. The scroll goes through the transcript's own scroll view; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func aScrollAfterASwitchAtTheEndIsThePlaceKept() async throws {
+        let (runtime, window, id, dir) = try await page(300, at: nil, text: { "Um, line " + String($0) })
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, model = runtime.transcription.transcript
+        viewport.restore(.bottom, lines: model.lines)
+        try await until { viewport.atBottom && viewport.frames["l299"] != nil && viewport.anchor != nil }
+        try #require(viewport.atBottom, "at the end")
+        let label = clockText(147_500) + ", Me, "
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        try await until { top(window, label + "Um, line 295") != nil }
+        for _ in 0..<10 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let content = try #require(window.contentView)
+        let scroll = try #require(scrolls(content).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: scroll.contentView.bounds.minY - 60)) // within the rows drawn
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await until { !viewport.atBottom }
+        for _ in 0..<10 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+        let mark = try #require(top(window, label + "Um, line 295"))
+        // Leaving the note for another and coming back to it, as the notes list does.
+        let other = try await runtime.recording.store.create(startMs: 2000, title: "other", startLocal: "2026-11-06 11:00", status: .ready)
+        await runtime.library.select(other.header.id)
+        try await until { model.noteID == other.header.id && top(window, label + "Um, line 295") == nil }
+        await runtime.library.select(id)
+        func back() -> Bool { viewport.pending == nil && viewport.requestedY == nil && top(window, label + "Um, line 295").map { abs($0 - mark) <= 1 } ?? false }
+        try await until(back)
+        #expect(back(), "line 295 is back at \(mark), not \(String(describing: top(window, label + "Um, line 295")))")
+    }
+
     // spec: recording R34 insights R2: with Speaker insights open, the reader's line is the first one below the panel, not one
     // the panel covers. Opened through its own accessibility press; no input is sent.
     @Test(.timeLimit(.minutes(1))) func theReadersLineIsTheFirstBelowOpenInsights() async throws {

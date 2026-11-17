@@ -54,8 +54,9 @@ import Observation
         noteID = nil; pending = nil; awaitingLayout = nil; requestedY = nil; requestedBottom = false
     }
     /// Lines came or went throughout the transcript, as filler words shown or hidden (fillers R2): every frame may be from the
-    /// layout before, so they are dropped and a restore goes by estimate until the rows measure again.
-    func relaidOut() { frames = [:]; measured = [:] }
+    /// layout before, so they are dropped, a restore goes by estimate, and the open generation makes every row drawn measure
+    /// again, also rows whose frame did not change and a restore to the bottom, which bumps no restore generation.
+    func relaidOut() { frames = [:]; measured = [:]; openGeneration += 1 }
     /// New lines: stale frames of ids that are gone are pruned, so a replaced live id never anchors a restore.
     func lines(_ lines: [NoteLine]) {
         times = Dictionary(lines.map { ($0.id, $0.startMs) }, uniquingKeysWith: { a, _ in a })
