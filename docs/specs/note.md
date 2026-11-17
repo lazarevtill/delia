@@ -7,6 +7,7 @@ The Mac app's RecordingController uses NoteStore to create a note before capture
 ## What the user sees
 
 - The Notes page lists loaded notes newest first and puts a new recording first, each with its title, local start time, length in minutes and status (R7).
+- On Windows, a search box and filters by person and day narrow the list ([Search](search.md)).
 - When some notes could not be opened, the page says how many, below the list (R6).
 - A selected note shows its title, start time and length, its warnings, its progress while it is transcribed, and its transcript: each line with its speaker and time. A ready note in which no word was heard says so.
 - A draft, the note the first run opens on, is listed as "Not recorded yet" with its start time and no length, and opens with the cursor in My notes; Record records into it (R13, R14).

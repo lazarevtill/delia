@@ -1458,4 +1458,44 @@ export const S = {
     const ru = "Встреча";
     return pick(en, ru);
   },
+  notesSearch(): string {
+    const en = "Search notes";
+    const ru = "Поиск по заметкам";
+    return pick(en, ru);
+  },
+  notesSearchPerson(): string {
+    const en = "Person";
+    const ru = "Участник";
+    return pick(en, ru);
+  },
+  notesSearchAnyone(): string {
+    const en = "Anyone";
+    const ru = "Любой";
+    return pick(en, ru);
+  },
+  notesSearchFrom(): string {
+    const en = "From";
+    const ru = "С";
+    return pick(en, ru);
+  },
+  notesSearchTo(): string {
+    const en = "To";
+    const ru = "По";
+    return pick(en, ru);
+  },
+  notesSearchClear(): string {
+    const en = "Clear";
+    const ru = "Сбросить";
+    return pick(en, ru);
+  },
+  notesSearchNone(): string {
+    const en = "No notes match.";
+    const ru = "Подходящих заметок нет.";
+    return pick(en, ru);
+  },
+  notesSearchLong(a0: string): string {
+    const en = "The search is too long: at most {0} characters.";
+    const ru = "Запрос слишком длинный: не больше {0} символов.";
+    return fill(pick(en, ru), [a0]);
+  },
 };

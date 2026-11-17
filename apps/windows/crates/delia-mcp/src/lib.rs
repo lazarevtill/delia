@@ -5,6 +5,7 @@
 
 use delia_core::markdown::{MarkdownLabels, markdown, minutes};
 use delia_core::note::{Note, NoteHeader, NoteStatus};
+use delia_core::search;
 use delia_store::notes::NoteStore;
 use delia_store::settings::mcp_server_on;
 use serde::Deserialize;
@@ -370,7 +371,7 @@ impl Server {
             Ok(calls) => calls,
             Err(e) => return refused(&CONFIG.messages.unreadable.replace("{0}", &e.to_string())),
         };
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let words = search::words(query);
         let mut found = Vec::new();
         for header in &calls {
             if found.len() as u64 == limit {
@@ -380,22 +381,18 @@ impl Server {
             let Ok(Some(note)) = self.library.call(&header.id) else {
                 continue;
             };
-            let lines = searched_lines(&note, self.library.summary(&note.id).as_deref());
-            let all = lines
-                .iter()
-                .map(|(_, line)| line.to_lowercase())
-                .collect::<Vec<_>>()
-                .join("\n");
-            if !words.iter().all(|word| all.contains(word.as_str())) {
+            let fields = search::fields(&note, self.library.summary(&note.id).as_deref());
+            let Some(snippets) = search::found(
+                &fields,
+                &words,
+                CONFIG.limits.snippet_chars,
+                CONFIG.limits.snippets_per_call,
+            ) else {
                 continue;
-            }
-            let snippets: Vec<Value> = lines
-                .iter()
-                .filter_map(|(field, line)| {
-                    snippet(line, &words, CONFIG.limits.snippet_chars)
-                        .map(|text| json!({"in": field, "text": text}))
-                })
-                .take(CONFIG.limits.snippets_per_call)
+            };
+            let snippets: Vec<Value> = snippets
+                .into_iter()
+                .map(|(field, text)| json!({"in": field, "text": text}))
                 .collect();
             found.push(json!({
                 "id": note.id,
@@ -560,61 +557,6 @@ pub fn parts(text: &str, max: usize) -> Vec<String> {
     }
     parts.extend(current.map(|(part, _)| part));
     parts
-}
-
-/// R9: the lines a search reads, each with the field it is in.
-fn searched_lines(note: &Note, summary: Option<&str>) -> Vec<(&'static str, String)> {
-    let mut lines = vec![("title", note.title.clone())];
-    lines.extend(note.my_notes.lines().map(|l| ("myNotes", l.to_string())));
-    lines.extend(
-        summary
-            .unwrap_or_default()
-            .lines()
-            .map(|l| ("summary", l.to_string())),
-    );
-    lines.extend(note.lines.iter().map(|line| {
-        let name = note
-            .speakers
-            .iter()
-            .find(|s| s.id == line.speaker)
-            .map_or(line.speaker.as_str(), |s| s.name.as_str());
-        ("transcript", format!("{name}: {}", line.text))
-    }));
-    lines
-}
-
-/// R9: the line, trimmed, when it holds a word, cut to `max` characters around its first word that matches.
-fn snippet(line: &str, words: &[String], max: usize) -> Option<String> {
-    let line = line.trim();
-    let chars: Vec<char> = line.chars().collect();
-    let first =
-        (0..chars.len()).find(|&i| words.iter().any(|w| starts_with_word(&chars[i..], w)))?;
-    if chars.len() <= max {
-        return Some(line.to_string());
-    }
-    let start = first.saturating_sub(max / 2).min(chars.len() - max);
-    let end = start + max;
-    let mut out = String::new();
-    if start > 0 {
-        out.push('…');
-    }
-    out.extend(&chars[start..end]);
-    if end < chars.len() {
-        out.push('…');
-    }
-    Some(out)
-}
-
-/// Whether `chars`, in lower case, starts with `word`, which is in lower case.
-fn starts_with_word(chars: &[char], word: &str) -> bool {
-    let mut lower = String::new();
-    for c in chars {
-        if lower.len() >= word.len() {
-            break;
-        }
-        lower.extend(c.to_lowercase());
-    }
-    lower.starts_with(word)
 }
 
 /// R3: the reply to a line that is not JSON, as one line; also to one that is not UTF-8, which the program reads.

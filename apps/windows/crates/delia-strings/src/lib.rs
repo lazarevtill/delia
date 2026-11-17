@@ -1776,6 +1776,54 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn notes_search() -> String {
+        let en = "Search notes";
+        let ru = "Поиск по заметкам";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_search_person() -> String {
+        let en = "Person";
+        let ru = "Участник";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_search_anyone() -> String {
+        let en = "Anyone";
+        let ru = "Любой";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_search_from() -> String {
+        let en = "From";
+        let ru = "С";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_search_to() -> String {
+        let en = "To";
+        let ru = "По";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_search_clear() -> String {
+        let en = "Clear";
+        let ru = "Сбросить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_search_none() -> String {
+        let en = "No notes match.";
+        let ru = "Подходящих заметок нет.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn notes_search_long(a0: &str) -> String {
+        let en = "The search is too long: at most {0} characters.";
+        let ru = "Запрос слишком длинный: не больше {0} символов.";
+        fill(pick(en, ru), &[a0])
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

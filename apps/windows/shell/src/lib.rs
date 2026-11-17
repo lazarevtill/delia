@@ -12,6 +12,7 @@ mod mcp;
 mod notes;
 mod people;
 mod permissions;
+mod search;
 mod setup;
 mod shortcuts;
 pub use delia_strings as strings;
@@ -72,6 +73,8 @@ pub fn run() {
             notes::notes_export,
             notes::notes_status,
             notes::notes_retranscribe,
+            search::notes_search,
+            search::notes_people,
             notes::notes_audio_kept,
             summary::summary_key_set,
             summary::summary_key_clear,

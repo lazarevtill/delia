@@ -1,0 +1,285 @@
+{
+  "rules": [
+    "R1",
+    "R2"
+  ],
+  "found": [
+    {
+      "name": "every word, in any field, in lower case",
+      "fields": [
+        [
+          "title",
+          "Release planning"
+        ],
+        [
+          "myNotes",
+          "Budget: 10k"
+        ],
+        [
+          "transcript",
+          "Ana Ruiz: We ship on Friday."
+        ]
+      ],
+      "query": "FRIDAY budget",
+      "maxChars": 80,
+      "perCall": 3,
+      "expected": [
+        [
+          "myNotes",
+          "Budget: 10k"
+        ],
+        [
+          "transcript",
+          "Ana Ruiz: We ship on Friday."
+        ]
+      ]
+    },
+    {
+      "name": "one word missing: no match",
+      "fields": [
+        [
+          "title",
+          "Release planning"
+        ],
+        [
+          "transcript",
+          "Ana Ruiz: We ship on Friday."
+        ]
+      ],
+      "query": "friday monday",
+      "maxChars": 80,
+      "perCall": 3,
+      "expected": null
+    },
+    {
+      "name": "ё is read as е, in the query and in the text",
+      "fields": [
+        [
+          "title",
+          "Планёрка"
+        ],
+        [
+          "transcript",
+          "Боб: Всё готово"
+        ]
+      ],
+      "query": "планерка всё",
+      "maxChars": 80,
+      "perCall": 3,
+      "expected": [
+        [
+          "title",
+          "Планёрка"
+        ],
+        [
+          "transcript",
+          "Боб: Всё готово"
+        ]
+      ]
+    },
+    {
+      "name": "a word inside another word matches",
+      "fields": [
+        [
+          "summary",
+          "- [ ] Ship the build"
+        ]
+      ],
+      "query": "uil",
+      "maxChars": 80,
+      "perCall": 3,
+      "expected": [
+        [
+          "summary",
+          "- [ ] Ship the build"
+        ]
+      ]
+    },
+    {
+      "name": "only the first lines that hold a word",
+      "fields": [
+        [
+          "title",
+          "Ship it"
+        ],
+        [
+          "myNotes",
+          "ship one"
+        ],
+        [
+          "transcript",
+          "Me: ship two"
+        ]
+      ],
+      "query": "ship",
+      "maxChars": 80,
+      "perCall": 2,
+      "expected": [
+        [
+          "title",
+          "Ship it"
+        ],
+        [
+          "myNotes",
+          "ship one"
+        ]
+      ]
+    },
+    {
+      "name": "a long line is cut around its first word, with … where it is cut",
+      "fields": [
+        [
+          "transcript",
+          "Me: one two three four five six seven eight nine ten budget eleven twelve thirteen"
+        ]
+      ],
+      "query": "budget",
+      "maxChars": 20,
+      "perCall": 1,
+      "expected": [
+        [
+          "transcript",
+          "… nine ten budget ele…"
+        ]
+      ]
+    },
+    {
+      "name": "a word near the end is cut so the snippet ends at the line's end",
+      "fields": [
+        [
+          "transcript",
+          "Me: one two three four five six budget"
+        ]
+      ],
+      "query": "budget",
+      "maxChars": 20,
+      "perCall": 1,
+      "expected": [
+        [
+          "transcript",
+          "…four five six budget"
+        ]
+      ]
+    },
+    {
+      "name": "a line is trimmed",
+      "fields": [
+        [
+          "myNotes",
+          "   budget   "
+        ]
+      ],
+      "query": "budget",
+      "maxChars": 80,
+      "perCall": 1,
+      "expected": [
+        [
+          "myNotes",
+          "budget"
+        ]
+      ]
+    },
+    {
+      "name": "no words: every call, with no snippet",
+      "fields": [
+        [
+          "title",
+          "Release planning"
+        ]
+      ],
+      "query": "   ",
+      "maxChars": 80,
+      "perCall": 3,
+      "expected": []
+    }
+  ],
+  "filters": [
+    {
+      "name": "no filter",
+      "startLocal": "2026-11-17 09:00",
+      "people": [],
+      "filter": {},
+      "passes": true
+    },
+    {
+      "name": "the first day is included",
+      "startLocal": "2026-11-17 09:00",
+      "people": [],
+      "filter": {
+        "from": "2026-11-17"
+      },
+      "passes": true
+    },
+    {
+      "name": "before the first day",
+      "startLocal": "2026-11-16 23:59",
+      "people": [],
+      "filter": {
+        "from": "2026-11-17"
+      },
+      "passes": false
+    },
+    {
+      "name": "the last day is included",
+      "startLocal": "2026-11-17 23:59",
+      "people": [],
+      "filter": {
+        "to": "2026-11-17"
+      },
+      "passes": true
+    },
+    {
+      "name": "after the last day",
+      "startLocal": "2026-11-18 00:00",
+      "people": [],
+      "filter": {
+        "from": "2026-11-01",
+        "to": "2026-11-17"
+      },
+      "passes": false
+    },
+    {
+      "name": "the person, trimmed and in any case",
+      "startLocal": "2026-11-17 09:00",
+      "people": [
+        "Ana Ruiz",
+        "Bob"
+      ],
+      "filter": {
+        "person": " ana ruiz "
+      },
+      "passes": true
+    },
+    {
+      "name": "ё read as е in a name",
+      "startLocal": "2026-11-17 09:00",
+      "people": [
+        "Пётр"
+      ],
+      "filter": {
+        "person": "Петр"
+      },
+      "passes": true
+    },
+    {
+      "name": "not one of the people",
+      "startLocal": "2026-11-17 09:00",
+      "people": [
+        "Ana Ruiz"
+      ],
+      "filter": {
+        "person": "Bob"
+      },
+      "passes": false
+    },
+    {
+      "name": "a call with no people and a person asked for",
+      "startLocal": "2026-11-17 09:00",
+      "people": [],
+      "filter": {
+        "person": "Bob"
+      },
+      "passes": false
+    }
+  ]
+}

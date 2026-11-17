@@ -10,6 +10,7 @@ pub mod mascot;
 pub mod note;
 pub mod pipeline;
 pub mod retention;
+pub mod search;
 pub mod setup;
 pub mod shortcut;
 pub mod summary;

@@ -198,6 +198,8 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_pause()` | Pauses the recording: both devices close and the pause becomes silence on its timeline; a second Pause changes nothing ([Recording and transcription](../specs/recording.md) R36). |
 | `notes_resume()` | Resumes the paused recording on the same note and timeline; refused with `record.error.no-audio` when neither source reopens, which leaves it paused, and changes nothing while recording (R36). |
 | `notes_retry(id)` | Runs a failed note again. |
+| `notes_search(query, person, from, to)` | The notes that match the query and pass the filters, newest first, `[{"id", "snippet": {"in", "text"} | null}]`; a query over `search.queryMaxChars` characters gives none ([Search](../specs/search.md) R1, R2). |
+| `notes_people()` | Everyone in the calls' people once, sorted by name (R2). |
 | `notes_retranscribe(id)` | Transcribes a ready note again from its kept audio (R32); refused with the words of R30 while the engine is not installed. |
 | `summary_key_set(preset, key)`, `summary_key_clear(preset)` | Saving an engine's key in Credential Manager, trimmed, for the host of its base URL now, and removing it ([Summary and follow-ups](../specs/summary.md) R9, R12); another engine name is refused with `error.unexpected`. `summary_engines` says whether each has one. |
 | `summary_engines()` | Every engine of `shared/config/summary.json`, `{"chosen", "engines": [{"id", "protocol", "baseUrl", "model", "keyNeeded", "keySaved", "endpoint"}]}`, the engine chosen or null, and each engine's base URL and model as the user has them, where its requests go when its base URL is taken, and whether it needs and has a key ([Summary and follow-ups](../specs/summary.md) R12). |
