@@ -13,12 +13,12 @@ pub struct MarkdownLabels<'a> {
 
 /// The note as Markdown, exactly as the algorithm in the spec builds it, with the note's saved summary when it has one.
 pub fn markdown(note: &Note, summary: Option<&str>, labels: &MarkdownLabels) -> String {
-    let end = note.end_ms.unwrap_or(note.start_ms);
-    // i128: a hand-edited file can hold any two i64 times, and their difference must not overflow.
-    let minutes = ((end as i128 - note.start_ms as i128 + 30_000) / 60_000).max(1);
     let mut out = format!(
         "# {}\n\n_{} · {} {}_",
-        note.title, note.start_local, minutes, labels.minutes
+        note.title,
+        note.start_local,
+        minutes(note.start_ms, note.end_ms),
+        labels.minutes
     );
     if !note.speakers.is_empty() {
         let names: Vec<&str> = note.speakers.iter().map(|s| s.name.as_str()).collect();
@@ -48,6 +48,13 @@ pub fn markdown(note: &Note, summary: Option<&str>, labels: &MarkdownLabels) -> 
         .map(str::trim_end)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// A note's length in whole minutes, as the export writes it: the nearest minute, at least one.
+pub fn minutes(start_ms: i64, end_ms: Option<i64>) -> i128 {
+    let end = end_ms.unwrap_or(start_ms);
+    // i128: a hand-edited file can hold any two i64 times, and their difference must not overflow.
+    ((end as i128 - start_ms as i128 + 30_000) / 60_000).max(1)
 }
 
 /// My notes from the start of the first line with text, so its indent stays, to the last text: the blank lines around

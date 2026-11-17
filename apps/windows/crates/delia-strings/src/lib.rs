@@ -936,6 +936,54 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn mcp_heading() -> String {
+        let en = "AI apps";
+        let ru = "ИИ-приложения";
+        pick(en, ru).to_string()
+    }
+
+    pub fn mcp_switch() -> String {
+        let en = "Let AI apps read my calls";
+        let ru = "Разрешить ИИ-приложениям читать мои звонки";
+        pick(en, ru).to_string()
+    }
+
+    pub fn mcp_detail() -> String {
+        let en = "AI apps on this computer, such as Claude Code, can list, search and read your saved calls through Delia's MCP server.";
+        let ru = "ИИ-приложения на этом компьютере, например Claude Code, смогут через MCP-сервер Delia видеть список ваших звонков, искать в них и читать их.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn mcp_provider() -> String {
+        let en = "An app you connect can send what it reads to its own AI provider.";
+        let ru = "Подключённое приложение может отправить прочитанное своему ИИ-провайдеру.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn mcp_claude_code() -> String {
+        let en = "Add Delia to Claude Code:";
+        let ru = "Добавьте Delia в Claude Code:";
+        pick(en, ru).to_string()
+    }
+
+    pub fn mcp_json() -> String {
+        let en = "For other apps, add this to their MCP settings file:";
+        let ru = "Для других приложений добавьте это в их файл настроек MCP:";
+        pick(en, ru).to_string()
+    }
+
+    pub fn mcp_copy() -> String {
+        let en = "Copy";
+        let ru = "Копировать";
+        pick(en, ru).to_string()
+    }
+
+    pub fn mcp_copied() -> String {
+        let en = "Copied";
+        let ru = "Скопировано";
+        pick(en, ru).to_string()
+    }
+
     pub fn summary_error_answer_changed() -> String {
         let en = "This answer changed meanwhile. Tick the task again.";
         let ru = "Этот ответ успел измениться. Отметьте задачу ещё раз.";
@@ -1288,5 +1336,12 @@ pub mod s {
         let en = "Copied";
         let ru = "Скопировано";
         pick(en, ru).to_string()
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {
+        assert_eq!(fill("{0} and {1}", &["{1}", "b"]), "{1} and b");
+        assert_eq!(fill("{2} {x} {", &["a"]), "{2} {x} {");
     }
 }

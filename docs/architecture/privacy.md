@@ -34,7 +34,7 @@ A summary engine's key is the one secret Delia keeps. On Windows it lives in Cre
 
 ## Local data
 
-Audio, transcripts, the user's My notes and voice prints stay in the data folder. Markdown export writes to the path the user chooses. There is no upload path for them. A voice print is voice-derived data, not a verified identity or an anonymity guarantee ([Voice prints](../specs/voice-prints.md)). The log holds none of them (Logging below).
+Audio, transcripts, the user's My notes and voice prints stay in the data folder. Markdown export writes to the path the user chooses. There is no upload path for them. With the AI apps switch on, `delia-mcp.exe` hands an AI app that started it the titles, My notes, summaries and transcripts of the ready calls it asks for, over standard input and output; it opens no network connection itself, and what the app does with them, such as sending them to its own provider, is up to the app ([Local MCP server](../specs/mcp.md)). A voice print is voice-derived data, not a verified identity or an anonymity guarantee ([Voice prints](../specs/voice-prints.md)). The log holds none of them (Logging below).
 
 ## Logging
 

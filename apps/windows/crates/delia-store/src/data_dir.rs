@@ -17,7 +17,20 @@ impl DataDir {
         DataDir::system_in(std::env::var_os("LOCALAPPDATA"))
     }
 
+    /// Where `system` keeps the data folder, as it is: nothing is created or swept, for a reader beside the running app
+    /// (mcp R2).
+    pub fn system_path() -> io::Result<PathBuf> {
+        DataDir::path_in(std::env::var_os("LOCALAPPDATA"))
+    }
+
     fn system_in(local_app_data: Option<OsString>) -> io::Result<DataDir> {
+        let dir = DataDir::at(DataDir::path_in(local_app_data)?)?;
+        // The temp files of a settings or setup-state write cut short by a kill.
+        crate::remove_stale_temps(dir.root());
+        Ok(dir)
+    }
+
+    fn path_in(local_app_data: Option<OsString>) -> io::Result<PathBuf> {
         let base = local_app_data.filter(|v| !v.is_empty()).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
@@ -31,10 +44,7 @@ impl DataDir {
                 "shared/config/app.json has no identifier",
             )
         })?;
-        let dir = DataDir::at(PathBuf::from(base).join(identifier))?;
-        // The temp files of a settings or setup-state write cut short by a kill.
-        crate::remove_stale_temps(dir.root());
-        Ok(dir)
+        Ok(PathBuf::from(base).join(identifier))
     }
 
     /// A data folder at `root`, created. For tests.

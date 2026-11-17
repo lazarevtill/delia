@@ -1,0 +1,1621 @@
+{
+  "rules": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9",
+    "R10"
+  ],
+  "serverVersion": "9.9.9-test",
+  "labels": {
+    "transcript": "Transcript",
+    "minutes": "min",
+    "myNotes": "My notes",
+    "summary": "Summary"
+  },
+  "notes": [
+    "note/valid/ready-call.json",
+    "note/valid/russian-prints.json",
+    "note/valid/trailing-whitespace.json",
+    "note/valid/failed.json",
+    "note/valid/recording.json",
+    "note/valid/draft.json"
+  ],
+  "summaries": {
+    "1762070400000": "## Summary\nShip the release on **Friday**.\n\n## Action items\n- [ ] Me: send the build to QA\nContext xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx budget yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n"
+  },
+  "broken": [
+    "1762167600000"
+  ],
+  "cases": [
+    {
+      "name": "discover names the modern versions, the tools capability and the instructions",
+      "rules": [
+        "R4"
+      ],
+      "switch": false,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "server/discover",
+          "params": {
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        }
+      ],
+      "replies": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "supportedVersions": [
+              "2026-07-28"
+            ],
+            "capabilities": {
+              "tools": {}
+            },
+            "instructions": "Delia's saved calls on this computer. list_calls gives the newest ready calls, search_calls finds calls by words in their title, the user's notes, summary or transcript, and read_call gives one call as Markdown with the user's notes, its summary and its transcript.",
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a modern version the server does not serve, and missing client capabilities",
+      "rules": [
+        "R4"
+      ],
+      "switch": true,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "id": "a",
+          "method": "tools/list",
+          "params": {
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2030-01-01",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "b",
+          "method": "ping",
+          "params": {
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "c",
+          "method": "ping",
+          "params": {
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "d",
+          "method": "resources/list",
+          "params": {
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        }
+      ],
+      "replies": [
+        {
+          "jsonrpc": "2.0",
+          "id": "a",
+          "error": {
+            "code": -32022,
+            "message": "Unsupported protocol version",
+            "data": {
+              "supported": [
+                "2026-07-28"
+              ],
+              "requested": "2030-01-01"
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "b",
+          "error": {
+            "code": -32602,
+            "message": "Missing io.modelcontextprotocol/protocolVersion or io.modelcontextprotocol/clientCapabilities in _meta"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "c",
+          "result": {
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "d",
+          "error": {
+            "code": -32601,
+            "message": "Method not found"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the legacy handshake serves the process's later legacy requests",
+      "rules": [
+        "R5",
+        "R6",
+        "R8"
+      ],
+      "switch": true,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "tools/list"
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "initialize",
+          "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {
+              "name": "test",
+              "version": "1"
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "method": "notifications/initialized"
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/list"
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "method": "ping"
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "method": "tools/call",
+          "params": {
+            "name": "list_calls",
+            "arguments": {
+              "limit": 1
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "method": "server/discover"
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "method": "initialize",
+          "params": {
+            "protocolVersion": "2099-01-01",
+            "capabilities": {}
+          }
+        }
+      ],
+      "replies": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "error": {
+            "code": -32602,
+            "message": "Missing io.modelcontextprotocol/protocolVersion or io.modelcontextprotocol/clientCapabilities in _meta"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {
+              "tools": {}
+            },
+            "serverInfo": {
+              "name": "delia",
+              "title": "Delia",
+              "version": "9.9.9-test"
+            },
+            "instructions": "Delia's saved calls on this computer. list_calls gives the newest ready calls, search_calls finds calls by words in their title, the user's notes, summary or transcript, and read_call gives one call as Markdown with the user's notes, its summary and its transcript."
+          }
+        },
+        null,
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "result": {
+            "tools": [
+              {
+                "name": "list_calls",
+                "title": "List calls",
+                "description": "The newest ready calls recorded with Delia, newest first: each call's id, title, local start, length in minutes and whether it has a summary.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "annotations": {
+                  "readOnlyHint": true
+                }
+              },
+              {
+                "name": "search_calls",
+                "title": "Search calls",
+                "description": "Ready calls whose title, the user's notes, summary or transcript hold every word of the query, ignoring case, newest first, each with the lines that hold a word.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 50
+                    }
+                  },
+                  "required": [
+                    "query"
+                  ],
+                  "additionalProperties": false
+                },
+                "annotations": {
+                  "readOnlyHint": true
+                }
+              },
+              {
+                "name": "read_call",
+                "title": "Read a call",
+                "description": "One ready call, by the id list_calls or search_calls gave, as Markdown: its title, start, length and speakers, the user's notes, its summary and its transcript.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "annotations": {
+                  "readOnlyHint": true
+                }
+              }
+            ]
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "result": {}
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "result": {
+            "structuredContent": {
+              "calls": [
+                {
+                  "id": "1762333200000",
+                  "title": "Планёрка",
+                  "start": "2025-11-05 12:00",
+                  "minutes": 21,
+                  "summary": false
+                }
+              ]
+            },
+            "isError": false
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "error": {
+            "code": -32601,
+            "message": "Method not found"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "result": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {
+              "tools": {}
+            },
+            "serverInfo": {
+              "name": "delia",
+              "title": "Delia",
+              "version": "9.9.9-test"
+            },
+            "instructions": "Delia's saved calls on this computer. list_calls gives the newest ready calls, search_calls finds calls by words in their title, the user's notes, summary or transcript, and read_call gives one call as Markdown with the user's notes, its summary and its transcript."
+          }
+        }
+      ]
+    },
+    {
+      "name": "framing: blank lines, broken JSON, invalid requests and notifications",
+      "rules": [
+        "R3"
+      ],
+      "switch": true,
+      "messages": [
+        "",
+        "not json",
+        "[]",
+        {
+          "jsonrpc": "1.0",
+          "id": 5,
+          "method": "ping"
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": null,
+          "method": "ping"
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 1.5,
+          "method": "ping"
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "x"
+        },
+        {
+          "jsonrpc": "2.0",
+          "method": "notifications/cancelled",
+          "params": {
+            "requestId": 9
+          }
+        }
+      ],
+      "replies": [
+        null,
+        {
+          "jsonrpc": "2.0",
+          "id": null,
+          "error": {
+            "code": -32700,
+            "message": "Parse error"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": null,
+          "error": {
+            "code": -32600,
+            "message": "Invalid request"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "error": {
+            "code": -32600,
+            "message": "Invalid request"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": null,
+          "error": {
+            "code": -32600,
+            "message": "Invalid request"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": null,
+          "error": {
+            "code": -32600,
+            "message": "Invalid request"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "x",
+          "error": {
+            "code": -32600,
+            "message": "Invalid request"
+          }
+        },
+        null
+      ]
+    },
+    {
+      "name": "with the switch off a tool gives no title or text, and the list of tools stays",
+      "rules": [
+        "R1",
+        "R2",
+        "R6"
+      ],
+      "switch": false,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "tools/list",
+          "params": {
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "tools/call",
+          "params": {
+            "name": "list_calls",
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/call",
+          "params": {
+            "name": "read_call",
+            "arguments": {
+              "id": "1762070400000"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        }
+      ],
+      "replies": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "tools": [
+              {
+                "name": "list_calls",
+                "title": "List calls",
+                "description": "The newest ready calls recorded with Delia, newest first: each call's id, title, local start, length in minutes and whether it has a summary.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "annotations": {
+                  "readOnlyHint": true
+                }
+              },
+              {
+                "name": "search_calls",
+                "title": "Search calls",
+                "description": "Ready calls whose title, the user's notes, summary or transcript hold every word of the query, ignoring case, newest first, each with the lines that hold a word.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 50
+                    }
+                  },
+                  "required": [
+                    "query"
+                  ],
+                  "additionalProperties": false
+                },
+                "annotations": {
+                  "readOnlyHint": true
+                }
+              },
+              {
+                "name": "read_call",
+                "title": "Read a call",
+                "description": "One ready call, by the id list_calls or search_calls gave, as Markdown: its title, start, length and speakers, the user's notes, its summary and its transcript.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "annotations": {
+                  "readOnlyHint": true
+                }
+              }
+            ],
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Delia's MCP server is turned off. The user can turn it on in Delia's Settings, under AI apps."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Delia's MCP server is turned off. The user can turn it on in Delia's Settings, under AI apps."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "list_calls gives the ready calls newest first",
+      "rules": [
+        "R7",
+        "R8"
+      ],
+      "switch": true,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "tools/call",
+          "params": {
+            "name": "list_calls",
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "tools/call",
+          "params": {
+            "name": "list_calls",
+            "arguments": {
+              "limit": 2
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/call",
+          "params": {
+            "name": "list_calls",
+            "arguments": {},
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        }
+      ],
+      "replies": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "structuredContent": {
+              "calls": [
+                {
+                  "id": "1762333200000",
+                  "title": "Планёрка",
+                  "start": "2025-11-05 12:00",
+                  "minutes": 21,
+                  "summary": false
+                },
+                {
+                  "id": "1762167600000",
+                  "title": "Launch review 🚀  ",
+                  "start": "2025-11-03 12:00",
+                  "minutes": 2,
+                  "summary": false
+                },
+                {
+                  "id": "1762070400000",
+                  "title": "Release planning",
+                  "start": "2025-11-02 11:00",
+                  "minutes": 63,
+                  "summary": true
+                }
+              ]
+            },
+            "isError": false,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {
+            "structuredContent": {
+              "calls": [
+                {
+                  "id": "1762333200000",
+                  "title": "Планёрка",
+                  "start": "2025-11-05 12:00",
+                  "minutes": 21,
+                  "summary": false
+                },
+                {
+                  "id": "1762167600000",
+                  "title": "Launch review 🚀  ",
+                  "start": "2025-11-03 12:00",
+                  "minutes": 2,
+                  "summary": false
+                }
+              ]
+            },
+            "isError": false,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "result": {
+            "structuredContent": {
+              "calls": [
+                {
+                  "id": "1762333200000",
+                  "title": "Планёрка",
+                  "start": "2025-11-05 12:00",
+                  "minutes": 21,
+                  "summary": false
+                },
+                {
+                  "id": "1762167600000",
+                  "title": "Launch review 🚀  ",
+                  "start": "2025-11-03 12:00",
+                  "minutes": 2,
+                  "summary": false
+                },
+                {
+                  "id": "1762070400000",
+                  "title": "Release planning",
+                  "start": "2025-11-02 11:00",
+                  "minutes": 63,
+                  "summary": true
+                }
+              ]
+            },
+            "isError": false,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "arguments that do not match the schema, an unknown tool and bad params",
+      "rules": [
+        "R6",
+        "R9"
+      ],
+      "switch": true,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "tools/call",
+          "params": {
+            "name": "list_calls",
+            "arguments": {
+              "limit": 0
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "tools/call",
+          "params": {
+            "name": "list_calls",
+            "arguments": {
+              "limit": 101
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/call",
+          "params": {
+            "name": "list_calls",
+            "arguments": {
+              "limit": "5"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "method": "tools/call",
+          "params": {
+            "name": "list_calls",
+            "arguments": {
+              "count": 5
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "method": "tools/call",
+          "params": {
+            "name": "search_calls",
+            "arguments": {
+              "query": " \t"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "method": "tools/call",
+          "params": {
+            "name": "search_calls",
+            "arguments": {
+              "query": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "method": "tools/call",
+          "params": {
+            "name": "search_calls",
+            "arguments": {},
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 8,
+          "method": "tools/call",
+          "params": {
+            "name": "read_call",
+            "arguments": {
+              "id": "1762070400000",
+              "full": true
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 9,
+          "method": "tools/call",
+          "params": {
+            "name": "read_call",
+            "arguments": {
+              "id": 1762070400000
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 10,
+          "method": "tools/call",
+          "params": {
+            "name": "delete_calls",
+            "arguments": {},
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 11,
+          "method": "tools/call",
+          "params": {
+            "arguments": {},
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 12,
+          "method": "tools/call",
+          "params": {
+            "name": "list_calls",
+            "arguments": [],
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        }
+      ],
+      "replies": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "These arguments do not match the tool's input schema."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "These arguments do not match the tool's input schema."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "These arguments do not match the tool's input schema."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "These arguments do not match the tool's input schema."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "These arguments do not match the tool's input schema."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "These arguments do not match the tool's input schema."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "These arguments do not match the tool's input schema."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 8,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "These arguments do not match the tool's input schema."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 9,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "These arguments do not match the tool's input schema."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 10,
+          "error": {
+            "code": -32602,
+            "message": "Unknown tool: delete_calls"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 11,
+          "error": {
+            "code": -32602,
+            "message": "Invalid params"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 12,
+          "error": {
+            "code": -32602,
+            "message": "Invalid params"
+          }
+        }
+      ]
+    },
+    {
+      "name": "search_calls matches every word in any field, ignoring case, with each call's lines",
+      "rules": [
+        "R9"
+      ],
+      "switch": true,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "tools/call",
+          "params": {
+            "name": "search_calls",
+            "arguments": {
+              "query": "friday"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "tools/call",
+          "params": {
+            "name": "search_calls",
+            "arguments": {
+              "query": "FRIDAY",
+              "limit": 1
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/call",
+          "params": {
+            "name": "search_calls",
+            "arguments": {
+              "query": "budget ship"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "method": "tools/call",
+          "params": {
+            "name": "search_calls",
+            "arguments": {
+              "query": "РЕЛИЗ"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "method": "tools/call",
+          "params": {
+            "name": "search_calls",
+            "arguments": {
+              "query": "nowhere"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        }
+      ],
+      "replies": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "structuredContent": {
+              "calls": [
+                {
+                  "id": "1762167600000",
+                  "title": "Launch review 🚀  ",
+                  "start": "2025-11-03 12:00",
+                  "snippets": [
+                    {
+                      "in": "transcript",
+                      "text": "Me: Ship it on Friday 🎉"
+                    }
+                  ]
+                },
+                {
+                  "id": "1762070400000",
+                  "title": "Release planning",
+                  "start": "2025-11-02 11:00",
+                  "snippets": [
+                    {
+                      "in": "myNotes",
+                      "text": "Release on Friday 🚀"
+                    },
+                    {
+                      "in": "summary",
+                      "text": "Ship the release on **Friday**."
+                    }
+                  ]
+                }
+              ]
+            },
+            "isError": false,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {
+            "structuredContent": {
+              "calls": [
+                {
+                  "id": "1762167600000",
+                  "title": "Launch review 🚀  ",
+                  "start": "2025-11-03 12:00",
+                  "snippets": [
+                    {
+                      "in": "transcript",
+                      "text": "Me: Ship it on Friday 🎉"
+                    }
+                  ]
+                }
+              ]
+            },
+            "isError": false,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "result": {
+            "structuredContent": {
+              "calls": [
+                {
+                  "id": "1762070400000",
+                  "title": "Release planning",
+                  "start": "2025-11-02 11:00",
+                  "snippets": [
+                    {
+                      "in": "summary",
+                      "text": "Ship the release on **Friday**."
+                    },
+                    {
+                      "in": "summary",
+                      "text": "…xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx budget yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…"
+                    }
+                  ]
+                }
+              ]
+            },
+            "isError": false,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "result": {
+            "structuredContent": {
+              "calls": [
+                {
+                  "id": "1762070400000",
+                  "title": "Release planning",
+                  "start": "2025-11-02 11:00",
+                  "snippets": [
+                    {
+                      "in": "transcript",
+                      "text": "Person 2: Ставим релиз на пятницу."
+                    }
+                  ]
+                }
+              ]
+            },
+            "isError": false,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "result": {
+            "structuredContent": {
+              "calls": []
+            },
+            "isError": false,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "read_call gives a ready call's export with its summary, and nothing for any other id",
+      "rules": [
+        "R10",
+        "R7"
+      ],
+      "switch": true,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "tools/call",
+          "params": {
+            "name": "read_call",
+            "arguments": {
+              "id": "1762070400000"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "tools/call",
+          "params": {
+            "name": "read_call",
+            "arguments": {
+              "id": "1762246800000"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/call",
+          "params": {
+            "name": "read_call",
+            "arguments": {
+              "id": "../settings"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "method": "tools/call",
+          "params": {
+            "name": "read_call",
+            "arguments": {
+              "id": "999"
+            },
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        }
+      ],
+      "replies": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "# Release planning\n\n_2025-11-02 11:00 · 63 min_\n\n_Me, Person 2, Person 3_\n\n## My notes\n\nRelease on Friday 🚀\nСпросить про \"beta\" в C:\\delia\n\n## Summary\n\n### Summary\nShip the release on **Friday**.\n\n### Action items\n- [ ] Me: send the build to QA\nContext xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx budget yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n## Transcript\n\n**Person 2** (1:15): Ставим релиз на пятницу.\n\n**Me** (1:21): The \"beta\" build is in C:\\delia now.\n\n**Person 3** (10:00): Paste it as name\tvalue\u0001\b\f\u001f then.\n\n**Me** (1:02:05): Thanks, everyone.\n"
+              }
+            ],
+            "isError": false,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "No ready call has the id 1762246800000."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "No ready call has the id ../settings."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "No ready call has the id 999."
+              }
+            ],
+            "isError": true,
+            "resultType": "complete",
+            "_meta": {
+              "io.modelcontextprotocol/serverInfo": {
+                "name": "delia",
+                "title": "Delia",
+                "version": "9.9.9-test"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

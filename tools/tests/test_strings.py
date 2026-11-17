@@ -223,7 +223,7 @@ class Cli(StringsTree):
     def test_strings_command_writes_and_check_runs_the_strings_check(self):
         self.catalog()
         self.use_every_key()
-        self.write("docs/architecture/modules.md", "# Modules\n\nThe modules `apps/windows/shell` and `apps/mac/App`.\n")
+        self.write("docs/architecture/modules.md", "# Modules\n\nThe modules `apps/windows/crates/delia-strings` and `apps/mac/App`.\n")
         self.write("docs/README.md", docs.index(self.root))
         code, out, err = self.run_cli("strings")
         self.assertEqual((code, out, err), (0, "", ""))

@@ -8,7 +8,7 @@ use delia_core::note::{Note, NoteHeader, SourceKind};
 use std::cmp::Reverse;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const FOLDER: &str = "notes";
 const FILE: &str = "note.json";
@@ -41,6 +41,19 @@ impl NoteStore {
     /// `<data>/notes`, the folder `open` keeps the notes in.
     pub fn folder_in(dir: &DataDir) -> PathBuf {
         dir.root().join(FOLDER)
+    }
+
+    /// The notes folder of the data folder at `data_root`, as it is: nothing is created or swept, for a reader beside
+    /// the running app (mcp R2).
+    pub fn existing(data_root: &Path) -> NoteStore {
+        NoteStore {
+            root: data_root.join(FOLDER),
+        }
+    }
+
+    /// The notes folder this store reads.
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     /// A note store at `root`, created. For tests.
@@ -172,6 +185,20 @@ impl NoteStore {
                 Ok(Loaded::None)
             }
         }
+    }
+
+    /// Summary R11 for a reader that changes nothing (mcp R7): the note's summary file, or none when it is missing,
+    /// is one this version cannot read or one a newer version wrote; nothing is set aside.
+    pub fn read_summary(&self, id: &str) -> io::Result<Option<SummaryFile>> {
+        let bytes = match fs::read(self.folder(id)?.join(summary_file::FILE)) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if summary_file::version(&bytes).is_some_and(|v| v > SUMMARY_VERSION) {
+            return Ok(None);
+        }
+        Ok(summary_file::parse(&bytes))
     }
 
     /// Summary R10, R11: writes the note's summary file whole. A file the reader would reject, which the next read

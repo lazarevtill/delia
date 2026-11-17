@@ -26,7 +26,7 @@ A key becomes one function. Dots and hyphens are word breaks: `tray.open` is `tr
 | App | Generated file | Call |
 |---|---|---|
 | Windows front end | `apps/windows/ui/src/lib/strings.ts` | `S.setupProgress(done, total)` |
-| Windows shell | `apps/windows/shell/src/strings.rs` | `s::setup_progress(done, total)` |
+| Windows shell and `delia-mcp.exe` | `apps/windows/crates/delia-strings/src/lib.rs`, the shell's `strings` | `s::setup_progress(done, total)` |
 | Mac | `apps/mac/App/Generated/Strings.swift` | `S.setupProgress(done, total)` |
 
 - TypeScript exports `S` as a `const` object, Swift declares `enum S` with static functions, and Rust declares `pub mod s`.

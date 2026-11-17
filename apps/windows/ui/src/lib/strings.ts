@@ -758,6 +758,46 @@ export const S = {
     const ru = "Этот звонок слишком длинный для этого сервиса даже по частям.";
     return pick(en, ru);
   },
+  mcpHeading(): string {
+    const en = "AI apps";
+    const ru = "ИИ-приложения";
+    return pick(en, ru);
+  },
+  mcpSwitch(): string {
+    const en = "Let AI apps read my calls";
+    const ru = "Разрешить ИИ-приложениям читать мои звонки";
+    return pick(en, ru);
+  },
+  mcpDetail(): string {
+    const en = "AI apps on this computer, such as Claude Code, can list, search and read your saved calls through Delia's MCP server.";
+    const ru = "ИИ-приложения на этом компьютере, например Claude Code, смогут через MCP-сервер Delia видеть список ваших звонков, искать в них и читать их.";
+    return pick(en, ru);
+  },
+  mcpProvider(): string {
+    const en = "An app you connect can send what it reads to its own AI provider.";
+    const ru = "Подключённое приложение может отправить прочитанное своему ИИ-провайдеру.";
+    return pick(en, ru);
+  },
+  mcpClaudeCode(): string {
+    const en = "Add Delia to Claude Code:";
+    const ru = "Добавьте Delia в Claude Code:";
+    return pick(en, ru);
+  },
+  mcpJson(): string {
+    const en = "For other apps, add this to their MCP settings file:";
+    const ru = "Для других приложений добавьте это в их файл настроек MCP:";
+    return pick(en, ru);
+  },
+  mcpCopy(): string {
+    const en = "Copy";
+    const ru = "Копировать";
+    return pick(en, ru);
+  },
+  mcpCopied(): string {
+    const en = "Copied";
+    const ru = "Скопировано";
+    return pick(en, ru);
+  },
   summaryErrorAnswerChanged(): string {
     const en = "This answer changed meanwhile. Tick the task again.";
     const ru = "Этот ответ успел измениться. Отметьте задачу ещё раз.";

@@ -2,6 +2,8 @@
 name = "delia"
 version.workspace = true
 edition = "2024"
+# delia.exe is the app; delia-mcp.exe (src/bin) is the local MCP server, built and bundled beside it.
+default-run = "delia"
 publish = false
 
 # A library and a thin binary, as Tauri lays it out; the lib name differs so the two outputs never collide on Windows.
@@ -14,10 +16,12 @@ tauri-build = { version = "=2.7.4", features = [] }
 [dependencies]
 delia-audio = { path = "../crates/delia-audio" }
 delia-core = { path = "../crates/delia-core" }
+delia-mcp = { path = "../crates/delia-mcp" }
 delia-net = { path = "../crates/delia-net" }
 delia-notes = { path = "../crates/delia-notes" }
 delia-speech = { path = "../crates/delia-speech" }
 delia-store = { path = "../crates/delia-store" }
+delia-strings = { path = "../crates/delia-strings" }
 windows = { version = "=0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct2D",
@@ -46,7 +50,6 @@ tauri = { version = "=2.12.5", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "=2.5.5"
 windows-sys = { version = "=0.61.2", features = [
     "Wdk_System_SystemServices",
-    "Win32_Globalization",
     "Win32_System_Console",
     "Win32_Security_Credentials",
     "Win32_System_Registry",
