@@ -2736,6 +2736,160 @@
       "platforms": [
         "windows"
       ]
+    },
+    "summary.error.template": {
+      "en": "That template is not there any more; choose another.",
+      "ru": "Этого шаблона больше нет; выберите другой.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.error.templates-newer": {
+      "en": "A newer Delia wrote your templates; this one shows none and changes nothing.",
+      "ru": "Ваши шаблоны записала более новая Delia; эта их не показывает и не меняет.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.template.error.name": {
+      "en": "Give the template a name.",
+      "ru": "Назовите шаблон.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.template.error.name-long": {
+      "en": "The name is too long: at most {0} characters.",
+      "ru": "Название слишком длинное: не больше {0} символов.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.template.error.name-taken": {
+      "en": "Another template already has this name.",
+      "ru": "Шаблон с таким названием уже есть.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.template.error.instructions": {
+      "en": "Write what the template should ask for.",
+      "ru": "Напишите, что должен просить шаблон.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.template.error.instructions-long": {
+      "en": "The instructions are too long: at most {0} characters.",
+      "ru": "Инструкция слишком длинная: не больше {0} символов.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.template.error.full": {
+      "en": "Delia keeps at most {0} templates of your own; delete one first.",
+      "ru": "Delia хранит не больше {0} ваших шаблонов; сначала удалите один.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.template.error.save": {
+      "en": "Your templates could not be saved: {0}",
+      "ru": "Не удалось сохранить шаблоны: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.heading": {
+      "en": "Templates",
+      "ru": "Шаблоны",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.built-in": {
+      "en": "Built in",
+      "ru": "Встроенный",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.none": {
+      "en": "No templates of your own yet.",
+      "ru": "Своих шаблонов пока нет.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.add": {
+      "en": "Add template",
+      "ru": "Добавить шаблон",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.edit": {
+      "en": "Edit",
+      "ru": "Изменить",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.delete": {
+      "en": "Delete",
+      "ru": "Удалить",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.delete-confirm": {
+      "en": "Delete {0}? Summaries written with it stay.",
+      "ru": "Удалить «{0}»? Резюме, написанные по нему, останутся.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.name": {
+      "en": "Name",
+      "ru": "Название",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.instructions": {
+      "en": "Instructions",
+      "ru": "Инструкция",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.hint": {
+      "en": "A prompt, or a list of questions for the engine to answer.",
+      "ru": "Запрос или список вопросов, на которые движок ответит.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.save": {
+      "en": "Save",
+      "ru": "Сохранить",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.cancel": {
+      "en": "Cancel",
+      "ru": "Отмена",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.templates.default": {
+      "en": "Default template",
+      "ru": "Шаблон по умолчанию",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

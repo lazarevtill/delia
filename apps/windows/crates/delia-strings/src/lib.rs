@@ -1776,6 +1776,138 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn summary_error_template() -> String {
+        let en = "That template is not there any more; choose another.";
+        let ru = "Этого шаблона больше нет; выберите другой.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_error_templates_newer() -> String {
+        let en = "A newer Delia wrote your templates; this one shows none and changes nothing.";
+        let ru = "Ваши шаблоны записала более новая Delia; эта их не показывает и не меняет.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_template_error_name() -> String {
+        let en = "Give the template a name.";
+        let ru = "Назовите шаблон.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_template_error_name_long(a0: &str) -> String {
+        let en = "The name is too long: at most {0} characters.";
+        let ru = "Название слишком длинное: не больше {0} символов.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn summary_template_error_name_taken() -> String {
+        let en = "Another template already has this name.";
+        let ru = "Шаблон с таким названием уже есть.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_template_error_instructions() -> String {
+        let en = "Write what the template should ask for.";
+        let ru = "Напишите, что должен просить шаблон.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_template_error_instructions_long(a0: &str) -> String {
+        let en = "The instructions are too long: at most {0} characters.";
+        let ru = "Инструкция слишком длинная: не больше {0} символов.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn summary_template_error_full(a0: &str) -> String {
+        let en = "Delia keeps at most {0} templates of your own; delete one first.";
+        let ru = "Delia хранит не больше {0} ваших шаблонов; сначала удалите один.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn summary_template_error_save(a0: &str) -> String {
+        let en = "Your templates could not be saved: {0}";
+        let ru = "Не удалось сохранить шаблоны: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn summary_templates_heading() -> String {
+        let en = "Templates";
+        let ru = "Шаблоны";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_templates_built_in() -> String {
+        let en = "Built in";
+        let ru = "Встроенный";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_templates_none() -> String {
+        let en = "No templates of your own yet.";
+        let ru = "Своих шаблонов пока нет.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_templates_add() -> String {
+        let en = "Add template";
+        let ru = "Добавить шаблон";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_templates_edit() -> String {
+        let en = "Edit";
+        let ru = "Изменить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_templates_delete() -> String {
+        let en = "Delete";
+        let ru = "Удалить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_templates_delete_confirm(a0: &str) -> String {
+        let en = "Delete {0}? Summaries written with it stay.";
+        let ru = "Удалить «{0}»? Резюме, написанные по нему, останутся.";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn summary_templates_name() -> String {
+        let en = "Name";
+        let ru = "Название";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_templates_instructions() -> String {
+        let en = "Instructions";
+        let ru = "Инструкция";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_templates_hint() -> String {
+        let en = "A prompt, or a list of questions for the engine to answer.";
+        let ru = "Запрос или список вопросов, на которые движок ответит.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_templates_save() -> String {
+        let en = "Save";
+        let ru = "Сохранить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_templates_cancel() -> String {
+        let en = "Cancel";
+        let ru = "Отмена";
+        pick(en, ru).to_string()
+    }
+
+    pub fn summary_templates_default() -> String {
+        let en = "Default template";
+        let ru = "Шаблон по умолчанию";
+        pick(en, ru).to_string()
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

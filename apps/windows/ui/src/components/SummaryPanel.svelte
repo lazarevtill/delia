@@ -8,11 +8,13 @@
   import {
     type EnginesView,
     type SummaryView,
+    type TemplatesView,
     FOLLOW_UPS,
     TEMPLATES,
     followUpName,
     hostOf,
     latestRead,
+    startTemplate,
     templateName,
   } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
@@ -23,7 +25,9 @@
 
   let view = $state<SummaryView | null>(null);
   let host = $state<string | null>(null);
-  let template = $state<string>("general");
+  let template = $state<string>(TEMPLATES[0]);
+  let own = $state<TemplatesView["templates"]>([]);
+  let started = false;
   let error = $state<string | null>(null);
   let copied = $state<string | null>(null);
   // The saved summary whose template the picker took; a refresh that brings no newer summary leaves the picker alone.
@@ -31,7 +35,11 @@
 
   // A run's start and end each refresh the panel; only the latest read is shown.
   const read = latestRead(() =>
-    Promise.all([invoke<SummaryView>("notes_summary", { id }), invoke<EnginesView>("summary_engines")]),
+    Promise.all([
+      invoke<SummaryView>("notes_summary", { id }),
+      invoke<EnginesView>("summary_engines"),
+      invoke<TemplatesView>("summary_templates"),
+    ]),
   );
 
   async function load() {
@@ -40,13 +48,21 @@
       if (answer === null) {
         return;
       }
-      const [summary, engines] = answer;
+      const [summary, engines, templates] = answer;
       view = summary;
       host = hostOf(engines.engines.find((e) => e.id === engines.chosen)?.endpoint ?? null);
-      if (summary.summary !== null && summary.summary.createdMs !== pickedFrom) {
-        pickedFrom = summary.summary.createdMs;
-        template = summary.summary.template ?? template;
+      own = templates.templates;
+      // R16, R20: the picker starts at the saved summary's template or the default, again when a newer summary is
+      // saved or the template it shows was deleted, and otherwise keeps the user's choice.
+      const ids = own.map((t) => t.id);
+      const newer = summary.summary !== null && summary.summary.createdMs !== pickedFrom;
+      if (newer) {
+        pickedFrom = summary.summary?.createdMs ?? null;
       }
+      if (!started || newer || !([...TEMPLATES, ...ids] as string[]).includes(template)) {
+        template = startTemplate(TEMPLATES, ids, templates.default, summary.summary?.template ?? null);
+      }
+      started = true;
     } catch (e) {
       error = String(e);
     }
@@ -97,9 +113,11 @@
         void load();
       }
     });
-    void stop.then(() => load());
+    const templatesChanged = listen("templates-changed", () => void load());
+    void Promise.all([stop, templatesChanged]).then(() => load());
     return () => {
       void stop.then((unlisten) => unlisten());
+      void templatesChanged.then((unlisten) => unlisten());
     };
   });
 </script>
@@ -123,6 +141,9 @@
               <select bind:value={template} aria-disabled={view.running !== null}>
                 {#each TEMPLATES as t (t)}
                   <option value={t}>{templateName(t)}</option>
+                {/each}
+                {#each own as t (t.id)}
+                  <option value={t.id}>{t.name}</option>
                 {/each}
               </select>
             </label>

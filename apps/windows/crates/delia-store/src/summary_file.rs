@@ -84,9 +84,13 @@ impl Side for SummaryFile {
     }
 }
 
-/// R10: every text holds something, every id is one of lower-case letters and hyphens, and no time is negative.
+/// R10: every text holds something, every id is one of lower-case letters, digits and hyphens, and no time is negative.
 fn valid(file: &SummaryFile) -> bool {
-    let id = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_lowercase() || c == '-');
+    let id = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
     let summary = file.summary.as_ref().is_none_or(|s| {
         !s.text.trim().is_empty() && id(&s.template) && id(&s.preset) && s.created_ms >= 0
     });

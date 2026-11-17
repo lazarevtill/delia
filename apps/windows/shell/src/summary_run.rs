@@ -7,6 +7,7 @@ use crate::credentials;
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::summary::{self, Engine};
+use crate::templates;
 use delia_core::log::log;
 use delia_core::note::{Note, NoteStatus};
 use delia_core::summary::{Input, Labels, Line, Plan, PlanError, Prompt, from_parts, plan, tick};
@@ -93,17 +94,31 @@ enum Kind {
     FollowUp(String),
 }
 
+/// R2, R20: the ids of the config's templates, in its order.
+pub(crate) fn built_in_templates() -> Vec<&'static str> {
+    CONFIG
+        .prompt
+        .templates
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect()
+}
+
 impl Kind {
-    /// The template's or follow-up's instructions; an id the config does not name is refused.
-    fn instructions(&self) -> Result<&'static str, String> {
+    /// The template's or follow-up's instructions: the config's, else for a summary the user's own template `own`
+    /// gives (R19); another id is refused.
+    fn instructions(&self, own: impl FnOnce(&str) -> Option<String>) -> Result<String, String> {
         let (list, id) = match self {
             Kind::Summary(id) => (&CONFIG.prompt.templates, id),
             Kind::FollowUp(id) => (&CONFIG.prompt.follow_ups, id),
         };
-        list.iter()
-            .find(|i| &i.id == id)
-            .map(|i| i.instructions.as_str())
-            .ok_or_else(|| s::error_unexpected(id))
+        if let Some(found) = list.iter().find(|i| &i.id == id) {
+            return Ok(found.instructions.clone());
+        }
+        match self {
+            Kind::Summary(id) => own(id).ok_or_else(s::summary_error_template),
+            Kind::FollowUp(id) => Err(s::error_unexpected(id)),
+        }
     }
 
     /// The name the page knows a run by: `summary`, or the follow-up's id.
@@ -220,7 +235,7 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
         return Err(s::summary_error_no_engine());
     };
     let engine = summary::engine(&settings, &engine_id)?;
-    let instructions = kind.instructions()?;
+    let instructions = kind.instructions(|own| templates::instructions(&state.data_dir, own))?;
     let note = state.notes.get(&id).ok_or_else(s::notes_error_gone)?;
     if note.status != NoteStatus::Ready {
         return Err(s::notes_error_changed());
@@ -272,7 +287,7 @@ fn start(app: &AppHandle, state: &NotesState, id: String, kind: Kind) -> Result<
                         &note,
                         &meeting,
                         summary_text.as_deref(),
-                        instructions,
+                        &instructions,
                         &cancel,
                     )
                 });
@@ -629,14 +644,16 @@ mod tests {
     #[test]
     fn a_note_is_summarized_in_one_request_with_its_notes_and_transcript() {
         let (url, sent) = engine_answering("## Summary\nShip on Friday.");
-        let general = Kind::Summary("general".into()).instructions().unwrap();
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
         let text = run(
             &local(&url),
             None,
             &note(2, "Let's ship."),
             &MeetingFile::default(),
             None,
-            general,
+            &general,
             &AtomicBool::new(false),
         );
         assert_eq!(text, Ok("## Summary\nShip on Friday.".to_string()));
@@ -650,7 +667,9 @@ mod tests {
     #[test]
     fn a_long_call_is_read_in_parts_then_summarized_from_their_notes() {
         let (url, sent) = engine_answering("notes");
-        let general = Kind::Summary("general".into()).instructions().unwrap();
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
         // About 30,000 characters of transcript, over the custom engine's 24,000.
         let long = note(300, &"word ".repeat(19));
         let text = run(
@@ -659,7 +678,7 @@ mod tests {
             &long,
             &MeetingFile::default(),
             None,
-            general,
+            &general,
             &AtomicBool::new(false),
         );
         assert_eq!(text, Ok("notes".to_string()));
@@ -682,14 +701,16 @@ mod tests {
     #[test]
     fn a_cancelled_run_sends_nothing_more_and_saves_nothing() {
         let (url, sent) = engine_answering("notes");
-        let general = Kind::Summary("general".into()).instructions().unwrap();
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
         let text = run(
             &local(&url),
             None,
             &note(300, &"word ".repeat(19)),
             &MeetingFile::default(),
             None,
-            general,
+            &general,
             &AtomicBool::new(true),
         );
         assert_eq!(text.map_err(|(code, _)| code), Err("cancelled"));
@@ -700,14 +721,16 @@ mod tests {
     #[test]
     fn a_follow_up_carries_the_notes_summary() {
         let (url, sent) = engine_answering("- [ ] Me: send the build");
-        let actions = Kind::FollowUp("actions".into()).instructions().unwrap();
+        let actions = Kind::FollowUp("actions".into())
+            .instructions(|_| None)
+            .unwrap();
         let text = run(
             &local(&url),
             None,
             &note(1, "Send it."),
             &MeetingFile::default(),
             Some("Ship on Friday."),
-            actions,
+            &actions,
             &AtomicBool::new(false),
         );
         assert_eq!(text, Ok("- [ ] Me: send the build".to_string()));
@@ -774,10 +797,19 @@ mod tests {
     // spec: summary R14 R15
     #[test]
     fn a_run_takes_only_a_template_or_follow_up_the_config_names() {
-        assert!(Kind::Summary("general".into()).instructions().is_ok());
-        assert!(Kind::FollowUp("email".into()).instructions().is_ok());
-        assert!(Kind::Summary("email".into()).instructions().is_err());
-        assert!(Kind::FollowUp("general".into()).instructions().is_err());
+        let none = |_: &str| None;
+        assert!(Kind::Summary("general".into()).instructions(none).is_ok());
+        assert!(Kind::FollowUp("email".into()).instructions(none).is_ok());
+        assert!(Kind::Summary("email".into()).instructions(none).is_err());
+        assert!(Kind::FollowUp("general".into()).instructions(none).is_err());
+        // R19: a summary may take the user's own template; a follow-up never does.
+        let own = |id: &str| (id == "custom-1").then(|| "Ask: budget?".to_string());
+        assert_eq!(
+            Kind::Summary("custom-1".into()).instructions(own),
+            Ok("Ask: budget?".to_string())
+        );
+        assert!(Kind::Summary("custom-2".into()).instructions(own).is_err());
+        assert!(Kind::FollowUp("custom-1".into()).instructions(own).is_err());
         assert_eq!(Kind::Summary("standup".into()).name(), "summary");
         assert_eq!(Kind::FollowUp("actions".into()).name(), "actions");
         assert!(CONFIG.part_share > 0.0 && CONFIG.part_share < 1.0);

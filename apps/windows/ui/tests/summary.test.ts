@@ -1,7 +1,8 @@
 // The summary pages' state (docs/specs/summary.md R16).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { latestRead } from "../src/lib/summary.ts";
+import { latestRead, startTemplate, templateName } from "../src/lib/summary.ts";
+import templates from "../../../../shared/fixtures/summary/templates.json" with { type: "json" };
 
 /** A load whose calls each answer, or fail, when the test says so. */
 function loads() {
@@ -44,4 +45,18 @@ test("a single read gives its answer", async () => {
   const only = read();
   calls[0].answer("done");
   assert.equal(await only, "done");
+});
+
+// spec: summary R16 R20
+test("the template picker starts at the saved summary's template, else the default, else the first built-in", () => {
+  for (const c of templates.starts) {
+    assert.equal(startTemplate(c.builtIn, c.custom, c.default, c.saved), c.start, c.name);
+  }
+});
+
+// spec: summary R19
+test("the user's own templates go by the name they gave", () => {
+  const own = [{ id: "custom-1", name: "Sales", instructions: "Notes" }];
+  assert.equal(templateName("custom-1", own), "Sales");
+  assert.equal(templateName("custom-2", own), "custom-2");
 });

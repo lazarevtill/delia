@@ -37,6 +37,14 @@ export interface SummaryView {
   newer: boolean;
 }
 
+/** The user's own templates, the default and whether a newer Delia wrote them, as `summary_templates` gives them
+ * (R19, R20). */
+export interface TemplatesView {
+  templates: { id: string; name: string; instructions: string }[];
+  default: string;
+  newer: boolean;
+}
+
 /** The templates and follow-ups the config has, in its order (R2). */
 export const TEMPLATES = ["general", "one-on-one", "standup"] as const;
 export const FOLLOW_UPS = ["actions", "email"] as const;
@@ -62,7 +70,27 @@ export function engineName(id: string): string {
   }
 }
 
-export function templateName(id: string): string {
+/** R16, R20: where the picker starts: the saved summary's template while it is there, else the default while it is
+ * there, else the first built-in template. */
+export function startTemplate(
+  builtIn: readonly string[],
+  custom: readonly string[],
+  chosenDefault: string | null,
+  saved: string | null,
+): string {
+  const there = (id: string | null): id is string => id !== null && (builtIn.includes(id) || custom.includes(id));
+  if (there(saved)) {
+    return saved;
+  }
+  return there(chosenDefault) ? chosenDefault : builtIn[0];
+}
+
+/** A template's name: a built-in one's from the catalog, the user's own as they named it (R19). */
+export function templateName(id: string, own: TemplatesView["templates"] = []): string {
+  const mine = own.find((t) => t.id === id);
+  if (mine !== undefined) {
+    return mine.name;
+  }
   switch (id) {
     case "general":
       return S.summaryTemplateGeneral();

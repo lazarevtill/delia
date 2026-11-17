@@ -32,6 +32,8 @@ pub struct Settings {
     pub summary_engine: Option<String>,
     /// Summary R12: each engine's base URL and model, where the user changed them from the config's.
     pub summary_engines: BTreeMap<String, EngineChoice>,
+    /// Summary R20: the default template, by its id; none until the user chooses one.
+    pub summary_template: Option<String>,
     /// Mcp R1: the local MCP server may answer AI apps; off until the user turns it on.
     pub mcp_server: bool,
     /// R28: `settings.json` was there but still held by another program at launch, so these are the defaults, and
@@ -49,6 +51,7 @@ impl Default for Settings {
             record_meetings: false,
             summary_engine: None,
             summary_engines: BTreeMap::new(),
+            summary_template: None,
             mcp_server: false,
             unreadable: false,
         }
@@ -109,6 +112,10 @@ struct File {
     /// Missing in a file written before the field: no engine changed.
     #[serde(default)]
     summary_engines: BTreeMap<String, EngineChoice>,
+    /// Missing in a file written before the field: no default chosen. Any JSON value is read, so a value of another
+    /// shape leaves the rest of the file valid and means none.
+    #[serde(default)]
+    summary_template: Option<serde_json::Value>,
     /// Missing in a file written before the field: off.
     #[serde(default)]
     mcp_server: bool,
@@ -145,6 +152,9 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             record_meetings: file.record_meetings,
             summary_engine: file.summary_engine,
             summary_engines: file.summary_engines,
+            summary_template: file
+                .summary_template
+                .and_then(|v| v.as_str().map(str::to_string)),
             mcp_server: file.mcp_server,
             unreadable: false,
         })
@@ -178,6 +188,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         record_meetings: settings.record_meetings,
         summary_engine: settings.summary_engine.clone(),
         summary_engines: settings.summary_engines.clone(),
+        summary_template: settings.summary_template.clone().map(Into::into),
         mcp_server: settings.mcp_server,
     };
     write_json(&dir.root().join(FILE), &file)
@@ -221,7 +232,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"mcpServer\": false\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"mcpServer\": false\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -307,6 +318,7 @@ mod tests {
                 record_meetings: true,
                 summary_engine: None,
                 summary_engines: Default::default(),
+                summary_template: None,
                 mcp_server: false,
                 unreadable: false,
             }
@@ -407,6 +419,7 @@ mod tests {
                     record_meetings: false,
                     summary_engine: None,
                     summary_engines: Default::default(),
+                    summary_template: None,
                     mcp_server: false,
                     unreadable: false,
                 },
