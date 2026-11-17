@@ -1976,6 +1976,54 @@ export const S = {
     const es = "Cuándo habló {0}";
     return fill(pick(en, ru, es), [a0]);
   },
+  notesSearch(): string {
+    const en = "Search notes";
+    const ru = "Поиск по заметкам";
+    const es = "Buscar notas";
+    return pick(en, ru, es);
+  },
+  notesSearchPerson(): string {
+    const en = "Person";
+    const ru = "Участник";
+    const es = "Persona";
+    return pick(en, ru, es);
+  },
+  notesSearchAnyone(): string {
+    const en = "Anyone";
+    const ru = "Любой";
+    const es = "Cualquiera";
+    return pick(en, ru, es);
+  },
+  notesSearchFrom(): string {
+    const en = "From";
+    const ru = "С";
+    const es = "Desde";
+    return pick(en, ru, es);
+  },
+  notesSearchTo(): string {
+    const en = "To";
+    const ru = "По";
+    const es = "Hasta";
+    return pick(en, ru, es);
+  },
+  notesSearchClear(): string {
+    const en = "Clear";
+    const ru = "Сбросить";
+    const es = "Limpiar";
+    return pick(en, ru, es);
+  },
+  notesSearchNone(): string {
+    const en = "No notes match.";
+    const ru = "Подходящих заметок нет.";
+    const es = "Ninguna nota coincide.";
+    return pick(en, ru, es);
+  },
+  notesSearchLong(a0: string): string {
+    const en = "The search is too long: at most {0} characters.";
+    const ru = "Запрос слишком длинный: не больше {0} символов.";
+    const es = "La búsqueda es demasiado larga: como máximo {0} caracteres.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   playbackPlayer(): string {
     const en = "Recording";
     const ru = "Запись";
