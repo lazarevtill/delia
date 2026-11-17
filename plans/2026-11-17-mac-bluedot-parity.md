@@ -8,7 +8,7 @@
 
 - **Specs and fixtures first:** each feature's spec is on `main`, written for Windows with the Mac named where it differs. Port its pure rule to DeliaCore, replay the shared fixture in a Swift test, then take the area off `shared/fixtures/pending.json` in the same pull request (`python tools/delia.py check` says when a Mac test reads an area still listed).
 - **Strings:** the catalog already holds the Windows texts; add `mac` to a key's `platforms` when the Mac uses it, and add a key only where the Mac's words differ (as `note.trash` against Windows' `note.recycle`).
-- **Order:** the Mac has no summary engines yet (phase 3), no Ask anything or calendar (phase 4); the features that build on them wait for those phases. The rest can start now.
+- **Order:** a feature starts on the Mac once its Windows pull request is on `main` with its spec and fixtures; the table says which pull request that is. The Mac has no summary engines yet (phase 3), no Ask anything or calendar (phase 4); the features that build on them also wait for those phases.
 
 ## The features
 
@@ -16,8 +16,8 @@
 |---|---|---|
 | Custom note templates, a default template | [Summary](../docs/specs/summary.md) R19, R20; `summary/templates.json` | Needs the Mac's summary (phase 3) first. `templates.json` in the Mac data folder; a summary written with a user's template is `summary.json` version 2 (R10). Settings › Templates in SwiftUI. |
 | Delete a note | [Note file](../docs/specs/note.md) R17 | Done on the Mac (Move to Trash); nothing to port. |
-| Search and filters | [Search](../docs/specs/search.md) R1, R2; `search/search.json` | Port `found`, `words`, `fields`, `passes` to DeliaCore. A search field in the Notes sidebar (`.searchable`), the person and day filters in its menu; the person list needs the Mac's people (phase 4) for the person filter, the rest can start now. |
-| Speaker insights | [Speaker insights](../docs/specs/insights.md) R1, R2; `insights/insights.json` | Port `insights` to DeliaCore. A disclosure group under the transcript inspector, the timeline drawn with SwiftUI shapes. Can start now. |
+| Search and filters | [Search](../docs/specs/search.md) R1, R2; `search/search.json`, both landing with Windows Task 3 (pull request #102) | Once that is on `main`: port `found`, `words`, `fields`, `passes` to DeliaCore. A search field in the Notes sidebar (`.searchable`), the person and day filters in its menu; the person list needs the Mac's people (phase 4) for the person filter, the rest can start now. |
+| Speaker insights | [Speaker insights](../docs/specs/insights.md) R1, R2; `insights/insights.json`, both landing with Windows Task 4 | Once that is on `main`: port `insights` to DeliaCore. A disclosure group under the transcript inspector, the timeline drawn with SwiftUI shapes. |
 | Playback, a speaker's statements, clips | Windows Task 5 (spec lands with it) | AVPlayer over the note's kept audio (mixed with AVMutableComposition), rate 1 to 2, a line's time seeks. |
 | Marks and comments on lines | Windows Task 6 | `marks.json` beside the note, as on Windows. |
 | Filler words | Windows Task 7 | The same per-language list in `shared/config/`. |
@@ -30,7 +30,7 @@
 | Custom vocabulary | Windows Task 14 | FluidAudio's Parakeet: check whether it takes context biasing, else the same replacements. |
 | Ready notification | Windows Task 15 | UNUserNotificationCenter, asked for on first use. |
 | Video and screen recording | Windows Task 16 (own plan) | ScreenCaptureKit and AVAssetWriter. |
-| Spanish in the interface | The string catalog's `es` | The generated Swift accessors pick Spanish when the first preferred language is Spanish; check the menus and the island in Spanish. |
+| Spanish in the interface | The string catalog's `es`, landing with the Windows pull request that adds Spanish | That pull request teaches `tools/delialib/strings.py` a third language for all three generated accessors, the Swift one picking Spanish when the first preferred language is Spanish. Once it is on `main`: regenerate, then check the menus, Settings and the island in Spanish. |
 
 ## Done when
 
