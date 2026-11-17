@@ -2,6 +2,7 @@
 //! goes on the network. It fetches the model files of `shared/config/models.json`, and holds the wire rules of the
 //! summary engines (`summary`).
 
+pub mod calendar;
 mod download;
 mod manifest;
 pub mod summary;

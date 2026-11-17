@@ -953,6 +953,7 @@ dependencies = [
 name = "delia-net"
 version = "0.1.0"
 dependencies = [
+ "delia-core",
  "serde",
  "serde_json",
  "sha2 0.11.1",
