@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import DeliaCore
+import DeliaNotes
 import DeliaStore
 import Foundation
 import SwiftUI
@@ -505,6 +506,20 @@ import Testing
     #expect(!library.takeFocus("other") && library.focusMyNotes == draft.header.id)
     #expect(library.takeFocus(draft.header.id) && library.focusMyNotes == nil)
     #expect(!library.takeFocus(draft.header.id))
+}
+
+// spec: recording R2 R35: the runner numbers only the sources the note recorded, the microphone first, so the progress
+// names the source at that number: a recording of the computer's sound alone never says the microphone
+@MainActor @Test func theProgressNamesTheRecordedSourceBeingTranscribed() {
+    let token = RunToken(id: "1", generation: "g", languageRevision: 0)
+    func line(_ source: Int, _ recorded: [CaptureSource]) -> String {
+        progressText(RunProgress(token: token, sequence: 1, stage: .transcribing(source, 0), completed: 1, total: 2), recorded: recorded)
+    }
+    #expect(line(0, [.system]) == S.notesStageSystem("1", "2"))
+    #expect(line(0, [.system, .microphone]) == S.notesStageMicrophone("1", "2"), "in the runner's order, not the order they joined")
+    #expect(line(1, [.system, .microphone]) == S.notesStageSystem("1", "2"))
+    #expect(line(0, [.microphone]) == S.notesStageMicrophone("1", "2"))
+    #expect(progressText(nil, recorded: [.system]) == S.notesStatusProcessing())
 }
 
 // spec: note R11 recording R34: what the note page shows for a code is one plain sentence with at most one action,

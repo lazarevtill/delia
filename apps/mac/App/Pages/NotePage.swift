@@ -121,7 +121,7 @@ struct NotePage: View {
                     Text(S.noteWaitingSetup())
                 }
             } else if note.header.status == .processing {
-                ProgressLine(progress: runtime.transcription.progress)
+                ProgressLine(progress: runtime.transcription.progress, recorded: note.header.recorded)
             } else if note.header.status == .failed, let failure = note.body.error {
                 let shown = failureText(failure.code)
                 Text(shown.text)
@@ -258,16 +258,21 @@ func canExport(_ header: NoteHeader) -> Bool { header.status == .ready && !isDra
 
 struct ProgressLine: View {
     let progress: ProgressModel
-    var body: some View {
-        if let value = progress.value {
-            switch value.stage {
-            case .transcribing(let source, _):
-                Text(source == 0 ? S.notesStageMicrophone(String(value.completed), String(value.total)) : S.notesStageSystem(String(value.completed), String(value.total)))
-            case .diarizing: Text(S.notesStageSpeakers())
-            case .saving: Text(S.notesStageSaving())
-            default: Text(S.notesStatusProcessing())
-            }
-        } else { Text(S.notesStatusProcessing()) }
+    let recorded: [CaptureSource]
+    var body: some View { Text(progressText(progress.value, recorded: recorded)) }
+}
+
+/// The run's progress in words. `NoteRunner` numbers only the note's recorded sources, in `CaptureSource` order, so the
+/// source being transcribed is named from them: with the microphone off, source 0 is the computer's sound.
+func progressText(_ value: RunProgress?, recorded: [CaptureSource]) -> String {
+    guard let value else { return S.notesStatusProcessing() }
+    switch value.stage {
+    case .transcribing(let index, _):
+        let sources = CaptureSource.allCases.filter(recorded.contains), completed = String(value.completed), total = String(value.total)
+        return sources.indices.contains(index) && sources[index] == .system ? S.notesStageSystem(completed, total) : S.notesStageMicrophone(completed, total)
+    case .diarizing: return S.notesStageSpeakers()
+    case .saving: return S.notesStageSaving()
+    default: return S.notesStatusProcessing()
     }
 }
 
