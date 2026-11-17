@@ -387,8 +387,15 @@
         <label>{S.notesSearchFrom()} <input type="date" bind:value={fields.from} /></label>
         <label>{S.notesSearchTo()} <input type="date" bind:value={fields.to} /></label>
       </div>
-      {#if active(fields)}
-        <button type="button" class="clear" onclick={() => (fields = { ...EMPTY })}>{S.notesSearchClear()}</button>
+      {#if active(fields) || collectionFilter !== ""}
+        <button
+          type="button"
+          class="clear"
+          onclick={() => {
+            fields = { ...EMPTY };
+            collectionFilter = "";
+          }}>{S.notesSearchClear()}</button
+        >
       {/if}
       {#if tooLong(fields.query)}
         <p class="unreadable" role="status">{S.notesSearchLong(String(SEARCH.queryMaxChars))}</p>

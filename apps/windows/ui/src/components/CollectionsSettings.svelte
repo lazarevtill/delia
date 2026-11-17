@@ -164,7 +164,7 @@
       <p class="label">{S.settingsCollectionsRules()}</p>
       {#each rules[collection.id] ?? [] as rule, index (index)}
         <div class="row">
-          <select bind:value={rule.kind} aria-label={S.settingsCollectionsRules()} aria-disabled={busy}>
+          <select bind:value={rule.kind} aria-label={S.settingsCollectionsRules()} disabled={busy}>
             <option value="title">{S.settingsCollectionsRuleTitle()}</option>
             <option value="person">{S.settingsCollectionsRulePerson()}</option>
           </select>
@@ -172,7 +172,12 @@
           <button
             type="button"
             aria-disabled={busy}
-            onclick={() => (rules[collection.id] = (rules[collection.id] ?? []).filter((_, i) => i !== index))}
+            onclick={() => {
+              // While a save runs, the rules it took stay as they are.
+              if (!busy) {
+                rules[collection.id] = (rules[collection.id] ?? []).filter((_, i) => i !== index);
+              }
+            }}
             >{S.settingsCollectionsRuleRemove()}</button
           >
         </div>
@@ -181,7 +186,11 @@
         <button
           type="button"
           aria-disabled={busy}
-          onclick={() => (rules[collection.id] = [...(rules[collection.id] ?? []), { kind: "title", text: "" }])}
+          onclick={() => {
+            if (!busy) {
+              rules[collection.id] = [...(rules[collection.id] ?? []), { kind: "title", text: "" }];
+            }
+          }}
           >{S.settingsCollectionsRuleAdd()}</button
         >
         <button
