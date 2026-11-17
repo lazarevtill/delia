@@ -110,11 +110,13 @@ public final class MicrophoneWatch: @unchecked Sendable {
         refresh()
     }
     /// The server restarted: its processes are gone, and any listener may be, the restart's own too. Each is removed,
-    /// whether it is still there or not, and listened to again, so none is ever doubled.
+    /// whether it is still there or not, and listened to again, so none is ever doubled. A removal the server does not
+    /// confirm may leave its listener registered, so listening again could double it: the watch ends as a refused one.
     private func restarted() {
         guard !stopped else { return }
-        teardown()
-        removed(audio.unlisten(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyServiceRestarted, restartListener), restartListener)
+        let cleared = teardown()
+        let status = audio.unlisten(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyServiceRestarted, restartListener)
+        guard removed(status, restartListener), cleared else { return refused(HALFailure(status: status == noErr ? kAudioHardwareUnspecifiedError : status)) }
         listeningRestart = false
         start()
     }
@@ -157,11 +159,15 @@ public final class MicrophoneWatch: @unchecked Sendable {
         end()
         changed(nil)
     }
-    /// Removes the list's and the processes' listeners.
-    private func teardown() {
-        if listeningList { removed(audio.unlisten(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList, listChanged), listChanged) }
-        for process in named.keys { removed(audio.unlisten(process, kAudioProcessPropertyIsRunningInput, inputChanged), inputChanged) }
+    /// Removes the list's and the processes' listeners; whether the server confirmed every removal.
+    @discardableResult private func teardown() -> Bool {
+        var confirmed = true
+        if listeningList {
+            confirmed = removed(audio.unlisten(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList, listChanged), listChanged)
+        }
+        for process in named.keys { confirmed = removed(audio.unlisten(process, kAudioProcessPropertyIsRunningInput, inputChanged), inputChanged) && confirmed }
         named = [:]; unnamed = []; listeningList = false
+        return confirmed
     }
     private func end() {
         guard !stopped else { return }
@@ -170,11 +176,12 @@ public final class MicrophoneWatch: @unchecked Sendable {
         if listeningRestart { removed(audio.unlisten(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyServiceRestarted, restartListener), restartListener) }
         listeningRestart = false
     }
-    /// A listener the server may still call, its removal not confirmed, is kept alive for good, so the call never
-    /// reaches freed memory; it only wakes a watch that is gone. One on a vanished object is gone with it.
-    private func removed(_ status: OSStatus, _ listener: ProcessListener) {
-        guard status != noErr, status != kAudioHardwareBadObjectError else { return }
+    /// Whether the removal is confirmed: done, or the listener or its object no longer there. A listener the server may
+    /// still call is kept alive for good, so the call never reaches freed memory; it only wakes a watch that is gone.
+    @discardableResult private func removed(_ status: OSStatus, _ listener: ProcessListener) -> Bool {
+        guard status != noErr, status != kAudioHardwareBadObjectError else { return true }
         log.error("meeting-detection-unlisten-failed \(status, privacy: .public)")
         _ = Unmanaged.passRetained(listener)
+        return false
     }
 }

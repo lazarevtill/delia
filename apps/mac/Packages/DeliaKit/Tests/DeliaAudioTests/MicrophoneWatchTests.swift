@@ -217,3 +217,20 @@ private let restarted = kAudioHardwarePropertyServiceRestarted
     watch.stop(); settle(watch)
     #expect(fake.listened.isEmpty)
 }
+
+// A listener the server keeps over a restart but will not remove may still be registered, so listening again would
+// double it: the watch ends as a refused one instead, telling nil once, and a later restart wakes nothing.
+// spec: detection R7
+@Test func aRestartWhoseListenersCannotBeRemovedEndsTheWatch() {
+    let fake = FakeProcesses(), told = Told()
+    fake.set([10], names: [10: ("us.zoom.xos", 100)], input: [10])
+    let watch = MicrophoneWatch(audio: fake, own: 1) { told.append($0) }
+    settle(watch)
+    fake.failRemoval(system, kAudioHardwareUnspecifiedError)
+    fake.set([20], names: [20: ("us.zoom.xos", 100)], input: [20])
+    fake.restart(); settle(watch)
+    #expect(told.all == [["us.zoom.xos"], nil])
+    #expect(fake.listened == [system, system], "the server's own listeners stay as they were, never doubled, and no process is listened to")
+    fake.restart(); settle(watch)
+    #expect(told.all.count == 2 && fake.listened == [system, system])
+}
