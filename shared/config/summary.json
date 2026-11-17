@@ -20,6 +20,7 @@
   "detailChars": 500,
   "requestSeconds": 600,
   "maxAnswerBytes": 4194304,
+  "mailto": {"maxChars": 2000, "subjectLabels": ["subject", "тема", "asunto"]},
   "customTemplates": {"maxTemplates": 50, "maxNameChars": 60, "maxInstructionsChars": 8000},
   "check": {"system": "Answer with exactly one word.", "user": "Reply with the word OK."},
   "prompt": {

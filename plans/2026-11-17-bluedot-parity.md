@@ -67,7 +67,7 @@ Not applicable to a local app with no account: the meeting bot (a design non-goa
 13. **Collections:** the user's collections in `collections.json`; a note belongs to at most one; the list filters by collection; rules (title contains, a person's email domain or address) put a new note in a collection, first match wins; a collection may name its template.
 14. **Custom vocabulary:** terms the user adds; sherpa-onnx's hotwords if the Parakeet TDT decoder takes them, else replacements applied to the final transcript (heard → written), decided by a spike written to `_prive/`.
 15. **Ready notification:** a Windows notification when a note is ready, opening it on a click; a setting.
-16. **Video:** its own plan: screen or window capture with Windows.Graphics.Capture, encoding with Media Foundation, kept under the retention budget, shown beside the transcript.
+16. **Video:** its own plan, `plans/2026-11-17-video-recording.md`: screen or window capture with Windows.Graphics.Capture, encoding with Media Foundation, kept under the retention budget, shown beside the transcript.
 
 ## Review focus
 
