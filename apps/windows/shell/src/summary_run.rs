@@ -124,6 +124,11 @@ struct Run {
 }
 
 static RUNS: LazyLock<Mutex<HashMap<String, Run>>> = LazyLock::new(Mutex::default);
+/// Note R17: whether a run of the note goes on, so the note is not moved away under it.
+pub(crate) fn running(id: &str) -> bool {
+    RUNS.lock().unwrap().contains_key(id)
+}
+
 /// R14: why a note's last run wrote nothing, until its next run starts; memory only.
 static FAILED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
 

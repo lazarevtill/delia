@@ -998,6 +998,21 @@ export const S = {
     const ru = "{0} %";
     return fill(pick(en, ru), [a0]);
   },
+  noteTrashRecording(): string {
+    const en = "Stop the recording first.";
+    const ru = "Сначала остановите запись.";
+    return pick(en, ru);
+  },
+  noteTrashWriting(): string {
+    const en = "Wait until Delia finishes writing it.";
+    const ru = "Подождите, пока Delia её допишет.";
+    return pick(en, ru);
+  },
+  noteCancel(): string {
+    const en = "Cancel";
+    const ru = "Отменить";
+    return pick(en, ru);
+  },
   islandOpen(): string {
     const en = "Open note";
     const ru = "Открыть заметку";
@@ -1456,6 +1471,31 @@ export const S = {
   briefMeeting(): string {
     const en = "Meeting";
     const ru = "Встреча";
+    return pick(en, ru);
+  },
+  noteRecycle(): string {
+    const en = "Move to Recycle Bin";
+    const ru = "Переместить в корзину";
+    return pick(en, ru);
+  },
+  noteRecycleAsk(a0: string): string {
+    const en = "Move “{0}” to the Recycle Bin?";
+    const ru = "Переместить «{0}» в корзину?";
+    return fill(pick(en, ru), [a0]);
+  },
+  noteRecycleDetail(): string {
+    const en = "Its recording goes too; you can get it back from the Recycle Bin.";
+    const ru = "Запись звонка тоже переместится; заметку можно вернуть из корзины.";
+    return pick(en, ru);
+  },
+  noteRecycleFailed(): string {
+    const en = "Delia couldn't move this note to the Recycle Bin; nothing was deleted.";
+    const ru = "Delia не смогла переместить эту заметку в корзину; ничего не удалено.";
+    return pick(en, ru);
+  },
+  noteRecycleSummary(): string {
+    const en = "Wait until its summary is written.";
+    const ru = "Подождите, пока допишется резюме.";
     return pick(en, ru);
   },
 };
