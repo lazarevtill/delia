@@ -1,0 +1,85 @@
+{
+  "rules": [
+    "R12"
+  ],
+  "cases": [
+    {
+      "name": "same-host-new-path",
+      "before": "https://api.anthropic.com",
+      "text": " https://API.anthropic.com/v1/ ",
+      "expected": {
+        "base": "https://API.anthropic.com/v1",
+        "dropKey": false
+      }
+    },
+    {
+      "name": "other-host",
+      "before": "https://api.anthropic.com",
+      "text": "https://llm.example.org/anthropic",
+      "expected": {
+        "base": "https://llm.example.org/anthropic",
+        "dropKey": true
+      }
+    },
+    {
+      "name": "port-is-not-the-host",
+      "before": "http://localhost:11434/v1",
+      "text": "http://localhost:8080/v1",
+      "expected": {
+        "base": "http://localhost:8080/v1",
+        "dropKey": false
+      }
+    },
+    {
+      "name": "emptied",
+      "before": "https://api.openai.com/v1",
+      "text": "   ",
+      "expected": {
+        "base": "",
+        "dropKey": true
+      }
+    },
+    {
+      "name": "from-empty",
+      "before": "",
+      "text": "http://127.0.0.1:4000/v1",
+      "expected": {
+        "base": "http://127.0.0.1:4000/v1",
+        "dropKey": true
+      }
+    },
+    {
+      "name": "empty-to-empty",
+      "before": "",
+      "text": "",
+      "expected": {
+        "base": "",
+        "dropKey": false
+      }
+    },
+    {
+      "name": "refused-insecure",
+      "before": "https://api.openai.com/v1",
+      "text": "http://api.openai.com/v1",
+      "expected": {
+        "error": "insecure"
+      }
+    },
+    {
+      "name": "refused-userinfo",
+      "before": "https://api.openai.com/v1",
+      "text": "https://u:p@api.openai.com/v1",
+      "expected": {
+        "error": "userinfo"
+      }
+    },
+    {
+      "name": "refused-query",
+      "before": "https://api.openai.com/v1",
+      "text": "https://api.openai.com/v1?x=1",
+      "expected": {
+        "error": "query"
+      }
+    }
+  ]
+}

@@ -9,7 +9,7 @@ use crate::strings::s;
 use delia_core::log::log;
 use delia_net::summary::{
     AnthropicConfig, Failure, Protocol, SendError, SendLimits, UrlError, WireRequest, answer,
-    anthropic_request, base_url, host, openai_request, send,
+    anthropic_request, base_url, edited_base, host, openai_request, send,
 };
 use delia_store::settings::{EngineChoice, Settings, save_settings};
 use serde::{Deserialize, Serialize};
@@ -192,11 +192,7 @@ pub(crate) fn edited(
     model: &str,
 ) -> Result<(Settings, bool), String> {
     let before = engine(settings, id)?;
-    let base = match base.trim() {
-        "" => String::new(),
-        text => base_url(text).map_err(url_words)?,
-    };
-    let drop_key = host(&before.base) != host(&base);
+    let (base, drop_key) = edited_base(&before.base, base).map_err(url_words)?;
     let mut changed = settings.clone();
     changed.summary_engines.insert(
         before.preset.id.clone(),

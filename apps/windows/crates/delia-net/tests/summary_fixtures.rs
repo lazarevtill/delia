@@ -2,7 +2,8 @@
 // Replays shared/fixtures/summary/url.json and protocol.json through the wire rules of delia-net.
 
 use delia_net::summary::{
-    AnthropicConfig, Failure, Protocol, answer, anthropic_request, base_url, openai_request,
+    AnthropicConfig, Failure, Protocol, answer, anthropic_request, base_url, edited_base,
+    openai_request,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -34,6 +35,33 @@ fn every_base_url_case_is_taken_or_refused_as_the_fixture_says() {
                 Err(text(&expected["error"])),
                 "{}",
                 case["text"]
+            ),
+        }
+    }
+}
+
+// spec: summary R12
+#[test]
+fn every_engine_edit_case_keeps_or_drops_the_key_as_the_fixture_says() {
+    let cases = fixture("engine.json")["cases"].as_array().unwrap().clone();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let name = text(&case["name"]);
+        let got = edited_base(text(&case["before"]), text(&case["text"]));
+        let expected = &case["expected"];
+        match expected.get("base") {
+            Some(base) => assert_eq!(
+                got,
+                Ok((
+                    text(base).to_string(),
+                    expected["dropKey"].as_bool().unwrap()
+                )),
+                "{name}"
+            ),
+            None => assert_eq!(
+                got.map_err(|e| e.code()),
+                Err(text(&expected["error"])),
+                "{name}"
             ),
         }
     }
