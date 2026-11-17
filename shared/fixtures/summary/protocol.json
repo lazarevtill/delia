@@ -605,6 +605,31 @@
         "error": "refused",
         "detail": null
       }
+    },
+    {
+      "name": "openai-length-without-content",
+      "protocol": "openai",
+      "status": 200,
+      "key": null,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "role": "assistant",
+              "content": null
+            },
+            "finish_reason": "length"
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "cut",
+        "detail": null
+      }
     }
   ]
 }

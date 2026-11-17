@@ -249,6 +249,7 @@ pub fn answer(
             let Some(text) = choice["message"]["content"].as_str() else {
                 return match choice["finish_reason"].as_str() {
                     Some("content_filter") => Err(fail("refused")),
+                    Some("length") => Err(fail("cut")),
                     _ => Err(fail("invalid")),
                 };
             };
