@@ -2024,4 +2024,16 @@ export const S = {
     const es = "La búsqueda es demasiado larga: como máximo {0} caracteres.";
     return fill(pick(en, ru, es), [a0]);
   },
+  summaryOpenMail(): string {
+    const en = "Open in mail app";
+    const ru = "Открыть в почте";
+    const es = "Abrir en el correo";
+    return pick(en, ru, es);
+  },
+  summaryOpenMailLong(): string {
+    const en = "The email is too long for a mail link: its text is on the clipboard to paste.";
+    const ru = "Письмо слишком длинное для почтовой ссылки: его текст скопирован, вставьте его.";
+    const es = "El correo es demasiado largo para un enlace: su texto está en el portapapeles para pegarlo.";
+    return pick(en, ru, es);
+  },
 };
