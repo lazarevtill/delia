@@ -8,7 +8,7 @@ use crate::island::Offer;
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::system::open_uri;
-use delia_core::calendar::{Event, choose, heads_up};
+use delia_core::calendar::{Event, choose, next_heads_up, spend_heads_up};
 use delia_core::log::log;
 use delia_net::Http;
 use delia_net::calendar::EventLimits;
@@ -648,27 +648,13 @@ pub(crate) fn heads_up_ms() -> u32 {
     u32::try_from(config().heads_up_minutes * 60_000).unwrap_or(u32::MAX)
 }
 
-/// R3, R12: the heads-up due at `now_ms`, the soonest event's; every event due is spent, so none comes twice.
+/// R12: the pill's offer for the heads-up due at `now_ms`, if any.
 fn due_heads_up(inner: &mut Inner, now_ms: i64, ahead_ms: i64) -> Option<Offer> {
-    let due: Vec<(String, String)> = heads_up(&inner.events, now_ms, ahead_ms, &inner.warned)
-        .into_iter()
-        .map(|e| (e.id.clone(), e.title.clone()))
-        .collect();
-    inner.warned.extend(due.iter().map(|(id, _)| id.clone()));
-    due.into_iter().next().map(|(id, title)| Offer::Event {
-        id,
-        line: s::calendar_heads_up(&title),
+    let Inner { events, warned, .. } = inner;
+    spend_heads_up(events, now_ms, ahead_ms, warned).map(|e| Offer::Event {
+        id: e.id.clone(),
+        line: s::calendar_heads_up(&e.title),
     })
-}
-
-/// R12: when the next heads-up is due after `now_ms`, if any.
-fn next_heads_up(events: &[Event], now_ms: i64, ahead_ms: i64, warned: &[String]) -> Option<i64> {
-    events
-        .iter()
-        .filter(|e| !warned.contains(&e.id))
-        .map(|e| e.start_ms - ahead_ms)
-        .filter(|at| *at > now_ms)
-        .min()
 }
 
 /// R12: the heads-up's Record: a recording of that event, off the main thread; one refused says why.

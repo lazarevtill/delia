@@ -151,6 +151,34 @@ pub fn heads_up<'a>(
     due
 }
 
+/// R12: the heads-up due at `now_ms`: the soonest of the events R3 gives, every one of them spent into `warned`, so
+/// none comes twice.
+pub fn spend_heads_up<'a>(
+    events: &'a [Event],
+    now_ms: i64,
+    ahead_ms: i64,
+    warned: &mut Vec<String>,
+) -> Option<&'a Event> {
+    let due = heads_up(events, now_ms, ahead_ms, warned);
+    warned.extend(due.iter().map(|e| e.id.clone()));
+    due.first().copied()
+}
+
+/// R12: when the next heads-up is due after `now_ms`: the earliest `start − ahead` after it of an event not warned of.
+pub fn next_heads_up(
+    events: &[Event],
+    now_ms: i64,
+    ahead_ms: i64,
+    warned: &[String],
+) -> Option<i64> {
+    events
+        .iter()
+        .filter(|e| !warned.contains(&e.id))
+        .map(|e| e.start_ms - ahead_ms)
+        .filter(|at| *at > now_ms)
+        .min()
+}
+
 /// R4: the title a recording takes from its event: the event's, only while the recording still has the title Record
 /// gave it (`given`); a title the user typed, before or while the event was looked up, stays.
 pub fn titled<'a>(current: &str, given: &str, event_title: &'a str) -> Option<&'a str> {
