@@ -39,7 +39,6 @@
     "quietWindowSeconds": 0.1,
     "cutSearchSeconds": 8
   },
-  "retentionBytes": 2147483648,
   "diarizerAccepted": true,
   "measurement": {
     "captureSeconds": 3600,

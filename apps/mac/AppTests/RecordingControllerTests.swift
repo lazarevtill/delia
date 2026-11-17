@@ -2,6 +2,7 @@
 import CoreAudio
 import DeliaAudioRT
 import DeliaCore
+@testable import DeliaNotes
 import DeliaStore
 import Foundation
 import Testing
@@ -60,6 +61,25 @@ func soundingStart(_ ring: PacketRing) -> @Sendable (AudioObjectID, AudioDeviceI
     #expect(try await store.load("4").header.status == .processing)
     #expect(!FileManager.default.fileExists(atPath: try store.folder("3").appending(path: "mic.wav").path))
     #expect(FileManager.default.fileExists(atPath: blocked.appending(path: "mic.wav").path))
+}
+
+// spec: recording R31: the sweep after a run's ready save keeps launch's budget, `audioRetentionBytes`, so neither
+// lets the kept audio grow back to another
+@MainActor @Test func aRunSweepsToTheBudgetLaunchSweepsTo() throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let config = try controllerConfig(retentionBudget: 1)
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared/config")
+    func data(_ name: String) throws -> Data { try Data(contentsOf: shared.appending(path: name)) }
+    func json<T: Decodable>(_ name: String) throws -> T { try JSONDecoder().decode(T.self, from: data(name)) }
+    let steps: ModelStepConfig = try json("model-steps-mac.json")
+    let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
+        settings: json("transcription-mac.json"), speech: data("speech.json"), manifestData: data("models-mac.json"),
+        transfer: json("net.json"), storage: json("storage.json"), steps: steps.steps,
+        recording: RecordingController(store: store, config: config, name: "test"),
+        setup: SetupController(dir: dir, config: json("setup.json"), modelSteps: steps.steps), reconcileModels: false)
+    #expect(transcription.coordinator.budget == 1)
 }
 
 // spec: note R6 recording R22
