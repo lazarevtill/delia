@@ -2,7 +2,7 @@
 // Replays shared/fixtures/calendar/time.json and rules.json through the calendar rules.
 
 use delia_core::calendar::{
-    Event, choose, heads_up, next_heads_up, parse_time, spend_heads_up, titled,
+    Event, choose, heads_up, next_heads_up, parse_time, spend_heads_up, taken, titled,
 };
 use serde_json::Value;
 
@@ -51,6 +51,22 @@ fn choice_fixtures_match() {
         let lead = case["leadMinutes"].as_i64().unwrap() * 60_000;
         let chosen = choose(&events, case["nowMs"].as_i64().unwrap(), lead).map(|e| e.id.as_str());
         assert_eq!(chosen, case["chosen"].as_str(), "{name}");
+    }
+}
+
+// spec: calendar R10
+#[test]
+fn recording_fixtures_match() {
+    let fixture = fixture(include_str!(
+        "../../../../../shared/fixtures/calendar/recording.json"
+    ));
+    let events = events(&fixture["events"]);
+    let lead = fixture["leadMinutes"].as_i64().unwrap() * 60_000;
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let now = case["nowMs"].as_i64().unwrap();
+        let got = taken(&events, case["named"].as_str(), now, lead).map(|e| e.id.as_str());
+        assert_eq!(got, case["taken"].as_str(), "{name}");
     }
 }
 

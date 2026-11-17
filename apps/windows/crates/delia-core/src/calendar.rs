@@ -1,5 +1,5 @@
 // Spec: docs/specs/calendar.md
-//! The calendar's pure rules (R1 to R4, R8): reading an event's time and writing a read's, the event a recording
+//! The calendar's pure rules (R1 to R4, R8, R10): reading an event's time and writing a read's, the event a recording
 //! takes, which events get a heads-up, and when a recording takes the event's title.
 
 /// A timed event the user goes to, as read from a calendar (R1).
@@ -177,6 +177,19 @@ pub fn next_heads_up(
         .map(|e| e.start_ms - ahead_ms)
         .filter(|at| *at > now_ms)
         .min()
+}
+
+/// R10: the event a recording takes: the one `named`, while it is among `events`; with none named, the one R2 chooses.
+pub fn taken<'a>(
+    events: &'a [Event],
+    named: Option<&str>,
+    now_ms: i64,
+    lead_ms: i64,
+) -> Option<&'a Event> {
+    match named {
+        Some(id) => events.iter().find(|e| e.id == id),
+        None => choose(events, now_ms, lead_ms),
+    }
 }
 
 /// R4: the title a recording takes from its event: the event's, only while the recording still has the title Record
