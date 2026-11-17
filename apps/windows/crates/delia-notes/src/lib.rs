@@ -88,6 +88,12 @@ pub enum ActionError {
     SaveFailed(String),
 }
 
+/// What the notes open with: the audio budget (R31) and the user's vocabulary (vocabulary R3).
+struct Opening {
+    retention_bytes: u64,
+    vocabulary: Vec<(String, String)>,
+}
+
 /// Note R17: why a note was not moved to the Recycle Bin.
 #[derive(Debug)]
 pub enum TrashError {
@@ -609,8 +615,10 @@ impl Notes {
             engines,
             power,
             labels,
-            retention_bytes,
-            vocabulary,
+            Opening {
+                retention_bytes,
+                vocabulary,
+            },
             emit,
             Recorder::start,
         )
@@ -622,11 +630,14 @@ impl Notes {
         engines: Arc<dyn Engines>,
         power: Arc<dyn Power>,
         labels: Labels,
-        retention_bytes: u64,
-        vocabulary: Vec<(String, String)>,
+        opening: Opening,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
         open: Open,
     ) -> Notes {
+        let Opening {
+            retention_bytes,
+            vocabulary,
+        } = opening;
         let listing = store.list();
         if let Some(e) = &listing.folder_error {
             log("could not read the notes folder", &[("error", e)]);
@@ -1352,8 +1363,9 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::{
-        ActionError, Begun, Decoder, Engines, Held, Labels, Live, Notes, Open, Power, Recorder,
-        SpeechEngines, StartError, TrashError, add_live_line, opened_sources, pin_stop, runner,
+        ActionError, Begun, Decoder, Engines, Held, Labels, Live, Notes, Open, Opening, Power,
+        Recorder, SpeechEngines, StartError, TrashError, add_live_line, opened_sources, pin_stop,
+        runner,
     };
     use delia_audio::{TrackStatus, WavWriter};
     use delia_core::note::{CaptureWarning, Language, Line, Note, NoteStatus, SourceKind};
@@ -1633,8 +1645,10 @@ mod tests {
                 person: "Person {0}".into(),
                 others: "Others".into(),
             },
-            u64::MAX,
-            Vec::new(),
+            Opening {
+                retention_bytes: u64::MAX,
+                vocabulary: Vec::new(),
+            },
             Arc::new(|_| ()),
             open,
         );

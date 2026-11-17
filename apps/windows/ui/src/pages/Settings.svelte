@@ -348,6 +348,8 @@
 </section>
 <section>
   <VocabularySettings />
+</section>
+<section>
   <CollectionsSettings />
 </section>
 <section>
