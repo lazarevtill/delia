@@ -310,9 +310,12 @@ fn decode(
 
 /// R31: the finished notes' audio stays while the total is under the budget; the oldest is swept until it is, and
 /// the app hears of each, which loses Re-transcribe (R32). A failed sweep keeps the audio and changes nothing (R8).
-fn keep_or_sweep(inner: &Inner) -> std::io::Result<()> {
+pub(crate) fn keep_or_sweep(inner: &Inner) -> std::io::Result<()> {
     let notes = inner.headers();
-    crate::sweep_audio(&inner.store, &notes, inner.retention_bytes, |id| {
+    let (budget, keep_days) = *inner.retention.lock().unwrap();
+    // R43: a note that started more than the days kept ago loses its audio, whatever the budget.
+    let before_ms = keep_days.map(|days| delia_store::now_ms() - i64::from(days) * 86_400_000);
+    crate::sweep_audio(&inner.store, &notes, budget, before_ms, |id| {
         (inner.emit)(crate::NotesEvent::Changed(id.to_string()))
     })
 }

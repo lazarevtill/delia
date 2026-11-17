@@ -1017,6 +1017,7 @@ fn audio_past_the_budget_is_swept_oldest_first() {
         &NoteStore::at(root.clone()).unwrap(),
         &listing.notes,
         1,
+        None,
         |_| (),
     )
     .unwrap();
@@ -1048,6 +1049,7 @@ fn audio_past_the_budget_is_swept_oldest_first() {
         &NoteStore::at(root.clone()).unwrap(),
         &listing.notes,
         u64::MAX,
+        None,
         |_| (),
     )
     .unwrap();
@@ -1369,7 +1371,7 @@ fn the_budget_counts_only_finished_notes_audio() {
     let budget = std::fs::metadata(&ready_mic).unwrap().len();
 
     let listing = store.list();
-    delia_notes::sweep_audio(&store, &listing.notes, budget, |_| ()).unwrap();
+    delia_notes::sweep_audio(&store, &listing.notes, budget, None, |_| ()).unwrap();
     assert!(
         ready_mic.exists(),
         "the ready note's audio fits the budget; the failed note's is not counted"
