@@ -95,8 +95,12 @@ def limits(config=CONFIG):
     try:
         t, b = read(config / "transcription-mac.json"), read(config / "transcription-bench-mac.json")
         s, c, speech = read(config / "sherpa-diarizer-mac.json"), read(config / "mac-capture-checks.json"), read(config / "speech.json")
-        # The diarizer's gates, which apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/SherpaGateTests.swift reads too.
+        # The diarizer's gates, which apps/mac/Packages/DeliaKit/Tests/DeliaSpeechTests/SherpaGateTests.swift reads and
+        # checks the same way: each share a number in 0...1, the people a positive whole number an Int holds, 4.0 read as
+        # 4 as Swift's JSONDecoder reads it; never a boolean, a string or a fraction.
         g = t["diarizerGates"]
+        people = g["meetingPeople"]
+        people = int(people) if type(people) is float and people.is_integer() else people
         return dict(
             variant=t["variant"], diarizerSet=t["diarizerSet"], diarizerAccepted=t["diarizerAccepted"], printFingerprint=t["fingerprint"],
             sherpaVersion=s["version"], partSeconds=t["diarization"]["partSeconds"], linkSimilarity=t["diarization"]["linkSimilarity"],
@@ -105,8 +109,8 @@ def limits(config=CONFIG):
             stopLimitMs=b["stopLimitMs"], quietSeconds=b["quietSeconds"], quietWakeups=b["quietMaximumWakeups"],
             quietCpuSeconds=b["quietMaximumCpuSeconds"], openSeconds=b["scaleOpenTargetSeconds"], uncertainty=b["maximumUncertaintyWhPerHour"],
             regression=b["regressionAllowance"], headers=c["scaleNotes"], listSeconds=c["scaleSeconds"], energyRuns=speech["energy"]["runs"],
-            twoVoicesCorrect=g["twoVoicesCorrect"], meetingCorrect=g["meetingCorrect"], meetingPeople=g["meetingPeople"],
-            crossPartsCorrect=g["crossPartsCorrect"])
+            twoVoicesCorrect=number(g["twoVoicesCorrect"], 0, 1), meetingCorrect=number(g["meetingCorrect"], 0, 1),
+            meetingPeople=integer(people, 1, 2 ** 63 - 1), crossPartsCorrect=number(g["crossPartsCorrect"], 0, 1))
     except (OSError, KeyError, TypeError, ValueError) as e:
         raise EvidenceError("config") from e
 

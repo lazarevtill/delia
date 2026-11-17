@@ -249,6 +249,33 @@ class TranscriptionEvidence(unittest.TestCase):
             with self.assertRaises(EvidenceError, msg=kind):
                 evidence.metrics(kind, below, tight, lambda _: False)
 
+    # The same cases as SherpaGateTests.swift's theDiarizerGatesMustBeSharesAndAWholePositivePeopleCount, as JSON text.
+    MALFORMED_GATES = [("twoVoicesCorrect", "-1"), ("meetingCorrect", "1.01"), ("crossPartsCorrect", "true"), ("twoVoicesCorrect", '"0.9"'),
+                       ("meetingCorrect", "1e999"), ("crossPartsCorrect", "null"), ("meetingPeople", "4.5"), ("meetingPeople", "0"),
+                       ("meetingPeople", "-4"), ("meetingPeople", "true"), ("meetingPeople", '"4"'), ("meetingPeople", "9223372036854775808")]
+
+    # spec: recording R33
+    def test_malformed_diarizer_gates_are_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp)
+            for name in ("transcription-bench-mac.json", "sherpa-diarizer-mac.json", "mac-capture-checks.json", "speech.json"):
+                (config / name).write_bytes((evidence.CONFIG / name).read_bytes())
+            rest = {k: v for k, v in evidence.read(evidence.CONFIG / "transcription-mac.json").items() if k != "diarizerGates"}
+
+            def limits(**raw):
+                gates = {"twoVoicesCorrect": "0.9", "meetingCorrect": "0.8", "meetingPeople": "4", "crossPartsCorrect": "0.85", **raw}
+                text = json.dumps(rest)[:-1] + ', "diarizerGates": {' + ", ".join(f'"{k}": {v}' for k, v in gates.items()) + "}}"
+                (config / "transcription-mac.json").write_text(text)
+                return evidence.limits(config)
+
+            self.assertEqual(limits()["meetingPeople"], 4)
+            edges = limits(meetingPeople="4.0", twoVoicesCorrect="0", crossPartsCorrect="1")
+            self.assertEqual((edges["meetingPeople"], type(edges["meetingPeople"]), edges["twoVoicesCorrect"], edges["crossPartsCorrect"]), (4, int, 0, 1))
+            for key, value in self.MALFORMED_GATES:
+                with self.assertRaises(EvidenceError, msg=f"{key}: {value}") as caught:
+                    limits(**{key: value})
+                self.assertEqual(caught.exception.args[0], "config")
+
     def test_only_the_ruled_boundary_count_can_be_an_accepted_limitation(self):
         bad = self.mutated("real-boundary", persons=7)
         self.rejects(bad, "speaker-count")

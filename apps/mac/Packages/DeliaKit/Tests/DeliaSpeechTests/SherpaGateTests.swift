@@ -141,10 +141,40 @@ private func transcriptionConfig() throws -> [String: Any] {
     try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: checkout.appending(path: "shared/config/transcription-mac.json"))) as? [String: Any])
 }
 
-/// One of the diarizer's gates, `diarizerGates` of `shared/config/transcription-mac.json`, which the evidence check
-/// (`tools/delialib/transcription_evidence.py`) reads too.
-private func gate(_ name: String) throws -> Double {
-    try #require((try transcriptionConfig()["diarizerGates"] as? [String: Any])?[name] as? Double, "diarizerGates.\(name)")
+enum GateConfigError: Error { case invalid }
+
+/// The diarizer's gates, `diarizerGates` of `shared/config/transcription-mac.json`, which the evidence check
+/// (`tools/delialib/transcription_evidence.py`) reads and checks the same way: each share a number in 0...1, the people a
+/// positive whole number an `Int` holds (4.0 is 4); never a boolean, a string or a fraction, which the decoder refuses.
+struct DiarizerGates: Decodable, Equatable {
+    let twoVoicesCorrect, meetingCorrect, crossPartsCorrect: Double, meetingPeople: Int
+    static func read(_ json: Data) throws -> DiarizerGates {
+        struct File: Decodable { let diarizerGates: DiarizerGates }
+        let g = try JSONDecoder().decode(File.self, from: json).diarizerGates
+        guard [g.twoVoicesCorrect, g.meetingCorrect, g.crossPartsCorrect].allSatisfy({ (0...1).contains($0) }), g.meetingPeople > 0 else {
+            throw GateConfigError.invalid
+        }
+        return g
+    }
+}
+private func gates() throws -> DiarizerGates {
+    try DiarizerGates.read(Data(contentsOf: checkout.appending(path: "shared/config/transcription-mac.json")))
+}
+
+// spec: recording R33: the gates are checked as the evidence check checks them (tools/tests/test_transcription_evidence.py
+// test_malformed_diarizer_gates_are_refused, the same cases): shares in 0...1, the people a positive whole number
+@Test func theDiarizerGatesMustBeSharesAndAWholePositivePeopleCount() throws {
+    func read(_ raw: [String: String] = [:]) throws -> DiarizerGates {
+        let gates = ["twoVoicesCorrect": "0.9", "meetingCorrect": "0.8", "meetingPeople": "4", "crossPartsCorrect": "0.85"].merging(raw) { $1 }
+        return try DiarizerGates.read(Data(("{\"diarizerGates\": {" + gates.map { "\"\($0)\": \($1)" }.joined(separator: ", ") + "}}").utf8))
+    }
+    #expect(try gates() == read(), "the shared configuration holds these gates")
+    let edges = try read(["meetingPeople": "4.0", "twoVoicesCorrect": "0", "crossPartsCorrect": "1"])
+    #expect(edges.meetingPeople == 4 && edges.twoVoicesCorrect == 0 && edges.crossPartsCorrect == 1)
+    let malformed = [("twoVoicesCorrect", "-1"), ("meetingCorrect", "1.01"), ("crossPartsCorrect", "true"), ("twoVoicesCorrect", "\"0.9\""),
+                     ("meetingCorrect", "1e999"), ("crossPartsCorrect", "null"), ("meetingPeople", "4.5"), ("meetingPeople", "0"),
+                     ("meetingPeople", "-4"), ("meetingPeople", "true"), ("meetingPeople", "\"4\""), ("meetingPeople", "9223372036854775808")]
+    for (key, value) in malformed { #expect(throws: (any Error).self, "\(key): \(value)") { try read([key: value]) } }
 }
 
 /// The configured engine, its `diarization` object changed by `changes`.
@@ -250,7 +280,7 @@ func linkVerdict(_ turns: [VoiceTurn], spans: [(speaker: String, start: Double, 
 
 // spec: voice-prints R6
 @Test func anyRussianTimeOnAnEnglishPersonFailsTheLinkGate() throws {
-    let correct = try gate("crossPartsCorrect")
+    let correct = try gates().crossPartsCorrect
     let spans = [(speaker: "6930", start: 0.0, end: 10.0), ("1320", 11, 20), ("ru", 21, 30)]
     let good = [VoiceTurn(speaker: "P", start: 0, end: 10), VoiceTurn(speaker: "Q", start: 11, end: 20), VoiceTurn(speaker: "R", start: 21, end: 30)]
     #expect(linkVerdict(good, spans: spans).passes(correct))
@@ -284,7 +314,7 @@ struct SherpaGateTests {
     // spec: recording R33 voice-prints R2 R6
     @Test func sherpaDiarizerKeepsThePeopleOfMeetingsApart() async throws {
         let partSeconds = try #require((try transcriptionConfig()["diarization"] as? [String: Any])?["partSeconds"] as? Double)
-        let twoVoices = try gate("twoVoicesCorrect"), meeting = try gate("meetingCorrect"), meetingPeople = Int(try gate("meetingPeople"))
+        let gate = try gates()
         let mode = environment["DELIA_GATE_MODE"]
         let meetings = try gateMeetings(mode: mode, dir: environment["DELIA_REAL_CALLS_DIR"], partSamples: samples(partSeconds))
         if meetings.isEmpty { print("The held-out and boundary meetings are skipped: DELIA_GATE_MODE is not set; only the fixtures run.") }
@@ -304,8 +334,8 @@ struct SherpaGateTests {
                 if stage == "merged" {
                     let people = name == "two-voices" ? s.people...s.people : s.people...s.people + 1
                     #expect(people.contains(s.persons), "\(name): \(s.persons) persons for \(s.people) people")
-                    if name != "two-voices" { #expect(s.people >= meetingPeople, "\(name): \(s.people) people") }
-                    #expect(s.correct >= (name == "two-voices" ? twoVoices : meeting), "\(name): \(s.correct) right")
+                    if name != "two-voices" { #expect(s.people >= gate.meetingPeople, "\(name): \(s.people) people") }
+                    #expect(s.correct >= (name == "two-voices" ? gate.twoVoicesCorrect : gate.meetingCorrect), "\(name): \(s.correct) right")
                 }
             }
             results[name] = ["seconds": seconds(audio.count), "stages": stages]
@@ -333,7 +363,7 @@ struct SherpaGateTests {
             audio += [Float](repeating: 0, count: sampleRate)
         }
         let configured = try #require((try transcriptionConfig()["diarization"] as? [String: Any])?["linkSimilarity"] as? Double)
-        let correct = try gate("crossPartsCorrect")
+        let correct = try gates().crossPartsCorrect
         var results: [String: Any] = [:]
         for similarity in [0.2, 0.3, 0.4, 0.5, 0.6, 0.7] {
             let turns = try await diarized(try gateEngine(["partSeconds": 60, "linkSimilarity": similarity]), audio)
