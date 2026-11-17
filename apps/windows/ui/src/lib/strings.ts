@@ -728,6 +728,36 @@ export const S = {
     const ru = "Сохранённый ключ был для другого адреса. Добавьте ключ заново для этого.";
     return pick(en, ru);
   },
+  summaryErrorNoEngine(): string {
+    const en = "Choose a summary engine in Settings first.";
+    const ru = "Сначала выберите сервис для резюме в настройках.";
+    return pick(en, ru);
+  },
+  summaryErrorRunning(): string {
+    const en = "This note's summary is being written already.";
+    const ru = "Резюме этой заметки уже пишется.";
+    return pick(en, ru);
+  },
+  summaryErrorNewer(): string {
+    const en = "A newer Delia wrote this note's summary; this one leaves it as it is.";
+    const ru = "Резюме этой заметки записала более новая Delia; эта его не трогает.";
+    return pick(en, ru);
+  },
+  summaryErrorNothing(): string {
+    const en = "This note has no transcript or notes to summarize.";
+    const ru = "В этой заметке нет ни расшифровки, ни заметок для резюме.";
+    return pick(en, ru);
+  },
+  summaryErrorTooLong(): string {
+    const en = "This call is too long for this engine, even read in parts.";
+    const ru = "Этот звонок слишком длинный для этого сервиса даже по частям.";
+    return pick(en, ru);
+  },
+  summaryErrorChanged(): string {
+    const en = "The note changed while the summary was written. Write it again.";
+    const ru = "Заметка изменилась, пока писалось резюме. Напишите его заново.";
+    return pick(en, ru);
+  },
   summaryUrlInvalid(): string {
     const en = "Enter the engine's address, such as https://api.example.com/v1.";
     const ru = "Введите адрес сервиса, например https://api.example.com/v1.";

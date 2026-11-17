@@ -1006,6 +1006,48 @@
         "windows"
       ]
     },
+    "summary.error.no-engine": {
+      "en": "Choose a summary engine in Settings first.",
+      "ru": "Сначала выберите сервис для резюме в настройках.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.error.running": {
+      "en": "This note's summary is being written already.",
+      "ru": "Резюме этой заметки уже пишется.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.error.newer": {
+      "en": "A newer Delia wrote this note's summary; this one leaves it as it is.",
+      "ru": "Резюме этой заметки записала более новая Delia; эта его не трогает.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.error.nothing": {
+      "en": "This note has no transcript or notes to summarize.",
+      "ru": "В этой заметке нет ни расшифровки, ни заметок для резюме.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.error.too-long": {
+      "en": "This call is too long for this engine, even read in parts.",
+      "ru": "Этот звонок слишком длинный для этого сервиса даже по частям.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.error.changed": {
+      "en": "The note changed while the summary was written. Write it again.",
+      "ru": "Заметка изменилась, пока писалось резюме. Напишите его заново.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.url.invalid": {
       "en": "Enter the engine's address, such as https://api.example.com/v1.",
       "ru": "Введите адрес сервиса, например https://api.example.com/v1.",

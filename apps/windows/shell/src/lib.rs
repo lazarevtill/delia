@@ -12,6 +12,7 @@ mod setup;
 mod shortcuts;
 pub mod strings;
 mod summary;
+mod summary_run;
 mod system;
 mod tray;
 
@@ -74,6 +75,10 @@ pub fn run() {
             summary::summary_engine_choose,
             summary::summary_engine_edit,
             summary::summary_check,
+            summary_run::notes_summary,
+            summary_run::notes_summarize,
+            summary_run::notes_follow_up,
+            summary_run::notes_summary_cancel,
             notes::notes_set_my_notes,
             login::login_get,
             login::login_set,

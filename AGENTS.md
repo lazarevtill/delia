@@ -2,7 +2,7 @@
 
 Repository rules for `apps/windows`, `apps/mac`, `shared/` and `tools/`.
 
-Delia records and transcribes calls locally on Windows. The Mac app provides its window, menu-bar icon and guided setup. Neither app reads calendars or generates summaries. No bot joins the meeting, and audio never leaves the computer.
+Delia records and transcribes calls locally on Windows. The Mac app provides its window, menu-bar icon and guided setup. On a click, Windows writes a note's summary and follow-ups with the AI engine the user chose; neither app reads calendars. No bot joins the meeting, and audio never leaves the computer.
 
 Start at [docs/README.md](docs/README.md): every doc, one line each.
 
@@ -53,7 +53,7 @@ Start at [docs/README.md](docs/README.md): every doc, one line each.
 
 Delia fails, even if it works, when any of these happens:
 - **Data leaves the computer** beyond this list:
-  - the summary request, only to the AI provider the user chose: transcript, the user's notes, title, attendees and agenda
+  - the summary request, only to the AI provider the user chose: transcript, the user's notes, title, attendees and agenda, and for a follow-up the note's summary
   - the engine check, only to that provider: one fixed line with no call content
   - calendar reads, model downloads and the update check, which carry no call content
   - with the local MCP server turned on by the user, what a connected client sends to its own provider

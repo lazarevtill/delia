@@ -681,6 +681,21 @@ impl Notes {
         self.inner.note(id)
     }
 
+    /// Summary R14: `act` run only while `unchanged` holds for the note, both under the lock every note change takes,
+    /// so no change lands between the check and `act`. `None` when the note is gone, cannot be read, or has changed.
+    /// `act` must not call back into the notes.
+    pub fn while_unchanged<T>(
+        &self,
+        id: &str,
+        unchanged: impl FnOnce(&Note) -> bool,
+        act: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let notes = self.inner.notes.lock().unwrap();
+        let held = notes.iter().find(|n| n.header.id == id)?;
+        let note = self.inner.whole(held).ok()?;
+        unchanged(&note).then(act)
+    }
+
     /// Note R14: the draft the first run opens: the newest draft there is, else a new one, saved at once, so its
     /// folder holds its note file before the first keystroke.
     pub fn draft(&self, title: String, start_local: String) -> Result<String, String> {
@@ -1701,6 +1716,41 @@ mod tests {
             on_disk(&root, &ready).status,
             NoteStatus::Processing,
             "untouched"
+        );
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: summary R14
+    #[test]
+    fn an_act_runs_only_while_the_note_is_as_the_check_says() {
+        let (root, notes) = notes_at(
+            "while-unchanged",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+        );
+        let draft = notes
+            .draft("Call · 11-17 09:00".into(), "2026-11-17 09:00".into())
+            .unwrap();
+        let mut ran = false;
+        assert_eq!(
+            notes.while_unchanged(
+                &draft,
+                |n| n.status == NoteStatus::Draft,
+                || {
+                    ran = true;
+                    7
+                }
+            ),
+            Some(7)
+        );
+        assert!(ran);
+        assert_eq!(
+            notes.while_unchanged(&draft, |_| false, || panic!("ran")),
+            None::<()>
+        );
+        assert_eq!(
+            notes.while_unchanged("1", |_| true, || panic!("ran")),
+            None::<()>
         );
         drop(notes);
         let _ = std::fs::remove_dir_all(root);
