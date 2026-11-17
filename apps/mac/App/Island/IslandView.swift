@@ -12,13 +12,15 @@ struct IslandView: View {
     let colours: BrandColours
     /// The chosen microphone's line on the open resting island.
     var microphone: MicrophoneLine? = nil
-    /// Tests render Increase Contrast through this; the app reads the accessibility setting.
+    /// Tests set Increase Contrast and Reduce Motion through these, as a test cannot set the system's; the app reads them.
     var increasedContrast: Bool? = nil
+    var reducedMotion: Bool? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var sizes: IslandSizes { island.presence.island }
     private var strong: Bool { increasedContrast ?? (contrast == .increased) }
+    private var still: Bool { reducedMotion ?? reduceMotion }
     private var secondary: Color { strong ? .white : Color(white: 0.55) }
     private var red: Color { hexColor(colours.tokens.dark.recording) }
     private var spring: Animation { .spring(response: Double(sizes.springResponseMs) / 1000, dampingFraction: sizes.springDamping) }
@@ -45,7 +47,7 @@ struct IslandView: View {
             // mask animate, so the content that leaves goes at once, and with it a closed card's work (its microphone
             // read, its clocks).
             let opening = form == .open || form == .openRecording
-            let shape = IslandShape(outline), motion = reduceMotion || !opening ? nil : spring
+            let shape = IslandShape(outline), motion = still || !opening ? nil : spring
             ZStack(alignment: .top) {
                 shape.fill(Color.black).animation(motion, value: outline).id(island.closings)
                 Group {
@@ -60,7 +62,7 @@ struct IslandView: View {
 
     /// New content fades in, with the spring or, under Reduce Motion, a short fade, which is then all that moves.
     private var arrival: AnyTransition {
-        .asymmetric(insertion: .opacity.animation(reduceMotion ? .easeOut(duration: Double(island.presence.hoverCardTransitionMs) / 1000) : spring),
+        .asymmetric(insertion: .opacity.animation(still ? .easeOut(duration: Double(island.presence.hoverCardTransitionMs) / 1000) : spring),
                     removal: .identity)
     }
 

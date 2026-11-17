@@ -42,6 +42,8 @@ final class IslandHostView: NSView {
     }
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
     /// Whether `point`, in this view's coordinates, is on the drawn outline: its ears are, its clear corners are not.
+    /// While it springs open this is the open outline, not the half-drawn one: the card grows toward the pointer, and
+    /// judging by the shape mid-spring would close it and open it again.
     func covers(_ point: NSPoint) -> Bool {
         guard let outline else { return false }
         return IslandShape(outline).path(in: bounds).contains(CGPoint(x: point.x, y: bounds.maxY - point.y)) // the shape's y runs down

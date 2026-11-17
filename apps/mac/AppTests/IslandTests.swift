@@ -465,17 +465,18 @@ private func coral(_ p: [UInt8]) -> Bool { p[3] == 255 && p[0] > 200 && p[1] > 1
     #expect(reopened.isEmpty, "\(reopened)")
 }
 
-/// A microphone reader the test holds, as a slow sound system: each read takes up to 400 ms and stops early once its
-/// task is cancelled; the reads at once are counted.
+/// A microphone reader the test holds, as a slow sound system: each read takes up to `steps` × 10 ms, 400 ms unless
+/// told, and stops early once its task is cancelled; the reads at once are counted.
 private final class SlowReads: @unchecked Sendable {
     private let lock = NSLock()
     private var started = 0, running = 0, most = 0, cancelled = 0
     let devices: AudioDevices
-    init(_ devices: AudioDevices) { self.devices = devices }
+    let steps: Int
+    init(_ devices: AudioDevices, steps: Int = 40) { self.devices = devices; self.steps = steps }
     func read() -> AudioDevices {
         lock.withLock { started += 1; running += 1; most = max(most, running) }
         defer { lock.withLock { running -= 1 } }
-        for _ in 0..<40 {
+        for _ in 0..<steps {
             if Task.isCancelled { lock.withLock { cancelled += 1 }; return AudioDevices() }
             Thread.sleep(forTimeInterval: 0.01)
         }
@@ -513,41 +514,58 @@ private final class SlowReads: @unchecked Sendable {
     #expect(list.devices.all == [builtIn] && reads.counts.most == 1)
 }
 
-// spec: recording R42: on the Mac, with the spring and frames drawn on screen, the pointer leaving or the island being
-// covered while it springs open ends the open island's microphone read at once, and nothing of it runs after: no read
-// ends, none starts, nothing is shown and nothing is scheduled. A stand-in notch on the main screen, a slow reader, no
-// input; a locked screen draws no frames, so then only the off-screen test above holds.
+// spec: recording R42: on the Mac, with normal motion and frames drawn on screen, the pointer leaving or the island being
+// covered while it is seen springing open ends the open island's microphone read at once, and nothing of it runs after:
+// no read ends, none starts, nothing is shown and nothing is scheduled. Mid-spring is read from the window server: under
+// the notch the panel takes a click halfway down but not yet near its open bottom. Without the spring it would jump
+// open, so the test fails. A stand-in notch on the main screen, a slow reader, no input; a locked screen draws no
+// frames, so then only the off-screen test above holds.
 @MainActor @Test(.timeLimit(.minutes(1))) func leavingOrCoveringTheIslandWhileItSpringsOpenEndsItsWork() async throws {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let settings = try AppRuntime(dir: dir).appSettings, (art, colours) = try brand()
     let builtIn = AudioDevice(uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone", transport: "bltn", inputStreams: 1, aggregate: false)
-    let reads = SlowReads(AudioDevices(all: [builtIn], defaultInput: builtIn))
+    // Two-second reads, so a main actor slowed by the other tests running at once still cancels one before it ends.
+    let reads = SlowReads(AudioDevices(all: [builtIn], defaultInput: builtIn), steps: 200)
     let list = MicrophoneList(limit: 4, read: { reads.read() })
     let island = IslandController(presence: presence, actions: IslandActions(),
-        makeView: { AnyView(IslandView(island: $0, art: art, colours: colours, microphone: MicrophoneLine(list: list, settings: settings))) })
+        makeView: { AnyView(IslandView(island: $0, art: art, colours: colours, microphone: MicrophoneLine(list: list, settings: settings),
+                                       reducedMotion: false)) }) // the spring, whatever this Mac's Reduce Motion
     let main = try #require(NSScreen.screens.first).frame
     // Clear of the stand-in notch of the test above, which may run at the same time.
-    island.screens = { [ScreenInfo(id: 1, frame: main, notch: CGRect(x: main.minX + 900, y: main.minY + 300, width: 200, height: 32), builtin: true)] }
+    let notch = CGRect(x: main.minX + 900, y: main.minY + 300, width: 200, height: 32)
+    island.screens = { [ScreenInfo(id: 1, frame: main, notch: notch, builtin: true)] }
     island.pointer = { nil }
     island.keepAtRest(true)
     defer { island.keepAtRest(false) }
     island.visibilityChanged(true)
     guard (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool != true else { return }
-    // The pointer leaves while it springs open: the read its open card started is cancelled.
-    island.pointerInside(true)
-    try await until { reads.counts.started == 1 }
+    // Opens it and returns once a drawn frame shows it between its forms: the open island is `openHeightPoints` deep.
+    func springingOpen() async throws -> Bool {
+        let panel = try #require(NSApp.windows.first { $0 is IslandPanel && $0.isVisible && $0.frame.maxY == notch.maxY && $0.frame.midX == notch.midX })
+        func hits(_ depth: CGFloat) -> Bool {
+            NSWindow.windowNumber(at: NSPoint(x: notch.midX, y: notch.maxY - depth), belowWindowWithWindowNumber: 0) == panel.windowNumber
+        }
+        island.pointerInside(true)
+        let deadline = ContinuousClock.now + .seconds(3), bottom = CGFloat(sizes.openHeightPoints)
+        while ContinuousClock.now < deadline, !hits(bottom - 4) {
+            if hits(notch.height + 30) { return true } // past the closed bottom, short of the open one
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        return false
+    }
+    // The pointer leaves while it is seen springing open: the read its open card started is cancelled.
+    #expect(try await springingOpen(), "no frame between the closed and the open island")
     island.pointerInside(false)
-    try await until { reads.counts.running == 0 && !list.scanning }
-    #expect(reads.counts.cancelled == 1 && !list.scanning, "\(reads.counts)")
-    // It is covered while it springs open: the same.
-    island.pointerInside(true)
-    try await until { reads.counts.started == 2 }
+    try await until { reads.counts.started == 1 && reads.counts.running == 0 && !list.scanning }
+    #expect(reads.counts.started == 1 && reads.counts.cancelled == 1 && !list.scanning, "\(reads.counts)")
+    // It is covered while it is seen springing open: the same.
+    #expect(try await springingOpen(), "no frame between the closed and the open island")
     island.visibilityChanged(false)
-    try await until { reads.counts.running == 0 && !list.scanning }
-    #expect(reads.counts.cancelled == 2 && !island.hoverCardVisible, "\(reads.counts)")
+    try await until { reads.counts.started == 2 && reads.counts.running == 0 && !list.scanning }
+    #expect(reads.counts.started == 2 && reads.counts.cancelled == 2 && !island.hoverCardVisible, "\(reads.counts)")
     // Longer than a read and the spring: nothing ended, started or showed after.
-    try await Task.sleep(for: .milliseconds(900))
+    try await Task.sleep(for: .milliseconds(2100))
     let after = reads.counts
     #expect(after.started == 2 && after.running == 0 && after.cancelled == 2 && list.devices == AudioDevices() && !list.scanning
             && !island.scheduled, "\(after)")
