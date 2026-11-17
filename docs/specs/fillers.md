@@ -1,6 +1,6 @@
 # Filler words
 
-The filler words a transcript is shown and exported without: the rule in `apps/windows/crates/delia-core/src/fillers.rs` and, for the note page, `apps/windows/ui/src/lib/fillers.ts`, the switch and the export's use in `apps/windows/shell/src/fillers.rs`, the transcript in `apps/windows/ui/src/pages/Notes.svelte`, the switch in `apps/windows/ui/src/pages/Settings.svelte`, the words in `shared/config/fillers.json` and the fixtures in `shared/fixtures/fillers/`.
+The filler words a transcript is shown and exported without: the rule in `apps/windows/crates/delia-core/src/fillers.rs` and, for the note page, `apps/windows/ui/src/lib/fillers.ts`, the switch and the export's use in `apps/windows/shell/src/fillers.rs`, the transcript in `apps/windows/ui/src/pages/Notes.svelte`, the switch in `apps/windows/ui/src/pages/Settings.svelte`, on the Mac the rule in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Fillers.swift`, the words in `shared/config/fillers.json` and the fixtures in `shared/fixtures/fillers/`.
 
 ## What the user sees
 
@@ -21,8 +21,9 @@ The filler words a transcript is shown and exported without: the rule in `apps/w
 
 ## Fixtures
 
-`shared/fixtures/fillers/fillers.json`, replayed by the Windows tests, the shell's and the page's; the Mac has it pending: `{"rules", "words", "cases": [{"name", "text", "expected"}]}`, with its own short list so a change of the shipped one changes no case.
+`shared/fixtures/fillers/fillers.json`, replayed by the Windows tests, the shell's and the page's, and by the Mac's: `{"rules", "words", "cases": [{"name", "text", "expected"}]}`, with its own short list so a change of the shipped one changes no case.
 
 ## Code
 
 - Windows: R1 in `without_fillers` of `apps/windows/crates/delia-core/src/fillers.rs`, tested against the fixture in `apps/windows/crates/delia-core/tests/fillers_fixtures.rs`, and in `withoutFillers` of `apps/windows/ui/src/lib/fillers.ts`, tested against it in `apps/windows/ui/tests/fillers.test.ts`; R2's switch, `fillers_get` and `fillers_set`, and the export's `tidy` in `apps/windows/shell/src/fillers.rs`, read by `notes_export` in `apps/windows/shell/src/notes.rs`; the setting in `apps/windows/crates/delia-store/src/settings.rs`.
+- Mac: R1 in `withoutFillers` of `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Fillers.swift`, and `onlyFillers`, whether R1 leaves a line empty, both tested against the fixture in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/FillersTests.swift`.

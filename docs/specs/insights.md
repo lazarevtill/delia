@@ -1,6 +1,6 @@
 # Speaker insights
 
-How much each speaker of a call talked, for how long at a stretch, how fast and how many questions they asked: the rule in `apps/windows/crates/delia-core/src/insights.rs`, the command `notes_insights` in `apps/windows/shell/src/notes.rs`, the panel in `apps/windows/ui/src/components/SpeakerInsights.svelte`, shown by `apps/windows/ui/src/pages/Notes.svelte`, the limits in `shared/config/insights.json` and the fixtures in `shared/fixtures/insights/`.
+How much each speaker of a call talked, for how long at a stretch, how fast and how many questions they asked: the rule in `apps/windows/crates/delia-core/src/insights.rs`, the command `notes_insights` in `apps/windows/shell/src/notes.rs`, the panel in `apps/windows/ui/src/components/SpeakerInsights.svelte`, shown by `apps/windows/ui/src/pages/Notes.svelte`, on the Mac the rule in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Insights.swift`, the limits in `shared/config/insights.json` and the fixtures in `shared/fixtures/insights/`.
 
 ## What the user sees
 
@@ -23,8 +23,9 @@ How much each speaker of a call talked, for how long at a stretch, how fast and 
 
 ## Fixtures
 
-`shared/fixtures/insights/insights.json`, replayed by the Windows tests; the Mac has it pending: `{"rules", "limits", "cases": [{"name", "lines": [{"speaker", "startMs", "endMs", "text"}], "expected": [{"speaker", "talkMs", "share", "words", "wpm", "fast", "longestMs", "questions", "segments"}]}]}`.
+`shared/fixtures/insights/insights.json`, replayed by the Windows and Mac tests: `{"rules", "limits", "cases": [{"name", "lines": [{"speaker", "startMs", "endMs", "text"}], "expected": [{"speaker", "talkMs", "share", "words", "wpm", "fast", "longestMs", "questions", "segments"}]}]}`.
 
 ## Code
 
 - Windows: R1 in `insights` of `apps/windows/crates/delia-core/src/insights.rs`, tested against the fixture in `apps/windows/crates/delia-core/tests/insights_fixtures.rs`, read by `notes_insights` in `apps/windows/shell/src/notes.rs` with the limits of `shared/config/insights.json`; R2 in `apps/windows/ui/src/components/SpeakerInsights.svelte`, which reads it again when the note or its transcript changes.
+- Mac: R1 in `insights` of `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Insights.swift`, tested against the fixture in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/InsightsTests.swift`.
