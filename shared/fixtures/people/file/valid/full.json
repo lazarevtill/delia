@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "attendees": [
+    "Ana Ruiz"
+  ],
+  "agenda": "Release: 🚀\nBudget",
+  "event": {
+    "id": "abc123",
+    "startMs": 1763456400000,
+    "endMs": 1763458200000
+  }
+}

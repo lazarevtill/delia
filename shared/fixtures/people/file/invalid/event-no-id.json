@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "attendees": [],
+  "agenda": null,
+  "event": {
+    "id": "",
+    "startMs": 10,
+    "endMs": 20
+  }
+}

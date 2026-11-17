@@ -2,14 +2,12 @@
 //! A note's summary file, `notes/<id>/summary.json` (R10, R11): its summary and the latest answer of each follow-up,
 //! beside the note file, whose schema it leaves as it is.
 
+use crate::notes::Side;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The version this app writes and reads (R10).
 pub const SUMMARY_VERSION: i64 = 1;
-
-/// The file's name in the note's folder.
-pub(crate) const FILE: &str = "summary.json";
 
 /// R10: what the file holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -40,12 +38,12 @@ pub struct Answer {
     pub created_ms: i64,
 }
 
-/// What a read of the file found (R11).
+/// What a read of a note's side file found: this one (R11), or the meeting file (people R2).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Loaded {
+pub enum Loaded<T = SummaryFile> {
     /// No file, or one that was not valid and is set aside now.
     None,
-    File(SummaryFile),
+    File(T),
     /// A file a newer version wrote: left as it is, and never written over.
     Newer,
 }
@@ -59,22 +57,31 @@ struct OnDisk {
     follow_ups: BTreeMap<String, Answer>,
 }
 
-/// R11: the file's version, if it is a JSON object with an integer `version`.
-pub(crate) fn version(bytes: &[u8]) -> Option<i64> {
-    serde_json::from_slice::<serde_json::Value>(bytes)
-        .ok()?
-        .get("version")?
-        .as_i64()
-}
+impl Side for SummaryFile {
+    const FILE: &'static str = "summary.json";
+    const VERSION: i64 = SUMMARY_VERSION;
 
-/// R10, R11: the file as this version reads it; `None` when it is not valid.
-pub(crate) fn parse(bytes: &[u8]) -> Option<SummaryFile> {
-    let on_disk: OnDisk = serde_json::from_slice(bytes).ok()?;
-    let file = SummaryFile {
-        summary: on_disk.summary,
-        follow_ups: on_disk.follow_ups,
-    };
-    (on_disk.version == SUMMARY_VERSION && valid(&file)).then_some(file)
+    /// R10, R11: the file as this version reads it; `None` when it is not valid.
+    fn parse(bytes: &[u8]) -> Option<SummaryFile> {
+        let on_disk: OnDisk = serde_json::from_slice(bytes).ok()?;
+        let file = SummaryFile {
+            summary: on_disk.summary,
+            follow_ups: on_disk.follow_ups,
+        };
+        (on_disk.version == SUMMARY_VERSION && valid(&file)).then_some(file)
+    }
+
+    /// R10: the file's bytes, indented JSON with a final newline.
+    fn write(&self) -> Vec<u8> {
+        let mut text = serde_json::to_string_pretty(&OnDisk {
+            version: SUMMARY_VERSION,
+            summary: self.summary.clone(),
+            follow_ups: self.follow_ups.clone(),
+        })
+        .expect("a summary file always serializes");
+        text.push('\n');
+        text.into_bytes()
+    }
 }
 
 /// R10: every text holds something, every id is one of lower-case letters and hyphens, and no time is negative.
@@ -87,16 +94,4 @@ fn valid(file: &SummaryFile) -> bool {
         id(kind) && !a.text.trim().is_empty() && id(&a.preset) && a.created_ms >= 0
     });
     summary && answers
-}
-
-/// R10: the file's bytes, indented JSON with a final newline.
-pub(crate) fn write(file: &SummaryFile) -> Vec<u8> {
-    let mut text = serde_json::to_string_pretty(&OnDisk {
-        version: SUMMARY_VERSION,
-        summary: file.summary.clone(),
-        follow_ups: file.follow_ups.clone(),
-    })
-    .expect("a summary file always serializes");
-    text.push('\n');
-    text.into_bytes()
 }

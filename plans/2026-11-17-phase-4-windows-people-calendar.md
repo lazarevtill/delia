@@ -21,28 +21,30 @@
    - **Event choice:** only timed events that are not cancelled and not declined, with `start − lead ≤ now < end`. Events with a conference link come first, then the start closest to now.
    - **Heads-up window:** which events get one at `now`, once each.
    - **Title precedence:** the calendar's title over a generated one, never over a title the user typed, also one typed while the lookup ran.
-2. **The meeting file and people:** `people.md`.
+2. **Windows parity first:** the Mac's title edit, speaker rename and line edit (note R18 to R20) on Windows, with the edited mark Re-transcribe asks about; where that mark lives (a `note.json` schema bump the Mac also reads, or a side file) is the owner's call before this starts.
+3. **The meeting file and people:** `people.md`.
+   - **Done:** the file itself (R1, R2), read and written as the summary file is.
    - **The file:** `meeting.json` read and written as `summary.json` is: atomic, a newer version left alone, a broken one set aside.
    - **The note page:** editable attendees.
    - **Speaker rename:** offers the attendees.
    - **The summary request:** gains attendees and agenda (summary R1 already names them).
-3. **Ask anything:** `ask.md`, on the summary runner and the fake engine.
+4. **Ask anything:** `ask.md`, on the summary runner and the fake engine.
    - **What goes:** the page names which calls go and to which host before the click, within the engine's `maxRequestChars`: the newest ready calls' summaries and My notes first, transcripts only when they fit.
    - **The answer:** shown with the calls it used, each with Copy.
    - **Docs:** the AGENTS.md data list in the same commit.
-4. **Speaker name suggestions:** the summary may suggest a name for a speaker label, shown as "Ana Ruiz?" and applied only with a click; never on its own, never for the user's own microphone.
-5. **Google connect and refresh,** against a fake Google on `127.0.0.1`.
+5. **Speaker name suggestions:** the summary may suggest a name for a speaker label, shown as "Ana Ruiz?" and applied only with a click; never on its own, never for the user's own microphone.
+6. **Google connect and refresh,** against a fake Google on `127.0.0.1`.
    - **The client:** bring-your-own, its id and secret typed in Settings.
    - **Sign-in:** a loopback redirect with PKCE and `state`.
    - **Scope:** read only.
    - **Refresh:** every `refreshMinutes` while connected, the access token kept in memory until it expires.
    - **Errors:** `invalid_grant` clears the stored token and shows not connected; a sign-in abandoned, denied or with the wrong `state` stores nothing.
-6. **Home and the heads-up:**
+7. **Home and the heads-up:**
    - today's upcoming meetings, with Record;
    - a heads-up in the pill before a meeting starts;
    - a recording takes its title, attendees and agenda from the current event (R3 precedence).
-7. **The pre-meeting brief on click:** from the attendees and the earlier calls with them, through Ask anything's request.
-8. **Owner checks:**
+8. **The pre-meeting brief on click:** from the attendees and the earlier calls with them, through Ask anything's request.
+9. **Owner checks:**
    - a live Google connection with the owner's client and the IT approval (design §7.2);
    - a live question with the owner's engine;
    - the Phase 3 owner checks still open.

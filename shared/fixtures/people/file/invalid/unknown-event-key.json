@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "attendees": [],
+  "agenda": null,
+  "event": {
+    "id": "abc123",
+    "startMs": 1763456400000,
+    "endMs": 1763458200000,
+    "link": "x"
+  }
+}
