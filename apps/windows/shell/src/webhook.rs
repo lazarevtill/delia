@@ -183,7 +183,11 @@ pub async fn webhook_test(state: State<'_, NotesState>) -> Result<(), String> {
         let Some(saved) = credentials::read(&target()).map_err(key_error)? else {
             return Err(s::webhook_error_none());
         };
-        post_to(&saved.key, &saved.host, test_body(format, &s::webhook_test_line()))
+        post_to(
+            &saved.key,
+            &saved.host,
+            test_body(format, &s::webhook_test_line()),
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -294,15 +298,38 @@ mod tests {
             unreadable: true,
             ..Settings::default()
         });
-        credentials::save(&target, "https://hooks.example.com/old", "hooks.example.com").unwrap();
-        assert!(set(&target, &held, &dir, "https://other.example.org/new", "slack").is_err());
+        credentials::save(
+            &target,
+            "https://hooks.example.com/old",
+            "hooks.example.com",
+        )
+        .unwrap();
+        assert!(
+            set(
+                &target,
+                &held,
+                &dir,
+                "https://other.example.org/new",
+                "slack"
+            )
+            .is_err()
+        );
         let saved = credentials::read(&target).unwrap().unwrap();
         assert_eq!(
             (saved.key.as_str(), saved.host.as_str()),
             ("https://hooks.example.com/old", "hooks.example.com")
         );
         credentials::delete(&target).unwrap();
-        assert!(set(&target, &held, &dir, "https://other.example.org/new", "slack").is_err());
+        assert!(
+            set(
+                &target,
+                &held,
+                &dir,
+                "https://other.example.org/new",
+                "slack"
+            )
+            .is_err()
+        );
         assert!(credentials::read(&target).unwrap().is_none());
         let _ = std::fs::remove_dir_all(dir.root());
     }
@@ -313,7 +340,14 @@ mod tests {
         let _serial = SERIAL.lock().unwrap();
         let (target, dir) = throwaway("revision");
         let settings = Mutex::new(Settings::default());
-        set(&target, &settings, &dir, "https://hooks.example.com/a", "slack").unwrap();
+        set(
+            &target,
+            &settings,
+            &dir,
+            "https://hooks.example.com/a",
+            "slack",
+        )
+        .unwrap();
         let shown = *REVISION.lock().unwrap();
         let (saved, format) = taken(&target, &settings, shown).unwrap();
         assert_eq!(
