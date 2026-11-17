@@ -411,10 +411,7 @@
     },
     "notes.title.app": {
       "en": "{0} · {1}",
-      "ru": "{0} · {1}",
-      "platforms": [
-        "windows"
-      ]
+      "ru": "{0} · {1}"
     },
     "notes.speaker.me": {
       "en": "Me",

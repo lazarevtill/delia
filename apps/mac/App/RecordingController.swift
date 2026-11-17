@@ -117,20 +117,21 @@ import os
         retentionChanged(retention.availability)
         transcription?.recovered(pending)
     }
-    /// `draft` is the open draft note Record attaches to (note R16); nil makes a new note.
-    func record(into draft: String? = nil) {
+    /// `draft` is the open draft note Record attaches to (note R16); nil makes a new note, titled after `meeting` when
+    /// detection starts it (detection R5).
+    func record(into draft: String? = nil, meeting: String? = nil) {
         guard state == .idle else { return }
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
         generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []
         state = .starting; notice = nil; stopTick = nil; explicitlyPaused = false
         willStart?()
         transcription?.captureRequested()
-        Task { await begin(clock: clock, startMs: startMs, token: token, draft: draft) }
+        Task { await begin(clock: clock, startMs: startMs, token: token, draft: draft, meeting: meeting) }
     }
     private func current(_ token: String, id: String? = nil) -> Bool {
         generation == token && (id == nil || note?.header.id == id)
     }
-    private func begin(clock: CaptureClock, startMs: Int64, token: String, draft: String?) async {
+    private func begin(clock: CaptureClock, startMs: Int64, token: String, draft: String?, meeting: String?) async {
         defer { didFinishStarting?() }
         do {
             for capture in incompleteSessions {
@@ -141,7 +142,8 @@ import os
             let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             let local = formatter.string(from: date)
-            recordingTitle = S.captureTitle(local)
+            // "Zoom · 11-16 14:05": the meeting's app and the local start time without the year.
+            recordingTitle = meeting.map { S.notesTitleApp($0, String(local.dropFirst(5))) } ?? S.captureTitle(local)
             let saved: StoredNote
             if let draft {
                 let existing = try await store.load(draft)

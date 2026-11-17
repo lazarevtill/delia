@@ -38,6 +38,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let shortcuts: ShortcutsConfig
     let microphones: MicrophoneList
     let login: LaunchAtLogin
+    /// Meeting detection (docs/specs/detection.md): what it offers now, and the watch it runs while "Detect meetings" is on.
+    let detection: MeetingDetection
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
     /// permission probes or requests, login registration, island bridges or global hot key; the check drives the app itself.
     let synthetic: Bool
@@ -46,12 +48,13 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
                  mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
-                 appSettings: AppSettings, shortcuts: ShortcutsConfig, microphones: MicrophoneList, login: LaunchAtLogin, synthetic: Bool) {
+                 appSettings: AppSettings, shortcuts: ShortcutsConfig, microphones: MicrophoneList, login: LaunchAtLogin,
+                 detection: MeetingDetection, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
         self.appSettings = appSettings; self.shortcuts = shortcuts; self.microphones = microphones; self.login = login
-        self.synthetic = synthetic
+        self.detection = detection; self.synthetic = synthetic
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -75,6 +78,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let shortcuts: ShortcutsConfig
             do { shortcuts = try bundled("shortcuts") } catch { throw StartupFailure.checkConfiguration }
             let mascot = try MascotResources.load(.main)
+            let meetings: MeetingRules
+            do { meetings = try (bundled("detection") as DetectionConfig).macRules() } catch { throw StartupFailure.checkConfiguration }
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
             // Application data is opened or created only after path validation and the instance lease.
             let dir: DataDir
@@ -122,10 +127,15 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let realAudio = launchUsesRealAudio(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment,
                                                 hardware: UserDefaults.standard.bool(forKey: "DeliaHardware"))
             connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: realAudio)
+            let detection = MeetingDetection(rules: meetings, watch: { told in
+                let watch = MicrophoneWatch(changed: told)
+                return { watch.stop() }
+            })
+            detection.automatic = { appSettings.value.recordMeetings }
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts,
-                              microphones: microphones, login: login, synthetic: synthetic)
+                              microphones: microphones, login: login, detection: detection, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -218,6 +228,9 @@ private struct TrayLabel: View {
             // At rest at the notch once Get started was clicked; a check launch has none (recording R42).
             let checkLaunch = isCheckLaunch(ProcessInfo.processInfo.arguments)
             runtime.install(Observed { runtime.island.keepAtRest(!checkLaunch && runtime.appSettings.value.welcomed) })
+            // Detection follows its saved switch; a check launch never watches the microphone (detection R6).
+            connectDetection(runtime.detection, recording: runtime.recording, library: runtime.library) { [weak self] in self?.showWindow() }
+            runtime.install(Observed { runtime.detection.follow(!checkLaunch && runtime.appSettings.value.detectMeetings) })
         }
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {
