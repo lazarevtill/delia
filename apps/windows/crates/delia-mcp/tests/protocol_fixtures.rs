@@ -215,3 +215,133 @@ fn without_a_data_folder_the_switch_is_off_whatever_the_working_folder_holds() {
         .unwrap();
     assert!(reply.contains("turned off"), "{reply}");
 }
+
+// spec: mcp R10
+#[test]
+fn parts_fixtures_match() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/mcp/parts.json"
+    ))
+    .unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let parts = delia_mcp::parts(
+            case["text"].as_str().unwrap(),
+            case["maxChars"].as_u64().unwrap() as usize,
+        );
+        let expected: Vec<&str> = case["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p.as_str().unwrap())
+            .collect();
+        assert_eq!(parts, expected, "{name}");
+    }
+}
+
+// spec: mcp R10
+#[test]
+fn a_long_call_is_read_in_parts_that_say_which_to_read_next() {
+    let root = std::env::temp_dir().join(format!("delia-mcp-long-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let mut note: Value = serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/note/valid/ready-call.json"
+    ))
+    .unwrap();
+    let line = |i: u64| {
+        serde_json::json!({"id": format!("l{i}"), "speaker": "me", "startMs": i * 10_000, "endMs": i * 10_000 + 9_000,
+            "text": "we agreed to ship the beta on friday and send the build to qa before the review"})
+    };
+    note["lines"] = Value::Array((0..1500).map(line).collect());
+    note["endMs"] = Value::from(note["startMs"].as_i64().unwrap() + 15_000_000);
+    let folder = root.join("notes").join("1762070400000");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("note.json"), note.to_string()).unwrap();
+    fs::write(
+        root.join("settings.json"),
+        r#"{"version": 1, "mcpServer": true}"#,
+    )
+    .unwrap();
+    let words = |w: &str| w.to_string();
+    let mut server = Server::new(
+        Library::new(root.clone()),
+        "1",
+        Labels {
+            transcript: words("Transcript"),
+            minutes: words("min"),
+            my_notes: words("My notes"),
+            summary: words("Summary"),
+        },
+    );
+    let meta = r#""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}"#;
+    let mut read = |arguments: &str| -> (String, bool) {
+        let reply = server
+            .handle(&format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"read_call","arguments":{arguments},{meta}}}}}"#
+            ))
+            .unwrap();
+        let reply: Value = serde_json::from_str(&reply).unwrap();
+        let result = &reply["result"];
+        (
+            result["content"][0]["text"].as_str().unwrap().to_string(),
+            result["isError"].as_bool().unwrap(),
+        )
+    };
+    let (first, refused) = read(r#"{"id":"1762070400000"}"#);
+    assert!(!refused);
+    let marker = first.rsplit("\n\n").next().unwrap().to_string();
+    let count: usize = marker
+        .split(' ')
+        .nth(3)
+        .unwrap()
+        .trim_end_matches('.')
+        .parse()
+        .unwrap();
+    assert!(count > 1, "{marker}");
+    assert_eq!(
+        marker,
+        format!("Part 1 of {count}. Read part 2 for the rest of this call.")
+    );
+    let mut body = vec![
+        first
+            .trim_end_matches(&marker)
+            .trim_end_matches("\n\n")
+            .to_string(),
+    ];
+    for part in 2..=count {
+        let (text, refused) = read(&format!(r#"{{"id":"1762070400000","part":{part}}}"#));
+        assert!(!refused);
+        let marker = text.rsplit("\n\n").next().unwrap().to_string();
+        let want = if part == count {
+            format!("Part {part} of {count}, the last.")
+        } else {
+            format!(
+                "Part {part} of {count}. Read part {} for the rest of this call.",
+                part + 1
+            )
+        };
+        assert_eq!(marker, want);
+        let kept = text
+            .strip_suffix(&marker)
+            .unwrap()
+            .strip_suffix("\n\n")
+            .unwrap();
+        assert!(
+            kept.chars().count() <= 40_000,
+            "part {part}: {} characters",
+            kept.chars().count()
+        );
+        body.push(kept.to_string());
+    }
+    assert!(
+        body.join("\n").trim_end().ends_with("before the review"),
+        "the parts hold the whole call, in order"
+    );
+    let (past, refused) = read(&format!(r#"{{"id":"1762070400000","part":{}}}"#, count + 1));
+    assert!(refused);
+    assert_eq!(
+        past,
+        format!("This call has no part {}; it has {count}.", count + 1)
+    );
+    let _ = fs::remove_dir_all(&root);
+}

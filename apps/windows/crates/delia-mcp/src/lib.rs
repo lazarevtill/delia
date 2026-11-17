@@ -46,6 +46,7 @@ struct Limits {
     query_max_chars: usize,
     snippets_per_call: usize,
     snippet_chars: usize,
+    read_chars: usize,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +63,9 @@ struct Messages {
     not_found: String,
     bad_arguments: String,
     unreadable: String,
+    part: String,
+    last_part: String,
+    no_part: String,
 }
 
 #[derive(Deserialize)]
@@ -123,12 +127,12 @@ impl Library {
 
     /// R7: the ready calls, newest first; a notes folder that is not there holds none.
     fn calls(&self) -> io::Result<Vec<NoteHeader>> {
-        match std::fs::read_dir(self.store.root()) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(e),
-            Ok(_) => {}
-        }
         let listing = self.store.list();
+        match listing.folder_error {
+            Some(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Some(e) => return Err(e),
+            None => {}
+        }
         Ok(listing
             .notes
             .into_iter()
@@ -333,7 +337,7 @@ impl Server {
                 )
                 .map(|limit| self.search_calls(&query, limit))
             }),
-            _ => text(arguments, "id").map(|id| self.read_call(&id)),
+            _ => read_arguments(arguments).map(|(id, part)| self.read_call(&id, part)),
         };
         Ok(outcome.unwrap_or_else(|| refused(&CONFIG.messages.bad_arguments)))
     }
@@ -403,8 +407,8 @@ impl Server {
         structured(json!({ "calls": found }))
     }
 
-    /// R10.
-    fn read_call(&self, id: &str) -> Value {
+    /// R10: the call's export, or the `part` of it that was asked for.
+    fn read_call(&self, id: &str, part: usize) -> Value {
         match self.library.call(id) {
             Ok(Some(note)) => {
                 let labels = MarkdownLabels {
@@ -414,7 +418,36 @@ impl Server {
                     summary: &self.labels.summary,
                 };
                 let summary = self.library.summary(id);
-                done(&markdown(&note, summary.as_deref(), &labels))
+                let all = parts(
+                    &markdown(&note, summary.as_deref(), &labels),
+                    CONFIG.limits.read_chars,
+                );
+                let count = all.len().to_string();
+                let messages = &CONFIG.messages;
+                match all.get(part - 1) {
+                    None => refused(
+                        &messages
+                            .no_part
+                            .replace("{0}", &part.to_string())
+                            .replace("{1}", &count),
+                    ),
+                    Some(text) if all.len() == 1 => done(text),
+                    Some(text) => {
+                        let marker = if part == all.len() {
+                            messages.last_part.replace("{1}", &count)
+                        } else {
+                            messages
+                                .part
+                                .replace("{1}", &count)
+                                .replace("{2}", &(part + 1).to_string())
+                        };
+                        done(&format!(
+                            "{}\n\n{}",
+                            text.trim_end_matches('\n'),
+                            marker.replace("{0}", &part.to_string())
+                        ))
+                    }
+                }
             }
             Ok(None) => refused(&CONFIG.messages.not_found.replace("{0}", id)),
             Err(e) => refused(&CONFIG.messages.unreadable.replace("{0}", &e.to_string())),
@@ -446,7 +479,7 @@ fn tools_list() -> Value {
                 }),
                 _ => json!({
                     "type": "object",
-                    "properties": {"id": {"type": "string"}},
+                    "properties": {"id": {"type": "string"}, "part": {"type": "integer", "minimum": 1}},
                     "required": ["id"],
                     "additionalProperties": false,
                 }),
@@ -481,12 +514,52 @@ fn query(arguments: &Map<String, Value>) -> Option<String> {
         .then(|| query.to_string())
 }
 
-/// A text argument that is the only one there.
-fn text(arguments: &Map<String, Value>, key: &str) -> Option<String> {
-    if arguments.len() != 1 {
+/// R10: the call's id, and the part asked for, 1 when not given; none when they do not match the schema.
+fn read_arguments(arguments: &Map<String, Value>) -> Option<(String, usize)> {
+    if arguments.keys().any(|k| k != "id" && k != "part") {
         return None;
     }
-    arguments.get(key)?.as_str().map(str::to_string)
+    let id = arguments.get("id")?.as_str()?.to_string();
+    let part = match arguments.get("part") {
+        None => 1,
+        Some(value) => usize::try_from(value.as_u64().filter(|&n| n >= 1)?).ok()?,
+    };
+    Some((id, part))
+}
+
+/// R10: `text` in parts of at most `max` characters: as many whole lines as fit, with the line breaks between them, a
+/// line longer than `max` cut into pieces of `max` characters, each packed as a line. An empty text is one empty part.
+pub fn parts(text: &str, max: usize) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut current: Option<(String, usize)> = None;
+    for line in text.split('\n') {
+        let chars: Vec<char> = line.chars().collect();
+        let pieces: Vec<String> = if chars.len() <= max {
+            vec![line.to_string()]
+        } else {
+            chars
+                .chunks(max.max(1))
+                .map(|c| c.iter().collect())
+                .collect()
+        };
+        for piece in pieces {
+            let len = piece.chars().count();
+            current = match current.take() {
+                Some((mut part, used)) if used + 1 + len <= max => {
+                    part.push('\n');
+                    part.push_str(&piece);
+                    Some((part, used + 1 + len))
+                }
+                Some((part, _)) => {
+                    parts.push(part);
+                    Some((piece, len))
+                }
+                None => Some((piece, len)),
+            };
+        }
+    }
+    parts.extend(current.map(|(part, _)| part));
+    parts
 }
 
 /// R9: the lines a search reads, each with the field it is in.

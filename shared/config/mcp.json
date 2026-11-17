@@ -15,7 +15,8 @@
     "searchMax": 50,
     "queryMaxChars": 200,
     "snippetsPerCall": 3,
-    "snippetChars": 160
+    "snippetChars": 160,
+    "readChars": 40000
   },
   "tools": [
     {
@@ -31,14 +32,17 @@
     {
       "name": "read_call",
       "title": "Read a call",
-      "description": "One ready call, by the id list_calls or search_calls gave, as Markdown: its title, start, length and speakers, the user's notes, its summary and its transcript."
+      "description": "One ready call, by the id list_calls or search_calls gave, as Markdown: its title, start, length and speakers, the user's notes, its summary and its transcript. A long call comes in parts; each part says which part to read next."
     }
   ],
   "messages": {
     "off": "Delia's MCP server is turned off. The user can turn it on in Delia's Settings, under AI apps.",
     "notFound": "No ready call has the id {0}.",
     "badArguments": "These arguments do not match the tool's input schema.",
-    "unreadable": "Delia's notes could not be read: {0}"
+    "unreadable": "Delia's notes could not be read: {0}",
+    "part": "Part {0} of {1}. Read part {2} for the rest of this call.",
+    "lastPart": "Part {0} of {1}, the last.",
+    "noPart": "This call has no part {0}; it has {1}."
   },
   "errors": {
     "parse": "Parse error",

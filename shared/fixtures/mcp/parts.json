@@ -1,0 +1,62 @@
+{
+  "rules": [
+    "R10"
+  ],
+  "cases": [
+    {
+      "name": "a text that fits is one part",
+      "text": "a\nbb\nccc",
+      "maxChars": 20,
+      "parts": [
+        "a\nbb\nccc"
+      ]
+    },
+    {
+      "name": "parts are whole lines, as many as fit with the line breaks between them",
+      "text": "aaaa\nbbbb\ncccc",
+      "maxChars": 9,
+      "parts": [
+        "aaaa\nbbbb",
+        "cccc"
+      ]
+    },
+    {
+      "name": "a line longer than the limit is cut into pieces of the limit, each packed as a line",
+      "text": "abcdefghij\nxy",
+      "maxChars": 4,
+      "parts": [
+        "abcd",
+        "efgh",
+        "ij",
+        "xy"
+      ]
+    },
+    {
+      "name": "a blank line counts as a line",
+      "text": "a\n\nb",
+      "maxChars": 3,
+      "parts": [
+        "a\n",
+        "b"
+      ]
+    },
+    {
+      "name": "characters are counted, not bytes",
+      "text": "ёёё\nжж\n😀",
+      "maxChars": 3,
+      "parts": [
+        "ёёё",
+        "жж",
+        "😀"
+      ]
+    },
+    {
+      "name": "an empty text is one empty part",
+      "text": "",
+      "maxChars": 5,
+      "parts": [
+        ""
+      ]
+    }
+  ]
+}
