@@ -77,16 +77,33 @@ impl Http {
     /// The product's client: https only (R1), with the timeouts and the User-Agent of `shared/config/net.json`, through
     /// a proxy set in `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY`, else the static proxy of the Windows settings.
     pub fn new() -> Http {
-        Http::with(true, ureq::Proxy::try_from_env())
+        Http::with(true, ureq::Proxy::try_from_env(), None)
     }
 
     /// For the in-crate tests: also allows `http://127.0.0.1`, and never goes through a proxy.
     #[cfg(test)]
     fn loopback() -> Http {
-        Http::with(false, None)
+        Http::with(false, None, None)
     }
 
-    fn with(https_only: bool, proxy: Option<ureq::Proxy>) -> Http {
+    /// Summary R8: a summary engine's client. The whole request is bounded by `request_seconds` and no single read is,
+    /// since an engine writes nothing until its answer is done. `http` and no proxy only for a `local` host, one on this
+    /// computer or the user's own network, which summary R7 lets through; any other goes as a model download does.
+    pub(crate) fn engine(local: bool, request_seconds: u64) -> Http {
+        let proxy = if local {
+            None
+        } else {
+            ureq::Proxy::try_from_env()
+        };
+        Http::with(!local, proxy, Some(request_seconds))
+    }
+
+    /// The client; with `request_seconds`, the whole request is bounded by it instead of each read.
+    fn with(https_only: bool, proxy: Option<ureq::Proxy>, request_seconds: Option<u64>) -> Http {
+        let per_read = match request_seconds {
+            Some(_) => None,
+            None => Some(Duration::from_secs(CONFIG.read_timeout_seconds)),
+        };
         let config = ureq::Agent::config_builder()
             .https_only(https_only)
             .proxy(proxy)
@@ -95,7 +112,8 @@ impl Http {
             // The host lookup is a phase of its own in ureq, before connecting; it gets the same bound.
             .timeout_resolve(Some(Duration::from_secs(CONFIG.connect_timeout_seconds)))
             .timeout_connect(Some(Duration::from_secs(CONFIG.connect_timeout_seconds)))
-            .timeout_per_read(Some(Duration::from_secs(CONFIG.read_timeout_seconds)))
+            .timeout_per_read(per_read)
+            .timeout_global(request_seconds.map(Duration::from_secs))
             .user_agent(format!(
                 "{}/{}",
                 CONFIG.user_agent,
@@ -111,6 +129,34 @@ impl Http {
         Http {
             agent: config.into(),
         }
+    }
+}
+
+impl Http {
+    /// Summary R8: a POST of `body` with `headers`; the answer's status and body, at most `max_bytes` of it.
+    pub(crate) fn post(
+        &self,
+        url: &str,
+        headers: &[(&'static str, String)],
+        body: &[u8],
+        max_bytes: u64,
+    ) -> Result<(u16, Vec<u8>), ureq::Error> {
+        let mut request = self.agent.post(url);
+        for (name, value) in headers {
+            request = request.header(*name, value);
+        }
+        let mut response = request.send(body)?;
+        let status = response.status().as_u16();
+        // ureq's limit fails a body of exactly the limit, so the read may take one byte more and the length decides.
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(max_bytes.saturating_add(1))
+            .read_to_vec()?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(ureq::Error::BodyExceedsLimit(max_bytes));
+        }
+        Ok((status, bytes))
     }
 }
 

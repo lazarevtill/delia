@@ -27,6 +27,10 @@ The Windows client asks ureq for `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY`, fal
 
 DeliaNet uses the proxy configured in macOS network settings, as URLSession applies it, and does not read the proxy environment variables. Each transfer has its own ephemeral session without a URL cache, cookies or stored credentials, invalidated when the transfer ends. A TLS-inspecting proxy trusted by the macOS trust store can read the request and response.
 
+## Secrets
+
+A summary engine's key is the one secret Delia keeps. On Windows it lives in Credential Manager, named `summary-<engine>.cloud.lazarev.delia`, and nowhere else ([Summary and follow-ups](../specs/summary.md) R9). No request is sent with it yet.
+
 ## Local data
 
 Audio, transcripts, the user's My notes and voice prints stay in the data folder. Markdown export writes to the path the user chooses. There is no upload path for them. A voice print is voice-derived data, not a verified identity or an anonymity guarantee ([Voice prints](../specs/voice-prints.md)). The log holds none of them (Logging below).

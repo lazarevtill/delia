@@ -638,6 +638,11 @@ export const S = {
     const ru = "Не удалось сохранить настройку: {0}";
     return fill(pick(en, ru), [a0]);
   },
+  summaryErrorKey(a0: string): string {
+    const en = "Windows could not keep the key: {0}";
+    const ru = "Windows не удалось сохранить ключ: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
   errorUnexpected(a0: string): string {
     const en = "Something went wrong: {0}";
     const ru = "Что-то пошло не так: {0}";

@@ -1,6 +1,7 @@
 //! The Windows app shell (design 6.2, 7.9, 7.11): startup, the main window, the tray and the guided setup.
 //! Tauri commands only parse input, call a module and return.
 
+mod credentials;
 mod detection;
 mod export;
 mod island;
@@ -10,6 +11,7 @@ mod permissions;
 mod setup;
 mod shortcuts;
 pub mod strings;
+mod summary;
 mod system;
 mod tray;
 
@@ -66,6 +68,9 @@ pub fn run() {
             notes::notes_status,
             notes::notes_retranscribe,
             notes::notes_audio_kept,
+            summary::summary_key_saved,
+            summary::summary_key_set,
+            summary::summary_key_clear,
             notes::notes_set_my_notes,
             login::login_get,
             login::login_set,

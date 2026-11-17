@@ -195,6 +195,7 @@ The window talks to the recorder, the notes and the settings through these comma
 | `notes_resume()` | Resumes the paused recording on the same note and timeline; refused with `record.error.no-audio` when neither source reopens, which leaves it paused, and changes nothing while recording (R36). |
 | `notes_retry(id)` | Runs a failed note again. |
 | `notes_retranscribe(id)` | Transcribes a ready note again from its kept audio (R32); refused with the words of R30 while the engine is not installed. |
+| `summary_key_saved(preset)`, `summary_key_set(preset, key)`, `summary_key_clear(preset)` | Whether an engine of `shared/config/summary.json` has a key in Credential Manager, saving it trimmed, and removing it ([Summary and follow-ups](../specs/summary.md) R9); another engine name is refused with `error.unexpected`. |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
 
 | Event | Payload |

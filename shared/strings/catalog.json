@@ -880,6 +880,13 @@
         "windows"
       ]
     },
+    "summary.error.key": {
+      "en": "Windows could not keep the key: {0}",
+      "ru": "Windows не удалось сохранить ключ: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
     "error.unexpected": {
       "en": "Something went wrong: {0}",
       "ru": "Что-то пошло не так: {0}",
