@@ -1,7 +1,7 @@
 // The summary pages' state (docs/specs/summary.md R16).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { latestRead, startTemplate, templateName } from "../src/lib/summary.ts";
+import { latestRead, pickTemplate, startTemplate, templateName } from "../src/lib/summary.ts";
 import templates from "../../../../shared/fixtures/summary/templates.json" with { type: "json" };
 
 /** A load whose calls each answer, or fail, when the test says so. */
@@ -59,4 +59,25 @@ test("the user's own templates go by the name they gave", () => {
   const own = [{ id: "custom-1", name: "Sales", instructions: "Notes" }];
   assert.equal(templateName("custom-1", own), "Sales");
   assert.equal(templateName("custom-2", own), "custom-2");
+});
+
+// spec: summary R16 R20
+test("the picker starts once, again for a newer summary or a template gone, and otherwise keeps the user's choice", () => {
+  const fresh = { template: "general", started: false, pickedFrom: null };
+  const saved = { template: "one-on-one", createdMs: 5 };
+  // The first read starts at the saved summary's template, also when the user's templates could not be read.
+  const first = pickTemplate(fresh, saved, [], null);
+  assert.deepEqual(first, { template: "one-on-one", started: true, pickedFrom: 5 });
+  // The user picks Standup; a read of the same summary, as after a tick, keeps it, read templates or not.
+  const chosen = { ...first, template: "standup" };
+  assert.equal(pickTemplate(chosen, saved, [], null).template, "standup");
+  assert.equal(pickTemplate(chosen, saved, ["custom-1"], "custom-1").template, "standup");
+  // A newer summary starts it again.
+  assert.equal(pickTemplate(chosen, { template: "general", createdMs: 9 }, [], null).template, "general");
+  // The user's template it shows was deleted: back to the start.
+  const mine = { ...first, template: "custom-1" };
+  assert.equal(pickTemplate(mine, saved, ["custom-1"], null).template, "custom-1");
+  assert.equal(pickTemplate(mine, saved, [], null).template, "one-on-one");
+  // No summary yet: the default.
+  assert.equal(pickTemplate(fresh, null, ["custom-1"], "custom-1").template, "custom-1");
 });

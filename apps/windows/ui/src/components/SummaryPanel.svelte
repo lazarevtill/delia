@@ -14,7 +14,7 @@
     followUpName,
     hostOf,
     latestRead,
-    startTemplate,
+    pickTemplate,
     templateName,
   } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
@@ -56,18 +56,13 @@
       if (templates !== null) {
         own = templates.templates;
       }
-      // R16, R20: the picker starts at the saved summary's template or the default, again when a newer summary is
-      // saved or the template it shows was deleted, and otherwise keeps the user's choice. Until the user's templates
-      // are read it starts from what is known, and starts again once they are.
-      const ids = own.map((t) => t.id);
-      const newer = summary.summary !== null && summary.summary.createdMs !== pickedFrom;
-      if (newer) {
-        pickedFrom = summary.summary?.createdMs ?? null;
-      }
-      if (!started || newer || !([...TEMPLATES, ...ids] as string[]).includes(template)) {
-        template = startTemplate(TEMPLATES, ids, templates?.default ?? null, summary.summary?.template ?? null);
-      }
-      started ||= templates !== null;
+      // R16, R20: a read whose templates failed keeps the ones read before; the picker keeps the user's choice.
+      ({ template, started, pickedFrom } = pickTemplate(
+        { template, started, pickedFrom },
+        summary.summary,
+        own.map((t) => t.id),
+        templates?.default ?? null,
+      ));
     } catch (e) {
       error = String(e);
     }

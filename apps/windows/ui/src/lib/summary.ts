@@ -85,6 +85,34 @@ export function startTemplate(
   return there(chosenDefault) ? chosenDefault : builtIn[0];
 }
 
+/** The note's template picker: the template it shows, whether it started, and the saved summary it started from. */
+export interface Picker {
+  template: string;
+  started: boolean;
+  pickedFrom: number | null;
+}
+
+/** R16, R20: the picker after a read of the note's summary and the user's templates (`own`, the ids last read, and
+ * `chosenDefault`, null while unread): it starts at the first read, again when a newer summary is saved or the
+ * template it shows is no longer there, and otherwise keeps the user's choice. */
+export function pickTemplate(
+  picker: Picker,
+  saved: { template?: string; createdMs: number } | null,
+  own: readonly string[],
+  chosenDefault: string | null,
+): Picker {
+  const newer = saved !== null && saved.createdMs !== picker.pickedFrom;
+  const listed = (TEMPLATES as readonly string[]).includes(picker.template) || own.includes(picker.template);
+  if (picker.started && !newer && listed) {
+    return picker;
+  }
+  return {
+    template: startTemplate(TEMPLATES, own, chosenDefault, saved?.template ?? null),
+    started: true,
+    pickedFrom: saved !== null && newer ? saved.createdMs : picker.pickedFrom,
+  };
+}
+
 /** A template's name: a built-in one's from the catalog, the user's own as they named it (R19). */
 export function templateName(id: string, own: TemplatesView["templates"] = []): string {
   const mine = own.find((t) => t.id === id);
