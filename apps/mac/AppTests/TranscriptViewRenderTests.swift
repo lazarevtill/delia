@@ -390,17 +390,20 @@ import Testing
         #expect(labels().contains("0:00, Me, Um, we ship on Monday.") && labels().contains("0:01, Me, Uh..."))
     }
 
-    /// A ready note of `count` lines, half a second apart, spoken in turn by `speakers` people, shown on its page in a window
-    /// `height` points high, with the reader on line `at` at its top once the place is restored.
-    private func page(_ count: Int, at line: Int?, height: CGFloat = 700, speakers: Int = 1, text: (Int) -> String = { "Line \($0)" })
+    /// A ready note of `count` lines, starting at `start` (half a second apart unless given), spoken in turn by `speakers`
+    /// people, shown on its page in a window `height` points high with filler words hidden or not, and the reader on line `at`
+    /// at its top once the place is restored.
+    private func page(_ count: Int, at line: Int?, height: CGFloat = 700, speakers: Int = 1, hide: Bool = true,
+                      start: (Int) -> Int64 = { Int64($0 * 500) }, text: (Int) -> String = { "Line \($0)" })
         async throws -> (runtime: AppRuntime, window: NSWindow, id: String, dir: DataDir) {
         let dir = try tempDir()
         let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        try await runtime.appSettings.update { $0.hideFillers = hide }
         var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
         note.header.recorded = [.microphone]; note.header.endMs = 1000 + Int64(count * 500)
         note.body.speakers = (0..<speakers).map { NoteSpeaker(id: $0 == 0 ? "me" : "p\($0 + 1)", name: $0 == 0 ? "Me" : "Person \($0 + 1)", color: $0, isMe: $0 == 0) }
         note.body.lines = (0..<count).map {
-            NoteLine(id: "l\($0)", speaker: note.body.speakers[$0 % speakers].id, startMs: Int64($0 * 500), endMs: Int64($0 * 500 + 400), text: text($0))
+            NoteLine(id: "l\($0)", speaker: note.body.speakers[$0 % speakers].id, startMs: start($0), endMs: start($0) + 400, text: text($0))
         }
         try await store.save(note)
         await runtime.library.select(note.header.id)
@@ -477,6 +480,53 @@ import Testing
         try await runtime.appSettings.update { $0.hideFillers = true }
         try await until { top("Line 250").map { abs($0 - before) <= 1 } ?? false }
         #expect(top("Line 250").map { abs($0 - before) <= 1 } ?? false, "hidden again, the line stays at \(before)")
+    }
+
+    /// The screen top (y up) of the row VoiceOver reads as `label`.
+    private func top(_ window: NSWindow, _ label: String) -> CGFloat? { accessibilityFrames(window) { $0.label == label }.first?.maxY }
+
+    // spec: recording R34 fillers R2: the reader on the first of two lines that start at the same time stays on that very line
+    // when Hide filler words is switched off and on, not on the other line of that time. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func switchingFillerWordsKeepsTheReadersRowOfTwoAtOneTime() async throws {
+        // Two lines start together, as the microphone's and the call's can; every sixth line is a filler alone.
+        func text(_ n: Int) -> String { n % 6 == 3 ? "Um." : "Line " + String(n) }
+        let (runtime, window, _, dir) = try await page(500, at: 250, start: { Int64($0 / 2 * 1000) }, text: text)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let label = clockText(125_000) + ", Me, Line 250", before = try #require(top(window, label))
+        let viewport = runtime.viewport
+        for hide in [false, true] {
+            let generation = viewport.restoreGeneration
+            try await runtime.appSettings.update { $0.hideFillers = hide }
+            try await until { viewport.restoreGeneration > generation && viewport.pending == nil && top(window, label).map { abs($0 - before) <= 1 } ?? false }
+            #expect(top(window, label).map { abs($0 - before) <= 1 } ?? false, "hidden \(hide): line 250 stays at \(before)")
+        }
+    }
+
+    // spec: recording R34 fillers R2: the reader's line, a filler alone, goes when Hide filler words is switched on, and the next
+    // line takes its place at the top, as for an edit. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func hidingTheReadersFillerLineKeepsTheReaderOnTheNextLine() async throws {
+        func text(_ n: Int) -> String { n % 3 == 0 ? "Um." : "Line " + String(n) }
+        let (runtime, window, _, dir) = try await page(300, at: 150, hide: false, text: text)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let before = try #require(top(window, clockText(75_000) + ", Me, Um."))
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        let next = clockText(75_500) + ", Me, Line 151"
+        try await until { top(window, next).map { abs($0 - before) <= 1 } ?? false }
+        #expect(top(window, next).map { abs($0 - before) <= 1 } ?? false, "line 151 takes the top at \(before)")
+    }
+
+    // spec: recording R34 fillers R2: a transcript of filler words alone, hidden and shown again, comes back at the reader's line,
+    // not at its end: the empty view in between is no place the reader chose. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func showingAgainATranscriptOfFillersAloneComesBackAtTheReadersLine() async throws {
+        func text(_ n: Int) -> String { n % 2 == 0 ? "Um." : "Uh." }
+        let (runtime, window, _, dir) = try await page(300, at: 150, hide: false, text: text)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let label = clockText(75_000) + ", Me, Um.", before = try #require(top(window, label))
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        try await until { runtime.viewport.frames.isEmpty && top(window, label) == nil }
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        try await until { top(window, label).map { abs($0 - before) <= 1 } ?? false }
+        #expect(top(window, label).map { abs($0 - before) <= 1 } ?? false, "line 150 comes back at \(before)")
     }
 
     // spec: recording R34 insights R2: with Speaker insights open, the reader's line is the first one below the panel, not one

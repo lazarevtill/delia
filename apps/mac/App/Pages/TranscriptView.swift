@@ -24,6 +24,10 @@ struct TranscriptView: View {
     final class Typed { var text = "" }
     /// The AppKit scroll view the transcript is hosted in; restores scroll it directly.
     @State private var scroller = Scroller()
+    /// The reader's place as last taken at a change of Hide filler words: kept through a change that leaves no line to show,
+    /// as an empty view is no place the reader chose (fillers R2).
+    @State private var held = Held()
+    final class Held { var place: (atBottom: Bool, first: String, offset: Double)? }
     /// Between this view's appearance and its disappearance: a window can briefly hold both the inline and the
     /// inspector transcript, and the one taken down reports geometry that is not the reader's place.
     @State private var shown = false
@@ -90,17 +94,15 @@ struct TranscriptView: View {
         }
         .onChange(of: model.followRevision) { viewport.restore(shownFollow(model.follow, shown: lines, all: model.lines), lines: lines) }
         .onChange(of: lines.map(\.id)) { viewport.lines(lines) }
-        // A saved change of Hide filler words keeps the reader at their line's time and offset (fillers R2): the place is
-        // taken now, before the new rows are laid out, and restored once they are, as the lazy stack moves the reader's row
-        // only then; every frame from before is dropped, so the restore goes by estimate until the rows measure again.
+        // A saved change of Hide filler words keeps the reader on their row at its offset, or the nearest row shown when theirs
+        // goes (fillers R2): the place is taken now, before the new rows are laid out, and restored once they are, as the lazy
+        // stack moves the reader's row only then. With no row shown now, the place from before the rows went stays.
         .onChange(of: fillers != nil) {
-            let atBottom = viewport.atBottom, anchor = viewport.anchor
-            DispatchQueue.main.async {
-                guard current else { return }
-                let lines = shownLines(self.fillers)
-                viewport.relaidOut()
-                viewport.restore(followAction(wasAtBottom: atBottom, anchor: anchor, lines: lines), lines: lines)
+            if let first = viewport.firstVisibleID {
+                held.place = (viewport.atBottom, first, viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? 0)
             }
+            guard let place = held.place else { return }
+            DispatchQueue.main.async { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset, relaidOut: true) }
         }
         // No animation: the reader's place moves only as far as it must, which also honours Reduce Motion.
         .safeAreaInset(edge: .bottom) {
@@ -111,7 +113,7 @@ struct TranscriptView: View {
         .onAppear { shown = true; viewport.scroll = scroller.request; viewport.open(noteID, lines: lines) }
         .onDisappear { shown = false; runtime.ui.openEdits["line " + noteID] = nil }
         .onChange(of: noteID) { old, _ in
-            runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; viewport.open(noteID, lines: lines)
+            runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; held.place = nil; viewport.open(noteID, lines: lines)
         }
         // While an edit is open, Transcribe Again can finish it first.
         .onChange(of: editingLine, initial: true) {
@@ -160,9 +162,11 @@ struct TranscriptView: View {
         restorePlace(atBottom: atBottom, first: first, offset: offset)
     }
     /// The reader's place from before a change, restored among the lines shown after it: a line no longer shown, as one
-    /// edited down to filler words, gives its place to the nearest one shown (fillers R2).
-    private func restorePlace(atBottom: Bool, first: String?, offset: Double?) {
+    /// edited down to filler words, gives its place to the nearest one shown (fillers R2). After lines came or went
+    /// throughout (`relaidOut`), every frame from before is dropped, so the restore goes by estimate until the rows measure.
+    private func restorePlace(atBottom: Bool, first: String?, offset: Double?, relaidOut: Bool = false) {
         guard current else { return }
+        if relaidOut { viewport.relaidOut() }
         let lines = shownLines(fillers)
         if atBottom { viewport.restore(.bottom, lines: lines) }
         else if let first, let offset { viewport.restore(shownFollow(.anchor(lineID: first, offset: offset), shown: lines, all: model.lines), lines: lines) }
