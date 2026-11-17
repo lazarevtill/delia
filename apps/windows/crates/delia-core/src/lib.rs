@@ -11,6 +11,7 @@ pub mod markdown;
 pub mod mascot;
 pub mod note;
 pub mod pipeline;
+pub mod playback;
 pub mod retention;
 pub mod search;
 pub mod setup;

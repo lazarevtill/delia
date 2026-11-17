@@ -48,6 +48,8 @@
   import WebhookSend from "../components/WebhookSend.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
   import SpeakerInsights from "../components/SpeakerInsights.svelte";
+  import Player from "../components/Player.svelte";
+  import { clipRange, heardIn, lineAt, player } from "../lib/player.ts";
 
   let {
     status,
@@ -73,6 +75,34 @@
 
   let pending = $state(false);
   let error = $state<string | null>(null);
+  // Playback R2: the line being heard, marked in the transcript while the player plays.
+  let heard = $state<{ note: string; line: string | null } | null>(null);
+  onMount(() =>
+    player.listen((ms) => (heard = detail === null ? null : { note: detail.id, line: lineAt(detail.lines, ms) })),
+  );
+  const playable = $derived(detail !== null && detail.status === "ready" && audioKept);
+
+  // Playback R4: the lines the user selected in the transcript, saved as a clip where the Save As dialog says.
+  let clip = $state<{ id: string; text: string } | null>(null);
+  function saveClip(id: string) {
+    const selection = window.getSelection();
+    const chosen = new Set<string>();
+    document.querySelectorAll<HTMLElement>("ul.lines li[data-line-id]").forEach((li) => {
+      // A click that selected nothing leaves a collapsed selection inside a line, which picks no line.
+      if (selection !== null && !selection.isCollapsed && selection.containsNode(li, true)) {
+        chosen.add(li.dataset.lineId ?? "");
+      }
+    });
+    const range = detail === null ? null : clipRange(detail.lines, chosen);
+    if (range === null) {
+      clip = { id, text: S.playbackClipSelect() };
+      return;
+    }
+    void act(async () => {
+      const path = await invoke<string | null>("notes_save_clip", { id, ...range });
+      clip = path === null ? null : { id, text: S.playbackClipSaved(path) };
+    });
+  }
   // Fillers R2: the transcript is shown without filler words while the switch is on; the saved lines keep them.
   let hideFillers = $state(true);
   onMount(() => {
@@ -355,6 +385,11 @@
           ? S.notesMetaDraft(detail.startLocal, statusLabel(detail.status))
           : S.notesMeta(detail.startLocal, String(minutes(detail.startMs, detail.endMs)))}
       </p>
+      {#if playable}
+        {#key detail.id}
+          <Player id={detail.id} />
+        {/key}
+      {/if}
       {#if detailPause !== null}
         {@const { command, label } = detailPause}
         <p class="pause-note">
@@ -394,7 +429,7 @@
         {#if detail.status === "ready"}
           <SummaryPanel id={detail.id} />
           <WebhookSend id={detail.id} />
-          <SpeakerInsights note={detail} />
+          <SpeakerInsights note={detail} {playable} />
         {/if}
       {/key}
       {#if detail.lines.length === 0 && detail.status === "ready"}
@@ -410,9 +445,18 @@
             {#each detail.lines as line (line.id)}
               {@const text = hideFillers ? withoutFillers(line.text) : line.text}
               {#if text !== ""}
-                <li>
+                <li data-line-id={line.id} class:heard={playable && heardIn(heard, detail.id) === line.id}>
                   <span class="speaker">{speakerName(detail, line.speaker)}</span>
-                  <span class="time">({clock(line.startMs)})</span>
+                  {#if playable}
+                    <button
+                      type="button"
+                      class="time"
+                      onclick={() => player.playFrom(line.startMs)}
+                      aria-label={S.playbackSeek(clock(line.startMs))}>({clock(line.startMs)})</button
+                    >
+                  {:else}
+                    <span class="time">({clock(line.startMs)})</span>
+                  {/if}
                   <span>{text}</span>
                 </li>
               {/if}
@@ -422,6 +466,14 @@
         {#if jumpToLive(detail, following)}
           <button type="button" class="jump" onclick={toLive}>{S.notesJumpToLive()}</button>
         {/if}
+      {/if}
+      {#if playable}
+        <div class="clip">
+          <button type="button" onclick={() => saveClip(detail.id)} aria-disabled={pending}>{S.playbackClip()}</button>
+          {#if clip !== null && clip.id === detail.id}
+            <span class="exported" role="status">{clip.text}</span>
+          {/if}
+        </div>
       {/if}
       {#if canExport(detail)}
         <button
@@ -590,6 +642,24 @@
   .lines .time {
     color: var(--delia-muted);
     font-variant-numeric: tabular-nums;
+  }
+  button.time {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline dotted;
+  }
+  .lines li.heard {
+    background: var(--delia-surface);
+    border-radius: 4px;
+  }
+  .clip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0;
   }
   button.jump {
     position: sticky;

@@ -1,0 +1,133 @@
+{
+  "rules": [
+    "R1"
+  ],
+  "cases": [
+    {
+      "name": "no Range: the whole",
+      "header": null,
+      "total": 1000,
+      "maxPart": 100,
+      "expected": {
+        "start": 0,
+        "end": 999,
+        "partial": false
+      }
+    },
+    {
+      "name": "no Range and nothing to send",
+      "header": null,
+      "total": 0,
+      "maxPart": 100,
+      "expected": null
+    },
+    {
+      "name": "a closed range",
+      "header": "bytes=10-19",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": {
+        "start": 10,
+        "end": 19,
+        "partial": true
+      }
+    },
+    {
+      "name": "a closed range past the end ends at the end",
+      "header": "bytes=990-2000",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": {
+        "start": 990,
+        "end": 999,
+        "partial": true
+      }
+    },
+    {
+      "name": "an open range ends maxPart after its start",
+      "header": "bytes=0-",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": {
+        "start": 0,
+        "end": 99,
+        "partial": true
+      }
+    },
+    {
+      "name": "an open range near the end ends at the end",
+      "header": "bytes=950-",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": {
+        "start": 950,
+        "end": 999,
+        "partial": true
+      }
+    },
+    {
+      "name": "a suffix range",
+      "header": "bytes=-44",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": {
+        "start": 956,
+        "end": 999,
+        "partial": true
+      }
+    },
+    {
+      "name": "a suffix longer than the file is the whole",
+      "header": "bytes=-5000",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": {
+        "start": 0,
+        "end": 999,
+        "partial": true
+      }
+    },
+    {
+      "name": "a start past the end",
+      "header": "bytes=1000-",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": null
+    },
+    {
+      "name": "an end before the start",
+      "header": "bytes=20-10",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": null
+    },
+    {
+      "name": "two ranges",
+      "header": "bytes=0-1,5-6",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": null
+    },
+    {
+      "name": "another unit",
+      "header": "items=0-1",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": null
+    },
+    {
+      "name": "not a number",
+      "header": "bytes=a-1",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": null
+    },
+    {
+      "name": "an empty suffix",
+      "header": "bytes=-0",
+      "total": 1000,
+      "maxPart": 100,
+      "expected": null
+    }
+  ]
+}

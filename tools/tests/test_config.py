@@ -107,3 +107,15 @@ class Config(ConfigTree):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlaybackOrigin(ConfigTree):
+    def test_the_csp_lets_media_come_from_the_playback_scheme(self):
+        self.write("shared/config/playback.json", json.dumps({"scheme": "delia-audio"}))
+        csp = "default-src 'self'; media-src http://delia-audio.localhost"
+        self.tauri(app={"security": {"csp": csp}})
+        self.assertEqual(config.check(self.root), [])
+        self.write("shared/config/playback.json", json.dumps({"scheme": "other-audio"}))
+        errors = config.check(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("http://other-audio.localhost", errors[0])
