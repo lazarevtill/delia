@@ -1,6 +1,7 @@
-// What the island shows and when (Mac design 6): recording, then notes-ready, then at rest at the notch (recording R42),
-// or hidden with the view tree removed while rest is off; each in its form, open under the pointer. The app feeds it
-// state; it never starts anything by itself (recording R26).
+// What the island shows and when (Mac design 6): recording, then a meeting's prompt (detection R4), then notes-ready, then
+// at rest at the notch (recording R42), or hidden with the view tree removed while rest is off; each in its form, open
+// under the pointer, the prompt open on its own. The app feeds it state; it never starts anything by itself (recording
+// R26).
 
 import AppKit
 import DeliaAudio
@@ -16,10 +17,13 @@ struct IslandActions {
     var open: (String?) -> Void = { _ in }
     /// The open resting island's Record: the app's own Record, as Home's (recording R25, R26).
     var record: () -> Void = {}
+    /// A meeting's prompt: its Record, and its Not now, which its time up is too (detection R4, R5).
+    var recordMeeting: (MeetingOffer) -> Void = { _ in }
+    var dismissMeeting: (MeetingOffer) -> Void = { _ in }
 }
 
 @MainActor @Observable final class IslandController {
-    enum Phase: Equatable { case hidden, rest, recording(RecordingSummary), ready(noteID: String) }
+    enum Phase: Equatable { case hidden, rest, prompt(MeetingOffer), recording(RecordingSummary), ready(noteID: String) }
     private(set) var phase: Phase = .hidden
     /// Whether the island stays at the notch between recordings (recording R42); the app turns it on.
     private(set) var keepsRest = false
@@ -41,10 +45,21 @@ struct IslandActions {
     /// The screens and the pointer, read at each placement; tests pass their own.
     @ObservationIgnored var screens: @MainActor () -> [ScreenInfo] = { NSScreen.screens.compactMap(ScreenInfo.init) }
     @ObservationIgnored var pointer: @MainActor () -> CGPoint? = { NSEvent.mouseLocation }
+    /// How long a meeting's prompt shows with the pointer not over it (`promptSeconds`, detection R4), its sleep and its
+    /// announcement (detection R8); tests pass their own.
+    @ObservationIgnored var promptMs = 30_000
+    @ObservationIgnored var sleep: @Sendable (Int) async throws -> Void = { try await Task.sleep(for: .milliseconds($0)) }
+    @ObservationIgnored var announce: @MainActor (String) -> Void = {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: $0, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
     @ObservationIgnored private let makeView: (IslandController) -> AnyView
     @ObservationIgnored private var panel: IslandPanel?
     @ObservationIgnored private var levelTask: Task<Void, Never>?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
+    /// The prompt's time; once it is up with the pointer over the prompt, the prompt goes when the pointer leaves.
+    @ObservationIgnored private var promptTask: Task<Void, Never>?
+    @ObservationIgnored private var promptTimeUp = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var screenObserver: NSObjectProtocol?
     @ObservationIgnored private var cardSent = false
@@ -58,19 +73,22 @@ struct IslandActions {
     }
     var hasPanel: Bool { panel != nil }
     var recording: RecordingSummary? { if case .recording(let s) = phase { s } else { nil } }
+    /// The offer a meeting's prompt shows, nil while none shows.
+    var prompt: MeetingOffer? { if case .prompt(let offer) = phase { offer } else { nil } }
     var hoverCardVisible: Bool { hovering && visible && phase != .hidden }
     var form: IslandForm? { islandForm(phase, open: hoverCardVisible) }
     /// The top row: the notch, or its stand-in on a screen without one.
     var row: CGRect? { screen.map { islandRow(on: $0, sizes: presence.island) } }
     /// The mascot may move only while she shows: at rest, a still drawing in the peek until the island opens (recording R42).
     var mascotVisible: Bool { visible && (phase != .rest || hoverCardVisible) }
-    /// A level read or a hide is pending; never at rest.
-    var scheduled: Bool { levelTask != nil || hideTask != nil }
+    /// A level read, a hide or the prompt's time is pending; never at rest.
+    var scheduled: Bool { levelTask != nil || hideTask != nil || promptTask != nil }
 
     /// Recording wins over everything else; a pending hide is cancelled. A new recording chooses its screen again;
     /// the same recording only updates its summary.
     func showRecording(_ summary: RecordingSummary) {
         hideTask?.cancel(); hideTask = nil
+        if prompt != nil { endPromptTime(); closings += 1 } // a recording replaces the prompt; it closes at once
         if let current = recording, current.noteID == summary.noteID {
             if current != summary { phase = .recording(summary) }
             return
@@ -84,7 +102,7 @@ struct IslandActions {
     }
     /// Notes-ready shows only when no recording is on the island; its hide is owned and tied to this note.
     func showReady(noteID: String) {
-        guard recording == nil else { return }
+        guard recording == nil, prompt == nil else { return }
         hideTask?.cancel()
         if phase == .rest { screen = nil; hovering = false } // a new appearance, as from hidden
         phase = .ready(noteID: noteID); readySince = Date()
@@ -100,6 +118,7 @@ struct IslandActions {
     /// island would sit over the menu bar's clicks (recording R42).
     func hide() {
         hideTask?.cancel(); hideTask = nil
+        endPromptTime()
         guard keepsRest, chooseScreen(pointer: nil, screens: screens())?.notch.map({ $0.height > 0 }) == true else {
             phase = .hidden; dismiss(); return
         }
@@ -108,6 +127,47 @@ struct IslandActions {
         phase = .rest
         present()
         cardChanged()
+    }
+    /// A meeting's offer (detection R4): the prompt shows open on its own, never over a recording, over notes-ready and
+    /// rest, for `promptMs`. It appears on the screen under the pointer, named and announced; a newer offer replaces it
+    /// with its own time.
+    func showPrompt(_ offer: MeetingOffer) {
+        guard recording == nil else { return }
+        hideTask?.cancel(); hideTask = nil
+        if prompt == nil { screen = nil } // a new appearance, as a recording's
+        phase = .prompt(offer)
+        present()
+        // A pointer already over the drawn prompt holds it, though no tracking area reports an entry for it.
+        hovering = pointerOver()
+        cardChanged()
+        announce(S.detectionPrompt(offer.app))
+        endPromptTime()
+        let wait = promptMs, sleep = sleep
+        promptTask = Task { [weak self] in
+            guard (try? await sleep(wait)) != nil, !Task.isCancelled, let self else { return }
+            promptTask = nil
+            if hovering { promptTimeUp = true } else { answerPrompt(record: false) }
+        }
+    }
+    /// The prompt's Record or Not now, also when its time is up, for the offer it shows: detection takes it, and the
+    /// prompt goes at once.
+    func answerPrompt(record: Bool) {
+        guard let offer = prompt else { return }
+        if record { actions.recordMeeting(offer) } else { actions.dismissMeeting(offer) }
+        endPrompt()
+    }
+    /// The offer is gone, taken, dropped or replaced by a recording (detection R4): the prompt goes at once.
+    func endPrompt() {
+        guard prompt != nil else { return }
+        closings += 1
+        hide()
+    }
+    private func endPromptTime() { promptTask?.cancel(); promptTask = nil; promptTimeUp = false }
+    /// Whether the pointer, from the island's own source, is on the drawn outline of the placed panel.
+    private func pointerOver() -> Bool {
+        guard let point = pointer(), let panel, let outline else { return false }
+        let frame = panel.frame
+        return IslandShape(outline).path(in: CGRect(origin: .zero, size: frame.size)).contains(CGPoint(x: point.x - frame.minX, y: frame.maxY - point.y))
     }
     /// Turns rest on or off (recording R42): on, an island with nothing to show rests at the notch; off, it goes.
     func keepAtRest(_ on: Bool) {
@@ -129,6 +189,7 @@ struct IslandActions {
         guard panel != nil, hovering != inside else { return }
         hovering = inside
         cardChanged()
+        if !inside, promptTimeUp { answerPrompt(record: false) } // its time was up while the pointer held it
     }
     /// The displays changed (their notification, or a test): the island stays on its display while it is there; rest
     /// follows the notch, coming and going with it.
@@ -203,6 +264,8 @@ struct IslandActions {
         shape.rect = shape.rect.offsetBy(dx: -frame.minX, dy: -frame.minY)
         if outline != shape { outline = shape }
         panel.setFrame(frame, display: true)
+        // A meeting's prompt names the panel, as VoiceOver reads it (detection R8).
+        panel.title = prompt.map { S.detectionPrompt($0.app) } ?? ""
         (panel.contentView as? IslandHostView)?.outline = shape
     }
     /// The island opens or closes: its shape and the pointer's area change with it, and the app hears of each change once.

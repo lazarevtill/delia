@@ -3,7 +3,7 @@ import ServiceManagement
 import SwiftUI
 
 /// Settings, the standard macOS Settings window (⌘, and the app menu): Recording, the microphone and the call's sound
-/// (recording R41); Shortcut, Record and Stop's (recording R28); General, launch at login (setup R19); and
+/// (recording R41) and meeting detection's switches (detection R6); Shortcut, Record and Stop's (recording R28); General, launch at login (setup R19); and
 /// Troubleshooting, the setup steps (setup R14), closed unless a step failed.
 struct SettingsPage: View {
     let runtime: AppRuntime
@@ -15,6 +15,15 @@ struct SettingsPage: View {
                 MicrophonePicker(runtime: runtime)
                 Toggle(S.settingsCallSound(), isOn: Binding(get: { runtime.appSettings.value.recordCallSound },
                                                             set: { on in runtime.settingsWork.run { await runtime.choose { $0.recordCallSound = on } } }))
+                let detecting = runtime.appSettings.value.detectMeetings
+                Toggle(S.settingsDetectMeetings(), isOn: Binding(get: { detecting },
+                                                                 set: { on in runtime.settingsWork.run { await runtime.choose { $0.detectMeetings = on } } }))
+                Text(S.settingsDetectMeetingsDetail()).font(.caption).foregroundStyle(.secondary)
+                // Automatic recording acts only while detection is on, so it shows off and disabled while detection is off.
+                Toggle(S.settingsRecordMeetings(), isOn: Binding(get: { detecting && runtime.appSettings.value.recordMeetings },
+                                                                 set: { on in runtime.settingsWork.run { await runtime.choose { $0.recordMeetings = on } } }))
+                    .disabled(!detecting)
+                Text(S.settingsRecordMeetingsDetail()).font(.caption).foregroundStyle(.secondary)
                 if [.choiceNotSaved, .microphoneWatchFailed, .lookupStalled].contains(runtime.recording.notice) {
                     RecordingNotice(recording: runtime.recording).font(.caption)
                 }

@@ -19,9 +19,13 @@ struct MacSettings: Codable, Equatable, Sendable {
     var tipHeadphonesNotes: [String] = []
     /// Get started was clicked on the welcome screen (setup R13).
     var welcomed = false
+    /// "Detect meetings" and "Record meetings automatically" (detection R6).
+    var detectMeetings = true
+    var recordMeetings = false
     init() {}
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
+        case detectMeetings, recordMeetings
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -34,6 +38,8 @@ struct MacSettings: Codable, Equatable, Sendable {
         tipHeadphonesDismissed = try c.decodeIfPresent(Bool.self, forKey: .tipHeadphonesDismissed) ?? false
         tipHeadphonesNotes = try c.decodeIfPresent([String].self, forKey: .tipHeadphonesNotes) ?? []
         welcomed = try c.decodeIfPresent(Bool.self, forKey: .welcomed) ?? false
+        detectMeetings = try c.decodeIfPresent(Bool.self, forKey: .detectMeetings) ?? true
+        recordMeetings = try c.decodeIfPresent(Bool.self, forKey: .recordMeetings) ?? false
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -46,6 +52,8 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(tipHeadphonesDismissed, forKey: .tipHeadphonesDismissed)
         try c.encode(tipHeadphonesNotes, forKey: .tipHeadphonesNotes)
         try c.encode(welcomed, forKey: .welcomed)
+        try c.encode(detectMeetings, forKey: .detectMeetings)
+        try c.encode(recordMeetings, forKey: .recordMeetings)
     }
 }
 
@@ -58,6 +66,8 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// Saves take turns, in the order they were asked for, each starting from the setting the one before left.
     private var saving = false
     private var turns: [CheckedContinuation<Void, Never>] = []
+    /// Told each saved setting the moment it is taken, on the main actor, before `update` returns (detection R6).
+    @ObservationIgnored var saved: @MainActor (MacSettings) -> Void = { _ in }
 
     /// A missing file is the defaults. An invalid one is renamed `.bad` and the defaults apply. One that cannot be
     /// read, or an invalid one that cannot be renamed, is left alone; the defaults apply and saves are refused for
@@ -103,6 +113,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         guard writable else { throw CocoaError(.fileWriteNoPermission) }
         try await disk.write(next, to: file)
         value = next
+        saved(next)
     }
     /// Delia's own bookkeeping, not the user's choice: taken and saved in its turn, with nobody waiting; a save that
     /// fails is logged, and the next save writes it.
