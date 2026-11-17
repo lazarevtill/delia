@@ -75,6 +75,38 @@ import Testing
     #expect(viewport.frames["l0"] != nil && viewport.contentHeight > 240)
 }
 
+// spec: insights R2: a ready note with lines has Speaker insights over its transcript, folded until opened; opened, each speaker
+// shows by the note's name for them, most talk first, with their share and a timeline named for screen readers. Opened
+// through its own accessibility press in a window of the test process; no input is sent.
+@MainActor @Test(.timeLimit(.minutes(1))) func speakerInsightsOpenOverTheTranscriptOfAReadyNote() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+    note.header.recorded = [.microphone]; note.header.endMs = 61000
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true), NoteSpeaker(id: "p2", name: "Anna", color: 1, isMe: false)]
+    note.body.lines = [NoteLine(id: "l0", speaker: "me", startMs: 0, endMs: 5000, text: "Shall we start?"),
+                       NoteLine(id: "l1", speaker: "p2", startMs: 6000, endMs: 26000, text: "Yes, the beta goes out on Thursday.")]
+    try await store.save(note)
+    await runtime.library.select(note.header.id)
+    let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+    defer { window.close() }
+    NSApp.finishLaunching(); askOwnAccessibility()
+    func texts() -> [String] { accessibilityNodes(window).flatMap { [$0.label, $0.value] } }
+    try await until { texts().contains(S.insightsHeading()) }
+    #expect(texts().contains(S.insightsHeading()) && !texts().contains(S.insightsTimeline("Anna")), "folded until opened")
+    var toggle: NSObject?
+    _ = accessibilityNodes(window, stop: { node, object in
+        guard node.role == "AXDisclosureTriangle" else { return false }
+        toggle = object; return true
+    })
+    _ = try #require(toggle).perform(NSSelectorFromString("accessibilityPerformPress"))
+    try await until { texts().contains(S.insightsTimeline("Anna")) }
+    let shown = texts()
+    let anna = try #require(shown.firstIndex(of: S.insightsTimeline("Anna"))), me = try #require(shown.firstIndex(of: S.insightsTimeline("Me")))
+    #expect(anna < me, "most talk first")
+    #expect(shown.contains(S.insightsShare("80")) && shown.contains(S.insightsShare("20")))
+}
+
 // spec: note R6: a failed listing offers one Retry, which lists the notes again. The button is pressed through its own
 // accessibility action in a window of the test process; no desktop input is sent.
 @MainActor @Test(.timeLimit(.minutes(1))) func aFailedListingOffersOneRetryThatListsAgain() async throws {
@@ -312,6 +344,40 @@ import Testing
         try await until { model.lines[2].text == "Line two, fixed" }
         while runtime.saver.hasPending { try await Task.sleep(for: .milliseconds(10)) }
         #expect(try await store.load(id).body.lines[2].text == "Line two, fixed")
+    }
+
+    // spec: fillers R2 note R20: while Hide filler words is on, the transcript shows each line without its filler words and
+    // leaves out a line of nothing else; Edit text opens on the words as saved, filler words too, and saves what the field
+    // holds; turned off, every word shows again. Through the rows' own accessibility actions; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func theTranscriptHidesFillerWordsAndAnEditTakesTheSavedWords() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 9000
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = [NoteLine(id: "l0", speaker: "me", startMs: 0, endMs: 400, text: "Um, we ship on Friday."),
+                           NoteLine(id: "l1", speaker: "me", startMs: 1000, endMs: 1400, text: "Uh..."),
+                           NoteLine(id: "l2", speaker: "me", startMs: 2000, endMs: 2400, text: "Thanks.")]
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let model = runtime.transcription.transcript
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func labels() -> [String] { accessibilityNodes(window).map(\.label).filter { $0.hasPrefix("0:0") } }
+        try await until { labels().contains("0:02, Me, Thanks.") }
+        #expect(labels().contains("0:00, Me, We ship on Friday.") && !labels().contains { $0.hasPrefix("0:01,") })
+        #expect(performAccessibilityAction(window, label: "0:00", action: S.noteLineEdit()))
+        try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == "Um, we ship on Friday." } ?? false }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Um, we ship on Monday.", replacementRange: NSRange(location: NSNotFound, length: 0))
+        window.makeFirstResponder(nil) // clicking away saves
+        try await until { model.lines[0].text == "Um, we ship on Monday." }
+        try await until { labels().contains("0:00, Me, We ship on Monday.") }
+        #expect(labels().contains("0:00, Me, We ship on Monday."))
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        try await until { labels().contains("0:01, Me, Uh...") }
+        #expect(labels().contains("0:00, Me, Um, we ship on Monday.") && labels().contains("0:01, Me, Uh..."))
     }
 
     // spec: note R12 R18 R19 R20: Quit ends a title, a line's words and a speaker's name still being typed, as Return would,

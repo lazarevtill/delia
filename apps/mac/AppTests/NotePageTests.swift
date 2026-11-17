@@ -467,6 +467,27 @@ import Testing
     #expect(try String(contentsOf: target, encoding: .utf8).hasPrefix("# Release planning"))
 }
 
+// spec: fillers R2: while Hide filler words is on, the export takes each line without its filler words and leaves out a line of
+// nothing else; the note keeps every word
+@MainActor @Test(.timeLimit(.minutes(1))) func exportLeavesOutFillerWordsWhileTheSwitchIsOn() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var note = try await store.create(startMs: 0, title: "Call", startLocal: "2026-11-17 09:00", status: .ready)
+    note.header.endMs = 60000
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = [NoteLine(id: "l1", speaker: "me", startMs: 0, endMs: 1000, text: "Um, we ship on Friday."),
+                       NoteLine(id: "l2", speaker: "me", startMs: 2000, endMs: 3000, text: "Uh...")]
+    try await store.save(note)
+    let target = dir.root.appending(path: "out.md")
+    #expect(runtime.appSettings.value.hideFillers)
+    try await exportMarkdown(ExportSnapshot(note, fillers: runtime.fillerWords), to: target)
+    let hidden = try String(contentsOf: target, encoding: .utf8)
+    #expect(hidden.hasSuffix("## \(S.exportTranscript())\n\n**Me** (0:00): We ship on Friday.\n"))
+    try await exportMarkdown(ExportSnapshot(note, fillers: nil), to: target)
+    #expect(try String(contentsOf: target, encoding: .utf8).contains("**Me** (0:00): Um, we ship on Friday.\n\n**Me** (0:02): Uh...\n"))
+    #expect(try await store.load(note.header.id).body.lines == note.body.lines)
+}
+
 // spec: note R11 R16 recording R34: the app's composition publishes every My notes save to the list, keeps the
 // recording note for live visibility, and shows a live warning on the recording until a newer live line arrives
 @MainActor @Test(.timeLimit(.minutes(1))) func compositionPublishesMyNotesSavesLiveWarningsAndTheRecordingNote() async throws {

@@ -184,6 +184,17 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         return [w.attachedSheet].compactMap { $0 }
     })
     rest.library.trashAsked = nil
+    // Speaker insights opened over the transcript (insights R2), through the disclosure's own accessibility press.
+    try await shoot(window(rest), "11e-note-insights", to: folder, act: { w in
+        var toggle: NSObject?
+        _ = accessibilityNodes(w, stop: { node, object in
+            guard node.role == "AXDisclosureTriangle" else { return false }
+            toggle = object; return true
+        })
+        _ = try #require(toggle).perform(NSSelectorFromString("accessibilityPerformPress"))
+        try await settle(20)
+        return []
+    })
 
     try await shoot(SettingsPage(runtime: rest), "12-settings", to: folder, settings: true)
     rest.setup.modelStart = { _ in true }

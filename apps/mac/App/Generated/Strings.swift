@@ -1442,4 +1442,74 @@ enum S {
         let es = "Algo no funcionó; el paso de abajo indica qué hacer."
         return pick(en, ru, es)
     }
+
+    static func insightsHeading() -> String {
+        let en = "Speaker insights"
+        let ru = "Статистика спикеров"
+        let es = "Estadísticas de hablantes"
+        return pick(en, ru, es)
+    }
+
+    static func insightsShare(_ a0: String) -> String {
+        let en = "{0}% of the talk"
+        let ru = "{0}% разговора"
+        let es = "{0}% de la conversación"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func insightsTalk(_ a0: String) -> String {
+        let en = "Talk time {0}"
+        let ru = "Время речи {0}"
+        let es = "Tiempo de habla {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func insightsMonologue(_ a0: String) -> String {
+        let en = "Longest monologue {0}"
+        let ru = "Самый длинный монолог {0}"
+        let es = "Monólogo más largo {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func insightsPace(_ a0: String) -> String {
+        let en = "{0} words a minute"
+        let ru = "{0} слов в минуту"
+        let es = "{0} palabras por minuto"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func insightsPaceFast(_ a0: String) -> String {
+        let en = "{0} words a minute, fast"
+        let ru = "{0} слов в минуту, быстро"
+        let es = "{0} palabras por minuto, rápido"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func insightsQuestions(_ a0: String) -> String {
+        let en = "Questions: {0}"
+        let ru = "Вопросов: {0}"
+        let es = "Preguntas: {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func insightsTimeline(_ a0: String) -> String {
+        let en = "When {0} spoke"
+        let ru = "Когда звучал голос: {0}"
+        let es = "Cuándo habló {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func settingsFillers() -> String {
+        let en = "Hide filler words in transcripts"
+        let ru = "Скрывать слова-паразиты в расшифровках"
+        let es = "Ocultar muletillas en las transcripciones"
+        return pick(en, ru, es)
+    }
+
+    static func settingsFillersDetail() -> String {
+        let en = "The transcript and its export leave out um, uh and the like; the saved transcript keeps them."
+        let ru = "Расшифровка и её экспорт не показывают «э», «эм» и подобные слова; в сохранённой расшифровке они остаются."
+        let es = "La transcripción y su exportación omiten «eh», «em» y similares; la transcripción guardada las conserva."
+        return pick(en, ru, es)
+    }
 }

@@ -22,10 +22,12 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// "Detect meetings" and "Record meetings automatically" (detection R6).
     var detectMeetings = true
     var recordMeetings = false
+    /// "Hide filler words in transcripts" (fillers R2).
+    var hideFillers = true
     init() {}
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
-        case detectMeetings, recordMeetings
+        case detectMeetings, recordMeetings, hideFillers
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -40,6 +42,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         welcomed = try c.decodeIfPresent(Bool.self, forKey: .welcomed) ?? false
         detectMeetings = try c.decodeIfPresent(Bool.self, forKey: .detectMeetings) ?? true
         recordMeetings = try c.decodeIfPresent(Bool.self, forKey: .recordMeetings) ?? false
+        hideFillers = try c.decodeIfPresent(Bool.self, forKey: .hideFillers) ?? true
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -54,6 +57,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(welcomed, forKey: .welcomed)
         try c.encode(detectMeetings, forKey: .detectMeetings)
         try c.encode(recordMeetings, forKey: .recordMeetings)
+        try c.encode(hideFillers, forKey: .hideFillers)
     }
 }
 
