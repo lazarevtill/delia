@@ -1244,6 +1244,13 @@
         "windows"
       ]
     },
+    "ask.error.changed": {
+      "en": "The calls to send changed meanwhile. Check what goes and click Ask again.",
+      "ru": "Набор звонков успел измениться. Проверьте, что уйдёт, и нажмите «Спросить» ещё раз.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "ask.error.running": {
       "en": "A question is being asked; wait for its answer.",
       "ru": "Вопрос уже задан; дождитесь ответа.",

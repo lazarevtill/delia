@@ -3,16 +3,19 @@
   // before the click, and the engine's answer with the calls it used and Copy; nothing is saved.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
   import { type EnginesView, hostOf, latestRead } from "../lib/summary.ts";
   import Markdown from "./Markdown.svelte";
 
-  type AskPlan = { taken: number; left: number };
+  type AskPlan = { taken: number; left: number; calls: string[] };
   type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
 
   let question = $state("");
   let host = $state<string | null>(null);
   let plan = $state<AskPlan | null>(null);
+  // The question the plan was read for: a click sends only a plan read for the question shown.
+  let plannedFor = $state<string | null>(null);
   let asking = $state(false);
   let answer = $state<AskAnswer | null>(null);
   let error = $state<string | null>(null);
@@ -30,9 +33,11 @@
         plan = null;
         return;
       }
+      const asked = question;
       const next = await readPlan();
       if (next !== null) {
         plan = next;
+        plannedFor = asked;
         error = null;
       }
     } catch (e) {
@@ -46,8 +51,14 @@
     timer = setTimeout(() => void refresh(), 300);
   }
 
+  // R3: only the calls named for the question shown go; a plan not read for it yet is read first and nothing is sent.
   async function send() {
-    if (asking) {
+    if (asking || plan === null || plan.taken === 0) {
+      return;
+    }
+    if (plannedFor !== question) {
+      clearTimeout(timer);
+      await refresh();
       return;
     }
     asking = true;
@@ -55,9 +66,10 @@
     answer = null;
     copied = false;
     try {
-      answer = await invoke<AskAnswer>("ask_send", { question });
+      answer = await invoke<AskAnswer>("ask_send", { question, calls: plan.calls });
     } catch (e) {
       error = String(e);
+      void refresh();
     } finally {
       asking = false;
     }
@@ -77,7 +89,12 @@
 
   onMount(() => {
     void refresh();
-    return () => clearTimeout(timer);
+    // A call that finishes, or changes, while Home is open is named before it can go.
+    const stop = listen("notes-changed", () => void refresh());
+    return () => {
+      clearTimeout(timer);
+      void stop.then((unlisten) => unlisten());
+    };
   });
 </script>
 

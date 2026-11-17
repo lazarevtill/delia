@@ -1104,6 +1104,12 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn ask_error_changed() -> String {
+        let en = "The calls to send changed meanwhile. Check what goes and click Ask again.";
+        let ru = "Набор звонков успел измениться. Проверьте, что уйдёт, и нажмите «Спросить» ещё раз.";
+        pick(en, ru).to_string()
+    }
+
     pub fn ask_error_running() -> String {
         let en = "A question is being asked; wait for its answer.";
         let ru = "Вопрос уже задан; дождитесь ответа.";

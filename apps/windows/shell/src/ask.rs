@@ -54,6 +54,8 @@ static ASKING: AtomicBool = AtomicBool::new(false);
 pub struct AskPlan {
     taken: usize,
     left: usize,
+    /// The calls the request would carry, by id, which a click sends back so nothing else goes (R3).
+    calls: Vec<String>,
 }
 
 /// One call an answer was asked with, for the page to name.
@@ -175,6 +177,24 @@ fn build(
     Ok((asked, refs))
 }
 
+/// R3: the request for `question`, only when it carries exactly the calls the page `named` before the click, and at
+/// least one; otherwise nothing is sent, so a call that finished meanwhile never goes unnamed.
+fn bound(
+    question: &str,
+    saved: &[Saved],
+    max_chars: usize,
+    named: &[String],
+) -> Result<(Asked, Vec<CallRef>), String> {
+    let (asked, calls) = build(question, saved, max_chars)?;
+    if calls.is_empty() {
+        return Err(s::ask_none());
+    }
+    if !calls.iter().map(|c| &c.id).eq(named.iter()) {
+        return Err(s::ask_error_changed());
+    }
+    Ok((asked, calls))
+}
+
 /// The engine the user chose and how many characters of the user's text it takes for a question (R2).
 fn chosen(state: &NotesState) -> Result<(Engine, usize), String> {
     let settings = state.settings.lock().unwrap().clone();
@@ -197,28 +217,33 @@ pub fn ask_plan(state: State<NotesState>, question: String) -> Result<AskPlan, S
     } else {
         question
     };
-    let (asked, _) = build(&question, &saved, max)?;
+    let (asked, calls) = build(&question, &saved, max)?;
     Ok(AskPlan {
         taken: asked.taken,
         left: asked.left,
+        calls: calls.into_iter().map(|c| c.id).collect(),
     })
 }
 
 /// R3, R4: sends the question and the calls that fit to the chosen engine, and gives its answer; nothing is saved.
 #[tauri::command(async)]
-pub fn ask_send(state: State<NotesState>, question: String) -> Result<AskAnswer, String> {
+pub fn ask_send(
+    state: State<NotesState>,
+    question: String,
+    calls: Vec<String>,
+) -> Result<AskAnswer, String> {
     if ASKING.swap(true, Ordering::SeqCst) {
         return Err(s::ask_error_running());
     }
-    let answer = send(&state, &question);
+    let answer = send(&state, &question, &calls);
     ASKING.store(false, Ordering::SeqCst);
     answer
 }
 
-fn send(state: &NotesState, question: &str) -> Result<AskAnswer, String> {
+fn send(state: &NotesState, question: &str, named: &[String]) -> Result<AskAnswer, String> {
     let (engine, max) = chosen(state)?;
     let saved = saved_calls(state);
-    let (asked, calls) = build(question, &saved, max)?;
+    let (asked, calls) = bound(question, &saved, max, named)?;
     let began = Instant::now();
     let key = credentials::read(&credentials::target(engine.preset_id()))
         .map_err(|e| s::summary_error_key(&e.to_string()))?;
@@ -236,7 +261,7 @@ fn send(state: &NotesState, question: &str) -> Result<AskAnswer, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, Saved, build};
+    use super::{CONFIG, Saved, bound, build};
     use delia_core::note::Note;
     use delia_store::meeting_file::MeetingFile;
     use delia_store::note_file::parse_note;
@@ -290,6 +315,16 @@ mod tests {
         assert!(
             build("When?", &saved, 5).is_err(),
             "longer than the engine takes"
+        );
+        let named = vec!["1762070400000".to_string()];
+        assert!(bound("When?", &saved, 10_000, &named).is_ok());
+        assert!(
+            bound("When?", &saved, 10_000, &[]).is_err(),
+            "a call the page did not name"
+        );
+        assert!(
+            bound("When?", &saved[..1], 10_000, &[]).is_err(),
+            "no call to send: nothing goes"
         );
     }
 }

@@ -898,6 +898,11 @@ export const S = {
     const ru = "Вопрос длиннее, чем принимает сервис.";
     return pick(en, ru);
   },
+  askErrorChanged(): string {
+    const en = "The calls to send changed meanwhile. Check what goes and click Ask again.";
+    const ru = "Набор звонков успел измениться. Проверьте, что уйдёт, и нажмите «Спросить» ещё раз.";
+    return pick(en, ru);
+  },
   askErrorRunning(): string {
     const en = "A question is being asked; wait for its answer.";
     const ru = "Вопрос уже задан; дождитесь ответа.";
