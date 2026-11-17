@@ -1,10 +1,19 @@
 // The note page's player (docs/specs/playback.md R2 to R4), against shared/fixtures/playback/player.json.
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { clipRange, lineAt, nextRun, player } from "../src/lib/player.ts";
+import { clipRange, heardIn, lineAt, nextRun, player } from "../src/lib/player.ts";
 import fixture from "../../../../shared/fixtures/playback/player.json" with { type: "json" };
 
 const runs = fixture.runs as [number, number][];
+
+// spec: playback R2
+test("the line heard belongs to the note it was heard in", () => {
+  const heard = { note: "1762070400000", line: "l2" };
+  assert.equal(heardIn(heard, "1762070400000"), "l2");
+  // Another note opened: its own l2 is not the one being heard.
+  assert.equal(heardIn(heard, "1762333200000"), null);
+  assert.equal(heardIn(null, "1762070400000"), null);
+});
 
 // spec: playback R2
 test("the line being heard is the last one started that has not ended", () => {

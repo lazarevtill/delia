@@ -47,7 +47,7 @@
   import SetupSummary from "../components/SetupSummary.svelte";
   import SpeakerInsights from "../components/SpeakerInsights.svelte";
   import Player from "../components/Player.svelte";
-  import { clipRange, lineAt, player } from "../lib/player.ts";
+  import { clipRange, heardIn, lineAt, player } from "../lib/player.ts";
 
   let {
     status,
@@ -74,8 +74,10 @@
   let pending = $state(false);
   let error = $state<string | null>(null);
   // Playback R2: the line being heard, marked in the transcript while the player plays.
-  let heard = $state<string | null>(null);
-  onMount(() => player.listen((ms) => (heard = detail === null ? null : lineAt(detail.lines, ms))));
+  let heard = $state<{ note: string; line: string | null } | null>(null);
+  onMount(() =>
+    player.listen((ms) => (heard = detail === null ? null : { note: detail.id, line: lineAt(detail.lines, ms) })),
+  );
   const playable = $derived(detail !== null && detail.status === "ready" && audioKept);
 
   // Playback R4: the lines the user selected in the transcript, saved as a clip where the Save As dialog says.
@@ -419,7 +421,7 @@
             aria-relevant={liveLines(detail) === undefined ? undefined : "additions"}
           >
             {#each detail.lines as line (line.id)}
-              <li data-line-id={line.id} class:heard={playable && heard === line.id}>
+              <li data-line-id={line.id} class:heard={playable && heardIn(heard, detail.id) === line.id}>
                 <span class="speaker">{speakerName(detail, line.speaker)}</span>
                 {#if playable}
                   <button

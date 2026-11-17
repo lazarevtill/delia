@@ -10,6 +10,12 @@ export function audioUrl(id: string): string {
   return `http://${config.scheme}.localhost/${encodeURIComponent(id)}`;
 }
 
+/** R2: the line heard in note `id`, as the page last heard it; none when it was heard in another note, as transcripts
+ * share line ids. */
+export function heardIn(heard: { note: string; line: string | null } | null, id: string): string | null {
+  return heard !== null && heard.note === id ? heard.line : null;
+}
+
 /** R2: the line being heard at `ms`: the last line that started at or before it and has not ended, else none. */
 export function lineAt(lines: readonly { id: string; startMs: number; endMs: number }[], ms: number): string | null {
   let found: string | null = null;
