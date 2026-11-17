@@ -1,0 +1,164 @@
+<script lang="ts" module>
+  import { invoke } from "@tauri-apps/api/core";
+  import { peopleSaves } from "../lib/people.ts";
+
+  // One queue for the page: a change outlives the note page that made it, a page opening meanwhile shows it, and the
+  // window's close waits for it (MyNotes.svelte).
+  export const peopleQueue = peopleSaves((id, list) => invoke("notes_set_attendees", { id, attendees: list }));
+</script>
+
+<script lang="ts">
+  // A call's people (docs/specs/people.md R3): each with Remove, and Add person, a field Return adds from. Each change
+  // is saved at once, in the order made; the page then shows what the shell saved.
+  import { onMount, untrack } from "svelte";
+  import { LIMITS, addPerson, removePerson } from "../lib/people.ts";
+  import { latestRead } from "../lib/summary.ts";
+  import { S } from "../lib/strings.ts";
+
+  type MeetingView = { attendees: string[]; agenda: string | null; newer: boolean };
+
+  let { id }: { id: string } = $props();
+  // The note this list belongs to, taken once: a change still queued when another note opens goes to this one.
+  const note = untrack(() => id);
+
+  let people = $state<string[]>([]);
+  let newer = $state(false);
+  let error = $state<string | null>(null);
+  // Edits wait for the first read, so a list not read yet never replaces the saved one.
+  let loaded = $state(false);
+
+  // Only the latest read shows, and none while a newer change of this note is still to save.
+  const read = latestRead(() => invoke<MeetingView>("notes_meeting", { id: note }));
+
+  async function refresh() {
+    try {
+      const view = await read();
+      if (view === null) {
+        return;
+      }
+      newer = view.newer;
+      people = peopleQueue.pending(note) ?? view.attendees;
+      loaded = true;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  // How it ended comes through `watch`, also to a page opened on the note after the change was made.
+  function save(next: string[]) {
+    error = null;
+    people = next;
+    void peopleQueue.change(note, next).catch(() => {});
+  }
+
+  function add(input: HTMLInputElement) {
+    const added = addPerson(people, input.value);
+    if (added.error === "tooLong") {
+      error = S.peopleErrorTooLong(String(LIMITS.maxNameChars));
+      return;
+    }
+    if (added.error === "tooMany") {
+      error = S.peopleErrorTooMany(String(LIMITS.maxAttendees));
+      return;
+    }
+    input.value = "";
+    if (added.people !== people) {
+      save(added.people);
+    }
+  }
+
+  onMount(() => {
+    const unwatch = peopleQueue.watch(note, (failed) => {
+      if (failed !== null) {
+        error = failed;
+      }
+      // After the newest change of the note, the page shows what is saved.
+      if (peopleQueue.pending(note) === undefined) {
+        void refresh();
+      }
+    });
+    void refresh();
+    return unwatch;
+  });
+</script>
+
+<section class="people" aria-label={S.peopleHeading()}>
+  <h3>{S.peopleHeading()}</h3>
+  {#if newer}
+    <p class="detail">{S.peopleErrorNewer()}</p>
+  {:else if loaded}
+    <ul>
+      {#each people as name, i (name)}
+        <li>
+          {name}
+          <button type="button" aria-label={S.peopleRemove(name)} onclick={() => save(removePerson(people, i))}>×</button>
+        </li>
+      {/each}
+      <li class="add">
+        <input
+          type="text"
+          placeholder={S.peopleAdd()}
+          aria-label={S.peopleAdd()}
+          spellcheck="false"
+          autocomplete="off"
+          onkeydown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              add(event.currentTarget);
+            }
+          }}
+        />
+      </li>
+    </ul>
+  {/if}
+  {#if error}
+    <p class="error" role="alert">{error}</p>
+  {/if}
+</section>
+
+<style>
+  .people {
+    margin: 12px 0;
+  }
+  h3 {
+    margin: 0 0 6px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px 2px 10px;
+    border-radius: 999px;
+    background: var(--delia-surface);
+  }
+  li.add {
+    padding: 0;
+    background: none;
+  }
+  li button {
+    border: none;
+    background: none;
+    color: var(--delia-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  input {
+    min-width: 160px;
+  }
+  .detail {
+    color: var(--delia-muted);
+  }
+  .error {
+    color: var(--delia-coral);
+  }
+</style>

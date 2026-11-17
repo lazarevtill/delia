@@ -798,6 +798,36 @@ export const S = {
     const ru = "Скопировано";
     return pick(en, ru);
   },
+  peopleHeading(): string {
+    const en = "People";
+    const ru = "Участники";
+    return pick(en, ru);
+  },
+  peopleAdd(): string {
+    const en = "Add person";
+    const ru = "Добавить участника";
+    return pick(en, ru);
+  },
+  peopleRemove(a0: string): string {
+    const en = "Remove {0}";
+    const ru = "Убрать: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  peopleErrorTooLong(a0: string): string {
+    const en = "A name holds at most {0} characters.";
+    const ru = "В имени не больше {0} символов.";
+    return fill(pick(en, ru), [a0]);
+  },
+  peopleErrorTooMany(a0: string): string {
+    const en = "A call holds at most {0} people.";
+    const ru = "В звонке не больше {0} участников.";
+    return fill(pick(en, ru), [a0]);
+  },
+  peopleErrorNewer(): string {
+    const en = "A newer version of Delia wrote this call's people, so this one leaves them as they are.";
+    const ru = "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет.";
+    return pick(en, ru);
+  },
   summaryErrorAnswerChanged(): string {
     const en = "This answer changed meanwhile. Tick the task again.";
     const ru = "Этот ответ успел измениться. Отметьте задачу ещё раз.";
