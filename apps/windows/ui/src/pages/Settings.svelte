@@ -18,6 +18,7 @@
   import CalendarSettings from "../components/CalendarSettings.svelte";
   import McpServer from "../components/McpServer.svelte";
   import SummaryEngines from "../components/SummaryEngines.svelte";
+  import SummaryTemplates from "../components/SummaryTemplates.svelte";
   import { type FollowedLogin, followLogin } from "../lib/login.ts";
   import { pillSwitch } from "../lib/pill.ts";
   import type { Action, StepView } from "../lib/setup.ts";
@@ -304,6 +305,9 @@
 </section>
 <section>
   <SummaryEngines />
+</section>
+<section>
+  <SummaryTemplates />
 </section>
 <section>
   <McpServer />

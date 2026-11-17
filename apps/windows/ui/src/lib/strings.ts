@@ -1473,6 +1473,116 @@ export const S = {
     const ru = "Встреча";
     return pick(en, ru);
   },
+  summaryErrorTemplate(): string {
+    const en = "That template is not there any more; choose another.";
+    const ru = "Этого шаблона больше нет; выберите другой.";
+    return pick(en, ru);
+  },
+  summaryErrorTemplatesNewer(): string {
+    const en = "A newer Delia wrote your templates; this one shows none and changes nothing.";
+    const ru = "Ваши шаблоны записала более новая Delia; эта их не показывает и не меняет.";
+    return pick(en, ru);
+  },
+  summaryTemplateErrorName(): string {
+    const en = "Give the template a name.";
+    const ru = "Назовите шаблон.";
+    return pick(en, ru);
+  },
+  summaryTemplateErrorNameLong(a0: string): string {
+    const en = "The name is too long: at most {0} characters.";
+    const ru = "Название слишком длинное: не больше {0} символов.";
+    return fill(pick(en, ru), [a0]);
+  },
+  summaryTemplateErrorNameTaken(): string {
+    const en = "Another template already has this name.";
+    const ru = "Шаблон с таким названием уже есть.";
+    return pick(en, ru);
+  },
+  summaryTemplateErrorInstructions(): string {
+    const en = "Write what the template should ask for.";
+    const ru = "Напишите, что должен просить шаблон.";
+    return pick(en, ru);
+  },
+  summaryTemplateErrorInstructionsLong(a0: string): string {
+    const en = "The instructions are too long: at most {0} characters.";
+    const ru = "Инструкция слишком длинная: не больше {0} символов.";
+    return fill(pick(en, ru), [a0]);
+  },
+  summaryTemplateErrorFull(a0: string): string {
+    const en = "Delia keeps at most {0} templates of your own; delete one first.";
+    const ru = "Delia хранит не больше {0} ваших шаблонов; сначала удалите один.";
+    return fill(pick(en, ru), [a0]);
+  },
+  summaryTemplateErrorSave(a0: string): string {
+    const en = "Your templates could not be saved: {0}";
+    const ru = "Не удалось сохранить шаблоны: {0}";
+    return fill(pick(en, ru), [a0]);
+  },
+  summaryTemplatesHeading(): string {
+    const en = "Templates";
+    const ru = "Шаблоны";
+    return pick(en, ru);
+  },
+  summaryTemplatesBuiltIn(): string {
+    const en = "Built in";
+    const ru = "Встроенный";
+    return pick(en, ru);
+  },
+  summaryTemplatesNone(): string {
+    const en = "No templates of your own yet.";
+    const ru = "Своих шаблонов пока нет.";
+    return pick(en, ru);
+  },
+  summaryTemplatesAdd(): string {
+    const en = "Add template";
+    const ru = "Добавить шаблон";
+    return pick(en, ru);
+  },
+  summaryTemplatesEdit(): string {
+    const en = "Edit";
+    const ru = "Изменить";
+    return pick(en, ru);
+  },
+  summaryTemplatesDelete(): string {
+    const en = "Delete";
+    const ru = "Удалить";
+    return pick(en, ru);
+  },
+  summaryTemplatesDeleteConfirm(a0: string): string {
+    const en = "Delete {0}? Summaries written with it stay.";
+    const ru = "Удалить «{0}»? Резюме, написанные по нему, останутся.";
+    return fill(pick(en, ru), [a0]);
+  },
+  summaryTemplatesName(): string {
+    const en = "Name";
+    const ru = "Название";
+    return pick(en, ru);
+  },
+  summaryTemplatesInstructions(): string {
+    const en = "Instructions";
+    const ru = "Инструкция";
+    return pick(en, ru);
+  },
+  summaryTemplatesHint(): string {
+    const en = "A prompt, or a list of questions for the engine to answer.";
+    const ru = "Запрос или список вопросов, на которые движок ответит.";
+    return pick(en, ru);
+  },
+  summaryTemplatesSave(): string {
+    const en = "Save";
+    const ru = "Сохранить";
+    return pick(en, ru);
+  },
+  summaryTemplatesCancel(): string {
+    const en = "Cancel";
+    const ru = "Отмена";
+    return pick(en, ru);
+  },
+  summaryTemplatesDefault(): string {
+    const en = "Default template";
+    const ru = "Шаблон по умолчанию";
+    return pick(en, ru);
+  },
   noteRecycle(): string {
     const en = "Move to Recycle Bin";
     const ru = "Переместить в корзину";

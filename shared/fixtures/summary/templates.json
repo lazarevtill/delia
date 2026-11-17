@@ -1,0 +1,221 @@
+{
+  "rules": ["R19", "R20"],
+  "limits": {"maxTemplates": 2, "maxNameChars": 8, "maxInstructionsChars": 12},
+  "files": [
+    {
+      "name": "two templates",
+      "file": {"version": 1, "next": 3, "templates": [
+        {"id": "custom-1", "name": "Sales", "instructions": "Ask: budget?"},
+        {"id": "custom-2", "name": "Hiring", "instructions": "Strengths"}
+      ]},
+      "valid": true
+    },
+    {"name": "no templates", "file": {"version": 1, "next": 1, "templates": []}, "valid": true},
+    {
+      "name": "a gap left by a delete",
+      "file": {"version": 1, "next": 7, "templates": [{"id": "custom-6", "name": "Sales", "instructions": "Notes"}]},
+      "valid": true
+    },
+    {
+      "name": "the limits count Unicode characters, not bytes",
+      "file": {"version": 1, "next": 2, "templates": [{"id": "custom-1", "name": "Продажи", "instructions": "Что решили?"}]},
+      "valid": true
+    },
+    {"name": "version 0", "file": {"version": 0, "next": 1, "templates": []}, "valid": false},
+    {"name": "next below 1", "file": {"version": 1, "next": 0, "templates": []}, "valid": false},
+    {"name": "next not a whole number", "file": {"version": 1, "next": 1.5, "templates": []}, "valid": false},
+    {
+      "name": "an id at next",
+      "file": {"version": 1, "next": 3, "templates": [{"id": "custom-3", "name": "Sales", "instructions": "Notes"}]},
+      "valid": false
+    },
+    {
+      "name": "an id with a leading zero",
+      "file": {"version": 1, "next": 3, "templates": [{"id": "custom-01", "name": "Sales", "instructions": "Notes"}]},
+      "valid": false
+    },
+    {
+      "name": "an id custom-0",
+      "file": {"version": 1, "next": 3, "templates": [{"id": "custom-0", "name": "Sales", "instructions": "Notes"}]},
+      "valid": false
+    },
+    {
+      "name": "a built-in id",
+      "file": {"version": 1, "next": 3, "templates": [{"id": "general", "name": "Sales", "instructions": "Notes"}]},
+      "valid": false
+    },
+    {
+      "name": "an id twice",
+      "file": {"version": 1, "next": 3, "templates": [
+        {"id": "custom-1", "name": "Sales", "instructions": "Notes"},
+        {"id": "custom-1", "name": "Hiring", "instructions": "Notes"}
+      ]},
+      "valid": false
+    },
+    {
+      "name": "a name twice, ignoring case",
+      "file": {"version": 1, "next": 3, "templates": [
+        {"id": "custom-1", "name": "Sales", "instructions": "Notes"},
+        {"id": "custom-2", "name": "SALES", "instructions": "Notes"}
+      ]},
+      "valid": false
+    },
+    {
+      "name": "an empty name",
+      "file": {"version": 1, "next": 2, "templates": [{"id": "custom-1", "name": "", "instructions": "Notes"}]},
+      "valid": false
+    },
+    {
+      "name": "a name with a space at its end",
+      "file": {"version": 1, "next": 2, "templates": [{"id": "custom-1", "name": "Sales ", "instructions": "Notes"}]},
+      "valid": false
+    },
+    {
+      "name": "a name over the limit",
+      "file": {"version": 1, "next": 2, "templates": [{"id": "custom-1", "name": "Абвгдежзи", "instructions": "Notes"}]},
+      "valid": false
+    },
+    {
+      "name": "instructions of white space",
+      "file": {"version": 1, "next": 2, "templates": [{"id": "custom-1", "name": "Sales", "instructions": " \n "}]},
+      "valid": false
+    },
+    {
+      "name": "instructions over the limit",
+      "file": {"version": 1, "next": 2, "templates": [{"id": "custom-1", "name": "Sales", "instructions": "Ask: budgets?"}]},
+      "valid": false
+    },
+    {
+      "name": "more templates than the limit",
+      "file": {"version": 1, "next": 4, "templates": [
+        {"id": "custom-1", "name": "A", "instructions": "Notes"},
+        {"id": "custom-2", "name": "B", "instructions": "Notes"},
+        {"id": "custom-3", "name": "C", "instructions": "Notes"}
+      ]},
+      "valid": false
+    },
+    {
+      "name": "a field this version does not know",
+      "file": {"version": 1, "next": 2, "templates": [{"id": "custom-1", "name": "Sales", "instructions": "Notes", "model": "x"}]},
+      "valid": false
+    }
+  ],
+  "changes": [
+    {
+      "name": "the first template, trimmed",
+      "before": {"version": 1, "next": 1, "templates": []},
+      "change": {"add": {"name": " Sales ", "instructions": " Ask: budget?\n"}},
+      "expected": {"after": {"version": 1, "next": 2, "templates": [{"id": "custom-1", "name": "Sales", "instructions": "Ask: budget?"}]}}
+    },
+    {
+      "name": "an id is never given twice, also after a delete",
+      "before": {"version": 1, "next": 3, "templates": [{"id": "custom-1", "name": "Sales", "instructions": "Notes"}]},
+      "change": {"add": {"name": "Hiring", "instructions": "Strengths"}},
+      "expected": {"after": {"version": 1, "next": 4, "templates": [
+        {"id": "custom-1", "name": "Sales", "instructions": "Notes"},
+        {"id": "custom-3", "name": "Hiring", "instructions": "Strengths"}
+      ]}}
+    },
+    {
+      "name": "a name taken, ignoring case",
+      "before": {"version": 1, "next": 2, "templates": [{"id": "custom-1", "name": "Sales", "instructions": "Notes"}]},
+      "change": {"add": {"name": "SALES", "instructions": "Notes"}},
+      "expected": {"error": "name-taken"}
+    },
+    {
+      "name": "a name of white space",
+      "before": {"version": 1, "next": 1, "templates": []},
+      "change": {"add": {"name": "   ", "instructions": "Notes"}},
+      "expected": {"error": "name"}
+    },
+    {
+      "name": "a name over the limit",
+      "before": {"version": 1, "next": 1, "templates": []},
+      "change": {"add": {"name": "Абвгдежзи", "instructions": "Notes"}},
+      "expected": {"error": "name-long"}
+    },
+    {
+      "name": "instructions of white space",
+      "before": {"version": 1, "next": 1, "templates": []},
+      "change": {"add": {"name": "Sales", "instructions": "\n"}},
+      "expected": {"error": "instructions"}
+    },
+    {
+      "name": "instructions over the limit",
+      "before": {"version": 1, "next": 1, "templates": []},
+      "change": {"add": {"name": "Sales", "instructions": "Ask: budgets?"}},
+      "expected": {"error": "instructions-long"}
+    },
+    {
+      "name": "one template more than the limit",
+      "before": {"version": 1, "next": 3, "templates": [
+        {"id": "custom-1", "name": "A", "instructions": "Notes"},
+        {"id": "custom-2", "name": "B", "instructions": "Notes"}
+      ]},
+      "change": {"add": {"name": "C", "instructions": "Notes"}},
+      "expected": {"error": "full"}
+    },
+    {
+      "name": "an edit keeps the id and may keep its own name in another case",
+      "before": {"version": 1, "next": 3, "templates": [
+        {"id": "custom-1", "name": "Sales", "instructions": "Notes"},
+        {"id": "custom-2", "name": "Hiring", "instructions": "Notes"}
+      ]},
+      "change": {"edit": {"id": "custom-1", "name": "SALES", "instructions": "Deal size"}},
+      "expected": {"after": {"version": 1, "next": 3, "templates": [
+        {"id": "custom-1", "name": "SALES", "instructions": "Deal size"},
+        {"id": "custom-2", "name": "Hiring", "instructions": "Notes"}
+      ]}}
+    },
+    {
+      "name": "an edit to another template's name",
+      "before": {"version": 1, "next": 3, "templates": [
+        {"id": "custom-1", "name": "Sales", "instructions": "Notes"},
+        {"id": "custom-2", "name": "Hiring", "instructions": "Notes"}
+      ]},
+      "change": {"edit": {"id": "custom-1", "name": "hiring", "instructions": "Notes"}},
+      "expected": {"error": "name-taken"}
+    },
+    {
+      "name": "an edit of a template that is not there",
+      "before": {"version": 1, "next": 2, "templates": [{"id": "custom-1", "name": "Sales", "instructions": "Notes"}]},
+      "change": {"edit": {"id": "custom-5", "name": "Sales", "instructions": "Notes"}},
+      "expected": {"error": "missing"}
+    },
+    {
+      "name": "an edit of a full list is no add",
+      "before": {"version": 1, "next": 3, "templates": [
+        {"id": "custom-1", "name": "A", "instructions": "Notes"},
+        {"id": "custom-2", "name": "B", "instructions": "Notes"}
+      ]},
+      "change": {"edit": {"id": "custom-2", "name": "C", "instructions": "Notes"}},
+      "expected": {"after": {"version": 1, "next": 3, "templates": [
+        {"id": "custom-1", "name": "A", "instructions": "Notes"},
+        {"id": "custom-2", "name": "C", "instructions": "Notes"}
+      ]}}
+    },
+    {
+      "name": "a delete keeps next",
+      "before": {"version": 1, "next": 3, "templates": [
+        {"id": "custom-1", "name": "Sales", "instructions": "Notes"},
+        {"id": "custom-2", "name": "Hiring", "instructions": "Notes"}
+      ]},
+      "change": {"delete": "custom-2"},
+      "expected": {"after": {"version": 1, "next": 3, "templates": [{"id": "custom-1", "name": "Sales", "instructions": "Notes"}]}}
+    },
+    {
+      "name": "a delete of a template that is not there",
+      "before": {"version": 1, "next": 1, "templates": []},
+      "change": {"delete": "custom-1"},
+      "expected": {"error": "missing"}
+    }
+  ],
+  "starts": [
+    {"name": "nothing chosen: the first built-in", "builtIn": ["general", "one-on-one", "standup"], "custom": ["custom-1"], "default": null, "saved": null, "start": "general"},
+    {"name": "the default", "builtIn": ["general", "one-on-one", "standup"], "custom": ["custom-1"], "default": "custom-1", "saved": null, "start": "custom-1"},
+    {"name": "a default that was deleted", "builtIn": ["general", "one-on-one", "standup"], "custom": ["custom-1"], "default": "custom-9", "saved": null, "start": "general"},
+    {"name": "the saved summary's template over the default", "builtIn": ["general", "one-on-one", "standup"], "custom": ["custom-1"], "default": "custom-1", "saved": "one-on-one", "start": "one-on-one"},
+    {"name": "a saved summary's template that was deleted: the default", "builtIn": ["general", "one-on-one", "standup"], "custom": ["custom-1"], "default": "custom-1", "saved": "custom-2", "start": "custom-1"},
+    {"name": "both deleted: the first built-in", "builtIn": ["general", "one-on-one", "standup"], "custom": [], "default": "custom-1", "saved": "custom-2", "start": "general"}
+  ]
+}
