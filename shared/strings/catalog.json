@@ -2038,6 +2038,14 @@
       "ru": "Заметки готовы",
       "es": "Notas listas"
     },
+    "island.rest-ready": {
+      "en": "Ready to record",
+      "ru": "Готова к записи",
+      "es": "Lista para grabar",
+      "platforms": [
+        "mac"
+      ]
+    },
     "detection.prompt": {
       "en": "Meeting detected · {0}",
       "ru": "Обнаружена встреча · {0}",
