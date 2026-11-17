@@ -55,7 +55,11 @@ class Player {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #listeners = new Set<(ms: number) => void>();
 
+  /** The element that plays now; one taken off the page is paused first, as leaving the page does not stop it. */
   attach(audio: HTMLAudioElement | null): void {
+    if (this.#audio !== null && this.#audio !== audio) {
+      this.#audio.pause();
+    }
     this.#audio = audio;
     this.#stopRuns();
   }

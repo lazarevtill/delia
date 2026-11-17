@@ -51,3 +51,11 @@ test("the end of the run being played is kept by a timer, not only by the time r
     mock.timers.reset();
   }
 });
+
+// spec: playback R2
+test("a player taken off the page is paused, so it never plays on hidden", () => {
+  const audio = { currentTime: 0, paused: false, playbackRate: 1, play: async () => {}, pause() { this.paused = true; } };
+  player.attach(audio as unknown as HTMLAudioElement);
+  player.attach(null);
+  assert.equal(audio.paused, true);
+});

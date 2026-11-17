@@ -54,7 +54,7 @@ fn answer(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let state = app.state::<NotesState>();
     let id = request.uri().path().trim_start_matches('/');
     // Only an id of a note in the list reaches the store, so no request names a path of its own.
-    if state.notes.note_status(id).is_none() || !state.notes.audio_kept(id) {
+    if state.notes.note_status(id).is_none() {
         return status(StatusCode::NOT_FOUND);
     }
     let store = state.notes.store();
@@ -64,6 +64,10 @@ fn answer(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     ) else {
         return status(StatusCode::NOT_FOUND);
     };
+    // Checked once the tracks are open: a sweep before it is seen here, and one after takes nothing from them.
+    if !state.notes.audio_kept(id) {
+        return status(StatusCode::NOT_FOUND);
+    }
     let Ok(total) = tracks.wav_len() else {
         return status(StatusCode::NOT_FOUND);
     };
