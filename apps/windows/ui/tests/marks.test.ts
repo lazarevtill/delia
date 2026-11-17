@@ -1,7 +1,7 @@
 // A note's highlights (docs/specs/marks.md R2, R3), against shared/fixtures/marks/marks.json.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { highlights, markOf, type Mark } from "../src/lib/marks.ts";
+import { highlights, markOf, markSaves, type Mark } from "../src/lib/marks.ts";
 import fixture from "../../../../shared/fixtures/marks/marks.json" with { type: "json" };
 import note from "../../../../shared/fixtures/note/valid/ready-call.json" with { type: "json" };
 
@@ -22,4 +22,25 @@ test("the highlights are the lines marked, in the transcript's order, a gone or 
 test("a line's mark is the one with its id and its start", () => {
   assert.equal(markOf(marks, { id: "l4", startMs: 3725000 })?.comment, "Close");
   assert.equal(markOf(marks, { id: "l2", startMs: 81000 }), null, "l2 was marked at another start");
+});
+
+// spec: marks R2
+test("a note's saves run in turn, each says whether it saved, and the export waits for them all", async () => {
+  const saves = markSaves();
+  const order: string[] = [];
+  let release!: () => void;
+  const first = saves.run("1", () => new Promise<void>((resolve) => (release = () => (order.push("first"), resolve()))));
+  const second = saves.run("1", async () => {
+    order.push("second");
+    throw new Error("disk full");
+  });
+  let ended = false;
+  const waiting = saves.ended("1").then(() => (ended = true));
+  await Promise.resolve();
+  assert.equal(ended, false, "the export waits while a save runs");
+  release();
+  assert.deepEqual([await first, await second], [true, false]);
+  await waiting;
+  assert.deepEqual(order, ["first", "second"]);
+  assert.equal(await saves.run("2", async () => {}), true, "each note its own");
 });

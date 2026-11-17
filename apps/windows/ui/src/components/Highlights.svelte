@@ -3,17 +3,19 @@
   // each with its time, which shows the line, its comment with Save, and Remove.
   import { S } from "../lib/strings.ts";
   import { clock } from "../lib/notes.ts";
-  import { highlights, type Mark } from "../lib/marks.ts";
+  import { commentDrafts, draftKey, highlights, type Mark } from "../lib/marks.ts";
 
   type Line = { id: string; speaker: string; startMs: number; text: string };
 
   let {
+    note,
     lines,
     marks,
     speakerName,
     onshow,
     onmark,
   }: {
+    note: string;
     lines: Line[];
     marks: Mark[];
     speakerName: (speaker: string) => string;
@@ -22,8 +24,16 @@
   } = $props();
 
   const shown = $derived(highlights(lines, marks));
-  /** What is typed in each comment until it is saved. */
+  /** What is typed in each comment until it is saved, kept by note and line while another note or page is shown. */
   let drafts = $state<Record<string, string>>({});
+  /** The comment typed for `line` and not saved, here or before the note was left; none when nothing is typed. */
+  function draft(line: string): string | undefined {
+    return drafts[line] ?? commentDrafts.get(draftKey(note, line));
+  }
+  function typed(line: string, text: string) {
+    drafts[line] = text;
+    commentDrafts.set(draftKey(note, line), text);
+  }
 </script>
 
 {#if shown.length > 0}
@@ -42,19 +52,20 @@
           <span>{line.text}</span>
           <div class="row">
             <input
-              value={drafts[line.id] ?? mark.comment ?? ""}
-              oninput={(event) => (drafts[line.id] = event.currentTarget.value)}
+              value={draft(line.id) ?? mark.comment ?? ""}
+              oninput={(event) => typed(line.id, event.currentTarget.value)}
               placeholder={S.notesHighlightComment()}
               aria-label={S.notesHighlightComment()}
             />
             <button
               type="button"
               onclick={() => {
-                const sent = drafts[line.id] ?? mark.comment;
+                const sent = draft(line.id) ?? mark.comment;
                 // The draft goes once it is saved and nothing was typed meanwhile; a refused one stays to correct.
                 void onmark(line.id, true, sent).then((saved) => {
-                  if (saved && (drafts[line.id] ?? mark.comment) === sent) {
+                  if (saved && (draft(line.id) ?? mark.comment) === sent) {
                     delete drafts[line.id];
+                    commentDrafts.delete(draftKey(note, line.id));
                   }
                 });
               }}

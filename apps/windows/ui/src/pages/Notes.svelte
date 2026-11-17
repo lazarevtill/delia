@@ -51,7 +51,7 @@
   import SpeakerInsights from "../components/SpeakerInsights.svelte";
   import Player from "../components/Player.svelte";
   import { clipRange, heardIn, lineAt, player } from "../lib/player.ts";
-  import { NO_MARKS, markOf, type MarksView } from "../lib/marks.ts";
+  import { NO_MARKS, markOf, markSaves, type MarksView } from "../lib/marks.ts";
   import Highlights from "../components/Highlights.svelte";
 
   let {
@@ -112,6 +112,7 @@
     return () => void stop.then((unlisten) => unlisten());
   });
   const shownMarks = $derived(detail !== null && marks.note === detail.id ? marks.view.marks : []);
+  const markQueue = markSaves();
   /** R2: highlights the line, with its comment, or takes its highlight off; the note is the one shown at the click.
    * Whether it was saved comes back. */
   async function mark(line: string, marked: boolean, comment: string | null): Promise<boolean> {
@@ -120,12 +121,15 @@
     }
     const id = detail.id;
     markError = null;
-    let saved = false;
-    try {
-      await invoke("notes_mark", { id, line, marked, comment });
-      saved = true;
-    } catch (e) {
-      markError = { note: id, text: String(e) };
+    let failure = "";
+    const saved = await markQueue.run(id, () =>
+      invoke("notes_mark", { id, line, marked, comment }).catch((e) => {
+        failure = String(e);
+        throw e;
+      }),
+    );
+    if (!saved) {
+      markError = { note: id, text: failure };
     }
     // A note opened meanwhile keeps its own read.
     if (detail?.id === id) {
@@ -296,6 +300,8 @@
       if (!(await myNotes.saved(id))) {
         throw S.notesErrorExport(S.notesMyNotesUnsaved());
       }
+      // Marks R3: the highlights saving go first.
+      await markQueue.ended(id);
       const path = await invoke<string | null>("notes_export", { id });
       if (path !== null) {
         exported = { id, text: S.notesExported(path) };
@@ -547,7 +553,12 @@
         {#if detail.status === "ready"}
           {#key detail.id}
             <Highlights
-              lines={detail.lines}
+              note={detail.id}
+              lines={hideFillers
+                ? detail.lines
+                    .map((l) => ({ ...l, text: withoutFillers(l.text) }))
+                    .filter((l) => l.text !== "")
+                : detail.lines}
               marks={shownMarks}
               speakerName={(speaker) => (detail === null ? speaker : speakerName(detail, speaker))}
               onshow={showLine}
