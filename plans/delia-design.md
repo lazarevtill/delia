@@ -411,7 +411,7 @@ Each phase becomes its own plan and ends with something the owner can run.
   - Windows: Tauri 2, Svelte 5, sherpa-onnx, and the OpenVINO runtime as an optional download.
   - Anything else needs a line in `docs/architecture/` saying why.
 - **Nothing hardcoded:** URLs, limits, timings, model manifests and repo coordinates live in `shared/config` or the build config.
-- **Strings:** English and Russian, through `shared/strings`, with literal keys and typed accessors.
+- **Strings:** English, Russian and Spanish, through `shared/strings`, with literal keys and typed accessors.
 - **Secrets:** only in the OS store. Never in a command, file, log line, error or test fixture.
 - **Tests:**
   - every pure rule against the shared fixtures

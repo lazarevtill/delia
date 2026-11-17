@@ -4,21 +4,24 @@
 pub mod s {
     use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 
-    /// The primary language id of Russian; the low 10 bits of a language id.
+    /// The primary language ids of Russian and Spanish; the low 10 bits of a language id.
     const RUSSIAN: u16 = 0x19;
+    const SPANISH: u16 = 0x0a;
 
     fn lang() -> &'static str {
         // SAFETY: the call takes no arguments and cannot fail.
         let id = unsafe { GetUserDefaultUILanguage() };
         match id & 0x3ff {
             RUSSIAN => "ru",
+            SPANISH => "es",
             _ => "en",
         }
     }
 
-    fn pick(en: &'static str, ru: &'static str) -> &'static str {
+    fn pick(en: &'static str, ru: &'static str, es: &'static str) -> &'static str {
         match lang() {
             "ru" => ru,
+            "es" => es,
             _ => en,
         }
     }
@@ -51,1957 +54,2283 @@ pub mod s {
     pub fn app_name() -> String {
         let en = "Delia";
         let ru = "Delia";
-        pick(en, ru).to_string()
+        let es = "Delia";
+        pick(en, ru, es).to_string()
     }
 
     pub fn app_language() -> String {
         let en = "en";
         let ru = "ru";
-        pick(en, ru).to_string()
+        let es = "es";
+        pick(en, ru, es).to_string()
     }
 
     pub fn page_home() -> String {
         let en = "Home";
         let ru = "Главная";
-        pick(en, ru).to_string()
+        let es = "Inicio";
+        pick(en, ru, es).to_string()
     }
 
     pub fn page_notes() -> String {
         let en = "Notes";
         let ru = "Заметки";
-        pick(en, ru).to_string()
+        let es = "Notas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn page_settings() -> String {
         let en = "Settings";
         let ru = "Настройки";
-        pick(en, ru).to_string()
+        let es = "Configuración";
+        pick(en, ru, es).to_string()
     }
 
     pub fn page_setup() -> String {
         let en = "Setup";
         let ru = "Настройка";
-        pick(en, ru).to_string()
+        let es = "Preparación";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_title() -> String {
         let en = "Setting up Delia";
         let ru = "Настройка Delia";
-        pick(en, ru).to_string()
+        let es = "Preparando Delia";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_progress(a0: &str, a1: &str) -> String {
         let en = "{0} of {1} done";
         let ru = "Готово {0} из {1}";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "{0} de {1} listos";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn setup_summary(a0: &str, a1: &str) -> String {
         let en = "Setting up Delia: {0} of {1} done";
         let ru = "Настройка Delia: готово {0} из {1}";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "Preparando Delia: {0} de {1} listos";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn setup_ready() -> String {
         let en = "Ready";
         let ru = "Всё готово";
-        pick(en, ru).to_string()
+        let es = "Todo listo";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_step_os_version() -> String {
         let en = "Checking the system version";
         let ru = "Проверка версии системы";
-        pick(en, ru).to_string()
+        let es = "Comprobando la versión del sistema";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_step_disk_space() -> String {
         let en = "Checking free disk space";
         let ru = "Проверка свободного места";
-        pick(en, ru).to_string()
+        let es = "Comprobando el espacio libre en disco";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_step_model_parakeet() -> String {
         let en = "Downloading the speech model";
         let ru = "Загрузка модели распознавания речи";
-        pick(en, ru).to_string()
+        let es = "Descargando el modelo de voz";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_step_mic_test() -> String {
         let en = "Testing the microphone";
         let ru = "Проверка микрофона";
-        pick(en, ru).to_string()
+        let es = "Probando el micrófono";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_step_system_audio_test() -> String {
         let en = "Testing the computer's sound";
         let ru = "Проверка звука компьютера";
-        pick(en, ru).to_string()
+        let es = "Probando el sonido de la computadora";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_state_pending() -> String {
         let en = "Waiting";
         let ru = "Ожидает";
-        pick(en, ru).to_string()
+        let es = "En espera";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_state_running() -> String {
         let en = "Running";
         let ru = "Выполняется";
-        pick(en, ru).to_string()
+        let es = "En curso";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_state_waiting_for_user() -> String {
         let en = "Needs you";
         let ru = "Нужны вы";
-        pick(en, ru).to_string()
+        let es = "Requiere tu acción";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_state_done() -> String {
         let en = "Done";
         let ru = "Готово";
-        pick(en, ru).to_string()
+        let es = "Listo";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_state_failed() -> String {
         let en = "Failed";
         let ru = "Ошибка";
-        pick(en, ru).to_string()
+        let es = "Falló";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_state_skipped() -> String {
         let en = "Skipped";
         let ru = "Пропущено";
-        pick(en, ru).to_string()
+        let es = "Omitido";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_action_retry() -> String {
         let en = "Retry";
         let ru = "Повторить";
-        pick(en, ru).to_string()
+        let es = "Reintentar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_action_skip() -> String {
         let en = "Skip";
         let ru = "Пропустить";
-        pick(en, ru).to_string()
+        let es = "Omitir";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_action_run_again() -> String {
         let en = "Run again";
         let ru = "Запустить снова";
-        pick(en, ru).to_string()
+        let es = "Ejecutar de nuevo";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_fail_os(a0: &str, a1: &str, a2: &str) -> String {
         let en = "Needs {0} {1} or later; this computer has {2}.";
         let ru = "Нужна {0} {1} или новее; на этом компьютере {2}.";
-        fill(pick(en, ru), &[a0, a1, a2])
+        let es = "Requiere {0} {1} o posterior; esta computadora tiene {2}.";
+        fill(pick(en, ru, es), &[a0, a1, a2])
     }
 
     pub fn setup_fail_os_unknown(a0: &str) -> String {
         let en = "Could not read the system version: {0}";
         let ru = "Не удалось прочитать версию системы: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "No se pudo leer la versión del sistema: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn setup_fail_disk(a0: &str, a1: &str) -> String {
         let en = "Needs {0} free on the data folder's disk; {1} is free.";
         let ru = "Нужно {0} свободного места на диске с папкой данных; свободно {1}.";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "Se necesitan {0} libres en el disco de la carpeta de datos; hay {1} libres.";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn setup_fail_download(a0: &str) -> String {
         let en = "Download failed: {0}";
         let ru = "Загрузка не удалась: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "La descarga falló: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn setup_fail_checksum(a0: &str) -> String {
         let en = "{0} did not match its checksum and was deleted.";
         let ru = "{0} не совпал с контрольной суммой и удалён.";
-        fill(pick(en, ru), &[a0])
+        let es = "{0} no coincidió con su suma de comprobación y se eliminó.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn setup_fail_redirect(a0: &str, a1: &str) -> String {
         let en = "{0} redirected to {1}, which is not an allowed host.";
         let ru = "{0} перенаправил на {1}, этот адрес не разрешён.";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "{0} redirigió a {1}, que no es un servidor permitido.";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn setup_fail_mic(a0: &str) -> String {
         let en = "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone.";
         let ru = "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
-        fill(pick(en, ru), &[a0])
+        let es = "Delia no puede abrir el micrófono: {0}. Revisa Configuración de Windows → Privacidad y seguridad → Micrófono.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn setup_fail_mic_silent(a0: &str) -> String {
         let en = "The microphone opened but sent no audio in {0} s.";
         let ru = "Микрофон открылся, но за {0} с не передал звук.";
-        fill(pick(en, ru), &[a0])
+        let es = "El micrófono se abrió, pero no envió audio en {0} s.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn setup_fail_mic_muted() -> String {
         let en = "The microphone sends only silence, so it may be muted. Check its mute switch, then Windows Settings → System → Sound → Input.";
         let ru = "Микрофон передаёт только тишину — возможно, он выключен. Проверьте кнопку отключения микрофона, затем «Параметры Windows» → «Система» → «Звук» → «Ввод».";
-        pick(en, ru).to_string()
+        let es = "El micrófono solo envía silencio, así que puede estar silenciado. Revisa su botón de silencio y luego Configuración de Windows → Sistema → Sonido → Entrada.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_fail_system_audio(a0: &str) -> String {
         let en = "Delia can't capture the computer's sound: {0}";
         let ru = "Delia не может записать звук компьютера: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Delia no puede capturar el sonido de la computadora: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn setup_fail_crashed() -> String {
         let en = "The check stopped unexpectedly.";
         let ru = "Проверка неожиданно остановилась.";
-        pick(en, ru).to_string()
+        let es = "La comprobación se detuvo inesperadamente.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn unit_gigabytes(a0: &str, a1: &str) -> String {
         let en = "{0}.{1} GB";
         let ru = "{0},{1} ГБ";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "{0}.{1} GB";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn notes_empty() -> String {
         let en = "No notes yet";
         let ru = "Заметок пока нет";
-        pick(en, ru).to_string()
+        let es = "Todavía no hay notas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn tray_open() -> String {
         let en = "Open Delia";
         let ru = "Открыть Delia";
-        pick(en, ru).to_string()
+        let es = "Abrir Delia";
+        pick(en, ru, es).to_string()
     }
 
     pub fn tray_quit() -> String {
         let en = "Quit Delia";
         let ru = "Выйти из Delia";
-        pick(en, ru).to_string()
+        let es = "Salir de Delia";
+        pick(en, ru, es).to_string()
     }
 
     pub fn tray_last_note() -> String {
         let en = "Open last note";
         let ru = "Открыть последнюю заметку";
-        pick(en, ru).to_string()
+        let es = "Abrir la última nota";
+        pick(en, ru, es).to_string()
     }
 
     pub fn tray_recording(a0: &str) -> String {
         let en = "Recording {0}";
         let ru = "Идёт запись {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Grabando {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn tray_paused(a0: &str) -> String {
         let en = "Paused {0}";
         let ru = "На паузе {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "En pausa {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn pill_name() -> String {
         let en = "Delia toolbar";
         let ru = "Панель Delia";
-        pick(en, ru).to_string()
+        let es = "Barra flotante de Delia";
+        pick(en, ru, es).to_string()
     }
 
     pub fn tray_source(a0: &str, a1: &str) -> String {
         let en = "{0}: {1}";
         let ru = "{0}: {1}";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "{0}: {1}";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn error_data_folder(a0: &str, a1: &str) -> String {
         let en = "Delia can't create its data folder {0}: {1}";
         let ru = "Delia не может создать папку данных {0}: {1}";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "Delia no puede crear su carpeta de datos {0}: {1}";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn error_notes_folder(a0: &str, a1: &str) -> String {
         let en = "Delia can't create its notes folder {0}: {1}";
         let ru = "Delia не может создать папку заметок {0}: {1}";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "Delia no puede crear su carpeta de notas {0}: {1}";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn record_start() -> String {
         let en = "Record";
         let ru = "Записать";
-        pick(en, ru).to_string()
+        let es = "Grabar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_stop() -> String {
         let en = "Stop";
         let ru = "Остановить";
-        pick(en, ru).to_string()
+        let es = "Detener";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_pause() -> String {
         let en = "Pause";
         let ru = "Пауза";
-        pick(en, ru).to_string()
+        let es = "Pausar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_resume() -> String {
         let en = "Resume";
         let ru = "Продолжить";
-        pick(en, ru).to_string()
+        let es = "Reanudar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_paused() -> String {
         let en = "Paused";
         let ru = "На паузе";
-        pick(en, ru).to_string()
+        let es = "En pausa";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_source_microphone() -> String {
         let en = "Microphone";
         let ru = "Микрофон";
-        pick(en, ru).to_string()
+        let es = "Micrófono";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_source_system() -> String {
         let en = "Computer sound";
         let ru = "Звук компьютера";
-        pick(en, ru).to_string()
+        let es = "Sonido de la computadora";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_source_off() -> String {
         let en = "Not connected";
         let ru = "Не подключено";
-        pick(en, ru).to_string()
+        let es = "Sin conectar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_source_denied() -> String {
         let en = "Access is off in Windows Settings";
         let ru = "Доступ выключен в параметрах Windows";
-        pick(en, ru).to_string()
+        let es = "El acceso está desactivado en Configuración de Windows";
+        pick(en, ru, es).to_string()
     }
 
     pub fn permissions_mic_denied() -> String {
         let en = "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone.";
         let ru = "Доступ к микрофону выключен, поэтому Delia записывает только звук компьютера. «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
-        pick(en, ru).to_string()
+        let es = "El acceso al micrófono está desactivado, así que Delia solo graba el sonido de la computadora. Configuración de Windows → Privacidad y seguridad → Micrófono.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn permissions_open_mic_settings() -> String {
         let en = "Open microphone settings";
         let ru = "Открыть параметры микрофона";
-        pick(en, ru).to_string()
+        let es = "Abrir configuración del micrófono";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_needs_model() -> String {
         let en = "The speech model has not downloaded yet.";
         let ru = "Модель распознавания ещё не загрузилась.";
-        pick(en, ru).to_string()
+        let es = "El modelo de voz todavía no se descargó.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_error_no_audio() -> String {
         let en = "Neither the microphone nor the computer's sound could be opened.";
         let ru = "Не удалось открыть ни микрофон, ни звук компьютера.";
-        pick(en, ru).to_string()
+        let es = "No se pudo abrir ni el micrófono ni el sonido de la computadora.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_error_busy() -> String {
         let en = "A recording is already running.";
         let ru = "Запись уже идёт.";
-        pick(en, ru).to_string()
+        let es = "Ya hay una grabación en curso.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_error_other(a0: &str) -> String {
         let en = "Recording could not start: {0}";
         let ru = "Не удалось начать запись: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "No se pudo iniciar la grabación: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_title_default(a0: &str) -> String {
         let en = "Call · {0}";
         let ru = "Звонок · {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Llamada · {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_title_app(a0: &str, a1: &str) -> String {
         let en = "{0} · {1}";
         let ru = "{0} · {1}";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "{0} · {1}";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn notes_speaker_me() -> String {
         let en = "Me";
         let ru = "Я";
-        pick(en, ru).to_string()
+        let es = "Yo";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_speaker_person(a0: &str) -> String {
         let en = "Person {0}";
         let ru = "Участник {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Persona {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_speaker_others() -> String {
         let en = "Others";
         let ru = "Собеседники";
-        pick(en, ru).to_string()
+        let es = "Otros";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_status_draft() -> String {
         let en = "Not recorded yet";
         let ru = "Ещё не записано";
-        pick(en, ru).to_string()
+        let es = "Aún sin grabar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_status_recording() -> String {
         let en = "Recording";
         let ru = "Идёт запись";
-        pick(en, ru).to_string()
+        let es = "Grabando";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_status_processing() -> String {
         let en = "Transcribing";
         let ru = "Расшифровка";
-        pick(en, ru).to_string()
+        let es = "Transcribiendo";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_status_ready() -> String {
         let en = "Ready";
         let ru = "Готово";
-        pick(en, ru).to_string()
+        let es = "Lista";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_status_failed() -> String {
         let en = "Failed";
         let ru = "Ошибка";
-        pick(en, ru).to_string()
+        let es = "Falló";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_stage_microphone(a0: &str, a1: &str) -> String {
         let en = "Transcribing your microphone: {0} of {1}";
         let ru = "Расшифровка микрофона: {0} из {1}";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "Transcribiendo tu micrófono: {0} de {1}";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn notes_stage_system(a0: &str, a1: &str) -> String {
         let en = "Transcribing the computer's sound: {0} of {1}";
         let ru = "Расшифровка звука компьютера: {0} из {1}";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "Transcribiendo el sonido de la computadora: {0} de {1}";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn notes_stage_speakers() -> String {
         let en = "Telling voices apart";
         let ru = "Разделение голосов";
-        pick(en, ru).to_string()
+        let es = "Distinguiendo las voces";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_stage_saving() -> String {
         let en = "Saving";
         let ru = "Сохранение";
-        pick(en, ru).to_string()
+        let es = "Guardando";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_action_retry() -> String {
         let en = "Retry";
         let ru = "Повторить";
-        pick(en, ru).to_string()
+        let es = "Reintentar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_action_retry_download() -> String {
         let en = "Retry download";
         let ru = "Повторить загрузку";
-        pick(en, ru).to_string()
+        let es = "Reintentar descarga";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_waiting_model() -> String {
         let en = "Transcribing · waiting for the speech model";
         let ru = "Расшифровка · ждёт модель распознавания";
-        pick(en, ru).to_string()
+        let es = "Transcripción · esperando el modelo de voz";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_waiting_pending() -> String {
         let en = "Transcription pending";
         let ru = "Расшифровка отложена";
-        pick(en, ru).to_string()
+        let es = "Transcripción pendiente";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_action_export() -> String {
         let en = "Export as Markdown";
         let ru = "Экспорт в Markdown";
-        pick(en, ru).to_string()
+        let es = "Exportar como Markdown";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_exported(a0: &str) -> String {
         let en = "Saved to {0}";
         let ru = "Сохранено: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Guardado en {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_select() -> String {
         let en = "Select a note";
         let ru = "Выберите заметку";
-        pick(en, ru).to_string()
+        let es = "Selecciona una nota";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_no_speech() -> String {
         let en = "No speech was heard.";
         let ru = "Речь не распознана.";
-        pick(en, ru).to_string()
+        let es = "No se escuchó ninguna voz.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_jump_to_live() -> String {
         let en = "Jump to live";
         let ru = "К последним строкам";
-        pick(en, ru).to_string()
+        let es = "Ir al momento actual";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_unreadable(a0: &str) -> String {
         let en = "{0} notes could not be opened. Their files were left untouched.";
         let ru = "Не удалось открыть заметок: {0}. Их файлы не тронуты.";
-        fill(pick(en, ru), &[a0])
+        let es = "No se pudieron abrir {0} notas. Sus archivos quedaron intactos.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_error_audio_missing() -> String {
         let en = "The recording of this call is gone.";
         let ru = "Запись этого звонка пропала.";
-        pick(en, ru).to_string()
+        let es = "La grabación de esta llamada ya no está.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_error_audio_unreadable(a0: &str) -> String {
         let en = "The recording could not be read. {0}";
         let ru = "Не удалось прочитать запись. {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "No se pudo leer la grabación. {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_error_model_missing() -> String {
         let en = "The speech model is not installed. Retry once setup has downloaded it.";
         let ru = "Модель распознавания не установлена. Повторите, когда настройка её загрузит.";
-        pick(en, ru).to_string()
+        let es = "El modelo de voz no está instalado. Reintenta cuando Preparación lo haya descargado.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_error_decode_failed(a0: &str) -> String {
         let en = "Transcription failed; the audio is kept for Retry. {0}";
         let ru = "Расшифровка не удалась, запись сохранена для повтора. {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "La transcripción falló; el audio se conserva para que puedas reintentar. {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_error_diarize_failed(a0: &str) -> String {
         let en = "Telling the voices apart failed; the audio is kept for Retry. {0}";
         let ru = "Не удалось разделить голоса, запись сохранена для повтора. {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "No se pudieron distinguir las voces; el audio se conserva para que puedas reintentar. {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_error_save_failed(a0: &str) -> String {
         let en = "The note could not be saved. {0}";
         let ru = "Не удалось сохранить заметку. {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "No se pudo guardar la nota. {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_warning_interrupted(a0: &str) -> String {
         let en = "{0}: the audio was interrupted; some may be missing.";
         let ru = "{0}: звук прерывался, часть могла пропасть.";
-        fill(pick(en, ru), &[a0])
+        let es = "{0}: el audio se interrumpió; puede faltar una parte.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_warning_disconnected(a0: &str) -> String {
         let en = "{0}: the device disconnected or changed.";
         let ru = "{0}: устройство отключилось или сменилось.";
-        fill(pick(en, ru), &[a0])
+        let es = "{0}: el dispositivo se desconectó o cambió.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_warning_unavailable(a0: &str) -> String {
         let en = "{0} could not be opened and was not recorded.";
         let ru = "{0}: не удалось открыть, не записано.";
-        fill(pick(en, ru), &[a0])
+        let es = "No se pudo abrir {0}, así que no se grabó.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_warning_overrun(a0: &str) -> String {
         let en = "{0}: recording fell behind; some audio was lost.";
         let ru = "{0}: запись не успевала, часть звука потеряна.";
-        fill(pick(en, ru), &[a0])
+        let es = "{0}: la grabación se retrasó y se perdió parte del audio.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_warning_write_failed(a0: &str) -> String {
         let en = "{0}: the audio could not be written to disk.";
         let ru = "{0}: не удалось записать звук на диск.";
-        fill(pick(en, ru), &[a0])
+        let es = "{0}: no se pudo escribir el audio en el disco.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn export_transcript() -> String {
         let en = "Transcript";
         let ru = "Расшифровка";
-        pick(en, ru).to_string()
+        let es = "Transcripción";
+        pick(en, ru, es).to_string()
     }
 
     pub fn export_minutes() -> String {
         let en = "min";
         let ru = "мин";
-        pick(en, ru).to_string()
+        let es = "min";
+        pick(en, ru, es).to_string()
     }
 
     pub fn export_my_notes() -> String {
         let en = "My notes";
         let ru = "Мои заметки";
-        pick(en, ru).to_string()
+        let es = "Mis notas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn export_summary() -> String {
         let en = "Summary";
         let ru = "Резюме";
-        pick(en, ru).to_string()
+        let es = "Resumen";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_my_notes() -> String {
         let en = "My notes";
         let ru = "Мои заметки";
-        pick(en, ru).to_string()
+        let es = "Mis notas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_my_notes_kept() -> String {
         let en = "Your text stays here and is saved again with your next change.";
         let ru = "Текст остаётся здесь и сохранится снова при следующем изменении.";
-        pick(en, ru).to_string()
+        let es = "Tu texto sigue aquí y se guardará de nuevo con tu próximo cambio.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_my_notes_unsaved() -> String {
         let en = "My notes could not be saved first";
         let ru = "«Мои заметки» не сохранились";
-        pick(en, ru).to_string()
+        let es = "No se pudo guardar Mis notas antes de continuar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn setup_step_model_diarizer() -> String {
         let en = "Downloading the voice separation model";
         let ru = "Загрузка модели разделения голосов";
-        pick(en, ru).to_string()
+        let es = "Descargando el modelo de separación de voces";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_launch_at_login() -> String {
         let en = "Start Delia when you sign in";
         let ru = "Запускать Delia при входе в систему";
-        pick(en, ru).to_string()
+        let es = "Abrir Delia al iniciar sesión";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_launch_at_login_windows_off() -> String {
         let en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.";
         let ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка».";
-        pick(en, ru).to_string()
+        let es = "Delia está desactivada en las aplicaciones de inicio de Windows. Actívala en Configuración de Windows → Aplicaciones → Inicio.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_pill() -> String {
         let en = "Show the floating toolbar at the right edge of the screen";
         let ru = "Показывать плавающую панель у правого края экрана";
-        pick(en, ru).to_string()
+        let es = "Mostrar la barra flotante en el borde derecho de la pantalla";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_detect_meetings() -> String {
         let en = "Detect meetings";
         let ru = "Замечать встречи";
-        pick(en, ru).to_string()
+        let es = "Detectar reuniones";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_detect_meetings_detail() -> String {
         let en = "Offer to record when a meeting app starts using the microphone.";
         let ru = "Предлагать запись, когда приложение для встреч начинает использовать микрофон.";
-        pick(en, ru).to_string()
+        let es = "Ofrecer grabar cuando una aplicación de reuniones empiece a usar el micrófono.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_record_meetings() -> String {
         let en = "Record meetings automatically";
         let ru = "Записывать встречи автоматически";
-        pick(en, ru).to_string()
+        let es = "Grabar reuniones automáticamente";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_record_meetings_detail() -> String {
         let en = "Starts recording without asking in meeting apps; a meeting in a browser always asks.";
         let ru = "Запись начинается без вопроса в приложениях для встреч; встреча в браузере всегда спрашивает.";
-        pick(en, ru).to_string()
+        let es = "Empieza a grabar sin preguntar en las aplicaciones de reuniones; una reunión en el navegador siempre pregunta.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_launch_at_login_open() -> String {
         let en = "Open Startup apps";
         let ru = "Открыть автозагрузку";
-        pick(en, ru).to_string()
+        let es = "Abrir aplicaciones de inicio";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_shortcut() -> String {
         let en = "Shortcut for Record and Stop";
         let ru = "Сочетание клавиш для записи и остановки";
-        pick(en, ru).to_string()
+        let es = "Atajo para Grabar y Detener";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_shortcut_detail() -> String {
         let en = "Works in any program, also with Delia's window closed.";
         let ru = "Работает в любой программе, даже когда окно Delia закрыто.";
-        pick(en, ru).to_string()
+        let es = "Funciona en cualquier programa, incluso con la ventana de Delia cerrada.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_shortcut_change() -> String {
         let en = "Change";
         let ru = "Изменить";
-        pick(en, ru).to_string()
+        let es = "Cambiar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_shortcut_press() -> String {
         let en = "Press the new shortcut. Esc cancels.";
         let ru = "Нажмите новое сочетание клавиш. Esc — отмена.";
-        pick(en, ru).to_string()
+        let es = "Presiona el nuevo atajo. Esc cancela.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_shortcut_invalid() -> String {
         let en = "Hold at least two of Ctrl, Alt and Shift, and press a letter, a digit or F1 to F11.";
         let ru = "Удерживайте хотя бы две клавиши из Ctrl, Alt и Shift и нажмите букву, цифру или F1–F11.";
-        pick(en, ru).to_string()
+        let es = "Mantén presionadas al menos dos de Ctrl, Alt y Shift, y presiona una letra, un número o una tecla de F1 a F11.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_shortcut_taken(a0: &str) -> String {
         let en = "Another program uses {0}, so it does nothing in Delia. Choose another shortcut.";
         let ru = "Сочетание {0} занято другой программой, поэтому в Delia оно не работает. Выберите другое.";
-        fill(pick(en, ru), &[a0])
+        let es = "Otro programa usa {0}, así que no hace nada en Delia. Elige otro atajo.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_action_retranscribe() -> String {
         let en = "Re-transcribe";
         let ru = "Переписать";
-        pick(en, ru).to_string()
+        let es = "Volver a transcribir";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_error_gone() -> String {
         let en = "This note is no longer there.";
         let ru = "Этой заметки больше нет.";
-        pick(en, ru).to_string()
+        let es = "Esta nota ya no existe.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_error_changed() -> String {
         let en = "This note changed in the meantime. Try again.";
         let ru = "Заметка за это время изменилась. Попробуйте ещё раз.";
-        pick(en, ru).to_string()
+        let es = "Esta nota cambió mientras tanto. Inténtalo de nuevo.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn notes_error_export(a0: &str) -> String {
         let en = "The note could not be exported: {0}";
         let ru = "Не удалось экспортировать заметку: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "No se pudo exportar la nota: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn record_error_not_recording() -> String {
         let en = "No recording is running.";
         let ru = "Запись не идёт.";
-        pick(en, ru).to_string()
+        let es = "No hay ninguna grabación en curso.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn record_awake() -> String {
         let en = "Recording a call";
         let ru = "Идёт запись звонка";
-        pick(en, ru).to_string()
+        let es = "Grabando una llamada";
+        pick(en, ru, es).to_string()
     }
 
     pub fn settings_error_save(a0: &str) -> String {
         let en = "The setting could not be saved: {0}";
         let ru = "Не удалось сохранить настройку: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "No se pudo guardar la configuración: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_error_key(a0: &str) -> String {
         let en = "Windows could not keep the key: {0}";
         let ru = "Windows не удалось сохранить ключ: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Windows no pudo guardar la clave: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_error_detail(a0: &str, a1: &str) -> String {
         let en = "{0} The engine said: {1}";
         let ru = "{0} Ответ сервиса: {1}";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "{0} El motor respondió: {1}";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn summary_error_redirect() -> String {
         let en = "The engine sent the request elsewhere. Check its address.";
         let ru = "Сервис перенаправил запрос. Проверьте адрес.";
-        pick(en, ru).to_string()
+        let es = "El motor envió la solicitud a otro lugar. Revisa su dirección.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_unauthorized() -> String {
         let en = "The engine did not accept the key.";
         let ru = "Сервис не принял ключ.";
-        pick(en, ru).to_string()
+        let es = "El motor no aceptó la clave.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_not_found() -> String {
         let en = "The engine does not know this address or model.";
         let ru = "Сервис не знает такого адреса или модели.";
-        pick(en, ru).to_string()
+        let es = "El motor no reconoce esta dirección o este modelo.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_rate_limited() -> String {
         let en = "The engine is busy or over its limit. Try again later.";
         let ru = "Сервис занят или исчерпал лимит. Попробуйте позже.";
-        pick(en, ru).to_string()
+        let es = "El motor está ocupado o superó su límite. Inténtalo más tarde.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_server() -> String {
         let en = "The engine had a problem. Try again later.";
         let ru = "У сервиса сбой. Попробуйте позже.";
-        pick(en, ru).to_string()
+        let es = "El motor tuvo un problema. Inténtalo más tarde.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_rejected() -> String {
         let en = "The engine refused the request.";
         let ru = "Сервис отклонил запрос.";
-        pick(en, ru).to_string()
+        let es = "El motor rechazó la solicitud.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_invalid() -> String {
         let en = "The engine's answer could not be read.";
         let ru = "Не удалось прочитать ответ сервиса.";
-        pick(en, ru).to_string()
+        let es = "No se pudo leer la respuesta del motor.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_refused() -> String {
         let en = "The engine declined to answer.";
         let ru = "Сервис отказался отвечать.";
-        pick(en, ru).to_string()
+        let es = "El motor se negó a responder.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_cut() -> String {
         let en = "The engine stopped before it finished.";
         let ru = "Сервис остановился, не закончив.";
-        pick(en, ru).to_string()
+        let es = "El motor se detuvo antes de terminar.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_empty() -> String {
         let en = "The engine answered with no text.";
         let ru = "Сервис ответил без текста.";
-        pick(en, ru).to_string()
+        let es = "El motor respondió sin texto.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_insecure() -> String {
         let en = "This address is not safe: use https, or http only on this computer or your own network.";
         let ru = "Адрес небезопасен: нужен https, а http — только на этом компьютере или в вашей сети.";
-        pick(en, ru).to_string()
+        let es = "Esta dirección no es segura: usa https, o http solo en esta computadora o en tu propia red.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_timeout() -> String {
         let en = "The engine did not answer in time.";
         let ru = "Сервис не ответил вовремя.";
-        pick(en, ru).to_string()
+        let es = "El motor no respondió a tiempo.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_too_large() -> String {
         let en = "The engine's answer was too long.";
         let ru = "Ответ сервиса слишком длинный.";
-        pick(en, ru).to_string()
+        let es = "La respuesta del motor era demasiado larga.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_network() -> String {
         let en = "Could not reach the engine.";
         let ru = "Не удалось связаться с сервисом.";
-        pick(en, ru).to_string()
+        let es = "No se pudo conectar con el motor.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_no_key() -> String {
         let en = "This engine needs a key. Add it in Settings.";
         let ru = "Этому сервису нужен ключ. Добавьте его в настройках.";
-        pick(en, ru).to_string()
+        let es = "Este motor necesita una clave. Agrégala en Configuración.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_key_host() -> String {
         let en = "The saved key was for another address. Add the key again for this one.";
         let ru = "Сохранённый ключ был для другого адреса. Добавьте ключ заново для этого.";
-        pick(en, ru).to_string()
+        let es = "La clave guardada era para otra dirección. Vuelve a agregar la clave para esta.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_no_engine() -> String {
         let en = "Choose a summary engine in Settings first.";
         let ru = "Сначала выберите сервис для резюме в настройках.";
-        pick(en, ru).to_string()
+        let es = "Primero elige un motor de resúmenes en Configuración.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_running() -> String {
         let en = "This note's summary is being written already.";
         let ru = "Резюме этой заметки уже пишется.";
-        pick(en, ru).to_string()
+        let es = "Ya se está escribiendo el resumen de esta nota.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_newer() -> String {
         let en = "A newer Delia wrote this note's summary; this one leaves it as it is.";
         let ru = "Резюме этой заметки записала более новая Delia; эта его не трогает.";
-        pick(en, ru).to_string()
+        let es = "Una versión más reciente de Delia escribió el resumen de esta nota; esta versión lo deja como está.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_nothing() -> String {
         let en = "This note has no transcript or notes to summarize.";
         let ru = "В этой заметке нет ни расшифровки, ни заметок для резюме.";
-        pick(en, ru).to_string()
+        let es = "Esta nota no tiene transcripción ni notas para resumir.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_too_long() -> String {
         let en = "This call is too long for this engine, even read in parts.";
         let ru = "Этот звонок слишком длинный для этого сервиса даже по частям.";
-        pick(en, ru).to_string()
+        let es = "Esta llamada es demasiado larga para este motor, incluso leída por partes.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn mcp_heading() -> String {
         let en = "AI apps";
         let ru = "ИИ-приложения";
-        pick(en, ru).to_string()
+        let es = "Aplicaciones de IA";
+        pick(en, ru, es).to_string()
     }
 
     pub fn mcp_switch() -> String {
         let en = "Let AI apps read my calls";
         let ru = "Разрешить ИИ-приложениям читать мои звонки";
-        pick(en, ru).to_string()
+        let es = "Permitir que las aplicaciones de IA lean mis llamadas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn mcp_detail() -> String {
         let en = "AI apps on this computer, such as Claude Code, can list, search and read your saved calls through Delia's MCP server.";
         let ru = "ИИ-приложения на этом компьютере, например Claude Code, смогут через MCP-сервер Delia видеть список ваших звонков, искать в них и читать их.";
-        pick(en, ru).to_string()
+        let es = "Las aplicaciones de IA de esta computadora, como Claude Code, pueden ver la lista de tus llamadas guardadas, buscar en ellas y leerlas a través del servidor MCP de Delia.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn mcp_provider() -> String {
         let en = "An app you connect can send what it reads to its own AI provider.";
         let ru = "Подключённое приложение может отправить прочитанное своему ИИ-провайдеру.";
-        pick(en, ru).to_string()
+        let es = "Una aplicación que conectes puede enviar lo que lee a su propio proveedor de IA.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn mcp_claude_code() -> String {
         let en = "Add Delia to Claude Code:";
         let ru = "Добавьте Delia в Claude Code:";
-        pick(en, ru).to_string()
+        let es = "Agrega Delia a Claude Code:";
+        pick(en, ru, es).to_string()
     }
 
     pub fn mcp_json() -> String {
         let en = "For other apps, add this to their MCP settings file:";
         let ru = "Для других приложений добавьте это в их файл настроек MCP:";
-        pick(en, ru).to_string()
+        let es = "Para otras aplicaciones, agrega esto a su archivo de configuración de MCP:";
+        pick(en, ru, es).to_string()
     }
 
     pub fn mcp_copy() -> String {
         let en = "Copy";
         let ru = "Копировать";
-        pick(en, ru).to_string()
+        let es = "Copiar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn mcp_copied() -> String {
         let en = "Copied";
         let ru = "Скопировано";
-        pick(en, ru).to_string()
+        let es = "Copiado";
+        pick(en, ru, es).to_string()
     }
 
     pub fn people_heading() -> String {
         let en = "People";
         let ru = "Участники";
-        pick(en, ru).to_string()
+        let es = "Personas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn people_add() -> String {
         let en = "Add person";
         let ru = "Добавить участника";
-        pick(en, ru).to_string()
+        let es = "Agregar persona";
+        pick(en, ru, es).to_string()
     }
 
     pub fn people_remove(a0: &str) -> String {
         let en = "Remove {0}";
         let ru = "Убрать: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Quitar a {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn people_error_too_long(a0: &str) -> String {
         let en = "A name holds at most {0} characters.";
         let ru = "В имени не больше {0} символов.";
-        fill(pick(en, ru), &[a0])
+        let es = "Un nombre admite como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn people_error_too_many(a0: &str) -> String {
         let en = "A call holds at most {0} people.";
         let ru = "В звонке не больше {0} участников.";
-        fill(pick(en, ru), &[a0])
+        let es = "Una llamada admite como máximo {0} personas.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn people_unsaved() -> String {
         let en = "The call's people could not be saved first";
         let ru = "Участники звонка не сохранились";
-        pick(en, ru).to_string()
+        let es = "No se pudieron guardar las personas de la llamada antes de continuar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn people_error_newer() -> String {
         let en = "A newer version of Delia wrote this call's people, so this one leaves them as they are.";
         let ru = "Участников этого звонка записала более новая версия Delia, поэтому эта версия их не меняет.";
-        pick(en, ru).to_string()
+        let es = "Una versión más reciente de Delia escribió las personas de esta llamada, así que esta versión las deja como están.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_heading() -> String {
         let en = "Ask about your calls";
         let ru = "Спросить о звонках";
-        pick(en, ru).to_string()
+        let es = "Pregunta sobre tus llamadas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_placeholder() -> String {
         let en = "A question about your calls";
         let ru = "Вопрос о ваших звонках";
-        pick(en, ru).to_string()
+        let es = "Una pregunta sobre tus llamadas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_button() -> String {
         let en = "Ask";
         let ru = "Спросить";
-        pick(en, ru).to_string()
+        let es = "Preguntar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_asking() -> String {
         let en = "Asking…";
         let ru = "Спрашиваю…";
-        pick(en, ru).to_string()
+        let es = "Preguntando…";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_sends(a0: &str, a1: &str) -> String {
         let en = "Sends your question to {1} with the notes on the newest calls: {0}.";
         let ru = "Отправит ваш вопрос на {1} вместе с записями о последних звонках: {0}.";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "Envía tu pregunta a {1} junto con las notas de las llamadas más recientes: {0}.";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn ask_left(a0: &str) -> String {
         let en = "Older calls that do not fit stay out: {0}.";
         let ru = "Не поместятся и не отправятся более старые звонки: {0}.";
-        fill(pick(en, ru), &[a0])
+        let es = "Las llamadas más antiguas que no caben quedan fuera: {0}.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn ask_none() -> String {
         let en = "No call to ask about yet.";
         let ru = "Пока не о чем спрашивать: звонков нет.";
-        pick(en, ru).to_string()
+        let es = "Todavía no hay llamadas sobre las que preguntar.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_choose_engine() -> String {
         let en = "Choose an engine in Settings to ask about your calls.";
         let ru = "Выберите сервис в настройках, чтобы спрашивать о звонках.";
-        pick(en, ru).to_string()
+        let es = "Elige un motor en Configuración para preguntar sobre tus llamadas.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_from(a0: &str) -> String {
         let en = "From: {0}";
         let ru = "По звонкам: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Según las llamadas: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn ask_copy() -> String {
         let en = "Copy";
         let ru = "Копировать";
-        pick(en, ru).to_string()
+        let es = "Copiar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_copied() -> String {
         let en = "Copied";
         let ru = "Скопировано";
-        pick(en, ru).to_string()
+        let es = "Copiado";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_error_blank() -> String {
         let en = "Type a question first.";
         let ru = "Сначала введите вопрос.";
-        pick(en, ru).to_string()
+        let es = "Primero escribe una pregunta.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_error_too_long() -> String {
         let en = "The question is longer than the engine takes.";
         let ru = "Вопрос длиннее, чем принимает сервис.";
-        pick(en, ru).to_string()
+        let es = "La pregunta es más larga de lo que admite el motor.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_error_changed() -> String {
         let en = "The calls to send changed meanwhile. Check what goes and click Ask again.";
         let ru = "Набор звонков успел измениться. Проверьте, что уйдёт, и нажмите «Спросить» ещё раз.";
-        pick(en, ru).to_string()
+        let es = "Las llamadas que se iban a enviar cambiaron mientras tanto. Revisa qué se envía y vuelve a hacer clic en Preguntar.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn ask_error_running() -> String {
         let en = "A question is being asked; wait for its answer.";
         let ru = "Вопрос уже задан; дождитесь ответа.";
-        pick(en, ru).to_string()
+        let es = "Ya hay una pregunta en curso; espera su respuesta.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_answer_changed() -> String {
         let en = "This answer changed meanwhile. Tick the task again.";
         let ru = "Этот ответ успел измениться. Отметьте задачу ещё раз.";
-        pick(en, ru).to_string()
+        let es = "Esta respuesta cambió mientras tanto. Vuelve a marcar la tarea.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_changed() -> String {
         let en = "The note changed while the summary was written. Write it again.";
         let ru = "Заметка изменилась, пока писалось резюме. Напишите его заново.";
-        pick(en, ru).to_string()
+        let es = "La nota cambió mientras se escribía el resumen. Vuelve a escribirlo.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_url_invalid() -> String {
         let en = "Enter the engine's address, such as https://api.example.com/v1.";
         let ru = "Введите адрес сервиса, например https://api.example.com/v1.";
-        pick(en, ru).to_string()
+        let es = "Ingresa la dirección del motor, por ejemplo https://api.example.com/v1.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_url_scheme() -> String {
         let en = "The address must start with https:// or http://.";
         let ru = "Адрес должен начинаться с https:// или http://.";
-        pick(en, ru).to_string()
+        let es = "La dirección debe empezar con https:// o http://.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_url_userinfo() -> String {
         let en = "Take the name and password out of the address; the key has its own field.";
         let ru = "Уберите имя и пароль из адреса: для ключа есть своё поле.";
-        pick(en, ru).to_string()
+        let es = "Quita el nombre y la contraseña de la dirección; la clave tiene su propio campo.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_url_query() -> String {
         let en = "Take the part after ? or # out of the address.";
         let ru = "Уберите из адреса часть после ? или #.";
-        pick(en, ru).to_string()
+        let es = "Quita de la dirección la parte que va después de ? o #.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn error_unexpected(a0: &str) -> String {
         let en = "Something went wrong: {0}";
         let ru = "Что-то пошло не так: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Algo salió mal: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn notes_meta(a0: &str, a1: &str) -> String {
         let en = "{0} · {1} min";
         let ru = "{0} · {1} мин";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "{0} · {1} min";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn notes_meta_status(a0: &str, a1: &str, a2: &str) -> String {
         let en = "{0} · {1} min · {2}";
         let ru = "{0} · {1} мин · {2}";
-        fill(pick(en, ru), &[a0, a1, a2])
+        let es = "{0} · {1} min · {2}";
+        fill(pick(en, ru, es), &[a0, a1, a2])
     }
 
     pub fn notes_meta_draft(a0: &str, a1: &str) -> String {
         let en = "{0} · {1}";
         let ru = "{0} · {1}";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "{0} · {1}";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn nav_label() -> String {
         let en = "Pages";
         let ru = "Разделы";
-        pick(en, ru).to_string()
+        let es = "Páginas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn audio_cause_no_device() -> String {
         let en = "no device is connected";
         let ru = "устройство не подключено";
-        pick(en, ru).to_string()
+        let es = "no hay ningún dispositivo conectado";
+        pick(en, ru, es).to_string()
     }
 
     pub fn audio_cause_no_answer(a0: &str) -> String {
         let en = "the device did not answer in {0} ms";
         let ru = "устройство не ответило за {0} мс";
-        fill(pick(en, ru), &[a0])
+        let es = "el dispositivo no respondió en {0} ms";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn audio_cause_format(a0: &str) -> String {
         let en = "the device's sample format {0} is not supported";
         let ru = "формат звука устройства {0} не поддерживается";
-        fill(pick(en, ru), &[a0])
+        let es = "el formato de muestra {0} del dispositivo no es compatible";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn download_error_status(a0: &str) -> String {
         let en = "the server answered HTTP {0}";
         let ru = "сервер ответил HTTP {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "el servidor respondió HTTP {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn download_error_redirects(a0: &str) -> String {
         let en = "more than {0} redirects";
         let ru = "больше {0} перенаправлений";
-        fill(pick(en, ru), &[a0])
+        let es = "más de {0} redirecciones";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn download_error_too_long(a0: &str) -> String {
         let en = "{0} is larger than the manifest says";
         let ru = "{0} больше, чем указано в манифесте";
-        fill(pick(en, ru), &[a0])
+        let es = "{0} es más grande de lo que indica el manifiesto";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn unit_percent(a0: &str) -> String {
         let en = "{0} %";
         let ru = "{0} %";
-        fill(pick(en, ru), &[a0])
+        let es = "{0} %";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn note_trash_recording() -> String {
         let en = "Stop the recording first.";
         let ru = "Сначала остановите запись.";
-        pick(en, ru).to_string()
+        let es = "Primero detén la grabación.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn note_trash_writing() -> String {
         let en = "Wait until Delia finishes writing it.";
         let ru = "Подождите, пока Delia её допишет.";
-        pick(en, ru).to_string()
+        let es = "Espera a que Delia termine de escribirla.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn note_cancel() -> String {
         let en = "Cancel";
         let ru = "Отменить";
-        pick(en, ru).to_string()
+        let es = "Cancelar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn island_open() -> String {
         let en = "Open note";
         let ru = "Открыть заметку";
-        pick(en, ru).to_string()
+        let es = "Abrir nota";
+        pick(en, ru, es).to_string()
     }
 
     pub fn island_notes_ready() -> String {
         let en = "Notes ready";
         let ru = "Заметки готовы";
-        pick(en, ru).to_string()
+        let es = "Notas listas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn detection_prompt(a0: &str) -> String {
         let en = "Meeting detected · {0}";
         let ru = "Обнаружена встреча · {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Reunión detectada · {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn detection_dismiss() -> String {
         let en = "Not now";
         let ru = "Не сейчас";
-        pick(en, ru).to_string()
+        let es = "Ahora no";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_heading() -> String {
         let en = "Summary";
         let ru = "Резюме";
-        pick(en, ru).to_string()
+        let es = "Resumen";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_settings_heading() -> String {
         let en = "Summaries";
         let ru = "Резюме встреч";
-        pick(en, ru).to_string()
+        let es = "Resúmenes";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_settings_detail() -> String {
         let en = "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose, and only when you click.";
         let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису и только по нажатию.";
-        pick(en, ru).to_string()
+        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción solo al motor que elijas, y solo cuando haces clic.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_engine() -> String {
         let en = "Engine";
         let ru = "Сервис";
-        pick(en, ru).to_string()
+        let es = "Motor";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_engine_none() -> String {
         let en = "None";
         let ru = "Не выбран";
-        pick(en, ru).to_string()
+        let es = "Ninguno";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_engine_anthropic() -> String {
         let en = "Claude (Anthropic)";
         let ru = "Claude (Anthropic)";
-        pick(en, ru).to_string()
+        let es = "Claude (Anthropic)";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_engine_openai() -> String {
         let en = "ChatGPT (OpenAI)";
         let ru = "ChatGPT (OpenAI)";
-        pick(en, ru).to_string()
+        let es = "ChatGPT (OpenAI)";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_engine_litellm() -> String {
         let en = "LiteLLM";
         let ru = "LiteLLM";
-        pick(en, ru).to_string()
+        let es = "LiteLLM";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_engine_llamacpp() -> String {
         let en = "llama.cpp server";
         let ru = "Сервер llama.cpp";
-        pick(en, ru).to_string()
+        let es = "Servidor llama.cpp";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_engine_ollama() -> String {
         let en = "Ollama";
         let ru = "Ollama";
-        pick(en, ru).to_string()
+        let es = "Ollama";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_engine_lmstudio() -> String {
         let en = "LM Studio";
         let ru = "LM Studio";
-        pick(en, ru).to_string()
+        let es = "LM Studio";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_engine_custom() -> String {
         let en = "Another OpenAI-compatible server";
         let ru = "Другой сервер, совместимый с OpenAI";
-        pick(en, ru).to_string()
+        let es = "Otro servidor compatible con OpenAI";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_base_url() -> String {
         let en = "Address";
         let ru = "Адрес";
-        pick(en, ru).to_string()
+        let es = "Dirección";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_model() -> String {
         let en = "Model";
         let ru = "Модель";
-        pick(en, ru).to_string()
+        let es = "Modelo";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_save() -> String {
         let en = "Save";
         let ru = "Сохранить";
-        pick(en, ru).to_string()
+        let es = "Guardar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_key() -> String {
         let en = "Key";
         let ru = "Ключ";
-        pick(en, ru).to_string()
+        let es = "Clave";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_key_saved() -> String {
         let en = "A key is saved for this address.";
         let ru = "Ключ для этого адреса сохранён.";
-        pick(en, ru).to_string()
+        let es = "Hay una clave guardada para esta dirección.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_key_none() -> String {
         let en = "No key saved.";
         let ru = "Ключ не сохранён.";
-        pick(en, ru).to_string()
+        let es = "No hay ninguna clave guardada.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_key_save() -> String {
         let en = "Save key";
         let ru = "Сохранить ключ";
-        pick(en, ru).to_string()
+        let es = "Guardar clave";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_key_remove() -> String {
         let en = "Remove key";
         let ru = "Удалить ключ";
-        pick(en, ru).to_string()
+        let es = "Quitar clave";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_endpoint(a0: &str) -> String {
         let en = "Requests go to {0}";
         let ru = "Запросы идут на {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Las solicitudes van a {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_check() -> String {
         let en = "Check";
         let ru = "Проверить";
-        pick(en, ru).to_string()
+        let es = "Comprobar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_check_ok(a0: &str) -> String {
         let en = "The engine answered: {0}";
         let ru = "Сервис ответил: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "El motor respondió: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_write() -> String {
         let en = "Write summary";
         let ru = "Написать резюме";
-        pick(en, ru).to_string()
+        let es = "Escribir resumen";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_rewrite() -> String {
         let en = "Write again";
         let ru = "Написать заново";
-        pick(en, ru).to_string()
+        let es = "Escribir de nuevo";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_cancel() -> String {
         let en = "Cancel";
         let ru = "Отменить";
-        pick(en, ru).to_string()
+        let es = "Cancelar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_writing() -> String {
         let en = "Writing…";
         let ru = "Пишу…";
-        pick(en, ru).to_string()
+        let es = "Escribiendo…";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_sends(a0: &str) -> String {
         let en = "Sends the title, the people, the agenda, your notes and the transcript to {0}.";
         let ru = "Отправит заголовок, участников, повестку, ваши заметки и расшифровку на {0}.";
-        fill(pick(en, ru), &[a0])
+        let es = "Envía el título, las personas, la agenda, tus notas y la transcripción a {0}.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_choose_engine() -> String {
         let en = "Choose an engine in Settings to write summaries.";
         let ru = "Чтобы писать резюме, выберите сервис в настройках.";
-        pick(en, ru).to_string()
+        let es = "Elige un motor en Configuración para escribir resúmenes.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_template() -> String {
         let en = "Template";
         let ru = "Шаблон";
-        pick(en, ru).to_string()
+        let es = "Plantilla";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_template_general() -> String {
         let en = "General";
         let ru = "Общее";
-        pick(en, ru).to_string()
+        let es = "General";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_template_one_on_one() -> String {
         let en = "One-on-one";
         let ru = "Встреча один на один";
-        pick(en, ru).to_string()
+        let es = "Reunión uno a uno";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_template_standup() -> String {
         let en = "Standup";
         let ru = "Планёрка";
-        pick(en, ru).to_string()
+        let es = "Reunión diaria";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_follow_up_actions() -> String {
         let en = "List actions";
         let ru = "Список задач";
-        pick(en, ru).to_string()
+        let es = "Lista de tareas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_follow_up_email() -> String {
         let en = "Follow-up email";
         let ru = "Письмо по итогам";
-        pick(en, ru).to_string()
+        let es = "Correo de seguimiento";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_copy() -> String {
         let en = "Copy";
         let ru = "Копировать";
-        pick(en, ru).to_string()
+        let es = "Copiar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_copied() -> String {
         let en = "Copied";
         let ru = "Скопировано";
-        pick(en, ru).to_string()
+        let es = "Copiado";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_page_done() -> String {
         let en = "Delia has Google's answer. You can close this tab and go back to Delia.";
         let ru = "Delia получила ответ Google. Закройте эту вкладку и вернитесь в Delia.";
-        pick(en, ru).to_string()
+        let es = "Delia ya tiene la respuesta de Google. Puedes cerrar esta pestaña y volver a Delia.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_page_failed() -> String {
         let en = "Delia was not connected to your Google Calendar. You can close this tab and try again in Delia.";
         let ru = "Delia не подключена к Google Календарю. Закройте вкладку и попробуйте ещё раз в Delia.";
-        pick(en, ru).to_string()
+        let es = "Delia no se conectó a tu Google Calendar. Puedes cerrar esta pestaña y volver a intentarlo en Delia.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_no_client() -> String {
         let en = "Add your Google client first.";
         let ru = "Сначала добавьте клиент Google.";
-        pick(en, ru).to_string()
+        let es = "Primero agrega tu cliente de Google.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_client() -> String {
         let en = "Enter both the client ID and its secret.";
         let ru = "Введите и ID клиента, и его секрет.";
-        pick(en, ru).to_string()
+        let es = "Ingresa el ID de cliente y su secreto.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_connected() -> String {
         let en = "Disconnect the calendar first.";
         let ru = "Сначала отключите календарь.";
-        pick(en, ru).to_string()
+        let es = "Primero desconecta el calendario.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_running() -> String {
         let en = "A sign-in is already open in your browser.";
         let ru = "Вход уже открыт в браузере.";
-        pick(en, ru).to_string()
+        let es = "Ya hay un inicio de sesión abierto en tu navegador.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_key(a0: &str) -> String {
         let en = "Windows could not keep the calendar's sign-in: {0}";
         let ru = "Windows не удалось сохранить вход в календарь: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Windows no pudo guardar el inicio de sesión del calendario: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn calendar_error_timed_out() -> String {
         let en = "The sign-in took too long. Try again.";
         let ru = "Вход занял слишком много времени. Попробуйте ещё раз.";
-        pick(en, ru).to_string()
+        let es = "El inicio de sesión tardó demasiado. Inténtalo de nuevo.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_denied() -> String {
         let en = "Google did not allow the calendar to connect.";
         let ru = "Google не разрешил подключить календарь.";
-        pick(en, ru).to_string()
+        let es = "Google no permitió conectar el calendario.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_browser() -> String {
         let en = "Windows could not open your browser.";
         let ru = "Windows не удалось открыть браузер.";
-        pick(en, ru).to_string()
+        let es = "Windows no pudo abrir tu navegador.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_listen() -> String {
         let en = "Delia could not wait for Google's answer on this computer.";
         let ru = "Delia не смогла дождаться ответа Google на этом компьютере.";
-        pick(en, ru).to_string()
+        let es = "Delia no pudo esperar la respuesta de Google en esta computadora.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_revoked() -> String {
         let en = "Google no longer lets Delia read the calendar. Connect it again.";
         let ru = "Google больше не разрешает Delia читать календарь. Подключите его снова.";
-        pick(en, ru).to_string()
+        let es = "Google ya no permite que Delia lea el calendario. Vuelve a conectarlo.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_refused() -> String {
         let en = "Google refused the client. Check its ID and secret.";
         let ru = "Google отклонил клиент. Проверьте его ID и секрет.";
-        pick(en, ru).to_string()
+        let es = "Google rechazó el cliente. Revisa su ID y su secreto.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_invalid() -> String {
         let en = "Google gave an answer Delia cannot read.";
         let ru = "Google дал ответ, который Delia не может прочитать.";
-        pick(en, ru).to_string()
+        let es = "Google dio una respuesta que Delia no puede leer.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_unauthorized() -> String {
         let en = "Google refused to show the calendar.";
         let ru = "Google отказался показать календарь.";
-        pick(en, ru).to_string()
+        let es = "Google se negó a mostrar el calendario.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_status(a0: &str) -> String {
         let en = "Google answered with an error ({0}).";
         let ru = "Google ответил ошибкой ({0}).";
-        fill(pick(en, ru), &[a0])
+        let es = "Google respondió con un error ({0}).";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn calendar_error_timeout() -> String {
         let en = "Google did not answer in time.";
         let ru = "Google не ответил вовремя.";
-        pick(en, ru).to_string()
+        let es = "Google no respondió a tiempo.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_too_large() -> String {
         let en = "The calendar's answer is too large.";
         let ru = "Ответ календаря слишком большой.";
-        pick(en, ru).to_string()
+        let es = "La respuesta del calendario es demasiado grande.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_network() -> String {
         let en = "Delia could not reach Google. Check the connection.";
         let ru = "Delia не смогла связаться с Google. Проверьте подключение.";
-        pick(en, ru).to_string()
+        let es = "Delia no pudo conectarse con Google. Revisa la conexión.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_revoke() -> String {
         let en = "The calendar is disconnected on this computer, but Google could not be told. You can remove Delia's access in your Google account.";
         let ru = "Календарь отключён на этом компьютере, но сообщить об этом Google не удалось. Доступ Delia можно убрать в аккаунте Google.";
-        pick(en, ru).to_string()
+        let es = "El calendario está desconectado en esta computadora, pero no se pudo avisar a Google. Puedes quitar el acceso de Delia en tu cuenta de Google.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_error_disconnecting() -> String {
         let en = "Delia is still disconnecting the calendar. Try again in a moment.";
         let ru = "Delia ещё отключает календарь. Попробуйте ещё раз через минуту.";
-        pick(en, ru).to_string()
+        let es = "Delia todavía está desconectando el calendario. Inténtalo de nuevo en un momento.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_heading() -> String {
         let en = "Calendar";
         let ru = "Календарь";
-        pick(en, ru).to_string()
+        let es = "Calendario";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_detail() -> String {
         let en = "Delia reads the events of your Google Calendar. It can only read them, and it sends Google nothing about your calls.";
         let ru = "Delia читает события вашего Google Календаря. Она может только читать их и ничего не отправляет Google о ваших звонках.";
-        pick(en, ru).to_string()
+        let es = "Delia lee los eventos de tu Google Calendar. Solo puede leerlos y no le envía a Google nada sobre tus llamadas.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_client_help() -> String {
         let en = "Delia signs in with your own Google client. In the Google Cloud console, turn on the Google Calendar API, create an OAuth client of the Desktop app type, then paste its ID and secret here.";
         let ru = "Delia входит через ваш собственный клиент Google. В консоли Google Cloud включите Google Calendar API, создайте OAuth-клиент типа Desktop app («Приложение для компьютера») и вставьте сюда его ID и секрет.";
-        pick(en, ru).to_string()
+        let es = "Delia inicia sesión con tu propio cliente de Google. En la consola de Google Cloud, activa Google Calendar API, crea un cliente OAuth de tipo App de escritorio (Desktop app) y pega aquí su ID y su secreto.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_client_id() -> String {
         let en = "Client ID";
         let ru = "ID клиента";
-        pick(en, ru).to_string()
+        let es = "ID de cliente";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_client_secret() -> String {
         let en = "Client secret";
         let ru = "Секрет клиента";
-        pick(en, ru).to_string()
+        let es = "Secreto de cliente";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_save_client() -> String {
         let en = "Save client";
         let ru = "Сохранить клиент";
-        pick(en, ru).to_string()
+        let es = "Guardar cliente";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_client(a0: &str) -> String {
         let en = "Client: {0}";
         let ru = "Клиент: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Cliente: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn calendar_remove_client() -> String {
         let en = "Remove client";
         let ru = "Удалить клиент";
-        pick(en, ru).to_string()
+        let es = "Quitar cliente";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_connect() -> String {
         let en = "Connect Google Calendar";
         let ru = "Подключить Google Календарь";
-        pick(en, ru).to_string()
+        let es = "Conectar Google Calendar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_signing_in() -> String {
         let en = "Finish signing in in your browser.";
         let ru = "Завершите вход в браузере.";
-        pick(en, ru).to_string()
+        let es = "Termina de iniciar sesión en tu navegador.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_cancel() -> String {
         let en = "Cancel";
         let ru = "Отменить";
-        pick(en, ru).to_string()
+        let es = "Cancelar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_connected() -> String {
         let en = "Google Calendar is connected.";
         let ru = "Google Календарь подключён.";
-        pick(en, ru).to_string()
+        let es = "Google Calendar está conectado.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_disconnect() -> String {
         let en = "Disconnect";
         let ru = "Отключить";
-        pick(en, ru).to_string()
+        let es = "Desconectar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_disconnecting() -> String {
         let en = "Disconnecting the calendar…";
         let ru = "Календарь отключается…";
-        pick(en, ru).to_string()
+        let es = "Desconectando el calendario…";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_meetings() -> String {
         let en = "Today's meetings";
         let ru = "Встречи сегодня";
-        pick(en, ru).to_string()
+        let es = "Reuniones de hoy";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_meetings_none() -> String {
         let en = "No more meetings today.";
         let ru = "Сегодня встреч больше нет.";
-        pick(en, ru).to_string()
+        let es = "No hay más reuniones hoy.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_meeting_time(a0: &str, a1: &str) -> String {
         let en = "{0}–{1}";
         let ru = "{0}–{1}";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "{0}–{1}";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn calendar_meeting_now() -> String {
         let en = "Now";
         let ru = "Сейчас";
-        pick(en, ru).to_string()
+        let es = "Ahora";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_meeting_call() -> String {
         let en = "Video call";
         let ru = "Видеозвонок";
-        pick(en, ru).to_string()
+        let es = "Videollamada";
+        pick(en, ru, es).to_string()
     }
 
     pub fn calendar_meeting_record(a0: &str) -> String {
         let en = "Record {0}";
         let ru = "Записать «{0}»";
-        fill(pick(en, ru), &[a0])
+        let es = "Grabar {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn calendar_heads_up(a0: &str) -> String {
         let en = "Starting soon · {0}";
         let ru = "Скоро начнётся · {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Empieza pronto · {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn brief_button() -> String {
         let en = "Brief";
         let ru = "Бриф";
-        pick(en, ru).to_string()
+        let es = "Resumen previo";
+        pick(en, ru, es).to_string()
     }
 
     pub fn brief_label(a0: &str) -> String {
         let en = "Brief for {0}";
         let ru = "Бриф к «{0}»";
-        fill(pick(en, ru), &[a0])
+        let es = "Resumen previo para {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn brief_sends(a0: &str, a1: &str) -> String {
         let en = "Sends {0} earlier calls with these people to {1}.";
         let ru = "Отправит {0} прошлых звонков с этими людьми на {1}.";
-        fill(pick(en, ru), &[a0, a1])
+        let es = "Envía {0} llamadas anteriores con estas personas a {1}.";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn brief_none() -> String {
         let en = "No earlier calls with these people.";
         let ru = "Прошлых звонков с этими людьми нет.";
-        pick(en, ru).to_string()
+        let es = "No hay llamadas anteriores con estas personas.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn brief_send() -> String {
         let en = "Send";
         let ru = "Отправить";
-        pick(en, ru).to_string()
+        let es = "Enviar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn brief_close() -> String {
         let en = "Close";
         let ru = "Закрыть";
-        pick(en, ru).to_string()
+        let es = "Cerrar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn brief_error_gone() -> String {
         let en = "This meeting is no longer in the calendar.";
         let ru = "Этой встречи больше нет в календаре.";
-        pick(en, ru).to_string()
+        let es = "Esta reunión ya no está en el calendario.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn brief_question() -> String {
         let en = "Brief me for this meeting from my earlier calls with its people: what we discussed, what was decided, and what is still open.";
         let ru = "Подготовь меня к этой встрече по моим прошлым звонкам с её участниками: что мы обсуждали, что решили и что ещё не закрыто.";
-        pick(en, ru).to_string()
+        let es = "Prepárame un resumen previo de esta reunión a partir de mis llamadas anteriores con las personas que asisten: de qué hablamos, qué se decidió y qué sigue pendiente.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn brief_meeting() -> String {
         let en = "Meeting";
         let ru = "Встреча";
-        pick(en, ru).to_string()
+        let es = "Reunión";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_template() -> String {
         let en = "That template is not there any more; choose another.";
         let ru = "Этого шаблона больше нет; выберите другой.";
-        pick(en, ru).to_string()
+        let es = "Esa plantilla ya no existe; elige otra.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_error_templates_newer() -> String {
         let en = "A newer Delia wrote your templates; this one shows none and changes nothing.";
         let ru = "Ваши шаблоны записала более новая Delia; эта их не показывает и не меняет.";
-        pick(en, ru).to_string()
+        let es = "Una versión más reciente de Delia escribió tus plantillas; esta versión no muestra ninguna y no cambia nada.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_template_error_name() -> String {
         let en = "Give the template a name.";
         let ru = "Назовите шаблон.";
-        pick(en, ru).to_string()
+        let es = "Ponle un nombre a la plantilla.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_template_error_name_long(a0: &str) -> String {
         let en = "The name is too long: at most {0} characters.";
         let ru = "Название слишком длинное: не больше {0} символов.";
-        fill(pick(en, ru), &[a0])
+        let es = "El nombre es demasiado largo: como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_template_error_name_taken() -> String {
         let en = "Another template already has this name.";
         let ru = "Шаблон с таким названием уже есть.";
-        pick(en, ru).to_string()
+        let es = "Ya hay otra plantilla con este nombre.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_template_error_instructions() -> String {
         let en = "Write what the template should ask for.";
         let ru = "Напишите, что должен просить шаблон.";
-        pick(en, ru).to_string()
+        let es = "Escribe lo que debe pedir la plantilla.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_template_error_instructions_long(a0: &str) -> String {
         let en = "The instructions are too long: at most {0} characters.";
         let ru = "Инструкция слишком длинная: не больше {0} символов.";
-        fill(pick(en, ru), &[a0])
+        let es = "Las instrucciones son demasiado largas: como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_template_error_full(a0: &str) -> String {
         let en = "Delia keeps at most {0} templates of your own; delete one first.";
         let ru = "Delia хранит не больше {0} ваших шаблонов; сначала удалите один.";
-        fill(pick(en, ru), &[a0])
+        let es = "Delia guarda como máximo {0} plantillas propias; primero elimina una.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_template_error_save(a0: &str) -> String {
         let en = "Your templates could not be saved: {0}";
         let ru = "Не удалось сохранить шаблоны: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "No se pudieron guardar tus plantillas: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_templates_heading() -> String {
         let en = "Templates";
         let ru = "Шаблоны";
-        pick(en, ru).to_string()
+        let es = "Plantillas";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_templates_built_in() -> String {
         let en = "Built in";
         let ru = "Встроенный";
-        pick(en, ru).to_string()
+        let es = "Integrada";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_templates_none() -> String {
         let en = "No templates of your own yet.";
         let ru = "Своих шаблонов пока нет.";
-        pick(en, ru).to_string()
+        let es = "Todavía no tienes plantillas propias.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_templates_add() -> String {
         let en = "Add template";
         let ru = "Добавить шаблон";
-        pick(en, ru).to_string()
+        let es = "Agregar plantilla";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_templates_edit() -> String {
         let en = "Edit";
         let ru = "Изменить";
-        pick(en, ru).to_string()
+        let es = "Editar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_templates_delete() -> String {
         let en = "Delete";
         let ru = "Удалить";
-        pick(en, ru).to_string()
+        let es = "Eliminar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_templates_delete_confirm(a0: &str) -> String {
         let en = "Delete {0}? Summaries written with it stay.";
         let ru = "Удалить «{0}»? Резюме, написанные по нему, останутся.";
-        fill(pick(en, ru), &[a0])
+        let es = "¿Eliminar {0}? Los resúmenes escritos con ella se conservan.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_templates_name() -> String {
         let en = "Name";
         let ru = "Название";
-        pick(en, ru).to_string()
+        let es = "Nombre";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_templates_instructions() -> String {
         let en = "Instructions";
         let ru = "Инструкция";
-        pick(en, ru).to_string()
+        let es = "Instrucciones";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_templates_hint() -> String {
         let en = "A prompt, or a list of questions for the engine to answer.";
         let ru = "Запрос или список вопросов, на которые движок ответит.";
-        pick(en, ru).to_string()
+        let es = "Una instrucción o una lista de preguntas para que el motor las responda.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_templates_save() -> String {
         let en = "Save";
         let ru = "Сохранить";
-        pick(en, ru).to_string()
+        let es = "Guardar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_templates_cancel() -> String {
         let en = "Cancel";
         let ru = "Отмена";
-        pick(en, ru).to_string()
+        let es = "Cancelar";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_templates_default() -> String {
         let en = "Default template";
         let ru = "Шаблон по умолчанию";
-        pick(en, ru).to_string()
+        let es = "Plantilla predeterminada";
+        pick(en, ru, es).to_string()
     }
 
     pub fn note_recycle() -> String {
         let en = "Move to Recycle Bin";
         let ru = "Переместить в корзину";
-        pick(en, ru).to_string()
+        let es = "Mover a la Papelera de reciclaje";
+        pick(en, ru, es).to_string()
     }
 
     pub fn note_recycle_ask(a0: &str) -> String {
         let en = "Move “{0}” to the Recycle Bin?";
         let ru = "Переместить «{0}» в корзину?";
-        fill(pick(en, ru), &[a0])
+        let es = "¿Mover “{0}” a la Papelera de reciclaje?";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn note_recycle_detail() -> String {
         let en = "Its recording goes too; you can get it back from the Recycle Bin.";
         let ru = "Запись звонка тоже переместится; заметку можно вернуть из корзины.";
-        pick(en, ru).to_string()
+        let es = "Su grabación también se mueve; puedes recuperar la nota desde la Papelera de reciclaje.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn note_recycle_failed() -> String {
         let en = "Delia couldn't move this note to the Recycle Bin; nothing was deleted.";
         let ru = "Delia не смогла переместить эту заметку в корзину; ничего не удалено.";
-        pick(en, ru).to_string()
+        let es = "Delia no pudo mover esta nota a la Papelera de reciclaje; no se eliminó nada.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn note_recycle_summary() -> String {
         let en = "Wait until its summary is written.";
         let ru = "Подождите, пока допишется резюме.";
-        pick(en, ru).to_string()
+        let es = "Espera a que se termine de escribir su resumen.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn insights_heading() -> String {
         let en = "Speaker insights";
         let ru = "Статистика спикеров";
-        pick(en, ru).to_string()
+        let es = "Estadísticas de hablantes";
+        pick(en, ru, es).to_string()
     }
 
     pub fn insights_share(a0: &str) -> String {
         let en = "{0}% of the talk";
         let ru = "{0}% разговора";
-        fill(pick(en, ru), &[a0])
+        let es = "{0}% de la conversación";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn insights_talk(a0: &str) -> String {
         let en = "Talk time {0}";
         let ru = "Время речи {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Tiempo de habla {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn insights_monologue(a0: &str) -> String {
         let en = "Longest monologue {0}";
         let ru = "Самый длинный монолог {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Monólogo más largo {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn insights_pace(a0: &str) -> String {
         let en = "{0} words a minute";
         let ru = "{0} слов в минуту";
-        fill(pick(en, ru), &[a0])
+        let es = "{0} palabras por minuto";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn insights_pace_fast(a0: &str) -> String {
         let en = "{0} words a minute, fast";
         let ru = "{0} слов в минуту, быстро";
-        fill(pick(en, ru), &[a0])
+        let es = "{0} palabras por minuto, rápido";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn insights_questions(a0: &str) -> String {
         let en = "Questions: {0}";
         let ru = "Вопросов: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Preguntas: {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn insights_timeline(a0: &str) -> String {
         let en = "When {0} spoke";
         let ru = "Когда звучал голос: {0}";
-        fill(pick(en, ru), &[a0])
+        let es = "Cuándo habló {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     #[cfg(test)]

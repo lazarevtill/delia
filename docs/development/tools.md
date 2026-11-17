@@ -50,7 +50,7 @@ It reads `shared/strings/catalog.json` and the three generated files named in [S
 
 - A catalog that cannot be read, is not valid JSON, repeats a key, or does not declare `"languages": ["en", "ru"]` and a `"strings"` object.
 - A key that is not lowercase dotted words, or whose accessor name is reserved or is also another key's.
-- A key with a missing or empty English or Russian text, or an unknown language field other than the optional `platforms` metadata.
+- A key with a missing or empty English, Russian or Spanish text, or an unknown language field other than the optional `platforms` metadata.
 - A `platforms` value that is not a nonempty list of unique strings drawn from `windows` and `mac`. An omitted value defaults to both platforms; generation filters accessors accordingly.
 - A text with a lone surrogate, half of a UTF-16 pair that a JSON escape can write and UTF-8 cannot hold, a control character, a brace that is not a placeholder, or placeholders that skip a number.
 - A key whose placeholders differ between the two languages.
