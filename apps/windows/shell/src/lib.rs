@@ -27,6 +27,7 @@ mod summary_run;
 mod system;
 mod templates;
 mod tray;
+mod vocabulary;
 mod webhook;
 
 use delia_core::log::log;
@@ -88,6 +89,8 @@ pub fn run() {
             search::notes_people,
             notes::notes_insights,
             notes::notes_trash,
+            vocabulary::vocabulary_get,
+            vocabulary::vocabulary_set,
             collections::collections_get,
             collections::collections_change,
             import::import_get,

@@ -4232,6 +4232,118 @@
       "platforms": [
         "windows"
       ]
+    },
+    "settings.vocabulary": {
+      "en": "Vocabulary",
+      "ru": "Словарь",
+      "es": "Vocabulario",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-detail": {
+      "en": "Names and terms as the transcript hears them, and as you write them. Every call transcribed from now on is written your way; transcribe a call again to change it.",
+      "ru": "Имена и термины так, как их слышит расшифровка, и так, как пишете вы. Каждый звонок, расшифрованный с этого момента, будет записан по-вашему; чтобы изменить старый звонок, расшифруйте его заново.",
+      "es": "Nombres y términos tal como los oye la transcripción y tal como los escribes. Cada llamada transcrita desde ahora se escribe a tu manera; vuelve a transcribir una llamada para cambiarla.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-heard": {
+      "en": "Heard as",
+      "ru": "Слышится как",
+      "es": "Se oye como",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-written": {
+      "en": "Write as",
+      "ru": "Писать как",
+      "es": "Escribir como",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-add": {
+      "en": "Add word",
+      "ru": "Добавить слово",
+      "es": "Añadir palabra",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-remove": {
+      "en": "Remove",
+      "ru": "Удалить",
+      "es": "Quitar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-save": {
+      "en": "Save vocabulary",
+      "ru": "Сохранить словарь",
+      "es": "Guardar vocabulario",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-saved": {
+      "en": "Saved.",
+      "ru": "Сохранено.",
+      "es": "Guardado.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.blank": {
+      "en": "Each word needs both how it is heard and how to write it.",
+      "ru": "Для каждого слова нужно указать, как оно слышится и как его писать.",
+      "es": "Cada palabra necesita cómo se oye y cómo escribirla.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.long": {
+      "en": "A word or phrase can be at most {0} characters.",
+      "ru": "Слово или фраза — не длиннее {0} символов.",
+      "es": "Una palabra o frase puede tener como máximo {0} caracteres.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.twice": {
+      "en": "The same word is heard twice; keep one.",
+      "ru": "Одно и то же слово указано дважды; оставьте одно.",
+      "es": "La misma palabra aparece dos veces; deja una.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.full": {
+      "en": "The vocabulary can have at most {0} words.",
+      "ru": "В словаре может быть не больше {0} слов.",
+      "es": "El vocabulario puede tener como máximo {0} palabras.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.newer": {
+      "en": "A newer version of Delia saved the vocabulary, so this one leaves it as it is.",
+      "ru": "Словарь сохранила более новая версия Delia, поэтому эта его не меняет.",
+      "es": "Una versión más reciente de Delia guardó el vocabulario, así que esta lo deja como está.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.save": {
+      "en": "The vocabulary could not be saved or read: {0}",
+      "ru": "Не удалось сохранить или прочитать словарь: {0}",
+      "es": "No se pudo guardar ni leer el vocabulario: {0}",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

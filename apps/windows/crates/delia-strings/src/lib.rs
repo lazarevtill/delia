@@ -3026,6 +3026,104 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn settings_vocabulary() -> String {
+        let en = "Vocabulary";
+        let ru = "Словарь";
+        let es = "Vocabulario";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_detail() -> String {
+        let en = "Names and terms as the transcript hears them, and as you write them. Every call transcribed from now on is written your way; transcribe a call again to change it.";
+        let ru = "Имена и термины так, как их слышит расшифровка, и так, как пишете вы. Каждый звонок, расшифрованный с этого момента, будет записан по-вашему; чтобы изменить старый звонок, расшифруйте его заново.";
+        let es = "Nombres y términos tal como los oye la transcripción y tal como los escribes. Cada llamada transcrita desde ahora se escribe a tu manera; vuelve a transcribir una llamada para cambiarla.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_heard() -> String {
+        let en = "Heard as";
+        let ru = "Слышится как";
+        let es = "Se oye como";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_written() -> String {
+        let en = "Write as";
+        let ru = "Писать как";
+        let es = "Escribir como";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_add() -> String {
+        let en = "Add word";
+        let ru = "Добавить слово";
+        let es = "Añadir palabra";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_remove() -> String {
+        let en = "Remove";
+        let ru = "Удалить";
+        let es = "Quitar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_save() -> String {
+        let en = "Save vocabulary";
+        let ru = "Сохранить словарь";
+        let es = "Guardar vocabulario";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_saved() -> String {
+        let en = "Saved.";
+        let ru = "Сохранено.";
+        let es = "Guardado.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn vocabulary_error_blank() -> String {
+        let en = "Each word needs both how it is heard and how to write it.";
+        let ru = "Для каждого слова нужно указать, как оно слышится и как его писать.";
+        let es = "Cada palabra necesita cómo se oye y cómo escribirla.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn vocabulary_error_long(a0: &str) -> String {
+        let en = "A word or phrase can be at most {0} characters.";
+        let ru = "Слово или фраза — не длиннее {0} символов.";
+        let es = "Una palabra o frase puede tener como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn vocabulary_error_twice() -> String {
+        let en = "The same word is heard twice; keep one.";
+        let ru = "Одно и то же слово указано дважды; оставьте одно.";
+        let es = "La misma palabra aparece dos veces; deja una.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn vocabulary_error_full(a0: &str) -> String {
+        let en = "The vocabulary can have at most {0} words.";
+        let ru = "В словаре может быть не больше {0} слов.";
+        let es = "El vocabulario puede tener como máximo {0} palabras.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn vocabulary_error_newer() -> String {
+        let en = "A newer version of Delia saved the vocabulary, so this one leaves it as it is.";
+        let ru = "Словарь сохранила более новая версия Delia, поэтому эта его не меняет.";
+        let es = "Una versión más reciente de Delia guardó el vocabulario, así que esta lo deja como está.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn vocabulary_error_save(a0: &str) -> String {
+        let en = "The vocabulary could not be saved or read: {0}";
+        let ru = "Не удалось сохранить или прочитать словарь: {0}";
+        let es = "No se pudo guardar ni leer el vocabulario: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

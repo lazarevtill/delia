@@ -1,0 +1,135 @@
+{
+  "rules": [
+    "R2"
+  ],
+  "cases": [
+    {
+      "name": "a word as heard, written as the user writes it",
+      "text": "We use concord daily.",
+      "entries": [
+        [
+          "concord",
+          "Konkord"
+        ]
+      ],
+      "expected": "We use Konkord daily."
+    },
+    {
+      "name": "ignoring case",
+      "text": "Concord said CONCORD.",
+      "entries": [
+        [
+          "concord",
+          "Konkord"
+        ]
+      ],
+      "expected": "Konkord said Konkord."
+    },
+    {
+      "name": "only a whole word",
+      "text": "The concorde flew.",
+      "entries": [
+        [
+          "concord",
+          "Konkord"
+        ]
+      ],
+      "expected": "The concorde flew."
+    },
+    {
+      "name": "punctuation around it stays",
+      "text": "(concord), then",
+      "entries": [
+        [
+          "concord",
+          "Konkord"
+        ]
+      ],
+      "expected": "(Konkord), then"
+    },
+    {
+      "name": "a phrase, its words apart by any white space",
+      "text": "Open the delia  app now",
+      "entries": [
+        [
+          "Delia app",
+          "Delia"
+        ]
+      ],
+      "expected": "Open the Delia now"
+    },
+    {
+      "name": "any language",
+      "text": "Перевод в сбер и в сбербанк",
+      "entries": [
+        [
+          "сбер",
+          "Сбер"
+        ]
+      ],
+      "expected": "Перевод в Сбер и в сбербанк"
+    },
+    {
+      "name": "the first row in the user's order takes a place, and no row is matched in what another wrote",
+      "text": "a b c",
+      "entries": [
+        [
+          "a b",
+          "X"
+        ],
+        [
+          "b c",
+          "Y"
+        ],
+        [
+          "X",
+          "Z"
+        ]
+      ],
+      "expected": "X c"
+    },
+    {
+      "name": "what an entry writes is not matched again by it",
+      "text": "ana",
+      "entries": [
+        [
+          "ana",
+          "Ana Ana"
+        ]
+      ],
+      "expected": "Ana Ana"
+    },
+    {
+      "name": "no entries: the line as it is",
+      "text": "Ship on Friday.",
+      "entries": [],
+      "expected": "Ship on Friday."
+    },
+    {
+      "name": "rows never expand one another",
+      "text": "a",
+      "entries": [
+        [
+          "a",
+          "b b"
+        ],
+        [
+          "b",
+          "c c"
+        ]
+      ],
+      "expected": "b b"
+    },
+    {
+      "name": "caseless, Greek's final sigma included",
+      "text": "ΝΊΚΟΣ ήρθε",
+      "entries": [
+        [
+          "Νίκος",
+          "Nikos"
+        ]
+      ],
+      "expected": "Nikos ήρθε"
+    }
+  ]
+}

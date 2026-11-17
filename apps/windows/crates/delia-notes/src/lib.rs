@@ -88,6 +88,12 @@ pub enum ActionError {
     SaveFailed(String),
 }
 
+/// What the notes open with: the audio budget (R31) and the user's vocabulary (vocabulary R3).
+struct Opening {
+    retention_bytes: u64,
+    vocabulary: Vec<(String, String)>,
+}
+
 /// Note R17: why a note was not moved to the Recycle Bin.
 #[derive(Debug)]
 pub enum TrashError {
@@ -159,6 +165,8 @@ struct Inner {
     /// R31: the most kept audio of finished notes, in bytes.
     /// R31: the audio budget and the days a ready note's audio is kept, if the user set them.
     retention: Mutex<(u64, Option<u32>)>,
+    /// Vocabulary R3: each word or phrase as heard, and as the user writes it.
+    vocabulary: Mutex<Vec<(String, String)>>,
     emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     /// Every note, newest first (note R7). A note that is not held whole is read from its file under this lock, so no
     /// save lands between the read and a change.
@@ -581,12 +589,36 @@ impl Notes {
         retention_bytes: u64,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
     ) -> Notes {
-        Notes::open_with(
+        Notes::open_with_vocabulary(
             store,
             engines,
             power,
             labels,
             retention_bytes,
+            Vec::new(),
+            emit,
+        )
+    }
+
+    /// `Notes::open` with the user's vocabulary in place before the launch's first run (vocabulary R3).
+    pub fn open_with_vocabulary(
+        store: NoteStore,
+        engines: Arc<dyn Engines>,
+        power: Arc<dyn Power>,
+        labels: Labels,
+        retention_bytes: u64,
+        vocabulary: Vec<(String, String)>,
+        emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
+    ) -> Notes {
+        Notes::open_with(
+            store,
+            engines,
+            power,
+            labels,
+            Opening {
+                retention_bytes,
+                vocabulary,
+            },
             emit,
             Recorder::start,
         )
@@ -598,10 +630,14 @@ impl Notes {
         engines: Arc<dyn Engines>,
         power: Arc<dyn Power>,
         labels: Labels,
-        retention_bytes: u64,
+        opening: Opening,
         emit: Arc<dyn Fn(NotesEvent) + Send + Sync>,
         open: Open,
     ) -> Notes {
+        let Opening {
+            retention_bytes,
+            vocabulary,
+        } = opening;
         let listing = store.list();
         if let Some(e) = &listing.folder_error {
             log("could not read the notes folder", &[("error", e)]);
@@ -667,6 +703,7 @@ impl Notes {
             open,
             labels,
             retention: Mutex::new((retention_bytes, None)),
+            vocabulary: Mutex::new(vocabulary),
             emit,
             notes: Mutex::new(kept),
             unreadable,
@@ -1193,6 +1230,11 @@ impl Notes {
         self.inner.queue(runner::Job::Sweep);
     }
 
+    /// Vocabulary R3: the user's vocabulary, which every run saving a note ready from now on writes its lines by.
+    pub fn set_vocabulary(&self, entries: Vec<(String, String)>) {
+        *self.inner.vocabulary.lock().unwrap() = entries;
+    }
+
     /// R32: whether the note's audio is still in its folder, every source of it, ready to be transcribed again.
     pub fn audio_kept(&self, id: &str) -> bool {
         self.inner.audio_kept(id)
@@ -1321,8 +1363,9 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::{
-        ActionError, Begun, Decoder, Engines, Held, Labels, Live, Notes, Open, Power, Recorder,
-        SpeechEngines, StartError, TrashError, add_live_line, opened_sources, pin_stop, runner,
+        ActionError, Begun, Decoder, Engines, Held, Labels, Live, Notes, Open, Opening, Power,
+        Recorder, SpeechEngines, StartError, TrashError, add_live_line, opened_sources, pin_stop,
+        runner,
     };
     use delia_audio::{TrackStatus, WavWriter};
     use delia_core::note::{CaptureWarning, Language, Line, Note, NoteStatus, SourceKind};
@@ -1602,7 +1645,10 @@ mod tests {
                 person: "Person {0}".into(),
                 others: "Others".into(),
             },
-            u64::MAX,
+            Opening {
+                retention_bytes: u64::MAX,
+                vocabulary: Vec::new(),
+            },
             Arc::new(|_| ()),
             open,
         );

@@ -22,4 +22,5 @@ pub mod summary;
 pub mod text;
 pub mod transcript;
 pub mod version;
+pub mod vocabulary;
 pub mod voice;
