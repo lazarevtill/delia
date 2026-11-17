@@ -29,6 +29,8 @@ import SwiftUI
     let shortcuts: ShortcutsConfig
     let retention: RetentionChoices
     let microphones: MicrophoneList
+    let fillerWords: [String]
+    let insightLimits: InsightLimits
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
     let login: LaunchAtLogin
@@ -56,6 +58,8 @@ import SwiftUI
         let config: CaptureConfig = try json("config/recording.json")
         let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, atomicWrite: noteWrite, removeRetainedFile: removeRetainedFile)
         shortcuts = try json("config/shortcuts.json")
+        fillerWords = try (json("config/fillers.json") as FillerWords).words
+        insightLimits = try json("config/insights.json")
         retention = try json("config/retention.json")
         let steps: ModelStepConfig = try json("config/model-steps-mac.json")
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)

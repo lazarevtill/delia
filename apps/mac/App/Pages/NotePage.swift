@@ -5,7 +5,8 @@ import DeliaStore
 import SwiftUI
 
 /// The note as a document (Mac design 6, Phase 1): title, date, the capture and transcription status
-/// and actions, shown independently, My notes, and the transcript in an inspector (inline when the window is narrow).
+/// and actions, shown independently, My notes, and the transcript with Speaker insights over it in an inspector (inline when
+/// the window is narrow).
 struct NotePage: View {
     let runtime: AppRuntime
     let library: NotesLibrary
@@ -48,15 +49,14 @@ struct NotePage: View {
                         .accessibilityLabel(S.notesMyNotes())
                     if runtime.saver.failed.contains(note.header.id) { Text(S.noteSaveFailed()).font(.caption) }
                     if !runtime.ui.noteMessage.isEmpty { Text(runtime.ui.noteMessage).font(.caption) }
-                    if narrow && runtime.ui.showTranscript { TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed)).frame(minHeight: 200) }
+                    if narrow && runtime.ui.showTranscript { transcript(note).frame(minHeight: 200) }
                 }
                 .padding(24)
                 .frame(maxWidth: 720, alignment: .leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background { hexColor(tokens.bg).ignoresSafeArea() } // up under the toolbar, beside the inspector
                 .inspector(isPresented: Binding(get: { !narrow && runtime.ui.showTranscript }, set: { if !narrow { runtime.ui.showTranscript = $0 } })) {
-                    TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed))
-                        .inspectorColumnWidth(min: 260, ideal: 340)
+                    transcript(note).inspectorColumnWidth(min: 260, ideal: 340)
                 }
             }
             .toolbar {
@@ -91,6 +91,12 @@ struct NotePage: View {
         }
     }
 
+    /// The transcript, with Speaker insights in a bar over it (insights R2), folded again for each note. A bar, not a stack:
+    /// the transcript's scroll view stays the inspector's own, so a line's edit field takes the cursor.
+    private func transcript(_ note: StoredNote) -> some View {
+        TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed))
+            .safeAreaBar(edge: .top, spacing: 0) { SpeakerInsightsView(runtime: runtime, header: note.header).id(note.header.id) }
+    }
     /// Capture: the controls for a draft or the recording note, with each source's state; a recorded note's warnings;
     /// the live transcript's warning while it records.
     @ViewBuilder private func capture(_ note: StoredNote) -> some View {

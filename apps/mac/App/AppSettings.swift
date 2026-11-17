@@ -22,6 +22,8 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// "Detect meetings" and "Record meetings automatically" (detection R6).
     var detectMeetings = true
     var recordMeetings = false
+    /// "Hide filler words in transcripts" (fillers R2).
+    var hideFillers = true
     /// The most audio kept in gigabytes and the days a ready note's audio is kept, nil for `audioRetentionBytes` and for
     /// no limit (recording R43); a value Settings does not offer counts as nil (`retentionLimits`).
     var audioBudgetGb: Int?
@@ -33,7 +35,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     init() {}
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
-        case detectMeetings, recordMeetings, audioBudgetGb, keepAudioDays, retentionUnknown
+        case detectMeetings, recordMeetings, hideFillers, audioBudgetGb, keepAudioDays, retentionUnknown
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -48,6 +50,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         welcomed = try c.decodeIfPresent(Bool.self, forKey: .welcomed) ?? false
         detectMeetings = try c.decodeIfPresent(Bool.self, forKey: .detectMeetings) ?? true
         recordMeetings = try c.decodeIfPresent(Bool.self, forKey: .recordMeetings) ?? false
+        hideFillers = try c.decodeIfPresent(Bool.self, forKey: .hideFillers) ?? true
         // Not a whole number this version reads: the default, as on Windows, never a file set aside.
         audioBudgetGb = (try? c.decodeIfPresent(Int.self, forKey: .audioBudgetGb)) ?? nil
         keepAudioDays = (try? c.decodeIfPresent(Int.self, forKey: .keepAudioDays)) ?? nil
@@ -66,6 +69,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(welcomed, forKey: .welcomed)
         try c.encode(detectMeetings, forKey: .detectMeetings)
         try c.encode(recordMeetings, forKey: .recordMeetings)
+        try c.encode(hideFillers, forKey: .hideFillers)
         try c.encode(audioBudgetGb, forKey: .audioBudgetGb)
         try c.encode(keepAudioDays, forKey: .keepAudioDays)
         if retentionUnknown { try c.encode(retentionUnknown, forKey: .retentionUnknown) }

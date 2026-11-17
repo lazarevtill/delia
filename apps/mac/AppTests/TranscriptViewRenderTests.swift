@@ -24,6 +24,16 @@ import Testing
     }
 }
 
+/// The screen frames (y up) of the window's accessibility nodes that `match` takes.
+@MainActor private func accessibilityFrames(_ window: NSWindow, _ match: (AccessibilityNode) -> Bool) -> [CGRect] {
+    var frames: [CGRect] = []
+    _ = accessibilityNodes(window, stop: { node, object in
+        if match(node), let frame = object.value(forKey: "accessibilityFrame") as? NSValue { frames.append(frame.rectValue) }
+        return false
+    })
+    return frames
+}
+
 @MainActor private func show(_ view: some View, width: CGFloat, height: CGFloat) -> NSWindow {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled], backing: .buffered, defer: false)
@@ -73,6 +83,38 @@ import Testing
     viewport.open("other", lines: []); viewport.open(note.header.id, lines: model.lines)
     try await until { viewport.frames["l0"] != nil && viewport.contentHeight > 240 }
     #expect(viewport.frames["l0"] != nil && viewport.contentHeight > 240)
+}
+
+// spec: insights R2: a ready note with lines has Speaker insights over its transcript, folded until opened; opened, each speaker
+// shows by the note's name for them, most talk first, with their share and a timeline named for screen readers. Opened
+// through its own accessibility press in a window of the test process; no input is sent.
+@MainActor @Test(.timeLimit(.minutes(1))) func speakerInsightsOpenOverTheTranscriptOfAReadyNote() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+    note.header.recorded = [.microphone]; note.header.endMs = 61000
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true), NoteSpeaker(id: "p2", name: "Anna", color: 1, isMe: false)]
+    note.body.lines = [NoteLine(id: "l0", speaker: "me", startMs: 0, endMs: 5000, text: "Shall we start?"),
+                       NoteLine(id: "l1", speaker: "p2", startMs: 6000, endMs: 26000, text: "Yes, the beta goes out on Thursday.")]
+    try await store.save(note)
+    await runtime.library.select(note.header.id)
+    let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+    defer { window.close() }
+    NSApp.finishLaunching(); askOwnAccessibility()
+    func texts() -> [String] { accessibilityNodes(window).flatMap { [$0.label, $0.value] } }
+    try await until { texts().contains(S.insightsHeading()) }
+    #expect(texts().contains(S.insightsHeading()) && !texts().contains(S.insightsTimeline("Anna")), "folded until opened")
+    var toggle: NSObject?
+    _ = accessibilityNodes(window, stop: { node, object in
+        guard node.role == "AXDisclosureTriangle" else { return false }
+        toggle = object; return true
+    })
+    _ = try #require(toggle).perform(NSSelectorFromString("accessibilityPerformPress"))
+    try await until { texts().contains(S.insightsTimeline("Anna")) }
+    let shown = texts()
+    let anna = try #require(shown.firstIndex(of: S.insightsTimeline("Anna"))), me = try #require(shown.firstIndex(of: S.insightsTimeline("Me")))
+    #expect(anna < me, "most talk first")
+    #expect(shown.contains(S.insightsShare("80")) && shown.contains(S.insightsShare("20")))
 }
 
 // spec: note R6: a failed listing offers one Retry, which lists the notes again. The button is pressed through its own
@@ -312,6 +354,298 @@ import Testing
         try await until { model.lines[2].text == "Line two, fixed" }
         while runtime.saver.hasPending { try await Task.sleep(for: .milliseconds(10)) }
         #expect(try await store.load(id).body.lines[2].text == "Line two, fixed")
+    }
+
+    // spec: fillers R2 note R20: while Hide filler words is on, the transcript shows each line without its filler words and
+    // leaves out a line of nothing else; Edit text opens on the words as saved, filler words too, and saves what the field
+    // holds; turned off, every word shows again. Through the rows' own accessibility actions; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func theTranscriptHidesFillerWordsAndAnEditTakesTheSavedWords() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 9000
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = [NoteLine(id: "l0", speaker: "me", startMs: 0, endMs: 400, text: "Um, we ship on Friday."),
+                           NoteLine(id: "l1", speaker: "me", startMs: 1000, endMs: 1400, text: "Uh..."),
+                           NoteLine(id: "l2", speaker: "me", startMs: 2000, endMs: 2400, text: "Thanks.")]
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let model = runtime.transcription.transcript
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func labels() -> [String] { accessibilityNodes(window).map(\.label).filter { $0.hasPrefix("0:0") } }
+        try await until { labels().contains("0:02, Me, Thanks.") }
+        #expect(labels().contains("0:00, Me, We ship on Friday.") && !labels().contains { $0.hasPrefix("0:01,") })
+        #expect(performAccessibilityAction(window, label: "0:00", action: S.noteLineEdit()))
+        try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == "Um, we ship on Friday." } ?? false }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Um, we ship on Monday.", replacementRange: NSRange(location: NSNotFound, length: 0))
+        window.makeFirstResponder(nil) // clicking away saves
+        try await until { model.lines[0].text == "Um, we ship on Monday." }
+        try await until { labels().contains("0:00, Me, We ship on Monday.") }
+        #expect(labels().contains("0:00, Me, We ship on Monday."))
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        try await until { labels().contains("0:01, Me, Uh...") }
+        #expect(labels().contains("0:00, Me, Um, we ship on Monday.") && labels().contains("0:01, Me, Uh..."))
+    }
+
+    /// A ready note of `count` lines, starting at `start` (half a second apart unless given), spoken in turn by `speakers`
+    /// people, shown on its page in a window `height` points high with filler words hidden or not, and the reader on line `at`,
+    /// `offset` points into it, once the place is restored.
+    private func page(_ count: Int, at line: Int?, offset: Double = 0, height: CGFloat = 700, speakers: Int = 1, hide: Bool = true,
+                      start: (Int) -> Int64 = { Int64($0 * 500) }, text: (Int) -> String = { "Line \($0)" })
+        async throws -> (runtime: AppRuntime, window: NSWindow, id: String, dir: DataDir) {
+        let dir = try tempDir()
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+        try await runtime.appSettings.update { $0.hideFillers = hide }
+        var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 1000 + Int64(count * 500)
+        note.body.speakers = (0..<speakers).map { NoteSpeaker(id: $0 == 0 ? "me" : "p\($0 + 1)", name: $0 == 0 ? "Me" : "Person \($0 + 1)", color: $0, isMe: $0 == 0) }
+        note.body.lines = (0..<count).map {
+            NoteLine(id: "l\($0)", speaker: note.body.speakers[$0 % speakers].id, startMs: start($0), endMs: start($0) + 400, text: text($0))
+        }
+        try await store.save(note)
+        await runtime.library.select(note.header.id)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: height)
+        NSApp.finishLaunching(); askOwnAccessibility()
+        let viewport = runtime.viewport
+        try await until { viewport.frames["l0"] != nil }
+        if let line { try await read(runtime, "l\(line)", offset: offset) }
+        return (runtime, window, note.header.id, dir)
+    }
+    /// Restores the reader to `id`, `offset` points into it, and waits until the view is there.
+    private func read(_ runtime: AppRuntime, _ id: String, offset: Double = 0) async throws {
+        let viewport = runtime.viewport, words = runtime.fillerWords
+        let shown = runtime.transcription.transcript.lines.filter { !runtime.appSettings.value.hideFillers || !onlyFillers($0.text, fillers: words) }
+        viewport.restore(.anchor(lineID: id, offset: offset), lines: shown)
+        func there() -> Bool {
+            viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == id && viewport.anchor.map { abs($0.offset - offset) < 1 } ?? false
+        }
+        try await until(there)
+        try #require(there())
+    }
+    /// Opens Speaker insights through the disclosure's own accessibility press.
+    private func openInsights(_ window: NSWindow) async throws {
+        var toggle: NSObject?
+        _ = accessibilityNodes(window, stop: { node, object in
+            guard node.role == "AXDisclosureTriangle" else { return false }
+            toggle = object; return true
+        })
+        _ = try #require(toggle).perform(NSSelectorFromString("accessibilityPerformPress"))
+        try await until { accessibilityNodes(window).contains { $0.label == S.insightsTimeline("Me") } }
+    }
+
+    // spec: recording R34 fillers R2: the reader's line edited down to filler words alone goes from the transcript, and the
+    // reader stays on the next line at its top instead of waiting for a row that never comes. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func editingTheReadersLineToFillersAloneKeepsTheReaderOnTheNextLine() async throws {
+        let (runtime, window, _, dir) = try await page(300, at: 150)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let model = runtime.transcription.transcript, viewport = runtime.viewport
+        #expect(performAccessibilityAction(window, label: clockText(75_000) + ", Me, Line 150", action: S.noteLineEdit()))
+        try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == "Line 150" } ?? false }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Um.", replacementRange: NSRange(location: NSNotFound, length: 0))
+        window.makeFirstResponder(nil) // clicking away saves
+        try await until { model.lines[150].text == "Um." && viewport.frames["l150"] == nil }
+        try await until { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == "l151" }
+        #expect(viewport.pending == nil && viewport.firstVisibleID == "l151")
+    }
+
+    // spec: recording R34 R35 fillers R2: a line that comes in at the reader's time, a filler alone, is where the follow rule
+    // anchors by time, and the reader stays on the next line shown instead of waiting for a row that never comes. No input is
+    // sent.
+    @Test(.timeLimit(.minutes(1))) func aHiddenLineAtTheReadersTimeKeepsTheReaderOnTheNextLine() async throws {
+        let (runtime, window, id, dir) = try await page(300, at: 150)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let model = runtime.transcription.transcript, viewport = runtime.viewport
+        let stamp = try #require(model.stamp(id))
+        let added = NoteLine(id: "a1", speaker: "me", startMs: 75_000, endMs: 75_400, text: "Uh.")
+        model.apply(.append([added], model.speakers), stamp: stamp, wasAtBottom: viewport.atBottom, anchor: viewport.anchor)
+        #expect(model.follow == .anchor(lineID: "a1", offset: 0))
+        try await until { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == "l151" }
+        #expect(viewport.pending == nil && viewport.firstVisibleID == "l151")
+    }
+
+    // spec: recording R34 fillers R2: turning Hide filler words off and on again keeps the reader's line where it is on screen,
+    // as lines of filler words alone come and go above it. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func switchingFillerWordsKeepsTheReadersLine() async throws {
+        // Every third line is a filler alone, and every third starts with one.
+        func text(_ n: Int) -> String { n % 3 == 0 ? "Um." : (n % 3 == 1 ? "Um, line " : "Line ") + String(n) }
+        let (runtime, window, _, dir) = try await page(500, at: 250, text: text)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let time = clockText(125_000) + ", Me, "
+        func top(_ words: String) -> CGFloat? { accessibilityFrames(window) { $0.label == time + words }.first?.maxY }
+        let before = try #require(top("Line 250"))
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        try await until { top("Um, line 250").map { abs($0 - before) <= 1 } ?? false }
+        #expect(top("Um, line 250").map { abs($0 - before) <= 1 } ?? false, "shown again, the line stays at \(before)")
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        try await until { top("Line 250").map { abs($0 - before) <= 1 } ?? false }
+        #expect(top("Line 250").map { abs($0 - before) <= 1 } ?? false, "hidden again, the line stays at \(before)")
+    }
+
+    /// The screen top (y up) of the row VoiceOver reads as `label`.
+    private func top(_ window: NSWindow, _ label: String) -> CGFloat? { accessibilityFrames(window) { $0.label == label }.first?.maxY }
+
+    // spec: recording R34 fillers R2: the reader on the first of two lines that start at the same time stays on that very line
+    // when Hide filler words is switched off and on, not on the other line of that time. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func switchingFillerWordsKeepsTheReadersRowOfTwoAtOneTime() async throws {
+        // Two lines start together, as the microphone's and the call's can; every sixth line is a filler alone.
+        func text(_ n: Int) -> String { n % 6 == 3 ? "Um." : "Line " + String(n) }
+        let (runtime, window, _, dir) = try await page(500, at: 250, offset: 12, start: { Int64($0 / 2 * 1000) }, text: text)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let label = clockText(125_000) + ", Me, Line 250", before = try #require(top(window, label))
+        let viewport = runtime.viewport
+        for hide in [false, true] {
+            let generation = viewport.restoreGeneration
+            func restored() -> Bool {
+                viewport.restoreGeneration > generation && viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == "l250"
+                    && top(window, label).map { abs($0 - before) <= 1 } ?? false
+            }
+            try await runtime.appSettings.update { $0.hideFillers = hide }
+            try await until(restored)
+            #expect(restored(), "hidden \(hide): line 250 is restored, 12 points into it, at \(before)")
+        }
+    }
+
+    // spec: recording R34 fillers R2: the reader's line, a filler alone, goes when Hide filler words is switched on, and the next
+    // line takes its place at the top, as for an edit. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func hidingTheReadersFillerLineKeepsTheReaderOnTheNextLine() async throws {
+        func text(_ n: Int) -> String { n % 3 == 0 ? "Um." : "Line " + String(n) }
+        let (runtime, window, _, dir) = try await page(300, at: 150, hide: false, text: text)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let before = try #require(top(window, clockText(75_000) + ", Me, Um."))
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        let next = clockText(75_500) + ", Me, Line 151"
+        try await until { top(window, next).map { abs($0 - before) <= 1 } ?? false }
+        #expect(top(window, next).map { abs($0 - before) <= 1 } ?? false, "line 151 takes the top at \(before)")
+    }
+
+    // spec: recording R34 fillers R2: a transcript of filler words alone, hidden and shown again, comes back at the reader's line,
+    // at its top, not at the transcript's end: the empty view in between is no place the reader chose, and the line's offset
+    // went with its frame as it was hidden. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func showingAgainATranscriptOfFillersAloneComesBackAtTheReadersLine() async throws {
+        func text(_ n: Int) -> String { n % 2 == 0 ? "Um." : "Uh." }
+        let (runtime, window, _, dir) = try await page(300, at: 150, offset: 12, hide: false, text: text)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport
+        let label = clockText(75_000) + ", Me, Um.", before = try #require(top(window, label))
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        func empty() -> Bool { viewport.frames.isEmpty && viewport.firstVisibleID == nil && top(window, label) == nil }
+        try await until(empty)
+        try #require(empty(), "every line is hidden")
+        let generation = viewport.restoreGeneration
+        func restored() -> Bool {
+            viewport.restoreGeneration > generation && viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == "l150"
+                && viewport.anchor.map { abs($0.offset) < 1 } ?? false && top(window, label).map { abs($0 - (before - 12)) <= 1 } ?? false
+        }
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        try await until(restored)
+        // Screen points, y up: at its top, the line sits the 12 points lower that it was scrolled past.
+        #expect(restored(), "line 150 comes back at its top, at \(before - 12), not \(String(describing: top(window, label)))")
+    }
+
+    // spec: recording R34 fillers R2 note R20: the place kept through an empty view is forgotten once a line is edited: shown
+    // again, the transcript follows its usual place-keeping from the edit, never a line read before it. Through the row's own
+    // accessibility action; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func anEditForgetsThePlaceKeptThroughAnEmptyView() async throws {
+        func text(_ n: Int) -> String { n == 200 ? "Line 200" : "Um." }
+        let (runtime, window, _, dir) = try await page(300, at: 150, hide: false, text: text)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, model = runtime.transcription.transcript
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        try await until { viewport.firstVisibleID == "l200" }
+        try #require(viewport.firstVisibleID == "l200", "the one line left is read")
+        #expect(performAccessibilityAction(window, label: clockText(100_000) + ", Me, Line 200", action: S.noteLineEdit()))
+        try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == "Line 200" } ?? false }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Um.", replacementRange: NSRange(location: NSNotFound, length: 0))
+        window.makeFirstResponder(nil) // clicking away saves
+        func empty() -> Bool { model.lines[200].text == "Um." && viewport.frames.isEmpty && viewport.firstVisibleID == nil }
+        try await until(empty)
+        try #require(empty(), "the edit is shown and no line is")
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        func settled() -> Bool { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID != nil && viewport.contentHeight > 5000 }
+        try await until(settled)
+        for _ in 0..<10 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+        #expect(settled() && viewport.firstVisibleID != "l150" && viewport.anchor?.timeMs != 75_000,
+                "not line 150, read before the edit: \(String(describing: viewport.firstVisibleID))")
+    }
+
+    // spec: recording R34 R35 fillers R2: the place kept through an empty view is forgotten once a new transcript comes, as
+    // Transcribe Again's does, whose lines reuse the ids at other times: shown again, it starts at its top. No input is sent.
+    @Test(.timeLimit(.minutes(1))) func aNewTranscriptForgetsThePlaceKeptThroughAnEmptyView() async throws {
+        let (runtime, window, id, dir) = try await page(300, at: 150, hide: false, text: { _ in "Um." })
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, model = runtime.transcription.transcript
+        try await runtime.appSettings.update { $0.hideFillers = true }
+        try await until { viewport.frames.isEmpty && viewport.firstVisibleID == nil }
+        try #require(viewport.frames.isEmpty && viewport.firstVisibleID == nil, "every line is hidden")
+        let lines = (0..<300).map { (n: Int) -> NoteLine in
+            NoteLine(id: "l\(n)", speaker: "me", startMs: Int64(n * 2000), endMs: Int64(n * 2000 + 400), text: "Um.")
+        }
+        model.apply(.replace(BuiltTranscript(speakers: model.speakers, lines: lines)), stamp: try #require(model.stamp(id)), wasAtBottom: false, anchor: nil)
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        try await until { viewport.firstVisibleID == "l0" && viewport.pending == nil }
+        #expect(viewport.firstVisibleID == "l0" && viewport.pending == nil, "the top, not line 150 of the old transcript")
+    }
+
+    // spec: recording R34 fillers R2: switching Hide filler words at the end of a transcript whose rows keep their size drops the
+    // rows' frames, and the rows measure again: a scroll up within the rows already drawn is the reader's place, which leaving
+    // the note and coming back restores. The scroll goes through the transcript's own scroll view; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func aScrollAfterASwitchAtTheEndIsThePlaceKept() async throws {
+        let (runtime, window, id, dir) = try await page(300, at: nil, text: { "Um, line " + String($0) })
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, model = runtime.transcription.transcript
+        viewport.restore(.bottom, lines: model.lines)
+        try await until { viewport.atBottom && viewport.frames["l299"] != nil && viewport.anchor != nil }
+        try #require(viewport.atBottom, "at the end")
+        let label = clockText(147_500) + ", Me, "
+        try await runtime.appSettings.update { $0.hideFillers = false }
+        try await until { top(window, label + "Um, line 295") != nil }
+        for _ in 0..<10 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let content = try #require(window.contentView)
+        let scroll = try #require(scrolls(content).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: scroll.contentView.bounds.minY - 60)) // within the rows drawn
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await until { !viewport.atBottom }
+        for _ in 0..<10 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+        let mark = try #require(top(window, label + "Um, line 295"))
+        // Leaving the note for another and coming back to it, as the notes list does.
+        let other = try await runtime.recording.store.create(startMs: 2000, title: "other", startLocal: "2026-11-06 11:00", status: .ready)
+        await runtime.library.select(other.header.id)
+        try await until { model.noteID == other.header.id && top(window, label + "Um, line 295") == nil }
+        await runtime.library.select(id)
+        func back() -> Bool { viewport.pending == nil && viewport.requestedY == nil && top(window, label + "Um, line 295").map { abs($0 - mark) <= 1 } ?? false }
+        try await until(back)
+        #expect(back(), "line 295 is back at \(mark), not \(String(describing: top(window, label + "Um, line 295")))")
+    }
+
+    // spec: recording R34 insights R2: with Speaker insights open, the reader's line is the first one below the panel, not one
+    // the panel covers. Opened through its own accessibility press; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func theReadersLineIsTheFirstBelowOpenInsights() async throws {
+        let (runtime, window, _, dir) = try await page(300, at: nil)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        try await openInsights(window)
+        try await read(runtime, "l150")
+        let row = try #require(accessibilityFrames(window) { $0.label == clockText(75_000) + ", Me, Line 150" }.first)
+        let panel = try #require(accessibilityFrames(window) { $0.value.hasPrefix(S.insightsTalk("")) }.map(\.minY).min())
+        #expect(row.maxY <= panel + 1, "the line's top \(row.maxY) is below the panel's end \(panel)") // screen points, y up
+    }
+
+    // spec: insights R2: open insights of ten speakers fit the transcript area: the disclosure stays in the window and the
+    // transcript keeps room below it. Opened through its own accessibility press; no input is sent.
+    @Test(.timeLimit(.minutes(1))) func openInsightsOfManySpeakersFitTheTranscriptArea() async throws {
+        let (_, window, _, dir) = try await page(40, at: nil, height: 500, speakers: 10)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        try await openInsights(window)
+        let content = window.convertToScreen(window.contentLayoutRect)
+        let toggle = try #require(accessibilityFrames(window) { $0.role == "AXDisclosureTriangle" }.first)
+        let first = try #require(accessibilityFrames(window) { $0.label.hasPrefix("0:00, Me,") }.first)
+        #expect(content.contains(toggle), "the disclosure \(toggle) is in the window \(content)")
+        #expect(first.minY >= content.minY && first.maxY <= content.maxY, "the first line \(first) is in the window \(content)")
     }
 
     // spec: note R12 R18 R19 R20: Quit ends a title, a line's words and a speaker's name still being typed, as Return would,
