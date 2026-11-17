@@ -1979,41 +1979,49 @@ export const S = {
   notesSearch(): string {
     const en = "Search notes";
     const ru = "Поиск по заметкам";
-    return pick(en, ru);
+    const es = "Buscar notas";
+    return pick(en, ru, es);
   },
   notesSearchPerson(): string {
     const en = "Person";
     const ru = "Участник";
-    return pick(en, ru);
+    const es = "Persona";
+    return pick(en, ru, es);
   },
   notesSearchAnyone(): string {
     const en = "Anyone";
     const ru = "Любой";
-    return pick(en, ru);
+    const es = "Cualquiera";
+    return pick(en, ru, es);
   },
   notesSearchFrom(): string {
     const en = "From";
     const ru = "С";
-    return pick(en, ru);
+    const es = "Desde";
+    return pick(en, ru, es);
   },
   notesSearchTo(): string {
     const en = "To";
     const ru = "По";
-    return pick(en, ru);
+    const es = "Hasta";
+    return pick(en, ru, es);
   },
   notesSearchClear(): string {
     const en = "Clear";
     const ru = "Сбросить";
-    return pick(en, ru);
+    const es = "Limpiar";
+    return pick(en, ru, es);
   },
   notesSearchNone(): string {
     const en = "No notes match.";
     const ru = "Подходящих заметок нет.";
-    return pick(en, ru);
+    const es = "Ninguna nota coincide.";
+    return pick(en, ru, es);
   },
   notesSearchLong(a0: string): string {
     const en = "The search is too long: at most {0} characters.";
     const ru = "Запрос слишком длинный: не больше {0} символов.";
-    return fill(pick(en, ru), [a0]);
+    const es = "La búsqueda es demasiado larga: como máximo {0} caracteres.";
+    return fill(pick(en, ru, es), [a0]);
   },
 };

@@ -3441,6 +3441,7 @@
     "notes.search": {
       "en": "Search notes",
       "ru": "Поиск по заметкам",
+      "es": "Buscar notas",
       "platforms": [
         "windows"
       ]
@@ -3448,6 +3449,7 @@
     "notes.search.person": {
       "en": "Person",
       "ru": "Участник",
+      "es": "Persona",
       "platforms": [
         "windows"
       ]
@@ -3455,6 +3457,7 @@
     "notes.search.anyone": {
       "en": "Anyone",
       "ru": "Любой",
+      "es": "Cualquiera",
       "platforms": [
         "windows"
       ]
@@ -3462,6 +3465,7 @@
     "notes.search.from": {
       "en": "From",
       "ru": "С",
+      "es": "Desde",
       "platforms": [
         "windows"
       ]
@@ -3469,6 +3473,7 @@
     "notes.search.to": {
       "en": "To",
       "ru": "По",
+      "es": "Hasta",
       "platforms": [
         "windows"
       ]
@@ -3476,6 +3481,7 @@
     "notes.search.clear": {
       "en": "Clear",
       "ru": "Сбросить",
+      "es": "Limpiar",
       "platforms": [
         "windows"
       ]
@@ -3483,6 +3489,7 @@
     "notes.search.none": {
       "en": "No notes match.",
       "ru": "Подходящих заметок нет.",
+      "es": "Ninguna nota coincide.",
       "platforms": [
         "windows"
       ]
@@ -3490,6 +3497,7 @@
     "notes.search.long": {
       "en": "The search is too long: at most {0} characters.",
       "ru": "Запрос слишком длинный: не больше {0} символов.",
+      "es": "La búsqueda es demasiado larga: como máximo {0} caracteres.",
       "platforms": [
         "windows"
       ]
