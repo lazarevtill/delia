@@ -1596,6 +1596,90 @@ pub mod s {
         pick(en, ru).to_string()
     }
 
+    pub fn calendar_heading() -> String {
+        let en = "Calendar";
+        let ru = "Календарь";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_detail() -> String {
+        let en = "Delia reads the events of your Google Calendar. It can only read them, and it sends Google nothing about your calls.";
+        let ru = "Delia читает события вашего Google Календаря. Она может только читать их и ничего не отправляет Google о ваших звонках.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_client_help() -> String {
+        let en = "Delia signs in with your own Google client. In the Google Cloud console, turn on the Google Calendar API, create an OAuth client of the Desktop app type, then paste its ID and secret here.";
+        let ru = "Delia входит через ваш собственный клиент Google. В консоли Google Cloud включите Google Calendar API, создайте OAuth-клиент типа Desktop app («Приложение для компьютера») и вставьте сюда его ID и секрет.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_client_id() -> String {
+        let en = "Client ID";
+        let ru = "ID клиента";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_client_secret() -> String {
+        let en = "Client secret";
+        let ru = "Секрет клиента";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_save_client() -> String {
+        let en = "Save client";
+        let ru = "Сохранить клиент";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_client(a0: &str) -> String {
+        let en = "Client: {0}";
+        let ru = "Клиент: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
+    pub fn calendar_remove_client() -> String {
+        let en = "Remove client";
+        let ru = "Удалить клиент";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_connect() -> String {
+        let en = "Connect Google Calendar";
+        let ru = "Подключить Google Календарь";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_signing_in() -> String {
+        let en = "Finish signing in in your browser.";
+        let ru = "Завершите вход в браузере.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_cancel() -> String {
+        let en = "Cancel";
+        let ru = "Отменить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_connected() -> String {
+        let en = "Google Calendar is connected.";
+        let ru = "Google Календарь подключён.";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_disconnect() -> String {
+        let en = "Disconnect";
+        let ru = "Отключить";
+        pick(en, ru).to_string()
+    }
+
+    pub fn calendar_disconnecting() -> String {
+        let en = "Disconnecting the calendar…";
+        let ru = "Календарь отключается…";
+        pick(en, ru).to_string()
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

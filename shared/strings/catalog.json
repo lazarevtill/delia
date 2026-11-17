@@ -2526,6 +2526,104 @@
       "platforms": [
         "windows"
       ]
+    },
+    "calendar.heading": {
+      "en": "Calendar",
+      "ru": "Календарь",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.detail": {
+      "en": "Delia reads the events of your Google Calendar. It can only read them, and it sends Google nothing about your calls.",
+      "ru": "Delia читает события вашего Google Календаря. Она может только читать их и ничего не отправляет Google о ваших звонках.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.client-help": {
+      "en": "Delia signs in with your own Google client. In the Google Cloud console, turn on the Google Calendar API, create an OAuth client of the Desktop app type, then paste its ID and secret here.",
+      "ru": "Delia входит через ваш собственный клиент Google. В консоли Google Cloud включите Google Calendar API, создайте OAuth-клиент типа Desktop app («Приложение для компьютера») и вставьте сюда его ID и секрет.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.client-id": {
+      "en": "Client ID",
+      "ru": "ID клиента",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.client-secret": {
+      "en": "Client secret",
+      "ru": "Секрет клиента",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.save-client": {
+      "en": "Save client",
+      "ru": "Сохранить клиент",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.client": {
+      "en": "Client: {0}",
+      "ru": "Клиент: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.remove-client": {
+      "en": "Remove client",
+      "ru": "Удалить клиент",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.connect": {
+      "en": "Connect Google Calendar",
+      "ru": "Подключить Google Календарь",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.signing-in": {
+      "en": "Finish signing in in your browser.",
+      "ru": "Завершите вход в браузере.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.cancel": {
+      "en": "Cancel",
+      "ru": "Отменить",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.connected": {
+      "en": "Google Calendar is connected.",
+      "ru": "Google Календарь подключён.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.disconnect": {
+      "en": "Disconnect",
+      "ru": "Отключить",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "calendar.disconnecting": {
+      "en": "Disconnecting the calendar…",
+      "ru": "Календарь отключается…",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

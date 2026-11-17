@@ -2,7 +2,7 @@
 
 The calendar's rules: reading the events of a Google Calendar answer, the event a recording takes, which events get a heads-up, when a recording takes the event's title, the Google sign-in, the token's refresh and the reads, and the connected calendar. The rules in `apps/windows/crates/delia-core/src/calendar.rs`, the reading of an answer in `apps/windows/crates/delia-net/src/calendar.rs`, the sign-in and the reads in `apps/windows/crates/delia-net/src/google.rs`, the connected calendar in `apps/windows/shell/src/calendar.rs`, the endpoints, timings and limits in `shared/config/calendar.json` and the fixtures in `shared/fixtures/calendar/`.
 
-Windows implements these rules, replayed against the fixtures; its shell connects, reads and disconnects a Google Calendar through the commands below, and no page shows one yet ([phase 4 plan](../../plans/2026-11-17-phase-4-windows-people-calendar.md)). The Mac has none of it yet (`shared/fixtures/pending.json`).
+Windows implements these rules, replayed against the fixtures; Settings › Calendar takes the user's client and connects, cancels and disconnects a Google Calendar through the shell's commands, and no page shows its events yet ([phase 4 plan](../../plans/2026-11-17-phase-4-windows-people-calendar.md)). The Mac has none of it yet (`shared/fixtures/pending.json`).
 
 ## Rules
 

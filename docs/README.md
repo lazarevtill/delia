@@ -36,7 +36,7 @@ Every doc in this repository, one line each: its title and what it covers.
 
 - [Build](operations/build.md) — How to build and test each app on its own host. Code: `apps/windows/`, `apps/mac/`, `apps/mac/scripts/build-sherpa-diarizer.py`, `tools/delia.py`.
 - [CI](operations/ci.md) — What GitHub Actions runs, on which runner and when, and why only the Linux checks run on their own. Code: `.github/workflows/shared.yml`, `.github/workflows/windows.yml`, `apps/windows/scripts/check-all.mjs`, `apps/mac/scripts/check-all.sh`.
-- [Calendar access](operations/google-calendar-access.md) — What a Google Calendar connection needs from the user and their Google Workspace, for `apps/windows/shell/src/calendar.rs` and `shared/config/calendar.json`; `apps/windows/ui` and `apps/mac/App` have no calendar screen.
+- [Calendar access](operations/google-calendar-access.md) — What a Google Calendar connection needs from the user and their Google Workspace, for `apps/windows/shell/src/calendar.rs`, `apps/windows/ui/src/components/CalendarSettings.svelte` and `shared/config/calendar.json`; `apps/mac/App` has no calendar screen.
 
 ## development
 
