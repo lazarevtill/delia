@@ -2088,8 +2088,19 @@ pub(crate) fn recorder(app: &AppHandle, status: &RecorderStatus) {
 /// Detection R4, calendar R12: an offer to record, or `None` to take a meeting app's away; a calendar event's stays
 /// until its time is up or a click.
 pub(crate) fn prompt(app: &AppHandle, offer: Option<Offer>) {
-    PENDING.lock().unwrap().prompt = Some(offer);
+    queue(&mut PENDING.lock().unwrap(), offer);
     follow(app);
+}
+
+/// Queues `offer` for the main thread; a meeting app's end leaves a heads-up still queued in place, as it leaves a
+/// shown one (`keeps`).
+fn queue(pending: &mut Pending, offer: Option<Offer>) {
+    if !keeps(
+        pending.prompt.as_ref().and_then(Option::as_ref),
+        offer.as_ref(),
+    ) {
+        pending.prompt = Some(offer);
+    }
 }
 
 /// The prompt's card: "Meeting detected · Zoom", or a calendar event's line, and Record.
@@ -3650,7 +3661,7 @@ mod tests {
         model, motion_timers, name, palette, render, shown, size, spring, springing, timings,
         toggle, wave_step,
     };
-    use super::{Offer, keeps};
+    use super::{Offer, Pending, keeps, queue};
     use crate::strings::s;
     use delia_audio::TrackStatus;
     use delia_core::note::{CaptureWarning, SourceKind};
@@ -4969,5 +4980,14 @@ mod tests {
             !keeps(Some(&event), Some(&meeting)),
             "a new offer replaces it"
         );
+
+        // The same while both wait for the main thread.
+        let mut pending = Pending::default();
+        queue(&mut pending, Some(event.clone()));
+        queue(&mut pending, None);
+        assert_eq!(pending.prompt, Some(Some(event.clone())));
+        queue(&mut pending, Some(meeting.clone()));
+        queue(&mut pending, None);
+        assert_eq!(pending.prompt, Some(None));
     }
 }
