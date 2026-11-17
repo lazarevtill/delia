@@ -42,7 +42,7 @@ class MacPlainLanguage(unittest.TestCase):
     def test_every_mac_string_in_both_languages_is_one_plain_sentence(self):
         visible = mac_visible()
         self.assertGreater(len(visible), 100)
-        bad = [f"{key} [{lang}]: {entry[lang]!r} -> {found}" for key, entry in visible.items() for lang in ("en", "ru")
+        bad = [f"{key} [{lang}]: {entry[lang]!r} -> {found}" for key, entry in visible.items() for lang in strings.LANGUAGES
                if (found := problems(entry[lang], self.deny))]
         if bad:
             self.fail("not plain on the Mac:\n" + "\n".join(bad))

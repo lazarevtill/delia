@@ -71,7 +71,7 @@ Anti-goals: Delia fails even if it works when any of these happens.
 - **Russian:** transcribed by the same multilingual model as every other language (§7.8).
 - **Spanish:** transcribed by the same multilingual model (§7.8).
 - **NPU on Windows** through OpenVINO, accepted by a tolerance rule (§7.8).
-- **Interface languages:** English and Russian until the first release.
+- **Interface languages:** English, Russian and Spanish (Spanish added by the owner, 2026-11-17).
 - **Bluedot's paid features** (2026-11-17): everything Bluedot's paid plans offer that a local, single-user app can do comes to Delia (`plans/2026-11-17-bluedot-parity.md`).
 
 **Structure:**
@@ -411,7 +411,7 @@ Each phase becomes its own plan and ends with something the owner can run.
   - Windows: Tauri 2, Svelte 5, sherpa-onnx, and the OpenVINO runtime as an optional download.
   - Anything else needs a line in `docs/architecture/` saying why.
 - **Nothing hardcoded:** URLs, limits, timings, model manifests and repo coordinates live in `shared/config` or the build config.
-- **Strings:** English and Russian, through `shared/strings`, with literal keys and typed accessors.
+- **Strings:** English, Russian and Spanish, through `shared/strings`, with literal keys and typed accessors.
 - **Secrets:** only in the OS store. Never in a command, file, log line, error or test fixture.
 - **Tests:**
   - every pure rule against the shared fixtures
