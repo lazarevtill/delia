@@ -26,7 +26,16 @@
     waitingView,
     warningLabel,
   } from "../lib/notes.ts";
-  import { EMPTY, type Hit, SEARCH, type SearchFields, active, shown, tooLong } from "../lib/search.ts";
+  import {
+    EMPTY,
+    type Hit,
+    SEARCH,
+    type SearchFields,
+    active,
+    reconcilePerson,
+    shown,
+    tooLong,
+  } from "../lib/search.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import { noteOf } from "../lib/view.ts";
@@ -122,6 +131,7 @@
         // Only the newest read shows, so a slow earlier one never brings back a person since removed.
         if (mine === peopleReads) {
           people = answer;
+          fields.person = reconcilePerson(fields.person, answer);
         }
       },
       () => {},
@@ -186,7 +196,8 @@
 
   // Note R17: the note goes to the Recycle Bin; the page then shows the next note in the list, else the one before.
   function trash(id: string) {
-    const notes = list.notes;
+    // The list as the user sees it, so the next note is one the search shows.
+    const notes = visible;
     void act(async () => {
       await invoke("notes_trash", { id });
       trashing = null;

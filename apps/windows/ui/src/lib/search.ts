@@ -38,3 +38,17 @@ export function shown<T extends { id: string }>(notes: readonly T[], hits: reado
     return note === undefined ? [] : [{ ...note, snippet: hit.snippet?.text ?? null }];
   });
 }
+
+/** R2: a name as the search compares it, as the shell's `fold`: trimmed, in lower case, with ё read as е. */
+export function foldName(name: string): string {
+  return name.trim().toLowerCase().replaceAll("ё", "е");
+}
+
+/** R2: the person picked once the person list is read again: the list's spelling of the same person, or none when
+ * the person is no longer in any call. */
+export function reconcilePerson(person: string, people: readonly string[]): string {
+  if (person === "") {
+    return "";
+  }
+  return people.find((p) => foldName(p) === foldName(person)) ?? "";
+}

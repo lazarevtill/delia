@@ -1,7 +1,7 @@
 // The Notes page's search and filters (docs/specs/search.md R2).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY, SEARCH, active, shown, tooLong } from "../src/lib/search.ts";
+import { EMPTY, SEARCH, active, reconcilePerson, shown, tooLong } from "../src/lib/search.ts";
 
 // spec: search R2
 test("the list is narrowed while a word, a person or a day is set", () => {
@@ -35,4 +35,12 @@ test("the list shows the hits in their order, with their snippets, and drops a n
     { id: "3", title: "C", snippet: "Me: ship it" },
     { id: "1", title: "A", snippet: null },
   ]);
+});
+
+// spec: search R2
+test("the person picked follows the list's spelling of them, and goes when they are in no call", () => {
+  assert.equal(reconcilePerson("Ana", ["ANA", "Bob"]), "ANA");
+  assert.equal(reconcilePerson("Пётр", ["Петр"]), "Петр");
+  assert.equal(reconcilePerson("Ana", ["Bob"]), "");
+  assert.equal(reconcilePerson("", ["Bob"]), "");
 });
