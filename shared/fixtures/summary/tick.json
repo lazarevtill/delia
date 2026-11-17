@@ -74,6 +74,16 @@
       }
     },
     {
+      "name": "a line or paragraph separator inside a task's text keeps it one task",
+      "text": "- [ ] one part\n- [ ] two part\n- [ ] three",
+      "tasks": 3,
+      "index": 1,
+      "checked": true,
+      "expected": {
+        "text": "- [ ] one part\n- [x] two part\n- [ ] three"
+      }
+    },
+    {
       "name": "a box already as asked stays as it is",
       "text": "- [x] done",
       "tasks": 1,
