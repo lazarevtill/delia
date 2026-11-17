@@ -3,12 +3,15 @@
 
 mod ask;
 mod calendar;
+mod collections;
 mod credentials;
 mod detection;
 mod export;
 mod fillers;
+mod import;
 mod island;
 mod login;
+mod marks;
 mod mcp;
 mod notes;
 mod people;
@@ -25,6 +28,7 @@ mod summary_run;
 mod system;
 mod templates;
 mod tray;
+mod vocabulary;
 mod webhook;
 
 use delia_core::log::log;
@@ -40,8 +44,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use strings::s;
 use tauri::{
-    AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-    Window, WindowEvent,
+    AppHandle, DragDropEvent, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Window, WindowEvent,
 };
 use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -86,6 +90,14 @@ pub fn run() {
             search::notes_people,
             notes::notes_insights,
             notes::notes_trash,
+            marks::notes_marks,
+            marks::notes_mark,
+            vocabulary::vocabulary_get,
+            vocabulary::vocabulary_set,
+            collections::collections_get,
+            collections::collections_change,
+            import::import_get,
+            import::notes_import_choose,
             playback::notes_save_clip,
             fillers::fillers_get,
             fillers::fillers_set,
@@ -149,6 +161,10 @@ pub fn run() {
             WindowEvent::CloseRequested { .. } => {
                 keep_closed(window);
                 destroy_after(window, close_save_wait());
+            }
+            // Import R5: files dropped on the window become notes, one at a time.
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                import::add(window.app_handle(), paths.clone());
             }
             WindowEvent::Destroyed => {
                 // A window closed while Settings recorded a new combination gives the old one back (shortcuts R5).
@@ -228,6 +244,9 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     });
     // The notes open after the setup state: their runner then finds the models setup reports installed.
     app.manage(notes::open(app.handle(), models, store, notes_dir));
+    // Collections R3: notes saved ready while the notes opened are sorted now.
+    collections::notes_opened(app.handle());
+    app.manage(import::Importer::default());
     // The tray after the notes: its menu reads the last note (recording R37).
     tray::create(app).map_err(|e| ("error.unexpected", s::error_unexpected(&e.to_string())))?;
     // The global shortcut on the tray's window, whatever setup's state and whether a window opens (shortcuts R3).

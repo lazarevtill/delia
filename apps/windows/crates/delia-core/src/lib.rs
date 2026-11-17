@@ -2,9 +2,11 @@
 
 pub mod ask;
 pub mod calendar;
+pub mod collections;
 pub mod cut;
 pub mod detection;
 pub mod fillers;
+pub mod import;
 pub mod insights;
 pub mod log;
 pub mod markdown;
@@ -20,4 +22,5 @@ pub mod summary;
 pub mod text;
 pub mod transcript;
 pub mod version;
+pub mod vocabulary;
 pub mod voice;

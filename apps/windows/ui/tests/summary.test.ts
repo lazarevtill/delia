@@ -47,10 +47,11 @@ test("a single read gives its answer", async () => {
   assert.equal(await only, "done");
 });
 
-// spec: summary R16 R20
-test("the template picker starts at the saved summary's template, else the default, else the first built-in", () => {
+// spec: summary R16 R20 collections R4
+test("the template picker starts at the saved summary's template, else the collection's, else the default, else the first built-in", () => {
   for (const c of templates.starts) {
-    assert.equal(startTemplate(c.builtIn, c.custom, c.default, c.saved), c.start, c.name);
+    const collection = "collection" in c ? (c.collection as string | null) : null;
+    assert.equal(startTemplate(c.builtIn, c.custom, c.default, c.saved, collection), c.start, c.name);
   }
 });
 

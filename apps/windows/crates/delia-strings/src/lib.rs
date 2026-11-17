@@ -2704,6 +2704,503 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn notes_import() -> String {
+        let en = "Import audio or video…";
+        let ru = "Импортировать аудио или видео…";
+        let es = "Importar audio o video…";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_import_hint() -> String {
+        let en = "Or drop a file on this window.";
+        let ru = "Или перетащите файл в это окно.";
+        let es = "O suelta un archivo en esta ventana.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_importing(a0: &str) -> String {
+        let en = "Importing {0}…";
+        let ru = "Импорт: {0}…";
+        let es = "Importando {0}…";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_import_waiting(a0: &str) -> String {
+        let en = "{0} more waiting.";
+        let ru = "Ещё в очереди: {0}.";
+        let es = "{0} más en espera.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn import_dialog_title() -> String {
+        let en = "Import audio or video";
+        let ru = "Импорт аудио или видео";
+        let es = "Importar audio o video";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn import_filter() -> String {
+        let en = "Audio and video";
+        let ru = "Аудио и видео";
+        let es = "Audio y video";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn import_filter_all() -> String {
+        let en = "All files";
+        let ru = "Все файлы";
+        let es = "Todos los archivos";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn import_error_no_audio(a0: &str) -> String {
+        let en = "{0} has no sound to transcribe.";
+        let ru = "В файле {0} нет звука для расшифровки.";
+        let es = "{0} no tiene sonido para transcribir.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn import_error_protected(a0: &str) -> String {
+        let en = "{0} is protected, so its sound can't be read.";
+        let ru = "Файл {0} защищён, поэтому его звук не прочитать.";
+        let es = "{0} está protegido, así que no se puede leer su sonido.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn import_error_unreadable(a0: &str, a1: &str) -> String {
+        let en = "{0} could not be read as audio or video ({1}).";
+        let ru = "Не удалось прочитать {0} как аудио или видео ({1}).";
+        let es = "No se pudo leer {0} como audio o video ({1}).";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn import_error_disk(a0: &str) -> String {
+        let en = "There isn't enough free space to import {0}.";
+        let ru = "Недостаточно свободного места, чтобы импортировать {0}.";
+        let es = "No hay suficiente espacio libre para importar {0}.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn import_error_save(a0: &str, a1: &str) -> String {
+        let en = "{0} could not be saved as a note: {1}";
+        let ru = "Не удалось сохранить {0} как заметку: {1}";
+        let es = "No se pudo guardar {0} como nota: {1}";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn import_error_unavailable() -> String {
+        let en = "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack.";
+        let ru = "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack.";
+        let es = "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn collections_error_name() -> String {
+        let en = "Name the collection.";
+        let ru = "Дайте коллекции название.";
+        let es = "Ponle nombre a la colección.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn collections_error_name_long(a0: &str) -> String {
+        let en = "A collection's name can be at most {0} characters.";
+        let ru = "Название коллекции — не длиннее {0} символов.";
+        let es = "El nombre de una colección puede tener como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn collections_error_name_taken() -> String {
+        let en = "Another collection has that name.";
+        let ru = "Коллекция с таким названием уже есть.";
+        let es = "Ya hay otra colección con ese nombre.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn collections_error_full(a0: &str) -> String {
+        let en = "There can be at most {0} collections.";
+        let ru = "Коллекций может быть не больше {0}.";
+        let es = "Puede haber como máximo {0} colecciones.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn collections_error_rule() -> String {
+        let en = "Each rule needs words to look for.";
+        let ru = "Каждому правилу нужен текст для поиска.";
+        let es = "Cada regla necesita palabras que buscar.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn collections_error_rule_long(a0: &str) -> String {
+        let en = "A rule can be at most {0} characters.";
+        let ru = "Правило — не длиннее {0} символов.";
+        let es = "Una regla puede tener como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn collections_error_rules(a0: &str) -> String {
+        let en = "A collection can have at most {0} rules.";
+        let ru = "У коллекции может быть не больше {0} правил.";
+        let es = "Una colección puede tener como máximo {0} reglas.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn collections_error_missing() -> String {
+        let en = "That collection is gone; the page shows what is saved now.";
+        let ru = "Этой коллекции больше нет; на странице то, что сохранено сейчас.";
+        let es = "Esa colección ya no existe; la página muestra lo que está guardado ahora.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn collections_error_newer() -> String {
+        let en = "A newer version of Delia saved the collections, so this one leaves them as they are.";
+        let ru = "Коллекции сохранила более новая версия Delia, поэтому эта их не меняет.";
+        let es = "Una versión más reciente de Delia guardó las colecciones, así que esta las deja como están.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn collections_error_save(a0: &str) -> String {
+        let en = "The collections could not be saved: {0}";
+        let ru = "Не удалось сохранить коллекции: {0}";
+        let es = "No se pudieron guardar las colecciones: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn settings_collections() -> String {
+        let en = "Collections";
+        let ru = "Коллекции";
+        let es = "Colecciones";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_detail() -> String {
+        let en = "Group your calls. A call that becomes ready goes to the first collection with a rule it matches; you can move any call yourself on its page.";
+        let ru = "Группируйте звонки. Готовый звонок попадает в первую коллекцию, правилу которой он подходит; любой звонок можно перенести вручную на его странице.";
+        let es = "Agrupa tus llamadas. Una llamada lista va a la primera colección con una regla que cumpla; puedes mover cualquier llamada tú mismo desde su página.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_none() -> String {
+        let en = "No collections yet.";
+        let ru = "Коллекций пока нет.";
+        let es = "Todavía no hay colecciones.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_name() -> String {
+        let en = "Name";
+        let ru = "Название";
+        let es = "Nombre";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_add() -> String {
+        let en = "Add collection";
+        let ru = "Добавить коллекцию";
+        let es = "Añadir colección";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rename() -> String {
+        let en = "Rename";
+        let ru = "Переименовать";
+        let es = "Cambiar nombre";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_delete() -> String {
+        let en = "Delete collection";
+        let ru = "Удалить коллекцию";
+        let es = "Eliminar colección";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_template() -> String {
+        let en = "Summary template";
+        let ru = "Шаблон сводки";
+        let es = "Plantilla de resumen";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_template_default() -> String {
+        let en = "The default template";
+        let ru = "Шаблон по умолчанию";
+        let es = "La plantilla predeterminada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rules() -> String {
+        let en = "Rules";
+        let ru = "Правила";
+        let es = "Reglas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rule_title() -> String {
+        let en = "Title contains";
+        let ru = "Название содержит";
+        let es = "El título contiene";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rule_person() -> String {
+        let en = "Person is (or @domain)";
+        let ru = "Участник (или @домен)";
+        let es = "La persona es (o @dominio)";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rule_add() -> String {
+        let en = "Add rule";
+        let ru = "Добавить правило";
+        let es = "Añadir regla";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rule_remove() -> String {
+        let en = "Remove rule";
+        let ru = "Удалить правило";
+        let es = "Quitar regla";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_collections_rules_save() -> String {
+        let en = "Save rules";
+        let ru = "Сохранить правила";
+        let es = "Guardar reglas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_collection() -> String {
+        let en = "Collection";
+        let ru = "Коллекция";
+        let es = "Colección";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_collection_none() -> String {
+        let en = "None";
+        let ru = "Нет";
+        let es = "Ninguna";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_search_any_collection() -> String {
+        let en = "Any";
+        let ru = "Любая";
+        let es = "Cualquiera";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_call_heading() -> String {
+        let en = "Ask about this call";
+        let ru = "Спросить об этом звонке";
+        let es = "Preguntar sobre esta llamada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_call_placeholder() -> String {
+        let en = "A question about this call";
+        let ru = "Вопрос об этом звонке";
+        let es = "Una pregunta sobre esta llamada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_call_sends(a0: &str) -> String {
+        let en = "Sends your question to {0} with this call's notes, summary and transcript.";
+        let ru = "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.";
+        let es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn ask_call_none() -> String {
+        let en = "This call has nothing to ask about yet, or it is too long for the engine.";
+        let ru = "В этом звонке пока не о чем спросить, или он слишком длинный для движка.";
+        let es = "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_time_show(a0: &str) -> String {
+        let en = "Show {0} in the transcript";
+        let ru = "Показать {0} в расшифровке";
+        let es = "Mostrar {0} en la transcripción";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn settings_vocabulary() -> String {
+        let en = "Vocabulary";
+        let ru = "Словарь";
+        let es = "Vocabulario";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_detail() -> String {
+        let en = "Names and terms as the transcript hears them, and as you write them. Every call transcribed from now on is written your way; transcribe a call again to change it.";
+        let ru = "Имена и термины так, как их слышит расшифровка, и так, как пишете вы. Каждый звонок, расшифрованный с этого момента, будет записан по-вашему; чтобы изменить старый звонок, расшифруйте его заново.";
+        let es = "Nombres y términos tal como los oye la transcripción y tal como los escribes. Cada llamada transcrita desde ahora se escribe a tu manera; vuelve a transcribir una llamada para cambiarla.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_heard() -> String {
+        let en = "Heard as";
+        let ru = "Слышится как";
+        let es = "Se oye como";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_written() -> String {
+        let en = "Write as";
+        let ru = "Писать как";
+        let es = "Escribir como";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_add() -> String {
+        let en = "Add word";
+        let ru = "Добавить слово";
+        let es = "Añadir palabra";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_remove() -> String {
+        let en = "Remove";
+        let ru = "Удалить";
+        let es = "Quitar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_save() -> String {
+        let en = "Save vocabulary";
+        let ru = "Сохранить словарь";
+        let es = "Guardar vocabulario";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_vocabulary_saved() -> String {
+        let en = "Saved.";
+        let ru = "Сохранено.";
+        let es = "Guardado.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn vocabulary_error_blank() -> String {
+        let en = "Each word needs both how it is heard and how to write it.";
+        let ru = "Для каждого слова нужно указать, как оно слышится и как его писать.";
+        let es = "Cada palabra necesita cómo se oye y cómo escribirla.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn vocabulary_error_long(a0: &str) -> String {
+        let en = "A word or phrase can be at most {0} characters.";
+        let ru = "Слово или фраза — не длиннее {0} символов.";
+        let es = "Una palabra o frase puede tener como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn vocabulary_error_twice() -> String {
+        let en = "The same word is heard twice; keep one.";
+        let ru = "Одно и то же слово указано дважды; оставьте одно.";
+        let es = "La misma palabra aparece dos veces; deja una.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn vocabulary_error_full(a0: &str) -> String {
+        let en = "The vocabulary can have at most {0} words.";
+        let ru = "В словаре может быть не больше {0} слов.";
+        let es = "El vocabulario puede tener como máximo {0} palabras.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn vocabulary_error_newer() -> String {
+        let en = "A newer version of Delia saved the vocabulary, so this one leaves it as it is.";
+        let ru = "Словарь сохранила более новая версия Delia, поэтому эта его не меняет.";
+        let es = "Una versión más reciente de Delia guardó el vocabulario, así que esta lo deja como está.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn vocabulary_error_save(a0: &str) -> String {
+        let en = "The vocabulary could not be saved or read: {0}";
+        let ru = "Не удалось сохранить или прочитать словарь: {0}";
+        let es = "No se pudo guardar ni leer el vocabulario: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn export_highlights() -> String {
+        let en = "Highlights";
+        let ru = "Выделенное";
+        let es = "Destacados";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_highlights() -> String {
+        let en = "Highlights";
+        let ru = "Выделенное";
+        let es = "Destacados";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_highlight() -> String {
+        let en = "Highlight this line";
+        let ru = "Выделить эту строку";
+        let es = "Destacar esta línea";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_unhighlight() -> String {
+        let en = "Remove the highlight";
+        let ru = "Снять выделение";
+        let es = "Quitar el destacado";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_highlight_comment() -> String {
+        let en = "Comment";
+        let ru = "Комментарий";
+        let es = "Comentario";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_highlight_save() -> String {
+        let en = "Save comment";
+        let ru = "Сохранить комментарий";
+        let es = "Guardar comentario";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn notes_highlight_show(a0: &str) -> String {
+        let en = "Show {0} in the transcript";
+        let ru = "Показать {0} в расшифровке";
+        let es = "Mostrar {0} en la transcripción";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn marks_error_comment_long(a0: &str) -> String {
+        let en = "A comment can be at most {0} characters.";
+        let ru = "Комментарий — не длиннее {0} символов.";
+        let es = "Un comentario puede tener como máximo {0} caracteres.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn marks_error_full(a0: &str) -> String {
+        let en = "A note can have at most {0} highlights.";
+        let ru = "В заметке может быть не больше {0} выделений.";
+        let es = "Una nota puede tener como máximo {0} destacados.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn marks_error_newer() -> String {
+        let en = "A newer version of Delia saved this note's highlights, so this one leaves them as they are.";
+        let ru = "Выделения этой заметки сохранила более новая версия Delia, поэтому эта их не меняет.";
+        let es = "Una versión más reciente de Delia guardó los destacados de esta nota, así que esta los deja como están.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn marks_error_save(a0: &str) -> String {
+        let en = "The highlights could not be saved or read: {0}";
+        let ru = "Не удалось сохранить или прочитать выделения: {0}";
+        let es = "No se pudieron guardar ni leer los destacados: {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     #[cfg(test)]
     #[test]
     fn each_hole_takes_its_argument_once_and_one_without_an_argument_stays() {

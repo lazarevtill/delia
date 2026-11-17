@@ -211,6 +211,9 @@ The window talks to the recorder, the notes and the settings through these comma
 | `summary_engines()` | Every engine of `shared/config/summary.json`, `{"chosen", "engines": [{"id", "protocol", "baseUrl", "model", "keyNeeded", "keySaved", "endpoint"}]}`, the engine chosen or null, and each engine's base URL and model as the user has them, where its requests go when its base URL is taken, and whether it needs and has a key ([Summary and follow-ups](../specs/summary.md) R12). |
 | `summary_engine_choose(engine)` | Saves the engine summaries go to, or null (R12). |
 | `summary_engine_edit(id, baseUrl, model)` | Saves an engine's base URL and model; a refused base URL is refused in words, and a new host removes the engine's key first (R12). |
+| `vocabulary_get()`, `vocabulary_set(entries)` | The user's vocabulary, `{"entries": [{"heard", "written"}], "newer"}`, and its save, which every run saving a note ready takes from then on ([Vocabulary](../specs/vocabulary.md) R1, R3). |
+| `collections_get()` | The user's collections and the notes sorted or moved into them, `{"collections": [{"id", "name", "template", "rules": [{"kind", "text"}]}], "notes", "newer"}` ([Collections](../specs/collections.md) R1). |
+| `collections_change(change)` | One change, `{"kind": "add" \| "rename" \| "delete" \| "template" \| "rules" \| "move", …}`, saved before `collections-changed`; refused in words (R1, R2, R5). |
 | `summary_templates()` | The user's own templates, the default template and whether a newer version wrote the file, `{"templates": [{"id", "name", "instructions"}], "default", "newer"}` ([Summary and follow-ups](../specs/summary.md) R19, R20). |
 | `summary_template_add(name, instructions)`, `summary_template_edit(id, name, instructions)`, `summary_template_delete(id)` | Change the user's templates, one at a time; `add` returns the new id; a change R19 refuses is refused in words. |
 | `summary_template_default(id)` | Saves the default template; an id that is neither built in nor the user's is refused (R20). |
@@ -235,19 +238,26 @@ The window talks to the recorder, the notes and the settings through these comma
 | `calendar_connect()` | Signs in in the browser with the saved client, keeps the refresh token and starts the reads; returns when the sign-in ends, with its failure's words in `error`; refused while a calendar is connected, signing in or being revoked (R7, R9). |
 | `calendar_cancel()` | Ends the sign-in under way (R7). |
 | `calendar_disconnect()` | Cancels a sign-in under way, removes the refresh token on this computer, then revokes it at Google, and returns once the revoke is done (R9). |
+| `notes_marks(id)`, `notes_mark(id, line, startMs, marked, comment)` | A ready note's highlights, `{"marks": [{"line", "startMs", "comment"}], "newer"}`, and one line, by its id and start, highlighted with its comment or its highlight taken off, saved before `marks-changed` ([Highlights](../specs/marks.md) R1, R2). |
 | `notes_export(id)` | Asks where with the Save As dialog and writes the Markdown; returns the path, or `null` when cancelled (note R9). |
+| `notes_import_choose()` | Shows the Open dialog and adds the file chosen to the imports; a cancel adds none ([Import audio or video](../specs/import.md) R1). |
+| `import_get()` | Where the imports are, `{"importing", "waiting", "error"}` (R5). |
 
 | Event | Payload |
 |---|---|
 | `meeting-changed` | `{"id"}`: a recording of a calendar event filled the note's meeting file, or the user's change of its people was saved; a page showing the note's people reads them again unless a change of its own is still to save ([People and the meeting](../specs/people.md) R4); the Notes page's search runs again ([Search](../specs/search.md) R2). |
 | `calendar-changed` | No payload: the calendar's sign-in, connection, events or failure changed; ask `calendar_get` ([Calendar](../specs/calendar.md) R9). |
+| `collections-changed` | Nothing, when a collection or a note's collection changed, by the user or when a ready note was sorted; ask `collections_get` ([Collections](../specs/collections.md) R1, R3). |
 | `templates-changed` | Nothing, when the user's templates or the default template changed; ask `summary_templates` (R19, R20). |
 | `fillers-changed` | The switch's new state: the note page shows the transcript again with or without filler words (R2). |
 | `summary-changed` | The note's id, when one of its summary runs starts and when it ends; ask `notes_summary` for what it is now (R14). |
 | `notes-changed` | `{"id"}`: refresh the note and list. Sent for note updates, a skipped queued re-transcription, or a fully successful retention deletion (R31). It does not prove a successful save. |
 | `notes-progress` | `{"id", "stage", "doneMs", "totalMs"}`, the stage `microphone`, `system`, `speakers` or `saving` (R2, R33). |
 | `recorder-status` | `{"seq", "recording", "elapsedMs", "paused", "sources", "progress"}`: the recording's id or `null`, the elapsed time on its timeline, which counts a pause, whether it is paused (R36), and each source as `{"kind", "connected", "device", "level", "warnings"}` with `level` in permille. Sent every `monitorIntervalMs` while recording. |
+| `marks-changed` | `{"id"}`: the note's highlights changed; ask `notes_marks` ([Highlights](../specs/marks.md) R2). |
 | `open-note` | `{"id"}`: Open last note in the tray (R37): the window selects that note and shows Notes, as a click in the list and the sidebar does. Sent only while the window is open; a closed window is made again on `?note=<id>#notes`. A window being made by another Open at that moment shows where that Open makes it. |
+| `import-changed` | `{"importing", "waiting", "error"}`: a file joined the imports, one started, or the last one ended ([Import audio or video](../specs/import.md) R5). Files dropped on the window join the imports through Tauri's drag-and-drop handler, which the window keeps on, in Rust (R1). |
+| `open-note` | `{"id"}`: Open last note in the tray (R37), or a note an import made (import R5): the window selects that note and shows Notes, as a click in the list and the sidebar does. Sent only while the window is open; a closed window is made again on `?note=<id>#notes`. A window being made by another Open at that moment shows where that Open makes it. |
 
 `ui/tests/fixtures/events.json` holds one payload of each event; a shell test serializes the shell's types against it and the page's tests type-check against it. Events and command answers can arrive in either order: the window keeps the status with the highest `seq`. The shell allocates this number while serializing a status, after the recorder snapshot was read, so it orders serialization rather than capture. The window asks `notes_status()` again after a note change. Until its first `notes-progress` event, it shows the progress of the status answer: a note resumed at launch reports progress before the window listens. At each `notes-changed` it asks `notes_list()` again, and `notes_get(id)` when the note is the one the user picked last; when two answers of one kind cross, it keeps the answer to the newer ask.
 

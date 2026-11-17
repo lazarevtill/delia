@@ -3901,6 +3901,574 @@
       "platforms": [
         "windows"
       ]
+    },
+    "notes.import": {
+      "en": "Import audio or video…",
+      "ru": "Импортировать аудио или видео…",
+      "es": "Importar audio o video…",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.import-hint": {
+      "en": "Or drop a file on this window.",
+      "ru": "Или перетащите файл в это окно.",
+      "es": "O suelta un archivo en esta ventana.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.importing": {
+      "en": "Importing {0}…",
+      "ru": "Импорт: {0}…",
+      "es": "Importando {0}…",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.import-waiting": {
+      "en": "{0} more waiting.",
+      "ru": "Ещё в очереди: {0}.",
+      "es": "{0} más en espera.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "import.dialog-title": {
+      "en": "Import audio or video",
+      "ru": "Импорт аудио или видео",
+      "es": "Importar audio o video",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "import.filter": {
+      "en": "Audio and video",
+      "ru": "Аудио и видео",
+      "es": "Audio y video",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "import.filter-all": {
+      "en": "All files",
+      "ru": "Все файлы",
+      "es": "Todos los archivos",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "import.error.no-audio": {
+      "en": "{0} has no sound to transcribe.",
+      "ru": "В файле {0} нет звука для расшифровки.",
+      "es": "{0} no tiene sonido para transcribir.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "import.error.protected": {
+      "en": "{0} is protected, so its sound can't be read.",
+      "ru": "Файл {0} защищён, поэтому его звук не прочитать.",
+      "es": "{0} está protegido, así que no se puede leer su sonido.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "import.error.unreadable": {
+      "en": "{0} could not be read as audio or video ({1}).",
+      "ru": "Не удалось прочитать {0} как аудио или видео ({1}).",
+      "es": "No se pudo leer {0} como audio o video ({1}).",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "import.error.disk": {
+      "en": "There isn't enough free space to import {0}.",
+      "ru": "Недостаточно свободного места, чтобы импортировать {0}.",
+      "es": "No hay suficiente espacio libre para importar {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "import.error.save": {
+      "en": "{0} could not be saved as a note: {1}",
+      "ru": "Не удалось сохранить {0} как заметку: {1}",
+      "es": "No se pudo guardar {0} como nota: {1}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "import.error.unavailable": {
+      "en": "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack.",
+      "ru": "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack.",
+      "es": "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.name": {
+      "en": "Name the collection.",
+      "ru": "Дайте коллекции название.",
+      "es": "Ponle nombre a la colección.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.name-long": {
+      "en": "A collection's name can be at most {0} characters.",
+      "ru": "Название коллекции — не длиннее {0} символов.",
+      "es": "El nombre de una colección puede tener como máximo {0} caracteres.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.name-taken": {
+      "en": "Another collection has that name.",
+      "ru": "Коллекция с таким названием уже есть.",
+      "es": "Ya hay otra colección con ese nombre.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.full": {
+      "en": "There can be at most {0} collections.",
+      "ru": "Коллекций может быть не больше {0}.",
+      "es": "Puede haber como máximo {0} colecciones.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.rule": {
+      "en": "Each rule needs words to look for.",
+      "ru": "Каждому правилу нужен текст для поиска.",
+      "es": "Cada regla necesita palabras que buscar.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.rule-long": {
+      "en": "A rule can be at most {0} characters.",
+      "ru": "Правило — не длиннее {0} символов.",
+      "es": "Una regla puede tener como máximo {0} caracteres.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.rules": {
+      "en": "A collection can have at most {0} rules.",
+      "ru": "У коллекции может быть не больше {0} правил.",
+      "es": "Una colección puede tener como máximo {0} reglas.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.missing": {
+      "en": "That collection is gone; the page shows what is saved now.",
+      "ru": "Этой коллекции больше нет; на странице то, что сохранено сейчас.",
+      "es": "Esa colección ya no existe; la página muestra lo que está guardado ahora.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.newer": {
+      "en": "A newer version of Delia saved the collections, so this one leaves them as they are.",
+      "ru": "Коллекции сохранила более новая версия Delia, поэтому эта их не меняет.",
+      "es": "Una versión más reciente de Delia guardó las colecciones, así que esta las deja como están.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "collections.error.save": {
+      "en": "The collections could not be saved: {0}",
+      "ru": "Не удалось сохранить коллекции: {0}",
+      "es": "No se pudieron guardar las colecciones: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections": {
+      "en": "Collections",
+      "ru": "Коллекции",
+      "es": "Colecciones",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-detail": {
+      "en": "Group your calls. A call that becomes ready goes to the first collection with a rule it matches; you can move any call yourself on its page.",
+      "ru": "Группируйте звонки. Готовый звонок попадает в первую коллекцию, правилу которой он подходит; любой звонок можно перенести вручную на его странице.",
+      "es": "Agrupa tus llamadas. Una llamada lista va a la primera colección con una regla que cumpla; puedes mover cualquier llamada tú mismo desde su página.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-none": {
+      "en": "No collections yet.",
+      "ru": "Коллекций пока нет.",
+      "es": "Todavía no hay colecciones.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-name": {
+      "en": "Name",
+      "ru": "Название",
+      "es": "Nombre",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-add": {
+      "en": "Add collection",
+      "ru": "Добавить коллекцию",
+      "es": "Añadir colección",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rename": {
+      "en": "Rename",
+      "ru": "Переименовать",
+      "es": "Cambiar nombre",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-delete": {
+      "en": "Delete collection",
+      "ru": "Удалить коллекцию",
+      "es": "Eliminar colección",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-template": {
+      "en": "Summary template",
+      "ru": "Шаблон сводки",
+      "es": "Plantilla de resumen",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-template-default": {
+      "en": "The default template",
+      "ru": "Шаблон по умолчанию",
+      "es": "La plantilla predeterminada",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rules": {
+      "en": "Rules",
+      "ru": "Правила",
+      "es": "Reglas",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rule-title": {
+      "en": "Title contains",
+      "ru": "Название содержит",
+      "es": "El título contiene",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rule-person": {
+      "en": "Person is (or @domain)",
+      "ru": "Участник (или @домен)",
+      "es": "La persona es (o @dominio)",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rule-add": {
+      "en": "Add rule",
+      "ru": "Добавить правило",
+      "es": "Añadir regla",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rule-remove": {
+      "en": "Remove rule",
+      "ru": "Удалить правило",
+      "es": "Quitar regla",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.collections-rules-save": {
+      "en": "Save rules",
+      "ru": "Сохранить правила",
+      "es": "Guardar reglas",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.collection": {
+      "en": "Collection",
+      "ru": "Коллекция",
+      "es": "Colección",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.collection-none": {
+      "en": "None",
+      "ru": "Нет",
+      "es": "Ninguna",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.search-any-collection": {
+      "en": "Any",
+      "ru": "Любая",
+      "es": "Cualquiera",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-heading": {
+      "en": "Ask about this call",
+      "ru": "Спросить об этом звонке",
+      "es": "Preguntar sobre esta llamada",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-placeholder": {
+      "en": "A question about this call",
+      "ru": "Вопрос об этом звонке",
+      "es": "Una pregunta sobre esta llamada",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-sends": {
+      "en": "Sends your question to {0} with this call's notes, summary and transcript.",
+      "ru": "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.",
+      "es": "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-none": {
+      "en": "This call has nothing to ask about yet, or it is too long for the engine.",
+      "ru": "В этом звонке пока не о чем спросить, или он слишком длинный для движка.",
+      "es": "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.time-show": {
+      "en": "Show {0} in the transcript",
+      "ru": "Показать {0} в расшифровке",
+      "es": "Mostrar {0} en la transcripción",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary": {
+      "en": "Vocabulary",
+      "ru": "Словарь",
+      "es": "Vocabulario",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-detail": {
+      "en": "Names and terms as the transcript hears them, and as you write them. Every call transcribed from now on is written your way; transcribe a call again to change it.",
+      "ru": "Имена и термины так, как их слышит расшифровка, и так, как пишете вы. Каждый звонок, расшифрованный с этого момента, будет записан по-вашему; чтобы изменить старый звонок, расшифруйте его заново.",
+      "es": "Nombres y términos tal como los oye la transcripción y tal como los escribes. Cada llamada transcrita desde ahora se escribe a tu manera; vuelve a transcribir una llamada para cambiarla.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-heard": {
+      "en": "Heard as",
+      "ru": "Слышится как",
+      "es": "Se oye como",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-written": {
+      "en": "Write as",
+      "ru": "Писать как",
+      "es": "Escribir como",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-add": {
+      "en": "Add word",
+      "ru": "Добавить слово",
+      "es": "Añadir palabra",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-remove": {
+      "en": "Remove",
+      "ru": "Удалить",
+      "es": "Quitar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-save": {
+      "en": "Save vocabulary",
+      "ru": "Сохранить словарь",
+      "es": "Guardar vocabulario",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.vocabulary-saved": {
+      "en": "Saved.",
+      "ru": "Сохранено.",
+      "es": "Guardado.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.blank": {
+      "en": "Each word needs both how it is heard and how to write it.",
+      "ru": "Для каждого слова нужно указать, как оно слышится и как его писать.",
+      "es": "Cada palabra necesita cómo se oye y cómo escribirla.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.long": {
+      "en": "A word or phrase can be at most {0} characters.",
+      "ru": "Слово или фраза — не длиннее {0} символов.",
+      "es": "Una palabra o frase puede tener como máximo {0} caracteres.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.twice": {
+      "en": "The same word is heard twice; keep one.",
+      "ru": "Одно и то же слово указано дважды; оставьте одно.",
+      "es": "La misma palabra aparece dos veces; deja una.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.full": {
+      "en": "The vocabulary can have at most {0} words.",
+      "ru": "В словаре может быть не больше {0} слов.",
+      "es": "El vocabulario puede tener como máximo {0} palabras.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.newer": {
+      "en": "A newer version of Delia saved the vocabulary, so this one leaves it as it is.",
+      "ru": "Словарь сохранила более новая версия Delia, поэтому эта его не меняет.",
+      "es": "Una versión más reciente de Delia guardó el vocabulario, así que esta lo deja como está.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "vocabulary.error.save": {
+      "en": "The vocabulary could not be saved or read: {0}",
+      "ru": "Не удалось сохранить или прочитать словарь: {0}",
+      "es": "No se pudo guardar ni leer el vocabulario: {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "export.highlights": {
+      "en": "Highlights",
+      "ru": "Выделенное",
+      "es": "Destacados",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.highlights": {
+      "en": "Highlights",
+      "ru": "Выделенное",
+      "es": "Destacados",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.highlight": {
+      "en": "Highlight this line",
+      "ru": "Выделить эту строку",
+      "es": "Destacar esta línea",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.unhighlight": {
+      "en": "Remove the highlight",
+      "ru": "Снять выделение",
+      "es": "Quitar el destacado",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.highlight-comment": {
+      "en": "Comment",
+      "ru": "Комментарий",
+      "es": "Comentario",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.highlight-save": {
+      "en": "Save comment",
+      "ru": "Сохранить комментарий",
+      "es": "Guardar comentario",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.highlight-show": {
+      "en": "Show {0} in the transcript",
+      "ru": "Показать {0} в расшифровке",
+      "es": "Mostrar {0} en la transcripción",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "marks.error.comment-long": {
+      "en": "A comment can be at most {0} characters.",
+      "ru": "Комментарий — не длиннее {0} символов.",
+      "es": "Un comentario puede tener como máximo {0} caracteres.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "marks.error.full": {
+      "en": "A note can have at most {0} highlights.",
+      "ru": "В заметке может быть не больше {0} выделений.",
+      "es": "Una nota puede tener como máximo {0} destacados.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "marks.error.newer": {
+      "en": "A newer version of Delia saved this note's highlights, so this one leaves them as they are.",
+      "ru": "Выделения этой заметки сохранила более новая версия Delia, поэтому эта их не меняет.",
+      "es": "Una versión más reciente de Delia guardó los destacados de esta nota, así que esta los deja como están.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "marks.error.save": {
+      "en": "The highlights could not be saved or read: {0}",
+      "ru": "Не удалось сохранить или прочитать выделения: {0}",
+      "es": "No se pudieron guardar ni leer los destacados: {0}",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

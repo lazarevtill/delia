@@ -132,6 +132,12 @@
       }),
       listen<ProgressView>("notes-progress", (event) => (progress = event.payload)),
       listen<StatusView>("recorder-status", (event) => (status = newerStatus(status, event.payload))),
+      // Import R5: a file dropped on any page is imported on Notes, which says how it goes.
+      listen<{ importing: string | null }>("import-changed", (event) => {
+        if (event.payload.importing !== null) {
+          location.hash = "#notes";
+        }
+      }),
       // Open last note in the tray (recording R37): the note and Notes, as a click in the list and the sidebar.
       listen<NotesChanged>("open-note", (event) => {
         selectNote(event.payload.id);

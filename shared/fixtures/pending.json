@@ -5,7 +5,13 @@
   "calendar": [
     "mac"
   ],
+  "collections": [
+    "mac"
+  ],
   "fillers": [
+    "mac"
+  ],
+  "import": [
     "mac"
   ],
   "insights": [
@@ -23,6 +29,9 @@
   "mac-transcript": [
     "windows"
   ],
+  "marks": [
+    "mac"
+  ],
   "mascot": [
     "mac"
   ],
@@ -39,6 +48,9 @@
     "mac"
   ],
   "summary": [
+    "mac"
+  ],
+  "vocabulary": [
     "mac"
   ],
   "webhook": [

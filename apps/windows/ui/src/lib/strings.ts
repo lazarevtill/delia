@@ -2294,4 +2294,430 @@ export const S = {
     const es = "La grabación de esta llamada ya no se conserva.";
     return pick(en, ru, es);
   },
+  notesImport(): string {
+    const en = "Import audio or video…";
+    const ru = "Импортировать аудио или видео…";
+    const es = "Importar audio o video…";
+    return pick(en, ru, es);
+  },
+  notesImportHint(): string {
+    const en = "Or drop a file on this window.";
+    const ru = "Или перетащите файл в это окно.";
+    const es = "O suelta un archivo en esta ventana.";
+    return pick(en, ru, es);
+  },
+  notesImporting(a0: string): string {
+    const en = "Importing {0}…";
+    const ru = "Импорт: {0}…";
+    const es = "Importando {0}…";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  notesImportWaiting(a0: string): string {
+    const en = "{0} more waiting.";
+    const ru = "Ещё в очереди: {0}.";
+    const es = "{0} más en espera.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  importDialogTitle(): string {
+    const en = "Import audio or video";
+    const ru = "Импорт аудио или видео";
+    const es = "Importar audio o video";
+    return pick(en, ru, es);
+  },
+  importFilter(): string {
+    const en = "Audio and video";
+    const ru = "Аудио и видео";
+    const es = "Audio y video";
+    return pick(en, ru, es);
+  },
+  importFilterAll(): string {
+    const en = "All files";
+    const ru = "Все файлы";
+    const es = "Todos los archivos";
+    return pick(en, ru, es);
+  },
+  importErrorNoAudio(a0: string): string {
+    const en = "{0} has no sound to transcribe.";
+    const ru = "В файле {0} нет звука для расшифровки.";
+    const es = "{0} no tiene sonido para transcribir.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  importErrorProtected(a0: string): string {
+    const en = "{0} is protected, so its sound can't be read.";
+    const ru = "Файл {0} защищён, поэтому его звук не прочитать.";
+    const es = "{0} está protegido, así que no se puede leer su sonido.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  importErrorUnreadable(a0: string, a1: string): string {
+    const en = "{0} could not be read as audio or video ({1}).";
+    const ru = "Не удалось прочитать {0} как аудио или видео ({1}).";
+    const es = "No se pudo leer {0} como audio o video ({1}).";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  importErrorDisk(a0: string): string {
+    const en = "There isn't enough free space to import {0}.";
+    const ru = "Недостаточно свободного места, чтобы импортировать {0}.";
+    const es = "No hay suficiente espacio libre para importar {0}.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  importErrorSave(a0: string, a1: string): string {
+    const en = "{0} could not be saved as a note: {1}";
+    const ru = "Не удалось сохранить {0} как заметку: {1}";
+    const es = "No se pudo guardar {0} como nota: {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  importErrorUnavailable(): string {
+    const en = "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack.";
+    const ru = "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack.";
+    const es = "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.";
+    return pick(en, ru, es);
+  },
+  collectionsErrorName(): string {
+    const en = "Name the collection.";
+    const ru = "Дайте коллекции название.";
+    const es = "Ponle nombre a la colección.";
+    return pick(en, ru, es);
+  },
+  collectionsErrorNameLong(a0: string): string {
+    const en = "A collection's name can be at most {0} characters.";
+    const ru = "Название коллекции — не длиннее {0} символов.";
+    const es = "El nombre de una colección puede tener como máximo {0} caracteres.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  collectionsErrorNameTaken(): string {
+    const en = "Another collection has that name.";
+    const ru = "Коллекция с таким названием уже есть.";
+    const es = "Ya hay otra colección con ese nombre.";
+    return pick(en, ru, es);
+  },
+  collectionsErrorFull(a0: string): string {
+    const en = "There can be at most {0} collections.";
+    const ru = "Коллекций может быть не больше {0}.";
+    const es = "Puede haber como máximo {0} colecciones.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  collectionsErrorRule(): string {
+    const en = "Each rule needs words to look for.";
+    const ru = "Каждому правилу нужен текст для поиска.";
+    const es = "Cada regla necesita palabras que buscar.";
+    return pick(en, ru, es);
+  },
+  collectionsErrorRuleLong(a0: string): string {
+    const en = "A rule can be at most {0} characters.";
+    const ru = "Правило — не длиннее {0} символов.";
+    const es = "Una regla puede tener como máximo {0} caracteres.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  collectionsErrorRules(a0: string): string {
+    const en = "A collection can have at most {0} rules.";
+    const ru = "У коллекции может быть не больше {0} правил.";
+    const es = "Una colección puede tener como máximo {0} reglas.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  collectionsErrorMissing(): string {
+    const en = "That collection is gone; the page shows what is saved now.";
+    const ru = "Этой коллекции больше нет; на странице то, что сохранено сейчас.";
+    const es = "Esa colección ya no existe; la página muestra lo que está guardado ahora.";
+    return pick(en, ru, es);
+  },
+  collectionsErrorNewer(): string {
+    const en = "A newer version of Delia saved the collections, so this one leaves them as they are.";
+    const ru = "Коллекции сохранила более новая версия Delia, поэтому эта их не меняет.";
+    const es = "Una versión más reciente de Delia guardó las colecciones, así que esta las deja como están.";
+    return pick(en, ru, es);
+  },
+  collectionsErrorSave(a0: string): string {
+    const en = "The collections could not be saved: {0}";
+    const ru = "Не удалось сохранить коллекции: {0}";
+    const es = "No se pudieron guardar las colecciones: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  settingsCollections(): string {
+    const en = "Collections";
+    const ru = "Коллекции";
+    const es = "Colecciones";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsDetail(): string {
+    const en = "Group your calls. A call that becomes ready goes to the first collection with a rule it matches; you can move any call yourself on its page.";
+    const ru = "Группируйте звонки. Готовый звонок попадает в первую коллекцию, правилу которой он подходит; любой звонок можно перенести вручную на его странице.";
+    const es = "Agrupa tus llamadas. Una llamada lista va a la primera colección con una regla que cumpla; puedes mover cualquier llamada tú mismo desde su página.";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsNone(): string {
+    const en = "No collections yet.";
+    const ru = "Коллекций пока нет.";
+    const es = "Todavía no hay colecciones.";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsName(): string {
+    const en = "Name";
+    const ru = "Название";
+    const es = "Nombre";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsAdd(): string {
+    const en = "Add collection";
+    const ru = "Добавить коллекцию";
+    const es = "Añadir colección";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRename(): string {
+    const en = "Rename";
+    const ru = "Переименовать";
+    const es = "Cambiar nombre";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsDelete(): string {
+    const en = "Delete collection";
+    const ru = "Удалить коллекцию";
+    const es = "Eliminar colección";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsTemplate(): string {
+    const en = "Summary template";
+    const ru = "Шаблон сводки";
+    const es = "Plantilla de resumen";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsTemplateDefault(): string {
+    const en = "The default template";
+    const ru = "Шаблон по умолчанию";
+    const es = "La plantilla predeterminada";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRules(): string {
+    const en = "Rules";
+    const ru = "Правила";
+    const es = "Reglas";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRuleTitle(): string {
+    const en = "Title contains";
+    const ru = "Название содержит";
+    const es = "El título contiene";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRulePerson(): string {
+    const en = "Person is (or @domain)";
+    const ru = "Участник (или @домен)";
+    const es = "La persona es (o @dominio)";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRuleAdd(): string {
+    const en = "Add rule";
+    const ru = "Добавить правило";
+    const es = "Añadir regla";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRuleRemove(): string {
+    const en = "Remove rule";
+    const ru = "Удалить правило";
+    const es = "Quitar regla";
+    return pick(en, ru, es);
+  },
+  settingsCollectionsRulesSave(): string {
+    const en = "Save rules";
+    const ru = "Сохранить правила";
+    const es = "Guardar reglas";
+    return pick(en, ru, es);
+  },
+  notesCollection(): string {
+    const en = "Collection";
+    const ru = "Коллекция";
+    const es = "Colección";
+    return pick(en, ru, es);
+  },
+  notesCollectionNone(): string {
+    const en = "None";
+    const ru = "Нет";
+    const es = "Ninguna";
+    return pick(en, ru, es);
+  },
+  notesSearchAnyCollection(): string {
+    const en = "Any";
+    const ru = "Любая";
+    const es = "Cualquiera";
+    return pick(en, ru, es);
+  },
+  askCallHeading(): string {
+    const en = "Ask about this call";
+    const ru = "Спросить об этом звонке";
+    const es = "Preguntar sobre esta llamada";
+    return pick(en, ru, es);
+  },
+  askCallPlaceholder(): string {
+    const en = "A question about this call";
+    const ru = "Вопрос об этом звонке";
+    const es = "Una pregunta sobre esta llamada";
+    return pick(en, ru, es);
+  },
+  askCallSends(a0: string): string {
+    const en = "Sends your question to {0} with this call's notes, summary and transcript.";
+    const ru = "Отправляет ваш вопрос в {0} вместе с заметками, сводкой и расшифровкой этого звонка.";
+    const es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  askCallNone(): string {
+    const en = "This call has nothing to ask about yet, or it is too long for the engine.";
+    const ru = "В этом звонке пока не о чем спросить, или он слишком длинный для движка.";
+    const es = "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.";
+    return pick(en, ru, es);
+  },
+  summaryTimeShow(a0: string): string {
+    const en = "Show {0} in the transcript";
+    const ru = "Показать {0} в расшифровке";
+    const es = "Mostrar {0} en la transcripción";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  settingsVocabulary(): string {
+    const en = "Vocabulary";
+    const ru = "Словарь";
+    const es = "Vocabulario";
+    return pick(en, ru, es);
+  },
+  settingsVocabularyDetail(): string {
+    const en = "Names and terms as the transcript hears them, and as you write them. Every call transcribed from now on is written your way; transcribe a call again to change it.";
+    const ru = "Имена и термины так, как их слышит расшифровка, и так, как пишете вы. Каждый звонок, расшифрованный с этого момента, будет записан по-вашему; чтобы изменить старый звонок, расшифруйте его заново.";
+    const es = "Nombres y términos tal como los oye la transcripción y tal como los escribes. Cada llamada transcrita desde ahora se escribe a tu manera; vuelve a transcribir una llamada para cambiarla.";
+    return pick(en, ru, es);
+  },
+  settingsVocabularyHeard(): string {
+    const en = "Heard as";
+    const ru = "Слышится как";
+    const es = "Se oye como";
+    return pick(en, ru, es);
+  },
+  settingsVocabularyWritten(): string {
+    const en = "Write as";
+    const ru = "Писать как";
+    const es = "Escribir como";
+    return pick(en, ru, es);
+  },
+  settingsVocabularyAdd(): string {
+    const en = "Add word";
+    const ru = "Добавить слово";
+    const es = "Añadir palabra";
+    return pick(en, ru, es);
+  },
+  settingsVocabularyRemove(): string {
+    const en = "Remove";
+    const ru = "Удалить";
+    const es = "Quitar";
+    return pick(en, ru, es);
+  },
+  settingsVocabularySave(): string {
+    const en = "Save vocabulary";
+    const ru = "Сохранить словарь";
+    const es = "Guardar vocabulario";
+    return pick(en, ru, es);
+  },
+  settingsVocabularySaved(): string {
+    const en = "Saved.";
+    const ru = "Сохранено.";
+    const es = "Guardado.";
+    return pick(en, ru, es);
+  },
+  vocabularyErrorBlank(): string {
+    const en = "Each word needs both how it is heard and how to write it.";
+    const ru = "Для каждого слова нужно указать, как оно слышится и как его писать.";
+    const es = "Cada palabra necesita cómo se oye y cómo escribirla.";
+    return pick(en, ru, es);
+  },
+  vocabularyErrorLong(a0: string): string {
+    const en = "A word or phrase can be at most {0} characters.";
+    const ru = "Слово или фраза — не длиннее {0} символов.";
+    const es = "Una palabra o frase puede tener como máximo {0} caracteres.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  vocabularyErrorTwice(): string {
+    const en = "The same word is heard twice; keep one.";
+    const ru = "Одно и то же слово указано дважды; оставьте одно.";
+    const es = "La misma palabra aparece dos veces; deja una.";
+    return pick(en, ru, es);
+  },
+  vocabularyErrorFull(a0: string): string {
+    const en = "The vocabulary can have at most {0} words.";
+    const ru = "В словаре может быть не больше {0} слов.";
+    const es = "El vocabulario puede tener como máximo {0} palabras.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  vocabularyErrorNewer(): string {
+    const en = "A newer version of Delia saved the vocabulary, so this one leaves it as it is.";
+    const ru = "Словарь сохранила более новая версия Delia, поэтому эта его не меняет.";
+    const es = "Una versión más reciente de Delia guardó el vocabulario, así que esta lo deja como está.";
+    return pick(en, ru, es);
+  },
+  vocabularyErrorSave(a0: string): string {
+    const en = "The vocabulary could not be saved or read: {0}";
+    const ru = "Не удалось сохранить или прочитать словарь: {0}";
+    const es = "No se pudo guardar ni leer el vocabulario: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  exportHighlights(): string {
+    const en = "Highlights";
+    const ru = "Выделенное";
+    const es = "Destacados";
+    return pick(en, ru, es);
+  },
+  notesHighlights(): string {
+    const en = "Highlights";
+    const ru = "Выделенное";
+    const es = "Destacados";
+    return pick(en, ru, es);
+  },
+  notesHighlight(): string {
+    const en = "Highlight this line";
+    const ru = "Выделить эту строку";
+    const es = "Destacar esta línea";
+    return pick(en, ru, es);
+  },
+  notesUnhighlight(): string {
+    const en = "Remove the highlight";
+    const ru = "Снять выделение";
+    const es = "Quitar el destacado";
+    return pick(en, ru, es);
+  },
+  notesHighlightComment(): string {
+    const en = "Comment";
+    const ru = "Комментарий";
+    const es = "Comentario";
+    return pick(en, ru, es);
+  },
+  notesHighlightSave(): string {
+    const en = "Save comment";
+    const ru = "Сохранить комментарий";
+    const es = "Guardar comentario";
+    return pick(en, ru, es);
+  },
+  notesHighlightShow(a0: string): string {
+    const en = "Show {0} in the transcript";
+    const ru = "Показать {0} в расшифровке";
+    const es = "Mostrar {0} en la transcripción";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  marksErrorCommentLong(a0: string): string {
+    const en = "A comment can be at most {0} characters.";
+    const ru = "Комментарий — не длиннее {0} символов.";
+    const es = "Un comentario puede tener como máximo {0} caracteres.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  marksErrorFull(a0: string): string {
+    const en = "A note can have at most {0} highlights.";
+    const ru = "В заметке может быть не больше {0} выделений.";
+    const es = "Una nota puede tener como máximo {0} destacados.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  marksErrorNewer(): string {
+    const en = "A newer version of Delia saved this note's highlights, so this one leaves them as they are.";
+    const ru = "Выделения этой заметки сохранила более новая версия Delia, поэтому эта их не меняет.";
+    const es = "Una versión más reciente de Delia guardó los destacados de esta nota, así que esta los deja como están.";
+    return pick(en, ru, es);
+  },
+  marksErrorSave(a0: string): string {
+    const en = "The highlights could not be saved or read: {0}";
+    const ru = "Не удалось сохранить или прочитать выделения: {0}";
+    const es = "No se pudieron guardar ni leer los destacados: {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
 };

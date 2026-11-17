@@ -1,6 +1,7 @@
 // Spec: docs/specs/note.md
 //! The note store: one folder per note in `<data>/notes`, holding `note.json` and the call's audio (R5 to R8).
 
+use crate::marks_file::MarksFile;
 use crate::meeting_file::MeetingFile;
 use crate::note_file::{parse_note, valid_id, write_note};
 use crate::summary_file::{Loaded, SummaryFile};
@@ -34,6 +35,8 @@ impl NoteStore {
     /// is running and not renamed yet, so everything else uses the store the launch opened (`Notes::store`).
     pub fn open(dir: &DataDir) -> io::Result<NoteStore> {
         let store = NoteStore::at(NoteStore::folder_in(dir))?;
+        // An import cut short by a kill left its sound in the notes folder itself (import R3).
+        crate::remove_stale_temps(&store.root);
         if let Ok(entries) = fs::read_dir(&store.root) {
             for entry in entries.flatten() {
                 crate::remove_stale_temps(&entry.path());
@@ -64,6 +67,12 @@ impl NoteStore {
     pub fn at(root: PathBuf) -> io::Result<NoteStore> {
         fs::create_dir_all(&root)?;
         Ok(NoteStore { root })
+    }
+
+    /// Import R3: where an imported file's sound is written before its note exists: a temp file in the notes folder,
+    /// which no listing reads and the next launch removes.
+    pub fn import_temp(&self) -> io::Result<PathBuf> {
+        crate::atomic::temp_path(&self.root.join("import.wav"))
     }
 
     /// Makes a new note's folder and returns its id: `start_ms`, or the first larger number not taken (R8).
@@ -195,6 +204,17 @@ impl NoteStore {
     /// People R2: the note's meeting file, read as the summary file is.
     pub fn load_meeting(&self, id: &str) -> io::Result<Loaded<MeetingFile>> {
         self.load_side(id)
+    }
+
+    /// Marks R1: the note's marks file, read as the summary file is: none when missing, one this version cannot read
+    /// set aside, one a newer version wrote left alone.
+    pub fn load_marks(&self, id: &str) -> io::Result<Loaded<MarksFile>> {
+        self.load_side(id)
+    }
+
+    /// Marks R1: writes the note's marks file whole, refused as the summary file's save is.
+    pub fn save_marks(&self, id: &str, file: &MarksFile) -> io::Result<()> {
+        self.save_side(id, file)
     }
 
     /// People R2: the note's meeting file for a reader that changes nothing.
@@ -593,6 +613,22 @@ mod tests {
         assert_eq!(store.create(5).unwrap(), "6");
         let notes = data.root().join("notes");
         assert!(notes.join("5").is_dir() && notes.join("6").is_dir());
+    }
+
+    // spec: import R3
+    #[test]
+    fn an_import_cut_short_is_no_note_and_is_gone_at_the_next_launch() {
+        let tmp = TempDir::new("notes-import");
+        let data = DataDir::at(tmp.path().join("data")).unwrap();
+        let store = NoteStore::open(&data).unwrap();
+        let temp = store.import_temp().unwrap();
+        assert_eq!(temp.parent(), Some(store.root()));
+        fs::write(&temp, b"RIFF").unwrap();
+        let listing = store.list();
+        assert!(listing.notes.is_empty() && listing.unreadable.is_empty());
+        drop(store);
+        NoteStore::open(&data).unwrap();
+        assert!(!temp.exists());
     }
 
     #[test]
