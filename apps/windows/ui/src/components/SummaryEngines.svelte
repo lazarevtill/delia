@@ -39,7 +39,7 @@
   }
 
   // One action at a time; each shows its own result and reads the engines again, so the page shows what is saved.
-  async function act(action: () => Promise<void>) {
+  async function act(action: () => Promise<void>, keepFields = false) {
     if (busy) {
       return;
     }
@@ -53,7 +53,7 @@
       error = String(e);
       refused = true;
     } finally {
-      await load(refused); // the fields stay read-only until then, so the reload replaces nothing typed
+      await load(refused || keepFields); // the fields stay read-only until then, so the reload replaces nothing typed
       busy = false;
     }
   }
@@ -96,7 +96,7 @@
   }
 
   function removeKey(id: string) {
-    void act(() => invoke("summary_key_clear", { preset: id }));
+    void act(() => invoke("summary_key_clear", { preset: id }), true); // saves no field, so it resets none
   }
 
   function check(engine: EngineView) {
