@@ -792,6 +792,12 @@ pub mod s {
         fill(pick(en, ru), &[a0])
     }
 
+    pub fn summary_error_key(a0: &str) -> String {
+        let en = "Windows could not keep the key: {0}";
+        let ru = "Windows не удалось сохранить ключ: {0}";
+        fill(pick(en, ru), &[a0])
+    }
+
     pub fn error_unexpected(a0: &str) -> String {
         let en = "Something went wrong: {0}";
         let ru = "Что-то пошло не так: {0}";
