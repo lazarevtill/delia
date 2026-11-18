@@ -6,7 +6,7 @@ import Testing
 private let limits = EngineLimits(connectSeconds: 2, requestSeconds: 5, maxAnswerBytes: 1024)
 private let headers = ["content-type": "application/json", "x-api-key": "test-key"]
 private let body = Data(#"{"model":"m","messages":[{"role":"user","content":"Звонок"}]}"#.utf8)
-/// A connect timer that never fires, as when the bound is far off.
+/// A timer that never fires, as when both bounds are far off.
 private let held: @Sendable (Double) async -> Void = { _ in try? await Task.sleep(for: .seconds(3600)) }
 
 // spec: summary R8: the body and the headers as sent, and the status and the body back
@@ -37,14 +37,14 @@ private let held: @Sendable (Double) async -> Void = { _ in try? await Task.slee
     let server = try await Loopback(); defer { server.close() }
     let slow = server.origin.appending(path: "engine-slow")
     let late = await postEngine(slow, headers: headers, body: body, userAgent: "Delia",
-                                limits: EngineLimits(connectSeconds: 2, requestSeconds: 0.5, maxAnswerBytes: 1024), direct: true, connectTimer: held)
+                                limits: EngineLimits(connectSeconds: 2, requestSeconds: 0.5, maxAnswerBytes: 1024), direct: true, timer: held)
     #expect(late.map(\.status) == .failure(.timeout))
     let waited = await postEngine(slow, headers: headers, body: body, userAgent: "Delia",
                                   limits: EngineLimits(connectSeconds: 1, requestSeconds: 5, maxAnswerBytes: 1024), direct: true)
     #expect(try waited.get().status == 200, "the connect bound ended when the body was sent")
     let before = try server.requests("engine-ok").count
     let unsent = await postEngine(server.origin.appending(path: "engine-ok"), headers: headers, body: body, userAgent: "Delia", limits: limits,
-                                  direct: true, connectTimer: { _ in })
+                                  direct: true, timer: { _ in })
     #expect(unsent.map(\.status) == .failure(.timeout))
     #expect(try server.requests("engine-ok").count == before, "nothing was sent")
 }
@@ -70,4 +70,26 @@ private let held: @Sendable (Double) async -> Void = { _ in try? await Task.slee
     run.cancel()
     #expect(await run.value.map(\.status) == .failure(.network))
     #expect(ContinuousClock.now - started < .seconds(2), "it did not wait for the answer, 2.5 s away")
+}
+
+// spec: summary R8: a bound that passes before the request is registered closes the session at once, and the request that
+// starts after it sends nothing
+@Test func aBoundPassedBeforeTheRequestStartsSendsNothing() async throws {
+    let server = try await Loopback(); defer { server.close() }
+    let watch = EngineWatch(.ephemeral, maxAnswerBytes: 1024)
+    #expect(watch.open)
+    watch.end(.timeout, unsentOnly: true) // the connect bound, while no request is registered yet
+    #expect(!watch.open, "the session went at once")
+    var request = URLRequest(url: server.origin.appending(path: "engine-ok")); request.httpMethod = "POST"; request.httpBody = body
+    #expect(await watch.run(request).map(\.status) == .failure(.timeout))
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(try server.requests("engine-ok").isEmpty, "nothing was sent")
+}
+
+// spec: summary R8: a request the session itself times out, before Delia's own deadline, is a timeout too
+@Test func aRequestTheSessionTimesOutIsATimeout() async throws {
+    let server = try await Loopback(); defer { server.close() }
+    let answer = await postEngine(server.origin.appending(path: "engine-slow"), headers: headers, body: body, userAgent: "Delia",
+                                  limits: EngineLimits(connectSeconds: 2, requestSeconds: 0.5, maxAnswerBytes: 1024), direct: true, timer: held)
+    #expect(answer.map(\.status) == .failure(.timeout))
 }
