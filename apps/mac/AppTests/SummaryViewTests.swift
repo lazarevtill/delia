@@ -160,7 +160,7 @@ private final class HeldReads: Sendable {
         let problems: [SummaryProblem] = failures.map { .engine($0, detail: "the engine's own words") }
             + [.send(.timeout), .send(.tooLarge), .send(.network)] + model.map(SummaryProblem.model)
             + [.request(.nothing), .request(.tooLong), .url(.invalid), .url(.scheme), .url(.userinfo), .url(.query), .url(.insecure)]
-            + [.noKey, .keyHost, .keychain, .template, .running, .changed, .answerChanged, .gone, .newer, .unsaved, .notSaved]
+            + [.noKey, .keyHost, .keychain, .template, .running, .changed, .answerChanged, .gone, .newer, .unsaved, .notSaved, .keyInAnswer]
         for problem in problems {
             let card = problemCard(problem)
             #expect(UIRunCheckRules.problems(card.text, plain).isEmpty, "\(problem.code): \(card.text)")
