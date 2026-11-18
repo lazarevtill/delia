@@ -1947,6 +1947,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func collectionsErrorNoId() -> String {
+        let en = "Delia can't add another collection to this list, so nothing changed."
+        let ru = "Delia не может добавить ещё одну коллекцию в этот список, поэтому ничего не изменилось."
+        let es = "Delia no puede añadir otra colección a esta lista, así que nada cambió."
+        return pick(en, ru, es)
+    }
+
     static func collectionsErrorNewer() -> String {
         let en = "A newer version of Delia saved the collections, so this one leaves them as they are."
         let ru = "Коллекции сохранила более новая версия Delia, поэтому эта их не меняет."

@@ -4238,6 +4238,14 @@
         "mac"
       ]
     },
+    "collections.error.no-id": {
+      "en": "Delia can't add another collection to this list, so nothing changed.",
+      "ru": "Delia не может добавить ещё одну коллекцию в этот список, поэтому ничего не изменилось.",
+      "es": "Delia no puede añadir otra colección a esta lista, así que nada cambió.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "collections.error.newer": {
       "en": "A newer version of Delia saved the collections, so this one leaves them as they are.",
       "ru": "Коллекции сохранила более новая версия Delia, поэтому эта их не меняет.",

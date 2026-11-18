@@ -61,3 +61,10 @@ private struct ChangesFixture: Decodable {
     #expect(some.of("1")?.name == "Sales" && some.of("2") == nil)
 }
 
+// spec: collections R1: a file whose `next` is the largest whole number reads, and Add is refused, never a crash
+@Test func addIsRefusedWhenNoNewIdIsLeft() throws {
+    let limits = CollectionLimits(maxCollections: 2, maxNameChars: 8, maxRules: 2, maxRuleChars: 12)
+    let last = try #require(Collections.parse(Data(#"{"version": 1, "next": 9223372036854775807, "collections": [], "notes": {}}"#.utf8), limits: limits))
+    #expect(throws: CollectionError.noId) { try last.changed(.add(name: "Sales"), limits: limits) }
+    #expect(try last.changed(.move(note: "1", collection: nil), limits: limits).notes["1"] == .some(nil))
+}

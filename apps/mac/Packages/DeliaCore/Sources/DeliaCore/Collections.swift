@@ -82,9 +82,10 @@ public enum CollectionChange: Sendable, Equatable {
     case sorted(note: String, collection: String?)
 }
 
-/// R1, R2: why a change is refused, or, for `newer`, why the file is left as it is.
+/// R1, R2: why a change is refused; `noId` when `next` is the largest whole number, so no new id is left, and `newer` for a
+/// file a newer version wrote, which is left as it is.
 public enum CollectionError: String, Error, Equatable {
-    case name, nameLong = "name-long", nameTaken = "name-taken", full, rule, ruleLong = "rule-long", rules, missing, newer
+    case name, nameLong = "name-long", nameTaken = "name-taken", full, rule, ruleLong = "rule-long", rules, missing, noId = "no-id", newer
 }
 
 /// R1: what the file holds; no file is no collections, with `next` 1. `notes` holds each note sorted or moved: its
@@ -155,8 +156,10 @@ public struct Collections: Codable, Sendable, Equatable {
         switch change {
         case .add(let name):
             guard collections.count < limits.maxCollections else { throw .full }
+            let (following, overflow) = next.addingReportingOverflow(1)
+            guard !overflow else { throw .noId }
             after.collections.append(NoteCollection(id: "collection-" + String(next), name: try checkedName(nil, name, limits)))
-            after.next += 1
+            after.next = following
         case .rename(let id, let name):
             let at = try position(id)
             after.collections[at].name = try checkedName(id, name, limits)

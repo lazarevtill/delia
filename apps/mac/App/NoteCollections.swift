@@ -75,6 +75,7 @@ import Observation
         case .ruleLong?: S.collectionsErrorRuleLong(String(limits.maxRuleChars))
         case .rules?: S.collectionsErrorRules(String(limits.maxRules))
         case .missing?: S.collectionsErrorMissing()
+        case .noId?: S.collectionsErrorNoId()
         case .newer?: S.collectionsErrorNewer()
         case nil: S.noteChangeFailed()
         }
