@@ -1,6 +1,6 @@
 # Vocabulary
 
-The user's vocabulary on Windows: names and terms as the transcript hears them, and as the user writes them, which each call transcribed from then on is written by: the rule in `apps/windows/crates/delia-core/src/vocabulary.rs`, the file in `apps/windows/crates/delia-store/src/vocabulary_file.rs`, the runs that take it in `apps/windows/crates/delia-notes/src/runner.rs`, the commands in `apps/windows/shell/src/vocabulary.rs`, Settings' section in `apps/windows/ui/src/components/VocabularySettings.svelte`, the limits in `shared/config/vocabulary.json` and the fixtures in `shared/fixtures/vocabulary/`.
+The user's vocabulary: names and terms as the transcript hears them, and as the user writes them, which each call transcribed from then on is written by; on Windows the rule in `apps/windows/crates/delia-core/src/vocabulary.rs`, the file in `apps/windows/crates/delia-store/src/vocabulary_file.rs`, the runs that take it in `apps/windows/crates/delia-notes/src/runner.rs`, the commands in `apps/windows/shell/src/vocabulary.rs`, Settings' section in `apps/windows/ui/src/components/VocabularySettings.svelte`; on the Mac the rule in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Vocabulary.swift`; the limits in `shared/config/vocabulary.json` and the fixtures in `shared/fixtures/vocabulary/`.
 
 ## What the user sees
 
@@ -23,7 +23,7 @@ The user's vocabulary on Windows: names and terms as the transcript hears them, 
 
 ## Fixtures
 
-`shared/fixtures/vocabulary/`, replayed by the Windows tests; the Mac has it pending:
+`shared/fixtures/vocabulary/`, replayed by the Windows and Mac tests:
 
 - `replace.json` (R2): `{"rules", "cases": [{"name", "text", "entries": [[heard, written]], "expected"}]}`.
 - `entries.json` (R1): `{"rules", "limits", "cases": [{"name", "entries", "expected": {"entries"} | {"error"}}]}`.
@@ -31,3 +31,4 @@ The user's vocabulary on Windows: names and terms as the transcript hears them, 
 ## Code
 
 - Windows: R2 in `replaced` of `apps/windows/crates/delia-core/src/vocabulary.rs`, tested against `replace.json` in `apps/windows/crates/delia-core/tests/vocabulary_fixtures.rs`; R1's file and check in `apps/windows/crates/delia-store/src/vocabulary_file.rs`, tested against `entries.json` in `apps/windows/crates/delia-store/tests/vocabulary_fixtures.rs`; R3 in `save_ready` of `apps/windows/crates/delia-notes/src/runner.rs` with `Notes::set_vocabulary`, tested in `apps/windows/crates/delia-notes/tests/runner.rs`; the commands `vocabulary_get` and `vocabulary_set` and the launch's hand-over in `apps/windows/shell/src/vocabulary.rs`.
+- Mac: R1's check and R2 in `vocabularyChecked` and `vocabularyReplaced` of `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Vocabulary.swift`, tested against both fixtures in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/VocabularyTests.swift`.
