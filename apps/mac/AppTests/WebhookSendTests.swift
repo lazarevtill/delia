@@ -236,3 +236,20 @@ private final class Hold: Sendable {
     let fields = views(host).compactMap { $0 as? NSTextField }.filter(\.isEditable)
     #expect(!fields.isEmpty && fields.allSatisfy { $0 is NSSecureTextField })
 }
+
+// A Save still writing is a change: its item is in the Keychain before the Save ends, so a Send in that time stops, also
+// for an address on the host the question named.
+// spec: webhook R4
+@MainActor @Test(.timeLimit(.minutes(1))) func aSaveStillWritingStopsSend() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let hold = Hold("added"), keychain = MemoryKeychain(), sent = Sent()
+    keychain.items.withLock { $0 = [MemoryKeychain.Item(host: "hooks.example.com", address: "https://hooks.example.com/a")] }
+    let runtime = try runtime(dir, sent, keys: keychain.keys(hold: { hold.run($0) })), webhook = runtime.webhook
+    await webhook.load()
+    let note = try await readyNote(runtime.recording.store), shown = try #require(webhook.shown)
+    let saving = Task { await webhook.save("https://hooks.example.com/b") }
+    while !hold.isIn { try await Task.sleep(for: .milliseconds(5)) } // B is in the Keychain; the Save has not ended
+    #expect(await webhook.send(note.header.id, to: shown) == S.webhookChanged() && sent.count == 0)
+    hold.gate.signal()
+    #expect(await saving.value)
+}

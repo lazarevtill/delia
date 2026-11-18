@@ -76,7 +76,8 @@ struct WebhookKeys: Sendable {
 final class MemoryKeychain: Sendable {
     struct Item: Sendable { var host: String, address: String, owner: String? = nil }
     let items = Mutex<[Item]>([])
-    /// `hold` runs at the start of each step by its name, so a test can hold one or make it fail.
+    /// `hold` runs at the start of each step by its name, and as `added` once an add has put its item in, so a test can
+    /// hold one or make it fail.
     func keys(hold: @escaping @Sendable (String) throws -> Void = { _ in }) -> WebhookKeys {
         WebhookKeys(
             read: { try hold("read"); return self.items.withLock { $0.first.map { ($0.address, $0.host) } } },
@@ -86,6 +87,7 @@ final class MemoryKeychain: Sendable {
                     if list.contains(where: { $0.host == host }) { throw WebhookKeys.Failure.duplicate }
                     list.append(Item(host: host, address: address))
                 }
+                try hold("added") // the item is in, the step not yet returned
             },
             delete: { try hold("delete"); self.items.withLock { $0.removeAll() } })
     }
@@ -173,8 +175,9 @@ struct WebhookShown: Equatable, Sendable {
         }
         return await deliver(body, to: shown) ?? S.notesWebhookSent()
     }
-    /// The question's destination is still the one saved: no Save, Remove or change of the format since.
-    private func current(_ shown: WebhookShown) -> Bool { shown.revision == revision && shown.host == host }
+    /// The question's destination is still the one saved: no Save, Remove or change of the format since, and none
+    /// writing now, as a Save's new item is in the Keychain before the Save ends and counts its revision.
+    private func current(_ shown: WebhookShown) -> Bool { !busy && shown.revision == revision && shown.host == host }
     /// R2: the call's body. The Mac reads no people, agenda or summary yet: none goes.
     private nonisolated static func body(_ note: StoredNote, format: WebhookFormat, minutesLabel: String, slackChars: Int) throws -> Data {
         let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
