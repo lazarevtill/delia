@@ -20,9 +20,15 @@ struct AppleTextModel: TextModel {
         var count: @Sendable (_ system: String, _ user: String, _ schema: GenerationSchema?) async -> (instructions: Int?, prompt: Int?)
         /// The answer as it is written: the whole text so far after each part.
         var write: @Sendable (_ system: String, _ user: String) -> any AsyncSequence<String, any Error>
-        /// Notes guided by `schema`, of at most `maxTokens` tokens in all, as they are written: the whole points so far after
-        /// each part.
-        var notes: @Sendable (_ system: String, _ user: String, _ schema: GenerationSchema, _ maxTokens: Int) -> any AsyncSequence<[NotePoint], any Error>
+        /// Notes guided by `schema`, of at most `maxTokens` tokens in all, as they are written: the whole points so far and
+        /// whether any output came, after each part.
+        var notes: @Sendable (_ system: String, _ user: String, _ schema: GenerationSchema, _ maxTokens: Int) -> any AsyncSequence<Notes, any Error>
+    }
+
+    /// Notes as they are written: the whole points so far, and whether the model wrote anything yet, a point not yet whole
+    /// included, which tells an overflow `cut` from `tooLong`.
+    struct Notes: Equatable, Sendable {
+        var points: [NotePoint], began: Bool
     }
 
     static func apple(_ model: SystemLanguageModel = .default) -> Operations {
@@ -44,7 +50,7 @@ struct AppleTextModel: TextModel {
             // Guided notes show whether they were cut, so they may have maximumResponseTokens: the points cut off are dropped.
             notes: { system, user, schema, maxTokens in
                 LanguageModelSession(model: model, instructions: system)
-                    .streamResponse(to: user, schema: schema, options: GenerationOptions(maximumResponseTokens: maxTokens)).map { points($0.rawContent) }
+                    .streamResponse(to: user, schema: schema, options: GenerationOptions(maximumResponseTokens: maxTokens)).map { notes($0.rawContent) }
             })
     }
 
@@ -66,14 +72,15 @@ struct AppleTextModel: TextModel {
         return text.matches(of: /\((\d+:[0-5]\d(?::[0-5]\d)?)\)/).map { String($0.1) }.filter { seen.insert($0).inserted }
     }
 
-    /// The whole points of notes written so far; one not yet whole, or cut off, is left out.
-    static func points(_ content: GeneratedContent) -> [NotePoint] {
-        guard case .structure(let properties, _) = content.kind, case .array(let items)? = properties["points"]?.kind else { return [] }
-        return items.compactMap { item in
+    /// Notes written so far: their whole points, one not yet whole, or cut off, left out, and whether anything was written.
+    static func notes(_ content: GeneratedContent) -> Notes {
+        guard case .structure(let properties, _) = content.kind else { return Notes(points: [], began: content.kind != .null) }
+        guard case .array(let items)? = properties["points"]?.kind else { return Notes(points: [], began: !properties.isEmpty) }
+        return Notes(points: items.compactMap { item in
             guard item.isComplete, case .structure(let fields, _) = item.kind, case .string(let time)? = fields["time"]?.kind,
                   case .string(let point)? = fields["point"]?.kind else { return nil }
             return NotePoint(time: time, point: point)
-        }
+        }, began: true)
     }
 
     private let operations: Operations
@@ -113,9 +120,9 @@ struct AppleTextModel: TextModel {
 
     func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure> {
         guard let schema = try? Self.notesSchema(maxPoints: maxPoints, times: Self.times(in: user)) else { return .failure(.failed) }
-        let written = await generate(system, user, schema: schema, { operations.notes(system, user, schema, limits.responseTokens) }, began: { !$0.isEmpty })
-        return written.flatMap { points in
-            let kept = (points ?? []).filter { !whiteSpaceTrimmed($0.point).isEmpty }
+        let written = await generate(system, user, schema: schema, { operations.notes(system, user, schema, limits.responseTokens) }, began: \.began)
+        return written.flatMap { notes in
+            let kept = (notes?.points ?? []).filter { !whiteSpaceTrimmed($0.point).isEmpty }
             return kept.isEmpty ? .failure(.empty) : .success(kept)
         }
     }

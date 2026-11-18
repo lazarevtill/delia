@@ -13,14 +13,14 @@ private final class Counted: TextModel {
     let model: any TextModel
     let operations: AppleTextModel.Operations
     /// The answer or the notes so far of the request being written.
-    let text: Shared<String>, points: Shared<[NotePoint]>
+    let text: Shared<String>, points: Shared<AppleTextModel.Notes>
     /// The error the request being written ended with, if any.
     let failure: Shared<String>
     let asked = Mutex<[String]>([])
     /// The most tokens a request held: its instructions, its prompt and its answer.
     let worst = Mutex(0)
     let partSystem: String
-    init(_ model: any TextModel, operations: AppleTextModel.Operations, text: Shared<String>, points: Shared<[NotePoint]>, failure: Shared<String>,
+    init(_ model: any TextModel, operations: AppleTextModel.Operations, text: Shared<String>, points: Shared<AppleTextModel.Notes>, failure: Shared<String>,
          partSystem: String) {
         self.model = model; self.operations = operations; self.text = text; self.points = points; self.failure = failure; self.partSystem = partSystem
     }
@@ -32,9 +32,9 @@ private final class Counted: TextModel {
         return await counted(system, user, maxPoints: nil, { await self.model.answer(system: system, user: user) }) { (self.text.value, self.text.value) }
     }
     func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure> {
-        points.value = []
+        points.value = AppleTextModel.Notes(points: [], began: false)
         return await counted(system, user, maxPoints: maxPoints, { await self.model.notes(system: system, user: user, maxPoints: maxPoints) }) {
-            let points = self.points.value
+            let points = self.points.value.points
             let json = #"{"points":["# + points.map { #"{"time":""# + $0.time + #"","point":""# + $0.point + #""}"# }.joined(separator: ",") + "]}"
             return (noteText(points), json)
         }
@@ -189,7 +189,7 @@ func aRepetitiveHourInA4096TokenContext() async throws { try await anHourLongCal
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     let mac = try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary-mac.json")))
-    let apple = AppleTextModel.apple(), text = Shared(""), points = Shared<[NotePoint]>([]), failure = Shared("")
+    let apple = AppleTextModel.apple(), text = Shared(""), points = Shared(AppleTextModel.Notes(points: [], began: false)), failure = Shared("")
     let size = context ?? apple.contextSize()
     var operations = apple
     operations.contextSize = { size }

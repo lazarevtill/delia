@@ -24,8 +24,9 @@ private final class Stand: Sendable {
     let counts: Mutex<(instructions: Int?, prompt: Int?)>
     /// The text written so far after each part, then the error the writing ends with, if any.
     let parts: Mutex<(texts: [String], error: (any Error)?)>
-    /// The points written so far after each part of notes, then the error the writing ends with, if any.
-    let points: Mutex<(lists: [[NotePoint]], error: (any Error)?)> = Mutex(([[NotePoint(time: "0:05", point: "Ship on Friday.")]], nil))
+    /// The notes written so far after each part, then the error the writing ends with, if any.
+    let points: Mutex<(lists: [AppleTextModel.Notes], error: (any Error)?)> =
+        Mutex(([AppleTextModel.Notes(points: [NotePoint(time: "0:05", point: "Ship on Friday.")], began: true)], nil))
     let writes = Mutex<[String]>([])
     /// The most tokens each request of notes was allowed to write.
     let caps = Mutex<[Int]>([])
@@ -181,14 +182,16 @@ private func contextExceeded() -> any Error {
     let untimed = ((try json(AppleTextModel.notesSchema(maxPoints: 7, times: []))?["$defs"] as? [String: Any])?["point"] as? [String: Any])?["properties"] as? [String: [String: Any]]
     #expect(untimed?["time"]?["enum"] == nil && untimed?["time"]?["type"] as? String == "string")
     let partial = try GeneratedContent(json: #"{"points":[{"time":"0:05","point":"Ship on Friday."},{"time":"1:00","point":"Leo owns the rel"#)
-    #expect(AppleTextModel.points(partial) == [NotePoint(time: "0:05", point: "Ship on Friday.")])
+    #expect(AppleTextModel.notes(partial) == AppleTextModel.Notes(points: [NotePoint(time: "0:05", point: "Ship on Friday.")], began: true))
+    #expect(AppleTextModel.notes(try GeneratedContent(json: #"{"points":[{"time":"0:05","point":"Ship on Fri"#)) == AppleTextModel.Notes(points: [], began: true))
+    #expect(AppleTextModel.notes(try GeneratedContent(json: "{}")).began == false)
     #expect(noteText([NotePoint(time: "0:05", point: " Ship on Friday. "), NotePoint(time: "1:02:03", point: "Anna owns the beta.")])
             == "- Ship on Friday. (0:05)\n- Anna owns the beta. (1:02:03)")
 }
 
 // Notes are written as answers are: refused before writing when the request, the schema counted in, leaves too little
-// room; the context running out is `tooLong` before a point came and `cut` after; no point is `empty`, a point with no
-// words is left out, and a cancel is `failed`.
+// room; the context running out is `tooLong` before any output and `cut` once output began, inside the first point too;
+// no point is `empty`, a point with no words is left out, and a cancel is `failed`.
 // spec: summary R3, R6
 @Test(.timeLimit(.minutes(1))) func notesFailAsAnswersDo() async throws {
     let stand = Stand(counts: (215, 2682)), model = try stand.model()
@@ -198,19 +201,23 @@ private func contextExceeded() -> any Error {
     let ship = NotePoint(time: "0:05", point: "Ship on Friday.")
     #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .success([ship]))
     #expect(stand.caps.withLock { $0 } == [try appleLimits().responseTokens], "notes may write at most the room kept for an answer")
-    stand.points.withLock { $0 = ([[]], contextExceeded()) }
+    stand.points.withLock { $0 = ([], contextExceeded()) } // before any output
     #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .failure(.tooLong))
-    stand.points.withLock { $0 = ([[ship]], contextExceeded()) }
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [], began: true)], contextExceeded()) } // inside the first point
     #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .failure(.cut))
-    stand.points.withLock { $0 = ([[NotePoint(time: "0:05", point: " ")]], nil) }
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [], began: false)], contextExceeded()) }
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .failure(.tooLong))
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [ship], began: true)], contextExceeded()) } // after a whole point
+    #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .failure(.cut))
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [NotePoint(time: "0:05", point: " ")], began: true)], nil) }
     #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .failure(.empty))
-    stand.points.withLock { $0 = ([[ship, NotePoint(time: "0:09", point: "\t")]], nil) }
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(points: [ship, NotePoint(time: "0:09", point: "\t")], began: true)], nil) }
     #expect(await model.notes(system: "S", user: "Title: Sync", maxPoints: 8) == .success([ship]))
     var operations = stand.operations()
     operations.notes = { _, _, _, _ in
         let first = Flag()
-        return AsyncThrowingStream<[NotePoint], any Error>(unfolding: {
-            if first.raise() { return [ship] }
+        return AsyncThrowingStream<AppleTextModel.Notes, any Error>(unfolding: {
+            if first.raise() { return AppleTextModel.Notes(points: [ship], began: true) }
             try? await Task.sleep(for: .seconds(600)) // the cancel ends it early, and the stream with no error
             return nil
         })
