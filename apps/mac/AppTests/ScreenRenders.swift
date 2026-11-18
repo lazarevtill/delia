@@ -48,7 +48,10 @@ import Testing
         window.setFrameOrigin(NSPoint(x: -4000, y: 0))
         window.orderFrontRegardless() // a window of the test process, off screen; no input
         try await settle()
-        if settings { window.setContentSize(NSSize(width: 480, height: max(200, host.fittingSize.height) + 24)); try await settle(10) }
+        // Settings scrolls in a window that fits the screen; for a person to look at, it is drawn whole.
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let whole = scrolls(host).compactMap { $0.documentView?.frame.height }.max() ?? 0
+        if settings { window.setContentSize(NSSize(width: 480, height: max(200, host.fittingSize.height, whole) + 24)); try await settle(10) }
         let language = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "-ru" : ""
         let opened = try await act(window)
         try await settle(10) // what `act` changed is drawn

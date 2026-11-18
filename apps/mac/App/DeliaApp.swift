@@ -244,6 +244,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         .commands { AppCommands(runtime: AppRuntime.shared, show: { delegate.showWindow() }) }
         // The standard Settings window: ⌘, and the app menu's own item (setup R14, R19).
         Settings { SettingsPage(runtime: AppRuntime.shared) }
+            .defaultSize(width: 480, height: 640) // a laptop's screen holds it; it scrolls, and can be made taller
     }
 }
 /// Open last note and Settings (recording R37).

@@ -333,11 +333,28 @@ struct UICheckConfig: Decodable {
                         ("AXCheckBox", S.settingsRecordMeetings()), ("AXPopUpButton", S.recordSourceMicrophone()),
                         ("AXTextField", S.settingsShortcut())]
         try require(controls.allSatisfy { role, label in all.contains { $0.role == role && $0.label == label } }, "settings-labels")
+        try await fits(settings)
         try accessibilityTree(settings).write(to: report.appending(path: "settings-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(settings).write(to: report.appending(path: "settings.png"))
         try await summaries(settings)
         settings.performClose(nil)
         try await until("settings-close") { settingsWindow() == nil }
+    }
+    /// Settings fits the screen it is on: it scrolls instead.
+    private func fits(_ settings: NSWindow) async throws {
+        guard let screen = settings.screen ?? NSScreen.main else { throw UICheckFailure.step("settings-screen") }
+        try require(settings.frame.height <= screen.visibleFrame.height, "settings-fits")
+    }
+    /// Troubleshooting, Settings' last section, and the failed step's sentence in it are inside the window: Settings scrolls to
+    /// it when it opens by itself.
+    private func troubleshootingShown(_ settings: NSWindow) -> Bool {
+        var frames: [CGRect] = []
+        _ = accessibilityNodes(settings, stop: { node, object in
+            if node.label == S.settingsTroubleshooting() || node.value == S.setupFailModelDownload(),
+               let frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue { frames.append(frame) }
+            return frames.count == 2
+        })
+        return frames.count == 2 && frames.allSatisfy { settings.frame.contains(CGPoint(x: $0.midX, y: $0.midY)) }
     }
     /// Settings' Summaries and Templates against the check launch's stand-ins, so nothing leaves the Mac (summary R12, R13,
     /// R16, R19, R20), through their own fields and buttons: Apple Intelligence first, with Check answered by the stand-in
@@ -452,6 +469,9 @@ struct UICheckConfig: Decodable {
         try await until("settings-front") { settings.isVisible && (!NSApp.isActive || settings.isKeyWindow) }
         let texts = [S.settingsTroubleshootingFailed(), S.setupStepOsVersion(), S.setupStepDownloadSpeech(), S.setupFailModelDownload(), S.setupActionRetry()]
         try await until("troubleshooting-open") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        try await fits(settings)
+        try await until("troubleshooting-scrolled") { troubleshootingShown(settings) }
+        try windowImage(settings).write(to: report.appending(path: "troubleshooting.png"))
         try accessibilityTree(settings).write(to: report.appending(path: "troubleshooting-tree.txt"), atomically: true, encoding: .utf8)
         settings.performClose(nil)
         try await until("troubleshooting-close") { settingsWindow() == nil && NSApp.activationPolicy() == .accessory }

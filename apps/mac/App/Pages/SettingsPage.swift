@@ -14,6 +14,9 @@ struct SettingsPage: View {
     /// What the last change of the shortcut, or its registration, ran into.
     @State private var problem: String?
     var body: some View {
+        ScrollViewReader { scroller in form(scroller) }
+    }
+    private func form(_ scroller: ScrollViewProxy) -> some View {
         Form {
             Section(S.settingsRecording()) {
                 MicrophonePicker(runtime: runtime)
@@ -47,11 +50,13 @@ struct SettingsPage: View {
                 if let problem { Text(problem).font(.caption) }
             }
             LaunchAtLoginSection(login: runtime.login, work: runtime.settingsWork)
-            Troubleshooting(setup: runtime.setup)
+            // Opened by itself for a failed step, it is scrolled into view, as Settings is taller than a laptop's screen.
+            Troubleshooting(setup: runtime.setup) { Task { await Task.yield(); scroller.scrollTo(Troubleshooting.id, anchor: .top) } }
         }
         .formStyle(.grouped)
         .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        // Taller than a laptop's screen in all, so it scrolls in a window that fits one, and can be made taller.
+        .frame(minHeight: 420, idealHeight: 640)
         .onAppear {
 
             // A shortcut that could not be registered is tried again each time Settings shows.
@@ -93,16 +98,21 @@ private struct FillersSection: View {
 /// The setup steps with Run again, Retry and Skip (setup R14), closed by default; a failed step opens it, and a line
 /// says the step below tells what to do.
 private struct Troubleshooting: View {
+    static let id = "troubleshooting"
     let setup: SetupController
+    /// Brings the section into view.
+    let reveal: () -> Void
     @State private var open = false
     var body: some View {
         let failed = setup.states.contains { if case .failed = $0.1 { true } else { false } }
         Section {
             DisclosureGroup(S.settingsTroubleshooting(), isExpanded: $open) {
-                if failed { Text(S.settingsTroubleshootingFailed()).font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4) }
+                // Once the opened section is there to scroll to.
+                if failed { Text(S.settingsTroubleshootingFailed()).font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4).onAppear(perform: reveal) }
                 StepList(setup: setup)
             }
         }
+        .id(Self.id)
         .onChange(of: failed, initial: true) { if failed { open = true } }
     }
 }
