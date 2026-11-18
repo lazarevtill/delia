@@ -39,7 +39,7 @@ private func writer() -> FakeTextModel {
     window.setFrameOrigin(NSPoint(x: -4000, y: 0))
     window.orderFrontRegardless() // a window of the test process, off screen; no input
     NSApp.finishLaunching(); askOwnAccessibility()
-    try await waitUntil { runtime.noteSummary.file(id) != nil && shows(window, S.summaryHeading()) }
+    try await waitUntil { runtime.noteSummary.file(id) != nil && (shows(window, S.summaryWrite()) || shows(window, S.summaryRewrite())) }
     return window
 }
 @MainActor private func shows(_ window: NSWindow, _ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
@@ -54,6 +54,7 @@ private func writer() -> FakeTextModel {
 /// Writes note `id`'s summary through the page's own Write button and waits until it shows.
 @MainActor private func write(_ runtime: AppRuntime, _ window: NSWindow, _ id: String) async throws {
     let before = runtime.summaries.saved[id, default: 0]
+    try await waitUntil { shows(window, S.summaryWrite()) || shows(window, S.summaryRewrite()) }
     #expect(pressAccessibilityElement(window, label: S.summaryWrite()) || pressAccessibilityElement(window, label: S.summaryRewrite()))
     try await waitUntil { runtime.summaries.saved[id, default: 0] > before && runtime.summaries.running[id] == nil }
     try await waitUntil { shows(window, S.summaryRewrite()) }
@@ -76,8 +77,9 @@ private final class HeldReads: Sendable {
     func release(_ index: Int) { held.withLock { $0[index] }.resume() }
 }
 
-/// One window at a time: the test process's app answers its own accessibility client for the window shown.
-@MainActor @Suite(.serialized) struct SummaryViewTests {
+/// In the focus tests' serialized suite, one window at a time: a window of the test process with controls can take SwiftUI's
+/// cursor from another, which the focus tests wait for.
+extension FocusedPageTests {
     // spec: summary R16 R20 collections R4: the picker starts at the saved summary's template, else the collection's, else the
     // default, and follows its start as they change until the user chooses; the choice stays until a newer summary is saved
     // or its template goes
@@ -325,7 +327,7 @@ private final class HeldReads: Sendable {
         #expect(url.hasPrefix("mailto:?subject=Next%20steps&body=") && runtime.copied.isEmpty && !shows(window, S.summaryOpenMailLong()))
         long.value = true
         #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
-        try await waitUntil { runtime.summaries.saved[id] == 3 && runtime.noteSummary.file(id).map { if case .file(let f) = $0 { f.followUps["email"]?.text.count ?? 0 > 2000 } else { false } } == true }
+        try await waitUntil { runtime.summaries.saved[id] == 3 && shows(window, "More. More.") } // the page drew the long email
         #expect(pressAccessibilityElement(window, label: S.summaryOpenMail()))
         try await waitUntil { shows(window, S.summaryOpenMailLong()) }
         #expect(runtime.opened.last?.absoluteString == "mailto:?subject=Next%20steps" && runtime.copied.last?.hasPrefix(emailText) == true)
