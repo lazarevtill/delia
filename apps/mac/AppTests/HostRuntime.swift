@@ -3,6 +3,7 @@
 // compiles `DeliaApp.swift`). The composition is the app's own `connectNotes`.
 import DeliaAudio
 import DeliaCore
+import DeliaNet
 import DeliaNotes
 import DeliaStore
 import Foundation
@@ -38,18 +39,23 @@ import SwiftUI
     let collections: NoteCollections
     let vocabulary: VocabularySettings
     let importer: Importer
+    let engines: SummaryEngines
+    let templates: NoteTemplates
+    let summaries: SummaryRunner
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
     let login: LaunchAtLogin
     /// The host is never the UI check's runtime.
     let synthetic = false
     /// `list` stands in for the library's listing, and `noteWrite` and `removeRetainedFile` are the store's, so a test can
-    /// hold or count them.
+    /// hold or count them. Summaries are written by `textModel`, a stand-in unless a test gives Apple's, with each engine's
+    /// keys in memory unless `summaryKeys` opens them, and send nothing until a test holds `send`.
     init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil, reconcileModels: Bool = true,
          noteWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
          removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
          settingsWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
-         webhookKeys: WebhookKeys = .memory()) throws {
+         webhookKeys: WebhookKeys = .memory(), textModel: any TextModel = FakeTextModel(),
+         summaryKeys: @escaping (String) -> WebhookKeys = { _ in .memory() }) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
         func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
         func json<T: Decodable>(_ path: String) throws -> T { try JSONDecoder().decode(T.self, from: data(path)) }
@@ -97,6 +103,15 @@ import SwiftUI
         search = NoteSearch(library: library, limits: (try json("config/notes.json") as NotesConfig).search, read: { try store.read($0) })
         importer = Importer(store: store, library: library, coordinator: transcription.coordinator, publish: { transcription.noteSaved($0) },
                             config: try json("config/import.json"))
+        let summaryConfig: SummaryConfig = try json("config/summary.json"), summaryMac: SummaryMacConfig = try json("config/summary-mac.json")
+        let net: TransferSettings = try json("config/net.json")
+        engines = SummaryEngines(settings: appSettings, config: summaryConfig, model: textModel,
+            limits: EngineLimits(connectSeconds: net.connectTimeoutSeconds, requestSeconds: summaryConfig.requestSeconds, maxAnswerBytes: summaryConfig.maxAnswerBytes),
+            appleSettingsURL: summaryMac.apple.settingsUrl, work: work, keys: summaryKeys, send: { _, _, _, _, _ in .failure(.network) })
+        templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
+                                  prompt: summaryConfig.prompt, settings: appSettings, work: work)
+        templates.load()
+        summaries = SummaryRunner(engines: engines, templates: templates, store: store, saver: saver, config: summaryConfig, mac: summaryMac)
         let art = mascot.art, colours = mascot.colours, settings = appSettings
         let microphones = MicrophoneList(limit: config.mac.microphoneChoices, read: { AudioDevices() }) // no HAL in the host
         self.microphones = microphones

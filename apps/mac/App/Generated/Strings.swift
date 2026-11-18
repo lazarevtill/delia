@@ -666,6 +666,125 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryErrorUnauthorized() -> String {
+        let en = "The engine did not accept the key."
+        let ru = "Сервис не принял ключ."
+        let es = "El motor no aceptó la clave."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorRejected() -> String {
+        let en = "The engine refused the request."
+        let ru = "Сервис отклонил запрос."
+        let es = "El motor rechazó la solicitud."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorInvalid() -> String {
+        let en = "The engine's answer could not be read."
+        let ru = "Не удалось прочитать ответ сервиса."
+        let es = "No se pudo leer la respuesta del motor."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorRefused() -> String {
+        let en = "The engine declined to answer."
+        let ru = "Сервис отказался отвечать."
+        let es = "El motor se negó a responder."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorCut() -> String {
+        let en = "The engine stopped before it finished."
+        let ru = "Сервис остановился, не закончив."
+        let es = "El motor se detuvo antes de terminar."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorEmpty() -> String {
+        let en = "The engine answered with no text."
+        let ru = "Сервис ответил без текста."
+        let es = "El motor respondió sin texto."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorInsecure() -> String {
+        let en = "This address is not safe: use https, or http only on this computer or your own network."
+        let ru = "Адрес небезопасен: нужен https, а http — только на этом компьютере или в вашей сети."
+        let es = "Esta dirección no es segura: usa https, o http solo en esta computadora o en tu propia red."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorTimeout() -> String {
+        let en = "The engine did not answer in time."
+        let ru = "Сервис не ответил вовремя."
+        let es = "El motor no respondió a tiempo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorTooLarge() -> String {
+        let en = "The engine's answer was too long."
+        let ru = "Ответ сервиса слишком длинный."
+        let es = "La respuesta del motor era demasiado larga."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorNetwork() -> String {
+        let en = "Could not reach the engine."
+        let ru = "Не удалось связаться с сервисом."
+        let es = "No se pudo conectar con el motor."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorRunning() -> String {
+        let en = "This note's summary is being written already."
+        let ru = "Резюме этой заметки уже пишется."
+        let es = "Ya se está escribiendo el resumen de esta nota."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorNewer() -> String {
+        let en = "A newer Delia wrote this note's summary; this one leaves it as it is."
+        let ru = "Резюме этой заметки записала более новая Delia; эта его не трогает."
+        let es = "Una versión más reciente de Delia escribió el resumen de esta nota; esta versión lo deja como está."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorNothing() -> String {
+        let en = "This note has no transcript or notes to summarize."
+        let ru = "В этой заметке нет ни расшифровки, ни заметок для резюме."
+        let es = "Esta nota no tiene transcripción ni notas para resumir."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorTooLong() -> String {
+        let en = "This call is too long for this engine, even read in parts."
+        let ru = "Этот звонок слишком длинный для этого сервиса даже по частям."
+        let es = "Esta llamada es demasiado larga para este motor, incluso leída por partes."
+        return pick(en, ru, es)
+    }
+
+    static func summaryUrlInvalid() -> String {
+        let en = "Enter the engine's address, such as https://api.example.com/v1."
+        let ru = "Введите адрес сервиса, например https://api.example.com/v1."
+        let es = "Ingresa la dirección del motor, por ejemplo https://api.example.com/v1."
+        return pick(en, ru, es)
+    }
+
+    static func summaryUrlScheme() -> String {
+        let en = "The address must start with https:// or http://."
+        let ru = "Адрес должен начинаться с https:// или http://."
+        let es = "La dirección debe empezar con https:// o http://."
+        return pick(en, ru, es)
+    }
+
+    static func summaryUrlUserinfo() -> String {
+        let en = "Take the name and password out of the address; the key has its own field."
+        let ru = "Уберите имя и пароль из адреса: для ключа есть своё поле."
+        let es = "Quita el nombre y la contraseña de la dirección; la clave tiene su propio campo."
+        return pick(en, ru, es)
+    }
+
     static func errorStartFailed() -> String {
         let en = "Delia couldn't start; open it again to try once more."
         let ru = "Delia не удалось запуститься; откройте её снова, чтобы попробовать ещё раз."
@@ -1311,9 +1430,9 @@ enum S {
     }
 
     static func welcomePrivate() -> String {
-        let en = "Nothing leaves this computer."
-        let ru = "Ничего не покидает этот компьютер."
-        let es = "Nada sale de esta computadora."
+        let en = "Your recordings never leave this Mac."
+        let ru = "Ваши записи никогда не покидают этот Mac."
+        let es = "Tus grabaciones nunca salen de este Mac."
         return pick(en, ru, es)
     }
 
@@ -1447,6 +1566,286 @@ enum S {
         let en = "Something didn't work; the step below says what to do."
         let ru = "Что-то не получилось; ниже написано, что делать."
         let es = "Algo no funcionó; el paso de abajo indica qué hacer."
+        return pick(en, ru, es)
+    }
+
+    static func summarySettingsHeading() -> String {
+        let en = "Summaries"
+        let ru = "Резюме встреч"
+        let es = "Resúmenes"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEngineAnthropic() -> String {
+        let en = "Claude (Anthropic)"
+        let ru = "Claude (Anthropic)"
+        let es = "Claude (Anthropic)"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEngineOpenai() -> String {
+        let en = "ChatGPT (OpenAI)"
+        let ru = "ChatGPT (OpenAI)"
+        let es = "ChatGPT (OpenAI)"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEngineLitellm() -> String {
+        let en = "LiteLLM"
+        let ru = "LiteLLM"
+        let es = "LiteLLM"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEngineLlamacpp() -> String {
+        let en = "llama.cpp server"
+        let ru = "Сервер llama.cpp"
+        let es = "Servidor llama.cpp"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEngineOllama() -> String {
+        let en = "Ollama"
+        let ru = "Ollama"
+        let es = "Ollama"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEngineLmstudio() -> String {
+        let en = "LM Studio"
+        let ru = "LM Studio"
+        let es = "LM Studio"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEngineCustom() -> String {
+        let en = "Another OpenAI-compatible server"
+        let ru = "Другой сервер, совместимый с OpenAI"
+        let es = "Otro servidor compatible con OpenAI"
+        return pick(en, ru, es)
+    }
+
+    static func summaryBaseUrl() -> String {
+        let en = "Address"
+        let ru = "Адрес"
+        let es = "Dirección"
+        return pick(en, ru, es)
+    }
+
+    static func summarySave() -> String {
+        let en = "Save"
+        let ru = "Сохранить"
+        let es = "Guardar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryKey() -> String {
+        let en = "Key"
+        let ru = "Ключ"
+        let es = "Clave"
+        return pick(en, ru, es)
+    }
+
+    static func summaryKeySaved() -> String {
+        let en = "A key is saved for this address."
+        let ru = "Ключ для этого адреса сохранён."
+        let es = "Hay una clave guardada para esta dirección."
+        return pick(en, ru, es)
+    }
+
+    static func summaryKeyNone() -> String {
+        let en = "No key saved."
+        let ru = "Ключ не сохранён."
+        let es = "No hay ninguna clave guardada."
+        return pick(en, ru, es)
+    }
+
+    static func summaryKeySave() -> String {
+        let en = "Save key"
+        let ru = "Сохранить ключ"
+        let es = "Guardar clave"
+        return pick(en, ru, es)
+    }
+
+    static func summaryKeyRemove() -> String {
+        let en = "Remove key"
+        let ru = "Удалить ключ"
+        let es = "Quitar clave"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEndpoint(_ a0: String) -> String {
+        let en = "Requests go to {0}"
+        let ru = "Запросы идут на {0}"
+        let es = "Las solicitudes van a {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryCheck() -> String {
+        let en = "Check"
+        let ru = "Проверить"
+        let es = "Comprobar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryCheckOk(_ a0: String) -> String {
+        let en = "The engine answered: {0}"
+        let ru = "Сервис ответил: {0}"
+        let es = "El motor respondió: {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryTemplateGeneral() -> String {
+        let en = "General"
+        let ru = "Общее"
+        let es = "General"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplateStandup() -> String {
+        let en = "Standup"
+        let ru = "Планёрка"
+        let es = "Reunión diaria"
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorTemplate() -> String {
+        let en = "That template is not there any more; choose another."
+        let ru = "Этого шаблона больше нет; выберите другой."
+        let es = "Esa plantilla ya no existe; elige otra."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorTemplatesNewer() -> String {
+        let en = "A newer Delia wrote your templates; this one shows none and changes nothing."
+        let ru = "Ваши шаблоны записала более новая Delia; эта их не показывает и не меняет."
+        let es = "Una versión más reciente de Delia escribió tus plantillas; esta versión no muestra ninguna y no cambia nada."
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplateErrorName() -> String {
+        let en = "Give the template a name."
+        let ru = "Назовите шаблон."
+        let es = "Ponle un nombre a la plantilla."
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplateErrorNameLong(_ a0: String) -> String {
+        let en = "The name is too long: at most {0} characters."
+        let ru = "Название слишком длинное: не больше {0} символов."
+        let es = "El nombre es demasiado largo: como máximo {0} caracteres."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryTemplateErrorNameTaken() -> String {
+        let en = "Another template already has this name."
+        let ru = "Шаблон с таким названием уже есть."
+        let es = "Ya hay otra plantilla con este nombre."
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplateErrorInstructions() -> String {
+        let en = "Write what the template should ask for."
+        let ru = "Напишите, что должен просить шаблон."
+        let es = "Escribe lo que debe pedir la plantilla."
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplateErrorInstructionsLong(_ a0: String) -> String {
+        let en = "The instructions are too long: at most {0} characters."
+        let ru = "Инструкция слишком длинная: не больше {0} символов."
+        let es = "Las instrucciones son demasiado largas: como máximo {0} caracteres."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryTemplateErrorFull(_ a0: String) -> String {
+        let en = "Delia keeps at most {0} templates of your own; delete one first."
+        let ru = "Delia хранит не больше {0} ваших шаблонов; сначала удалите один."
+        let es = "Delia guarda como máximo {0} plantillas propias; primero elimina una."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryTemplatesHeading() -> String {
+        let en = "Templates"
+        let ru = "Шаблоны"
+        let es = "Plantillas"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesBuiltIn() -> String {
+        let en = "Built in"
+        let ru = "Встроенный"
+        let es = "Integrada"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesNone() -> String {
+        let en = "No templates of your own yet."
+        let ru = "Своих шаблонов пока нет."
+        let es = "Todavía no tienes plantillas propias."
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesAdd() -> String {
+        let en = "Add template"
+        let ru = "Добавить шаблон"
+        let es = "Agregar plantilla"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesEdit() -> String {
+        let en = "Edit"
+        let ru = "Изменить"
+        let es = "Editar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesDelete() -> String {
+        let en = "Delete"
+        let ru = "Удалить"
+        let es = "Eliminar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesName() -> String {
+        let en = "Name"
+        let ru = "Название"
+        let es = "Nombre"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesInstructions() -> String {
+        let en = "Instructions"
+        let ru = "Инструкция"
+        let es = "Instrucciones"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesHint() -> String {
+        let en = "A prompt, or a list of questions for the engine to answer."
+        let ru = "Запрос или список вопросов, на которые движок ответит."
+        let es = "Una instrucción o una lista de preguntas para que el motor las responda."
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesSave() -> String {
+        let en = "Save"
+        let ru = "Сохранить"
+        let es = "Guardar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesCancel() -> String {
+        let en = "Cancel"
+        let ru = "Отмена"
+        let es = "Cancelar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesDefault() -> String {
+        let en = "Default template"
+        let ru = "Шаблон по умолчанию"
+        let es = "Plantilla predeterminada"
         return pick(en, ru, es)
     }
 
@@ -2154,6 +2553,216 @@ enum S {
         let en = "Any"
         let ru = "Любая"
         let es = "Cualquiera"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEngineMac() -> String {
+        let en = "Written by"
+        let ru = "Кто пишет"
+        let es = "Quién lo escribe"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEngineApple() -> String {
+        let en = "Apple Intelligence"
+        let ru = "Apple Intelligence"
+        let es = "Apple Intelligence"
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleStays() -> String {
+        let en = "Apple Intelligence writes summaries on this Mac, and nothing is sent."
+        let ru = "Apple Intelligence пишет резюме на этом Mac, и ничего не отправляется."
+        let es = "Apple Intelligence escribe los resúmenes en este Mac y no se envía nada."
+        return pick(en, ru, es)
+    }
+
+    static func summarySettingsDetailMac() -> String {
+        let en = "Delia sends a note's title, your notes and its transcript only to the service you choose, and only when you click."
+        let ru = "Delia отправляет заголовок заметки, ваши заметки и расшифровку только выбранному сервису и только по нажатию."
+        let es = "Delia envía el título de una nota, tus notas y su transcripción solo al servicio que elijas, y solo cuando haces clic."
+        return pick(en, ru, es)
+    }
+
+    static func summaryModelMac() -> String {
+        let en = "AI to use"
+        let ru = "Какой ИИ использовать"
+        let es = "Qué IA usar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplateOneOnOneMac() -> String {
+        let en = "One on one"
+        let ru = "Встреча один на один"
+        let es = "Reunión uno a uno"
+        return pick(en, ru, es)
+    }
+
+    static func summaryKeychain() -> String {
+        let en = "Delia couldn't save or read the key in your Keychain; try again."
+        let ru = "Delia не удалось сохранить или прочитать ключ в связке ключей; попробуйте ещё раз."
+        let es = "Delia no pudo guardar ni leer la clave en tu Llavero; inténtalo de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorRedirectMac() -> String {
+        let en = "The engine sent the request somewhere else, so check its address."
+        let ru = "Сервис перенаправил запрос, поэтому проверьте адрес."
+        let es = "El motor envió la solicitud a otro lugar, así que revisa su dirección."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorNotFoundMac() -> String {
+        let en = "The engine doesn't know this address or this AI."
+        let ru = "Сервис не знает такого адреса или такого ИИ."
+        let es = "El motor no reconoce esta dirección o esta IA."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorRateLimitedMac() -> String {
+        let en = "The engine is busy or over its limit, so try again later."
+        let ru = "Сервис занят или исчерпал лимит, поэтому попробуйте позже."
+        let es = "El motor está ocupado o superó su límite, así que inténtalo más tarde."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorServerMac() -> String {
+        let en = "The engine had a problem, so try again later."
+        let ru = "У сервиса сбой, поэтому попробуйте позже."
+        let es = "El motor tuvo un problema, así que inténtalo más tarde."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorNoKeyMac() -> String {
+        let en = "This engine needs a key, which you add in Settings."
+        let ru = "Этому сервису нужен ключ, его можно добавить в настройках."
+        let es = "Este motor necesita una clave, que puedes agregar en Configuración."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorKeyHostMac() -> String {
+        let en = "The saved key was for another address, so add the key again for this one."
+        let ru = "Сохранённый ключ был для другого адреса, поэтому добавьте ключ заново для этого."
+        let es = "La clave guardada era para otra dirección, así que vuelve a agregarla para esta."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorChangedMac() -> String {
+        let en = "The note changed while the summary was written, so write it again."
+        let ru = "Заметка изменилась, пока писалось резюме, поэтому напишите его заново."
+        let es = "La nota cambió mientras se escribía el resumen, así que vuelve a escribirlo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorAnswerChangedMac() -> String {
+        let en = "This answer changed meanwhile, so tick the task again."
+        let ru = "Этот ответ успел измениться, поэтому отметьте задачу ещё раз."
+        let es = "Esta respuesta cambió mientras tanto, así que vuelve a marcar la tarea."
+        return pick(en, ru, es)
+    }
+
+    static func summaryErrorKeyInAnswerMac() -> String {
+        let en = "The AI's answer repeated your key, so Delia didn't keep it."
+        let ru = "Ответ ИИ повторил ваш ключ, поэтому Delia его не сохранила."
+        let es = "La respuesta de la IA repitió tu clave, así que Delia no la guardó."
+        return pick(en, ru, es)
+    }
+
+    static func summaryUrlQueryMac() -> String {
+        let en = "Take the part after a question mark or a hash sign out of the address."
+        let ru = "Уберите из адреса часть после вопросительного знака или решётки."
+        let es = "Quita de la dirección la parte que va después del signo de interrogación o de la almohadilla."
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesDeleteConfirmMac(_ a0: String) -> String {
+        let en = "Delete {0} and keep the summaries written with it?"
+        let ru = "Удалить «{0}» и оставить резюме, написанные по нему?"
+        let es = "¿Eliminar {0} y conservar los resúmenes escritos con ella?"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryTemplatesNoIdMac() -> String {
+        let en = "Delia can't add another template to this list, so nothing changed."
+        let ru = "Delia не может добавить ещё один шаблон в этот список, поэтому ничего не изменилось."
+        let es = "Delia no puede añadir otra plantilla a esta lista, así que nada cambió."
+        return pick(en, ru, es)
+    }
+
+    static func summaryTemplatesUnreadableMac() -> String {
+        let en = "Delia couldn't read your templates, so it left their file as it is."
+        let ru = "Delia не удалось прочитать ваши шаблоны, поэтому их файл остался как есть."
+        let es = "Delia no pudo leer tus plantillas, así que dejó su archivo tal como está."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleOff() -> String {
+        let en = "Apple Intelligence is turned off on this Mac, and Delia will write the summary once it is on."
+        let ru = "Apple Intelligence выключен на этом Mac, и Delia напишет резюме, когда его включат."
+        let es = "Apple Intelligence está desactivado en este Mac, y Delia escribirá el resumen cuando se active."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleOpenSettings() -> String {
+        let en = "Open Apple Intelligence settings"
+        let ru = "Открыть настройки Apple Intelligence"
+        let es = "Abrir la configuración de Apple Intelligence"
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleDownloading() -> String {
+        let en = "Apple Intelligence is still getting ready, and Delia will write the summary when it is."
+        let ru = "Apple Intelligence ещё готовится, и Delia напишет резюме, когда он будет готов."
+        let es = "Apple Intelligence todavía se está preparando, y Delia escribirá el resumen cuando esté listo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleUnsupportedMac() -> String {
+        let en = "This Mac can't run Apple Intelligence."
+        let ru = "Этот Mac не поддерживает Apple Intelligence."
+        let es = "Este Mac no puede usar Apple Intelligence."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleLanguage() -> String {
+        let en = "Apple Intelligence can't write in this call's language yet."
+        let ru = "Apple Intelligence пока не умеет писать на языке этого звонка."
+        let es = "Apple Intelligence todavía no puede escribir en el idioma de esta llamada."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleTooLong() -> String {
+        let en = "This call is too long for Apple Intelligence."
+        let ru = "Этот звонок слишком длинный для Apple Intelligence."
+        let es = "Esta llamada es demasiado larga para Apple Intelligence."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleTemplateLong() -> String {
+        let en = "This template is too long for Apple Intelligence."
+        let ru = "Этот шаблон слишком длинный для Apple Intelligence."
+        let es = "Esta plantilla es demasiado larga para Apple Intelligence."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleBusy() -> String {
+        let en = "Apple Intelligence is busy right now, so try again in a moment."
+        let ru = "Apple Intelligence сейчас занят, поэтому попробуйте чуть позже."
+        let es = "Apple Intelligence está ocupado ahora mismo, así que inténtalo de nuevo en un momento."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAppleFailed() -> String {
+        let en = "Apple Intelligence couldn't write this, so try again."
+        let ru = "Apple Intelligence не смог это написать, поэтому попробуйте ещё раз."
+        let es = "Apple Intelligence no pudo escribirlo, así que inténtalo de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func summaryUnsavedMac() -> String {
+        let en = "Delia couldn't save My notes, so no summary was written."
+        let ru = "Delia не удалось сохранить «Мои заметки», поэтому резюме не написано."
+        let es = "Delia no pudo guardar Mis notas, así que no se escribió ningún resumen."
         return pick(en, ru, es)
     }
 

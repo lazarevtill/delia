@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings rename trash highlight search\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings summaries rename trash highlight search\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -333,10 +333,116 @@ struct UICheckConfig: Decodable {
                         ("AXCheckBox", S.settingsRecordMeetings()), ("AXPopUpButton", S.recordSourceMicrophone()),
                         ("AXTextField", S.settingsShortcut())]
         try require(controls.allSatisfy { role, label in all.contains { $0.role == role && $0.label == label } }, "settings-labels")
+        try await fits(settings)
         try accessibilityTree(settings).write(to: report.appending(path: "settings-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(settings).write(to: report.appending(path: "settings.png"))
+        try await summaries(settings)
         settings.performClose(nil)
         try await until("settings-close") { settingsWindow() == nil }
+    }
+    /// Settings fits the screen it is on: it scrolls instead.
+    private func fits(_ settings: NSWindow) async throws {
+        guard let screen = settings.screen ?? NSScreen.main else { throw UICheckFailure.step("settings-screen") }
+        try require(settings.frame.height <= screen.visibleFrame.height, "settings-fits")
+    }
+    /// Troubleshooting, Settings' last section, and the failed step's sentence in it are inside the window: Settings scrolls to
+    /// it when it opens by itself.
+    private func troubleshootingShown(_ settings: NSWindow) -> Bool {
+        var frames: [CGRect] = []
+        _ = accessibilityNodes(settings, stop: { node, object in
+            if node.label == S.settingsTroubleshooting() || node.value == S.setupFailModelDownload(),
+               let frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue { frames.append(frame) }
+            return frames.count == 2
+        })
+        return frames.count == 2 && frames.allSatisfy { settings.frame.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+    }
+    /// Settings' Summaries and Templates against the check launch's stand-ins, so nothing leaves the Mac (summary R12, R13,
+    /// R16, R19, R20), through their own fields and buttons: Apple Intelligence first, with Check answered by the stand-in
+    /// model and the card of a model turned off; then Claude chosen, its key typed and saved, Check answered by a stand-in
+    /// engine, and the key removed; then a template added, edited, made the default and deleted through its question. No
+    /// menu is opened, as menu tracking is modal, takes the keyboard and the pointer and needs Delia in front: an engine and
+    /// the default are chosen as their pop-ups' selections choose them, and the App tests drive those selections.
+    private func summaries(_ settings: NSWindow) async throws {
+        let engines = runtime.engines, templates = runtime.templates
+        func all() -> [AccessibilityNode] { read(accessibilityNodes(settings)) }
+        func shows(_ texts: [String]) -> Bool { let nodes = all(); return texts.allSatisfy { UIRunCheckRules.shows(nodes, $0) } }
+        // Webhook has an Address field too, so Summaries' fields are found after its heading.
+        let summaries = S.summarySettingsHeading()
+        /// Whether the button labelled `label`, after the node labelled `after`, can be pressed.
+        func enabled(_ label: String, after: String) -> Bool {
+            var on = false, past = false
+            _ = accessibilityNodes(settings, stop: { node, object in
+                if !past { past = node.label == after; return false }
+                guard node.role == "AXButton", node.label == label else { return false }
+                on = object.value(forKey: "accessibilityEnabled") as? Bool ?? false; return true
+            })
+            return on
+        }
+        try await until("summaries") {
+            shows([S.summarySettingsHeading(), S.summaryEngineMac(), S.summaryEngineApple(), S.summaryAppleStays(),
+                   S.summaryCheck(), S.summaryTemplatesHeading(), S.summaryTemplatesDefault(), S.summaryTemplateGeneral(),
+                   S.summaryTemplateOneOnOneMac(), S.summaryTemplateStandup(), S.summaryTemplatesBuiltIn(), S.summaryTemplatesNone(), S.summaryTemplatesAdd()])
+        }
+        try require(all().contains { $0.role == "AXPopUpButton" && $0.label == S.summaryEngineMac() }, "summaries-picker-label")
+        try require(pressAccessibilityElement(settings, label: S.summaryCheck()), "summaries-check-apple")
+        try await until("summaries-check-apple-answer") { engines.answer.map { shows([S.summaryCheckOk($0)]) } ?? false }
+        guard let model = engines.model as? FakeTextModel else { throw UICheckFailure.step("summaries-fake-model") }
+        model.set(.off)
+        try await until("summaries-apple-off") { shows([S.summaryAppleOff(), S.summaryAppleOpenSettings()]) }
+        try windowImage(settings).write(to: report.appending(path: "settings-apple-off.png"))
+        model.set(.ready)
+        try await until("summaries-apple-ready") { !shows([S.summaryAppleOff()]) }
+        // A stand-in engine answers Check in Claude's shape; nothing is sent.
+        engines.send = { _, _, _, _, _ in .success((200, Data(#"{"content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn"}"#.utf8))) }
+        runtime.settingsWork.run { await engines.choose("anthropic") }
+        try await until("summaries-anthropic") {
+            shows([S.summaryEngineAnthropic(), S.summarySettingsDetailMac(), S.summaryBaseUrl(), S.summaryModelMac(), S.summaryEndpoint(engines.chosen.endpoint), S.summaryKey(),
+                   S.summaryKeyNone(), S.summaryKeySave(), S.summarySave()])
+        }
+        let fields = [("AXTextField", S.summaryBaseUrl()), ("AXTextField", S.summaryModelMac()), ("AXTextField", S.summaryKey())]
+        try require(fields.allSatisfy { role, label in all().contains { $0.role == role && $0.label == label } }, "summaries-field-labels")
+        try await until("summaries-idle") { !engines.busy }
+        await frame(settings)
+        try require(typeIntoField(settings, label: S.summaryKey(), after: summaries, "ui-check-key"), "summaries-type-key")
+        await frame(settings)
+        try require(pressAccessibilityElement(settings, label: S.summaryKeySave()), "summaries-save-key")
+        try await until("summaries-key-saved") {
+            shows([S.summaryKeySaved(), S.summaryKeyRemove()]) && (try? engines.keys("anthropic").read())?.address == "ui-check-key"
+        }
+        try require(!shows(["ui-check-key"]), "summaries-key-hidden")
+        try require(pressAccessibilityElement(settings, label: S.summaryCheck()), "summaries-check")
+        try await until("summaries-check-answer") { engines.answer == "OK" && shows([S.summaryCheckOk("OK")]) }
+        try accessibilityTree(settings).write(to: report.appending(path: "settings-summaries-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(settings).write(to: report.appending(path: "settings-summaries.png"))
+        try require(pressAccessibilityElement(settings, label: S.summaryKeyRemove()), "summaries-remove-key")
+        try await until("summaries-key-removed") { shows([S.summaryKeyNone()]) && (try? engines.keys("anthropic").read()) == nil }
+        runtime.settingsWork.run { await engines.choose("apple") }
+        try await until("summaries-apple-again") { shows([S.summaryAppleStays()]) && !engines.busy }
+        // Templates: one added, edited, made the default, then deleted through its question.
+        let heading = S.summaryTemplatesHeading()
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesAdd()), "templates-add")
+        try await until("templates-form") { all().contains { $0.role == "AXTextField" && $0.label == S.summaryTemplatesName() } }
+        try require(typeIntoField(settings, label: S.summaryTemplatesName(), after: heading, "Sales call"), "templates-type-name")
+        try require(typeIntoField(settings, label: S.summaryTemplatesInstructions(), after: heading, "List the deal's next steps."), "templates-type-instructions")
+        await frame(settings)
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesSave(), after: heading), "templates-save")
+        try await until("templates-added") { templates.mine.map(\.name) == ["Sales call"] }
+        runtime.settingsWork.run { await templates.chooseDefault("custom-1") }
+        try await until("templates-default") { templates.chosenDefault == "custom-1" }
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesEdit(), after: heading), "templates-edit")
+        try await until("templates-edit-form") { all().contains { $0.role == "AXTextField" && $0.label == S.summaryTemplatesName() && $0.value == "Sales call" } }
+        try require(typeIntoField(settings, label: S.summaryTemplatesName(), after: heading, "Sales"), "templates-type-rename")
+        await frame(settings)
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesSave(), after: heading), "templates-save-edit")
+        try await until("templates-mine") { templates.mine.map(\.name) == ["Sales"] && shows(["Sales", S.summaryTemplatesEdit(), S.summaryTemplatesDelete()]) }
+        try await until("templates-delete-enabled") { enabled(S.summaryTemplatesDelete(), after: heading) }
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDelete(), after: heading), "templates-delete")
+        try await until("templates-delete-ask") { shows([S.summaryTemplatesDeleteConfirmMac("Sales"), S.summaryTemplatesCancel()]) }
+        try accessibilityTree(settings).write(to: report.appending(path: "settings-templates-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(settings).write(to: report.appending(path: "settings-templates.png"))
+        try await until("templates-delete-answer-enabled") { enabled(S.summaryTemplatesDelete(), after: heading) }
+        try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDelete(), after: heading), "templates-delete-answer")
+        try await until("templates-deleted") { templates.mine.isEmpty && shows([S.summaryTemplatesNone()]) && templates.chosenDefault == "general" }
     }
     /// A setup step that fails: Home's one card says so with Try again, and Settings' Troubleshooting opens by itself and
     /// says the step below tells what to do. The model steps are claimed, so nothing downloads, and the two checks' ends
@@ -367,6 +473,9 @@ struct UICheckConfig: Decodable {
         try await until("settings-front") { settings.isVisible && (!NSApp.isActive || settings.isKeyWindow) }
         let texts = [S.settingsTroubleshootingFailed(), S.setupStepOsVersion(), S.setupStepDownloadSpeech(), S.setupFailModelDownload(), S.setupActionRetry()]
         try await until("troubleshooting-open") { let all = read(accessibilityNodes(settings)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        try await fits(settings)
+        try await until("troubleshooting-scrolled") { troubleshootingShown(settings) }
+        try windowImage(settings).write(to: report.appending(path: "troubleshooting.png"))
         try accessibilityTree(settings).write(to: report.appending(path: "troubleshooting-tree.txt"), atomically: true, encoding: .utf8)
         settings.performClose(nil)
         try await until("troubleshooting-close") { settingsWindow() == nil && NSApp.activationPolicy() == .accessory }
@@ -616,7 +725,7 @@ struct UICheckConfig: Decodable {
     /// The window's nodes, with each text checked for plain words.
     private func nodes() -> [AccessibilityNode] { read(window().map { accessibilityNodes($0, descend: descend) } ?? []) }
     @discardableResult private func read(_ nodes: [AccessibilityNode]) -> [AccessibilityNode] {
-        for node in nodes { check(node.label); check(node.value) }
+        for node in nodes { UIRunCheckRules.ownTexts(node).forEach(check) }
         return nodes
     }
     private func check(_ text: String) {

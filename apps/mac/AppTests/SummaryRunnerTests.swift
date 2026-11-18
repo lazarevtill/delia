@@ -1,0 +1,412 @@
+// A note's summary and follow-ups on the Mac (docs/specs/summary.md R3, R8, R10, R13 to R16, R18): the runner over a stand-in
+// model and a stand-in engine, so nothing is generated and no socket opens.
+import DeliaCore
+import DeliaNet
+import DeliaStore
+import Foundation
+import Synchronization
+import Testing
+
+/// A stand-in engine of the OpenAI shape: it records each request, answers by the request's user text, and holds its answer
+/// while a test holds it, with or without letting a Cancel end the wait.
+final class FakeEngine: Sendable {
+    private struct State {
+        var held = false, cancellable = true
+        var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
+        var sent: [(url: URL, body: Data)] = []
+    }
+    private let state = Mutex(State())
+    private let reply: @Sendable (String) -> (status: Int, text: String)
+    init(reply: @escaping @Sendable (String) -> (status: Int, text: String) = { _ in (200, "Summary.") }) { self.reply = reply }
+    var sent: [(url: URL, body: Data)] { state.withLock { $0.sent } }
+    func hold(cancellable: Bool = true) { state.withLock { $0.held = true; $0.cancellable = cancellable } }
+    func release() {
+        let waiting = state.withLock { s in defer { s.waiting = [:]; s.held = false }; return Array(s.waiting.values) }
+        for waiter in waiting { waiter.resume() }
+    }
+    var send: EngineSend { { url, _, body, _, _ in await self.post(url, body) } }
+    private func post(_ url: URL, _ body: Data) async -> Result<(status: Int, body: Data), EngineSendError> {
+        state.withLock { $0.sent.append((url, body)) }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                let go = state.withLock { s in
+                    guard s.held, !(s.cancellable && Task.isCancelled) else { return true }
+                    s.waiting[id] = waiter; return false
+                }
+                if go { waiter.resume() }
+            }
+        } onCancel: {
+            state.withLock { s in s.cancellable ? s.waiting.removeValue(forKey: id) : nil }?.resume()
+        }
+        let messages = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["messages"] as? [[String: String]]
+        let (status, text) = reply(messages?.last?["content"] ?? "")
+        let answer: [String: Any] = status == 200 ? ["choices": [["message": ["content": text], "finish_reason": "stop"]]] : ["error": ["message": text]]
+        return .success((status, try! JSONSerialization.data(withJSONObject: answer)))
+    }
+}
+
+/// A test-only runtime whose summaries are written by `model`, and by `engine` once a server engine is chosen.
+@MainActor func summaryRuntime(_ dir: DataDir, model: FakeTextModel = FakeTextModel(), engine: FakeEngine = FakeEngine()) throws -> AppRuntime {
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model)
+    runtime.summaries.send = engine.send; runtime.engines.send = engine.send
+    return runtime
+}
+/// A ready note with `lines`, each said by Me a second apart, and `myNotes`.
+@MainActor func readySummaryNote(_ runtime: AppRuntime, lines: [String] = ["We ship on Friday."], myNotes: String = "") async throws -> String {
+    let store = runtime.recording.store
+    var note = try await store.create(startMs: Int64.random(in: 1...1_000_000), title: "Release planning", startLocal: "2026-11-18 09:00", status: .ready)
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = lines.enumerated().map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: $1) }
+    note.body.myNotes = myNotes
+    return try await store.save(note).header.id
+}
+/// A value tasks share.
+final class Shared<Value: Sendable>: Sendable {
+    private let box: Mutex<Value>
+    init(_ value: Value) { box = Mutex(value) }
+    var value: Value {
+        get { box.withLock { $0 } }
+        set { box.withLock { $0 = newValue } }
+    }
+}
+/// A wait that did not end, by the line that waited.
+struct WaitTimedOut: Error { let line: Int }
+/// Waits, a turn at a time, until `condition` holds; at most 10 s.
+@MainActor func waitUntil(line: Int = #line, _ condition: () -> Bool) async throws {
+    let limit = ContinuousClock.now + .seconds(10)
+    while !condition() {
+        guard ContinuousClock.now < limit else { throw WaitTimedOut(line: line) }
+        try await Task.sleep(for: .milliseconds(2))
+    }
+}
+@MainActor private func finished(_ runtime: AppRuntime, _ id: String) async { await runtime.summaries.runs[id]?.value }
+@MainActor private func file(_ runtime: AppRuntime, _ id: String) async throws -> SummaryFile? {
+    guard case .file(let file) = try await runtime.recording.store.summary(id) else { return nil }
+    return file
+}
+@MainActor private func summaryBytes(_ runtime: AppRuntime, _ id: String) async throws -> Data? {
+    try? Data(contentsOf: try runtime.recording.store.folder(id).appending(path: "summary.json"))
+}
+
+// spec: summary R14: a note has one run at a time: a second is refused while one runs
+@MainActor @Test(.timeLimit(.minutes(1))) func aSecondRunOfANoteIsRunning() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime)
+    model.hold()
+    #expect(runner.write(id, template: "general") == nil)
+    #expect(runner.write(id, template: "standup") == .running && runner.followUp(id, "actions") == .running)
+    #expect(runner.running[id]?.job == .summary(template: "general"))
+    model.release()
+    await finished(runtime, id)
+    #expect(runner.running[id] == nil && runner.problems[id] == nil && runner.saved[id] == 1)
+    #expect(try await file(runtime, id)?.summary?.template == "general")
+}
+
+// spec: summary R14: Cancel while the engine's answer is awaited saves nothing, and the next run works
+@MainActor @Test(.timeLimit(.minutes(1))) func cancelWhileTheSendIsHeldSavesNothingAndTheNextRunWorks() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), runner = runtime.summaries
+    await runtime.engines.choose("ollama")
+    let id = try await readySummaryNote(runtime)
+    engine.hold()
+    runner.write(id, template: "general")
+    try await waitUntil { engine.sent.count == 1 }
+    let task = try #require(runner.runs[id])
+    runner.cancel(id)
+    #expect(runner.running[id] == nil)
+    await task.value
+    #expect(try await summaryBytes(runtime, id) == nil && runner.problems[id] == nil && runner.saved[id] == nil)
+    engine.release()
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    #expect(try await file(runtime, id)?.summary?.text == "Summary." && runner.saved[id] == 1)
+}
+
+// spec: summary R14: an engine that answers after a Cancel, as one that ignores it would: the answer is dropped
+@MainActor @Test(.timeLimit(.minutes(1))) func anAnswerThatComesAfterCancelIsDropped() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), runner = runtime.summaries
+    await runtime.engines.choose("ollama")
+    let id = try await readySummaryNote(runtime)
+    engine.hold(cancellable: false)
+    runner.write(id, template: "general")
+    try await waitUntil { engine.sent.count == 1 }
+    let task = try #require(runner.runs[id])
+    runner.cancel(id)
+    engine.release()
+    await task.value
+    #expect(try await summaryBytes(runtime, id) == nil && runner.problems[id] == nil && runner.saved[id] == nil)
+}
+
+// spec: summary R14: a note changed on disk while the answer is awaited drops the answer, and the earlier summary stays
+@MainActor @Test(.timeLimit(.minutes(1))) func aNoteChangedWhileTheAnswerIsAwaitedIsChanged() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), runner = runtime.summaries
+    await runtime.engines.choose("ollama")
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let before = try #require(try await summaryBytes(runtime, id))
+    engine.hold()
+    runner.write(id, template: "standup")
+    try await waitUntil { engine.sent.count == 2 }
+    _ = try await runtime.recording.store.update(id) { $0.header.title = "Renamed" }
+    engine.release()
+    await finished(runtime, id)
+    let after = try await summaryBytes(runtime, id)
+    #expect(runner.problems[id] == .changed && after == before)
+}
+
+// spec: summary R14: typing into My notes while the answer is awaited, back before the autosave saved it, drops the answer
+@MainActor @Test(.timeLimit(.minutes(1))) func typingWhileTheAnswerIsAwaitedIsChanged() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime)
+    model.hold()
+    runner.write(id, template: "general")
+    try await waitUntil { model.requests.count == 1 }
+    runtime.saver.typed(id: id, text: "Ask about the budget")
+    model.release()
+    await finished(runtime, id)
+    let written = try await summaryBytes(runtime, id)
+    #expect(runner.problems[id] == .changed && written == nil)
+    #expect(try await runtime.recording.store.load(id).body.myNotes.isEmpty, "the answer came back before the autosave")
+}
+
+/// Holds a step until the test opens it, and counts who waits.
+private final class Hold: Sendable {
+    private let state = Mutex<(open: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+    var waiting: Int { state.withLock { $0.waiting.count } }
+    func wait() async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let go = state.withLock { s in if s.open { return true }; s.waiting.append(waiter); return false }
+            if go { waiter.resume() }
+        }
+    }
+    func open() { state.withLock { s in s.open = true; defer { s.waiting = [] }; return s.waiting }.forEach { $0.resume() } }
+}
+
+// spec: summary R16: the run goes to the engine shown at the click, also when Settings changes it while My notes are saved
+@MainActor @Test(.timeLimit(.minutes(1))) func theRunGoesToTheEngineShownAtTheClick() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), runner = runtime.summaries
+    await runtime.engines.choose("ollama")
+    let id = try await readySummaryNote(runtime), hold = Hold(), store = runtime.recording.store
+    runtime.saver.write = { id, text in await hold.wait(); return try await store.update(id) { $0.body.myNotes = text } }
+    runtime.saver.typed(id: id, text: "Budget")
+    runner.write(id, template: "general")
+    try await waitUntil { hold.waiting == 1 }
+    await runtime.engines.choose("lmstudio")
+    hold.open()
+    await finished(runtime, id)
+    #expect(engine.sent.map(\.url.absoluteString) == ["http://localhost:11434/v1/chat/completions"])
+    #expect(try await file(runtime, id)?.summary?.preset == "ollama")
+    let body = try #require(try JSONSerialization.jsonObject(with: engine.sent[0].body) as? [String: Any])
+    #expect(((body["messages"] as? [[String: String]])?.last?["content"])?.contains("My notes:\nBudget") == true)
+}
+
+/// Lines of `chars` characters each, numbered.
+private func longLines(_ count: Int, chars: Int) -> [String] {
+    (0..<count).map { i in let head = "Line \(i) "; return head + String(repeating: "x", count: chars - head.count) }
+}
+
+// spec: summary R3: a transcript over the limit is read in parts, in order, and one summary is saved
+@MainActor @Test(.timeLimit(.minutes(1))) func aTranscriptOverTheLimitIsReadInPartsInOrder() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(maxRequestChars: 300) { system, user in
+        .success(user.contains("Transcript, part") ? "Notes." : "Summary.")
+    }
+    let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, prompt = runtime.engines.config.prompt
+    let id = try await readySummaryNote(runtime, lines: longLines(12, chars: 40))
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let asked = model.requests, parts = asked.dropLast()
+    #expect(parts.count > 1 && parts.allSatisfy { $0.system == prompt.partSystem })
+    for (i, part) in parts.enumerated() { #expect(part.user.contains("Transcript, part \(i + 1) of \(parts.count):")) }
+    #expect(asked.last?.system.hasPrefix(prompt.system) == true && asked.last?.user.contains("Part \(parts.count) of \(parts.count):") == true)
+    let summary = try await file(runtime, id)?.summary?.text
+    #expect(runner.saved[id] == 1 && runner.problems[id] == nil && summary == "Summary.")
+}
+
+/// A merge round's notes: the user text after its label's line.
+private func mergedNotes(_ user: String) -> String {
+    String(user.split(separator: "\n", maxSplits: 3, omittingEmptySubsequences: false)[3])
+}
+
+// spec: summary R3: an hour-long call whose parts' notes do not fit the last request is read in parts again, and one summary
+// is saved
+@MainActor @Test(.timeLimit(.minutes(1))) func anHourLongCallGivesOneSummaryThroughAMergeRound() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let partSystem = try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "shared/config/summary.json"))).prompt.partSystem
+    let model = FakeTextModel(maxRequestChars: 5000) { system, user in
+        guard system == partSystem else { return .success("Summary.") }
+        return .success(user.contains("Transcript, part") ? String(repeating: "n", count: 500) : "Merged notes.")
+    }
+    let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime, lines: longLines(120, chars: 440)) // 54,000 characters of speech
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let merges = model.requests.filter { $0.user.contains("Notes on the transcript, part 1 of") }
+    #expect(merges.count == 1, "one merge round")
+    #expect(runner.saved[id] == 1 && runner.problems[id] == nil && model.requests.last?.user.contains("Merged notes.") == true)
+}
+
+// spec: summary R3: notes that never shrink end as too long within `mergeRounds`, and so do notes that shrink but never fit
+@MainActor @Test(.timeLimit(.minutes(1))) func notesThatNeverFitAreTooLongWithinTheRounds() async throws {
+    for shrink in [0, 10] {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let partSystem = "You read one part of a long meeting transcript"
+        let model = FakeTextModel(maxRequestChars: 5000) { system, user in
+            guard system.hasPrefix(partSystem) else { return .success("Summary.") }
+            if user.contains("Transcript, part") { return .success(String(repeating: "n", count: 1000)) }
+            return .success(String(mergedNotes(user).dropLast(shrink)))
+        }
+        let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+        let id = try await readySummaryNote(runtime, lines: longLines(120, chars: 440))
+        runner.write(id, template: "general")
+        await finished(runtime, id)
+        let rounds = model.requests.filter { $0.user.contains("Notes on the transcript, part 1 of") }.count
+        #expect(rounds == (shrink == 0 ? 1 : 3), "shrink \(shrink)")
+        #expect(runner.problems[id] == .model(.tooLong) && runner.saved[id] == nil)
+        #expect(!model.requests.contains { !$0.system.hasPrefix(partSystem) }, "no last request was asked")
+    }
+}
+
+// spec: summary R15: a follow-up carries the summary, and its answer leaves the summary and the other follow-ups as they were
+@MainActor @Test(.timeLimit(.minutes(1))) func aFollowUpCarriesTheSummaryAndLeavesTheOthers() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel { system, _ in
+        .success(system.contains("follow-up email") ? "Subject: Thanks" : system.contains("action item from") ? "- [ ] Ship" : "The summary.")
+    }
+    let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general"); await finished(runtime, id)
+    runner.followUp(id, "email"); await finished(runtime, id)
+    runner.followUp(id, "actions"); await finished(runtime, id)
+    let saved = try #require(try await file(runtime, id))
+    #expect(saved.summary?.text == "The summary." && saved.followUps["email"]?.text == "Subject: Thanks" && saved.followUps["actions"]?.text == "- [ ] Ship")
+    #expect(saved.followUps["actions"]?.template == nil && runner.saved[id] == 3)
+    let actions = try #require(model.requests.last)
+    #expect(actions.user.contains("Summary:\nThe summary.") && !model.requests[0].user.contains("Summary:"))
+    #expect(runner.followUp(id, "nope") == nil && runner.problems[id] == .template)
+}
+
+// spec: summary R14: Apple's model off, then getting ready, then ready: the run waits, showing each, then writes
+@MainActor @Test(.timeLimit(.minutes(1))) func aRunWaitsWhileAppleIntelligenceIsOffOrGettingReadyThenWrites() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(state: .off), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general")
+    try await waitUntil { runner.running[id]?.phase == .waiting(.off) }
+    model.set(.downloading)
+    try await waitUntil { runner.running[id]?.phase == .waiting(.downloading) }
+    #expect(model.requests.isEmpty)
+    model.set(.ready)
+    await finished(runtime, id)
+    #expect(runner.saved[id] == 1 && model.requests.count == 1)
+}
+
+// spec: summary R14: getting ready, then turned off: the run shows off and keeps waiting
+@MainActor @Test(.timeLimit(.minutes(1))) func aRunKeepsWaitingWhenAppleIntelligenceIsTurnedOff() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(state: .downloading), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general")
+    try await waitUntil { runner.running[id]?.phase == .waiting(.downloading) }
+    model.set(.off)
+    try await waitUntil { runner.running[id]?.phase == .waiting(.off) }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(runner.running[id]?.phase == .waiting(.off) && model.requests.isEmpty && runner.problems[id] == nil)
+    runner.cancel(id)
+}
+
+// spec: summary R14: Cancel ends the wait with nothing saved, and a Mac that can't run Apple Intelligence fails at once
+@MainActor @Test(.timeLimit(.minutes(1))) func cancelEndsTheWaitAndAnUnsupportedMacFailsAtOnce() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel(state: .off), runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general")
+    try await waitUntil { runner.running[id]?.phase == .waiting(.off) }
+    let task = try #require(runner.runs[id])
+    runner.cancel(id)
+    await task.value
+    #expect(runner.running[id] == nil && runner.problems[id] == nil && model.requests.isEmpty)
+    model.set(.unsupportedMac)
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let written = try await summaryBytes(runtime, id)
+    #expect(runner.problems[id] == .model(.unsupportedMac) && model.requests.isEmpty && written == nil)
+}
+
+// spec: summary R8: an engine that never answers ends at the request's deadline, and the next run works
+@MainActor @Test(.timeLimit(.minutes(1))) func anEngineThatNeverAnswersEndsAtTheDeadline() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try summaryRuntime(dir), runner = runtime.summaries
+    await runtime.engines.choose("ollama")
+    let id = try await readySummaryNote(runtime), deadlines = Shared<[Double]>([])
+    // As `postEngine` ends a request its engine never answers: at `requestSeconds`, here waited out at once.
+    runner.send = { _, _, _, limits, _ in deadlines.value.append(limits.requestSeconds); return .failure(.timeout) }
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    #expect(runner.problems[id] == .send(.timeout) && deadlines.value == [runtime.engines.config.requestSeconds])
+    runner.send = FakeEngine().send
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    #expect(runner.problems[id] == nil && runner.saved[id] == 1)
+}
+
+// spec: summary R14: why a run wrote nothing stays until the note's next run, whatever other notes do
+@MainActor @Test(.timeLimit(.minutes(1))) func aProblemStaysUntilTheNotesNextRun() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = Shared(true)
+    let engine = FakeEngine { _ in failing.value ? (500, "overloaded") : (200, "Summary.") }
+    let runtime = try summaryRuntime(dir, engine: engine), runner = runtime.summaries
+    await runtime.engines.choose("ollama")
+    let id = try await readySummaryNote(runtime), other = try await readySummaryNote(runtime)
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    #expect(runner.problems[id] == .engine(.server, detail: "overloaded"))
+    #expect(runner.problems[id]?.words.text == S.summaryErrorServerMac() && runner.problems[id]?.code == "engine-server")
+    failing.value = false
+    runner.write(other, template: "general")
+    await finished(runtime, other)
+    #expect(runner.problems[id] == .engine(.server, detail: "overloaded") && runner.problems[other] == nil)
+    runner.write(id, template: "general")
+    #expect(runner.problems[id] == nil)
+    await finished(runtime, id)
+    #expect(runner.problems[id] == nil && runner.saved[id] == 1)
+}
+
+// spec: summary R18: a tick of an answer written again, or of a task that is not there, is refused, changes nothing and leaves
+// the run's problems alone
+@MainActor @Test(.timeLimit(.minutes(1))) func aTickOfAnAnswerWrittenAgainIsAnswerChanged() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = FakeTextModel { _, _ in .success("- [ ] Ship\n- [ ] Test") }
+    let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general"); await finished(runtime, id)
+    let first = try #require(try await file(runtime, id)?.summary?.createdMs)
+    try await Task.sleep(for: .milliseconds(5))
+    runner.write(id, template: "general"); await finished(runtime, id)
+    let written = try #require(try await summaryBytes(runtime, id)), now = try #require(try await file(runtime, id)?.summary?.createdMs)
+    #expect(now != first)
+    #expect(await runner.tick(id, slot: .summary, createdMs: first, task: 0, checked: true) == .answerChanged)
+    #expect(await runner.tick(id, slot: .summary, createdMs: now, task: 5, checked: true) == .answerChanged)
+    #expect(try await summaryBytes(runtime, id) == written && runner.problems[id] == nil && runner.saved[id] == 2)
+    #expect(await runner.tick(id, slot: .summary, createdMs: now, task: 1, checked: true) == nil)
+    #expect(try await file(runtime, id)?.summary?.text == "- [ ] Ship\n- [x] Test" && runner.saved[id] == 3)
+}
+
+// spec: summary R10: Apple's answer is saved with the engine `apple` and no AI's name
+@MainActor @Test(.timeLimit(.minutes(1))) func applesAnswerIsSavedAsAppleWithNoModel() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try summaryRuntime(dir), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "one-on-one")
+    await finished(runtime, id)
+    let answer = try #require(try await file(runtime, id)?.summary)
+    #expect(answer.preset == "apple" && answer.model == "" && answer.template == "one-on-one" && answer.text == "Summary.")
+}

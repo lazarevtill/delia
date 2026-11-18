@@ -1,0 +1,278 @@
+// Spec: docs/specs/summary.md
+// The engines a summary can be written by on the Mac (R7, R9, R12, R13, R16): Apple's on-device model, the default, then
+// the seven of `shared/config/summary.json`; the one chosen, each server engine's address and AI saved before they are
+// taken, its key in the Keychain only, and Check's one fixed line. The window learns whether a key is saved for the
+// address shown, never the key.
+
+import DeliaCore
+import DeliaNet
+import Foundation
+import Observation
+
+/// R8's POST: `postEngine` unless a test or a check launch holds it.
+typealias EngineSend = @Sendable (URL, [String: String], Data, EngineLimits, Bool) async -> Result<(status: Int, body: Data), EngineSendError>
+
+/// What Settings shows of an engine: its address and AI, where its requests go, the host its key belongs to, whether it
+/// needs one and has one saved for that host, and whether it writes on this Mac.
+struct EngineView: Equatable {
+    let id, base, model, endpoint: String
+    let host: String?
+    let needsKey, keySaved, onDevice: Bool
+}
+
+/// The engine a run takes at the click (ruling 11): Apple's model, or a server with its base taken again by R7.
+enum EngineSnapshot: Sendable {
+    case apple(any TextModel)
+    case server(id: String, protocol: EngineProtocol, base: String, model: String, host: String, needsKey: Bool, maxRequestChars: Int)
+
+    /// The engine's id and the AI's name a saved answer keeps (R10): `apple` and none for Apple's model.
+    var saved: (preset: String, model: String) {
+        switch self {
+        case .apple: (SummaryEngines.apple, "")
+        case .server(let id, _, _, let model, _, _, _): (id, model)
+        }
+    }
+    var maxRequestChars: Int {
+        switch self {
+        case .apple(let model): model.maxRequestChars
+        case .server(_, _, _, _, _, _, let chars): chars
+        }
+    }
+}
+
+@MainActor @Observable final class SummaryEngines {
+    nonisolated static let apple = "apple"
+    /// What Save, Save key, Remove key or Check last ran into, in Delia's own words; empty otherwise.
+    private(set) var message = ""
+    /// The engine's own message with that failure, shown under it in Settings only.
+    private(set) var detail: String?
+    /// Check's answer: the engine's one word.
+    private(set) var answer: String?
+    /// An action is saving or checking: one runs at a time, and Settings' fields wait for it.
+    private(set) var busy = false
+    /// Counts each switch of engine asked for, taken or not, so the page empties a key typed and not saved (R16).
+    private(set) var switches = 0
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
+    /// The host each engine's key was saved for, as last read; the key itself is never kept here.
+    private var keyHosts: [String: String] = [:]
+    @ObservationIgnored var send: EngineSend
+    let model: any TextModel
+    let config: SummaryConfig
+    let limits: EngineLimits
+    /// Apple Intelligence's pane in System Settings (`summary-mac.json`).
+    let appleSettingsURL: String
+    private let settings: AppSettings
+    /// Where a save Check makes runs, so Quit waits for it.
+    private let work: SettingsWork
+    private let makeKeys: (String) -> WebhookKeys
+    @ObservationIgnored private var keychains: [String: WebhookKeys] = [:]
+
+    /// `keys` opens an engine's Keychain service by its id, once.
+    init(settings: AppSettings, config: SummaryConfig, model: any TextModel, limits: EngineLimits, appleSettingsURL: String,
+         work: SettingsWork, keys: @escaping (String) -> WebhookKeys, send: @escaping EngineSend) {
+        self.settings = settings; self.config = config; self.model = model; self.limits = limits; self.appleSettingsURL = appleSettingsURL
+        self.work = work; makeKeys = keys; self.send = send
+    }
+
+    /// R12: the one chosen; nothing chosen, or an id no config names, is Apple's model.
+    var chosen: EngineView { view(chosenID) }
+    /// Apple's model first, then the config's engines in its order.
+    var list: [EngineView] { ([Self.apple] + config.presets.map(\.id)).map(view) }
+    private var chosenID: String { settings.value.summaryEngine.flatMap { preset($0) == nil ? nil : $0 } ?? Self.apple }
+    private func preset(_ id: String) -> SummaryConfig.Preset? { config.presets.first { $0.id == id } }
+    private func view(_ id: String) -> EngineView {
+        let set = settings.value.summaryEngines[id], preset = preset(id)
+        return view(id, base: set?.baseUrl ?? preset?.baseUrl ?? "", model: set?.model ?? preset?.model ?? "")
+    }
+    /// R16: engine `id` as it would be with the address and AI `base` and `model`, as the page shows them before they are
+    /// saved: where its requests would go, and whether a key is saved for that address's host.
+    func view(_ id: String, base: String, model: String) -> EngineView {
+        guard let preset = preset(id) else {
+            return EngineView(id: Self.apple, base: "", model: "", endpoint: "", host: nil, needsKey: false, keySaved: false, onDevice: true)
+        }
+        let host = engineHost(base)
+        let endpoint = (try? engineBase(base).get()).map {
+            wireRequest(EngineRequest(system: "", user: ""), engine: preset.protocol, base: $0, model: model, key: nil, config: config).url
+        } ?? ""
+        return EngineView(id: id, base: base, model: model, endpoint: endpoint, host: host, needsKey: preset.key == "required",
+                          keySaved: host != nil && keyHosts[id] == host, onDevice: false)
+    }
+
+    /// Reads which host the chosen engine's key is for, off the main actor.
+    func load() async { await readKeyHost(chosenID) }
+
+    /// R12: the engine, saved before it is taken; one that cannot be saved changes nothing and says so. True once taken.
+    @discardableResult func choose(_ id: String) async -> Bool {
+        guard id == Self.apple || preset(id) != nil else { return false }
+        switches += 1
+        await turn(); defer { done() }
+        clear()
+        do { try await settings.update { $0.summaryEngine = id == Self.apple ? nil : id } }
+        catch { appLog.error("settings-save-failed"); message = S.captureChoiceNotSaved(); return false }
+        await readKeyHost(id)
+        return true
+    }
+    /// R12, R16: engine `id`'s address and AI as typed, saved; true once saved or when nothing changed.
+    func save(_ id: String, base: String, model: String) async -> Bool {
+        await turn(); defer { done() }
+        clear()
+        return await edit(id, base: base, model: model)
+    }
+    /// R9, R16: the address and AI shown saved first, then the key typed, trimmed, for that address's host.
+    func saveKey(_ id: String, _ typed: String, base: String, model: String) async -> Bool {
+        await turn(); defer { done() }
+        clear()
+        guard await edit(id, base: base, model: model) else { return false }
+        guard let host = view(id).host else { message = SummaryProblem.url(.invalid).words.text; return false }
+        do { try await keychain(id) { try saveSummaryKey($0, typed, host: host) } }
+        catch {
+            if case WebhookKeys.Failure.lost = error { keyHosts[id] = nil } // the delete went through
+            failed(.keychain); return false
+        }
+        keyHosts[id] = whiteSpaceTrimmed(typed).isEmpty ? nil : host
+        return true
+    }
+    /// R9: engine `id`'s key goes; one that is not there is no error.
+    func removeKey(_ id: String) async {
+        await turn(); defer { done() }
+        clear()
+        do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain); return }
+        keyHosts[id] = nil
+    }
+    /// R13: `check.system` and `check.user` to engine `id`, its address and AI shown saved first, a settings change Quit waits
+    /// for; its one word, or why not. Quit does not wait for the request.
+    /// Quit's wait starts at the click, before anything else runs, and ends once the save has ended.
+    @discardableResult func check(_ id: String, base: String, model: String) -> Task<Void, Never> {
+        let (saved, saving) = AsyncStream.makeStream(of: Never.self)
+        work.run { for await _ in saved {} }
+        return Task {
+            await turn(); defer { done() }
+            clear()
+            let edited = id == Self.apple ? true : await edit(id, base: base, model: model)
+            saving.finish()
+            guard edited else { return }
+            await sendCheck(id)
+        }
+    }
+    /// Check's request to engine `id`, after its save.
+    private func sendCheck(_ id: String) async {
+        let snapshot: EngineSnapshot
+        switch self.snapshot(id) { case .success(let taken): snapshot = taken; case .failure(let problem): failed(problem); return }
+        let key: String?
+        switch await self.key(for: snapshot) { case .success(let found): key = found; case .failure(let problem): failed(problem); return }
+        switch await ask(EngineRequest(system: config.check.system, user: config.check.user), snapshot, key: key, config: config, limits: limits, send: send) {
+        case .success(let word): answer = word
+        case .failure(let problem): failed(problem)
+        }
+    }
+
+    /// Ruling 11: the engine chosen now, taken at the click, with its base taken again by R7, as `settings.json` can be
+    /// edited by hand.
+    func snapshot() -> Result<EngineSnapshot, SummaryProblem> { snapshot(chosenID) }
+    private func snapshot(_ id: String) -> Result<EngineSnapshot, SummaryProblem> {
+        guard let preset = preset(id) else { return .success(.apple(model)) }
+        let shown = view(id)
+        switch engineBase(shown.base) {
+        case .failure(let error): return .failure(.url(error))
+        case .success(let base):
+            guard let host = engineHost(base) else { return .failure(.url(.invalid)) }
+            return .success(.server(id: id, protocol: preset.protocol, base: base, model: shown.model, host: host,
+                                    needsKey: preset.key == "required", maxRequestChars: preset.maxRequestChars))
+        }
+    }
+    /// R12: the key a request to `snapshot` sends: the one saved for its host; none saved for it and one saved for another
+    /// host is `keyHost`, and none at all is `noKey` for an engine that needs one.
+    func key(for snapshot: EngineSnapshot) async -> Result<String?, SummaryProblem> {
+        guard case .server(let id, _, _, _, let host, let needsKey, _) = snapshot else { return .success(nil) }
+        do {
+            let (key, other) = try await keychain(id) { keys -> (String?, Bool) in
+                if let key = try summaryKey(keys, host: host) { return (key, false) }
+                return (nil, try keys.read() != nil)
+            }
+            if let key { return .success(key) }
+            return other ? .failure(.keyHost) : needsKey ? .failure(.noKey) : .success(nil)
+        } catch { return .failure(.keychain) }
+    }
+
+    /// R12: the address and AI typed for engine `id` saved, the address as R7 takes it; a change to another host removes
+    /// the key first, and a key that cannot be removed refuses the change.
+    private func edit(_ id: String, base: String, model: String) async -> Bool {
+        let shown = view(id)
+        guard preset(id) != nil, base != shown.base || model != shown.model else { return true }
+        let edited: (base: String, dropKey: Bool)
+        switch editedBase(before: shown.base, typed: base) {
+        case .success(let taken): edited = taken
+        case .failure(let error): failed(.url(error)); return false
+        }
+        if edited.dropKey {
+            do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain); return false }
+            keyHosts[id] = nil
+        }
+        do { try await settings.update { $0.summaryEngines[id] = EngineSetting(baseUrl: edited.base, model: whiteSpaceTrimmed(model)) } }
+        catch { appLog.error("settings-save-failed"); message = S.captureChoiceNotSaved(); return false }
+        return true
+    }
+    private func readKeyHost(_ id: String) async {
+        guard preset(id) != nil, let host = try? await keychain(id, { try $0.read()?.host }) else { keyHosts[id] = nil; return }
+        keyHosts[id] = host
+    }
+    private func clear() { message = ""; detail = nil; answer = nil }
+    /// A refusal in plain words, with the engine's own message when it gave one; the log gets its code alone.
+    private func failed(_ problem: SummaryProblem) {
+        appLog.error("summary-check-failed \(problem.code, privacy: .public)")
+        message = problem.words.text
+        if case .engine(_, let said) = problem { detail = said }
+    }
+    private func turn() async {
+        if !busy { busy = true; return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+    private func done() { if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() } }
+    /// Engine `id`'s Keychain service, opened once.
+    func keys(_ id: String) -> WebhookKeys {
+        if let keys = keychains[id] { return keys }
+        let keys = makeKeys(id); keychains[id] = keys
+        return keys
+    }
+    /// The Keychain off the main actor, which it may hold.
+    private func keychain<T: Sendable>(_ id: String, _ work: @escaping @Sendable (WebhookKeys) throws -> T) async throws -> T {
+        let keys = keys(id)
+        return try await Task.detached { try work(keys) }.value
+    }
+}
+
+/// One request to the engine `snapshot` names, with `key`: the answer's text, or why there is none (R4 to R8). Apple's
+/// model writes on this Mac; a server gets R4's or R5's POST, reached directly on this computer or the user's own network.
+func ask(_ request: EngineRequest, _ snapshot: EngineSnapshot, key: String?, config: SummaryConfig, limits: EngineLimits,
+         send: EngineSend) async -> Result<String, SummaryProblem> {
+    switch snapshot {
+    case .apple(let model):
+        return await model.answer(system: request.system, user: request.user).mapError { .model($0) }
+    case .server(_, let engine, let base, let model, let host, _, _):
+        let wire = wireRequest(request, engine: engine, base: base, model: model, key: key, config: config)
+        guard let url = URL(string: wire.url) else { return .failure(.url(.invalid)) }
+        switch await send(url, wire.headers, wire.body, limits, isLocalHost(host)) {
+        case .failure(let error): return .failure(.send(error))
+        case .success(let answer):
+            let answered = engineAnswer(status: answer.status, body: answer.body, engine: engine, key: key, detailChars: config.detailChars)
+                .mapError { SummaryProblem.engine($0.failure, detail: $0.detail) }
+            // R6, R9: an answer that holds the whole key is refused, never rewritten, so Check never shows it and no file keeps it.
+            if case .success(let text) = answered, let key, !key.isEmpty, text.contains(key) { return .failure(.keyInAnswer) }
+            return answered
+        }
+    }
+}
+
+/// An engine's name as Settings lists it.
+func engineName(_ id: String) -> String {
+    switch id {
+    case SummaryEngines.apple: S.summaryEngineApple()
+    case "anthropic": S.summaryEngineAnthropic()
+    case "openai": S.summaryEngineOpenai()
+    case "litellm": S.summaryEngineLitellm()
+    case "llamacpp": S.summaryEngineLlamacpp()
+    case "ollama": S.summaryEngineOllama()
+    case "lmstudio": S.summaryEngineLmstudio()
+    default: S.summaryEngineCustom()
+    }
+}

@@ -422,3 +422,24 @@ final class FlushGate: @unchecked Sendable {
     let saved = try JSONDecoder().decode(MacSettings.self, from: Data(contentsOf: dir.root.appending(path: "settings.json")))
     #expect(!saved.recordCallSound && !runtime.appSettings.value.recordCallSound && !runtime.recording.recordsCallSound() && !quitMustWait(runtime))
 }
+
+// The engine, each engine's address and AI, and the default template round-trip; a file without them reads with none, and
+// one that holds them in another shape reads as none, never set aside.
+// spec: summary R12 R20
+@MainActor @Test func theSummarySettingsRoundTripAndAnOlderFileReads() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "settings.json")
+    try Data(#"{"launchAtLoginRegistered": true, "version": 1}"#.utf8).write(to: file)
+    let older = AppSettings(dir: dir)
+    #expect(older.value.summaryEngine == nil && older.value.summaryEngines.isEmpty && older.value.summaryTemplate == nil)
+    try await older.update {
+        $0.summaryEngine = "ollama"; $0.summaryTemplate = "custom-2"
+        $0.summaryEngines = ["ollama": EngineSetting(baseUrl: "http://localhost:11434/v1", model: "llama3"), "anthropic": EngineSetting(model: "claude-opus-5-5")]
+    }
+    let again = AppSettings(dir: dir).value
+    #expect(again == older.value && again.summaryEngines["anthropic"]?.baseUrl == nil && again.launchAtLoginRegistered)
+    try Data(#"{"version": 1, "launchAtLoginRegistered": false, "summaryEngine": 7, "summaryEngines": "x", "summaryTemplate": ["general"]}"#.utf8).write(to: file)
+    let odd = AppSettings(dir: dir).value
+    #expect(odd.summaryEngine == nil && odd.summaryEngines.isEmpty && odd.summaryTemplate == nil)
+    #expect(!FileManager.default.fileExists(atPath: file.path + ".bad"))
+}
