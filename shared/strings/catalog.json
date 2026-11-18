@@ -4847,6 +4847,14 @@
         "mac"
       ]
     },
+    "summary.task-mac": {
+      "en": "Task",
+      "ru": "Задача",
+      "es": "Tarea",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.unsaved-mac": {
       "en": "Delia couldn't save My notes, so no summary was written.",
       "ru": "Delia не удалось сохранить «Мои заметки», поэтому резюме не написано.",

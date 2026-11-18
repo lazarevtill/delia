@@ -41,20 +41,18 @@ struct NotePage: View {
                     PlayerBar(runtime: runtime, note: note)
                     capture(note)
                     transcription(note)
-                    Text(S.notesMyNotes()).font(.headline)
-                    TextEditor(text: editorText(note.header.id))
-                        .font(.body).scrollContentBackground(.hidden).padding(6)
-                        .background(hexColor(tokens.surface), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay { if contrast == .increased { RoundedRectangle(cornerRadius: 8).stroke(hexColor(tokens.text)) } }
-                        .overlay(alignment: .topLeading) {
-                            if text.isEmpty { Text(S.noteMyNotesPlaceholder()).foregroundStyle(.tertiary).padding(11).allowsHitTesting(false).accessibilityHidden(true) }
+                    if summaryShown(note, myNotes: text), summaryNeedsRoom(runtime, note.header.id) {
+                        // A summary, a run or why one wrote nothing: My notes and Summary share the column in the system's own
+                        // split, the summary's side the larger, its divider kept while the window shows notes with one.
+                        VSplitView {
+                            myNotes(note, tokens: tokens).padding(.bottom, 10).frame(minHeight: 110, maxHeight: .infinity)
+                                .background(SplitStart(first: 170))
+                            SummaryView(runtime: runtime, note: note, roomy: true).id(note.header.id).padding(.top, 10)
+                                .frame(minHeight: 240, maxHeight: .infinity)
                         }
-                        .focused($editing)
-                        .accessibilityLabel(S.notesMyNotes())
-                    if runtime.saver.failed.contains(note.header.id) { Text(S.noteSaveFailed()).font(.caption) }
-                    if !runtime.ui.noteMessage.isEmpty { Text(runtime.ui.noteMessage).font(.caption) }
-                    if summaryShown(note, myNotes: text) {
-                        SummaryView(runtime: runtime, note: note, room: geometry.size.height / 2).id(note.header.id)
+                    } else {
+                        myNotes(note, tokens: tokens)
+                        if summaryShown(note, myNotes: text) { SummaryView(runtime: runtime, note: note, roomy: false).id(note.header.id) }
                     }
                     if narrow && runtime.ui.showTranscript { transcript(note).frame(minHeight: 200) }
                 }
@@ -109,6 +107,23 @@ struct NotePage: View {
         }
     }
 
+    /// My notes: its heading, the editor, which takes the height it is given, and what its last save or action ran into.
+    @ViewBuilder private func myNotes(_ note: StoredNote, tokens: BrandColours.Mode) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(S.notesMyNotes()).font(.headline).accessibilityAddTraits(.isHeader)
+            TextEditor(text: editorText(note.header.id))
+                .font(.body).scrollContentBackground(.hidden).padding(6)
+                .background(hexColor(tokens.surface), in: RoundedRectangle(cornerRadius: 8))
+                .overlay { if contrast == .increased { RoundedRectangle(cornerRadius: 8).stroke(hexColor(tokens.text)) } }
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty { Text(S.noteMyNotesPlaceholder()).foregroundStyle(.tertiary).padding(11).allowsHitTesting(false).accessibilityHidden(true) }
+                }
+                .focused($editing)
+                .accessibilityLabel(S.notesMyNotes())
+            if runtime.saver.failed.contains(note.header.id) { Text(S.noteSaveFailed()).font(.caption) }
+            if !runtime.ui.noteMessage.isEmpty { Text(runtime.ui.noteMessage).font(.caption) }
+        }
+    }
     /// The note whose recording the player loads: a ready note that was recorded, while its audio is kept.
     private func playerKey(_ note: StoredNote) -> String? {
         note.header.status == .ready && !isDraft(note.header) && runtime.transcription.availability[note.header.id] == true ? note.header.id : nil
@@ -192,6 +207,27 @@ struct NotePage: View {
         Task {
             do { try await work(); runtime.ui.noteMessage = "" }
             catch { appLog.error("note-action-failed \((error as NSError).code, privacy: .public)"); runtime.ui.noteMessage = actionFailureText(error) }
+        }
+    }
+}
+
+/// Puts the divider of the split it is in `first` points from the split's top, once the split has its height, so the side
+/// after it starts the larger; from then on the divider is where the user leaves it, while that split shows.
+private struct SplitStart: NSViewRepresentable {
+    let first: CGFloat
+    func makeNSView(context: Context) -> NSView { Probe(first: first) }
+    func updateNSView(_ view: NSView, context: Context) {}
+    final class Probe: NSView {
+        let first: CGFloat
+        private var placed = false
+        init(first: CGFloat) { self.first = first; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { nil }
+        override func layout() {
+            super.layout()
+            guard !placed, let split = sequence(first: superview, next: { $0?.superview }).lazy.compactMap({ $0 as? NSSplitView }).first,
+                  split.bounds.height > first * 2 else { return }
+            placed = true
+            DispatchQueue.main.async { split.setPosition(self.first, ofDividerAt: 0) } // after this layout pass, never inside it
         }
     }
 }

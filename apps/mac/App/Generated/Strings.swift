@@ -2899,6 +2899,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryTaskMac() -> String {
+        let en = "Task"
+        let ru = "Задача"
+        let es = "Tarea"
+        return pick(en, ru, es)
+    }
+
     static func summaryUnsavedMac() -> String {
         let en = "Delia couldn't save My notes, so no summary was written."
         let ru = "Delia не удалось сохранить «Мои заметки», поэтому резюме не написано."

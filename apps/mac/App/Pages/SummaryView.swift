@@ -14,21 +14,26 @@ import SwiftUI
 func summaryShown(_ note: StoredNote, myNotes: String) -> Bool {
     note.header.status == .ready && (!note.body.lines.isEmpty || !whiteSpaceTrimmed(myNotes).isEmpty)
 }
+/// Summary takes the larger share of the column once it has something to read or say: a saved answer, a run going on, or
+/// why the last one wrote nothing. Before that it is its heading and Write summary under My notes.
+@MainActor func summaryNeedsRoom(_ runtime: AppRuntime, _ id: String) -> Bool {
+    if runtime.summaries.running[id] != nil || runtime.summaries.problems[id] != nil { return true }
+    guard case .file(let file)? = runtime.noteSummary.file(id) else { return false }
+    return file.summary != nil || !file.followUps.isEmpty
+}
 
 struct SummaryView: View {
     let runtime: AppRuntime
     let note: StoredNote
-    /// The most height Summary takes under its heading before it scrolls.
-    let room: CGFloat
+    /// Summary has its own side of the column: the answers scroll under the heading and Write summary, which stay.
+    let roomy: Bool
     /// R16: the template the user chose, and the saved summary's time when they chose it; nil follows the start.
     @State private var picked: (id: String, at: Int64?)?
     /// R18: a refused tick, said beside the answer it was for, by its slot.
     @State private var refusals: [String: String] = [:]
-    /// The answer whose text Copy put on the pasteboard last, by its slot; the email's draft too long for a mail link.
-    @State private var copied: String?
-    @State private var mailLong = false
-    /// What is under the heading, its own height as laid out in its scroll view.
-    @State private var height: CGFloat = 0
+    /// The answer, by its slot, and the text Copy put on the pasteboard last; the email's text too long for a mail link.
+    @State private var copied: (key: String, text: String)?
+    @State private var mailLong: String?
     @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -39,29 +44,26 @@ struct SummaryView: View {
         let run = runner.running[id]
         VStack(alignment: .leading, spacing: 8) {
             Text(S.summaryHeading()).font(.headline).accessibilityAddTraits(.isHeader)
-            // Everything under the heading scrolls, at most `room` tall and less when the page has less, so the page never
-            // runs past the window: a page that did, beside a loaded recording's player, made the window lay itself out again
-            // and again until AppKit stopped the app.
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    if read == .newer {
-                        Text(S.summaryErrorNewer()).font(.caption)
-                    } else if read != nil {
-                        controls(file, run: run)
-                    }
-                    if let file { answers(file, running: run != nil) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            if read == .newer {
+                Text(S.summaryErrorNewer()).font(.caption)
+            } else if read != nil {
+                controls(file, run: run)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(minHeight: 0, maxHeight: min(height, room))
+            // The one scroll of this side: the answers, under Write summary, which stays in view.
+            if roomy, let file {
+                ScrollView { answers(file, running: run != nil).frame(maxWidth: .infinity, alignment: .leading) }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: .infinity)
+            }
         }
+        .frame(maxHeight: roomy ? .infinity : nil, alignment: .top)
         // R16: read when the page shows the note, and again after each save or tick of its summary file.
         .task(id: runner.saved[id, default: 0]) { runtime.noteSummary.open(id) }
     }
 
-    /// The template, Write summary or the run with its Cancel, what goes where, and why the last run wrote nothing.
+    /// The template, Write summary or the run with its Cancel, what goes where, and why the last run wrote nothing. Only a
+    /// card, which shows on Summary's own side of the split, holds its text to its whole height: a text that did so in the page
+    /// itself, beside a loaded recording's player, made the window lay itself out again and again until AppKit stopped the app.
     @ViewBuilder private func controls(_ file: SummaryFile?, run: (job: SummaryJob, phase: RunPhase)?) -> some View {
         let id = note.header.id, templates = runtime.templates, engine = runtime.engines.chosen
         HStack(spacing: 10) {
@@ -81,8 +83,15 @@ struct SummaryView: View {
                     .buttonStyle(.borderedProminent)
             }
         }
-        Text(engine.onDevice ? S.summaryStaysMac() : S.summarySendsMac(engine.host ?? engine.base))
-            .font(.caption).foregroundStyle(.secondary)
+        // While a run goes on, where it was sent at the click: a change of Settings since changes nothing of it (ruling 11).
+        Group {
+            switch runtime.summaries.taken[id] {
+            case .apple?: Text(S.summaryStaysMac())
+            case .server(_, _, _, _, let host, _, _)?: Text(S.summarySendsMac(host))
+            case nil: Text(engine.onDevice ? S.summaryStaysMac() : S.summarySendsMac(engine.host ?? engine.base))
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary)
         if case .waiting(let state)? = run?.phase {
             // Ruling 9: the run waits for Apple Intelligence, with the card of its state now; Cancel is beside "Writing…".
             card(state == .off ? S.summaryAppleOff() : S.summaryAppleDownloading(), icon: "hourglass", button: state == .off ? appleButton : nil)
@@ -101,7 +110,7 @@ struct SummaryView: View {
         let mode = runtime.mascot.colours.mode(scheme)
         return HStack(spacing: 12) {
             Image(systemName: icon).foregroundStyle(hexColor(mode.recording)).accessibilityHidden(true)
-            Text(text).frame(maxWidth: .infinity, alignment: .leading)
+            Text(text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             if let button { Button(button.label, action: button.action) }
         }
         .padding(12)
@@ -110,58 +119,69 @@ struct SummaryView: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// The summary, the follow-ups' buttons, and their answers, each with Copy.
-    @ViewBuilder private func answers(_ file: SummaryFile, running: Bool) -> some View {
-        let id = note.header.id
-        VStack(alignment: .leading, spacing: 12) {
+    /// The summary, the follow-ups' buttons, and their answers, each with Copy: one lazy stack of rows, so an answer of any
+    /// length builds only the rows in view.
+    private func answers(_ file: SummaryFile, running: Bool) -> some View {
+        let id = note.header.id, kinds = runtime.engines.config.prompt.followUps.map(\.id)
+        return LazyVStack(alignment: .leading, spacing: 0) {
             if let summary = file.summary {
                 answer(summary, slot: .summary, key: "summary", title: nil)
                 // R15: each follow-up takes the summary with it.
                 HStack {
-                    ForEach(runtime.engines.config.prompt.followUps.map(\.id), id: \.self) { kind in
+                    ForEach(kinds, id: \.self) { kind in
                         Button(followUpName(kind)) { runtime.summaries.followUp(id, kind) }.disabled(running)
                     }
                 }
+                .padding(.vertical, 12)
             }
-            ForEach(runtime.engines.config.prompt.followUps.map(\.id), id: \.self) { kind in
-                if let saved = file.followUps[kind] { answer(saved, slot: .followUp(kind), key: kind, title: followUpName(kind)) }
+            ForEach(kinds, id: \.self) { kind in
+                if let saved = file.followUps[kind] {
+                    answer(saved, slot: .followUp(kind), key: kind, title: followUpName(kind))
+                    Color.clear.frame(height: 12)
+                }
             }
         }
         .padding(.bottom, 4)
     }
-    /// One answer: its title, its text, Copy, and for the email Open in mail app; a refused tick under it.
-    private func answer(_ saved: SummaryAnswer, slot: SummarySlot, key: String, title: String?) -> some View {
-        let id = note.header.id, mode = runtime.mascot.colours.mode(scheme)
-        return VStack(alignment: .leading, spacing: 8) {
-            if let title { Text(title).font(.subheadline.bold()).accessibilityAddTraits(.isHeader) }
-            AnswerText(text: saved.text, tick: { task, checked in
+    /// One answer on the note's surface: its title, its rows, Copy, and for the email Open in mail app; a refused tick under
+    /// it. What Copy and Open in mail app said holds for the text they took, and goes once the answer is written again or
+    /// ticked.
+    @ViewBuilder private func answer(_ saved: SummaryAnswer, slot: SummarySlot, key: String, title: String?) -> some View {
+        let id = note.header.id, summaries = runtime.summaries, work = runtime.settingsWork
+        Group {
+            if let title { Text(title).font(.subheadline.bold()).accessibilityAddTraits(.isHeader) } else { Color.clear.frame(height: 0) }
+        }
+        .padding(.top, 12).card(.top, runtime.mascot.colours.mode(scheme))
+        ForEach(runtime.noteSummary.rows(saved.text)) { row in
+            AnswerRowView(row: row, tick: { task, checked in
                 refusals[key] = nil
-                Task {
-                    if let problem = await runtime.summaries.tick(id, slot: slot, createdMs: saved.createdMs, task: task, checked: checked) {
+                // Quit waits for a tick as for any other change asked for (recording R28).
+                work.run {
+                    if let problem = await summaries.tick(id, slot: slot, createdMs: saved.createdMs, task: task, checked: checked) {
                         refusals[key] = problem.words.text
                     }
                 }
             }, time: lines.isEmpty ? nil : { ms in if let line = lineForTime(ms, shown: lines) { showLine(line, of: id, shown: lines, runtime: runtime) } })
+            .padding(.vertical, 3).card(.middle, runtime.mascot.colours.mode(scheme))
+        }
+        VStack(alignment: .leading, spacing: 8) {
             if let refusal = refusals[key] { Text(refusal).font(.caption).fixedSize(horizontal: false, vertical: true) }
             HStack {
-                Button(copied == key ? S.summaryCopied() : S.summaryCopy()) { runtime.noteSummary.copy(saved.text); copied = key }
-                if key == "email" {
-                    Button(S.summaryOpenMail()) { mail(saved.text) }
+                Button(copied?.key == key && copied?.text == saved.text ? S.summaryCopied() : S.summaryCopy()) {
+                    runtime.noteSummary.copy(saved.text); copied = (key, saved.text)
                 }
+                if key == "email" { Button(S.summaryOpenMail()) { mail(saved.text) } }
             }
-            if key == "email", mailLong { Text(S.summaryOpenMailLong()).font(.caption).fixedSize(horizontal: false, vertical: true) }
+            if key == "email", mailLong == saved.text { Text(S.summaryOpenMailLong()).font(.caption).fixedSize(horizontal: false, vertical: true) }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(hexColor(mode.surface), in: RoundedRectangle(cornerRadius: 8))
-        .overlay { if contrast == .increased { RoundedRectangle(cornerRadius: 8).stroke(hexColor(mode.text)) } }
+        .padding(.top, 8).padding(.bottom, 12).card(.bottom, runtime.mascot.colours.mode(scheme))
     }
     /// R21: the email as a draft in the mail app, with no recipient until the Mac reads a call's people; a text too long for a
     /// mail link goes on the pasteboard whole, and the page says so. Only a `mailto:` link within the limit is opened.
     private func mail(_ text: String) {
         let limits = runtime.engines.config.mailto
         let draft = mailDraft(text, people: [], subjectLabels: limits.subjectLabels, maxChars: limits.maxChars)
-        mailLong = draft.cut
+        mailLong = draft.cut ? text : nil
         if draft.cut { runtime.noteSummary.copy(text) }
         guard draft.url.hasPrefix("mailto:"), draft.url.utf8.count <= limits.maxChars, let url = URL(string: draft.url) else { return }
         runtime.noteSummary.openLink(url)
@@ -205,5 +225,17 @@ func followUpName(_ id: String) -> String {
     case "actions": S.summaryFollowUpActions()
     case "email": S.summaryFollowUpEmail()
     default: id
+    }
+}
+
+/// Where a row stands in an answer's card on the note's surface: its first, one between, or its last.
+enum CardPlace { case top, middle, bottom }
+extension View {
+    /// The answer's card drawn row by row, so a lazy stack can hold its rows: rounded at its top and its bottom only.
+    func card(_ place: CardPlace, _ mode: BrandColours.Mode) -> some View {
+        let top: CGFloat = place == .top ? 8 : 0, bottom: CGFloat = place == .bottom ? 8 : 0
+        return padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(hexColor(mode.surface), in: UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
+                                                                        bottomTrailingRadius: bottom, topTrailingRadius: top))
     }
 }

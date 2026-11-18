@@ -29,13 +29,15 @@ private func writer() -> FakeTextModel {
     })
 }
 
-/// SummaryView for note `id` as it is saved, in a window of the test process, off screen, once its file is read.
-@MainActor private func page(_ runtime: AppRuntime, _ id: String) async throws -> NSWindow {
+/// SummaryView for note `id` as it is saved, in a window of the test process `height` tall, off screen, once its file is read.
+/// Its answers are a lazy stack: a row below the window is not built.
+@MainActor private func page(_ runtime: AppRuntime, _ id: String, height: CGFloat = 900) async throws -> NSWindow {
     let note = try await runtime.recording.store.load(id)
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: height), styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
-    window.contentView = NSHostingView(rootView: SummaryView(runtime: runtime, note: note, room: 700).padding().frame(width: 640, alignment: .topLeading))
+    window.contentView = NSHostingView(rootView: SummaryView(runtime: runtime, note: note, roomy: true).padding()
+        .frame(width: 640, height: height - 20, alignment: .topLeading))
     window.setFrameOrigin(NSPoint(x: -4000, y: 0))
     window.orderFrontRegardless() // a window of the test process, off screen; no input
     NSApp.finishLaunching(); askOwnAccessibility()
@@ -211,10 +213,9 @@ extension FocusedPageTests {
         let all = accessibilityNodes(window)
         #expect(UIRunCheckRules.shows(all, "See <b>this</b>, [the plan](https://example.com/plan) and ![a chart](https://example.com/chart.png)."))
         #expect(!all.contains { $0.role == "AXLink" || $0.role == "AXImage" && !$0.label.isEmpty })
-        #expect(nodes(window, role: "AXCheckBox").map(\.label) == ["Book the venue", "Send the draft"])
-        let times = [S.summaryTimeShow("0:01"), S.summaryTimeShow("0:00")]
-        #expect(Set(nodes(window, role: "AXButton").map(\.label))
-                == Set(times + [S.summaryRewrite(), S.summaryCopy(), S.summaryFollowUpActions(), S.summaryFollowUpEmail()]))
+        #expect(nodes(window, role: "AXCheckBox").map(\.label) == ["Book the venue (0:01)", "Send the draft (0:00)"])
+        #expect(Set(nodes(window, role: "AXButton").map(\.label)) == [S.summaryRewrite(), S.summaryCopy(), S.summaryFollowUpActions(), S.summaryFollowUpEmail()],
+                "a time is its text's own action, never a control of its own")
         #expect(all.filter { $0.label == "We ship on Friday. Anna books the venue." || $0.value == "We ship on Friday. Anna books the venue." }
             .allSatisfy { $0.identifier.hasPrefix("external.") }, "the answer's text is not Delia's own words")
     }
@@ -226,7 +227,7 @@ extension FocusedPageTests {
         let runtime = try summaryRuntime(dir, model: writer()), id = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."])
         let window = try await page(runtime, id); defer { window.close() }
         try await write(runtime, window, id)
-        #expect(pressAccessibilityElement(window, label: "Book the venue"))
+        #expect(pressAccessibilityElement(window, label: "Book the venue (0:01)"))
         let ticked = summaryText.replacingOccurrences(of: "- [ ] Book the venue", with: "- [x] Book the venue")
         try await waitUntil { (try? Data(contentsOf: runtime.recording.store.folder(id).appending(path: "summary.json"))).flatMap(SummaryFile.parse)?.summary?.text == ticked }
         try await waitUntil { nodes(window, role: "AXCheckBox").map(\.value) == ["1", "1"] }
@@ -247,7 +248,7 @@ extension FocusedPageTests {
         again.summary?.createdMs += 1
         let bytes = try #require(again.encoded())
         try bytes.write(to: file)
-        #expect(pressAccessibilityElement(window, label: "Book the venue"))
+        #expect(pressAccessibilityElement(window, label: "Book the venue (0:01)"))
         try await waitUntil { shows(window, S.summaryErrorAnswerChangedMac()) }
         #expect(try Data(contentsOf: file) == bytes && runtime.summaries.problems[id] == nil)
         #expect(nodes(window, role: "AXCheckBox").map(\.value) == ["0", "1"], "the box shows what is saved")
@@ -262,7 +263,7 @@ extension FocusedPageTests {
         try await write(runtime, window, id)
         let before = try Data(contentsOf: store.folder(id).appending(path: "summary.json"))
         runtime.ui.showTranscript = false
-        #expect(pressAccessibilityElement(window, label: S.summaryTimeShow("0:01")))
+        #expect(performAccessibilityAction(window, label: "Book the venue (0:01)", action: S.summaryTimeShow("0:01")))
         #expect(runtime.ui.shownLine?.note == id && runtime.ui.shownLine?.line == "l1" && runtime.ui.showTranscript)
         #expect(runtime.viewport.anchors[id] == ViewportAnchor(timeMs: 1000, offset: 0), "the transcript opens at the line")
         try await Task.sleep(for: .milliseconds(100))
@@ -301,9 +302,9 @@ extension FocusedPageTests {
             try await waitUntil { runtime.viewport.noteID == id && shows(window, S.summaryWrite()) }
             if id == kept { try await waitUntil { runtime.player.noteID == kept && runtime.player.player != nil } }
             #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
-            try await waitUntil { shows(window, S.summaryTimeShow("0:01")) }
+            try await waitUntil { shows(window, "Book the venue (0:01)") }
             let restores = runtime.viewport.restoreGeneration
-            #expect(pressAccessibilityElement(window, label: S.summaryTimeShow("0:01")))
+            #expect(performAccessibilityAction(window, label: "Book the venue (0:01)", action: S.summaryTimeShow("0:01")))
             #expect(runtime.viewport.restoreGeneration == restores + 1 && runtime.ui.shownLine?.note == id && runtime.ui.shownLine?.line == "l1")
             #expect(started == 1, "played from the line only while the recording is loaded")
         }
@@ -318,7 +319,7 @@ extension FocusedPageTests {
             .success(system.contains("follow-up email") ? (long.value ? emailText + String(repeating: " More.", count: 500) : emailText) : summaryText)
         })
         let runtime = try summaryRuntime(dir, model: model), id = try await readySummaryNote(runtime)
-        let window = try await page(runtime, id); defer { window.close() }
+        let window = try await page(runtime, id, height: 2600); defer { window.close() } // the long email whole, with its buttons
         try await write(runtime, window, id)
         #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
         try await waitUntil { shows(window, S.summaryOpenMail()) }
@@ -384,18 +385,186 @@ extension FocusedPageTests {
         #expect(summary.file(second) == .file(SummaryFile()) && summary.file(first) == nil && summary.read?.id == second)
     }
 
+    // spec: summary R16 playback R2: in the main window, 900 points tall, a note whose recording is loaded and which has a summary
+    // and a problem's card gives Summary the larger side of the column, with one scroll for its answers, and the window lays
+    // itself out once: with the player beside a row of fixed height, a page that ran past the window once made AppKit lay it
+    // out again and again until it stopped the app
+    @Test(.timeLimit(.minutes(1))) func aSummaryBesideALoadedRecordingTakesTheLargerSide() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let calls = Shared(0)
+        let model = FakeTextModel(reply: { _, _ in
+            calls.value += 1
+            return calls.value == 1 ? .success(summaryText) : .failure(.unsupportedLanguage)
+        })
+        let runtime = try summaryRuntime(dir, model: model), store = runtime.recording.store
+        runtime.player.start = { _ in } // nothing is heard
+        runtime.appSettings.keep { $0.welcomed = true } // the window opens on its pages, not the welcome screen
+        var note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-18 09:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 9000
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = (0..<8).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "Line \($0).") }
+        note.body.myNotes = "Beta on Thursday\nAnna drafts the email\nPricing: one plan"
+        note = try await store.save(note)
+        let id = note.header.id
+        try writeWav(Array(repeating: 0, count: 8 * sampleRate), to: store.folder(id).appending(path: CaptureSource.microphone.file))
+        await runtime.library.reload()
+        await runtime.library.select(id)
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+        window.setContentSize(NSSize(width: 1100, height: 900))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless() // off screen; no input
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func turns() async throws {
+            for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
+        }
+        // No summary yet: My notes fills the column, with Write summary under it, beside the player.
+        try await waitUntil { runtime.player.noteID == id && runtime.player.player != nil && shows(window, S.summaryWrite()) }
+        try await turns()
+        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+        try await waitUntil { runtime.summaries.saved[id] == 1 && shows(window, "We ship on Friday. Anna books the venue.") }
+        #expect(pressAccessibilityElement(window, label: S.summaryRewrite())) // refused: a card over the summary
+        try await waitUntil { shows(window, S.summaryAppleLanguage()) && shows(window, "We ship on Friday. Anna books the venue.") }
+        try await turns()
+        func top(_ label: String) -> CGFloat? {
+            var frame: CGRect?
+            _ = accessibilityNodes(window, stop: { node, object in
+                guard node.role == "AXHeading", node.label == label else { return false }
+                frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue; return true
+            })
+            return frame?.maxY
+        }
+        let summary = try #require(top(S.summaryHeading())), notes = try #require(top(S.notesMyNotes()))
+        let bottom = window.frame.minY, column = window.contentLayoutRect.height
+        #expect(summary - bottom >= column * 0.45, "Summary's side: \(summary - bottom) of \(column)")
+        #expect(notes - summary >= 100, "My notes keeps room to type: \(notes - summary)")
+        // One scroll for the answers: no scroll area holds the one they are in.
+        let all = accessibilityNodes(window)
+        let answer = try #require(all.firstIndex { $0.label == "We ship on Friday. Anna books the venue." })
+        var depth = all[answer].depth, scrolls = 0
+        for node in all[..<answer].reversed() where node.depth < depth {
+            depth = node.depth
+            if node.role == "AXScrollArea" { scrolls += 1 }
+        }
+        #expect(scrolls == 1)
+    }
+
+    // spec: summary R18 recording R28: a tick is a change Quit waits for, from the click until it is saved
+    @Test(.timeLimit(.minutes(1))) func aTickIsAChangeQuitWaitsFor() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let holding = Shared(false), held = Shared(false)
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false, noteWrite: { data, url in
+            if holding.value, url.lastPathComponent == "summary.json" {
+                held.value = true
+                while holding.value { Thread.sleep(forTimeInterval: 0.005) }
+            }
+            try writeAtomic(data, to: url)
+        }, textModel: writer())
+        let id = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."])
+        let window = try await page(runtime, id); defer { window.close() }
+        try await write(runtime, window, id)
+        holding.value = true
+        #expect(pressAccessibilityElement(window, label: "Book the venue (0:01)"))
+        #expect(quitMustWait(runtime), "the tick is asked for at the click")
+        try await waitUntil { held.value }
+        #expect(quitMustWait(runtime), "and is still being saved")
+        holding.value = false
+        await runtime.settingsWork.settle()
+        #expect(!quitMustWait(runtime))
+    }
+
+    // spec: summary R14 R16: while a run goes on, the line under Write summary says where that run was sent at the click, also
+    // once Settings chose another engine, until the run ends
+    @Test(.timeLimit(.minutes(1))) func whileARunGoesOnTheLineSaysWhereItWasSent() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), id = try await readySummaryNote(runtime)
+        #expect(await runtime.engines.choose("ollama"))
+        let window = try await page(runtime, id); defer { window.close() }
+        engine.hold()
+        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+        try await waitUntil { runtime.summaries.running[id] != nil && shows(window, S.summarySendsMac("localhost")) }
+        #expect(await runtime.engines.choose("apple"))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(shows(window, S.summarySendsMac("localhost")) && !shows(window, S.summaryStaysMac()), "the run's own engine")
+        engine.release()
+        try await waitUntil { runtime.summaries.running[id] == nil && shows(window, S.summaryStaysMac()) }
+    }
+
+    // spec: summary R16: an answer of 100,000 lines is read once, off the page's drawing, and the page builds only the rows
+    // in view
+    @Test(.timeLimit(.minutes(1))) func aHundredThousandLineAnswerBuildsOnlyTheRowsInView() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let long = String(repeating: "- a\n", count: 100_000)
+        let runtime = try summaryRuntime(dir, model: FakeTextModel(reply: { _, _ in .success(long) })), id = try await readySummaryNote(runtime)
+        let window = try await page(runtime, id); defer { window.close() }
+        let start = ContinuousClock.now
+        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
+        try await waitUntil { shows(window, S.summaryRewrite()) && accessibilityNodes(window).contains { $0.label == "a" } }
+        #expect(ContinuousClock.now - start < .seconds(5))
+        let built = accessibilityNodes(window).filter { $0.label == "a" }.count
+        #expect(built > 0 && built < 1000, "\(built) rows built")
+    }
+
+    // spec: summary R22: a paragraph of many times wraps inside the page, each time its own action; a link of another scheme
+    // is no time
+    @Test(.timeLimit(.minutes(1))) func aParagraphOfManyTimesWraps() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let times = (0..<30).map { "(0:\(String(format: "%02d", $0)))" }.joined(separator: " and ")
+        let runtime = try summaryRuntime(dir, model: FakeTextModel(reply: { _, _ in .success("Said at " + times + ".") }))
+        let id = try await readySummaryNote(runtime, lines: (0..<30).map { "Line \($0)." })
+        let window = try await page(runtime, id); defer { window.close() }
+        try await write(runtime, window, id)
+        var frame: CGRect?
+        _ = accessibilityNodes(window, stop: { node, object in
+            guard node.label.hasPrefix("Said at") else { return false }
+            frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue; return true
+        })
+        let text = try #require(frame)
+        #expect(text.maxX <= window.frame.maxX && text.height > 40, "wrapped within the page: \(text)")
+        #expect(performAccessibilityAction(window, label: "Said at (0:00) and", action: S.summaryTimeShow("0:29")) == false, "the label is the whole text")
+        let label = try #require(accessibilityNodes(window).first { $0.label.hasPrefix("Said at") }?.label)
+        #expect(performAccessibilityAction(window, label: label, action: S.summaryTimeShow("0:29")))
+        #expect(runtime.ui.shownLine?.line == "l29")
+        let link = try #require(timeLink(42_000)), other = try #require(URL(string: "https://example.com/(0:42)"))
+        #expect(timeMs(link) == 42_000 && timeMs(other) == nil)
+    }
+
+    // spec: summary R18: a task's box is labelled with its whole text, its times too, and with a word of its own when its text
+    // is empty
+    @Test(.timeLimit(.minutes(1))) func aTasksLabelIsItsWholeTextWithItsTimes() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: FakeTextModel(reply: { _, _ in .success("- [ ] (0:01)\n- [ ] ** **") }))
+        let id = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."])
+        let window = try await page(runtime, id); defer { window.close() }
+        try await write(runtime, window, id)
+        #expect(nodes(window, role: "AXCheckBox").map(\.label) == ["(0:01)", S.summaryTaskMac()])
+    }
+
+    // spec: summary R16 R18: Copied goes once the answer it copied changes, a tick included
+    @Test(.timeLimit(.minutes(1))) func copiedGoesOnceTheAnswerChanges() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir, model: writer()), id = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."])
+        let window = try await page(runtime, id); defer { window.close() }
+        try await write(runtime, window, id)
+        #expect(pressAccessibilityElement(window, label: S.summaryCopy()))
+        try await waitUntil { shows(window, S.summaryCopied()) }
+        #expect(pressAccessibilityElement(window, label: "Book the venue (0:01)"))
+        try await waitUntil { runtime.summaries.saved[id] == 2 && nodes(window, role: "AXCheckBox").first?.value == "1" }
+        #expect(!shows(window, S.summaryCopied()) && shows(window, S.summaryCopy()))
+    }
+
     // spec: summary R16 R21: every control of Summary has a label VoiceOver reads
     @Test(.timeLimit(.minutes(1))) func everyControlHasALabel() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir, model: writer()), id = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."])
-        let window = try await page(runtime, id); defer { window.close() }
+        let window = try await page(runtime, id, height: 1400); defer { window.close() }
         try await write(runtime, window, id)
         #expect(pressAccessibilityElement(window, label: S.summaryFollowUpActions()))
         try await waitUntil { runtime.summaries.saved[id] == 2 && shows(window, S.summaryFollowUpActions()) }
         #expect(pressAccessibilityElement(window, label: S.summaryFollowUpEmail()))
         try await waitUntil { runtime.summaries.saved[id] == 3 && shows(window, S.summaryOpenMail()) }
         let controls = ["AXButton", "AXCheckBox", "AXPopUpButton"].flatMap { nodes(window, role: $0) }
-        #expect(controls.count >= 12)
+        #expect(controls.count >= 11, "the template, Write again, three Copy, two follow-ups, Open in mail app, three boxes")
         #expect(controls.allSatisfy { !$0.label.isEmpty }, "\(controls.filter { $0.label.isEmpty }.map(\.line))")
     }
 }

@@ -20,6 +20,8 @@ enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: 
 @MainActor @Observable final class SummaryRunner {
     /// The runs going on, by note.
     private(set) var running: [String: (job: SummaryJob, phase: RunPhase)] = [:]
+    /// The engine each run took at the click, while it goes on, so the page says where it was sent (ruling 11).
+    private(set) var taken: [String: EngineSnapshot] = [:]
     /// Why a note's last run wrote nothing, until its next run starts.
     private(set) var problems: [String: SummaryProblem] = [:]
     /// Counts each save and tick of a note's summary file, so a page reads it again.
@@ -51,7 +53,7 @@ enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: 
     func cancel(_ id: String) {
         guard running[id] != nil, !saving.contains(id) else { return }
         runs[id]?.cancel()
-        runs[id] = nil; tokens[id] = nil; running[id] = nil
+        runs[id] = nil; tokens[id] = nil; running[id] = nil; taken[id] = nil
     }
     /// R18: the `task`-th task of the answer in `slot` ticked or not, only while that answer is the one written at
     /// `createdMs`; the page shows a refusal beside that answer.
@@ -76,11 +78,11 @@ enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: 
         }
         guard let instructions else { failed(id, .template); return nil }
         let edits = saver.gate.count(id), token = UUID(), begun = ContinuousClock.now
-        running[id] = (job, .writing(part: 1, of: 1)); tokens[id] = token
+        running[id] = (job, .writing(part: 1, of: 1)); tokens[id] = token; taken[id] = snapshot
         runs[id] = Task {
             let problem = await self.run(id, job, snapshot, instructions, edits: edits, token)
             guard self.tokens[id] == token else { return } // cancelled: the next run is not this one's
-            self.runs[id] = nil; self.tokens[id] = nil; self.running[id] = nil
+            self.runs[id] = nil; self.tokens[id] = nil; self.running[id] = nil; self.taken[id] = nil
             if let problem { self.failed(id, problem) }
             let took = ContinuousClock.now - begun
             appLog.info("summary-run-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000, privacy: .public)")
