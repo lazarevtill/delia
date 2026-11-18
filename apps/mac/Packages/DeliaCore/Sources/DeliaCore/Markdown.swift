@@ -18,6 +18,12 @@ public func clockText(_ ms: Int64) -> String {
     return s >= 3600 ? String(format: "%lld:%02lld:%02lld", s / 3600, s % 3600 / 60, s % 60) : String(format: "%lld:%02lld", s / 60, s % 60)
 }
 
+/// A call's length in whole minutes, rounded, at least one, as the export and the webhook give it (note R4, webhook R2).
+/// Int128: a hand-edited note can hold any two Int64 times, and their difference must not trap.
+public func callMinutes(startMs: Int64, endMs: Int64?) -> Int {
+    Int(max(1, (Int128(endMs ?? startMs) - Int128(startMs) + 30000) / 60000))
+}
+
 // spec: note R4
 // The rule works on Unicode scalars, not Characters: "\r\n" is one Character, and a space carrying a combining mark
 // is a whitespace Character but not a White_Space scalar. The lines the user highlighted, each by its id and start with its
@@ -26,9 +32,7 @@ public func clockText(_ ms: Int64) -> String {
 public func markdownExport(title: String, startLocal: String, startMs: Int64, endMs: Int64?, myNotes: String,
                            speakers: [NoteSpeaker], lines: [NoteLine], labels: ExportLabels, marks: [Mark] = []) -> String {
     var out = "# " + title + "\n\n"
-    // Int128: a hand-edited note can hold any two Int64 times, and their difference must not trap.
-    let minutes = max(1, (Int128(endMs ?? startMs) - Int128(startMs) + 30000) / 60000)
-    out += "_" + startLocal + " · " + String(minutes) + " " + labels.minutes + "_"
+    out += "_" + startLocal + " · " + String(callMinutes(startMs: startMs, endMs: endMs)) + " " + labels.minutes + "_"
     if !speakers.isEmpty { out += "\n\n_" + speakers.map(\.name).joined(separator: ", ") + "_" }
     out += "\n"
     // My notes from the start of their first line with text, so its indent stays; blank lines around them are dropped.

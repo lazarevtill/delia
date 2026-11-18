@@ -8,7 +8,8 @@ import Testing
 @testable import DeliaNet
 
 private let checkout=(0..<7).reduce(URL(filePath:#filePath)) {p,_ in p.deletingLastPathComponent()}
-private struct Loopback {
+/// Shared with the webhook's tests.
+struct Loopback {
     let root:URL,process:Process,origin:URL
     init() async throws {
         root=FileManager.default.temporaryDirectory.appending(path:UUID().uuidString)

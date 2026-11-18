@@ -232,13 +232,20 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         try await settle(20)
         return []
     })
+    // Send to webhook's question (webhook R4), with an address the test runtime keeps in memory, never the Keychain.
+    #expect(await rest.webhook.save("https://hooks.zapier.com/hooks/catch/1/abc/"))
+    try await shoot(window(rest), "11g-note-webhook", to: folder, before: { rest.webhook.asked = first.id }, act: { w in
+        try await settle(20)
+        return [w.attachedSheet].compactMap { $0 }
+    })
+    rest.webhook.asked = nil
     // Two lines highlighted, one with a comment (marks R2, R3): their stars, and Highlights under the transcript.
     let shown = try #require(rest.library.selected)
     rest.marks.toggle(shown.header.id, shown.body.lines[1]); rest.marks.toggle(shown.header.id, shown.body.lines[4])
     rest.marks.type(shown.header.id, shown.body.lines[4], Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "Спросить Анну про тариф" : "Ask Anna about one plan")
     rest.marks.save(shown.header.id, shown.body.lines[4], saved: nil)
     await rest.settingsWork.settle()
-    try await shoot(window(rest), "11g-note-highlights", to: folder)
+    try await shoot(window(rest), "11h-note-highlights", to: folder)
     // Collections (collections R1, R2, R5): two, one with a title rule, and the note shown moved into it: its Collection, Notes
     // filtered to it, and below, Settings' section.
     let russian = Locale.preferredLanguages.first?.hasPrefix("ru") == true
@@ -246,7 +253,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.collections.change(.rules(id: "collection-2", rules: [CollectionRule(kind: "title", text: "planning")]))
     rest.collections.change(.move(note: shown.header.id, collection: "collection-2"))
     await rest.settingsWork.settle()
-    try await shoot(window(rest), "11h-note-collection", to: folder)
+    try await shoot(window(rest), "11i-note-collection", to: folder)
     rest.search.collection = "collection-2"; rest.library.selection = .page(.notes)
     try await shoot(window(rest), "10d-notes-collection", to: folder)
     rest.search.collection = nil

@@ -24,6 +24,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let library: NotesLibrary
     /// The Notes list's search and day filter (search R1, R2).
     let search: NoteSearch
+    /// The webhook: its host, Settings' section and the note page's Send (webhook R1 to R4).
+    let webhook: WebhookController
     let feed: RecordingFeed
     let ui = UIState()
     /// The settings changes, and the highlights and collections changes, Quit waits for.
@@ -61,13 +63,13 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     private(set) lazy var hotKeys = HotKey.Registry { [unowned self] in toggleRecording(self, library) }
     private var observations: [Observed] = []
     private init(gate: SingleInstance, setup: SetupController, permissions: PermissionController, recording: RecordingController,
-                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, search: NoteSearch, feed: RecordingFeed,
+                 mascot: MascotResources, transcription: TranscriptionApp, library: NotesLibrary, search: NoteSearch, webhook: WebhookController, feed: RecordingFeed,
                  saver: NoteSaver, liveVisibility: LiveVisibility, timings: AppTimings, island: IslandController,
                  appSettings: AppSettings, shortcuts: ShortcutsConfig, retention: RetentionChoices, microphones: MicrophoneList, login: LaunchAtLogin,
                  detection: MeetingDetection, fillerWords: [String], insightLimits: InsightLimits, player: NotePlayer, markLimits: MarkLimits,
                  settingsWork: SettingsWork, collections: NoteCollections, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
-        self.transcription = transcription; self.library = library; self.search = search; self.feed = feed
+        self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island
         self.appSettings = appSettings; self.shortcuts = shortcuts; self.retention = retention; self.microphones = microphones; self.login = login
         self.detection = detection; self.fillerWords = fillerWords; self.insightLimits = insightLimits; self.player = player
@@ -141,6 +143,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) })
             let timings: AppTimings = try bundled("mac-capture-checks")
             let saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
+            let webhookConfig: WebhookConfig
+            do { webhookConfig = try bundled("webhook") } catch { throw StartupFailure.checkConfiguration }
+            // A check launch never reads the user's Keychain.
+            let webhook = WebhookController(keys: candidate == nil && !synthetic ? .keychain(service: "webhook." + app.identifier) : .memory(),
+                                            settings: appSettings, config: webhookConfig, store: store, saver: saver)
+            Task { await webhook.load() }
             let liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
             // Open and Record are set by the app delegate, which shows the window.
             let microphones = MicrophoneList(limit: config.mac.microphoneChoices)
@@ -166,7 +174,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
-                              transcription: transcription, library: library, search: search, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
+                              transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
                               microphones: microphones, login: login, detection: detection, fillerWords: fillers.words,
                               insightLimits: insightLimits, player: NotePlayer(config: playback, lines: { transcription.transcript.lines }),

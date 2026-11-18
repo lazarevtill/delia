@@ -1,5 +1,6 @@
 // The Mac app's own settings file, `settings.json` in the data folder (recording R28 for its save-before-take rule).
 
+import DeliaCore
 import DeliaStore
 import Foundation
 import Observation
@@ -32,10 +33,12 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// user saves them again in Settings (recording R43). Written at once, and taken again from a set-aside file with no
     /// `settings.json` beside it, so a later launch keeps it also when that write failed.
     var retentionUnknown = false
+    /// The webhook's format, nil for JSON (webhook R1); never its address, which only the Keychain holds.
+    var webhookFormat: WebhookFormat?
     init() {}
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
-        case detectMeetings, recordMeetings, hideFillers, audioBudgetGb, keepAudioDays, retentionUnknown
+        case detectMeetings, recordMeetings, hideFillers, audioBudgetGb, keepAudioDays, retentionUnknown, webhookFormat
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -55,6 +58,8 @@ struct MacSettings: Codable, Equatable, Sendable {
         audioBudgetGb = (try? c.decodeIfPresent(Int.self, forKey: .audioBudgetGb)) ?? nil
         keepAudioDays = (try? c.decodeIfPresent(Int.self, forKey: .keepAudioDays)) ?? nil
         retentionUnknown = try c.decodeIfPresent(Bool.self, forKey: .retentionUnknown) ?? false
+        // A format this version does not know is JSON, never a file set aside.
+        webhookFormat = (try? c.decodeIfPresent(WebhookFormat.self, forKey: .webhookFormat)) ?? nil
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -73,6 +78,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(audioBudgetGb, forKey: .audioBudgetGb)
         try c.encode(keepAudioDays, forKey: .keepAudioDays)
         if retentionUnknown { try c.encode(retentionUnknown, forKey: .retentionUnknown) }
+        try c.encode(webhookFormat, forKey: .webhookFormat)
     }
 }
 
