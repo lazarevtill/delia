@@ -36,7 +36,8 @@ protocol TextModel: Sendable {
     var states: AsyncStream<TextModelState> { get }
     /// The longest user text of a request, in Unicode characters (summary R3).
     var maxRequestChars: Int { get }
-    /// The answer, trimmed, to one request seen by no other.
+    /// The answer, trimmed, to one request seen by no other. A request whose task is cancelled is `failed`, never the
+    /// text written so far.
     func answer(system: String, user: String) async -> Result<String, TextModelFailure>
 }
 

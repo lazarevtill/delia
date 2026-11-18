@@ -141,13 +141,44 @@ private func contextExceeded() -> any Error {
     stand.counts.withLock { $0 = (215, nil) }
     stand.parts.withLock { $0 = ([], contextExceeded()) }
     #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.tooLong))
+    stand.parts.withLock { $0 = ([""], contextExceeded()) } // a part with no text is not the answer begun
+    #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.tooLong))
     stand.parts.withLock { $0 = (["- Ship", "- Ship on Friday"], contextExceeded()) }
     #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.cut))
     stand.parts.withLock { $0 = (["  ", " \n "], nil) }
     #expect(await model.answer(system: "S", user: "Title: Sync") == .failure(.empty))
     stand.parts.withLock { $0 = (["\n- Ship", "\n- Ship on Friday.\n"], nil) }
     #expect(await model.answer(system: "S", user: "Title: Sync") == .success("- Ship on Friday."))
-    #expect(stand.writes.withLock { $0.count } == 6)
+    #expect(stand.writes.withLock { $0.count } == 7)
+}
+
+// A request cancelled while its answer is being written is `failed`, never the text so far as an answer, also when the
+// stream ends without an error on the cancel.
+// spec: summary R6
+@Test(.timeLimit(.minutes(1))) func anAnswerCancelledWhileWrittenIsNeverASuccess() async throws {
+    let asked = AsyncStream.makeStream(of: Void.self)
+    var operations = Stand().operations()
+    operations.write = { _, _ in
+        let first = Flag()
+        return AsyncThrowingStream<String, any Error>(unfolding: {
+            if first.raise() { return "- Ship" }
+            asked.continuation.yield()
+            try? await Task.sleep(for: .seconds(600)) // the cancel ends it early, and the stream with no error
+            return nil
+        })
+    }
+    let model = AppleTextModel(limits: try appleLimits(), operations: operations)
+    let answering = Task { await model.answer(system: "S", user: "Title: Sync") }
+    var waits = asked.stream.makeAsyncIterator()
+    _ = await waits.next() // "- Ship" came, and the model is asked for more
+    answering.cancel()
+    #expect(await answering.value == .failure(.failed))
+}
+
+/// True the first time it is raised only.
+private final class Flag: Sendable {
+    private let raised = Mutex(false)
+    func raise() -> Bool { raised.withLock { defer { $0 = true }; return !$0 } }
 }
 
 // A language is refused only when the recognizer is sure of one the model does not write and gives none it writes a

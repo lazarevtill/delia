@@ -85,9 +85,12 @@ struct AppleTextModel: TextModel {
         do {
             try Task.checkCancellation()
             for try await written in operations.write(system, user) {
+                try Task.checkCancellation()
                 text = written
-                began = true
+                began = began || !written.isEmpty
             }
+            // A stream may end without an error when its task is cancelled: the text so far is not the answer.
+            try Task.checkCancellation()
         } catch {
             return .failure(Self.failure(error, began: began))
         }
