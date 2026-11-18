@@ -74,8 +74,8 @@ Apple's on-device model in `apps/mac/App` uses only the installed Apple SDK. No 
 
 | System dependency | Current consumer |
 |---|---|
-| FoundationModels | `SystemLanguageModel` in `apps/mac/App/AppleTextModel.swift`, the only app file that imports it: its availability, context size, languages and token counts, and one `LanguageModelSession` for each request ([Mac](../platforms/mac.md#apples-on-device-model)). Never Apple's cloud model. |
-| NaturalLanguage | `NLLanguageRecognizer.dominantLanguage(for:)` in `apps/mac/App/AppleTextModel.swift`: the language of a request, before Apple's model is asked. |
+| FoundationModels | `SystemLanguageModel` in `apps/mac/App/AppleTextModel.swift`, the only app file that imports it: its availability, context size, languages and token counts, and one `LanguageModelSession` for each request, its answer streamed ([Mac](../platforms/mac.md#apples-on-device-model)). Never Apple's cloud model. |
+| NaturalLanguage | `NLLanguageRecognizer.languageHypotheses(withMaximum:)` in `apps/mac/App/AppleTextModel.swift`: the language of a request, before Apple's model is asked. |
 
 ## GigaAM reference environment
 

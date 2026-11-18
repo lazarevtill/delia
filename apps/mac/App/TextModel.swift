@@ -9,6 +9,10 @@ struct SummaryMacConfig: Decodable, Sendable {
         let maxRequestChars: Int
         /// Room kept free for the answer; never a cap on it.
         let responseTokens: Int
+        /// A request's language is refused only when the recognizer is this sure of one the model does not write…
+        let languageRefuseConfidence: Double
+        /// …and gives no language it writes this much.
+        let languageSupportedFloor: Double
         let settingsUrl: String
         let settingsPath: String
     }
