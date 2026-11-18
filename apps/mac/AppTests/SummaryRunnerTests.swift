@@ -212,10 +212,10 @@ private func longLines(_ count: Int, chars: Int) -> [String] {
     (0..<count).map { i in let head = "Line \(i) "; return head + String(repeating: "x", count: chars - head.count) }
 }
 
-/// `apple.partBudget` of `shared/config/summary-mac.json`, which check-capture-controller.py puts at the package root.
-private func partBudget() throws -> String {
+/// `apple` of `shared/config/summary-mac.json`, which check-capture-controller.py puts at the package root.
+private func appleConfig() throws -> SummaryMacConfig.Apple {
     try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent()
-        .deletingLastPathComponent().appending(path: "shared/config/summary-mac.json"))).apple.partBudget
+        .deletingLastPathComponent().appending(path: "shared/config/summary-mac.json"))).apple
 }
 
 // spec: summary R3: a transcript over the limit is read in parts, in order, and one summary is saved; on Apple's model the
@@ -229,7 +229,7 @@ private func partBudget() throws -> String {
     let id = try await readySummaryNote(runtime, lines: longLines(12, chars: 40))
     runner.write(id, template: "general")
     await finished(runtime, id)
-    let asked = model.requests, parts = asked.dropLast(), budget = try partBudget()
+    let asked = model.requests, parts = asked.dropLast(), budget = try appleConfig().partBudget
     #expect(parts.count > 1 && parts.allSatisfy { $0.system == prompt.partSystem + " " + budget })
     for (i, part) in parts.enumerated() { #expect(part.user.contains("Transcript, part \(i + 1) of \(parts.count):")) }
     #expect(asked.last?.system.hasPrefix(prompt.system) == true && asked.last?.user.contains("Part \(parts.count) of \(parts.count):") == true)
@@ -247,7 +247,7 @@ private func mergedNotes(_ user: String) -> String {
 @MainActor @Test(.timeLimit(.minutes(1))) func anHourLongCallGivesOneSummaryThroughAMergeRound() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let partSystem = try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent()
-        .deletingLastPathComponent().appending(path: "shared/config/summary.json"))).prompt.partSystem + " " + partBudget()
+        .deletingLastPathComponent().appending(path: "shared/config/summary.json"))).prompt.partSystem + " " + appleConfig().partBudget
     let model = FakeTextModel(maxRequestChars: 5000) { system, user in
         guard system == partSystem else { return .success("Summary.") }
         return .success(user.contains("Transcript, part") ? String(repeating: "n", count: 500) : "Merged notes.")
@@ -280,6 +280,25 @@ private func mergedNotes(_ user: String) -> String {
         #expect(runner.problems[id] == .model(.tooLong) && runner.saved[id] == nil)
         #expect(!model.requests.contains { !$0.system.hasPrefix(partSystem) }, "no last request was asked")
     }
+}
+
+// spec: summary R3: on Apple's model a round's part holds at most `apple.roundShare` of the limit in notes, so a copy of them
+// fits in the room kept for the answer
+@MainActor @Test(.timeLimit(.minutes(1))) func applesRoundsArePackedSoACopyFitsTheAnswersRoom() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let partSystem = "You read one part of a long meeting transcript"
+    let model = FakeTextModel(maxRequestChars: 5000) { system, user in
+        guard system.hasPrefix(partSystem) else { return .success("Summary.") }
+        return .success(user.contains("Transcript, part") ? String(repeating: "n", count: 600) : "Merged.")
+    }
+    let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime, lines: longLines(120, chars: 440))
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let rounds = model.requests.filter { $0.system.hasPrefix(partSystem) && !$0.user.contains("Transcript, part") }.map { mergedNotes($0.user) }
+    let most = Int(5000 * (try appleConfig().roundShare))
+    #expect(rounds.count > 1 && rounds.allSatisfy { $0.unicodeScalars.count <= most } && rounds.contains { $0.contains("\n") })
+    #expect(runner.saved[id] == 1 && runner.problems[id] == nil)
 }
 
 // spec: summary R3: a server engine's parts go with `partSystem` alone: the budget of words is Apple's model's

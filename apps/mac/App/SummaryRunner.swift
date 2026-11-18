@@ -139,12 +139,13 @@ enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: 
 
     /// R1 to R3, and the Mac's rounds for a long call: each part's notes, read in parts again while the last request does
     /// not fit, at most `mergeRounds` times, and only while each round's notes are shorter than the round before's. Apple's
-    /// model is asked for a budget of words in its parts and rounds, as its notes otherwise nearly copy what they read.
+    /// model is asked for a budget of words in its parts and rounds, as its notes otherwise nearly copy what they read, and
+    /// its rounds' parts are small enough that a copy still fits.
     private func answers(_ id: String, _ token: UUID, _ note: SummaryNote, _ instructions: String, _ snapshot: EngineSnapshot,
                          _ key: String?) async -> Result<String, SummaryProblem> {
-        var prompt = config.prompt
+        var prompt = config.prompt, roundShare = config.partShare
         let chars = snapshot.maxRequestChars, share = config.partShare
-        if case .apple = snapshot { prompt.partSystem += " " + mac.apple.partBudget }
+        if case .apple = snapshot { prompt.partSystem += " " + mac.apple.partBudget; roundShare = mac.apple.roundShare }
         let tooLong: SummaryProblem = if case .apple = snapshot { .model(.tooLong) } else { .request(.tooLong) }
         let plan: SummaryPlan
         do { plan = try summaryPlan(note, instructions: instructions, prompt: prompt, maxRequestChars: chars, partShare: share) }
@@ -166,7 +167,7 @@ enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: 
                 return await answer(id, token, last, snapshot, key, part: parts.count, of: parts.count)
             }
             guard round < mac.mergeRounds else { break }
-            let requests = mergeRequests(title: note.title, notes: notes, prompt: prompt, label: mac.labels.notesPart, maxRequestChars: chars, partShare: share)
+            let requests = mergeRequests(title: note.title, notes: notes, prompt: prompt, label: mac.labels.notesPart, maxRequestChars: chars, partShare: roundShare)
             var merged: [String] = []
             for (index, request) in requests.enumerated() {
                 switch await answer(id, token, request, snapshot, key, part: index + 1, of: requests.count) {

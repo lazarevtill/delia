@@ -12,6 +12,9 @@ struct SummaryMacConfig: Decodable, Sendable {
         /// Joins `partSystem` for a long call's parts and rounds, as the model's notes are otherwise nearly as long as
         /// what they read and the rounds never shrink them (summary R3).
         let partBudget: String
+        /// The share of `maxRequestChars` a round's part may hold in notes, so that a copy of them, as the model may write,
+        /// fits in `responseTokens` (summary R3).
+        let roundShare: Double
         /// A request's language is refused only when the recognizer is this sure of one the model does not write…
         let languageRefuseConfidence: Double
         /// …and gives no language it writes this much.
