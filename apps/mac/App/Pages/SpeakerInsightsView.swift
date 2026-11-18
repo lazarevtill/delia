@@ -53,6 +53,11 @@ private struct InsightRows: View {
                             .overlay { if increased { RoundedRectangle(cornerRadius: 4).stroke(hexColor(tokens.text)) } }
                             .frame(height: 8)
                             .accessibilityElement().accessibilityLabel(S.insightsTimeline(name)).accessibilityAddTraits(.isImage)
+                        // Play plays only this speaker's runs, one after another (playback R3).
+                        if runtime.player.noteID == header.id, runtime.player.player != nil {
+                            Button(S.playbackPlaySpeaker(name), systemImage: "play.fill") { runtime.player.playRuns(row.segments) }
+                                .buttonStyle(.borderless).font(.caption)
+                        }
                         Text(facts(row)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }

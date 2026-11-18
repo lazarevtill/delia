@@ -1624,4 +1624,95 @@ enum S {
         let es = "La transcripción y su exportación omiten «eh», «em» y similares; la transcripción guardada las conserva."
         return pick(en, ru, es)
     }
+
+    static func playbackPlayer() -> String {
+        let en = "Recording"
+        let ru = "Запись"
+        let es = "Grabación"
+        return pick(en, ru, es)
+    }
+
+    static func playbackSeek(_ a0: String) -> String {
+        let en = "Play from {0}"
+        let ru = "Воспроизвести с {0}"
+        let es = "Reproducir desde {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func playbackPlaySpeaker(_ a0: String) -> String {
+        let en = "Play {0}'s lines"
+        let ru = "Прослушать реплики: {0}"
+        let es = "Reproducir lo que dijo {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func playbackClipSelect() -> String {
+        let en = "Select lines of the transcript, then save them as a clip."
+        let ru = "Выделите строки расшифровки, затем сохраните их как фрагмент."
+        let es = "Selecciona líneas de la transcripción y guárdalas como clip."
+        return pick(en, ru, es)
+    }
+
+    static func playbackClipSaved(_ a0: String) -> String {
+        let en = "Clip saved to {0}"
+        let ru = "Фрагмент сохранён: {0}"
+        let es = "Clip guardado en {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func playbackClipNotSaved() -> String {
+        let en = "Delia couldn't save the clip; try again or choose another place."
+        let ru = "Delia не удалось сохранить фрагмент; попробуйте ещё раз или выберите другое место."
+        let es = "Delia no pudo guardar el clip; inténtalo de nuevo o elige otro lugar."
+        return pick(en, ru, es)
+    }
+
+    static func playbackClipExists() -> String {
+        let en = "A file with that name appeared meanwhile, so Delia left it as it was; save the clip again."
+        let ru = "Тем временем появился файл с таким именем, поэтому Delia его не тронула; сохраните фрагмент ещё раз."
+        let es = "Mientras tanto apareció un archivo con ese nombre, así que Delia lo dejó como estaba; guarda el clip de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func playbackClipPlace() -> String {
+        let en = "Delia can't save a clip in this place; choose another folder."
+        let ru = "Delia не может сохранить фрагмент в этом месте; выберите другую папку."
+        let es = "Delia no puede guardar un clip en este lugar; elige otra carpeta."
+        return pick(en, ru, es)
+    }
+
+    static func playbackGone() -> String {
+        let en = "This call's recording is no longer kept."
+        let ru = "Запись этого звонка больше не хранится."
+        let es = "La grabación de esta llamada ya no se conserva."
+        return pick(en, ru, es)
+    }
+
+    static func playbackPartial() -> String {
+        let en = "Only part of this call can be heard, because part of its recording can't be read."
+        let ru = "Слышна только часть звонка, потому что часть его записи не удаётся прочитать."
+        let es = "Solo se oye parte de esta llamada, porque parte de su grabación no se puede leer."
+        return pick(en, ru, es)
+    }
+
+    static func playbackClipAs() -> String {
+        let en = "Save clip…"
+        let ru = "Сохранить фрагмент…"
+        let es = "Guardar clip…"
+        return pick(en, ru, es)
+    }
+
+    static func playbackSelect() -> String {
+        let en = "Select for clip"
+        let ru = "Выбрать для фрагмента"
+        let es = "Seleccionar para el clip"
+        return pick(en, ru, es)
+    }
+
+    static func playbackDeselect() -> String {
+        let en = "Remove from clip"
+        let ru = "Убрать из фрагмента"
+        let es = "Quitar del clip"
+        return pick(en, ru, es)
+    }
 }
