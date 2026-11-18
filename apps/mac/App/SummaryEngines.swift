@@ -231,7 +231,9 @@ func ask(_ request: EngineRequest, _ snapshot: EngineSnapshot, key: String?, con
         switch await send(url, wire.headers, wire.body, limits, isLocalHost(host)) {
         case .failure(let error): return .failure(.send(error))
         case .success(let answer):
+            // R6, R9: a key the engine writes back is masked in its answer too, so Check never shows it and no file keeps it.
             return engineAnswer(status: answer.status, body: answer.body, engine: engine, key: key, detailChars: config.detailChars)
+                .map { text in key.map { $0.isEmpty ? text : text.replacingOccurrences(of: $0, with: "***") } ?? text }
                 .mapError { .engine($0.failure, detail: $0.detail) }
         }
     }

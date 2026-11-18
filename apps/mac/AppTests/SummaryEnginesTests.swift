@@ -146,3 +146,20 @@ private final class Keychains: Sendable {
     #expect(await engines.saveKey("anthropic", "  sk-6 \n", base: "https://api.anthropic.com", model: "claude-opus-5-5"))
     #expect(try engines.keys("anthropic").read()?.address == "sk-6")
 }
+
+// spec: summary R6 R9: a key the engine writes back in a successful answer is masked before Check shows it or a run saves it,
+// as R6 masks it in the engine's message
+@MainActor @Test(.timeLimit(.minutes(1))) func aKeyInASuccessfulAnswerIsMasked() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let engine = FakeEngine { _ in (200, "OK sk-echo, and sk-echo again") }, runtime = try engines(dir, engine)
+    #expect(await runtime.engines.saveKey("openai", "sk-echo", base: "https://api.openai.com/v1", model: "gpt-5"))
+    await runtime.engines.choose("openai")
+    await runtime.engines.check("openai", base: "https://api.openai.com/v1", model: "gpt-5")
+    #expect(runtime.engines.answer == "OK ***, and *** again")
+    let id = try await readySummaryNote(runtime)
+    runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
+    guard case .file(let file) = try await runtime.recording.store.summary(id) else { Issue.record("no summary file"); return }
+    #expect(file.summary?.text == "OK ***, and *** again")
+    let written = try String(contentsOf: try runtime.recording.store.folder(id).appending(path: "summary.json"), encoding: .utf8)
+    #expect(!written.contains("sk-echo"))
+}
