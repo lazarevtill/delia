@@ -1961,6 +1961,195 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func collectionsErrorName() -> String {
+        let en = "Name the collection."
+        let ru = "Дайте коллекции название."
+        let es = "Ponle nombre a la colección."
+        return pick(en, ru, es)
+    }
+
+    static func collectionsErrorNameLong(_ a0: String) -> String {
+        let en = "A collection's name can be at most {0} characters."
+        let ru = "Название коллекции — не длиннее {0} символов."
+        let es = "El nombre de una colección puede tener como máximo {0} caracteres."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func collectionsErrorNameTaken() -> String {
+        let en = "Another collection has that name."
+        let ru = "Коллекция с таким названием уже есть."
+        let es = "Ya hay otra colección con ese nombre."
+        return pick(en, ru, es)
+    }
+
+    static func collectionsErrorFull(_ a0: String) -> String {
+        let en = "There can be at most {0} collections."
+        let ru = "Коллекций может быть не больше {0}."
+        let es = "Puede haber como máximo {0} colecciones."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func collectionsErrorRule() -> String {
+        let en = "Each rule needs words to look for."
+        let ru = "Каждому правилу нужен текст для поиска."
+        let es = "Cada regla necesita palabras que buscar."
+        return pick(en, ru, es)
+    }
+
+    static func collectionsErrorRuleLong(_ a0: String) -> String {
+        let en = "A rule can be at most {0} characters."
+        let ru = "Правило — не длиннее {0} символов."
+        let es = "Una regla puede tener como máximo {0} caracteres."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func collectionsErrorRules(_ a0: String) -> String {
+        let en = "A collection can have at most {0} rules."
+        let ru = "У коллекции может быть не больше {0} правил."
+        let es = "Una colección puede tener como máximo {0} reglas."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func collectionsErrorMissing() -> String {
+        let en = "That collection is gone; the page shows what is saved now."
+        let ru = "Этой коллекции больше нет; на странице то, что сохранено сейчас."
+        let es = "Esa colección ya no existe; la página muestra lo que está guardado ahora."
+        return pick(en, ru, es)
+    }
+
+    static func collectionsErrorNoId() -> String {
+        let en = "Delia can't add another collection to this list, so nothing changed."
+        let ru = "Delia не может добавить ещё одну коллекцию в этот список, поэтому ничего не изменилось."
+        let es = "Delia no puede añadir otra colección a esta lista, así que nada cambió."
+        return pick(en, ru, es)
+    }
+
+    static func collectionsErrorNewer() -> String {
+        let en = "A newer version of Delia saved the collections, so this one leaves them as they are."
+        let ru = "Коллекции сохранила более новая версия Delia, поэтому эта их не меняет."
+        let es = "Una versión más reciente de Delia guardó las colecciones, así que esta las deja como están."
+        return pick(en, ru, es)
+    }
+
+    static func collectionsUnreadable() -> String {
+        let en = "Delia couldn't read your collections, so it left their file as it is."
+        let ru = "Delia не удалось прочитать ваши коллекции, поэтому их файл остался как есть."
+        let es = "Delia no pudo leer tus colecciones, así que dejó su archivo tal como está."
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollections() -> String {
+        let en = "Collections"
+        let ru = "Коллекции"
+        let es = "Colecciones"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsMacDetail() -> String {
+        let en = "A call that becomes ready goes to the first collection with a rule it matches, and you can move any call yourself on its page."
+        let ru = "Готовый звонок попадает в первую коллекцию, правилу которой он подходит, а любой звонок можно перенести вручную на его странице."
+        let es = "Una llamada lista va a la primera colección con una regla que cumpla, y puedes mover cualquier llamada tú mismo desde su página."
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsNone() -> String {
+        let en = "No collections yet."
+        let ru = "Коллекций пока нет."
+        let es = "Todavía no hay colecciones."
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsName() -> String {
+        let en = "Name"
+        let ru = "Название"
+        let es = "Nombre"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsAdd() -> String {
+        let en = "Add collection"
+        let ru = "Добавить коллекцию"
+        let es = "Añadir colección"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsRename() -> String {
+        let en = "Rename"
+        let ru = "Переименовать"
+        let es = "Cambiar nombre"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsDelete() -> String {
+        let en = "Delete collection"
+        let ru = "Удалить коллекцию"
+        let es = "Eliminar colección"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsRules() -> String {
+        let en = "Rules"
+        let ru = "Правила"
+        let es = "Reglas"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsRuleTitle() -> String {
+        let en = "Title contains"
+        let ru = "Название содержит"
+        let es = "El título contiene"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsRulePerson() -> String {
+        let en = "Person is (or @domain)"
+        let ru = "Участник (или @домен)"
+        let es = "La persona es (o @dominio)"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsRuleAdd() -> String {
+        let en = "Add rule"
+        let ru = "Добавить правило"
+        let es = "Añadir regla"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsRuleRemove() -> String {
+        let en = "Remove rule"
+        let ru = "Удалить правило"
+        let es = "Quitar regla"
+        return pick(en, ru, es)
+    }
+
+    static func settingsCollectionsRulesSave() -> String {
+        let en = "Save rules"
+        let ru = "Сохранить правила"
+        let es = "Guardar reglas"
+        return pick(en, ru, es)
+    }
+
+    static func notesCollection() -> String {
+        let en = "Collection"
+        let ru = "Коллекция"
+        let es = "Colección"
+        return pick(en, ru, es)
+    }
+
+    static func notesCollectionNone() -> String {
+        let en = "None"
+        let ru = "Нет"
+        let es = "Ninguna"
+        return pick(en, ru, es)
+    }
+
+    static func notesSearchAnyCollection() -> String {
+        let en = "Any"
+        let ru = "Любая"
+        let es = "Cualquiera"
+        return pick(en, ru, es)
+    }
+
     static func settingsVocabulary() -> String {
         let en = "Vocabulary"
         let ru = "Словарь"
@@ -2056,6 +2245,83 @@ enum S {
         let en = "Delia couldn't read or save your words, so nothing changed; try again."
         let ru = "Delia не удалось прочитать или сохранить ваши слова, поэтому ничего не изменилось; попробуйте ещё раз."
         let es = "Delia no pudo leer ni guardar tus palabras, así que no cambió nada; inténtalo de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func exportHighlights() -> String {
+        let en = "Highlights"
+        let ru = "Выделенное"
+        let es = "Destacados"
+        return pick(en, ru, es)
+    }
+
+    static func notesHighlights() -> String {
+        let en = "Highlights"
+        let ru = "Выделенное"
+        let es = "Destacados"
+        return pick(en, ru, es)
+    }
+
+    static func notesHighlight() -> String {
+        let en = "Highlight this line"
+        let ru = "Выделить эту строку"
+        let es = "Destacar esta línea"
+        return pick(en, ru, es)
+    }
+
+    static func notesUnhighlight() -> String {
+        let en = "Remove the highlight"
+        let ru = "Снять выделение"
+        let es = "Quitar el destacado"
+        return pick(en, ru, es)
+    }
+
+    static func notesHighlightComment() -> String {
+        let en = "Comment"
+        let ru = "Комментарий"
+        let es = "Comentario"
+        return pick(en, ru, es)
+    }
+
+    static func notesHighlightSave() -> String {
+        let en = "Save comment"
+        let ru = "Сохранить комментарий"
+        let es = "Guardar comentario"
+        return pick(en, ru, es)
+    }
+
+    static func notesHighlightShow(_ a0: String) -> String {
+        let en = "Show {0} in the transcript"
+        let ru = "Показать {0} в расшифровке"
+        let es = "Mostrar {0} en la transcripción"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func marksErrorCommentLong(_ a0: String) -> String {
+        let en = "A comment can be at most {0} characters."
+        let ru = "Комментарий — не длиннее {0} символов."
+        let es = "Un comentario puede tener como máximo {0} caracteres."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func marksErrorFull(_ a0: String) -> String {
+        let en = "A note can have at most {0} highlights."
+        let ru = "В заметке может быть не больше {0} выделений."
+        let es = "Una nota puede tener como máximo {0} destacados."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func marksErrorNewer() -> String {
+        let en = "A newer version of Delia saved this note's highlights, so this one leaves them as they are."
+        let ru = "Выделения этой заметки сохранила более новая версия Delia, поэтому эта их не меняет."
+        let es = "Una versión más reciente de Delia guardó los destacados de esta nota, así que esta los deja como están."
+        return pick(en, ru, es)
+    }
+
+    static func marksUnreadable() -> String {
+        let en = "Delia couldn't read this note's highlights, so it left their file as it is."
+        let ru = "Delia не удалось прочитать выделения этой заметки, поэтому их файл остался как есть."
+        let es = "Delia no pudo leer los destacados de esta nota, así que dejó su archivo tal como está."
         return pick(en, ru, es)
     }
 }

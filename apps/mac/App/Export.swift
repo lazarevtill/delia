@@ -1,6 +1,7 @@
 // Export as Markdown (docs/specs/note.md R4, R9, R11): the pending My notes are saved first, through the one save
 // chain, and the file is written whole from a snapshot of the saved note, off the main actor; the note never changes.
-// While Hide filler words is on, the lines go without their filler words (docs/specs/fillers.md R2).
+// While Hide filler words is on, the lines go without their filler words (docs/specs/fillers.md R2). The lines highlighted
+// go under Highlights, once the highlight changes asked for are saved (docs/specs/marks.md R3).
 
 import AppKit
 import DeliaCore
@@ -14,11 +15,13 @@ struct ExportSnapshot: Sendable {
     let speakers: [NoteSpeaker], lines: [NoteLine], labels: ExportLabels
     /// The filler words the lines go without, nil while Hide filler words is off.
     let fillers: [String]?
-    @MainActor init(_ note: StoredNote, fillers: [String]? = nil) {
+    /// The note's highlights (marks R3).
+    let marks: [Mark]
+    @MainActor init(_ note: StoredNote, fillers: [String]? = nil, marks: [Mark] = []) {
         title = note.header.title; startLocal = note.header.startLocal; startMs = note.header.startMs; endMs = note.header.endMs
         myNotes = note.body.myNotes; speakers = note.body.speakers; lines = note.body.lines
-        labels = ExportLabels(transcript: S.exportTranscript(), minutes: S.exportMinutes(), myNotes: S.exportMyNotes())
-        self.fillers = fillers
+        labels = ExportLabels(transcript: S.exportTranscript(), minutes: S.exportMinutes(), myNotes: S.exportMyNotes(), highlights: S.exportHighlights())
+        self.fillers = fillers; self.marks = marks
     }
 }
 
@@ -33,7 +36,7 @@ func exportMarkdown(_ snapshot: ExportSnapshot, to url: URL) async throws {
             }
         } ?? snapshot.lines
         let text = markdownExport(title: snapshot.title, startLocal: snapshot.startLocal, startMs: snapshot.startMs, endMs: snapshot.endMs,
-            myNotes: snapshot.myNotes, speakers: snapshot.speakers, lines: lines, labels: snapshot.labels)
+            myNotes: snapshot.myNotes, speakers: snapshot.speakers, lines: lines, labels: snapshot.labels, marks: snapshot.marks)
         try writeAtomic(Data(text.utf8), to: url)
     }.value
 }
@@ -51,25 +54,27 @@ enum ExportPreparation { case ready(StoredNote), failed(String) }
     catch { appLog.error("export-load-failed \((error as NSError).code, privacy: .public)"); return .failed(S.noteActionFailed()) }
 }
 
-/// Export from the toolbar or ⌘E: the flush first, then Save As on the saved note. The result is the message the
-/// page shows, nil when cancelled.
+/// Export from the toolbar or ⌘E: the flush first, then the note's highlights once their changes are saved, then Save As on
+/// the saved note. The result is the message the page shows, nil when cancelled.
 @MainActor func exportNote(_ note: StoredNote, runtime: AppRuntime, window: NSWindow?) async -> String? {
     switch await prepareExport(note, saver: runtime.saver, store: runtime.recording.store) {
     case .failed(let message): return message
-    case .ready(let saved): return await exportWithSheet(saved, fillers: runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil, window: window)
+    case .ready(let saved):
+        let marks = await runtime.marks.exported(saved.header.id)
+        return await exportWithSheet(saved, fillers: runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil, marks: marks, window: window)
     }
 }
 
 /// Save As as a sheet on the window (modal without one), which confirms before overwriting; cancelling writes
 /// nothing. The result is the message the page shows, nil when cancelled.
-@MainActor func exportWithSheet(_ note: StoredNote, fillers: [String]?, window: NSWindow?) async -> String? {
+@MainActor func exportWithSheet(_ note: StoredNote, fillers: [String]?, marks: [Mark] = [], window: NSWindow?) async -> String? {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = exportFileName(note.header.title, fallback: S.exportDefaultName())
     panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
     let response: NSApplication.ModalResponse
     if let window { response = await panel.beginSheetModal(for: window) } else { response = panel.runModal() }
     guard response == .OK, let url = panel.url else { return nil }
-    let snapshot = ExportSnapshot(note, fillers: fillers)
+    let snapshot = ExportSnapshot(note, fillers: fillers, marks: marks)
     do { try await exportMarkdown(snapshot, to: url); return S.notesExported(url.lastPathComponent) }
     catch {
         appLog.error("export-failed \((error as NSError).code, privacy: .public)")

@@ -224,10 +224,11 @@ func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.r
 /// visibility and keeps the live transcript's warning; the end of a recording ends the feed, and the note the page
 /// shows is handed to the transcription. A publication that moves a note from processing to ready shows notes-ready on
 /// the island: the status before is the one last published, or processing for a note queued by launch recovery, which
-/// is known before its run is scheduled. The island's hover card is live demand.
+/// is known before its run is scheduled, and goes to the collections to be sorted once (collections R3). The island's hover
+/// card is live demand.
 /// `DeliaApp.swift` and the controller host's runtime both call it.
 @MainActor func connectNotes(recording: RecordingController, transcription: TranscriptionApp, library: NotesLibrary, feed: RecordingFeed,
-                             saver: NoteSaver, live: LiveVisibility, island: IslandController) {
+                             saver: NoteSaver, live: LiveVisibility, island: IslandController, collections: NoteCollections) {
     var statuses: [String: NoteStatus] = [:]
     // `fromRecording`: the recording controller's own publication, the only one that may start the recording feed.
     let publish: (StoredNote, Bool) -> Void = { note, fromRecording in
@@ -237,7 +238,7 @@ func isDraft(_ header: NoteHeader) -> Bool { header.status == .ready && header.r
         library.noteChanged(note); feed.noteChanged(note, starts: fromRecording)
         if note.header.status == .ready || note.header.status == .failed { recording.transcriptSettled(id) }
         if live.recordingNoteID != feed.summary?.noteID { live.recordingNoteID = feed.summary?.noteID }
-        if previous == .processing, note.header.status == .ready { island.showReady(noteID: id) }
+        if previous == .processing, note.header.status == .ready { island.showReady(noteID: id); collections.sort(note) }
     }
     island.hoverCardChanged = { live.hoverCard($0) }
     library.didSelect = { transcription.select($0) }

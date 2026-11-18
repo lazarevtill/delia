@@ -5,8 +5,8 @@ import DeliaStore
 import SwiftUI
 
 /// The note as a document (Mac design 6, Phase 1): title, date, the capture and transcription status
-/// and actions, shown independently, My notes, and the transcript with Speaker insights over it in an inspector (inline when
-/// the window is narrow).
+/// and actions, shown independently, My notes, and the transcript with Speaker insights over it and Highlights under it in an
+/// inspector (inline when the window is narrow).
 struct NotePage: View {
     let runtime: AppRuntime
     let library: NotesLibrary
@@ -36,6 +36,7 @@ struct NotePage: View {
                     VStack(alignment: .leading, spacing: 4) {
                         TitleField(runtime: runtime, library: library, header: note.header)
                         Text(note.header.startLocal + " · " + statusText(note.header, recording: runtime.feed.summary?.noteID)).font(.caption).foregroundStyle(.secondary)
+                        CollectionPick(runtime: runtime, id: note.header.id)
                     }
                     PlayerBar(runtime: runtime, note: note)
                     capture(note)
@@ -85,6 +86,8 @@ struct NotePage: View {
                 runtime.liveVisibility.inspector(noteID: id, presented: runtime.ui.showTranscript)
             }
             .onChange(of: runtime.ui.showTranscript) { runtime.liveVisibility.inspector(noteID: note.header.id, presented: runtime.ui.showTranscript) }
+            // The note's highlights, read again for each note the page shows; its stars wait for them (marks R2).
+            .task(id: note.header.id) { await runtime.marks.open(note.header.id) }
             // The player over the note's kept recording, loaded while the page shows a ready note whose audio is kept, and let go,
             // paused first, when another note shows, the audio goes or the page does (playback R2).
             .task(id: playerKey(note)) {
@@ -107,11 +110,14 @@ struct NotePage: View {
     private func playerKey(_ note: StoredNote) -> String? {
         note.header.status == .ready && !isDraft(note.header) && runtime.transcription.availability[note.header.id] == true ? note.header.id : nil
     }
-    /// The transcript, with Speaker insights in a bar over it (insights R2), folded again for each note. A bar, not a stack:
-    /// the transcript's scroll view stays the inspector's own, so a line's edit field takes the cursor.
+    /// The transcript, with Speaker insights in a bar over it (insights R2), folded again for each note, and Highlights in a
+    /// bar under it (marks R3). Bars, not a stack: the transcript's scroll view stays the inspector's own, so a line's edit field
+    /// takes the cursor.
     private func transcript(_ note: StoredNote) -> some View {
-        TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed))
+        TranscriptView(runtime: runtime, noteID: note.header.id, editable: transcriptEditable(note.header, closed: runtime.ui.transcriptClosed),
+                       markable: note.header.status == .ready && !isDraft(note.header))
             .safeAreaBar(edge: .top, spacing: 0) { SpeakerInsightsView(runtime: runtime, header: note.header).id(note.header.id) }
+            .safeAreaBar(edge: .bottom, spacing: 0) { HighlightsView(runtime: runtime, header: note.header).id(note.header.id) }
     }
     /// Capture: the controls for a draft or the recording note, with each source's state; a recorded note's warnings;
     /// the live transcript's warning while it records.
@@ -194,7 +200,12 @@ private struct TitleField: View {
     let runtime: AppRuntime
     let library: NotesLibrary
     let header: NoteHeader
-    @State private var draft = ""
+    /// The field's words: the title from the first layout on, never empty until `onChange` sets it, as one render showed the
+    /// title cut off at the bottom, the field kept at a shorter line than the title's.
+    @State private var draft: String
+    init(runtime: AppRuntime, library: NotesLibrary, header: NoteHeader) {
+        self.runtime = runtime; self.library = library; self.header = header; _draft = State(initialValue: header.title)
+    }
     /// The note being edited and its title when editing began, until the edit ends.
     @State private var editingID: String?
     @State private var before = ""
@@ -228,6 +239,26 @@ private struct TitleField: View {
         let store = runtime.recording.store, ui = runtime.ui
         let saving = runtime.saver.change { try await store.rename(id, to: title) }
         Task { if await saving.value == nil { ui.noteMessage = S.noteChangeFailed() } }
+    }
+}
+
+/// A note's Collection (collections R5), while the user has collections: None or one of them. A choice moves the note shown at
+/// the choice at once; one refused shows what is saved again and says why.
+private struct CollectionPick: View {
+    let runtime: AppRuntime
+    let id: String
+    var body: some View {
+        let collections = runtime.collections
+        if !collections.list.isEmpty {
+            Picker(S.notesCollection(), selection: Binding(get: { collections.of(id)?.id }, set: { chosen in
+                let moving = collections.change(.move(note: id, collection: chosen)), ui = runtime.ui
+                Task { if await !moving.value { ui.noteMessage = collections.message ?? S.noteChangeFailed() } }
+            })) {
+                Text(S.notesCollectionNone()).tag(String?.none)
+                ForEach(collections.list) { Text($0.name).tag(Optional($0.id)) }
+            }
+            .fixedSize().font(.caption)
+        }
     }
 }
 

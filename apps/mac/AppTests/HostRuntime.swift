@@ -20,7 +20,7 @@ import SwiftUI
     let webhook: WebhookController
     let feed = RecordingFeed()
     let ui = UIState()
-    let settingsWork = SettingsWork()
+    let settingsWork: SettingsWork
     let viewport = TranscriptViewport()
     let saver: NoteSaver
     let liveVisibility: LiveVisibility
@@ -33,6 +33,9 @@ import SwiftUI
     let fillerWords: [String]
     let insightLimits: InsightLimits
     let player: NotePlayer
+    let markLimits: MarkLimits
+    private(set) lazy var marks = NoteMarks(store: recording.store, limits: markLimits, work: settingsWork)
+    let collections: NoteCollections
     let vocabulary: VocabularySettings
     let importer: Importer
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
@@ -65,6 +68,11 @@ import SwiftUI
         shortcuts = try json("config/shortcuts.json")
         fillerWords = try (json("config/fillers.json") as FillerWords).words
         insightLimits = try json("config/insights.json")
+        markLimits = try json("config/marks.json")
+        let work = SettingsWork(), collectionLimits: CollectionLimits = try json("config/collections.json")
+        settingsWork = work
+        collections = NoteCollections(store: CollectionsStore(dir: dir, limits: collectionLimits), limits: collectionLimits, work: work)
+        collections.load()
         retention = try json("config/retention.json")
         let steps: ModelStepConfig = try json("config/model-steps-mac.json")
         setup = try SetupController(dir: dir, config: json("config/setup.json"), modelSteps: steps.steps)
@@ -96,7 +104,7 @@ import SwiftUI
                                   makeView: { AnyView(IslandView(island: $0, art: art, colours: colours,
                                                                  microphone: MicrophoneLine(list: microphones, settings: settings))) })
         connectNotes(recording: recording, transcription: transcription, library: library, feed: feed, saver: saver, live: liveVisibility,
-                     island: island)
+                     island: island, collections: collections)
         connectMicrophone(settings: appSettings, recording: recording, permissions: permissions, realAudio: false) // no audio in the host
         connectRetention(settings: appSettings, recording: recording, choices: retention)
     }

@@ -5,7 +5,11 @@ public struct ExportLabels: Sendable, Equatable {
     public var transcript: String
     public var minutes: String
     public var myNotes: String
-    public init(transcript: String, minutes: String, myNotes: String) { self.transcript = transcript; self.minutes = minutes; self.myNotes = myNotes }
+    /// The heading of the lines the user highlighted (docs/specs/marks.md R3).
+    public var highlights: String
+    public init(transcript: String, minutes: String, myNotes: String, highlights: String = "") {
+        self.transcript = transcript; self.minutes = minutes; self.myNotes = myNotes; self.highlights = highlights
+    }
 }
 
 /// `m:ss` under an hour, `h:mm:ss` from one hour (75000 → "1:15", 3725000 → "1:02:05").
@@ -22,9 +26,11 @@ public func callMinutes(startMs: Int64, endMs: Int64?) -> Int {
 
 // spec: note R4
 // The rule works on Unicode scalars, not Characters: "\r\n" is one Character, and a space carrying a combining mark
-// is a whitespace Character but not a White_Space scalar.
+// is a whitespace Character but not a White_Space scalar. The lines the user highlighted, each by its id and start with its
+// comment, go under `labels.highlights` after My notes, in the transcript's order; a mark of a line the note no longer has,
+// by both, is left out (marks R3). The Mac has no summary yet, which Windows puts between the two.
 public func markdownExport(title: String, startLocal: String, startMs: Int64, endMs: Int64?, myNotes: String,
-                           speakers: [NoteSpeaker], lines: [NoteLine], labels: ExportLabels) -> String {
+                           speakers: [NoteSpeaker], lines: [NoteLine], labels: ExportLabels, marks: [Mark] = []) -> String {
     var out = "# " + title + "\n\n"
     out += "_" + startLocal + " · " + String(callMinutes(startMs: startMs, endMs: endMs)) + " " + labels.minutes + "_"
     if !speakers.isEmpty { out += "\n\n_" + speakers.map(\.name).joined(separator: ", ") + "_" }
@@ -35,11 +41,16 @@ public func markdownExport(title: String, startLocal: String, startMs: Int64, en
         let from = notes[..<first].lastIndex(of: "\n").map(notes.index(after:)) ?? notes.startIndex
         out += "\n## " + labels.myNotes + "\n\n" + trimmedEnd(notes[from...]) + "\n"
     }
+    let name = { (line: NoteLine) in speakers.first { $0.id == line.speaker }?.name ?? line.speaker }
+    let marked = lines.compactMap { line in
+        marks.first { $0.line == line.id && $0.startMs == line.startMs }.map { mark in
+            "- **" + name(line) + "** (" + clockText(line.startMs) + "): " + line.text + (mark.comment.map { " — " + $0 } ?? "")
+        }
+    }
+    if !marked.isEmpty { out += "\n## " + labels.highlights + "\n\n" + marked.joined(separator: "\n") + "\n" }
     if !lines.isEmpty {
         out += "\n## " + labels.transcript + "\n\n"
-        out += lines.map { line in
-            "**" + (speakers.first { $0.id == line.speaker }?.name ?? line.speaker) + "** (" + clockText(line.startMs) + "): " + line.text
-        }.joined(separator: "\n\n")
+        out += lines.map { line in "**" + name(line) + "** (" + clockText(line.startMs) + "): " + line.text }.joined(separator: "\n\n")
         out += "\n"
     }
     return out.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map(trimmedEnd).joined(separator: "\n")

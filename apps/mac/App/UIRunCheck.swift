@@ -25,7 +25,7 @@ struct UICheckConfig: Decodable {
     static func run(runtime: AppRuntime, report: URL, scale: Bool, config: () throws -> UICheckConfig, plain: () throws -> PlainWords,
                     show: @escaping @MainActor () -> Void, window: @escaping @MainActor () -> NSWindow?,
                     settings: @escaping @MainActor (OpenSettingsAction) -> Void) async -> CaptureCheckOutcome {
-        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings rename trash search\n" }) {
+        await CaptureRunCheck.execute(report: report, pass: { "PASS UI welcome home select line close reopen anchor settings rename trash highlight search\n" }) {
             let run = try UIRun(runtime: runtime, report: report, config: config(), plain: plain(), show: show, window: window, settings: settings)
             do { try await run.all(scale: scale) }
             catch {
@@ -99,6 +99,7 @@ struct UICheckConfig: Decodable {
         try await failedStep()
         try await island(String(count * 1000))
         try await edit(count: count)
+        try await highlight(count: count)
         try await search()
         try menu()
         if !unplain.isEmpty {
@@ -537,6 +538,31 @@ struct UICheckConfig: Decodable {
         // The check's own Trash, in its data folder, holds the whole note; the user's Trash is never touched.
         let bin = folder.deletingLastPathComponent().deletingLastPathComponent().appending(path: "check-trash/\(trashed)/note.json")
         try require((try? NoteCodec.decode(Data(contentsOf: bin)))?.header.title == gone, "trash-folder")
+    }
+
+    // MARK: Highlights
+
+    /// The renamed note's first line is highlighted through its row's own VoiceOver action, once the note's marks are read:
+    /// Highlights under the transcript lists it, `marks.json` holds it by its id and start, and the action taken again takes it
+    /// off (marks R2, R3).
+    private func highlight(count: Int) async throws {
+        let id = String((count - 1) * 1000), store = runtime.recording.store
+        show()
+        await runtime.library.select(id)
+        try await until("highlight-note") { runtime.marks.starred(id) != nil && model.noteID == id && !model.lines.isEmpty }
+        let line = model.lines[0], label = clockText(line.startMs)
+        guard let w = window() else { throw UICheckFailure.step("highlight-window") }
+        try await until("highlight-row") { nodes().contains { $0.label.hasPrefix(label + ",") } }
+        try require(performAccessibilityAction(w, label: label, action: S.notesHighlight()), "highlight-action")
+        try await until("highlight-list") {
+            runtime.marks.starred(id) == [markKey(line.id, line.startMs)] && UIRunCheckRules.shows(nodes(), S.notesHighlights())
+        }
+        try require(try await store.marks(id, limits: runtime.markLimits) == .marks([Mark(line: line.id, startMs: line.startMs, comment: nil)]),
+                    "highlight-stored")
+        try accessibilityTree(w).write(to: report.appending(path: "highlight-tree.txt"), atomically: true, encoding: .utf8)
+        try windowImage(w).write(to: report.appending(path: "highlight.png"))
+        try require(performAccessibilityAction(w, label: label, action: S.notesUnhighlight()), "unhighlight-action")
+        try await until("unhighlight") { runtime.marks.starred(id) == [] && !UIRunCheckRules.shows(nodes(), S.notesHighlights()) }
     }
 
     // MARK: Search

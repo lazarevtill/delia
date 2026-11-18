@@ -1,0 +1,70 @@
+// Replays `shared/fixtures/collections/` (docs/specs/collections.md, Fixtures).
+import DeliaCore
+import Foundation
+import Testing
+
+private let shared = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appending(path: "shared")
+private struct RulesFixture: Decodable {
+    struct Case: Decodable {
+        struct Collection: Decodable { let id: String; let rules: [CollectionRule] }
+        let name: String; let collections: [Collection]; let title: String; let people: [String]; let expected: String?
+    }
+    let rules: [String]; let cases: [Case]
+}
+private struct ChangesFixture: Decodable {
+    struct Change: Decodable {
+        let kind: String; let name: String?; let id: String?; let template: String?; let rules: [CollectionRule]?
+        let note: String?; let collection: String?
+        var change: CollectionChange {
+            switch kind {
+            case "add": .add(name: name!)
+            case "rename": .rename(id: id!, name: name!)
+            case "delete": .delete(id: id!)
+            case "template": .template(id: id!, template: template)
+            case "rules": .rules(id: id!, rules: rules!)
+            case "move": .move(note: note!, collection: collection)
+            default: .sorted(note: note!, collection: collection)
+            }
+        }
+    }
+    struct Case: Decodable {
+        struct Expected: Decodable { let after: Collections?; let error: String? }
+        let name: String; let before: Collections; let change: Change; let expected: Expected
+    }
+    struct File: Decodable { let name: String; let bytes: String; let valid: Bool }
+    let rules: [String]; let limits: CollectionLimits; let cases: [Case]; let files: [File]
+}
+
+// spec: collections R2 R3
+@Test func collectionsRulesSortEveryFixtureCase() throws {
+    let f = try JSONDecoder().decode(RulesFixture.self, from: Data(contentsOf: shared.appending(path: "fixtures/collections/rules.json")))
+    #expect(f.rules == ["R3"] && f.cases.count >= 8)
+    for c in f.cases {
+        #expect(sortInto(c.collections.map { ($0.id, $0.rules) }, title: c.title, people: c.people) == c.expected, "\(c.name)")
+    }
+}
+
+// spec: collections R1 R2 R3 R5
+@Test func collectionsChangesAndFilesReplayEveryFixtureCase() throws {
+    let f = try JSONDecoder().decode(ChangesFixture.self, from: Data(contentsOf: shared.appending(path: "fixtures/collections/changes.json")))
+    #expect(f.rules == ["R1", "R2", "R3", "R5"] && f.cases.count >= 20 && f.files.count >= 6)
+    for c in f.cases {
+        do {
+            let after = try c.before.changed(c.change.change, limits: f.limits)
+            #expect(after == c.expected.after, "\(c.name)")
+        } catch { #expect(error.rawValue == c.expected.error, "\(c.name)") }
+    }
+    for file in f.files { #expect((Collections.parse(Data(file.bytes.utf8), limits: f.limits) != nil) == file.valid, "\(file.name)") }
+    // What is written reads back as it was; no file is no collections, with `next` 1.
+    let some = try Collections().changed(.add(name: "Sales"), limits: f.limits).changed(.move(note: "1", collection: "collection-1"), limits: f.limits)
+    #expect(Collections.parse(some.encoded(), limits: f.limits) == some && Collections().next == 1)
+    #expect(some.of("1")?.name == "Sales" && some.of("2") == nil)
+}
+
+// spec: collections R1: a file whose `next` is the largest whole number reads, and Add is refused, never a crash
+@Test func addIsRefusedWhenNoNewIdIsLeft() throws {
+    let limits = CollectionLimits(maxCollections: 2, maxNameChars: 8, maxRules: 2, maxRuleChars: 12)
+    let last = try #require(Collections.parse(Data(#"{"version": 1, "next": 9223372036854775807, "collections": [], "notes": {}}"#.utf8), limits: limits))
+    #expect(throws: CollectionError.noId) { try last.changed(.add(name: "Sales"), limits: limits) }
+    #expect(try last.changed(.move(note: "1", collection: nil), limits: limits).notes["1"] == .some(nil))
+}

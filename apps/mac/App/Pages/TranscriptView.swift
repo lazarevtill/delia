@@ -1,6 +1,6 @@
 // The transcript with the follow rule (recording R34, R35): follow only from the bottom, keep the first visible line's
 // time and offset while reading, "Jump to live" returns, the final transcript keeps the position by time. In a ready
-// note the user names a speaker and fixes a line's words in place (note R19, R20). While Hide filler words is on, each line
+// note the user names a speaker and fixes a line's words in place (note R19, R20), and highlights a line (marks R2). While Hide filler words is on, each line
 // is shown without its filler words and a line of nothing else is left out (fillers R2); an edit takes the saved words.
 
 import AppKit
@@ -14,6 +14,8 @@ struct TranscriptView: View {
     let noteID: String
     /// A ready note's transcript takes the user's changes; while it records or is written, the transcription builds it.
     var editable = false
+    /// A ready note's lines are highlighted with their star (marks R2).
+    var markable = false
     /// The line whose speaker label shows the name field, and the line whose words are being edited. Each row takes only
     /// whether it is that line, so a change lays out that row alone and the reader's place stays.
     @State private var naming: String?
@@ -56,7 +58,8 @@ struct TranscriptView: View {
         let actions = LineActions(edit: { id in if editingLine != id { finishOpenEdit() }; keepingPlace { editingLine = id } }, end: endEdit, typed: { (text: String) in box.text = text },
                                   name: { naming = $0 }, rename: renameSpeaker,
                                   register: { [ui = runtime.ui, noteID] kind, finish in ui.openEdits[kind + " " + noteID] = finish },
-                                  play: { [player = runtime.player] in player.playFrom($0) }, choose: { [player = runtime.player] in player.toggleClip($0) })
+                                  play: { [player = runtime.player] in player.playFrom($0) }, choose: { [player = runtime.player] in player.toggleClip($0) },
+                                  mark: { [marks = runtime.marks, noteID] in marks.toggle(noteID, $0) })
         // While the note's recording is loaded, a line's time plays from it, the line heard is marked and lines are chosen for a
         // clip (playback R2, R4); the player's state is the shown note's only, as transcripts share line ids.
         let player = runtime.player, playable = player.noteID == noteID && player.player != nil
@@ -64,6 +67,8 @@ struct TranscriptView: View {
         // Read here, so a restore re-renders the rows and every one measures again with the new generation.
         let generation = viewport.restoreGeneration, openGeneration = viewport.openGeneration
         let fillers = self.fillers, lines = shownLines(fillers)
+        // The lines highlighted, by id and start; none while the marks are not read, so no star shows (marks R2).
+        let starred = markable ? runtime.marks.starred(noteID) : nil
         ScrollView {
             // The named space is the content's own, so row frames do not move with the scroll offset.
             LazyVStack(alignment: .leading, spacing: 8) {
@@ -71,7 +76,8 @@ struct TranscriptView: View {
                     let speaker = names[line.speaker]
                     LineRow(line: line, fillers: fillers, speaker: speaker, colour: speakerColour(speaker?.color ?? 0), editable: editable,
                             editing: editingLine == line.id, naming: naming == line.id, playable: playable, heard: heard == line.id,
-                            chosen: chosen.contains(line.id), field: field, outline: outline, actions: actions)
+                            chosen: chosen.contains(line.id), marked: starred.map { $0.contains(markKey(line.id, line.startMs)) },
+                            field: field, outline: outline, actions: actions)
                         .equatable()
                         .id(line.id)
                         .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
@@ -253,11 +259,14 @@ struct TranscriptView: View {
     let register: (String, (@MainActor () -> Void)?) -> Void
     /// Plays from a time, and chooses a line for a clip or no longer (playback R2, R4).
     let play: (Int64) -> Void, choose: (String) -> Void
+    /// Highlights a line or takes its highlight off (marks R2).
+    let mark: (NoteLine) -> Void
     init(edit: @escaping (String) -> Void, end: @escaping (NoteLine, String) -> Void, typed: @escaping (String) -> Void,
          name: @escaping (String?) -> Void, rename: @escaping (NoteSpeaker, String) -> Void,
-         register: @escaping (String, (@MainActor () -> Void)?) -> Void, play: @escaping (Int64) -> Void, choose: @escaping (String) -> Void) {
+         register: @escaping (String, (@MainActor () -> Void)?) -> Void, play: @escaping (Int64) -> Void, choose: @escaping (String) -> Void,
+         mark: @escaping (NoteLine) -> Void = { _ in }) {
         self.edit = edit; self.end = end; self.typed = typed; self.name = name; self.rename = rename; self.register = register
-        self.play = play; self.choose = choose
+        self.play = play; self.choose = choose; self.mark = mark
     }
 }
 
@@ -270,6 +279,8 @@ struct TranscriptView: View {
 /// while `fillers` holds them (fillers R2). In a ready note (note R19, R20) a click on the speaker opens Rename speaker, and
 /// Edit text in the right-click menu, the pencil shown at the line's end while the pointer is on it, or VoiceOver's action
 /// edits the words in place, the field holding them as saved, filler words too: Return or clicking away saves, Esc cancels.
+/// A ready note's line has a star, shown while the pointer is on it and always once it is highlighted, which highlights it
+/// or takes its highlight off, as Highlight this line in its right-click menu and VoiceOver's actions do (marks R2).
 /// Rows are equal when what they show is, so a change of one line, the one edited or named, or the pointer's row lays out
 /// that row alone and the lazy stack keeps every other row's measured height.
 private struct LineRow: View, Equatable {
@@ -281,6 +292,8 @@ private struct LineRow: View, Equatable {
     let editable: Bool, editing: Bool, naming: Bool
     /// The note's recording is loaded, this line is being heard, and it is chosen for a clip (playback R2, R4).
     let playable: Bool, heard: Bool, chosen: Bool
+    /// The line is highlighted; nil while it cannot be, so it has no star (marks R2).
+    let marked: Bool?
     /// The field's surface and outline, as My notes has.
     let field: Color, outline: Color
     let actions: LineActions
@@ -291,6 +304,7 @@ private struct LineRow: View, Equatable {
     nonisolated static func == (a: LineRow, b: LineRow) -> Bool {
         a.line == b.line && a.fillers == b.fillers && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable
             && a.editing == b.editing && a.naming == b.naming && a.playable == b.playable && a.heard == b.heard && a.chosen == b.chosen
+            && a.marked == b.marked
             && a.field == b.field && a.outline == b.outline
     }
     var body: some View {
@@ -311,16 +325,24 @@ private struct LineRow: View, Equatable {
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         // The line chosen for a clip, and the line being heard, on a tint of the outline's colour.
         .background { if chosen || heard { RoundedRectangle(cornerRadius: 6).fill(outline.opacity(chosen ? 0.22 : 0.1)).padding(-4) } }
-        // An overlay, so the pencil moves no row.
+        // An overlay, so the star and the pencil move no row; a highlighted line keeps its star.
         .overlay(alignment: .topTrailing) {
-            if editable, hovered, !editing {
-                Button { actions.edit(line.id) } label: { Image(systemName: "pencil") }
-                    .buttonStyle(.borderless).help(S.noteLineEdit()).accessibilityLabel(S.noteLineEdit())
+            HStack(spacing: 2) {
+                if let marked, marked || hovered, !editing {
+                    Button { actions.mark(line) } label: { Image(systemName: marked ? "star.fill" : "star") }
+                        .buttonStyle(.borderless).foregroundStyle(marked ? outline : .secondary)
+                        .help(highlight).accessibilityLabel(highlight)
+                }
+                if editable, hovered, !editing {
+                    Button { actions.edit(line.id) } label: { Image(systemName: "pencil") }
+                        .buttonStyle(.borderless).help(S.noteLineEdit()).accessibilityLabel(S.noteLineEdit())
+                }
             }
         }
-        .onHover { hovered = editable && $0 }
+        .onHover { hovered = (editable || marked != nil) && $0 }
         .modifier(LineMenu(editable: editable, edit: { actions.edit(line.id) }, rename: speaker.map { _ in { actions.name(line.id) } },
-                           clip: playable ? (chosen ? S.playbackDeselect() : S.playbackSelect(), { actions.choose(line.id) }) : nil))
+                           clip: playable ? (chosen ? S.playbackDeselect() : S.playbackSelect(), { actions.choose(line.id) }) : nil,
+                           mark: marked != nil ? (highlight, { actions.mark(line) }) : nil))
         // One element: VoiceOver reads the time, the speaker and the words, which a selectable text would otherwise leave
         // out of a combined row; its actions name the speaker or edit the words. The field being edited is its own element.
         .accessibilityElement(children: editing ? .contain : .ignore)
@@ -331,6 +353,7 @@ private struct LineRow: View, Equatable {
                 Button(S.playbackSeek(clock)) { actions.play(line.startMs) }
                 Button(chosen ? S.playbackDeselect() : S.playbackSelect()) { actions.choose(line.id) }
             }
+            if marked != nil { Button(highlight) { actions.mark(line) } }
             if editable {
                 Button(S.noteSpeakerRename()) { actions.name(line.id) }
                 Button(S.noteLineEdit()) { actions.edit(line.id) }
@@ -340,6 +363,8 @@ private struct LineRow: View, Equatable {
         // Leaving a field that had the cursor saves it; one that has not had it yet stays open.
         .onChange(of: focused) { if focused { hadFocus = true } else if hadFocus, editing { hadFocus = false; actions.end(line, text) } }
     }
+    /// What the star does: highlight the line, or take its highlight off.
+    private var highlight: String { marked == true ? S.notesUnhighlight() : S.notesHighlight() }
     @ViewBuilder private var speakerLabel: some View {
         let label = Text(speaker?.name ?? line.speaker).font(.caption).bold().foregroundStyle(colour)
         if editable, let speaker {
@@ -367,17 +392,20 @@ private struct LineRow: View, Equatable {
     }
 }
 
-/// A ready note's line menu: Edit text, and Rename speaker when the line has one. Elsewhere the row has no menu of its
-/// own, so the words keep the text's own.
+/// A ready note's line menu: Highlight this line or Remove the highlight, Edit text, and Rename speaker when the line has
+/// one. Elsewhere the row has no menu of its own, so the words keep the text's own.
 private struct LineMenu: ViewModifier {
     let editable: Bool
     let edit: () -> Void
     let rename: (() -> Void)?
     /// Select for clip or Remove from clip, while the note's recording is loaded (playback R4).
     let clip: (String, () -> Void)?
+    /// Highlight this line or Remove the highlight, once the note's marks are read (marks R2).
+    let mark: (String, () -> Void)?
     func body(content: Content) -> some View {
-        if editable || clip != nil {
+        if editable || clip != nil || mark != nil {
             content.contextMenu {
+                if let mark { Button(mark.0, action: mark.1) }
                 if let clip { Button(clip.0, action: clip.1) }
                 if editable {
                     Button(S.noteLineEdit(), action: edit)
