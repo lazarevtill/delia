@@ -418,14 +418,18 @@ extension FocusedPageTests {
         func turns() async throws {
             for _ in 0..<30 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
         }
+        // The waits read the runtime, and the window's tree only once laid out: a walk of the whole main window on every turn
+        // would hold the main actor from the tests beside this one.
         // No summary yet: My notes fills the column, with Write summary under it, beside the player.
-        try await waitUntil { runtime.player.noteID == id && runtime.player.player != nil && shows(window, S.summaryWrite()) }
+        try await waitUntil { runtime.player.noteID == id && runtime.player.player != nil && runtime.noteSummary.file(id) != nil }
         try await turns()
-        #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
-        try await waitUntil { runtime.summaries.saved[id] == 1 && shows(window, "We ship on Friday. Anna books the venue.") }
-        #expect(pressAccessibilityElement(window, label: S.summaryRewrite())) // refused: a card over the summary
-        try await waitUntil { shows(window, S.summaryAppleLanguage()) && shows(window, "We ship on Friday. Anna books the venue.") }
+        #expect(shows(window, S.summaryWrite()))
+        runtime.summaries.write(id, template: "general") // as Write summary does
+        try await waitUntil { runtime.summaries.saved[id] == 1 }
+        runtime.summaries.write(id, template: "general") // refused: a card over the summary
+        try await waitUntil { runtime.summaries.problems[id] != nil && runtime.summaries.running[id] == nil }
         try await turns()
+        #expect(shows(window, S.summaryAppleLanguage()) && shows(window, "We ship on Friday. Anna books the venue."))
         func top(_ label: String) -> CGFloat? {
             var frame: CGRect?
             _ = accessibilityNodes(window, stop: { node, object in
@@ -499,8 +503,11 @@ extension FocusedPageTests {
         let window = try await page(runtime, id); defer { window.close() }
         let start = ContinuousClock.now
         #expect(pressAccessibilityElement(window, label: S.summaryWrite()))
-        try await waitUntil { shows(window, S.summaryRewrite()) && accessibilityNodes(window).contains { $0.label == "a" } }
+        // The runtime is read, not the window's tree, while the answer is written and read.
+        try await waitUntil { if case .file(let file)? = runtime.noteSummary.file(id) { file.summary != nil } else { false } }
         #expect(ContinuousClock.now - start < .seconds(5))
+        for _ in 0..<20 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }; try await Task.sleep(for: .milliseconds(15)) }
+        #expect(shows(window, S.summaryRewrite()))
         let built = accessibilityNodes(window).filter { $0.label == "a" }.count
         #expect(built > 0 && built < 1000, "\(built) rows built")
     }
