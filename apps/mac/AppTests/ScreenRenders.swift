@@ -206,6 +206,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         return [w.attachedSheet].compactMap { $0 }
     })
     rest.library.trashAsked = nil
+    // Send to webhook's question (webhook R4), with an address the test runtime keeps in memory, never the Keychain.
+    #expect(await rest.webhook.save("https://hooks.zapier.com/hooks/catch/1/abc/"))
+    try await shoot(window(rest), "11e-note-webhook", to: folder, before: { rest.webhook.asked = first.id }, act: { w in
+        try await settle(20)
+        return [w.attachedSheet].compactMap { $0 }
+    })
+    rest.webhook.asked = nil
 
     try await shoot(SettingsPage(runtime: rest), "12-settings", to: folder, settings: true)
     rest.setup.modelStart = { _ in true }

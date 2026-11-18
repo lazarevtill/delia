@@ -66,10 +66,12 @@ struct NotePage: View {
                 }
                 .disabled(!canExport(note.header))
                 Menu(S.noteMore(), systemImage: "ellipsis.circle") {
+                    WebhookSendButton(runtime: runtime, header: note.header)
                     TrashButton(library: library, header: note.header)
                 }
             }
             .navigationTitle(note.header.title)
+            .webhookQuestion(runtime: runtime, id: note.header.id)
             .onChange(of: note.header.id, initial: true) { _, id in
                 Task { await runtime.saver.flush() } // leaving a note saves what was typed into it
                 hydratedID = nil

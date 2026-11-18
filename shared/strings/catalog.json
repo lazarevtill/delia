@@ -3659,7 +3659,8 @@
       "ru": "Сначала сохраните адрес вебхука в настройках.",
       "es": "Primero guarda una dirección de webhook en Configuración.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "webhook.error.status": {
@@ -3667,7 +3668,8 @@
       "ru": "Вебхук ответил кодом {0}.",
       "es": "El webhook respondió con el estado {0}.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "webhook.error.send": {
@@ -3699,7 +3701,48 @@
       "ru": "Delia: это проверка из настроек.",
       "es": "Delia: esta es una prueba desde Configuración.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "webhook.refused": {
+      "en": "Delia can't send to this address; it needs https, or http only on this Mac or your own network, with no name, password or # in it.",
+      "ru": "Delia не может отправлять на этот адрес: нужен https, а http только на этом Mac или в вашей сети, без имени, пароля и знака #.",
+      "es": "Delia no puede enviar a esta dirección: necesita https, o http solo en este Mac o en tu propia red, sin nombre, contraseña ni #.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "webhook.unreachable": {
+      "en": "Delia couldn't reach the webhook; check your connection and try again.",
+      "ru": "Delia не удалось связаться с вебхуком; проверьте подключение и попробуйте ещё раз.",
+      "es": "Delia no pudo contactar con el webhook; revisa tu conexión e inténtalo de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "webhook.too-large": {
+      "en": "The webhook answered with more than Delia reads, so it can't tell whether the call arrived.",
+      "ru": "Вебхук ответил слишком длинно, поэтому Delia не может понять, дошёл ли звонок.",
+      "es": "El webhook respondió con más de lo que Delia lee, así que no puede saber si la llamada llegó.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "webhook.keychain": {
+      "en": "Delia couldn't save or read the address in your Keychain; try again.",
+      "ru": "Delia не удалось сохранить или прочитать адрес в связке ключей; попробуйте ещё раз.",
+      "es": "Delia no pudo guardar ni leer la dirección en tu Llavero; inténtalo de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "webhook.changed": {
+      "en": "The webhook changed in Settings after this page showed it, so nothing was sent.",
+      "ru": "Вебхук изменили в настройках после того, как страница его показала, поэтому ничего не отправлено.",
+      "es": "El webhook cambió en Configuración después de que esta página lo mostrara, así que no se envió nada.",
+      "platforms": [
+        "mac"
       ]
     },
     "settings.webhook": {
@@ -3707,7 +3750,16 @@
       "ru": "Вебхук",
       "es": "Webhook",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "settings.webhook.keychain": {
+      "en": "Delia sends a call to Zapier, Make, Slack or your own service only when you click Send on its note, and keeps the address in your Keychain.",
+      "ru": "Delia отправляет звонок в Zapier, Make, Slack или ваш сервис, только когда вы нажмёте «Отправить» в его заметке, и хранит адрес в связке ключей.",
+      "es": "Delia envía una llamada a Zapier, Make, Slack o tu propio servicio solo cuando haces clic en Enviar en su nota, y guarda la dirección en tu Llavero.",
+      "platforms": [
+        "mac"
       ]
     },
     "settings.webhook.detail": {
@@ -3723,7 +3775,8 @@
       "ru": "Адрес",
       "es": "Dirección",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.webhook.format": {
@@ -3731,7 +3784,8 @@
       "ru": "Формат",
       "es": "Formato",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.webhook.json": {
@@ -3739,7 +3793,8 @@
       "ru": "JSON (Zapier, Make или свой сервис)",
       "es": "JSON (Zapier, Make o tu propio servicio)",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.webhook.slack": {
@@ -3747,7 +3802,8 @@
       "ru": "Сообщение Slack",
       "es": "Mensaje de Slack",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.webhook.save": {
@@ -3755,7 +3811,8 @@
       "ru": "Сохранить",
       "es": "Guardar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.webhook.saved": {
@@ -3763,7 +3820,8 @@
       "ru": "Отправляет на {0}.",
       "es": "Envía a {0}.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.webhook.none": {
@@ -3771,7 +3829,8 @@
       "ru": "Адрес не сохранён.",
       "es": "No hay dirección guardada.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.webhook.test": {
@@ -3779,7 +3838,8 @@
       "ru": "Проверить",
       "es": "Probar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.webhook.tested": {
@@ -3787,7 +3847,8 @@
       "ru": "Вебхук принял проверку.",
       "es": "El webhook aceptó la prueba.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "settings.webhook.remove": {
@@ -3795,7 +3856,8 @@
       "ru": "Удалить",
       "es": "Quitar",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.webhook": {
@@ -3803,7 +3865,8 @@
       "ru": "Отправить в вебхук",
       "es": "Enviar al webhook",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "notes.webhook.sends": {
@@ -3827,7 +3890,24 @@
       "ru": "Отправлено.",
       "es": "Enviado.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "note.webhook.sends": {
+      "en": "Sends the title, start, length, your notes and transcript to {0}.",
+      "ru": "Отправит заголовок, начало, длительность, ваши заметки и расшифровку на {0}.",
+      "es": "Envía el título, el inicio, la duración, tus notas y la transcripción a {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "note.webhook.sends-slack": {
+      "en": "Sends the title, start and length to {0}.",
+      "ru": "Отправит заголовок, начало и длительность на {0}.",
+      "es": "Envía el título, el inicio y la duración a {0}.",
+      "platforms": [
+        "mac"
       ]
     },
     "playback.player": {
