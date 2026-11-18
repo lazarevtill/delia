@@ -123,8 +123,9 @@ struct WebhookShown: Equatable, Sendable {
 
     /// Reads which host the saved address is for, off the main actor.
     func load() async { host = (try? await keychain { try $0.read() })?.host }
-    /// R1: the address typed, taken by R1, saved in the Keychain with its host; one refused or that cannot be saved
-    /// changes nothing and Settings says why. True once saved.
+    /// R1: the address typed, taken by R1, saved in the Keychain with its host; Settings says why when it is not. An
+    /// address refused, or a Keychain failure before the delete is done, changes nothing; an add that fails after the
+    /// delete leaves no address, and the host goes with it. True once saved.
     func save(_ typed: String) async -> Bool {
         guard case .success(let address) = webhookURL(typed), let host = webhookHost(address) else { settingsMessage = S.webhookRefused(); return false }
         await turn(); defer { done() }
