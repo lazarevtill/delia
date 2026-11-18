@@ -147,21 +147,28 @@ private final class Keychains: Sendable {
     #expect(try engines.keys("anthropic").read()?.address == "sk-6")
 }
 
-// spec: summary R6 R9: a key the engine writes back in a successful answer is masked before Check shows it or a run saves it,
-// as R6 masks it in the engine's message
-@MainActor @Test(.timeLimit(.minutes(1))) func aKeyInASuccessfulAnswerIsMasked() async throws {
-    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let engine = FakeEngine { _ in (200, "OK sk-echo, and sk-echo again") }, runtime = try engines(dir, engine)
-    #expect(await runtime.engines.saveKey("openai", "sk-echo", base: "https://api.openai.com/v1", model: "gpt-5"))
-    await runtime.engines.choose("openai")
-    await runtime.engines.check("openai", base: "https://api.openai.com/v1", model: "gpt-5").value
-    #expect(runtime.engines.answer == "OK ***, and *** again")
-    let id = try await readySummaryNote(runtime)
-    runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
-    guard case .file(let file) = try await runtime.recording.store.summary(id) else { Issue.record("no summary file"); return }
-    #expect(file.summary?.text == "OK ***, and *** again")
-    let written = try String(contentsOf: try runtime.recording.store.folder(id).appending(path: "summary.json"), encoding: .utf8)
-    #expect(!written.contains("sk-echo"))
+// spec: summary R6 R9: a successful answer that holds the request's whole key is refused, never rewritten, shown or kept, by
+// Check and by a run: one that the old masking turned back into the key, and a one-letter key in ordinary words; an answer
+// without the key passes as it is
+@MainActor @Test(.timeLimit(.minutes(1))) func aSuccessfulAnswerThatRepeatsTheKeyIsRefused() async throws {
+    for (key, text, refused) in [("sk-***", "sk-sk-***", true), ("a", "Call Sam at noon", true), ("sk-other", "Call Sam at noon", false)] {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine { _ in (200, text) }, runtime = try engines(dir, engine)
+        #expect(await runtime.engines.saveKey("openai", key, base: "https://api.openai.com/v1", model: "gpt-5"))
+        await runtime.engines.choose("openai")
+        await runtime.engines.check("openai", base: "https://api.openai.com/v1", model: "gpt-5").value
+        let id = try await readySummaryNote(runtime)
+        runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
+        let file = try? Data(contentsOf: try runtime.recording.store.folder(id).appending(path: "summary.json"))
+        if refused {
+            #expect(runtime.engines.answer == nil && runtime.engines.detail == nil && runtime.engines.message == S.summaryErrorKeyInAnswerMac(), "\(key)")
+            #expect(runtime.summaries.problems[id] == .keyInAnswer && file == nil, "\(key)")
+        } else {
+            #expect(runtime.engines.answer == text && runtime.engines.message.isEmpty)
+            guard case .file(let saved) = try await runtime.recording.store.summary(id) else { Issue.record("no summary file"); continue }
+            #expect(saved.summary?.text == text && runtime.summaries.problems[id] == nil)
+        }
+    }
 }
 
 // spec: summary R13 recording R28: Check saves the address and AI shown as a settings change Quit waits for, and Quit does not

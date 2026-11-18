@@ -2661,6 +2661,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryErrorKeyInAnswerMac() -> String {
+        let en = "The AI's answer repeated your key, so Delia didn't keep it."
+        let ru = "Ответ ИИ повторил ваш ключ, поэтому Delia его не сохранила."
+        let es = "La respuesta de la IA repitió tu clave, así que Delia no la guardó."
+        return pick(en, ru, es)
+    }
+
     static func summaryUrlQueryMac() -> String {
         let en = "Take the part after a question mark or a hash sign out of the address."
         let ru = "Уберите из адреса часть после вопросительного знака или решётки."
