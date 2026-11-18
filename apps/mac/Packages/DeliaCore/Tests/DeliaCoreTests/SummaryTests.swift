@@ -116,6 +116,20 @@ private struct RequestFixture: Decodable {
     }
 }
 
+// spec: summary R6 (Mac line): the engine's message is masked, and one whose masked text still holds the whole key, as `sk-sk-***`
+// does for the key `sk-***`, is dropped, so only the fixed failure is left
+@Test func aMessageThatStillHoldsTheKeyAfterMaskingIsDropped() throws {
+    func detail(_ message: String, key: String) -> String?? {
+        let body = try! JSONSerialization.data(withJSONObject: ["error": ["message": message]])
+        guard case .failure(let refusal) = engineAnswer(status: 401, body: body, engine: .openai, key: key, detailChars: 500) else { return .none }
+        #expect(refusal.failure == .unauthorized)
+        return .some(refusal.detail)
+    }
+    #expect(detail("sk-sk-***", key: "sk-***") == .some(nil))
+    #expect(detail("Bad key sk-1, try another", key: "sk-1") == .some("Bad key ***, try another"))
+    #expect(detail("Bad key", key: "sk-1") == .some("Bad key"))
+}
+
 // spec: summary R7
 @Test func baseURLsReplayEveryFixtureCase() throws {
     let cases = try #require(json("url.json", SummaryShapes.urls)["cases"] as? [[String: Any]])

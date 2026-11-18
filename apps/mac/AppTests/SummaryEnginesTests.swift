@@ -171,6 +171,20 @@ private final class Keychains: Sendable {
     }
 }
 
+// spec: summary R6 R9: an engine's message that, masked, still holds the whole key is dropped: Check shows only why, and a run
+// keeps only the fixed failure
+@MainActor @Test(.timeLimit(.minutes(1))) func aMessageThatStillHoldsTheKeyIsDropped() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let engine = FakeEngine { _ in (401, "sk-sk-***") }, runtime = try engines(dir, engine)
+    #expect(await runtime.engines.saveKey("openai", "sk-***", base: "https://api.openai.com/v1", model: "gpt-5"))
+    await runtime.engines.choose("openai")
+    await runtime.engines.check("openai", base: "https://api.openai.com/v1", model: "gpt-5").value
+    #expect(runtime.engines.message == S.summaryErrorUnauthorized() && runtime.engines.detail == nil && runtime.engines.answer == nil)
+    let id = try await readySummaryNote(runtime)
+    runtime.summaries.write(id, template: "general"); await runtime.summaries.runs[id]?.value
+    #expect(runtime.summaries.problems[id] == .engine(.unauthorized, detail: nil))
+}
+
 // spec: summary R13 recording R28: Check saves the address and AI shown as a settings change Quit waits for, and Quit does not
 // wait for the request after it
 @MainActor @Test(.timeLimit(.minutes(1))) func quitWaitsForChecksSaveButNotItsRequest() async throws {
