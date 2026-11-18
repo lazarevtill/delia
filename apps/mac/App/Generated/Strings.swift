@@ -1674,6 +1674,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func playbackClipPlace() -> String {
+        let en = "Delia can't save a clip in this place; choose another folder."
+        let ru = "Delia не может сохранить фрагмент в этом месте; выберите другую папку."
+        let es = "Delia no puede guardar un clip en este lugar; elige otra carpeta."
+        return pick(en, ru, es)
+    }
+
     static func playbackGone() -> String {
         let en = "This call's recording is no longer kept."
         let ru = "Запись этого звонка больше не хранится."

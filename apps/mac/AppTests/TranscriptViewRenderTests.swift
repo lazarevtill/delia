@@ -163,13 +163,12 @@ import Testing
     async let second = saveClip(kept, span: ClipSpan(startMs: 2000, endMs: 3500), to: twice, replace: false, runtime: runtime)
     let answers = await [first, second]
     #expect(answers.sorted() == [S.playbackClipExists(), S.playbackClipSaved("twice.wav")].sorted() && !runtime.player.exporting)
-    // A place the panel found free that another writer takes before the save goes on is left as it was: the panel's answer was a
-    // new file, and nothing after it makes it a replacement.
+    // The panel answers Save for a place it found free; another writer takes the place right after its answer, before the save goes
+    // on: the answer, taken in the panel's own completion, was a new file, so the other writer's file is left as it was.
     let raced = dir.root.appending(path: "raced.wav")
-    #expect(await saveClip(kept, runtime: runtime, window: nil, choose: { _ in
-        let place = clipPlace(.OK, raced)
-        try? writeWav([9], to: raced) // the other writer, after the panel closed
-        return place
+    #expect(await saveClip(kept, runtime: runtime, window: nil, present: { answer in
+        answer(.OK, raced)
+        try? writeWav([9], to: raced) // the other writer, after the panel's answer
     }) == S.playbackClipExists())
     #expect(try Data(contentsOf: raced).count == 46, "the other writer's file as it was")
     runtime.player.exporting = true // a clip still being written: Save clip… waits, with no panel

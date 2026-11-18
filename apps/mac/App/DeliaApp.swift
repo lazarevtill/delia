@@ -91,7 +91,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let meetings: MeetingRules, detectionConfig: DetectionConfig
             do { detectionConfig = try bundled("detection"); meetings = try detectionConfig.macRules() } catch { throw StartupFailure.checkConfiguration }
             let fillers: FillerWords, insightLimits: InsightLimits, playback: PlaybackConfig
-            do { fillers = try bundled("fillers"); insightLimits = try bundled("insights"); playback = try bundled("playback") }
+            do { fillers = try bundled("fillers"); insightLimits = try bundled("insights"); playback = try bundled("playback"); try playback.validate() }
             catch { throw StartupFailure.checkConfiguration }
             guard let gate = try SingleInstance.acquire(identifier: app.identifier, config: config) else { exit(0) }
             // Application data is opened or created only after path validation and the instance lease.

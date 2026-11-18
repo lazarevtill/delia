@@ -45,7 +45,7 @@ private func readWav(_ url: URL) throws -> (header: Data, samples: [Int16]) {
 
 /// A player for the tests, over the given lines, whose start is held so nothing is heard.
 @MainActor private func notePlayer(_ lines: [NoteLine] = []) -> NotePlayer {
-    let player = NotePlayer(config: PlaybackConfig(speeds: [1, 2], clipPartSeconds: 10), lines: { lines })
+    let player = NotePlayer(config: PlaybackConfig(speeds: [1, 2], clipPartSeconds: 10, timeIntervalMs: 250), lines: { lines })
     player.start = { _ in } // nothing is heard
     return player
 }
@@ -179,17 +179,53 @@ final class FakeTransport: Transport {
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["clip.wav", "mic.wav"])
 }
 
-// spec: playback R4: where a volume cannot rename a clip into a free place only while it is still free, the clip is written into a
-// file made there only if none is, so a file that appeared meanwhile is still left as it was, and nothing is left beside it
-@MainActor @Test func aClipIsSavedWhereAnExclusiveRenameIsNotSupported() throws {
+// spec: playback R4: a finished clip is published from its unfinished file beside its place, never written at the place itself:
+// where a volume cannot rename only into a free place, it is linked there, which never replaces a file; a file there by then is left
+// as it was; and where neither can be done, the save is refused with the place untouched. Only Delia's own unfinished file is ever
+// removed, and one an earlier save left, as at Quit, goes at the next save
+@MainActor @Test func aClipIsPublishedOnlyFromItsUnfinishedFileAndNeverOverAFile() throws {
     let (dir, urls) = try tracks(["mic.wav"])
     defer { try? FileManager.default.removeItem(at: dir) }
-    let out = dir.appending(path: "clip.wav"), unsupported: ClipRename = { from, to, flags in flags == 0 ? clipRename(from, to, flags) : ENOTSUP }
-    try writeClip(openTracks(urls), span: ClipSpan(startMs: 0, endMs: 1), part: 5, replace: false, to: out, rename: unsupported)
-    #expect(try readWav(out).header == wavHeader(16) && readWav(out).samples.count == 16)
-    #expect(throws: ClipError.exists) { try writeClip(openTracks(urls), span: ClipSpan(startMs: 0, endMs: 2), part: 5, replace: false, to: out, rename: unsupported) }
-    #expect(try readWav(out).samples.count == 16, "the file there as it was")
+    let out = dir.appending(path: "clip.wav"), leftover = dir.appending(path: unfinishedClip + "old-clip.wav")
+    try Data([1, 2, 3]).write(to: leftover)
+    removeUnfinishedClips(in: dir) // as the next save does
+    let noExclusive: ClipRename = { from, to, flags in flags == 0 ? clipRename(from, to, flags) : ENOTSUP }
+    try writeClip(openTracks(urls), span: ClipSpan(startMs: 0, endMs: 1), part: 5, replace: false, to: out, rename: noExclusive)
+    #expect(try readWav(out).header == wavHeader(16) && readWav(out).samples.count == 16, "linked into place")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["clip.wav", "mic.wav"], "the unfinished files gone")
+    #expect(throws: ClipError.exists) { try writeClip(openTracks(urls), span: ClipSpan(startMs: 0, endMs: 2), part: 5, replace: false, to: out, rename: noExclusive) }
+    #expect(try readWav(out).samples.count == 16, "a file there as it was")
+    let other = dir.appending(path: "other.wav")
+    #expect(throws: ClipError.unsupported) {
+        try writeClip(openTracks(urls), span: ClipSpan(startMs: 0, endMs: 1), part: 5, replace: false, to: other, rename: noExclusive, link: { _, _ in ENOTSUP })
+    }
+    #expect(!FileManager.default.fileExists(atPath: other.path))
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["clip.wav", "mic.wav"])
+}
+
+// spec: playback R4: a clip takes only the tracks the player can read, each a WAV of the recording's own kind: one that is not
+// is left out, as the player leaves it out, and with none the clip is refused
+@MainActor @Test func aClipLeavesOutATrackThatIsNotAWavOfTheRecording() throws {
+    let (dir, urls) = try tracks(["mic.wav", "system.wav"], seconds: 1, unreadable: ["system.wav"])
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let readable = try openTracks(urls)
+    #expect(readable.count == 1)
+    let out = dir.appending(path: "clip.wav")
+    try writeClip(readable, span: ClipSpan(startMs: 0, endMs: 2), part: 5, replace: false, to: out)
+    #expect(try readWav(out).samples == Array(repeating: 0, count: 32), "the silent track alone, nothing of the other")
+    #expect(try openTracks([urls[1]]).isEmpty)
+}
+
+// spec: playback R2: the player's time is looked at `timeIntervalMs` apart while it plays, from `playback.json`, whose values are
+// checked at launch
+@Test func thePlaybackSettingsAreChecked() throws {
+    let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
+    let config = try JSONDecoder().decode(PlaybackConfig.self, from: Data(contentsOf: shared.appending(path: "config/playback.json")))
+    #expect(config.timeIntervalMs == 250)
+    try config.validate()
+    #expect(throws: (any Error).self) { try PlaybackConfig(speeds: [1], clipPartSeconds: 10, timeIntervalMs: 0).validate() }
+    #expect(throws: (any Error).self) { try PlaybackConfig(speeds: [], clipPartSeconds: 10, timeIntervalMs: 250).validate() }
+    #expect(throws: (any Error).self) { try PlaybackConfig(speeds: [1], clipPartSeconds: 0, timeIntervalMs: 250).validate() }
 }
 
 // spec: playback R4: the save panel's answer is taken as it closes: a place it found free is a new file, and only a place it asked

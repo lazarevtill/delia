@@ -3925,6 +3925,14 @@
         "mac"
       ]
     },
+    "playback.clip-place": {
+      "en": "Delia can't save a clip in this place; choose another folder.",
+      "ru": "Delia не может сохранить фрагмент в этом месте; выберите другую папку.",
+      "es": "Delia no puede guardar un clip en este lugar; elige otra carpeta.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "playback.gone": {
       "en": "This call's recording is no longer kept.",
       "ru": "Запись этого звонка больше не хранится.",

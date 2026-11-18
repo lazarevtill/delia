@@ -53,14 +53,15 @@ private struct PlayerView: NSViewRepresentable {
 /// where Save As says, as a sheet on the window; none chosen says to choose them first, and a cancel writes nothing. The
 /// tracks are opened once the panel closes, and a note whose audio is then no longer kept is refused. The result is the
 /// message the page shows, nil when cancelled.
-@MainActor func saveClip(_ note: StoredNote, runtime: AppRuntime, window: NSWindow?, choose: ((String) async -> ClipPlace?)? = nil) async -> String? {
+@MainActor func saveClip(_ note: StoredNote, runtime: AppRuntime, window: NSWindow?, present: ClipPanel? = nil) async -> String? {
     guard !runtime.player.exporting else { return nil } // one clip at a time
     // Over the lines shown: a chosen line Hide filler words took from the transcript never widens the clip.
     let words = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil
     let shown = runtime.transcription.transcript.lines.filter { line in words.map { !onlyFillers(line.text, fillers: $0) } ?? true }
     guard let span = clipSpan(shown, selected: runtime.player.clip) else { return S.playbackClipSelect() }
     let name = String(exportFileName(note.header.title, fallback: S.exportDefaultName()).dropLast(3)) + ".wav"
-    guard let place = await (choose ?? { await askClipPlace($0, window) })(name) else { return nil }
+    guard let place = await askClipPlace(name, window, present: present) else { return nil }
+    removeUnfinishedClips(in: place.url.deletingLastPathComponent()) // one clip is written at a time, so these are left over
     // A place the panel found free is taken only while it still is; only one it confirmed replacing is replaced.
     return await saveClip(note, span: span, to: place.url, replace: place.replace, runtime: runtime)
 }
@@ -70,18 +71,24 @@ struct ClipPlace: Equatable { let url: URL; let replace: Bool }
 
 /// R4: the panel's answer, taken as it closes, before anything else runs: a file is there then only when the panel asked and
 /// the user confirmed replacing it, so a file another writer makes later never counts as that.
+// shortcut: an outside writer creating this exact file between the panel's check and this handler is taken as consent to replace; upgrade if NSSavePanel exposes its own confirmation.
 func clipPlace(_ response: NSApplication.ModalResponse, _ url: URL?) -> ClipPlace? {
     guard response == .OK, let url else { return nil }
     return ClipPlace(url: url, replace: FileManager.default.fileExists(atPath: url.path))
 }
 
-/// The Save panel, as a sheet on the window (modal without one), its answer taken in its own completion.
-@MainActor func askClipPlace(_ name: String, _ window: NSWindow?) async -> ClipPlace? {
-    let panel = NSSavePanel()
-    panel.nameFieldStringValue = name
-    panel.allowedContentTypes = [.wav]
-    guard let window else { return clipPlace(panel.runModal(), panel.url) }
-    return await withCheckedContinuation { done in panel.beginSheetModal(for: window) { done.resume(returning: clipPlace($0, panel.url)) } }
+/// Shows the Save panel and hands its answer, as it closes, to the closure given; a test stands in for it.
+typealias ClipPanel = @MainActor (_ answer: @escaping (NSApplication.ModalResponse, URL?) -> Void) -> Void
+
+/// The Save panel, as a sheet on the window (modal without one), its answer taken in its own completion (`clipPlace`).
+@MainActor func askClipPlace(_ name: String, _ window: NSWindow?, present: ClipPanel? = nil) async -> ClipPlace? {
+    let show: ClipPanel = present ?? { answer in
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        panel.allowedContentTypes = [.wav]
+        if let window { panel.beginSheetModal(for: window) { answer($0, panel.url) } } else { answer(panel.runModal(), panel.url) }
+    }
+    return await withCheckedContinuation { done in show { response, url in done.resume(returning: clipPlace(response, url)) } }
 }
 
 /// R4: the clip written once its place is chosen: the plain words of what happened.
@@ -92,11 +99,13 @@ func clipPlace(_ response: NSApplication.ModalResponse, _ url: URL?) -> ClipPlac
     do {
         let folder = try store.folder(note.header.id)
         let tracks = try openTracks(note.header.recorded.map { folder.appending(path: $0.file) })
-        guard (try? await store.audioKept(note.header)) == true else { return S.playbackGone() }
+        guard !tracks.isEmpty, (try? await store.audioKept(note.header)) == true else { return S.playbackGone() }
         try await Task.detached(priority: .userInitiated) { try writeClip(tracks, span: span, part: part, replace: replace, to: url) }.value
         return S.playbackClipSaved(url.lastPathComponent)
     } catch ClipError.exists {
         return S.playbackClipExists()
+    } catch ClipError.unsupported {
+        return S.playbackClipPlace()
     } catch {
         appLog.error("clip-failed \((error as NSError).code, privacy: .public)")
         return S.playbackClipNotSaved()

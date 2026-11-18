@@ -7,8 +7,17 @@ import DeliaCore
 import DeliaStore
 import Foundation
 
-/// `shared/config/playback.json`: the speeds offered (R2) and the sound a clip is mixed and written by at a time (R4).
-struct PlaybackConfig: Decodable { let speeds: [Double]; let clipPartSeconds: Int }
+/// `shared/config/playback.json`: the speeds offered and how far apart the player's time is looked at while it plays (R2), and
+/// the sound a clip is mixed and written by at a time (R4).
+struct PlaybackConfig: Decodable {
+    let speeds: [Double]; let clipPartSeconds: Int; let timeIntervalMs: Int
+    /// Checked at launch: a speed to offer, each above none, a clip's part above none, and the time looked at 1 to 1000 ms apart.
+    func validate() throws {
+        guard !speeds.isEmpty, speeds.allSatisfy({ $0 > 0 }), clipPartSeconds > 0, (1...1000).contains(timeIntervalMs) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+    }
+}
 
 /// What the note's player is asked: AVPlayer's own calls, and a watch of whether it plays or its recording failed. A test
 /// drives a stand-in, so nothing is heard.
@@ -139,7 +148,7 @@ extension AVPlayer: Transport {
         if ticks != nil { watchRunEnd(ms) }
     }
     private func seek(_ ms: Int64) { transport?.seek(to: CMTime(value: ms, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) }
-    /// It started or stopped playing, or its recording failed: the time is watched only while it plays, four times a second
+    /// It started or stopped playing, or its recording failed: the time is watched only while it plays, every `timeIntervalMs`
     /// for the line heard and at the end of the run being played, at the playing speed, so another speaker is not heard in
     /// between (R3); a recording that fails lets the player go, and the page says so (R2).
     private func statusChanged() {
@@ -147,7 +156,7 @@ extension AVPlayer: Transport {
         if transport.itemFailed { let id = noteID; close(); unreadable = id; return }
         guard transport.timeControlStatus != .paused else { stopWatching(); return }
         guard ticks == nil else { return }
-        ticks = transport.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] time in
+        ticks = transport.addPeriodicTimeObserver(forInterval: CMTime(value: Int64(config.timeIntervalMs), timescale: 1000), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.reached(milliseconds(time)) }
         }
         watchRunEnd(milliseconds(transport.currentTime()))
@@ -178,30 +187,51 @@ extension AVPlayer: Transport {
 private func milliseconds(_ time: CMTime) -> Int64 { time.seconds.isFinite ? Int64((time.seconds * 1000).rounded()) : 0 }
 
 /// R4: the note's kept tracks, opened before the audio is checked to be still kept, so a sweep after takes nothing from the
-/// clip; a track that is not there is silence.
+/// clip. A track that is not there is silence, and one that is not a WAV of the recording's own kind, which the player cannot
+/// read either, is left out, so none of it reaches the clip.
 nonisolated func openTracks(_ urls: [URL]) throws -> [FileHandle] {
-    try urls.compactMap { url in
-        do { return try FileHandle(forReadingFrom: url) }
+    let kind = wavHeader(0)
+    return try urls.compactMap { url in
+        let track: FileHandle
+        do { track = try FileHandle(forReadingFrom: url) }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return nil }
+        let head = try track.read(upToCount: 44) ?? Data()
+        guard head.count == 44, head.prefix(4) == kind.prefix(4), head[8..<40] == kind[8..<40] else { try? track.close(); return nil }
+        return track
     }
 }
 
-/// R4: a clip's place the panel found free has a file in it by the time the clip is written.
-enum ClipError: Error { case exists }
+/// R4: a clip's place the panel found free has a file in it by the time the clip is written, or its volume can put a finished
+/// clip there neither by an exclusive rename nor by a link.
+enum ClipError: Error { case exists, unsupported }
 /// Renames a written clip into its place as `renamex_np` does, with its flags; 0 when done, else the error number.
 typealias ClipRename = @Sendable (String, String, UInt32) -> Int32
 let clipRename: ClipRename = { renamex_np($0, $1, $2) == 0 ? 0 : errno }
+/// Links a written clip into its place as `link(2)` does, which never replaces a file; 0 when done, else the error number.
+typealias ClipLink = @Sendable (String, String) -> Int32
+let clipLink: ClipLink = { Darwin.link($0, $1) == 0 ? 0 : errno }
+/// The name an unfinished clip starts with, beside its place: one left behind, as at Quit, is Delia's own to remove.
+let unfinishedClip = ".delia-unfinished-clip-"
+
+/// R4: the unfinished clips an earlier save left in `folder`, as when Delia quit while one was written; only files of that name.
+nonisolated func removeUnfinishedClips(in folder: URL) {
+    for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(unfinishedClip) {
+        try? FileManager.default.removeItem(at: folder.appending(path: name))
+    }
+}
 
 /// R4: writes the mix of `tracks` over `span`, to the end of the longer track at most, as a WAV at `out`: mixed `part`
-/// samples at a time, so a long clip is never held whole, into a file beside it that then takes its place, so a write that
-/// fails leaves an earlier file there as it was. A place the panel found free (`replace` false) is taken only while it still
-/// is: a file that appeared there meanwhile, as another save's, is left as it was (`ClipError.exists`), also on a volume that
-/// cannot rename only into a free place, where the clip is copied into a file made there only if none is.
-nonisolated func writeClip(_ tracks: [FileHandle], span: ClipSpan, part: Int, replace: Bool, to out: URL, rename: ClipRename = clipRename) throws {
+/// samples at a time, so a long clip is never held whole, into an unfinished file beside it that then takes its place whole, so
+/// nothing unfinished is ever at `out` and a write that fails leaves an earlier file there as it was. A place the panel found free
+/// (`replace` false) is taken only while it still is, by an exclusive rename, or a link where the volume has no exclusive rename:
+/// a file that appeared there meanwhile, as another save's, is left as it was (`ClipError.exists`), and a volume with neither is
+/// refused (`ClipError.unsupported`). The only file ever removed is the unfinished one.
+nonisolated func writeClip(_ tracks: [FileHandle], span: ClipSpan, part: Int, replace: Bool, to out: URL,
+                           rename: ClipRename = clipRename, link: ClipLink = clipLink) throws {
     // Each track's samples, to the end of its data whatever its header says.
     let lengths = try tracks.map { Int(max(0, Int64(try $0.seekToEnd()) - 44) / 2) }
     let range = clipRange(startMs: span.startMs, endMs: span.endMs, samples: lengths.max() ?? 0)
-    let temp = out.deletingLastPathComponent().appending(path: "." + out.lastPathComponent + "." + UUID().uuidString + ".tmp")
+    let temp = out.deletingLastPathComponent().appending(path: unfinishedClip + UUID().uuidString + "-" + out.lastPathComponent)
     guard FileManager.default.createFile(atPath: temp.path, contents: wavHeader(range.count)) else { throw CocoaError(.fileWriteNoPermission) }
     do {
         let file = try FileHandle(forWritingTo: temp)
@@ -215,28 +245,15 @@ nonisolated func writeClip(_ tracks: [FileHandle], span: ClipSpan, part: Int, re
             offset += count
         }
         try file.synchronize()
-        let failed = rename(temp.path, out.path, replace ? 0 : UInt32(RENAME_EXCL))
-        if failed == ENOTSUP, !replace { try copyExclusively(temp, to: out); try? FileManager.default.removeItem(at: temp) }
-        else if failed != 0 { throw failed == EEXIST ? ClipError.exists : POSIXError(POSIXErrorCode(rawValue: failed) ?? .EIO) }
+        var failed = rename(temp.path, out.path, replace ? 0 : UInt32(RENAME_EXCL))
+        if failed == ENOTSUP, !replace {
+            failed = link(temp.path, out.path)
+            if failed == 0 { try? FileManager.default.removeItem(at: temp) }
+            else if [ENOTSUP, EOPNOTSUPP, EPERM].contains(failed) { throw ClipError.unsupported }
+        }
+        if failed != 0 { throw failed == EEXIST ? ClipError.exists : POSIXError(POSIXErrorCode(rawValue: failed) ?? .EIO) }
     } catch {
         try? FileManager.default.removeItem(at: temp)
-        throw error
-    }
-}
-
-/// R4: the written clip copied into a file made at `out` only if none is there; a copy that fails takes away only the file it made.
-private nonisolated func copyExclusively(_ temp: URL, to out: URL) throws {
-    let fd = Darwin.open(out.path, O_CREAT | O_EXCL | O_WRONLY, 0o644)
-    guard fd >= 0 else { let code = errno; throw code == EEXIST ? ClipError.exists : POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
-    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    do {
-        let source = try FileHandle(forReadingFrom: temp)
-        defer { try? source.close() }
-        while let chunk = try source.read(upToCount: 1 << 20), !chunk.isEmpty { try file.write(contentsOf: chunk) }
-        try file.synchronize()
-        try file.close()
-    } catch {
-        try? file.close(); try? FileManager.default.removeItem(at: out)
         throw error
     }
 }

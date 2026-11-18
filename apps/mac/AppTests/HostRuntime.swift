@@ -75,7 +75,9 @@ import SwiftUI
             transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup,
             reconcileModels: reconcileModels)
         self.transcription = transcription
-        player = NotePlayer(config: try json("config/playback.json"), lines: { transcription.transcript.lines })
+        let playback: PlaybackConfig = try json("config/playback.json")
+        try playback.validate()
+        player = NotePlayer(config: playback, lines: { transcription.transcript.lines })
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
         search = NoteSearch(library: library, limits: (try json("config/notes.json") as NotesConfig).search, read: { try store.read($0) })
