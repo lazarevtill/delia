@@ -154,14 +154,16 @@ private struct MailtoFixture: Decodable {
                                                           task: 0, ticked: false)])])
 }
 
-// A list as long as an answer can be is read in time that grows with its lines, never with their square.
+// A list as long as an answer can be is read in time that grows with its lines, never with their square: the work of the
+// thread that reads it, which other tests running beside it do not lengthen.
 // spec: summary R16
 @Test func aHundredThousandItemListIsReadAtOnce() {
+    func cpu() -> Double { var t = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9 }
     let text = String(repeating: "- a\n", count: 100_000)
-    let start = ContinuousClock.now
+    let start = cpu()
     let blocks = summaryBlocks(text)
-    let took = ContinuousClock.now - start
+    let took = cpu() - start
     guard case .list(_, let items)? = blocks.first else { Issue.record("no list"); return }
     #expect(blocks.count == 1 && items.count == 100_000)
-    #expect(took < .milliseconds(700), "\(took)")
+    #expect(took < 0.5, "\(took) s of work") // about 0.16 s on the owner's Mac; a square would take minutes
 }
