@@ -432,11 +432,14 @@ struct UICheckConfig: Decodable {
         try require(typeIntoField(settings, label: S.summaryKey(), after: summaries, "ui-check-draft"), "summaries-type-draft")
         try await until("summaries-draft-key") { enabled(S.summaryKeySave()) }
         guard let data = UserDefaults.standard.string(forKey: "DeliaCheckData") else { throw UICheckFailure.step("summaries-data") }
+        let mode = try FileManager.default.attributesOfItem(atPath: data)[.posixPermissions] as? NSNumber ?? 0o755
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: data)
-        let picked = await chooseInPopUp(settings, label: S.summaryEngineMac(), S.summaryEngineOllama())
-        try await until("summaries-switch-refused") { engines.message == S.captureChoiceNotSaved() && !engines.busy }
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: data)
-        try require(picked, "summaries-pick-refused")
+        do {
+            // The folder's own permissions come back however this one choice ends, a wait that fails included.
+            defer { try? FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: data) }
+            try require(await chooseInPopUp(settings, label: S.summaryEngineMac(), S.summaryEngineOllama()), "summaries-pick-refused")
+            try await until("summaries-switch-refused") { engines.message == S.captureChoiceNotSaved() && !engines.busy }
+        }
         try await until("summaries-drafts-kept") {
             engines.chosen.id == "anthropic" && field(S.summaryBaseUrl()) == "https://proxy.example.com" && field(S.summaryModelMac()) == "claude-sonnet-5-5"
                 && !enabled(S.summaryKeySave())
