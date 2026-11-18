@@ -101,9 +101,14 @@ struct TranscriptView: View {
         // A new transcript, as Transcribe Again's, whose ids can stand for other times, forgets the place kept for the switch.
         .onChange(of: model.followRevision) {
             held.place = nil
+            if runtime.player.noteID == noteID { runtime.player.clearClip() } // a new transcript chooses no line for a clip (playback R4)
             viewport.restore(shownFollow(model.follow, shown: lines, all: model.lines), lines: lines)
         }
-        .onChange(of: lines.map(\.id)) { viewport.lines(lines) }
+        .onChange(of: lines.map(\.id)) {
+            viewport.lines(lines)
+            // A line chosen for a clip that leaves the transcript, as one edited down to a filler, is no longer chosen (playback R4).
+            if runtime.player.noteID == noteID { runtime.player.keepClip(Set(lines.map(\.id))) }
+        }
         // A saved change of Hide filler words keeps the reader on their row at its offset, or the nearest row shown when theirs
         // goes (fillers R2): the place is taken now, before the new rows are laid out, and restored once they are, as the lazy
         // stack moves the reader's row only then. With no row shown now, the place from before the rows went stays.

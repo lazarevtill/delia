@@ -1667,10 +1667,24 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func playbackClipExists() -> String {
+        let en = "A file with that name appeared meanwhile, so Delia left it as it was; save the clip again."
+        let ru = "Тем временем появился файл с таким именем, поэтому Delia его не тронула; сохраните фрагмент ещё раз."
+        let es = "Mientras tanto apareció un archivo con ese nombre, así que Delia lo dejó como estaba; guarda el clip de nuevo."
+        return pick(en, ru, es)
+    }
+
     static func playbackGone() -> String {
         let en = "This call's recording is no longer kept."
         let ru = "Запись этого звонка больше не хранится."
         let es = "La grabación de esta llamada ya no se conserva."
+        return pick(en, ru, es)
+    }
+
+    static func playbackPartial() -> String {
+        let en = "Only part of this call can be heard, because part of its recording can't be read."
+        let ru = "Слышна только часть звонка, потому что часть его записи не удаётся прочитать."
+        let es = "Solo se oye parte de esta llamada, porque parte de su grabación no se puede leer."
         return pick(en, ru, es)
     }
 

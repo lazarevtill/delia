@@ -119,8 +119,9 @@ import Testing
 
 // spec: playback R2 R3 R4: a ready note whose audio is kept has its player and Save clip…, Play from on each line, Select for clip,
 // and a Play for each speaker in Speaker insights; Save clip with no line chosen says to choose lines first, and a chosen span is
-// written as a clip; a recorded note whose audio is gone has none of them and says so. Through the page's own accessibility
-// actions in a window of the test process; the player's start is held, so nothing is heard.
+// written as a clip, one save at a time, two saves to one new place writing one clip and refusing the other; a recorded note whose
+// audio is gone, as after a sweep, has none of them and says so; and the window closing lets the player go. Through the page's own
+// accessibility actions in a window of the test process; the player's start is held, so nothing is heard.
 @MainActor @Test(.timeLimit(.minutes(1))) func aKeptRecordingHasItsPlayerAndAGoneOneSaysSo() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
@@ -151,11 +152,20 @@ import Testing
     #expect(runtime.player.clip == ["l0"])
     #expect(performAccessibilityAction(window, label: "0:02", action: S.playbackSeek("0:02")) && started == 1)
     let out = dir.root.appending(path: "clip.wav")
-    #expect(await saveClip(kept, span: try #require(clipSpan(runtime.transcription.transcript.lines, selected: runtime.player.clip)), to: out, runtime: runtime)
-            == S.playbackClipSaved("clip.wav"))
+    #expect(await saveClip(kept, span: try #require(clipSpan(runtime.transcription.transcript.lines, selected: runtime.player.clip)), to: out,
+                           replace: false, runtime: runtime) == S.playbackClipSaved("clip.wav"))
     #expect(try Data(contentsOf: out).count == 44 + 2 * 1500 * 16)
-    #expect(await saveClip(kept, span: ClipSpan(startMs: 0, endMs: 1500), to: dir.root.appending(path: "missing/clip.wav"), runtime: runtime)
+    #expect(await saveClip(kept, span: ClipSpan(startMs: 0, endMs: 1500), to: dir.root.appending(path: "missing/clip.wav"), replace: false, runtime: runtime)
             == S.playbackClipNotSaved(), "a failed write in plain words")
+    // Two saves the panel both found free for one new place: one clip is written and the other refused.
+    let twice = dir.root.appending(path: "twice.wav")
+    async let first = saveClip(kept, span: ClipSpan(startMs: 0, endMs: 1500), to: twice, replace: false, runtime: runtime)
+    async let second = saveClip(kept, span: ClipSpan(startMs: 2000, endMs: 3500), to: twice, replace: false, runtime: runtime)
+    let answers = await [first, second]
+    #expect(answers.sorted() == [S.playbackClipExists(), S.playbackClipSaved("twice.wav")].sorted() && !runtime.player.exporting)
+    runtime.player.exporting = true // a clip still being written: Save clip… waits, with no panel
+    #expect(await saveClip(kept, runtime: runtime, window: nil) == nil)
+    runtime.player.exporting = false
     var toggle: NSObject?
     _ = accessibilityNodes(window, stop: { node, object in
         guard node.role == "AXDisclosureTriangle" else { return false }
@@ -168,7 +178,21 @@ import Testing
     try await until { texts().contains(S.playbackGone()) }
     #expect(texts().contains(S.playbackGone()) && !texts().contains(S.playbackClipAs()) && runtime.player.player == nil)
     #expect(!performAccessibilityAction(window, label: "0:00", action: S.playbackSelect()))
-    #expect(await saveClip(gone, span: ClipSpan(startMs: 0, endMs: 1500), to: out, runtime: runtime) == S.playbackGone())
+    #expect(await saveClip(gone, span: ClipSpan(startMs: 0, endMs: 1500), to: out, replace: true, runtime: runtime) == S.playbackGone())
+    // Back to the kept note, then its audio swept: the player goes and the page says so.
+    await runtime.library.select(kept.header.id)
+    try await until { runtime.player.player != nil }
+    try FileManager.default.removeItem(at: store.folder(kept.header.id).appending(path: CaptureSource.microphone.file))
+    await runtime.library.select(gone.header.id); await runtime.library.select(kept.header.id) // the audio looked at again
+    try await until { runtime.player.transport == nil && texts().contains(S.playbackGone()) }
+    #expect(runtime.player.transport == nil && texts().contains(S.playbackGone()))
+    // The window closing lets the player go.
+    try writeWav(Array(repeating: 0, count: 4 * sampleRate), to: store.folder(kept.header.id).appending(path: CaptureSource.microphone.file))
+    await runtime.library.select(gone.header.id); await runtime.library.select(kept.header.id)
+    try await until { runtime.player.transport != nil }
+    window.contentView = nil; window.close() // as the app's window closing takes its views down
+    try await until { runtime.player.transport == nil }
+    #expect(runtime.player.transport == nil && runtime.player.noteID == nil)
 }
 
 // spec: note R6: a failed listing offers one Retry, which lists the notes again. The button is pressed through its own
@@ -537,6 +561,41 @@ import Testing
         try await runtime.appSettings.update { $0.hideFillers = true }
         try await until { top("Line 250").map { abs($0 - before) <= 1 } ?? false }
         #expect(top("Line 250").map { abs($0 - before) <= 1 } ?? false, "hidden again, the line stays at \(before)")
+    }
+
+    // spec: playback R4 fillers R2: a line chosen for a clip that leaves the transcript, edited down to a filler while they are
+    // hidden, is no longer chosen, so it never widens a clip; a new transcript chooses none. Through the rows' own accessibility
+    // actions; the player's start is held, so nothing is heard.
+    @Test(.timeLimit(.minutes(1))) func aChosenLineThatGoesFromTheTranscriptLeavesTheClip() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir), store = runtime.recording.store, model = runtime.transcription.transcript
+        runtime.player.start = { _ in }
+        var note = try await store.create(startMs: 1000, title: "Plan", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 9000
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = (0..<4).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 2000), endMs: Int64($0 * 2000 + 1500), text: "Line \($0)") }
+        try await store.save(note)
+        try writeWav(Array(repeating: 0, count: 9 * sampleRate), to: store.folder(note.header.id).appending(path: CaptureSource.microphone.file))
+        await runtime.library.select(note.header.id)
+        let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: 700)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        try await until { runtime.player.player != nil && accessibilityNodes(window).contains { $0.label.hasPrefix("0:00,") } }
+        try await until { performAccessibilityAction(window, label: "0:00", action: S.playbackSelect()) }
+        #expect(runtime.player.clip == ["l0"])
+        #expect(performAccessibilityAction(window, label: "0:00", action: S.noteLineEdit()))
+        try await until { (window.firstResponder as? NSTextView).map { $0.isFieldEditor && $0.string == "Line 0" } ?? false }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.selectAll(nil); editor.insertText("Um.", replacementRange: NSRange(location: NSNotFound, length: 0))
+        window.makeFirstResponder(nil) // clicking away saves
+        try await until { model.lines[0].text == "Um." && runtime.player.clip.isEmpty }
+        #expect(runtime.player.clip.isEmpty, "the hidden line is no longer chosen")
+        #expect(performAccessibilityAction(window, label: "0:06", action: S.playbackSelect()))
+        #expect(clipSpan(model.lines, selected: runtime.player.clip) == ClipSpan(startMs: 6000, endMs: 7500))
+        model.apply(.replace(BuiltTranscript(speakers: model.speakers, lines: model.lines)), stamp: try #require(model.stamp(note.header.id)),
+                    wasAtBottom: false, anchor: nil)
+        try await until { runtime.player.clip.isEmpty }
+        #expect(runtime.player.clip.isEmpty, "a new transcript chooses none")
     }
 
     /// The screen top (y up) of the row VoiceOver reads as `label`.

@@ -3917,6 +3917,14 @@
         "mac"
       ]
     },
+    "playback.clip-exists": {
+      "en": "A file with that name appeared meanwhile, so Delia left it as it was; save the clip again.",
+      "ru": "Тем временем появился файл с таким именем, поэтому Delia его не тронула; сохраните фрагмент ещё раз.",
+      "es": "Mientras tanto apareció un archivo con ese nombre, así que Delia lo dejó como estaba; guarda el clip de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "playback.gone": {
       "en": "This call's recording is no longer kept.",
       "ru": "Запись этого звонка больше не хранится.",
@@ -3924,6 +3932,14 @@
       "platforms": [
         "mac",
         "windows"
+      ]
+    },
+    "playback.partial": {
+      "en": "Only part of this call can be heard, because part of its recording can't be read.",
+      "ru": "Слышна только часть звонка, потому что часть его записи не удаётся прочитать.",
+      "es": "Solo se oye parte de esta llamada, porque parte de su grabación no se puede leer.",
+      "platforms": [
+        "mac"
       ]
     },
     "playback.clip-as": {

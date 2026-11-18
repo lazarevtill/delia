@@ -28,10 +28,10 @@ private func readWav(_ url: URL) throws -> (header: Data, samples: [Int16]) {
     defer { try? FileManager.default.removeItem(at: dir) }
     let mic = dir.appending(path: "mic.wav"), system = dir.appending(path: "system.wav"), out = dir.appending(path: "clip.wav")
     try writeWav(Array(1...20), to: mic); try writeWav(Array(repeating: 1, count: 18), to: system)
-    try writeClip(openTracks([mic, system]), span: ClipSpan(startMs: 1, endMs: 5), part: 3, to: out)
+    try writeClip(openTracks([mic, system]), span: ClipSpan(startMs: 1, endMs: 5), part: 3, replace: false, to: out)
     let written = try readWav(out)
     #expect(written.header == wavHeader(4) && written.samples == [18, 19, 19, 20])
-    try writeClip(openTracks([dir.appending(path: "gone.wav"), system]), span: ClipSpan(startMs: 0, endMs: 1), part: 5, to: out)
+    try writeClip(openTracks([dir.appending(path: "gone.wav"), system]), span: ClipSpan(startMs: 0, endMs: 1), part: 5, replace: true, to: out)
     #expect(try readWav(out).samples == Array(repeating: 1, count: 16))
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["clip.wav", "mic.wav", "system.wav"])
     let locked = dir.appending(path: "locked", directoryHint: .isDirectory)
@@ -39,56 +39,142 @@ private func readWav(_ url: URL) throws -> (header: Data, samples: [Int16]) {
     try writeWav([7], to: locked.appending(path: "clip.wav"))
     try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: locked.path)
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path) }
-    #expect(throws: (any Error).self) { try writeClip(openTracks([mic]), span: ClipSpan(startMs: 0, endMs: 1), part: 5, to: locked.appending(path: "clip.wav")) }
+    #expect(throws: (any Error).self) { try writeClip(openTracks([mic]), span: ClipSpan(startMs: 0, endMs: 1), part: 5, replace: true, to: locked.appending(path: "clip.wav")) }
     #expect(try readWav(locked.appending(path: "clip.wav")).samples == [7])
 }
 
-/// A player over two seconds of each track, loaded for note `id`, which never starts.
-@MainActor private func loadedPlayer(_ lines: [NoteLine] = []) async throws -> (NotePlayer, URL) {
+/// A player for the tests, over the given lines, whose start is held so nothing is heard.
+@MainActor private func notePlayer(_ lines: [NoteLine] = []) -> NotePlayer {
+    let player = NotePlayer(config: PlaybackConfig(speeds: [1, 2], clipPartSeconds: 10), lines: { lines })
+    player.start = { _ in } // nothing is heard
+    return player
+}
+/// A folder with WAVs of `seconds` of silence for each name, and the files that are not WAVs.
+private func tracks(_ names: [String], seconds: Int = 6, unreadable: [String] = []) throws -> (URL, [URL]) {
     let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let mic = dir.appending(path: "mic.wav"), system = dir.appending(path: "system.wav")
-    try writeWav(Array(repeating: 0, count: 6 * sampleRate), to: mic); try writeWav(Array(repeating: 0, count: 6 * sampleRate), to: system)
-    let player = NotePlayer(config: PlaybackConfig(speeds: [1, 2], clipPartSeconds: 10), lines: { lines })
-    var started = 0
-    player.start = { _ in started += 1 } // nothing is heard
-    await player.open("n", tracks: [mic, system])
-    return (player, dir)
-}
-@MainActor private func at(_ player: NotePlayer, _ ms: Int64) async -> Bool {
-    for _ in 0..<200 {
-        if let time = player.player?.currentTime(), abs(time.seconds * 1000 - Double(ms)) < 2 { return true }
-        try? await Task.sleep(for: .milliseconds(10))
+    let urls = names.map { dir.appending(path: $0) }
+    for url in urls {
+        if unreadable.contains(url.lastPathComponent) { try Data(repeating: 7, count: 4096).write(to: url) }
+        else { try writeWav(Array(repeating: 0, count: seconds * sampleRate), to: url) }
     }
-    return false
+    return (dir, urls)
 }
 
-// spec: playback R2 R3: a line plays from its start; a speaker's Play starts at their first run, goes on to the next run's start
-// when one ends and pauses after the last; playing from a line ends it; the line heard follows the time. The player is never
-// started, so nothing is heard
-@MainActor @Test(.timeLimit(.minutes(1))) func aSpeakersRunsPlayInTurnAndALinePlaysFromItsStart() async throws {
-    let lines = [NoteLine(id: "a", speaker: "me", startMs: 0, endMs: 1500, text: "One"), NoteLine(id: "b", speaker: "p2", startMs: 2000, endMs: 3000, text: "Two")]
-    let (player, dir) = try await loadedPlayer(lines)
-    defer { player.close(); try? FileManager.default.removeItem(at: dir) }
-    #expect(player.player != nil && player.noteID == "n")
-    player.playRuns([[1000, 2000], [3000, 4000]])
-    #expect(await at(player, 1000))
-    player.reached(2000) // the first run ended
-    #expect(await at(player, 3000))
-    player.reached(4000) // the last run ended: paused
-    #expect(player.player?.timeControlStatus == .paused)
-    player.reached(5000)
-    #expect(await at(player, 3000), "no run is played any more")
-    player.playRuns([[1000, 2000]]); player.playFrom(2500); player.reached(2600)
-    #expect(await at(player, 2500), "a line's play ended the runs")
-    player.reached(2100)
+/// AVPlayer's part a test drives itself: what it was asked to play, pause and seek to, and the observers it holds, whose
+/// callbacks the test runs. Nothing is heard.
+final class FakeTransport: Transport {
+    var timeControlStatus: AVPlayer.TimeControlStatus = .paused
+    var itemFailed = false
+    var ms: Int64 = 0
+    var seeks: [Int64] = []
+    private var next = 0
+    var periodic: [Int: @Sendable (CMTime) -> Void] = [:]
+    var boundaries: [Int: (ms: Int64, fire: @Sendable () -> Void)] = [:]
+    /// The status watcher, held weakly as the player's token is: the player letting it go stops the watch.
+    final class Watch { let changed: @Sendable () -> Void; init(_ changed: @escaping @Sendable () -> Void) { self.changed = changed } }
+    weak var watch: Watch?
+    var observers: Int { periodic.count + boundaries.count }
+    func currentTime() -> CMTime { CMTime(value: ms, timescale: 1000) }
+    func seek(to time: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime) { ms = time.value * 1000 / Int64(time.timescale); seeks.append(ms) }
+    func play() { timeControlStatus = .playing; watch?.changed() }
+    func pause() { timeControlStatus = .paused; watch?.changed() }
+    func addPeriodicTimeObserver(forInterval interval: CMTime, queue: DispatchQueue?, using block: @escaping @Sendable (CMTime) -> Void) -> Any {
+        next += 1; periodic[next] = block; return next
+    }
+    func addBoundaryTimeObserver(forTimes times: [NSValue], queue: DispatchQueue?, using block: @escaping @Sendable () -> Void) -> Any {
+        next += 1; boundaries[next] = (times[0].timeValue.value, block); return next
+    }
+    func removeTimeObserver(_ observer: Any) { if let id = observer as? Int { periodic[id] = nil; boundaries[id] = nil } }
+    func watchStatus(_ changed: @escaping @Sendable () -> Void) -> AnyObject { let watch = Watch(changed); self.watch = watch; return watch }
+    /// The boundary armed now, at most one.
+    var armed: (ms: Int64, fire: @Sendable () -> Void)? { boundaries.values.first }
+}
+/// Lets the player's hops to the main actor run.
+@MainActor private func turns() async { for _ in 0..<5 { await Task.yield() } }
+
+// spec: playback R2 R3: over a transport the test drives: a speaker's Play seeks to their first run and starts; the time is watched
+// only while it plays, with the run's end armed; at a run's end it goes on to the next run's start, from the player's own time, so
+// a late or superseded end never seeks back; a pause leaves no observer; after the last run it pauses with none left; playing from
+// a line ends the runs; the line heard follows the time; and the page going lets the player go, paused, with no watch left
+@MainActor @Test func aSpeakersPlayGoesRunToRunAndLeavesNoObserverAtRest() async throws {
+    let lines = [NoteLine(id: "a", speaker: "me", startMs: 0, endMs: 1500, text: "One"), NoteLine(id: "b", speaker: "p2", startMs: 5000, endMs: 6000, text: "Two")]
+    let player = notePlayer(lines), fake = FakeTransport()
+    player.start = { $0.play() }
+    player.attach(fake, id: "n")
+    #expect(fake.observers == 0 && fake.watch != nil, "at rest: no time observer")
+    player.playRuns([[1000, 2000], [5000, 6000], [8000, 9000]])
+    await turns()
+    #expect(fake.seeks == [1000] && fake.timeControlStatus == .playing && fake.periodic.count == 1 && fake.armed?.ms == 2000)
+    let late = try #require(fake.armed?.fire)
+    fake.ms = 2000; late() // the first run's end
+    await turns()
+    #expect(fake.seeks == [1000, 5000] && fake.armed?.ms == 6000)
+    fake.ms = 8500 // the reader drags into the third run
+    late() // a late end of the first run, superseded
+    fake.armed?.fire() // the second run's end, arriving after the drag
+    await turns()
+    #expect(fake.seeks == [1000, 5000] && fake.armed?.ms == 9000, "never back to an earlier run")
+    fake.periodic.values.first?(CMTime(value: 5500, timescale: 1000))
     #expect(player.heard == "b")
-    player.reached(1700)
-    #expect(player.heard == nil)
-    player.toggleClip("a"); player.toggleClip("b"); player.toggleClip("a")
-    #expect(player.clip == ["b"])
+    fake.pause()
+    await turns()
+    #expect(fake.observers == 0, "paused: no time observer")
+    fake.play()
+    await turns()
+    #expect(fake.periodic.count == 1 && fake.armed?.ms == 9000)
+    fake.ms = 9000; fake.armed?.fire() // the last run's end
+    await turns()
+    #expect(fake.timeControlStatus == .paused && fake.observers == 0, "after the last run: paused, nothing watched")
+    player.playRuns([[1000, 2000]]); player.playFrom(3000)
+    await turns()
+    #expect(fake.seeks.last == 3000 && fake.boundaries.isEmpty, "a line's play ends the runs")
     player.close(owner: UUID())
-    #expect(player.player != nil, "a page that did not load it lets nothing go")
+    #expect(player.transport != nil, "a page that did not load it lets nothing go")
+    player.toggleClip("a")
+    player.close() // the page going, or the audio
+    #expect(fake.timeControlStatus == .paused && fake.observers == 0 && fake.watch == nil)
+    #expect(player.transport == nil && player.noteID == nil && player.clip.isEmpty)
+}
+
+// spec: playback R2: a recording that fails once loaded lets the player go and the page says the audio is no longer kept
+@MainActor @Test func aRecordingThatFailsLetsThePlayerGo() async throws {
+    let player = notePlayer(), fake = FakeTransport()
+    player.attach(fake, id: "n")
+    fake.itemFailed = true; fake.watch?.changed()
+    await turns()
+    #expect(player.transport == nil && player.unreadable == "n" && fake.watch == nil)
+}
+
+// spec: playback R2: tracks that cannot be read give no player and the page says so; with one track readable the player plays it
+// and says only part of the call can be heard
+@MainActor @Test(.timeLimit(.minutes(1))) func unreadableTracksGiveNoPlayerAndOneReadableTrackPlaysPart() async throws {
+    let (dir, urls) = try tracks(["mic.wav", "system.wav"], unreadable: ["mic.wav", "system.wav"])
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let player = notePlayer()
+    await player.open("n", tracks: urls)
+    #expect(player.player == nil && player.unreadable == "n")
+    let (other, half) = try tracks(["mic.wav", "system.wav"], unreadable: ["system.wav"])
+    defer { try? FileManager.default.removeItem(at: other) }
+    await player.open("m", tracks: half)
+    #expect(player.player != nil && player.partial && player.unreadable == nil)
+    #expect((player.player?.currentItem?.asset.duration.seconds ?? 0) >= 6)
+    await player.open("k", tracks: try tracks(["mic.wav"]).1)
+    #expect(player.player != nil && !player.partial)
     player.close()
-    #expect(player.player == nil && player.noteID == nil && player.clip.isEmpty)
+}
+
+// spec: playback R4: a clip saved to a place the panel found free never replaces a file that appeared there meanwhile, as when two
+// saves chose it: one is written and the other refused, the first's file as it was; a place the panel confirmed replacing is
+// replaced
+@MainActor @Test func aClipNeverReplacesAFileThatAppearedMeanwhile() throws {
+    let (dir, urls) = try tracks(["mic.wav"])
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let out = dir.appending(path: "clip.wav")
+    try writeClip(openTracks(urls), span: ClipSpan(startMs: 0, endMs: 1), part: 5, replace: false, to: out)
+    #expect(throws: ClipError.exists) { try writeClip(openTracks(urls), span: ClipSpan(startMs: 0, endMs: 2), part: 5, replace: false, to: out) }
+    #expect(try readWav(out).samples.count == 16, "the first clip as it was")
+    try writeClip(openTracks(urls), span: ClipSpan(startMs: 0, endMs: 2), part: 5, replace: true, to: out)
+    #expect(try readWav(out).samples.count == 32)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == ["clip.wav", "mic.wav"])
 }
