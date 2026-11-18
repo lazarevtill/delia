@@ -158,12 +158,13 @@ private final class Hold: Sendable {
     #expect(await webhook.send(note.header.id, to: try #require(webhook.shown)) == S.webhookChanged() && sent.count == 0)
 }
 
-// Two Saves never leave two addresses: the controller writes one at a time, and the Keychain item is changed in place.
-// The memory Keychain keeps items unique by account, as the Keychain does, so two adds of two hosts would make two.
+// Two Saves never leave two addresses: the controller writes one at a time. The memory Keychain keeps items unique by
+// account, as the Keychain does, so two adds of two hosts would make two.
 // spec: webhook R1
 @MainActor @Test(.timeLimit(.minutes(1))) func overlappingSavesKeepOneAddress() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let hold = Hold("add"), keys = WebhookKeys.memory(hold: { hold.run($0) }), webhook = try runtime(dir, Sent(), keys: keys).webhook
+    let hold = Hold("add"), keychain = MemoryKeychain(), keys = keychain.keys(hold: { hold.run($0) })
+    let webhook = try runtime(dir, Sent(), keys: keys).webhook
     let first = Task { await webhook.save("https://one.example.com/a") }
     while !hold.isIn { try await Task.sleep(for: .milliseconds(5)) }
     #expect(webhook.busy)
@@ -173,22 +174,39 @@ private final class Hold: Sendable {
     let one = await first.value, two = await second.value
     #expect(one && two)
     #expect(try keys.read()?.host == webhook.host && webhook.host == "two.example.com" && !webhook.busy)
-    #expect(try keys.update("https://two.example.com/b", "two.example.com")) // one item: a second would make this a duplicate
+    #expect(keychain.items.withLock { $0.map(\.host) } == ["two.example.com"])
 }
 
-// A replacement the Keychain refuses part-way leaves the address and host saved before, as R1 says.
+// An add that fails after the delete leaves no address, and the window says so: never the old host with no item behind it.
+// A delete that fails changes nothing.
 // spec: webhook R1
-@MainActor @Test(.timeLimit(.minutes(1))) func aFailedReplacementKeepsTheAddressBefore() async throws {
+@MainActor @Test(.timeLimit(.minutes(1))) func aSaveThatFailsAfterTheDeleteShowsNoAddress() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let failing = Mutex<Set<String>>([])
     let keys = WebhookKeys.memory(hold: { step in if failing.withLock({ $0.contains(step) }) { throw POSIXError(.EIO) } })
     let webhook = try runtime(dir, Sent(), keys: keys).webhook
     #expect(await webhook.save("https://one.example.com/a"))
     let revision = webhook.revision
-    failing.withLock { $0 = ["update", "add"] } // a delete would get through, then the add fail
+    failing.withLock { $0 = ["delete"] }
     #expect(await !webhook.save("https://two.example.com/b"))
-    #expect(try keys.read()?.address == "https://one.example.com/a" && webhook.host == "one.example.com" && webhook.revision == revision)
-    #expect(webhook.settingsMessage == S.webhookKeychain())
+    #expect(try keys.read()?.host == "one.example.com" && webhook.host == "one.example.com" && webhook.revision == revision)
+    failing.withLock { $0 = ["add"] }
+    #expect(await !webhook.save("https://two.example.com/b"))
+    #expect(try keys.read() == nil && webhook.host == nil && webhook.revision > revision && webhook.settingsMessage == S.webhookKeychain())
+    #expect(webhook.shown == nil) // Send to webhook is off, with nothing behind it
+}
+
+// An item another app made with the service first, whose access list may let others read it, is never written into:
+// Save deletes it and adds Delia's own.
+// spec: webhook R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aForeignItemIsReplacedNeverWrittenInto() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let keychain = MemoryKeychain()
+    keychain.items.withLock { $0 = [MemoryKeychain.Item(host: "other.example.net", address: "https://other.example.net/x", owner: "another app")] }
+    let webhook = try runtime(dir, Sent(), keys: keychain.keys()).webhook
+    #expect(await webhook.save("https://hooks.example.com/abc"))
+    let items = keychain.items.withLock { $0 }
+    #expect(items.map(\.host) == ["hooks.example.com"] && items.allSatisfy { $0.owner == nil })
 }
 
 // A My notes save that fails sends nothing: the call would carry the text saved before.

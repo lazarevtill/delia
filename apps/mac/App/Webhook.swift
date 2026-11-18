@@ -17,24 +17,30 @@ struct WebhookConfig: Decodable {
     var limits: WebhookLimits { WebhookLimits(requestSeconds: requestSeconds, maxAnswerBytes: maxAnswerBytes) }
 }
 
-/// Where the address is kept: one item in the login Keychain, a generic password found by its service alone,
-/// `webhook.<identifier>`, its account the host it was saved for and its data the address. The steps are the Keychain's
-/// own, so tests keep the same items in memory and never touch the user's Keychain.
+/// Where the address is kept: the login Keychain, a generic password found by its service alone, `webhook.<identifier>`,
+/// its account the host it was saved for and its data the address. The steps are the Keychain's own, so tests keep the
+/// same items in memory and never touch the user's Keychain.
 struct WebhookKeys: Sendable {
     /// The item, found by its service alone.
     var read: @Sendable () throws -> (address: String, host: String)?
-    /// Changes the item in place; false when there is none. A failure changes nothing.
-    var update: @Sendable (_ address: String, _ host: String) throws -> Bool
-    /// Adds the item; `duplicate` when one of its account is already there.
+    /// Adds an item of Delia's own, whose access list trusts Delia alone; `duplicate` when one of its account is there.
     var add: @Sendable (_ address: String, _ host: String) throws -> Void
+    /// Deletes every item of the service.
     var delete: @Sendable () throws -> Void
-    enum Failure: Error { case duplicate }
+    enum Failure: Error {
+        case duplicate
+        /// The delete went through and the add did not: no address is saved now.
+        case lost
+    }
 
-    /// R1: one item per service: changed in place, added only when there is none, and changed after all when an add
-    /// finds one came meanwhile. Never a delete, so a failure leaves the address saved before.
+    /// R1: every item of the service goes, then Delia adds its own; one that came back meanwhile goes too, and the add is
+    /// tried once more. Never an item changed in place: another app may have made it, with an access list that lets
+    /// others read what goes into it. A delete that fails changes nothing; an add that fails after it throws `lost`.
     func save(_ address: String, _ host: String) throws {
-        if try update(address, host) { return }
-        do { try add(address, host) } catch Failure.duplicate { if try !update(address, host) { throw Failure.duplicate } }
+        try delete()
+        do {
+            do { try add(address, host) } catch Failure.duplicate { try delete(); try add(address, host) }
+        } catch { throw Failure.lost }
     }
 
     static func keychain(service: String) -> WebhookKeys {
@@ -49,13 +55,6 @@ struct WebhookKeys: Sendable {
                       let data = item[kSecValueData as String] as? Data, let address = String(data: data, encoding: .utf8) else { return nil }
                 return (address, host)
             },
-            update: { address, host in
-                let status = SecItemUpdate(query(service) as CFDictionary,
-                                           [kSecAttrAccount as String: host, kSecValueData as String: Data(address.utf8)] as CFDictionary)
-                if status == errSecItemNotFound { return false }
-                if status == errSecDuplicateItem { throw Failure.duplicate }
-                try check(status); return true
-            },
             add: { address, host in
                 let status = SecItemAdd(query(service).merging([kSecAttrAccount as String: host, kSecValueData as String: Data(address.utf8)]) { $1 } as CFDictionary, nil)
                 if status == errSecDuplicateItem { throw Failure.duplicate }
@@ -69,28 +68,26 @@ struct WebhookKeys: Sendable {
     private static func query(_ service: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] }
     /// A Keychain failure by its status only: never the address or its host.
     private static func check(_ status: OSStatus) throws { if status != errSecSuccess { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) } }
-    /// The Keychain's items in memory, unique by account as the Keychain's are, so two adds of two hosts make two items;
+    static func memory(hold: @escaping @Sendable (String) throws -> Void = { _ in }) -> WebhookKeys { MemoryKeychain().keys(hold: hold) }
+}
+
+/// The Keychain's items in memory, for check launches and tests: unique by account, as the Keychain's are, so two adds of
+/// two hosts make two items; an item another app made keeps its `owner`, which only a delete takes away.
+final class MemoryKeychain: Sendable {
+    struct Item: Sendable { var host: String, address: String, owner: String? = nil }
+    let items = Mutex<[Item]>([])
     /// `hold` runs at the start of each step by its name, so a test can hold one or make it fail.
-    static func memory(hold: @escaping @Sendable (String) throws -> Void = { _ in }) -> WebhookKeys {
-        let items = Mutex<[(host: String, address: String)]>([])
-        return WebhookKeys(
-            read: { try hold("read"); return items.withLock { $0.first.map { ($0.address, $0.host) } } },
-            update: { address, host in
-                try hold("update")
-                return try items.withLock { list in
-                    guard !list.isEmpty else { return false }
-                    guard list.count == 1 else { throw Failure.duplicate } // every item would take the one account
-                    list[0] = (host, address); return true
-                }
-            },
+    func keys(hold: @escaping @Sendable (String) throws -> Void = { _ in }) -> WebhookKeys {
+        WebhookKeys(
+            read: { try hold("read"); return self.items.withLock { $0.first.map { ($0.address, $0.host) } } },
             add: { address, host in
                 try hold("add")
-                try items.withLock { list in
-                    if list.contains(where: { $0.host == host }) { throw Failure.duplicate }
-                    list.append((host, address))
+                try self.items.withLock { list in
+                    if list.contains(where: { $0.host == host }) { throw WebhookKeys.Failure.duplicate }
+                    list.append(Item(host: host, address: address))
                 }
             },
-            delete: { try hold("delete"); items.withLock { $0.removeAll() } })
+            delete: { try hold("delete"); self.items.withLock { $0.removeAll() } })
     }
 }
 
@@ -129,7 +126,12 @@ struct WebhookShown: Equatable, Sendable {
     func save(_ typed: String) async -> Bool {
         guard case .success(let address) = webhookURL(typed), let host = webhookHost(address) else { settingsMessage = S.webhookRefused(); return false }
         await turn(); defer { done() }
-        do { try await keychain { try $0.save(address, host) } } catch { settingsMessage = failed(); return false }
+        do { try await keychain { try $0.save(address, host) } }
+        catch {
+            // What is true: after the delete, no address is saved, and the host the window showed goes with it.
+            if case WebhookKeys.Failure.lost = error { self.host = nil; revision += 1 }
+            settingsMessage = failed(); return false
+        }
         self.host = host; revision += 1; settingsMessage = ""
         return true
     }
