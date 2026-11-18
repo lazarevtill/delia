@@ -1,6 +1,6 @@
 # Import audio or video
 
-A sound or video file made into a note on Windows, decoded and transcribed as a recording is: the title rule in `apps/windows/crates/delia-core/src/import.rs`, the decoding in `apps/windows/crates/delia-audio/src/import.rs`, the note in `Notes::import` of `apps/windows/crates/delia-notes/src/lib.rs` and the temp file in `apps/windows/crates/delia-store/src/notes.rs`, the queue, the Open dialog and the drop in `apps/windows/shell/src/import.rs`, the page's part in `apps/windows/ui/src/components/Import.svelte` with its state in `apps/windows/ui/src/lib/import.ts`, the file types in `shared/config/import.json` and the fixtures in `shared/fixtures/import/`.
+A sound or video file made into a note, decoded and transcribed as a recording is; on Windows the title rule in `apps/windows/crates/delia-core/src/import.rs`, the decoding in `apps/windows/crates/delia-audio/src/import.rs`, the note in `Notes::import` of `apps/windows/crates/delia-notes/src/lib.rs` and the temp file in `apps/windows/crates/delia-store/src/notes.rs`, the queue, the Open dialog and the drop in `apps/windows/shell/src/import.rs`, the page's part in `apps/windows/ui/src/components/Import.svelte` with its state in `apps/windows/ui/src/lib/import.ts`; on the Mac the title rule in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Import.swift`; the file types in `shared/config/import.json` and the fixtures in `shared/fixtures/import/`.
 
 ## What the user sees
 
@@ -25,8 +25,9 @@ A sound or video file made into a note on Windows, decoded and transcribed as a 
 
 ## Fixtures
 
-`shared/fixtures/import/titles.json`, replayed by the Windows tests; the Mac has it pending: `{"rules", "cases": [{"name", "file", "expected"}]}`, `expected` null for no title.
+`shared/fixtures/import/titles.json`, replayed by the Windows and Mac tests: `{"rules", "cases": [{"name", "file", "expected"}]}`, `expected` null for no title.
 
 ## Code
 
 - Windows: R2's title in `import_title` of `apps/windows/crates/delia-core/src/import.rs`, tested against the fixture in `apps/windows/crates/delia-core/tests/import_fixtures.rs`; R3's and R4's decoding in `import_file` of `apps/windows/crates/delia-audio/src/import.rs`, tested there; the note in `Notes::import` of `apps/windows/crates/delia-notes/src/lib.rs`, tested in `apps/windows/crates/delia-notes/tests/runner.rs`; the temp file in `NoteStore::import_temp`, removed by `NoteStore::open`, in `apps/windows/crates/delia-store/src/notes.rs`; R1's dialog and drop, R2's start and R5's queue in `apps/windows/shell/src/import.rs`, the drop received in `apps/windows/shell/src/lib.rs` and the local start in `local_stamp_at` of `apps/windows/shell/src/notes.rs`; the page's part in `apps/windows/ui/src/components/Import.svelte` and `apps/windows/ui/src/lib/import.ts`, tested in `apps/windows/ui/tests/import.test.ts`.
+- Mac: R2's title in `importTitle` of `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Import.swift`, tested against the fixture in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/ImportTests.swift`.
