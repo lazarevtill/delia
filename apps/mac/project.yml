@@ -81,6 +81,9 @@ targets:
           - CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.audiovisual-content]
+        # The webhook may be http on this Mac or the user's own network, as at http://localhost (docs/specs/webhook.md R1).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cloud.lazarev.delia

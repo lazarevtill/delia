@@ -238,6 +238,13 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         try await settle(20)
         return []
     })
+    // Send to webhook's question (webhook R4), with an address the test runtime keeps in memory, never the Keychain.
+    #expect(await rest.webhook.save("https://hooks.zapier.com/hooks/catch/1/abc/"))
+    try await shoot(window(rest), "11g-note-webhook", to: folder, before: { rest.webhook.asked = first.id }, act: { w in
+        try await settle(20)
+        return [w.attachedSheet].compactMap { $0 }
+    })
+    rest.webhook.asked = nil
 
     try await shoot(SettingsPage(runtime: rest), "12-settings", to: folder, settings: true)
     // Vocabulary with two saved rows (vocabulary R1).

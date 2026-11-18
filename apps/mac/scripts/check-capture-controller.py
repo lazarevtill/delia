@@ -17,12 +17,12 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/SetupController.swift', 'apps/mac/App/CaptureRunCheck.swift', 'apps/mac/App/SetupModelBridge.swift',
                      'apps/mac/App/Mascot/MascotArt.swift', 'apps/mac/App/Mascot/MascotMotion.swift', 'apps/mac/App/Presence.swift',
                      'apps/mac/App/StartupChecks.swift', 'apps/mac/App/AppSettings.swift', 'apps/mac/App/HotKey.swift',
-                     'apps/mac/App/LaunchAtLogin.swift', 'apps/mac/App/AudioRetention.swift', 'apps/mac/AppTests/TranscriptionIntegrationTests.swift',
+                     'apps/mac/App/LaunchAtLogin.swift', 'apps/mac/App/AudioRetention.swift', 'apps/mac/App/Webhook.swift', 'apps/mac/AppTests/TranscriptionIntegrationTests.swift',
                      'apps/mac/AppTests/IntegrationTests.swift',
                      'apps/mac/App/Generated/Strings.swift', 'apps/mac/AppTests/RecordingControllerTests.swift',
                      'apps/mac/AppTests/CaptureRunCheckTests.swift', 'apps/mac/AppTests/MascotArtTests.swift',
                      'apps/mac/AppTests/MascotResourcesTests.swift', 'apps/mac/AppTests/MascotMotionTests.swift',
-                     'apps/mac/AppTests/AppSettingsTests.swift', 'apps/mac/AppTests/AudioRetentionTests.swift', 'apps/mac/AppTests/LaunchAtLoginTests.swift',
+                     'apps/mac/AppTests/AppSettingsTests.swift', 'apps/mac/AppTests/AudioRetentionTests.swift', 'apps/mac/AppTests/WebhookSendTests.swift', 'apps/mac/AppTests/LaunchAtLoginTests.swift',
                      # The notes list, the feed and the views, so they compile where the controllers do, with the
                      # transcription they read and a test-only AppRuntime.
                      'apps/mac/App/Selection.swift', 'apps/mac/App/AppLog.swift', 'apps/mac/App/NotesLibrary.swift', 'apps/mac/App/NoteSearch.swift',
@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
     for relative in ['shared/config/recording.json', 'shared/config/presence.json', 'shared/brand/tokens/delia-colours.json',
                      'shared/config/setup.json', 'shared/config/model-steps-mac.json', 'shared/config/transcription-mac.json',
                      'shared/config/speech.json', 'shared/config/models-mac.json', 'shared/config/net.json', 'shared/config/storage.json',
-                     'shared/config/mac-capture-checks.json', 'shared/config/shortcuts.json', 'shared/config/retention.json', 'shared/config/notes.json', 'shared/config/plain-language.json',
+                     'shared/config/mac-capture-checks.json', 'shared/config/shortcuts.json', 'shared/config/retention.json', 'shared/config/notes.json', 'shared/config/webhook.json', 'shared/config/plain-language.json',
                      'shared/config/fillers.json', 'shared/config/insights.json', 'shared/config/playback.json', 'shared/config/vocabulary.json',
                      'shared/config/import.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg']:

@@ -1,4 +1,4 @@
-"""Loopback-only downloader fixture for DownloadTests.swift. argv: isolated output directory.
+"""Loopback-only downloader and webhook fixture for DownloadTests.swift and WebhookPostTests.swift. argv: isolated output directory.
 
 It binds 127.0.0.1 on an ephemeral port, writes the port to port.txt, logs each request to requests.jsonl and, for
 /stall, whether the client closed its connection to closed.jsonl. The path names the behaviour; once-<mode> behaves as
@@ -72,6 +72,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     log('closed.jsonl', {'route': self.path, 'closed': closed})
                 return
             self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError): pass
+    def do_POST(self):
+        # A webhook's POST: /hook-ok answers 204, /hook-500 500, /hook-moved a redirect to /hook-ok, /hook-slow after 3 s,
+        # /hook-big a 4096-byte answer.
+        payload = self.rfile.read(int(self.headers.get('Content-Length', '0')))
+        log('requests.jsonl', {'route': self.path, 'method': 'POST', 'headers': dict(self.headers), 'body': payload.decode('utf-8', 'replace')})
+        mode = self.path.removeprefix('/hook-')
+        if mode == 'moved':
+            self.send_response(302); self.send_header('Location', '/hook-ok'); self.send_header('Content-Length', '0'); self.end_headers(); return
+        if mode == 'slow': time.sleep(3)
+        answer = b'x' * 4096 if mode == 'big' else b''
+        self.send_response(500 if mode == '500' else 200 if mode == 'big' else 204)
+        self.send_header('Content-Length', str(len(answer))); self.end_headers()
+        try: self.wfile.write(answer)
         except (BrokenPipeError, ConnectionResetError): pass
 server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
 (root / 'port.tmp').write_text(str(server.server_port)); (root / 'port.tmp').rename(root / 'port.txt')

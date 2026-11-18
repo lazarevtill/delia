@@ -17,6 +17,7 @@ import SwiftUI
     let transcription: TranscriptionApp
     let library: NotesLibrary
     let search: NoteSearch
+    let webhook: WebhookController
     let feed = RecordingFeed()
     let ui = UIState()
     let settingsWork = SettingsWork()
@@ -44,7 +45,8 @@ import SwiftUI
     init(dir: DataDir, list: ((NoteStore) async throws -> NoteListing)? = nil, reconcileModels: Bool = true,
          noteWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
          removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
-         settingsWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) throws {
+         settingsWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
+         webhookKeys: WebhookKeys = .memory()) throws {
         let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
         func data(_ path: String) throws -> Data { try Data(contentsOf: shared.appending(path: path)) }
         func json<T: Decodable>(_ path: String) throws -> T { try JSONDecoder().decode(T.self, from: data(path)) }
@@ -72,6 +74,7 @@ import SwiftUI
         recording = RecordingController(store: store, config: config, name: "test")
         timings = try json("config/mac-capture-checks.json")
         saver = NoteSaver(store: store, delayMs: timings.uiAutosaveMs)
+        webhook = WebhookController(keys: webhookKeys, settings: appSettings, config: try json("config/webhook.json"), store: store, saver: saver)
         let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
             settings: json("config/transcription-mac.json"), speech: data("config/speech.json"), manifestData: data("config/models-mac.json"),
             transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup,

@@ -1625,6 +1625,181 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func webhookErrorNone() -> String {
+        let en = "Save a webhook address in Settings first."
+        let ru = "Сначала сохраните адрес вебхука в настройках."
+        let es = "Primero guarda una dirección de webhook en Configuración."
+        return pick(en, ru, es)
+    }
+
+    static func webhookErrorStatus(_ a0: String) -> String {
+        let en = "The webhook answered with status {0}."
+        let ru = "Вебхук ответил кодом {0}."
+        let es = "El webhook respondió con el estado {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func webhookTestLine() -> String {
+        let en = "Delia: this is a test from Settings."
+        let ru = "Delia: это проверка из настроек."
+        let es = "Delia: esta es una prueba desde Configuración."
+        return pick(en, ru, es)
+    }
+
+    static func webhookRefused() -> String {
+        let en = "Delia can't send to this address; it needs https, or http only on this Mac or your own network, with no name, password or # in it."
+        let ru = "Delia не может отправлять на этот адрес: нужен https, а http только на этом Mac или в вашей сети, без имени, пароля и знака #."
+        let es = "Delia no puede enviar a esta dirección: necesita https, o http solo en este Mac o en tu propia red, sin nombre, contraseña ni #."
+        return pick(en, ru, es)
+    }
+
+    static func webhookUnreachable() -> String {
+        let en = "Delia couldn't reach the webhook; check your connection and try again."
+        let ru = "Delia не удалось связаться с вебхуком; проверьте подключение и попробуйте ещё раз."
+        let es = "Delia no pudo contactar con el webhook; revisa tu conexión e inténtalo de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func webhookTooLarge() -> String {
+        let en = "The webhook answered with more than Delia reads, so it can't tell whether the call arrived."
+        let ru = "Вебхук ответил слишком длинно, поэтому Delia не может понять, дошёл ли звонок."
+        let es = "El webhook respondió con más de lo que Delia lee, así que no puede saber si la llamada llegó."
+        return pick(en, ru, es)
+    }
+
+    static func webhookKeychain() -> String {
+        let en = "Delia couldn't save or read the address in your Keychain; try again."
+        let ru = "Delia не удалось сохранить или прочитать адрес в связке ключей; попробуйте ещё раз."
+        let es = "Delia no pudo guardar ni leer la dirección en tu Llavero; inténtalo de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func webhookChanged() -> String {
+        let en = "The webhook changed in Settings after this page showed it, so nothing was sent."
+        let ru = "Вебхук изменили в настройках после того, как страница его показала, поэтому ничего не отправлено."
+        let es = "El webhook cambió en Configuración después de que esta página lo mostrara, así que no se envió nada."
+        return pick(en, ru, es)
+    }
+
+    static func webhookUnsaved() -> String {
+        let en = "Delia couldn't save My notes, so nothing was sent; try again in a moment."
+        let ru = "Delia не смогла сохранить «Мои заметки», поэтому ничего не отправлено; попробуйте ещё раз чуть позже."
+        let es = "Delia no pudo guardar Mis notas, así que no se envió nada; inténtalo de nuevo en un momento."
+        return pick(en, ru, es)
+    }
+
+    static func settingsWebhook() -> String {
+        let en = "Webhook"
+        let ru = "Вебхук"
+        let es = "Webhook"
+        return pick(en, ru, es)
+    }
+
+    static func settingsWebhookKeychain() -> String {
+        let en = "Delia sends a call to Zapier, Make, Slack or your own service only when you click Send on its note, and keeps the address in your Keychain."
+        let ru = "Delia отправляет звонок в Zapier, Make, Slack или ваш сервис, только когда вы нажмёте «Отправить» в его заметке, и хранит адрес в связке ключей."
+        let es = "Delia envía una llamada a Zapier, Make, Slack o tu propio servicio solo cuando haces clic en Enviar en su nota, y guarda la dirección en tu Llavero."
+        return pick(en, ru, es)
+    }
+
+    static func settingsWebhookUrl() -> String {
+        let en = "Address"
+        let ru = "Адрес"
+        let es = "Dirección"
+        return pick(en, ru, es)
+    }
+
+    static func settingsWebhookFormat() -> String {
+        let en = "Format"
+        let ru = "Формат"
+        let es = "Formato"
+        return pick(en, ru, es)
+    }
+
+    static func settingsWebhookJson() -> String {
+        let en = "JSON (Zapier, Make or your own service)"
+        let ru = "JSON (Zapier, Make или свой сервис)"
+        let es = "JSON (Zapier, Make o tu propio servicio)"
+        return pick(en, ru, es)
+    }
+
+    static func settingsWebhookSlack() -> String {
+        let en = "Slack message"
+        let ru = "Сообщение Slack"
+        let es = "Mensaje de Slack"
+        return pick(en, ru, es)
+    }
+
+    static func settingsWebhookSave() -> String {
+        let en = "Save"
+        let ru = "Сохранить"
+        let es = "Guardar"
+        return pick(en, ru, es)
+    }
+
+    static func settingsWebhookSaved(_ a0: String) -> String {
+        let en = "Sends to {0}."
+        let ru = "Отправляет на {0}."
+        let es = "Envía a {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func settingsWebhookNone() -> String {
+        let en = "No address saved."
+        let ru = "Адрес не сохранён."
+        let es = "No hay dirección guardada."
+        return pick(en, ru, es)
+    }
+
+    static func settingsWebhookTest() -> String {
+        let en = "Test"
+        let ru = "Проверить"
+        let es = "Probar"
+        return pick(en, ru, es)
+    }
+
+    static func settingsWebhookTested() -> String {
+        let en = "The webhook took the test."
+        let ru = "Вебхук принял проверку."
+        let es = "El webhook aceptó la prueba."
+        return pick(en, ru, es)
+    }
+
+    static func settingsWebhookRemove() -> String {
+        let en = "Remove"
+        let ru = "Удалить"
+        let es = "Quitar"
+        return pick(en, ru, es)
+    }
+
+    static func notesWebhook() -> String {
+        let en = "Send to webhook"
+        let ru = "Отправить в вебхук"
+        let es = "Enviar al webhook"
+        return pick(en, ru, es)
+    }
+
+    static func notesWebhookSent() -> String {
+        let en = "Sent."
+        let ru = "Отправлено."
+        let es = "Enviado."
+        return pick(en, ru, es)
+    }
+
+    static func noteWebhookSends(_ a0: String) -> String {
+        let en = "Sends the title, start, length, your notes and transcript to {0}."
+        let ru = "Отправит заголовок, начало, длительность, ваши заметки и расшифровку на {0}."
+        let es = "Envía el título, el inicio, la duración, tus notas y la transcripción a {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func noteWebhookSendsSlack(_ a0: String) -> String {
+        let en = "Sends the title, start and length to {0}."
+        let ru = "Отправит заголовок, начало и длительность на {0}."
+        let es = "Envía el título, el inicio y la duración a {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func playbackPlayer() -> String {
         let en = "Recording"
         let ru = "Запись"
