@@ -1,7 +1,7 @@
 // The Notes list's search and day filter (search R1, R2): the notes whose words match the query and whose day is in the
-// chosen range, each with its first snippet. A note's text is read from its file by the first search that needs it, off
-// the main actor, and kept, one copy and up to `cacheBytes`, until the note changes, the search is cleared or the window
-// closes; nothing is read in the background or on a timer, nothing is kept or runs while no search is set, and nothing
+// chosen range, each with its first snippet. A note's text, its summary's included, is read from its files by the first
+// search that needs it, off the main actor, and kept, one copy and up to `cacheBytes`, until the note or its summary changes,
+// the search is cleared or the window closes; nothing is read in the background or on a timer, nothing is kept or runs while no search is set, and nothing
 // runs while the window is closed.
 
 import DeliaCore
@@ -49,13 +49,30 @@ struct SearchLimits: Decodable {
     /// Counts each release of the kept text, so a search that read before it keeps nothing.
     @ObservationIgnored private var epoch = 0
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// The counts of each note's summary saves last seen, and what follows them.
+    @ObservationIgnored private var savedCounts: [String: Int] = [:]
+    @ObservationIgnored private var summaries: Observed?
     private let library: NotesLibrary
     private let read: @Sendable (String) throws -> StoredNote
+    private let summary: @Sendable (String) -> String?
 
-    /// `read` is the store's `read`, which changes nothing and never waits for a save.
-    init(library: NotesLibrary, limits: SearchLimits, read: @escaping @Sendable (String) throws -> StoredNote) {
-        self.library = library; self.limits = limits; self.read = read
+    /// `read` is the store's `read`, which changes nothing and never waits for a save, and `summary` its `readSummary`, which
+    /// sets no file aside.
+    init(library: NotesLibrary, limits: SearchLimits, read: @escaping @Sendable (String) throws -> StoredNote,
+         summary: @escaping @Sendable (String) -> String? = { _ in nil }) {
+        self.library = library; self.limits = limits; self.read = read; self.summary = summary
         library.changed = { [weak self] id, listed in self?.changed(id, listed: listed) }
+    }
+    /// R2: a note's summary saved or ticked, as `saved` counts them by note (`SummaryRunner.saved`), drops its kept text and
+    /// runs a set search again.
+    func follow(_ saved: @escaping @MainActor () -> [String: Int]) {
+        savedCounts = saved()
+        summaries = Observed { [weak self] in
+            let now = saved()
+            guard let self else { return }
+            for (id, count) in now where savedCounts[id] != count { changed(id, listed: true) }
+            savedCounts = now
+        }
     }
     /// Clear: the words, both days and the collection (R2, collections R5).
     func clear() { query = ""; from = nil; to = nil; collection = nil }
@@ -97,7 +114,7 @@ struct SearchLimits: Decodable {
         let ids = library.rows.filter { Search.passes(startLocal: $0.header.startLocal, people: [], filter: filter) }.map(\.id)
         guard !words.isEmpty else { matches = Set(ids); snippets = [:]; return }
         let seen = versions, kept = epoch
-        let found = await Self.find(ids, words: words, kept: texts, read: read, maxChars: limits.snippetChars,
+        let found = await Self.find(ids, words: words, kept: texts, read: read, summary: summary, maxChars: limits.snippetChars,
                                     room: Room(max(0, limits.cacheBytes - cachedBytes)))
         lastScanBytes = found.read.values.reduce(0) { $0 + $1.bytes }
         // What the scan kept stays, unless its note changed or the text was let go meanwhile.
@@ -122,7 +139,8 @@ struct SearchLimits: Decodable {
     /// first search never holds the threads other work, the main actor's wake-ups too, waits for. A cancelled search stops
     /// early and still hands back what it read.
     @concurrent private nonisolated static func find(_ ids: [String], words: [String], kept: [String: Search.Text],
-                                                     read: @escaping @Sendable (String) throws -> StoredNote, maxChars: Int,
+                                                     read: @escaping @Sendable (String) throws -> StoredNote,
+                                                     summary: @escaping @Sendable (String) -> String?, maxChars: Int,
                                                      room: Room) async -> Found {
         let cores = ProcessInfo.processInfo.activeProcessorCount, size = max(1, (ids.count + cores - 1) / cores)
         return await withTaskGroup(of: Found.self) { group in
@@ -135,7 +153,7 @@ struct SearchLimits: Decodable {
                         let text: Search.Text
                         if let known = kept[id] { text = known } else {
                             guard let note = try? read(id) else { continue }
-                            text = Search.Text(Search.fields(note))
+                            text = Search.Text(Search.fields(note, summary: summary(id)))
                             if room.take(text.bytes) { found.read[id] = text }
                         }
                         guard let hit = Search.found(text, words: words, maxChars: maxChars, perCall: 1) else { continue }

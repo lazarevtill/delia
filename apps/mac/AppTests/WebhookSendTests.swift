@@ -253,3 +253,24 @@ private final class Hold: Sendable {
     hold.gate.signal()
     #expect(await saving.value)
 }
+
+// spec: webhook R2 R4: the saved summary goes, as JSON and in a Slack message, and the question names it; a summary file a
+// newer Delia wrote sends nothing
+@MainActor @Test(.timeLimit(.minutes(1))) func theSavedSummaryGoesAndTheQuestionNamesIt() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let sent = Sent(), runtime = try runtime(dir, sent), webhook = runtime.webhook, store = runtime.recording.store
+    let note = try await readyNote(store), id = note.header.id
+    let answer = SummaryAnswer(text: "Ship on Friday (1:21).", template: "general", preset: "apple", model: "", createdMs: 1)
+    _ = try await store.saveAnswer(id, slot: .summary, answer: answer, readWith: note, edits: 0, gate: EditGate())
+    #expect(await webhook.save("https://hooks.example.com/abc"))
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.notesWebhookSent())
+    #expect(sent.last?.body["summary"] as? String == "Ship on Friday (1:21).")
+    await webhook.choose(.slack)
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.notesWebhookSent())
+    #expect((sent.last?.body["text"] as? String)?.hasSuffix("\n\nShip on Friday (1:21).") == true)
+    for question in [S.noteWebhookSends("h"), S.noteWebhookSendsSlack("h")] {
+        #expect(question.localizedCaseInsensitiveContains(S.exportSummary()), "the question names all that goes")
+    }
+    try Data(#"{"version": 3, "summary": null, "followUps": {}}"#.utf8).write(to: store.folder(id).appending(path: "summary.json"))
+    #expect(await webhook.send(id, to: try #require(webhook.shown)) == S.summaryErrorNewer() && sent.count == 2)
+}

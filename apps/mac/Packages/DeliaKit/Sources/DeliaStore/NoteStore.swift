@@ -615,6 +615,12 @@ extension NoteStore {
         guard Darwin.rename(url.path, url.path + ".bad") == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         return .file(SummaryFile())
     }
+    /// Search R1: the saved summary's text, off the actor; nil for none, and for a file this version cannot read or a newer
+    /// one wrote, which it leaves as it is: only `summary` sets a file aside.
+    public nonisolated func readSummary(_ id: String) -> String? {
+        guard let data = try? Data(contentsOf: folder(id).appending(path: "summary.json")) else { return nil }
+        return SummaryFile.parse(data)?.summary?.text
+    }
     /// R14, R15: `answer` saved in `slot`, the rest of the file as it was, only while the note is ready with the title, My
     /// notes, speakers and lines it was `readWith`, and `gate` still counts `edits` changes typed into it: checked and
     /// written under the gate's lock in one turn of the actor, so neither typing nor another change lands between the two.
