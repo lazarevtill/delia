@@ -213,7 +213,7 @@ private func contextExceeded() -> any Error {
         #expect((time?["enum"] ?? named.flatMap { defs?[$0]?["enum"] }) as? [String] == times, "note \(i + 1) offers only its own times")
     }
     let rounded = try GeneratedContent(json: #"{"note1":[{"time":"0:05","point":"Ship."}],"note2":[{"time":"1:00","point":"Leo owns it."},{"time":"1:00","point":"Anna te"#)
-    #expect(AppleTextModel.notes(rounded) == AppleTextModel.Notes(points: [NotePoint(time: "0:05", point: "Ship."), NotePoint(time: "1:00", point: "Leo owns it.")], began: true))
+    #expect(AppleTextModel.notes(rounded) == AppleTextModel.Notes(groups: [[NotePoint(time: "0:05", point: "Ship.")], [NotePoint(time: "1:00", point: "Leo owns it.")]], began: true))
     // Each note's times are thinned to a share of the round's choices.
     let ten = (0..<10).map { "- Point \($0). (\(clockText(Int64($0) * 60_000)))" }.joined(separator: "\n")
     let shared = AppleTextModel.noteTimes(Array(repeating: ten, count: 12), most: 40)
@@ -258,6 +258,26 @@ private func contextExceeded() -> any Error {
     stand.counts.withLock { $0 = (nil, nil) }
     #expect(await model.notes(system: "S", user: user, maxPoints: 8, notes: nil) == .success([NotePoint(time: "0:05", point: "Ship on Friday.")]))
     #expect(stand.writes.withLock { $0.count } == 3)
+}
+
+// A round's answer counts only when every note it read has a group with a whole point that has words: a group blank,
+// missing, or cut off at the cap before it came makes the round `cut`, and nothing of it goes on.
+// spec: summary R3
+@Test func aRoundWithoutEveryNotesGroupIsCut() async throws {
+    let stand = Stand(), model = try stand.model()
+    let ship = NotePoint(time: "0:05", point: "Ship."), leo = NotePoint(time: "1:00", point: "Leo owns it.")
+    let notes = ["- Ship on Friday. (0:05)", "- Leo owns the release. (1:00)"]
+    func round() async -> Result<[NotePoint], TextModelFailure> { await model.notes(system: "S", user: "Title: Sync", maxPoints: 6, notes: notes) }
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(groups: [[ship], [leo]], began: true)], nil) }
+    #expect(await round() == .success([ship, leo]))
+    let blank = try GeneratedContent(json: #"{"note1":[{"time":"0:05","point":"Ship."}],"note2":[{"time":"1:00","point":" "}]}"#)
+    stand.points.withLock { $0 = ([AppleTextModel.notes(blank)], nil) }
+    #expect(await round() == .failure(.cut), "a blank group")
+    let capped = try GeneratedContent(json: #"{"note1":[{"time":"0:05","point":"Ship."}],"note2":[{"time":"1:00","point":"Leo ow"#)
+    stand.points.withLock { $0 = ([AppleTextModel.notes(capped)], nil) } // the stream ends at the cap, inside note2
+    #expect(await round() == .failure(.cut), "a group the cap cut off")
+    stand.points.withLock { $0 = ([AppleTextModel.Notes(groups: [[ship]], began: true)], nil) }
+    #expect(await round() == .failure(.cut), "a missing group")
 }
 
 // Notes are written as answers are: the context running out is `tooLong` before any output and `cut` once output began, inside the first point too;

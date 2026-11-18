@@ -28,7 +28,11 @@ struct AppleTextModel: TextModel {
     /// Notes as they are written: the whole points so far, and whether the model wrote anything yet, a point not yet whole
     /// included, which tells an overflow `cut` from `tooLong`.
     struct Notes: Equatable, Sendable {
-        var points: [NotePoint], began: Bool
+        /// The whole points of each group: a part's one, a round's one a note it read, in order.
+        var groups: [[NotePoint]], began: Bool
+        init(groups: [[NotePoint]], began: Bool) { self.groups = groups; self.began = began }
+        init(points: [NotePoint], began: Bool) { self.init(groups: [points], began: began) }
+        var points: [NotePoint] { groups.flatMap { $0 } }
     }
 
     static func apple(_ model: SystemLanguageModel = .default) -> Operations {
@@ -116,7 +120,7 @@ struct AppleTextModel: TextModel {
         if let points = properties["points"] { arrays = [points] }
         else { while let note = properties["note\(arrays.count + 1)"] { arrays.append(note) } }
         guard !arrays.isEmpty else { return Notes(points: [], began: !properties.isEmpty) }
-        return Notes(points: arrays.flatMap { array -> [NotePoint] in
+        return Notes(groups: arrays.map { array -> [NotePoint] in
             guard case .array(let items) = array.kind else { return [] }
             return items.compactMap { item in
                 guard item.isComplete, case .structure(let fields, _) = item.kind, case .string(let time)? = fields["time"]?.kind,
@@ -166,8 +170,11 @@ struct AppleTextModel: TextModel {
         guard let schema = try? Self.schema(user: user, maxPoints: maxPoints, notes: notes, timeChoices: most) else { return .failure(.failed) }
         let written = await generate(system, user, schema: schema, reserve: limits.noteTokens, { operations.notes(system, user, schema, limits.noteTokens) },
                                      began: \.began)
-        return written.flatMap { notes in
-            let kept = (notes?.points ?? []).filter { !whiteSpaceTrimmed($0.point).isEmpty }
+        return written.flatMap { written in
+            let groups = (written?.groups ?? []).map { $0.filter { !whiteSpaceTrimmed($0.point).isEmpty } }
+            // A round goes on only with a group for every note it read, so no note is lost to a blank group or the cap.
+            if let notes { return groups.count == notes.count && groups.allSatisfy { !$0.isEmpty } ? .success(groups.flatMap { $0 }) : .failure(.cut) }
+            let kept = groups.flatMap { $0 }
             return kept.isEmpty ? .failure(.empty) : .success(kept)
         }
     }
