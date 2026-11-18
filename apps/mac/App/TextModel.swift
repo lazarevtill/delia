@@ -9,6 +9,9 @@ struct SummaryMacConfig: Decodable, Sendable {
         let maxRequestChars: Int
         /// Room kept free for the answer; never a cap on it.
         let responseTokens: Int
+        /// Joins `partSystem` for a long call's parts and rounds, as the model's notes are otherwise nearly as long as
+        /// what they read and the rounds never shrink them (summary R3).
+        let partBudget: String
         /// A request's language is refused only when the recognizer is this sure of one the model does not write…
         let languageRefuseConfidence: Double
         /// …and gives no language it writes this much.

@@ -212,7 +212,14 @@ private func longLines(_ count: Int, chars: Int) -> [String] {
     (0..<count).map { i in let head = "Line \(i) "; return head + String(repeating: "x", count: chars - head.count) }
 }
 
-// spec: summary R3: a transcript over the limit is read in parts, in order, and one summary is saved
+/// `apple.partBudget` of `shared/config/summary-mac.json`, which check-capture-controller.py puts at the package root.
+private func partBudget() throws -> String {
+    try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "shared/config/summary-mac.json"))).apple.partBudget
+}
+
+// spec: summary R3: a transcript over the limit is read in parts, in order, and one summary is saved; on Apple's model the
+// parts ask for the Mac's budget of words
 @MainActor @Test(.timeLimit(.minutes(1))) func aTranscriptOverTheLimitIsReadInPartsInOrder() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let model = FakeTextModel(maxRequestChars: 300) { system, user in
@@ -222,8 +229,8 @@ private func longLines(_ count: Int, chars: Int) -> [String] {
     let id = try await readySummaryNote(runtime, lines: longLines(12, chars: 40))
     runner.write(id, template: "general")
     await finished(runtime, id)
-    let asked = model.requests, parts = asked.dropLast()
-    #expect(parts.count > 1 && parts.allSatisfy { $0.system == prompt.partSystem })
+    let asked = model.requests, parts = asked.dropLast(), budget = try partBudget()
+    #expect(parts.count > 1 && parts.allSatisfy { $0.system == prompt.partSystem + " " + budget })
     for (i, part) in parts.enumerated() { #expect(part.user.contains("Transcript, part \(i + 1) of \(parts.count):")) }
     #expect(asked.last?.system.hasPrefix(prompt.system) == true && asked.last?.user.contains("Part \(parts.count) of \(parts.count):") == true)
     let summary = try await file(runtime, id)?.summary?.text
@@ -236,11 +243,11 @@ private func mergedNotes(_ user: String) -> String {
 }
 
 // spec: summary R3: an hour-long call whose parts' notes do not fit the last request is read in parts again, and one summary
-// is saved
+// is saved; on Apple's model the round's parts ask for the Mac's budget of words too
 @MainActor @Test(.timeLimit(.minutes(1))) func anHourLongCallGivesOneSummaryThroughAMergeRound() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let partSystem = try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: URL(filePath: #filePath).deletingLastPathComponent()
-        .deletingLastPathComponent().appending(path: "shared/config/summary.json"))).prompt.partSystem
+        .deletingLastPathComponent().appending(path: "shared/config/summary.json"))).prompt.partSystem + " " + partBudget()
     let model = FakeTextModel(maxRequestChars: 5000) { system, user in
         guard system == partSystem else { return .success("Summary.") }
         return .success(user.contains("Transcript, part") ? String(repeating: "n", count: 500) : "Merged notes.")
@@ -273,6 +280,21 @@ private func mergedNotes(_ user: String) -> String {
         #expect(runner.problems[id] == .model(.tooLong) && runner.saved[id] == nil)
         #expect(!model.requests.contains { !$0.system.hasPrefix(partSystem) }, "no last request was asked")
     }
+}
+
+// spec: summary R3: a server engine's parts go with `partSystem` alone: the budget of words is Apple's model's
+@MainActor @Test(.timeLimit(.minutes(1))) func aServerEnginesPartsHaveNoBudget() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), runner = runtime.summaries
+    await runtime.engines.choose("ollama")
+    let id = try await readySummaryNote(runtime, lines: longLines(70, chars: 440)) // over Ollama's 24,000 characters
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let systems = engine.sent.map { sent in
+        ((try? JSONSerialization.jsonObject(with: sent.body) as? [String: Any])?["messages"] as? [[String: String]])?.first?["content"]
+    }
+    #expect(systems.count > 2 && systems.dropLast().allSatisfy { $0 == runtime.engines.config.prompt.partSystem })
+    #expect(runner.saved[id] == 1 && runner.problems[id] == nil)
 }
 
 // spec: summary R15: a follow-up carries the summary, and its answer leaves the summary and the other follow-ups as they were

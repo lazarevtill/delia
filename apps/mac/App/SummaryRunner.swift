@@ -138,10 +138,13 @@ enum RunPhase: Equatable { case waiting(TextModelState), writing(part: Int, of: 
     }
 
     /// R1 to R3, and the Mac's rounds for a long call: each part's notes, read in parts again while the last request does
-    /// not fit, at most `mergeRounds` times, and only while each round's notes are shorter than the round before's.
+    /// not fit, at most `mergeRounds` times, and only while each round's notes are shorter than the round before's. Apple's
+    /// model is asked for a budget of words in its parts and rounds, as its notes otherwise nearly copy what they read.
     private func answers(_ id: String, _ token: UUID, _ note: SummaryNote, _ instructions: String, _ snapshot: EngineSnapshot,
                          _ key: String?) async -> Result<String, SummaryProblem> {
-        let prompt = config.prompt, chars = snapshot.maxRequestChars, share = config.partShare
+        var prompt = config.prompt
+        let chars = snapshot.maxRequestChars, share = config.partShare
+        if case .apple = snapshot { prompt.partSystem += " " + mac.apple.partBudget }
         let tooLong: SummaryProblem = if case .apple = snapshot { .model(.tooLong) } else { .request(.tooLong) }
         let plan: SummaryPlan
         do { plan = try summaryPlan(note, instructions: instructions, prompt: prompt, maxRequestChars: chars, partShare: share) }
