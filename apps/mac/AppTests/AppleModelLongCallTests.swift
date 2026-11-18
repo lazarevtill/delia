@@ -26,12 +26,12 @@ private final class Counted: TextModel {
     func answer(system: String, user: String) async -> Result<String, TextModelFailure> {
         let number = asked.withLock { $0.append(user); return $0.count }
         let kind = !system.hasPrefix(prompt.partSystem) ? "final" : user.contains(prompt.labels.transcriptPart.prefix(16)) ? "part" : "merge"
-        let counts = await operations.count(system, user)
+        let counts = await operations.count(system, user, nil)
         written.value = ""
         let begun = ContinuousClock.now
         let result = await model.answer(system: system, user: user)
         let seconds = (ContinuousClock.now - begun).components.seconds, text = written.value
-        let tokens = await operations.count("", text).prompt
+        let tokens = await operations.count("", text, nil).prompt
         let sum = (counts.instructions ?? 0) + (counts.prompt ?? 0) + (tokens ?? 0)
         worst.withLock { $0 = max($0, sum) }
         let outcome = switch result {
@@ -42,6 +42,9 @@ private final class Counted: TextModel {
               + "prompt \(counts.prompt ?? -1) \(outcome) chars \(text.unicodeScalars.count) tokens \(tokens ?? -1) sum \(sum) seconds \(seconds)")
         print("apple-long-call text \(number) <<<\n\(text)\n>>>")
         return result
+    }
+    func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure> {
+        await model.notes(system: system, user: user, maxPoints: maxPoints)
     }
 }
 
@@ -80,7 +83,7 @@ func anHourLongCallInA4096TokenContext() async throws { try await anHourLongCall
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     let mac = try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary-mac.json")))
     let config = try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary.json")))
-    let apple = AppleTextModel.apple(), written = Shared(""), size = context ?? apple.contextSize()
+    let apple = AppleTextModel.apple(pointChars: mac.apple.pointChars), written = Shared(""), size = context ?? apple.contextSize()
     var operations = apple
     operations.contextSize = { size }
     operations.write = { system, user in Recorded(answer: apple.write(system, user), written: written) }

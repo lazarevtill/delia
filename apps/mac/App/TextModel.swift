@@ -1,3 +1,4 @@
+import DeliaCore
 import Foundation
 import Synchronization
 
@@ -9,12 +10,12 @@ struct SummaryMacConfig: Decodable, Sendable {
         let maxRequestChars: Int
         /// Room kept free for the answer; never a cap on it.
         let responseTokens: Int
-        /// Joins `partSystem` for a long call's parts and rounds, as the model's notes are otherwise nearly as long as
-        /// what they read and the rounds never shrink them (summary R3).
-        let partBudget: String
-        /// The share of `maxRequestChars` a round's part may hold in notes, so that a copy of them, as the model may write,
-        /// fits in `responseTokens` (summary R3).
-        let roundShare: Double
+        /// Apple's own instructions for a long call's parts and rounds, in place of `partSystem` (summary R3).
+        let partSystem: String
+        /// The most points one part's or round's notes may hold, which the decoder keeps to.
+        let notePoints: Int
+        /// The longest point, in characters, which the decoder keeps to.
+        let pointChars: Int
         /// A request's language is refused only when the recognizer is this sure of one the model does not write…
         let languageRefuseConfidence: Double
         /// …and gives no language it writes this much.
@@ -35,6 +36,16 @@ enum TextModelFailure: String, Error, Sendable {
     case off, downloading, unsupportedMac, unsupportedLanguage, tooLong, instructionsTooLong, refused, cut, empty, busy, failed
 }
 
+/// One point of a part's or a round's notes: the time it first came up, as the transcript writes it, and one sentence.
+struct NotePoint: Equatable, Sendable {
+    let time: String, point: String
+}
+
+/// The notes Delia writes from the points, one line each, `- <point> (<time>)`, so each keeps one time (summary R3, R22).
+func noteText(_ points: [NotePoint]) -> String {
+    points.map { "- " + whiteSpaceTrimmed($0.point) + " (" + $0.time + ")" }.joined(separator: "\n")
+}
+
 /// A model that writes on this Mac: Apple's (`AppleTextModel`), or `FakeTextModel` in tests and check launches.
 protocol TextModel: Sendable {
     var state: TextModelState { get }
@@ -45,10 +56,13 @@ protocol TextModel: Sendable {
     /// The answer, trimmed, to one request seen by no other. A request whose task is cancelled is `failed`, never the
     /// text written so far.
     func answer(system: String, user: String) async -> Result<String, TextModelFailure>
+    /// The notes of a part or a round, guided to at most `maxPoints` points, each one sentence with one time; failing as
+    /// `answer` does.
+    func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure>
 }
 
-/// A model a test or a check launch drives: its state changes when told, and each request gets `reply`'s answer, held
-/// while `hold()` holds it.
+/// A model a test or a check launch drives: its state changes when told, and each request gets `reply`'s answer, or
+/// `points`' notes, held while `hold()` holds it.
 final class FakeTextModel: TextModel {
     private struct Box {
         var state: TextModelState
@@ -59,12 +73,16 @@ final class FakeTextModel: TextModel {
     }
     private let box: Mutex<Box>
     private let reply: @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure>
+    private let points: @Sendable (_ system: String, _ user: String, _ maxPoints: Int) -> Result<[NotePoint], TextModelFailure>
     let maxRequestChars: Int
 
     init(state: TextModelState = .ready, maxRequestChars: Int = 5000,
-         reply: @escaping @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure> = { _, _ in .success("Summary.") }) {
+         reply: @escaping @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure> = { _, _ in .success("Summary.") },
+         points: @escaping @Sendable (_ system: String, _ user: String, _ maxPoints: Int) -> Result<[NotePoint], TextModelFailure>
+            = { _, _, _ in .success([NotePoint(time: "0:00", point: "Notes.")]) }) {
         box = Mutex(Box(state: state))
         self.maxRequestChars = maxRequestChars
+        self.points = points
         self.reply = reply
     }
 
@@ -102,6 +120,13 @@ final class FakeTextModel: TextModel {
     }
 
     func answer(system: String, user: String) async -> Result<String, TextModelFailure> {
+        await asked(system, user) ? .failure(.failed) : reply(system, user)
+    }
+    func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure> {
+        await asked(system, user) ? .failure(.failed) : points(system, user, maxPoints)
+    }
+    /// Records a request and waits while it is held; true when its task was cancelled, as Apple's model stops then.
+    private func asked(_ system: String, _ user: String) async -> Bool {
         box.withLock { $0.requests.append((system, user)) }
         let id = UUID()
         await withTaskCancellationHandler {
@@ -116,7 +141,6 @@ final class FakeTextModel: TextModel {
         } onCancel: {
             box.withLock { $0.waiting.removeValue(forKey: id) }?.resume()
         }
-        // As Apple's model stops when its task is cancelled.
-        return Task.isCancelled ? .failure(.failed) : reply(system, user)
+        return Task.isCancelled
     }
 }

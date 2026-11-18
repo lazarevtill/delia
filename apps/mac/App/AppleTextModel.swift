@@ -1,3 +1,4 @@
+import DeliaCore
 import Foundation
 import FoundationModels
 import NaturalLanguage
@@ -14,35 +15,69 @@ struct AppleTextModel: TextModel {
         var contextSize: @Sendable () -> Int
         /// The codes of the languages the model writes, such as `es` and `zh`.
         var languages: @Sendable () -> Set<String>
-        /// The tokens of the instructions and of the request; nil where this macOS cannot count, or the count fails.
-        var count: @Sendable (_ system: String, _ user: String) async -> (instructions: Int?, prompt: Int?)
+        /// The tokens of the instructions and of the request, with the schema of notes of at most `maxPoints` points when
+        /// given; nil where this macOS cannot count, or the count fails.
+        var count: @Sendable (_ system: String, _ user: String, _ maxPoints: Int?) async -> (instructions: Int?, prompt: Int?)
         /// The answer as it is written: the whole text so far after each part.
         var write: @Sendable (_ system: String, _ user: String) -> any AsyncSequence<String, any Error>
+        /// Notes of at most `maxPoints` points as they are written: the points so far after each part.
+        var notes: @Sendable (_ system: String, _ user: String, _ maxPoints: Int) -> any AsyncSequence<[NotePoint], any Error>
     }
 
-    static func apple(_ model: SystemLanguageModel = .default) -> Operations {
+    static func apple(_ model: SystemLanguageModel = .default, pointChars: Int) -> Operations {
         Operations(
             availability: { model.availability },
             // Observations yields after a change; withObservationTracking's onChange runs before it, with the old value.
             availabilities: { Observations { model.availability } },
             contextSize: { model.contextSize },
             languages: { Set(model.supportedLanguages.compactMap { $0.languageCode?.identifier }) },
-            count: { system, user in
+            count: { system, user, maxPoints in
                 guard #available(macOS 26.4, *) else { return (nil, nil) }
                 let instructions = try? await model.tokenCount(for: Instructions(system))
-                let prompt = try? await model.tokenCount(for: Prompt(user))
+                var prompt = try? await model.tokenCount(for: Prompt(user))
+                if let maxPoints, let counted = prompt { // the schema goes into the prompt
+                    prompt = try? await counted + model.tokenCount(for: notesSchema(maxPoints: maxPoints, pointChars: pointChars))
+                }
                 return (instructions, prompt)
             },
             // A session for this request alone, and no maximumResponseTokens: an answer cut short would end without an error.
-            write: { system, user in LanguageModelSession(model: model, instructions: system).streamResponse(to: user).map { $0.content } })
+            write: { system, user in LanguageModelSession(model: model, instructions: system).streamResponse(to: user).map { $0.content } },
+            notes: { system, user, maxPoints in
+                // A schema that cannot be built is a request that cannot be written; its error is `failed`.
+                guard let schema = try? notesSchema(maxPoints: maxPoints, pointChars: pointChars) else {
+                    return AsyncThrowingStream<[NotePoint], any Error> { $0.finish(throwing: CocoaError(.featureUnsupported)) }
+                }
+                return LanguageModelSession(model: model, instructions: system).streamResponse(to: user, schema: schema).map { points($0.rawContent) }
+            })
+    }
+
+    /// Guided notes: one array `points` of at most `maxPoints` items, each a `time` as the transcript writes it, `m:ss` or
+    /// `h:mm:ss`, and a `point` of one line of at most `pointChars` characters. The decoder keeps to it, so no answer runs
+    /// past it.
+    static func notesSchema(maxPoints: Int, pointChars: Int) throws -> GenerationSchema {
+        let time = DynamicGenerationSchema(type: String.self, guides: [.pattern(try Regex(#"(\d{1,2}:[0-5]\d|[0-5]?\d):[0-5]\d"#))])
+        let point = DynamicGenerationSchema(type: String.self, guides: [.pattern(try Regex("[^\\n]{1,\(pointChars)}"))])
+        let item = DynamicGenerationSchema(name: "point", properties: [.init(name: "time", schema: time), .init(name: "point", schema: point)])
+        let points = DynamicGenerationSchema(arrayOf: item, minimumElements: 1, maximumElements: maxPoints)
+        return try GenerationSchema(root: DynamicGenerationSchema(name: "notes", properties: [.init(name: "points", schema: points)]), dependencies: [])
+    }
+
+    /// The whole points of notes written so far; one whose time or sentence has not come yet is left out.
+    static func points(_ content: GeneratedContent) -> [NotePoint] {
+        guard case .structure(let properties, _) = content.kind, case .array(let items)? = properties["points"]?.kind else { return [] }
+        return items.compactMap { item in
+            guard case .structure(let fields, _) = item.kind, case .string(let time)? = fields["time"]?.kind,
+                  case .string(let point)? = fields["point"]?.kind else { return nil }
+            return NotePoint(time: time, point: point)
+        }
     }
 
     private let operations: Operations
     private let limits: SummaryMacConfig.Apple
 
-    init(limits: SummaryMacConfig.Apple, operations: Operations = apple()) {
+    init(limits: SummaryMacConfig.Apple, operations: Operations? = nil) {
         self.limits = limits
-        self.operations = operations
+        self.operations = operations ?? Self.apple(pointChars: limits.pointChars)
     }
 
     var state: TextModelState { Self.state(operations.availability()) }
@@ -65,6 +100,25 @@ struct AppleTextModel: TextModel {
     var maxRequestChars: Int { Self.maxRequestChars(contextSize: operations.contextSize(), limits: limits) }
 
     func answer(system: String, user: String) async -> Result<String, TextModelFailure> {
+        let written = await generate(system, user, maxPoints: nil, { operations.write(system, user) }, began: { !$0.isEmpty })
+        return written.flatMap { text in
+            let answer = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return answer.isEmpty ? .failure(.empty) : .success(answer)
+        }
+    }
+
+    func notes(system: String, user: String, maxPoints: Int) async -> Result<[NotePoint], TextModelFailure> {
+        let written = await generate(system, user, maxPoints: maxPoints, { operations.notes(system, user, maxPoints) }, began: { !$0.isEmpty })
+        return written.flatMap { points in
+            let kept = (points ?? []).filter { !whiteSpaceTrimmed($0.point).isEmpty }
+            return kept.isEmpty ? .failure(.empty) : .success(kept)
+        }
+    }
+
+    /// One request, after the state, the language and the counts allow it: the last of what `write` wrote, nil for none,
+    /// or why there is none; `began` tells when the answer has begun, for an overflow.
+    private func generate<Output>(_ system: String, _ user: String, maxPoints: Int?, _ write: () -> any AsyncSequence<Output, any Error>,
+                                  began: (Output) -> Bool) async -> Result<Output?, TextModelFailure> {
         switch state {
         case .ready: break
         case .off: return .failure(.off)
@@ -77,25 +131,24 @@ struct AppleTextModel: TextModel {
             return .failure(.unsupportedLanguage)
         }
         // macOS 26.0 cannot count, so the character limit is the rule and the count only a guard: one it cannot make goes on.
-        let counts = await operations.count(system, user), contextSize = operations.contextSize()
+        let counts = await operations.count(system, user, maxPoints), contextSize = operations.contextSize()
         if let instructions = counts.instructions, instructions + limits.responseTokens > contextSize { return .failure(.instructionsTooLong) }
         if let instructions = counts.instructions, let prompt = counts.prompt,
            instructions + prompt + limits.responseTokens > contextSize { return .failure(.tooLong) }
-        var text = "", began = false
+        var last: Output?, begun = false
         do {
             try Task.checkCancellation()
-            for try await written in operations.write(system, user) {
+            for try await written in write() {
                 try Task.checkCancellation()
-                text = written
-                began = began || !written.isEmpty
+                last = written
+                begun = begun || began(written)
             }
-            // A stream may end without an error when its task is cancelled: the text so far is not the answer.
+            // A stream may end without an error when its task is cancelled: what was written so far is not the answer.
             try Task.checkCancellation()
         } catch {
-            return .failure(Self.failure(error, began: began))
+            return .failure(Self.failure(error, began: begun))
         }
-        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? .failure(.empty) : .success(text)
+        return .success(last)
     }
 
     static func state(_ availability: SystemLanguageModel.Availability) -> TextModelState {
