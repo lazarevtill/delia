@@ -1,6 +1,6 @@
 # Collections
 
-The user's collections of calls on Windows, the rules that sort a note into one when it becomes ready, and the summary template a collection names: the rules in `apps/windows/crates/delia-core/src/collections.rs`, the file in `apps/windows/crates/delia-store/src/collections_file.rs`, the commands and the sorting in `apps/windows/shell/src/collections.rs`, Settings' section in `apps/windows/ui/src/components/CollectionsSettings.svelte`, the note page's choice in `apps/windows/ui/src/components/CollectionPick.svelte`, the Notes list's filter in `apps/windows/ui/src/pages/Notes.svelte` with its state in `apps/windows/ui/src/lib/collections.ts`, the limits in `shared/config/collections.json` and the fixtures in `shared/fixtures/collections/`.
+The user's collections of calls, the rules that sort a note into one when it becomes ready, and the summary template a collection names: on Windows the rules in `apps/windows/crates/delia-core/src/collections.rs`, the file in `apps/windows/crates/delia-store/src/collections_file.rs`, the commands and the sorting in `apps/windows/shell/src/collections.rs`, Settings' section in `apps/windows/ui/src/components/CollectionsSettings.svelte`, the note page's choice in `apps/windows/ui/src/components/CollectionPick.svelte`, the Notes list's filter in `apps/windows/ui/src/pages/Notes.svelte` with its state in `apps/windows/ui/src/lib/collections.ts`; on the Mac the rules in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Collections.swift` and the file in `apps/mac/Packages/DeliaKit/Sources/DeliaStore/CollectionsStore.swift`; the limits in `shared/config/collections.json` and the fixtures in `shared/fixtures/collections/`.
 
 ## What the user sees
 
@@ -28,13 +28,14 @@ The user's collections of calls on Windows, the rules that sort a note into one 
 
 ## Fixtures
 
-`shared/fixtures/collections/`, replayed by the Windows tests; the Mac has it pending:
+`shared/fixtures/collections/`, replayed by the Windows and Mac tests:
 
 - `rules.json` (R3): `{"rules", "cases": [{"name", "collections": [{"id", "rules"}], "title", "people", "expected"}]}`, `expected` the collection's id or null.
 - `changes.json` (R1 to R3, R5): `{"rules", "limits", "cases": [{"name", "before", "change": {"kind", …}, "expected": {"after"} | {"error"}}], "files": [{"name", "bytes", "valid"}]}`.
 
-The template a note's picker starts at (R4) is in `shared/fixtures/summary/templates.json`, `starts`, a case's `collection` the template of its note's collection.
+The template a note's picker starts at (R4) is in `shared/fixtures/summary/templates.json`, `starts`, a case's `collection` the template of its note's collection; the Mac replays the cases without a saved summary.
 
 ## Code
 
 - Windows: R2's and R3's matching in `sort_into` of `apps/windows/crates/delia-core/src/collections.rs`, tested against `rules.json` in `apps/windows/crates/delia-core/tests/collections_fixtures.rs`; R1's file and changes in `apps/windows/crates/delia-store/src/collections_file.rs`, tested against `changes.json` in `apps/windows/crates/delia-store/tests/collections_file_fixtures.rs`; the commands `collections_get` and `collections_change` and R3's sorting, `became_ready`, which hears `NotesEvent::Ready` of `apps/windows/crates/delia-notes/src/runner.rs`, in `apps/windows/shell/src/collections.rs`; R4's start in `startTemplate` of `apps/windows/ui/src/lib/summary.ts`, read by `apps/windows/ui/src/components/SummaryPanel.svelte`; R5's choice in `apps/windows/ui/src/components/CollectionPick.svelte` and filter in `apps/windows/ui/src/pages/Notes.svelte`, with `apps/windows/ui/src/lib/collections.ts` tested in `apps/windows/ui/tests/collections.test.ts`; Settings' section in `apps/windows/ui/src/components/CollectionsSettings.svelte`.
+- Mac: R1's, R2's and R3's rules in `Collections`, `CollectionRule.matches` and `sortInto`, and R4's start in `startTemplate`, of `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Collections.swift`, tested against the fixtures in `apps/mac/Packages/DeliaCore/Tests/DeliaCoreTests/CollectionsTests.swift`; R1's file, its changes and R3's sorting in one turn in `CollectionsStore` of `apps/mac/Packages/DeliaKit/Sources/DeliaStore/CollectionsStore.swift`, tested in `apps/mac/Packages/DeliaKit/Tests/DeliaStoreTests/CollectionsStoreTests.swift`.

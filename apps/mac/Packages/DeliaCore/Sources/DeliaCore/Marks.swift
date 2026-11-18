@@ -102,7 +102,7 @@ public enum Marks {
 }
 
 /// Fails the decode when the object holds a key outside `known`.
-private func requireKnownKeys(_ decoder: any Decoder, _ known: Set<String>) throws {
+func requireKnownKeys(_ decoder: any Decoder, _ known: Set<String>) throws {
     struct AnyKey: CodingKey {
         let stringValue: String
         init(stringValue: String) { self.stringValue = stringValue }
