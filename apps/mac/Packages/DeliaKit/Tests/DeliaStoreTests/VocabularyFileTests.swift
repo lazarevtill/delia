@@ -29,3 +29,16 @@ private let limits = VocabularyLimits(maxEntries: 2, maxChars: 12)
     #expect(throws: (any Error).self) { try saveVocabulary(dir, [], limits: limits) }
     #expect(try Data(contentsOf: file) == newer)
 }
+
+// spec: vocabulary R1: a file that cannot be set aside is kept: the read fails and a save never writes over it
+@Test func aVocabularyFileThatCannotBeSetAsideIsNeverWrittenOver() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "delia-vocabulary-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let dir = try DataDir.at(root), file = root.appending(path: "vocabulary.json")
+    let original = Data(#"{"version": 1, "entries": [{"heard": " x", "written": "y"}]}"#.utf8)
+    try original.write(to: file)
+    try FileManager.default.createDirectory(at: root.appending(path: "vocabulary.json.bad/full"), withIntermediateDirectories: true)
+    #expect(throws: (any Error).self) { try loadVocabulary(dir, limits: limits) }
+    #expect(throws: (any Error).self) { try saveVocabulary(dir, [VocabularyEntry(heard: "a", written: "A")], limits: limits) }
+    #expect(try Data(contentsOf: file) == original)
+}

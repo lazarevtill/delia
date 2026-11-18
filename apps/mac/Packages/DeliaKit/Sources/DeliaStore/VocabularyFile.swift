@@ -14,7 +14,8 @@ private let vocabularyVersion = 1
 private func vocabularyFile(_ dir: DataDir) -> URL { dir.root.appending(path: "vocabulary.json") }
 
 /// R1: the vocabulary in `dir`. No file is none; a file this version cannot read is renamed `vocabulary.json.bad` first
-/// and is none; one a newer version wrote is left as it is. A file that cannot be read at all throws.
+/// and is none; one a newer version wrote is left as it is. A file that cannot be read at all, or set aside, throws, so a
+/// save never writes over it.
 public func loadVocabulary(_ dir: DataDir, limits: VocabularyLimits) throws -> SavedVocabulary {
     let url = vocabularyFile(dir)
     let data: Data
@@ -22,8 +23,9 @@ public func loadVocabulary(_ dir: DataDir, limits: VocabularyLimits) throws -> S
     let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     if let version = object?["version"] as? Int, version > vocabularyVersion { return .newer }
     if let entries = parsed(object, limits) { return .file(entries) }
-    // If even this fails, the next save writes over the file anyway.
-    _ = rename(url.path(percentEncoded: false), url.path(percentEncoded: false) + ".bad")
+    guard rename(url.path(percentEncoded: false), url.path(percentEncoded: false) + ".bad") == 0 else {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
     return .none
 }
 
