@@ -15,6 +15,8 @@ enum SummaryProblem: Error, Equatable {
     case noKey, keyHost, keychain, template, running, changed, answerChanged, gone, newer, unsaved
     /// The summary file could not be written or read, and the earlier one stays.
     case notSaved
+    /// R6, R9: the engine's answer held the request's whole key, so it was neither shown nor kept.
+    case keyInAnswer
 
     /// The log's code: never an address, a model's name, a key, an engine's message or note text.
     var code: String {
@@ -64,6 +66,7 @@ enum SummaryProblem: Error, Equatable {
         case .newer: (S.summaryErrorNewer(), nil)
         case .unsaved: (S.summaryUnsavedMac(), nil)
         case .notSaved: (S.noteChangeFailed(), nil)
+        case .keyInAnswer: (S.summaryErrorKeyInAnswerMac(), nil)
         }
     }
 

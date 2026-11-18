@@ -359,12 +359,25 @@ struct UICheckConfig: Decodable {
     /// Settings' Summaries and Templates against the check launch's stand-ins, so nothing leaves the Mac (summary R12, R13,
     /// R16, R19, R20), through their own fields and buttons: Apple Intelligence first, with Check answered by the stand-in
     /// model and the card of a model turned off; then Claude chosen, its key typed and saved, Check answered by a stand-in
-    /// engine, and the key removed; then a template added, edited, made the default and deleted through its question. A
-    /// pop-up's choice is given as its selection gives it: opening its menu would run AppKit's menu tracking.
+    /// engine, and the key removed; then a template added, edited, made the default and deleted through its question. No
+    /// menu is opened, as menu tracking is modal, takes the keyboard and the pointer and needs Delia in front: an engine and
+    /// the default are chosen as their pop-ups' selections choose them, and the App tests drive those selections.
     private func summaries(_ settings: NSWindow) async throws {
         let engines = runtime.engines, templates = runtime.templates
         func all() -> [AccessibilityNode] { read(accessibilityNodes(settings)) }
         func shows(_ texts: [String]) -> Bool { let nodes = all(); return texts.allSatisfy { UIRunCheckRules.shows(nodes, $0) } }
+        // Webhook has an Address field too, so Summaries' fields are found after its heading.
+        let summaries = S.summarySettingsHeading()
+        /// Whether the button labelled `label`, after the node labelled `after`, can be pressed.
+        func enabled(_ label: String, after: String) -> Bool {
+            var on = false, past = false
+            _ = accessibilityNodes(settings, stop: { node, object in
+                if !past { past = node.label == after; return false }
+                guard node.role == "AXButton", node.label == label else { return false }
+                on = object.value(forKey: "accessibilityEnabled") as? Bool ?? false; return true
+            })
+            return on
+        }
         try await until("summaries") {
             shows([S.summarySettingsHeading(), S.summaryEngineMac(), S.summaryEngineApple(), S.summaryAppleStays(),
                    S.summaryCheck(), S.summaryTemplatesHeading(), S.summaryTemplatesDefault(), S.summaryTemplateGeneral(),
@@ -390,7 +403,7 @@ struct UICheckConfig: Decodable {
         try require(fields.allSatisfy { role, label in all().contains { $0.role == role && $0.label == label } }, "summaries-field-labels")
         try await until("summaries-idle") { !engines.busy }
         await frame(settings)
-        try require(typeIntoField(settings, label: S.summaryKey(), "ui-check-key"), "summaries-type-key")
+        try require(typeIntoField(settings, label: S.summaryKey(), after: summaries, "ui-check-key"), "summaries-type-key")
         await frame(settings)
         try require(pressAccessibilityElement(settings, label: S.summaryKeySave()), "summaries-save-key")
         try await until("summaries-key-saved") {
@@ -422,21 +435,12 @@ struct UICheckConfig: Decodable {
         await frame(settings)
         try require(pressAccessibilityElement(settings, label: S.summaryTemplatesSave(), after: heading), "templates-save-edit")
         try await until("templates-mine") { templates.mine.map(\.name) == ["Sales"] && shows(["Sales", S.summaryTemplatesEdit(), S.summaryTemplatesDelete()]) }
-        func enabled(_ label: String) -> Bool {
-            var on = false, past = false
-            _ = accessibilityNodes(settings, stop: { node, object in
-                if !past { past = node.label == heading; return false }
-                guard node.role == "AXButton", node.label == label else { return false }
-                on = object.value(forKey: "accessibilityEnabled") as? Bool ?? false; return true
-            })
-            return on
-        }
-        try await until("templates-delete-enabled") { enabled(S.summaryTemplatesDelete()) }
+        try await until("templates-delete-enabled") { enabled(S.summaryTemplatesDelete(), after: heading) }
         try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDelete(), after: heading), "templates-delete")
         try await until("templates-delete-ask") { shows([S.summaryTemplatesDeleteConfirmMac("Sales"), S.summaryTemplatesCancel()]) }
         try accessibilityTree(settings).write(to: report.appending(path: "settings-templates-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(settings).write(to: report.appending(path: "settings-templates.png"))
-        try await until("templates-delete-answer-enabled") { enabled(S.summaryTemplatesDelete()) }
+        try await until("templates-delete-answer-enabled") { enabled(S.summaryTemplatesDelete(), after: heading) }
         try require(pressAccessibilityElement(settings, label: S.summaryTemplatesDelete(), after: heading), "templates-delete-answer")
         try await until("templates-deleted") { templates.mine.isEmpty && shows([S.summaryTemplatesNone()]) && templates.chosenDefault == "general" }
     }

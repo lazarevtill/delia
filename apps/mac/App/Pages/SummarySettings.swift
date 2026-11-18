@@ -6,20 +6,32 @@
 
 import AppKit
 import DeliaCore
+import Observation
 import SwiftUI
+
+/// What Settings' Summaries holds as typed and not saved, for as long as Settings shows.
+@MainActor @Observable final class SummaryDrafts {
+    /// The address and AI as typed, for the engine they were typed for; nil shows what is saved.
+    var typed: (id: String, base: String, model: String)?
+    /// A key typed and not saved, by the engine it was typed for: choosing another engine empties it (R16).
+    var keys: [String: String] = [:]
+}
 
 struct SummariesSection: View {
     let runtime: AppRuntime
-    /// The address and AI as typed, for the engine they were typed for; nil shows what is saved.
-    @State private var typed: (id: String, base: String, model: String)?
-    /// A key typed and not saved, by the engine it was typed for: choosing another engine empties it (R16).
-    @State private var keys: [String: String] = [:]
+    let drafts: SummaryDrafts
     /// Apple's model's state while Settings shows.
     @State private var apple: TextModelState = .ready
+    /// R12: "Written by"'s selection: the engine chosen, and a choice saved before it is taken, in turn with Settings' other
+    /// changes, so Quit waits for it.
+    var engineChoice: Binding<String> {
+        let engines = runtime.engines, work = runtime.settingsWork
+        return Binding(get: { engines.chosen.id }, set: { id in work.run { await engines.choose(id) } })
+    }
     var body: some View {
         let engines = runtime.engines, chosen = engines.chosen
         Section(S.summarySettingsHeading()) {
-            Picker(S.summaryEngineMac(), selection: Binding(get: { chosen.id }, set: { id in runtime.settingsWork.run { await engines.choose(id) } })) {
+            Picker(S.summaryEngineMac(), selection: engineChoice) {
                 ForEach(engines.list, id: \.id) { Text(engineName($0.id)).tag($0.id) }
             }
             .disabled(engines.busy)
@@ -40,7 +52,7 @@ struct SummariesSection: View {
             }
             Button(S.summaryCheck()) {
                 let shown = fields(chosen)
-                Task { await engines.check(chosen.id, base: shown.base, model: shown.model) }
+                engines.check(chosen.id, base: shown.base, model: shown.model)
             }
             .disabled(engines.busy)
             if let answer = engines.answer {
@@ -60,8 +72,8 @@ struct SummariesSection: View {
         .task { await engines.load() }
         // R16: a key typed for one engine is never saved for another, whether a switch is taken or not; the address and AI
         // typed stay until a switch is saved, so a refused one keeps them to correct.
-        .onChange(of: engines.switches) { keys = [:] }
-        .onChange(of: chosen.id) { typed = nil }
+        .onChange(of: engines.switches) { drafts.keys = [:] }
+        .onChange(of: chosen.id) { drafts.typed = nil }
     }
 
     /// A server engine: its address and AI, where its requests go, and its key.
@@ -70,9 +82,9 @@ struct SummariesSection: View {
         let engines = runtime.engines, shown = fields(engine), preview = engines.view(engine.id, base: shown.base, model: shown.model)
         Group {
             Text(S.summarySettingsDetailMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            TextField(S.summaryBaseUrl(), text: Binding(get: { fields(engine).base }, set: { typed = (engine.id, $0, fields(engine).model) }))
+            TextField(S.summaryBaseUrl(), text: Binding(get: { fields(engine).base }, set: { drafts.typed = (engine.id, $0, fields(engine).model) }))
                 .textFieldStyle(.roundedBorder).accessibilityIdentifier("external.address")
-            TextField(S.summaryModelMac(), text: Binding(get: { fields(engine).model }, set: { typed = (engine.id, fields(engine).base, $0) }))
+            TextField(S.summaryModelMac(), text: Binding(get: { fields(engine).model }, set: { drafts.typed = (engine.id, fields(engine).base, $0) }))
                 .textFieldStyle(.roundedBorder).accessibilityIdentifier("external.model")
             if !preview.endpoint.isEmpty {
                 Text(S.summaryEndpoint(preview.endpoint)).font(.caption).foregroundStyle(.secondary)
@@ -80,21 +92,21 @@ struct SummariesSection: View {
             }
             Button(S.summarySave()) {
                 let now = fields(engine) // as typed at the click
-                runtime.settingsWork.run { if await engines.save(engine.id, base: now.base, model: now.model) { typed = nil } }
+                runtime.settingsWork.run { if await engines.save(engine.id, base: now.base, model: now.model) { drafts.typed = nil } }
             }
             .disabled(shown.base == engine.base && shown.model == engine.model)
             // Never shows a saved key: the field is only what is typed now.
-            SecureField(S.summaryKey(), text: Binding(get: { keys[engine.id] ?? "" }, set: { keys[engine.id] = $0 }))
+            SecureField(S.summaryKey(), text: Binding(get: { drafts.keys[engine.id] ?? "" }, set: { drafts.keys[engine.id] = $0 }))
                 .textFieldStyle(.roundedBorder)
             Text(preview.keySaved ? S.summaryKeySaved() : S.summaryKeyNone()).font(.caption)
             HStack {
                 Button(S.summaryKeySave()) {
-                    let key = keys[engine.id] ?? "", now = fields(engine) // as typed at the click
+                    let key = drafts.keys[engine.id] ?? "", now = fields(engine) // as typed at the click
                     runtime.settingsWork.run {
-                        if await engines.saveKey(engine.id, key, base: now.base, model: now.model) { typed = nil; keys[engine.id] = nil }
+                        if await engines.saveKey(engine.id, key, base: now.base, model: now.model) { drafts.typed = nil; drafts.keys[engine.id] = nil }
                     }
                 }
-                .disabled(whiteSpaceTrimmed(keys[engine.id] ?? "").isEmpty)
+                .disabled(whiteSpaceTrimmed(drafts.keys[engine.id] ?? "").isEmpty)
                 if preview.keySaved { Button(S.summaryKeyRemove()) { runtime.settingsWork.run { await engines.removeKey(engine.id) } } }
             }
         }
@@ -102,6 +114,6 @@ struct SummariesSection: View {
     }
     /// The address and AI the page shows for `engine`: as typed for it, else as saved.
     private func fields(_ engine: EngineView) -> (base: String, model: String) {
-        if let typed, typed.id == engine.id { (typed.base, typed.model) } else { (engine.base, engine.model) }
+        if let typed = drafts.typed, typed.id == engine.id { (typed.base, typed.model) } else { (engine.base, engine.model) }
     }
 }

@@ -8,11 +8,14 @@ import Foundation
 import SwiftUI
 import Testing
 
+/// The drafts the page shown holds, which a test shares with it.
+@MainActor private var shownDrafts = SummaryDrafts()
 @MainActor private func showSettings(_ runtime: AppRuntime) async throws -> NSWindow {
+    shownDrafts = SummaryDrafts()
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 1000), styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
-    window.contentView = NSHostingView(rootView: Form { SummariesSection(runtime: runtime); TemplatesSection(runtime: runtime) }
+    window.contentView = NSHostingView(rootView: Form { SummariesSection(runtime: runtime, drafts: shownDrafts); TemplatesSection(runtime: runtime) }
         .formStyle(.grouped).frame(width: 480))
     window.orderFrontRegardless() // a window of the test process, shown briefly, with no input
     NSApp.finishLaunching(); askOwnAccessibility() // the test process's app answers its own accessibility client once launched
@@ -28,9 +31,9 @@ import Testing
         try await Task.sleep(for: .milliseconds(10))
     }
 }
-/// What "Written by" does with a choice: a pop-up's menu cannot be opened in a process without AppKit's menu tracking, so its
-/// selection is given as the pop-up gives it.
-@MainActor private func pick(_ runtime: AppRuntime, _ id: String) { runtime.settingsWork.run { await runtime.engines.choose(id) } }
+/// Chooses engine `id` through "Written by"'s own selection binding, the one its pop-up takes, on the page shown; no check
+/// opens a menu, as menu tracking is modal and takes the keyboard and the pointer.
+@MainActor private func pick(_ runtime: AppRuntime, _ id: String) { SummariesSection(runtime: runtime, drafts: shownDrafts).engineChoice.wrappedValue = id }
 @MainActor private func shows(_ window: NSWindow, _ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
 /// The value of the text field labelled `label`, nil when there is none.
 @MainActor private func field(_ window: NSWindow, _ label: String) -> String? {
@@ -91,6 +94,7 @@ import Testing
         let window = try await showSettings(runtime); defer { window.close() }
         try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryBaseUrl(), "https://gateway.example.com/v1"))
+        #expect(typeIntoField(window, label: S.summaryModelMac(), "gpt-5"))
         #expect(typeIntoField(window, label: S.summaryKey(), "sk-draft"))
         failing.value = true
         pick(runtime, "ollama")
@@ -98,6 +102,7 @@ import Testing
         try await waitUntil { engines.message == S.captureChoiceNotSaved() }
         try await idle(runtime)
         #expect(engines.chosen.id == "openai" && field(window, S.summaryBaseUrl()) == "https://gateway.example.com/v1")
+        #expect(field(window, S.summaryModelMac()) == "gpt-5")
         failing.value = false
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summaryKeySave()))
@@ -108,6 +113,27 @@ import Testing
         try await idle(runtime)
         pick(runtime, "openai")
         try await waitUntil { engines.chosen.id == "openai" && field(window, S.summaryBaseUrl()) == "https://api.openai.com/v1" }
+    }
+
+    // spec: summary R13 recording R28: Check's click is a settings change Quit waits for at once, before the main actor runs
+    // anything else, until the address and AI shown are saved; Quit does not wait for the request after it
+    @Test(.timeLimit(.minutes(1))) func quitWaitsFromTheClickOfCheck() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine { _ in (200, "OK") }, runtime = try summaryRuntime(dir, engine: engine), engines = runtime.engines
+        await engines.choose("ollama")
+        let window = try await showSettings(runtime); defer { window.close() }
+        try await idle(runtime)
+        #expect(typeIntoField(window, label: S.summaryModelMac(), "llama3"))
+        try await idle(runtime)
+        engine.hold()
+        #expect(!quitMustWait(runtime))
+        #expect(pressAccessibilityElement(window, label: S.summaryCheck()))
+        #expect(quitMustWait(runtime), "from the click, before the main actor yields")
+        try await waitUntil { engine.sent.count == 1 }
+        #expect(!quitMustWait(runtime), "the engine's answer is no settings change")
+        #expect(runtime.appSettings.value.summaryEngines["ollama"]?.model == "llama3")
+        engine.release()
+        try await waitUntil { engines.answer == "OK" }
     }
 
     // spec: summary R19 R20: Add template's fields and Save save what is typed; the default is chosen in its pop-up; Edit's Save
@@ -127,7 +153,7 @@ import Testing
         #expect(pressAccessibilityElement(window, label: S.summaryTemplatesSave(), after: heading))
         try await waitUntil { templates.mine.map(\.name) == ["Sales call"] && field(window, S.summaryTemplatesName()) == nil }
         #expect(templates.instructions("custom-1") == "List the next steps.")
-        runtime.settingsWork.run { await templates.chooseDefault("custom-1") } // as the Default template pop-up's selection does
+        TemplatesSection(runtime: runtime).defaultTemplateChoice.wrappedValue = "custom-1" // the pop-up's own selection binding
         try await waitUntil { runtime.appSettings.value.summaryTemplate == "custom-1" }
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summaryTemplatesEdit(), after: heading))

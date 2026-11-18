@@ -141,14 +141,21 @@ enum EngineSnapshot: Sendable {
     }
     /// R13: `check.system` and `check.user` to engine `id`, its address and AI shown saved first, a settings change Quit waits
     /// for; its one word, or why not. Quit does not wait for the request.
-    func check(_ id: String, base: String, model: String) async {
-        await turn(); defer { done() }
-        clear()
-        if id != Self.apple {
-            let saving = Task { await edit(id, base: base, model: model) }
-            work.run { _ = await saving.value }
-            guard await saving.value else { return }
+    /// Quit's wait starts at the click, before anything else runs, and ends once the save has ended.
+    @discardableResult func check(_ id: String, base: String, model: String) -> Task<Void, Never> {
+        let (saved, saving) = AsyncStream.makeStream(of: Never.self)
+        work.run { for await _ in saved {} }
+        return Task {
+            await turn(); defer { done() }
+            clear()
+            let edited = id == Self.apple ? true : await edit(id, base: base, model: model)
+            saving.finish()
+            guard edited else { return }
+            await sendCheck(id)
         }
+    }
+    /// Check's request to engine `id`, after its save.
+    private func sendCheck(_ id: String) async {
         let snapshot: EngineSnapshot
         switch self.snapshot(id) { case .success(let taken): snapshot = taken; case .failure(let problem): failed(problem); return }
         let key: String?
@@ -247,10 +254,11 @@ func ask(_ request: EngineRequest, _ snapshot: EngineSnapshot, key: String?, con
         switch await send(url, wire.headers, wire.body, limits, isLocalHost(host)) {
         case .failure(let error): return .failure(.send(error))
         case .success(let answer):
-            // R6, R9: a key the engine writes back is masked in its answer too, so Check never shows it and no file keeps it.
-            return engineAnswer(status: answer.status, body: answer.body, engine: engine, key: key, detailChars: config.detailChars)
-                .map { text in key.map { $0.isEmpty ? text : text.replacingOccurrences(of: $0, with: "***") } ?? text }
-                .mapError { .engine($0.failure, detail: $0.detail) }
+            let answered = engineAnswer(status: answer.status, body: answer.body, engine: engine, key: key, detailChars: config.detailChars)
+                .mapError { SummaryProblem.engine($0.failure, detail: $0.detail) }
+            // R6, R9: an answer that holds the whole key is refused, never rewritten, so Check never shows it and no file keeps it.
+            if case .success(let text) = answered, let key, !key.isEmpty, text.contains(key) { return .failure(.keyInAnswer) }
+            return answered
         }
     }
 }

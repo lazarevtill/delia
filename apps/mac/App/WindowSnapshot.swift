@@ -89,8 +89,10 @@ struct AccessibilityNode: Equatable {
 @MainActor func typeIntoField(_ window: NSWindow, label: String, after: String? = nil, _ text: String) -> Bool {
     guard let cell = accessibilityElement(window, label: label, role: "AXTextField", after: after) else { return false }
     func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
-    guard let field = window.contentView.map(fields)?.first(where: { $0 === cell || $0.cell === cell }), window.makeFirstResponder(field),
-          let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return false }
+    // Another field's editing ends first, and only this field's own editor takes the text.
+    guard let field = window.contentView.map(fields)?.first(where: { $0 === cell || $0.cell === cell }), window.makeFirstResponder(nil),
+          window.makeFirstResponder(field), let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
+          editor.delegate === field else { return false }
     editor.selectAll(nil); editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
     return true
 }

@@ -4680,6 +4680,14 @@
         "mac"
       ]
     },
+    "summary.error.key-in-answer-mac": {
+      "en": "The AI's answer repeated your key, so Delia didn't keep it.",
+      "ru": "Ответ ИИ повторил ваш ключ, поэтому Delia его не сохранила.",
+      "es": "La respuesta de la IA repitió tu clave, así que Delia no la guardó.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.url.query-mac": {
       "en": "Take the part after a question mark or a hash sign out of the address.",
       "ru": "Уберите из адреса часть после вопросительного знака или решётки.",
