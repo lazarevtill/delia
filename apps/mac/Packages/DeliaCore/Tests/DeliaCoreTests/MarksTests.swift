@@ -55,23 +55,19 @@ private func fixture() throws -> Fixture { try JSONDecoder().decode(Fixture.self
     #expect(try Marks.changed(full, line: "l3", startMs: 3, marked: true, comment: "x", limits: f.limits)[3].comment == "x")
 }
 
-// spec: marks R3: the Mac has no summary yet (phase 3), so a case's summary section is taken out of its expected bytes and
-// the rest, Highlights right after My notes, compared byte for byte
+// spec: marks R3: Highlights after the summary, byte for byte
 @Test func marksExportReplaysEveryFixtureByteForByte() throws {
     let f = try fixture()
     #expect(f.export.count >= 2)
     for c in f.export {
         let note = try JSONDecoder().decode(WindowsNote.self, from: Data(contentsOf: folder.appending(path: c.note)))
-        var expected = try Data(contentsOf: folder.appending(path: c.markdown))
-        if let summary = c.summary {
-            let section = try #require(expected.range(of: Data(("\n## " + c.labels.summary + "\n\n" + summary + "\n").utf8)), "\(c.name)")
-            expected.removeSubrange(section)
-        }
+        let expected = try Data(contentsOf: folder.appending(path: c.markdown))
         let out = markdownExport(title: note.title, startLocal: note.startLocal, startMs: note.startMs, endMs: note.endMs, myNotes: note.myNotes,
             speakers: note.speakers.map { NoteSpeaker(id: $0.id, name: $0.name, color: 0, isMe: $0.id == "me") },
             lines: note.lines.map { NoteLine(id: $0.id, speaker: $0.speaker, startMs: $0.startMs, endMs: $0.endMs, text: $0.text) },
-            labels: ExportLabels(transcript: c.labels.transcript, minutes: c.labels.minutes, myNotes: c.labels.myNotes, highlights: c.highlights),
-            marks: c.marks)
+            labels: ExportLabels(transcript: c.labels.transcript, minutes: c.labels.minutes, myNotes: c.labels.myNotes, highlights: c.highlights,
+                                 summary: c.labels.summary),
+            summary: c.summary, marks: c.marks)
         #expect(Data(out.utf8) == expected, "\(c.name)")
     }
 }

@@ -20,7 +20,8 @@ struct ExportSnapshot: Sendable {
     @MainActor init(_ note: StoredNote, fillers: [String]? = nil, marks: [Mark] = []) {
         title = note.header.title; startLocal = note.header.startLocal; startMs = note.header.startMs; endMs = note.header.endMs
         myNotes = note.body.myNotes; speakers = note.body.speakers; lines = note.body.lines
-        labels = ExportLabels(transcript: S.exportTranscript(), minutes: S.exportMinutes(), myNotes: S.exportMyNotes(), highlights: S.exportHighlights())
+        labels = ExportLabels(transcript: S.exportTranscript(), minutes: S.exportMinutes(), myNotes: S.exportMyNotes(), highlights: S.exportHighlights(),
+                              summary: S.exportSummary())
         self.fillers = fillers; self.marks = marks
     }
 }

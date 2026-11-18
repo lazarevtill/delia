@@ -1,4 +1,5 @@
-"""Loopback-only downloader and webhook fixture for DownloadTests.swift and WebhookPostTests.swift. argv: isolated output directory.
+"""Loopback-only downloader, webhook and summary engine fixture for DownloadTests.swift, WebhookPostTests.swift and
+EnginePostTests.swift. argv: isolated output directory.
 
 It binds 127.0.0.1 on an ephemeral port, writes the port to port.txt, logs each request to requests.jsonl and, for
 /stall, whether the client closed its connection to closed.jsonl. The path names the behaviour; once-<mode> behaves as
@@ -78,6 +79,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # /hook-big a 4096-byte answer.
         payload = self.rfile.read(int(self.headers.get('Content-Length', '0')))
         log('requests.jsonl', {'route': self.path, 'method': 'POST', 'headers': dict(self.headers), 'body': payload.decode('utf-8', 'replace')})
+        if self.path.startswith('/engine-'):
+            # A summary engine: /engine-ok answers 200 with JSON, /engine-moved a redirect to /engine-ok, /engine-slow the
+            # same after 2.5 s, /engine-large a 4096-byte answer, /engine-401 an error with its message.
+            mode = self.path.removeprefix('/engine-')
+            if mode == 'slow': time.sleep(2.5)
+            status, answer = {'moved': (302, b''), 'large': (200, b'x' * 4096),
+                              '401': (401, b'{"error": {"message": "invalid x-api-key"}}')}.get(mode, (200, b'{"ok": true}'))
+            self.send_response(status)
+            if mode == 'moved': self.send_header('Location', '/engine-ok')
+            self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(answer))); self.end_headers()
+            try: self.wfile.write(answer)
+            except (BrokenPipeError, ConnectionResetError): pass
+            return
         mode = self.path.removeprefix('/hook-')
         if mode == 'moved':
             self.send_response(302); self.send_header('Location', '/hook-ok'); self.send_header('Content-Length', '0'); self.end_headers(); return

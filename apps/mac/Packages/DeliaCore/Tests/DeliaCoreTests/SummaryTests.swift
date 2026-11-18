@@ -1,0 +1,173 @@
+// Replays `shared/fixtures/summary/` request.json, protocol.json, url.json and engine.json (docs/specs/summary.md,
+// Fixtures) through the Mac's request builder and wire rules, each fixture read whole.
+import DeliaCore
+import Foundation
+import Testing
+
+private let shared = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appending(path: "shared")
+/// A fixture's bytes, once it has its shape.
+private func fixture(_ name: String, _ shape: Shape) throws -> Data {
+    try shaped(Data(contentsOf: shared.appending(path: "fixtures/summary").appending(path: name)), shape, name)
+}
+private func json(_ name: String, _ shape: Shape) throws -> [String: Any] {
+    try #require(JSONSerialization.jsonObject(with: fixture(name, shape)) as? [String: Any])
+}
+private func shippedConfig() throws -> SummaryConfig {
+    try JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: shared.appending(path: "config/summary.json")))
+}
+
+private struct RequestFixture: Decodable {
+    struct Prompt: Decodable { let system: String; let partSystem: String; let labels: SummaryPrompt.Labels }
+    struct Note: Decodable { let title: String; let attendees: [String]?; let agenda: String?; let myNotes: String; let lines: [SummaryLine]; let summary: String? }
+    struct Request: Decodable, Equatable { let system: String; let user: String }
+    struct Final: Decodable { let system: String?; let user: String?; let error: String? }
+    struct Expected: Decodable { let single: Request?; let parts: [Request]?; let final: Final?; let error: String? }
+    struct Case: Decodable {
+        let name: String; let instructions: String; let maxRequestChars: Int; let partShare: Double; let note: Note
+        let answers: [String]?; let expected: Expected
+    }
+    let rules: [String]; let prompt: Prompt; let cases: [Case]
+}
+
+// spec: summary R1 R2 R3
+@Test func requestsReplayEveryFixtureCase() throws {
+    let f = try JSONDecoder().decode(RequestFixture.self, from: fixture("request.json", SummaryShapes.requests))
+    #expect(!f.cases.isEmpty && f.rules == ["R1", "R2", "R3"])
+    let prompt = SummaryPrompt(system: f.prompt.system, partSystem: f.prompt.partSystem, labels: f.prompt.labels)
+    for c in f.cases {
+        let note = SummaryNote(title: c.note.title, people: c.note.attendees ?? [], agenda: c.note.agenda, myNotes: c.note.myNotes,
+                               lines: c.note.lines, summary: c.note.summary)
+        let request = { (r: EngineRequest) in RequestFixture.Request(system: r.system, user: r.user) }
+        let plan: SummaryPlan
+        do { plan = try summaryPlan(note, instructions: c.instructions, prompt: prompt, maxRequestChars: c.maxRequestChars, partShare: c.partShare) }
+        catch { #expect(error.rawValue == c.expected.error, "\(c.name)"); continue }
+        switch plan {
+        case .single(let single): #expect(request(single) == c.expected.single, "\(c.name)")
+        case .parts(let parts):
+            #expect(parts.map(request) == c.expected.parts, "\(c.name)")
+            let final = try #require(c.expected.final, "\(c.name)")
+            do {
+                let last = try summaryFinal(note, instructions: c.instructions, prompt: prompt, answers: c.answers ?? [], maxRequestChars: c.maxRequestChars)
+                #expect(last.system == final.system && last.user == final.user, "\(c.name)")
+            } catch { #expect(error.rawValue == final.error, "\(c.name)") }
+        }
+    }
+}
+
+// spec: summary R3: the Mac's rounds over the parts' notes pack each note whole, a note longer than a part being a part of
+// its own, and name the title and the part in each request
+@Test func notesArePackedWholeForAnotherRound() throws {
+    #expect(packed(["aaaa", "bb", "cc", "dddddddddd", "e"], maxChars: 7) == [["aaaa", "bb"], ["cc"], ["dddddddddd"], ["e"]])
+    #expect(packed(["Привет", "мир"], maxChars: 10) == [["Привет", "мир"]], "Unicode characters, not bytes")
+    #expect(packed([], maxChars: 10).isEmpty)
+    var prompt = try shippedConfig().prompt
+    prompt.partSystem = "Write notes on this part."
+    let notes = [" Point one (0:05).\n", "Point two (1:10).", String(repeating: "x", count: 30)]
+    let requests = mergeRequests(title: "Plan", notes: notes, prompt: prompt, label: "Notes on the transcript, part {0} of {1}:",
+                                 maxRequestChars: 50, partShare: 0.8)
+    #expect(requests == [
+        EngineRequest(system: "Write notes on this part.",
+                      user: "Title: Plan\n\nNotes on the transcript, part 1 of 2:\nPoint one (0:05).\nPoint two (1:10)."),
+        EngineRequest(system: "Write notes on this part.", user: "Title: Plan\n\nNotes on the transcript, part 2 of 2:\n" + notes[2]),
+    ])
+}
+
+// spec: summary R4 R5
+@Test func wireRequestsReplayEveryFixtureCase() throws {
+    let cases = try #require(json("protocol.json", SummaryShapes.wireProtocol)["requests"] as? [[String: Any]])
+    #expect(!cases.isEmpty)
+    for c in cases {
+        let name = try #require(c["name"] as? String)
+        var config = try shippedConfig()
+        if let anthropic = c["anthropic"] {
+            config.anthropic = try JSONDecoder().decode(SummaryConfig.Anthropic.self, from: JSONSerialization.data(withJSONObject: anthropic))
+        }
+        if let path = c["openaiPath"] as? String { config.openai.path = path }
+        let engine = try #require((c["protocol"] as? String).flatMap(EngineProtocol.init))
+        let wire = wireRequest(EngineRequest(system: try #require(c["system"] as? String), user: try #require(c["user"] as? String)),
+                               engine: engine, base: try #require(c["base"] as? String), model: try #require(c["model"] as? String),
+                               key: c["key"] as? String, config: config)
+        let expected = try #require(c["expected"] as? [String: Any])
+        #expect(wire.url == expected["url"] as? String, "\(name)")
+        #expect(wire.headers == expected["headers"] as? [String: String], "\(name)")
+        let body = try #require(JSONSerialization.jsonObject(with: wire.body) as? NSDictionary)
+        #expect(body == expected["body"] as? NSDictionary, "\(name)")
+    }
+}
+
+// spec: summary R6
+@Test func answersReplayEveryFixtureCase() throws {
+    let cases = try #require(json("protocol.json", SummaryShapes.wireProtocol)["responses"] as? [[String: Any]])
+    #expect(!cases.isEmpty)
+    for c in cases {
+        let name = try #require(c["name"] as? String), raw = try #require(c["body"])
+        // A string is the raw text a server sent; any other value goes as JSON.
+        let body = try (raw as? String).map { Data($0.utf8) } ?? JSONSerialization.data(withJSONObject: raw)
+        let answer = engineAnswer(status: try #require(c["status"] as? Int), body: body,
+                                  engine: try #require((c["protocol"] as? String).flatMap(EngineProtocol.init)),
+                                  key: c["key"] as? String, detailChars: try #require(c["detailChars"] as? Int))
+        let expected = try #require(c["expected"] as? [String: Any])
+        switch answer {
+        case .success(let text): #expect(text == expected["text"] as? String, "\(name)")
+        case .failure(let refusal):
+            #expect(refusal.failure.rawValue == expected["error"] as? String, "\(name)")
+            #expect(refusal.detail == expected["detail"] as? String, "\(name)")
+        }
+    }
+}
+
+// spec: summary R7
+@Test func baseURLsReplayEveryFixtureCase() throws {
+    let cases = try #require(json("url.json", SummaryShapes.urls)["cases"] as? [[String: Any]])
+    #expect(!cases.isEmpty)
+    for c in cases {
+        let text = try #require(c["text"] as? String), expected = try #require(c["expected"] as? [String: String])
+        switch engineBase(text) {
+        case .success(let base): #expect(base == expected["base"], "\(text)")
+        case .failure(let error): #expect(error.rawValue == expected["error"], "\(text)")
+        }
+    }
+}
+
+// spec: summary R12
+@Test func typedBasesReplayEveryFixtureCase() throws {
+    let cases = try #require(json("engine.json", SummaryShapes.engines)["cases"] as? [[String: Any]])
+    #expect(!cases.isEmpty)
+    for c in cases {
+        let name = try #require(c["name"] as? String), expected = try #require(c["expected"] as? [String: Any])
+        switch editedBase(before: try #require(c["before"] as? String), typed: try #require(c["text"] as? String)) {
+        case .success(let edit):
+            #expect(edit.base == expected["base"] as? String && edit.dropKey == expected["dropKey"] as? Bool, "\(name)")
+        case .failure(let error): #expect(error.rawValue == expected["error"] as? String, "\(name)")
+        }
+    }
+    #expect(engineHost("http://LOCALHOST:1234/v1") == "localhost" && engineHost("http://8.8.8.8") == nil)
+}
+
+// The shipped config reads whole, with the seven presets, the three templates and the two follow-ups R2 names.
+// spec: summary R2 R12
+@Test func theShippedConfigReadsWhole() throws {
+    let config = try shippedConfig()
+    #expect(config.presets.map(\.id) == ["anthropic", "openai", "litellm", "llamacpp", "ollama", "lmstudio", "custom"])
+    #expect(config.prompt.templates.map(\.id) == ["general", "one-on-one", "standup"] && config.prompt.followUps.map(\.id) == ["actions", "email"])
+    #expect(config.customTemplates == TemplateLimits(maxTemplates: 50, maxNameChars: 60, maxInstructionsChars: 8000))
+}
+
+// spec: summary R1 R3 R6 R7: R1's, R3's, R6's and R7's trims take Unicode's White_Space only, as Windows' do: a zero-width space
+// stays
+@Test func aZeroWidthSpaceStaysInWhatIsTrimmed() throws {
+    #expect(engineBase("\u{200B}https://api.openai.com/v1") == .failure(.invalid))
+    #expect(engineAnswer(status: 200, body: Data(#"{"choices": [{"message": {"content": " \u200b "}}]}"#.utf8), engine: .openai, key: nil,
+                         detailChars: 500) == .success("\u{200B}"))
+    let refused = engineAnswer(status: 200, body: Data(#"{"choices": [{"message": {"content": "x", "refusal": "\u200b"}}]}"#.utf8),
+                               engine: .openai, key: nil, detailChars: 500)
+    #expect(refused == .failure(EngineRefusal(failure: .refused, detail: nil)))
+    let prompt = try shippedConfig().prompt
+    let note = SummaryNote(title: "T", agenda: "\u{200B}", myNotes: "", lines: [SummaryLine(speaker: "Me", startMs: 0, text: "Hi")], summary: "\u{200B}")
+    guard case .single(let request) = try summaryPlan(note, instructions: "I", prompt: prompt, maxRequestChars: 4000, partShare: 0.8) else {
+        Issue.record("not one request"); return
+    }
+    #expect(request.user == "Title: T\n\nAgenda:\n\u{200B}\n\nSummary:\n\u{200B}\n\nTranscript:\nMe (0:00): Hi")
+    let last = try summaryFinal(note, instructions: "I", prompt: prompt, answers: ["\u{200B}"], maxRequestChars: 4000)
+    #expect(last.user.hasSuffix("Part 1 of 1:\n\u{200B}"))
+}
