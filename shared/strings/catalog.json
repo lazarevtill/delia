@@ -3745,6 +3745,14 @@
         "mac"
       ]
     },
+    "webhook.unsaved": {
+      "en": "Delia couldn't save My notes, so nothing was sent; try again in a moment.",
+      "ru": "Delia не смогла сохранить «Мои заметки», поэтому ничего не отправлено; попробуйте ещё раз чуть позже.",
+      "es": "Delia no pudo guardar Mis notas, así que no se envió nada; inténtalo de nuevo en un momento.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.webhook": {
       "en": "Webhook",
       "ru": "Вебхук",

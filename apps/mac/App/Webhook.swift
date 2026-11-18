@@ -17,12 +17,25 @@ struct WebhookConfig: Decodable {
     var limits: WebhookLimits { WebhookLimits(requestSeconds: requestSeconds, maxAnswerBytes: maxAnswerBytes) }
 }
 
-/// Where the address is kept: the login Keychain, a generic password whose service is `webhook.<identifier>`, its account
-/// the host it was saved for and its data the address; tests keep it in memory, so they never touch the user's Keychain.
+/// Where the address is kept: one item in the login Keychain, a generic password found by its service alone,
+/// `webhook.<identifier>`, its account the host it was saved for and its data the address. The steps are the Keychain's
+/// own, so tests keep the same items in memory and never touch the user's Keychain.
 struct WebhookKeys: Sendable {
+    /// The item, found by its service alone.
     var read: @Sendable () throws -> (address: String, host: String)?
-    var save: @Sendable (_ address: String, _ host: String) throws -> Void
+    /// Changes the item in place; false when there is none. A failure changes nothing.
+    var update: @Sendable (_ address: String, _ host: String) throws -> Bool
+    /// Adds the item; `duplicate` when one of its account is already there.
+    var add: @Sendable (_ address: String, _ host: String) throws -> Void
     var delete: @Sendable () throws -> Void
+    enum Failure: Error { case duplicate }
+
+    /// R1: one item per service: changed in place, added only when there is none, and changed after all when an add
+    /// finds one came meanwhile. Never a delete, so a failure leaves the address saved before.
+    func save(_ address: String, _ host: String) throws {
+        if try update(address, host) { return }
+        do { try add(address, host) } catch Failure.duplicate { if try !update(address, host) { throw Failure.duplicate } }
+    }
 
     static func keychain(service: String) -> WebhookKeys {
         WebhookKeys(
@@ -36,10 +49,17 @@ struct WebhookKeys: Sendable {
                       let data = item[kSecValueData as String] as? Data, let address = String(data: data, encoding: .utf8) else { return nil }
                 return (address, host)
             },
-            save: { address, host in
-                let status = SecItemDelete(query(service) as CFDictionary)
-                if status != errSecItemNotFound { try check(status) }
-                try check(SecItemAdd(query(service).merging([kSecAttrAccount as String: host, kSecValueData as String: Data(address.utf8)]) { $1 } as CFDictionary, nil))
+            update: { address, host in
+                let status = SecItemUpdate(query(service) as CFDictionary,
+                                           [kSecAttrAccount as String: host, kSecValueData as String: Data(address.utf8)] as CFDictionary)
+                if status == errSecItemNotFound { return false }
+                if status == errSecDuplicateItem { throw Failure.duplicate }
+                try check(status); return true
+            },
+            add: { address, host in
+                let status = SecItemAdd(query(service).merging([kSecAttrAccount as String: host, kSecValueData as String: Data(address.utf8)]) { $1 } as CFDictionary, nil)
+                if status == errSecDuplicateItem { throw Failure.duplicate }
+                try check(status)
             },
             delete: {
                 let status = SecItemDelete(query(service) as CFDictionary)
@@ -49,11 +69,34 @@ struct WebhookKeys: Sendable {
     private static func query(_ service: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] }
     /// A Keychain failure by its status only: never the address or its host.
     private static func check(_ status: OSStatus) throws { if status != errSecSuccess { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) } }
-    static func memory() -> WebhookKeys {
-        let saved = Mutex<(address: String, host: String)?>(nil)
-        return WebhookKeys(read: { saved.withLock { $0 } }, save: { address, host in saved.withLock { $0 = (address, host) } },
-                           delete: { saved.withLock { $0 = nil } })
+    /// The Keychain's items in memory, unique by account as the Keychain's are, so two adds of two hosts make two items;
+    /// `hold` runs at the start of each step by its name, so a test can hold one or make it fail.
+    static func memory(hold: @escaping @Sendable (String) throws -> Void = { _ in }) -> WebhookKeys {
+        let items = Mutex<[(host: String, address: String)]>([])
+        return WebhookKeys(
+            read: { try hold("read"); return items.withLock { $0.first.map { ($0.address, $0.host) } } },
+            update: { address, host in
+                try hold("update")
+                return try items.withLock { list in
+                    guard !list.isEmpty else { return false }
+                    guard list.count == 1 else { throw Failure.duplicate } // every item would take the one account
+                    list[0] = (host, address); return true
+                }
+            },
+            add: { address, host in
+                try hold("add")
+                try items.withLock { list in
+                    if list.contains(where: { $0.host == host }) { throw Failure.duplicate }
+                    list.append((host, address))
+                }
+            },
+            delete: { try hold("delete"); items.withLock { $0.removeAll() } })
     }
+}
+
+/// What Send to webhook's question showed: the destination's host and format, and the revision they were read at (R4).
+struct WebhookShown: Equatable, Sendable {
+    let revision: Int, host: String, format: WebhookFormat
 }
 
 @MainActor @Observable final class WebhookController {
@@ -65,6 +108,9 @@ struct WebhookKeys: Sendable {
     private(set) var settingsMessage = ""
     /// The note Send to webhook asks about, until the question is answered.
     var asked: String?
+    /// A Save or Remove is writing the Keychain: one runs at a time, and Settings' buttons wait for it.
+    private(set) var busy = false
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     /// The POST; tests hold it, so they reach no server.
     @ObservationIgnored var post: @Sendable (URL, Data, WebhookLimits, Bool) async -> Result<Int, WebhookSendError> = { await postWebhook($0, body: $1, limits: $2, direct: $3) }
     private let keys: WebhookKeys, settings: AppSettings, config: WebhookConfig, store: NoteStore, saver: NoteSaver
@@ -73,6 +119,8 @@ struct WebhookKeys: Sendable {
     }
     /// The format chosen in Settings, JSON when none is (R1).
     var format: WebhookFormat { settings.value.webhookFormat ?? .json }
+    /// What Send to webhook's question shows and, once answered, sends to; nil with no address saved.
+    var shown: WebhookShown? { host.map { WebhookShown(revision: revision, host: $0, format: format) } }
 
     /// Reads which host the saved address is for, off the main actor.
     func load() async { host = (try? await keychain { try $0.read() })?.host }
@@ -80,15 +128,23 @@ struct WebhookKeys: Sendable {
     /// changes nothing and Settings says why. True once saved.
     func save(_ typed: String) async -> Bool {
         guard case .success(let address) = webhookURL(typed), let host = webhookHost(address) else { settingsMessage = S.webhookRefused(); return false }
+        await turn(); defer { done() }
         do { try await keychain { try $0.save(address, host) } } catch { settingsMessage = failed(); return false }
         self.host = host; revision += 1; settingsMessage = ""
         return true
     }
     /// R1: the address goes from the Keychain; one that is not there is no error.
     func remove() async {
+        await turn(); defer { done() }
         do { try await keychain { try $0.delete() } } catch { settingsMessage = failed(); return }
         host = nil; revision += 1; settingsMessage = ""
     }
+    /// Saves and Removes take turns, in the order they were asked for, each publishing what it wrote before the next.
+    private func turn() async {
+        if !busy { busy = true; return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+    private func done() { if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() } }
     /// R1: the format, saved before it is taken; one that cannot be saved changes nothing.
     func choose(_ format: WebhookFormat) async {
         do { try await settings.update { $0.webhookFormat = format }; revision += 1; settingsMessage = "" }
@@ -99,36 +155,47 @@ struct WebhookKeys: Sendable {
         guard let body = try? webhookTestBody(format: format, line: S.webhookTestLine()) else { return }
         settingsMessage = await deliver(body) ?? S.settingsWebhookTested()
     }
-    /// R4: the ready note `id`, as saved once the My notes still being typed are saved, to the address and in the format
-    /// the page showed, `shown` being the revision it read; what the note page says after.
-    func send(_ id: String, shown: Int) async -> String {
-        guard shown == revision else { return S.webhookChanged() }
-        let format = format
+    /// R4: the ready note `id`, as saved once the My notes still being typed are saved, to the destination and in the
+    /// format the question showed, checked again after each wait; what the note page says after. The main actor only
+    /// checks: the note's lines become the body off it, and a Slack message never builds them.
+    func send(_ id: String, to shown: WebhookShown) async -> String {
+        guard current(shown) else { return S.webhookChanged() }
         await saver.flush()
+        guard !saver.failed.contains(id) else { return S.webhookUnsaved() }
         guard let note = try? await store.load(id) else { return S.notesErrorGone() }
         guard note.header.status == .ready else { return S.noteChanged() }
-        let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        // The Mac reads no people, agenda or summary yet: none goes.
-        let call = WebhookCall(title: note.header.title, start: note.header.startLocal, startMs: note.header.startMs,
-                               minutes: callMinutes(startMs: note.header.startMs, endMs: note.header.endMs), people: [], agenda: nil,
-                               myNotes: note.body.myNotes, summary: nil,
-                               lines: note.body.lines.map { WebhookLine(speaker: names[$0.speaker] ?? $0.speaker, start: clockText($0.startMs),
-                                                                        startMs: $0.startMs, text: $0.text) })
-        guard let body = try? webhookBody(call, format: format, minutesLabel: S.exportMinutes(), slackChars: config.slackChars) else {
+        guard current(shown) else { return S.webhookChanged() }
+        let label = S.exportMinutes(), chars = config.slackChars
+        guard let body = try? await Task.detached(operation: { try Self.body(note, format: shown.format, minutesLabel: label, slackChars: chars) }).value else {
             return S.webhookUnreachable()
         }
-        return await deliver(body) ?? S.notesWebhookSent()
+        return await deliver(body, to: shown) ?? S.notesWebhookSent()
+    }
+    /// The question's destination is still the one saved: no Save, Remove or change of the format since.
+    private func current(_ shown: WebhookShown) -> Bool { shown.revision == revision && shown.host == host }
+    /// R2: the call's body. The Mac reads no people, agenda or summary yet: none goes.
+    private nonisolated static func body(_ note: StoredNote, format: WebhookFormat, minutesLabel: String, slackChars: Int) throws -> Data {
+        let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let lines = format == .slack ? [] : note.body.lines.map {
+            WebhookLine(speaker: names[$0.speaker] ?? $0.speaker, start: clockText($0.startMs), startMs: $0.startMs, text: $0.text)
+        }
+        let call = WebhookCall(title: note.header.title, start: note.header.startLocal, startMs: note.header.startMs,
+                               minutes: callMinutes(startMs: note.header.startMs, endMs: note.header.endMs), people: [], agenda: nil,
+                               myNotes: note.body.myNotes, summary: nil, lines: lines)
+        return try webhookBody(call, format: format, minutesLabel: minutesLabel, slackChars: slackChars)
     }
 
-    /// The saved address, read again, taken again by R1 and only to the host it was saved for, then the POST: nil once a
-    /// 2xx answered, else why not. Nothing of the address reaches a log.
-    private func deliver(_ body: Data) async -> String? {
+    /// The saved address, read again, taken again by R1 and only to the host it was saved for, and, for a Send, still
+    /// the destination its question showed; then the POST: nil once a 2xx answered, else why not. Nothing of the
+    /// address reaches a log.
+    private func deliver(_ body: Data, to shown: WebhookShown? = nil) async -> String? {
         let saved: (address: String, host: String)?
         do { saved = try await keychain { try $0.read() } } catch { return failed() }
         guard let saved else { return S.webhookErrorNone() }
         guard case .success(let address) = webhookURL(saved.address), webhookHost(address) == saved.host, let url = URL(string: address) else {
             return S.webhookRefused()
         }
+        if let shown, saved.host != shown.host || !current(shown) { return S.webhookChanged() }
         switch await post(url, body, config.limits, isLocalHost(saved.host)) {
         case .success(200...299): return nil
         case .success(let status): return S.webhookErrorStatus(String(status))
@@ -156,10 +223,11 @@ struct WebhookSection: View {
             Text(S.settingsWebhookKeychain()).font(.caption).foregroundStyle(.secondary)
             Text(webhook.host.map { S.settingsWebhookSaved($0) } ?? S.settingsWebhookNone())
             HStack {
-                // A drawn field, so the empty row reads as one to type into.
-                TextField(S.settingsWebhookUrl(), text: $typed).textFieldStyle(.roundedBorder)
+                // Hidden as a password is, since the address's path holds the service's key; drawn, so the empty row reads
+                // as one to type into.
+                SecureField(S.settingsWebhookUrl(), text: $typed).textFieldStyle(.roundedBorder)
                 Button(S.settingsWebhookSave()) { let text = typed; runtime.settingsWork.run { if await webhook.save(text) { typed = "" } } }
-                    .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty || webhook.busy)
             }
             Picker(S.settingsWebhookFormat(), selection: Binding(get: { webhook.format }, set: { format in runtime.settingsWork.run { await webhook.choose(format) } })) {
                 Text(S.settingsWebhookJson()).tag(WebhookFormat.json)
@@ -168,7 +236,7 @@ struct WebhookSection: View {
             HStack {
                 // Test is not a setting: Quit does not wait for its answer.
                 Button(S.settingsWebhookTest()) { Task { await webhook.test() } }
-                Button(S.settingsWebhookRemove()) { runtime.settingsWork.run { await webhook.remove() } }
+                Button(S.settingsWebhookRemove()) { runtime.settingsWork.run { await webhook.remove() } }.disabled(webhook.busy)
             }
             .disabled(webhook.host == nil)
             if !webhook.settingsMessage.isEmpty { Text(webhook.settingsMessage).font(.caption) }
@@ -193,8 +261,8 @@ extension View {
     func webhookQuestion(runtime: AppRuntime, id: String) -> some View {
         let webhook = runtime.webhook, host = webhook.host ?? ""
         return alert(S.notesWebhook(), isPresented: Binding(get: { webhook.asked == id && !host.isEmpty }, set: { if !$0 { webhook.asked = nil } })) {
-            let shown = webhook.revision
-            Button(S.notesWebhook()) { Task { runtime.ui.noteMessage = await webhook.send(id, shown: shown) } }
+            let shown = webhook.shown
+            Button(S.notesWebhook()) { if let shown { Task { runtime.ui.noteMessage = await webhook.send(id, to: shown) } } }
             Button(S.noteCancel(), role: .cancel) {}
         } message: {
             Text(webhook.format == .json ? S.noteWebhookSends(host) : S.noteWebhookSendsSlack(host))

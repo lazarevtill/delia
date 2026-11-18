@@ -1611,6 +1611,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func webhookUnsaved() -> String {
+        let en = "Delia couldn't save My notes, so nothing was sent; try again in a moment."
+        let ru = "Delia не смогла сохранить «Мои заметки», поэтому ничего не отправлено; попробуйте ещё раз чуть позже."
+        let es = "Delia no pudo guardar Mis notas, así que no se envió nada; inténtalo de nuevo en un momento."
+        return pick(en, ru, es)
+    }
+
     static func settingsWebhook() -> String {
         let en = "Webhook"
         let ru = "Вебхук"

@@ -1,8 +1,10 @@
+import AppKit
 import DeliaCore
 import DeliaNet
 import DeliaStore
 import Foundation
 import Synchronization
+import SwiftUI
 import Testing
 
 /// What the stand-in for the network was asked to send: no test reaches a server here; DeliaNet's tests post to a local
@@ -46,7 +48,7 @@ private final class Sent: Sendable {
     await webhook.remove() // removing one that is not there is no error
     #expect(webhook.settingsMessage.isEmpty)
     // A Keychain that fails says so in plain words and changes nothing.
-    let broken = WebhookKeys(read: { throw POSIXError(.EIO) }, save: { _, _ in throw POSIXError(.EIO) }, delete: { throw POSIXError(.EIO) })
+    let broken = WebhookKeys.memory(hold: { _ in throw POSIXError(.EIO) })
     let failing = try runtime(try tempDir(), Sent(), keys: broken).webhook
     #expect(await !failing.save("https://hooks.example.com/x") && failing.host == nil && failing.settingsMessage == S.webhookKeychain())
 }
@@ -85,8 +87,8 @@ private func readyNote(_ store: NoteStore) async throws -> StoredNote {
     let note = try await readyNote(store)
     #expect(await webhook.save("https://hooks.example.com/abc"))
     runtime.saver.typed(id: note.header.id, text: "Release on Friday") // not saved yet
-    let shown = webhook.revision
-    #expect(await webhook.send(note.header.id, shown: shown) == S.notesWebhookSent())
+    let shown = try #require(webhook.shown)
+    #expect(await webhook.send(note.header.id, to: shown) == S.notesWebhookSent())
     let body = try #require(sent.last?.body)
     #expect(sent.last?.url.absoluteString == "https://hooks.example.com/abc" && sent.last?.direct == false)
     #expect(body as NSDictionary == ["title": "Release planning", "start": "2026-11-17 09:00", "startMs": 1_000, "minutes": 63, "people": [String](),
@@ -94,10 +96,10 @@ private func readyNote(_ store: NoteStore) async throws -> StoredNote {
                                      "transcript": [["speaker": "Me", "start": "1:21", "startMs": 81_000, "text": "We ship on Friday."]]] as NSDictionary)
     // A Save after the page read the webhook sends nothing.
     #expect(await webhook.save("https://hooks.example.com/other"))
-    #expect(await webhook.send(note.header.id, shown: shown) == S.webhookChanged() && sent.count == 1)
+    #expect(await webhook.send(note.header.id, to: shown) == S.webhookChanged() && sent.count == 1)
     // A note that is not ready sends nothing.
     _ = try await store.update(note.header.id) { $0.header.status = .processing }
-    #expect(await webhook.send(note.header.id, shown: webhook.revision) == S.noteChanged() && sent.count == 1)
+    #expect(await webhook.send(note.header.id, to: try #require(webhook.shown)) == S.noteChanged() && sent.count == 1)
 }
 
 // spec: webhook R4: the address is taken again by R1, and goes only to the host it was saved for
@@ -107,9 +109,9 @@ private func readyNote(_ store: NoteStore) async throws -> StoredNote {
     let note = try await readyNote(runtime.recording.store)
     #expect(await runtime.webhook.save("https://hooks.example.com/abc"))
     try keys.save("https://elsewhere.example.org/abc", "hooks.example.com") // changed behind Delia's back
-    #expect(await runtime.webhook.send(note.header.id, shown: runtime.webhook.revision) == S.webhookRefused())
+    #expect(await runtime.webhook.send(note.header.id, to: try #require(runtime.webhook.shown)) == S.webhookRefused())
     try keys.save("http://example.com/abc", "example.com")
-    #expect(await runtime.webhook.send(note.header.id, shown: runtime.webhook.revision) == S.webhookRefused() && sent.count == 0)
+    #expect(await runtime.webhook.send(note.header.id, to: try #require(runtime.webhook.shown)) == S.webhookRefused() && sent.count == 0)
 }
 
 // spec: webhook R4: each answer in plain words
@@ -121,6 +123,98 @@ private func readyNote(_ store: NoteStore) async throws -> StoredNote {
         let runtime = try runtime(dir, Sent(answer))
         let note = try await readyNote(runtime.recording.store)
         #expect(await runtime.webhook.save("https://hooks.example.com/abc"))
-        #expect(await runtime.webhook.send(note.header.id, shown: runtime.webhook.revision) == message)
+        #expect(await runtime.webhook.send(note.header.id, to: try #require(runtime.webhook.shown)) == message)
     }
+}
+
+/// Holds one step of the memory Keychain until the test opens it, the first time that step runs.
+private final class Hold: Sendable {
+    let step: String, entered = Mutex(false), gate = DispatchSemaphore(value: 0)
+    init(_ step: String) { self.step = step }
+    func run(_ name: String) { if name == step, entered.withLock({ let first = !$0; $0 = true; return first }) { gate.wait() } }
+    var isIn: Bool { entered.withLock { $0 } }
+}
+
+// An address saved after the question was answered never gets the call: the destination the question showed is checked
+// again once the notes are saved and the note is read, and once the address is read again.
+// spec: webhook R4
+@MainActor @Test(.timeLimit(.minutes(1))) func anAddressSavedWhileSendPreparesGetsNothing() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let keys = WebhookKeys.memory(), sent = Sent(), runtime = try runtime(dir, sent, keys: keys), webhook = runtime.webhook
+    let note = try await readyNote(runtime.recording.store), store = runtime.recording.store
+    #expect(await webhook.save("https://hooks.example.com/abc"))
+    let shown = try #require(webhook.shown)
+    // My notes still saving when Send is clicked: the save waits until the address has changed.
+    let saving = AsyncGate(), entered = Mutex(false)
+    runtime.saver.write = { id, text in entered.withLock { $0 = true }; await saving.wait(); return try await store.update(id) { $0.body.myNotes = text } }
+    runtime.saver.typed(id: note.header.id, text: "Release on Friday")
+    let sending = Task { await webhook.send(note.header.id, to: shown) }
+    while !entered.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await webhook.save("https://other.example.org/xyz"))
+    await saving.open()
+    #expect(await sending.value == S.webhookChanged() && sent.count == 0)
+    // The Keychain changed behind Delia's back after the note was read: the host the question named is checked too.
+    try keys.save("https://hooks.example.org/abc", "hooks.example.org")
+    #expect(await webhook.send(note.header.id, to: try #require(webhook.shown)) == S.webhookChanged() && sent.count == 0)
+}
+
+// Two Saves never leave two addresses: the controller writes one at a time, and the Keychain item is changed in place.
+// The memory Keychain keeps items unique by account, as the Keychain does, so two adds of two hosts would make two.
+// spec: webhook R1
+@MainActor @Test(.timeLimit(.minutes(1))) func overlappingSavesKeepOneAddress() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let hold = Hold("add"), keys = WebhookKeys.memory(hold: { hold.run($0) }), webhook = try runtime(dir, Sent(), keys: keys).webhook
+    let first = Task { await webhook.save("https://one.example.com/a") }
+    while !hold.isIn { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(webhook.busy)
+    let second = Task { await webhook.save("https://two.example.com/b") }
+    try await Task.sleep(for: .milliseconds(50))
+    hold.gate.signal()
+    let one = await first.value, two = await second.value
+    #expect(one && two)
+    #expect(try keys.read()?.host == webhook.host && webhook.host == "two.example.com" && !webhook.busy)
+    #expect(try keys.update("https://two.example.com/b", "two.example.com")) // one item: a second would make this a duplicate
+}
+
+// A replacement the Keychain refuses part-way leaves the address and host saved before, as R1 says.
+// spec: webhook R1
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedReplacementKeepsTheAddressBefore() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = Mutex<Set<String>>([])
+    let keys = WebhookKeys.memory(hold: { step in if failing.withLock({ $0.contains(step) }) { throw POSIXError(.EIO) } })
+    let webhook = try runtime(dir, Sent(), keys: keys).webhook
+    #expect(await webhook.save("https://one.example.com/a"))
+    let revision = webhook.revision
+    failing.withLock { $0 = ["update", "add"] } // a delete would get through, then the add fail
+    #expect(await !webhook.save("https://two.example.com/b"))
+    #expect(try keys.read()?.address == "https://one.example.com/a" && webhook.host == "one.example.com" && webhook.revision == revision)
+    #expect(webhook.settingsMessage == S.webhookKeychain())
+}
+
+// A My notes save that fails sends nothing: the call would carry the text saved before.
+// spec: webhook R4
+@MainActor @Test(.timeLimit(.minutes(1))) func aMyNotesSaveThatFailsSendsNothing() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let sent = Sent(), runtime = try runtime(dir, sent)
+    let note = try await readyNote(runtime.recording.store)
+    #expect(await runtime.webhook.save("https://hooks.example.com/abc"))
+    runtime.saver.write = { _, _ in throw POSIXError(.EIO) }
+    runtime.saver.typed(id: note.header.id, text: "the private part, removed")
+    #expect(await runtime.webhook.send(note.header.id, to: try #require(runtime.webhook.shown)) == S.webhookUnsaved() && sent.count == 0)
+}
+
+// The address field hides what is typed, as a password's does: its path holds the service's key.
+// spec: webhook R1
+@MainActor @Test(.timeLimit(.minutes(1))) func theAddressFieldHidesWhatIsTyped() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try runtime(dir, Sent())
+    let host = NSHostingView(rootView: Form { WebhookSection(runtime: runtime) }.formStyle(.grouped).frame(width: 480, height: 400))
+    let window = NSWindow(contentRect: NSRect(x: -4000, y: 0, width: 480, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false; window.contentView = host
+    defer { window.close() }
+    host.layoutSubtreeIfNeeded()
+    for _ in 0..<20 { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+    func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+    let fields = views(host).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+    #expect(!fields.isEmpty && fields.allSatisfy { $0 is NSSecureTextField })
 }
