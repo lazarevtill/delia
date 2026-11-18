@@ -126,3 +126,42 @@ private struct MailtoFixture: Decodable {
     ])])
     #expect(summaryBlocks("2 * 3 * 4") == [.paragraph([SummaryRun("2 * 3 * 4")])])
 }
+
+// Mac: the times one pair of parentheses holds, as a list or a range, or beside other words, are each a time of their own,
+// with the same line as a single time; the parentheses and every other word stay text.
+// spec: summary R22
+@Test func eachTimeInOnePairOfParenthesesIsATime() {
+    func t(_ clock: String, _ ms: Int64) -> SummaryRun { SummaryRun(clock, ms: ms, listed: true) }
+    #expect(timeParts("Agreed (0:01, 0:07).") == [SummaryRun("Agreed "), SummaryRun("("), t("0:01", 1000), SummaryRun(", "), t("0:07", 7000),
+                                                 SummaryRun(")"), SummaryRun(".")])
+    #expect(timeParts("(0:01 and 0:07)") == [SummaryRun("("), t("0:01", 1000), SummaryRun(" and "), t("0:07", 7000), SummaryRun(")")])
+    #expect(timeParts("(0:00–1:12)") == [SummaryRun("("), t("0:00", 0), SummaryRun("–"), t("1:12", 72000), SummaryRun(")")])
+    #expect(timeParts("(0:05, 1:00-1:30 и 2:00)").filter { $0.ms != nil }.map(\.ms) == [5000, 60000, 90000, 120000], "a mix, in Russian")
+    #expect(timeParts("(1:02:05 — 1:03:00)").filter { $0.ms != nil }.map(\.ms) == [3_725_000, 3_780_000], "hours")
+    #expect(timeParts("(2:30 onward)") == [SummaryRun("("), t("2:30", 150_000), SummaryRun(" onward)")])
+    #expect(timeParts("(0:01, 1:75)").filter { $0.ms != nil }.map(\.text) == ["0:01"], "a time past 59 seconds stays text")
+    #expect(timeParts("(1:15)") == [SummaryRun("1:15", ms: 75000)], "a time alone takes its parentheses, as before")
+    // In a link the list stays text, as the link does.
+    #expect(summaryBlocks("See [notes](https://example.com/(0:01, 0:07)) now") == [.paragraph([SummaryRun("See [notes](https://example.com/(0:01, 0:07)) now")])])
+}
+
+// A link or an image is text as written: never searched for a time or a mark.
+// spec: summary R16 R22
+@Test func aLinkOrAnImageIsTextNeverATime() {
+    #expect(summaryBlocks("[plan](https://example.com/(0:42))") == [.paragraph([SummaryRun("[plan](https://example.com/(0:42))")])])
+    #expect(summaryBlocks("- [ ] Read ![chart](https://example.com/(1:15)/**x**.png) (0:05)")
+            == [.list(ordered: false, items: [SummaryItem(runs: [SummaryRun("Read ![chart](https://example.com/(1:15)/**x**.png) "), SummaryRun("0:05", ms: 5000)],
+                                                          task: 0, ticked: false)])])
+}
+
+// A list as long as an answer can be is read in time that grows with its lines, never with their square.
+// spec: summary R16
+@Test func aHundredThousandItemListIsReadAtOnce() {
+    let text = String(repeating: "- a\n", count: 100_000)
+    let start = ContinuousClock.now
+    let blocks = summaryBlocks(text)
+    let took = ContinuousClock.now - start
+    guard case .list(_, let items)? = blocks.first else { Issue.record("no list"); return }
+    #expect(blocks.count == 1 && items.count == 100_000)
+    #expect(took < .milliseconds(700), "\(took)")
+}
