@@ -527,3 +527,37 @@ extension NoteStore {
         return try save(note)
     }
 }
+
+/// What a read of a note's highlights found (marks R1): its marks, none for no file or one set aside, or a file a newer
+/// version wrote, left as it is.
+public enum MarksRead: Sendable, Equatable { case marks([Mark]), newer }
+// A note's highlights, `marks.json` beside its note file (docs/specs/marks.md R1, R2): read and changed on this actor, one
+// change at a time, each saved whole before it returns.
+extension NoteStore {
+    /// R1: a missing file is no marks; one this version cannot read is renamed to `marks.json.bad` and is none; one a newer
+    /// version wrote is left as it is.
+    public func marks(_ id: String, limits: MarkLimits) throws -> MarksRead {
+        let url = try folder(id).appending(path: "marks.json")
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return .marks([]) }
+        if let version = Marks.version(data), version > Marks.version { return .newer }
+        if let marks = Marks.parse(data, limits: limits) { return .marks(marks) }
+        _ = Darwin.rename(url.path, url.path + ".bad") // the next save writes a whole new file whether or not this succeeds
+        return .marks([])
+    }
+    /// R2: highlights the line `line` starting at `startMs` of the ready note `id` with `comment`, or takes its highlight off,
+    /// and returns the marks as saved. A highlight is refused for a line the note does not have now by both, and drops the
+    /// marks of lines the note no longer has, so they fill no limit; a file a newer version wrote is never written over.
+    public func mark(_ id: String, line: String, startMs: Int64, marked: Bool, comment: String?, limits: MarkLimits) throws -> [Mark] {
+        let note = try load(id)
+        let has = { (line: String, startMs: Int64) in
+            note.header.status == .ready && note.body.lines.contains { $0.id == line && $0.startMs == startMs }
+        }
+        if marked, !has(line, startMs) { throw MarkError.lineGone }
+        guard case .marks(var before) = try marks(id, limits: limits) else { throw MarkError.newer }
+        if marked { before.removeAll { !has($0.line, $0.startMs) } }
+        let after = try Marks.changed(before, line: line, startMs: startMs, marked: marked, comment: comment, limits: limits)
+        try atomicWrite(Marks.encode(after), folder(id).appending(path: "marks.json"))
+        return after
+    }
+}
