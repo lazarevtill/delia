@@ -2,7 +2,10 @@
 // missing path are left out, each file becomes a note named after it at the time it was made, which opens, and one that
 // cannot be read says why without leaving anything behind.
 import AVFoundation
+@testable import DeliaAudio
 import DeliaCore
+import DeliaNotes
+import DeliaSpeech
 import DeliaStore
 import Foundation
 import Testing
@@ -41,4 +44,53 @@ import Testing
     #expect(runtime.importer.error == nil)
     while runtime.importer.importing != nil || runtime.importer.error == nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(runtime.library.rows.count == 1 && runtime.importer.error == S.importUnreadable("notes.mp3"))
+}
+
+// spec: import R3 R5: the new note is transcribed as a stopped recording is: at once with a ready engine, and only after Stop
+// while a recording runs
+@MainActor @Test(.timeLimit(.minutes(1))) func anImportedNoteIsTranscribedAndWaitsForARecordingToStop() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: shared.appending(path: "config/recording.json"))) as? [String: Any])
+    json["monitorIntervalMs"] = 60000
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let controller = RecordingController(store: store, config: try JSONDecoder().decode(CaptureConfig.self, from: JSONSerialization.data(withJSONObject: json)), name: "test")
+    controller.allowed = { [.microphone] }
+    controller.configure = { session in await session.useOpening { source, _, _, _ in try controllerHandle(source, sounding: true) } }
+    let pool = DecoderPool(plans: ["engine": ChunkPlan(maxSamples: 16000, quietWindow: 160, search: 1600)], factory: { _ in HeardHello() })
+    let coordinator = transcription(store, pool, transcribed: IntegrationSignal())
+    controller.transcription = coordinator
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    let importer = Importer(store: store, library: library, coordinator: coordinator, publish: { library.noteChanged($0) },
+                            config: ImportConfig(extensions: ["wav"], maxSampleRate: 384000))
+    await coordinator.models.request("engine")
+    let sound = dir.root.appending(path: "call.wav")
+    let file = try AVAudioFile(forWriting: sound, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
+                                                           AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true])
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 16000)); buffer.frameLength = 16000
+    for frame in 0..<16000 { buffer.floatChannelData![0][frame] = 0.2 }
+    try file.write(from: buffer); file.close()
+    func imported() async throws -> String {
+        let before = Set(library.rows.map(\.id))
+        importer.add([sound])
+        while importer.importing != nil || library.rows.count == before.count { try await Task.sleep(for: .milliseconds(10)) }
+        return try #require(library.rows.first { !before.contains($0.id) }).id
+    }
+    func ready(_ id: String) async throws { while try await store.load(id).header.status != .ready { try await Task.sleep(for: .milliseconds(10)) } }
+    let first = try await imported()
+    try await ready(first)
+    #expect(try await store.load(first).body.lines.map(\.text) == ["hello"])
+    // While recording, the import still makes its note at once; its transcript waits for Stop.
+    controller.record()
+    while controller.state != .recording { try await Task.sleep(for: .milliseconds(10)) }
+    let second = try await imported()
+    try await Task.sleep(for: .milliseconds(300)) // a run would have ended long since, as the first one did
+    #expect(try await store.load(second).header.status == .processing)
+    controller.stop()
+    try await ready(second)
+    #expect(try await store.load(second).body.lines.map(\.text) == ["hello"])
+}
+private struct HeardHello: SpeechEngine {
+    let chunkPlan = ChunkPlan(maxSamples: 16000, quietWindow: 160, search: 1600)
+    func decode(_ audio: [Float], at offset: Double) async -> [TimedWord]? { [TimedWord(text: "hello", start: offset, end: offset + 0.2)] }
 }

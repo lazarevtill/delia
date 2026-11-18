@@ -5,6 +5,7 @@
 import AppKit
 import DeliaAudio
 import DeliaCore
+import DeliaNotes
 import DeliaStore
 import Foundation
 import Observation
@@ -22,12 +23,14 @@ struct ImportConfig: Decodable { let extensions: [String]; let maxSampleRate: Do
     @ObservationIgnored private var running = false
     private let store: NoteStore
     private let library: NotesLibrary
-    private let transcription: TranscriptionApp
+    /// The transcription that queues each new note, and where the note is published, as the transcription's saves are.
+    private let coordinator: TranscriptionCoordinator
+    private let publish: (StoredNote) -> Void
     let config: ImportConfig
     /// Set by the app delegate: shows the window, which then shows what the library selects.
     @ObservationIgnored var show: () -> Void = {}
-    init(store: NoteStore, library: NotesLibrary, transcription: TranscriptionApp, config: ImportConfig) {
-        self.store = store; self.library = library; self.transcription = transcription; self.config = config
+    init(store: NoteStore, library: NotesLibrary, coordinator: TranscriptionCoordinator, publish: @escaping (StoredNote) -> Void, config: ImportConfig) {
+        self.store = store; self.library = library; self.coordinator = coordinator; self.publish = publish; self.config = config
     }
     /// R1's first filter: the configured extensions, and every sound or video type macOS knows.
     var types: [UTType] { config.extensions.compactMap { UTType(filenameExtension: $0) } + [.audiovisualContent] }
@@ -49,8 +52,8 @@ struct ImportConfig: Decodable { let extensions: [String]; let maxSampleRate: Do
             switch await importOne(url) {
             case .success(let note):
                 // Published as the transcription's saves are, so it takes its row and notes-ready follows it.
-                transcription.noteSaved(note)
-                transcription.coordinator.captureFinished(ResumeCandidate(id: note.header.id, endMs: note.header.endMs ?? note.header.startMs))
+                publish(note)
+                coordinator.captureFinished(ResumeCandidate(id: note.header.id, endMs: note.header.endMs ?? note.header.startMs))
                 show(); await library.select(note.header.id)
             case .failure(let failure): error = failure.message
             }

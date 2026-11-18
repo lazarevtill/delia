@@ -168,7 +168,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               microphones: microphones, login: login, detection: detection, fillerWords: fillers.words,
                               insightLimits: insightLimits, player: NotePlayer(config: playback, lines: { transcription.transcript.lines }),
                               vocabulary: vocabulary,
-                              importer: Importer(store: store, library: library, transcription: transcription, config: importConfig),
+                              importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
+                                                 publish: { transcription.noteSaved($0) }, config: importConfig),
                               synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
