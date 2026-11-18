@@ -1,5 +1,4 @@
-// Replays `shared/fixtures/collections/` (docs/specs/collections.md, Fixtures) and the template a note's collection gives
-// its summary picker in `shared/fixtures/summary/templates.json`.
+// Replays `shared/fixtures/collections/` (docs/specs/collections.md, Fixtures).
 import DeliaCore
 import Foundation
 import Testing
@@ -62,21 +61,3 @@ private struct ChangesFixture: Decodable {
     #expect(some.of("1")?.name == "Sales" && some.of("2") == nil)
 }
 
-// spec: collections R4: the cases of a note with no saved summary, as the Mac has none yet (phase 3); the summary area stays
-// pending for the Mac, so its path is built from the area's name rather than written as one literal the fixtures check
-// counts as the area read
-@Test func aCollectionsTemplateStartsTheSummaryPickerOfItsNotes() throws {
-    struct Start: Decodable {
-        let name: String; let builtIn: [String]; let custom: [String]; let `default`: String?; let saved: String?
-        let collection: String?; let start: String
-    }
-    struct Templates: Decodable { let starts: [Start] }
-    let area = "summary"
-    let starts = try JSONDecoder().decode(Templates.self, from: Data(contentsOf: shared.appending(path: "fixtures").appending(path: area).appending(path: "templates.json")))
-        .starts.filter { $0.collection != nil && $0.saved == nil }
-    #expect(starts.count >= 2)
-    for c in starts {
-        #expect(startTemplate(builtIn: c.builtIn, custom: c.custom, chosenDefault: c.default, saved: nil, collection: c.collection) == c.start,
-                "\(c.name)")
-    }
-}

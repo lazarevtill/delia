@@ -1,6 +1,6 @@
 // Spec: docs/specs/collections.md
 // The user's collections, `collections.json` in the data folder (R1, R2): read, checked and changed here, written whole by
-// the store; the collection a note that becomes ready goes to (R3); and the summary template a note's collection names (R4).
+// the store; and the collection a note that becomes ready goes to (R3).
 
 import Foundation
 
@@ -209,13 +209,6 @@ public struct Collections: Codable, Sendable, Equatable {
 /// R3: the id of the first of `collections`, each its id and rules in the user's order, with a rule the note matches.
 public func sortInto(_ collections: [(id: String, rules: [CollectionRule])], title: String, people: [String]) -> String? {
     collections.first { $0.rules.contains { $0.matches(title: title, people: people) } }?.id
-}
-
-/// R4 (summary R16, R20): the template a note's picker starts at: its saved summary's while it is there, else its
-/// collection's while it is there, else the default while it is there, else the first built-in one.
-public func startTemplate(builtIn: [String], custom: [String], chosenDefault: String?, saved: String?, collection: String?) -> String {
-    let there = { (id: String?) in id.map { builtIn.contains($0) || custom.contains($0) } == true }
-    return [saved, collection, chosenDefault].first(where: there).flatMap { $0 } ?? builtIn[0]
 }
 
 /// `k` of an id `collection-<k>`: a whole number of at least 1 written without leading zeros.
