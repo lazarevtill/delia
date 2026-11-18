@@ -232,7 +232,8 @@ private func appleConfig() throws -> SummaryMacConfig.Apple {
     let asked = model.requests, parts = asked.dropLast(), budget = try appleConfig().partBudget
     #expect(parts.count > 1 && parts.allSatisfy { $0.system == prompt.partSystem + " " + budget })
     for (i, part) in parts.enumerated() { #expect(part.user.contains("Transcript, part \(i + 1) of \(parts.count):")) }
-    #expect(asked.last?.system.hasPrefix(prompt.system) == true && asked.last?.user.contains("Part \(parts.count) of \(parts.count):") == true)
+    #expect(asked.last?.system == prompt.system + "\n\n" + runtime.templates.instructions("general")!, "the last request has no budget")
+    #expect(asked.last?.user.contains("Part \(parts.count) of \(parts.count):") == true)
     let summary = try await file(runtime, id)?.summary?.text
     #expect(runner.saved[id] == 1 && runner.problems[id] == nil && summary == "Summary.")
 }
@@ -301,18 +302,25 @@ private func mergedNotes(_ user: String) -> String {
     #expect(runner.saved[id] == 1 && runner.problems[id] == nil)
 }
 
-// spec: summary R3: a server engine's parts go with `partSystem` alone: the budget of words is Apple's model's
-@MainActor @Test(.timeLimit(.minutes(1))) func aServerEnginesPartsHaveNoBudget() async throws {
+// spec: summary R3: a server engine's parts and rounds go with `partSystem` alone, and its last request with R2's system
+// text: the budget of words is Apple's model's
+@MainActor @Test(.timeLimit(.minutes(1))) func aServerEnginesPartsAndRoundsHaveNoBudget() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let engine = FakeEngine(), runtime = try summaryRuntime(dir, engine: engine), runner = runtime.summaries
+    let engine = FakeEngine { user in // parts' notes too long for the last request, so a round reads them again
+        (200, user.contains("Transcript, part") ? String(repeating: "n", count: 13_000) : user.contains("part by part") ? "Summary." : "Merged.")
+    }
+    let runtime = try summaryRuntime(dir, engine: engine), runner = runtime.summaries, prompt = runtime.engines.config.prompt
     await runtime.engines.choose("ollama")
     let id = try await readySummaryNote(runtime, lines: longLines(70, chars: 440)) // over Ollama's 24,000 characters
     runner.write(id, template: "general")
     await finished(runtime, id)
-    let systems = engine.sent.map { sent in
-        ((try? JSONSerialization.jsonObject(with: sent.body) as? [String: Any])?["messages"] as? [[String: String]])?.first?["content"]
+    let sent = engine.sent.map { sent in
+        let messages = (try? JSONSerialization.jsonObject(with: sent.body) as? [String: Any])?["messages"] as? [[String: String]]
+        return (system: messages?.first?["content"] ?? "", user: messages?.last?["content"] ?? "")
     }
-    #expect(systems.count > 2 && systems.dropLast().allSatisfy { $0 == runtime.engines.config.prompt.partSystem })
+    let rounds = sent.filter { $0.user.contains("Notes on the transcript, part 1 of") }
+    #expect(sent.count > 3 && rounds.count == 1 && sent.dropLast().allSatisfy { $0.system == prompt.partSystem })
+    #expect(sent.last?.system == prompt.system + "\n\n" + runtime.templates.instructions("general")!)
     #expect(runner.saved[id] == 1 && runner.problems[id] == nil)
 }
 
