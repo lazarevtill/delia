@@ -12,14 +12,19 @@ struct TemplatesSection: View {
     /// The template whose Delete waits for its question's answer.
     @State private var deleting: String?
     @State private var saving = false
+    /// R20: the Default template pop-up's selection: the default, saved before it is taken, in turn with Settings' other
+    /// changes, so Quit waits for it.
+    var defaultTemplateChoice: Binding<String> {
+        let templates = runtime.templates, work = runtime.settingsWork
+        return Binding(get: { templates.chosenDefault }, set: { id in work.run { await templates.chooseDefault(id) } })
+    }
     var body: some View {
         let templates = runtime.templates
         Section(S.summaryTemplatesHeading()) {
             switch templates.read {
             case .newer?: Text(S.summaryErrorTemplatesNewer()).font(.caption).fixedSize(horizontal: false, vertical: true)
             case .templates?:
-                Picker(S.summaryTemplatesDefault(), selection: Binding(get: { templates.chosenDefault },
-                                                                       set: { id in runtime.settingsWork.run { await templates.chooseDefault(id) } })) {
+                Picker(S.summaryTemplatesDefault(), selection: defaultTemplateChoice) {
                     ForEach(templates.all, id: \.id) { Text($0.name).tag($0.id) }
                 }
                 ForEach(templates.all.prefix(templates.all.count - templates.mine.count), id: \.id) { builtIn in

@@ -98,46 +98,6 @@ struct AccessibilityNode: Equatable {
 }
 
 
-/// Chooses `title` in the pop-up labelled `label` as VoiceOver does: the pop-up is pressed through its own accessibility action,
-/// which opens its menu, and the menu's item titled `title` is pressed through the accessibility client's press action, which
-/// chooses it and closes the menu. Delia asks itself, as `askOwnAccessibility` does; no event is posted. False when there is
-/// no such pop-up or item.
-@MainActor func chooseInPopUp(_ window: NSWindow, label: String, _ title: String) async -> Bool {
-    guard let popUp = accessibilityElement(window, label: label, role: "AXPopUpButton", after: nil) else { return false }
-    let app = AXUIElementCreateApplication(getpid())
-    AXUIElementSetMessagingTimeout(app, 1)
-    func values(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
-        var found: CFTypeRef?
-        AXUIElementCopyAttributeValue(element, attribute as CFString, &found)
-        return found as? [AXUIElement] ?? []
-    }
-    func string(_ element: AXUIElement, _ attribute: String) -> String? {
-        var found: CFTypeRef?
-        AXUIElementCopyAttributeValue(element, attribute as CFString, &found)
-        return found as? String
-    }
-    /// The open menu's item titled `title`: the menu is the child of the pop-up that opened it.
-    func item(_ element: AXUIElement, depth: Int) -> AXUIElement? {
-        if string(element, kAXRoleAttribute) == "AXMenu" { return values(element, kAXChildrenAttribute).first { string($0, kAXTitleAttribute) == title } }
-        guard depth < 40 else { return nil }
-        for child in values(element, kAXChildrenAttribute) { if let found = item(child, depth: depth + 1) { return found } }
-        return nil
-    }
-    // The menu opens a turn or more after the press; a press while the menu before it still closes opens none, so it is
-    // pressed again.
-    for _ in 0..<3 {
-        _ = popUp.perform(NSSelectorFromString("accessibilityPerformPress"))
-        for _ in 0..<100 {
-            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { c.resume() } }
-            try? await Task.sleep(for: .milliseconds(10))
-            if let item = (values(app, kAXChildrenAttribute) + values(app, kAXWindowsAttribute)).lazy.compactMap({ item($0, depth: 0) }).first {
-                return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
-            }
-        }
-    }
-    return false
-}
-
 /// Runs the action named `action` of the first element whose label, or value when it has none, is `label` or starts with
 /// `label` and a comma, through the element's own accessibility action, as VoiceOver's Actions menu does; false when there
 /// is none. No event is posted.

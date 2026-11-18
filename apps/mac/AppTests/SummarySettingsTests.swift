@@ -8,11 +8,14 @@ import Foundation
 import SwiftUI
 import Testing
 
+/// The drafts the page shown holds, which a test shares with it.
+@MainActor private var shownDrafts = SummaryDrafts()
 @MainActor private func showSettings(_ runtime: AppRuntime) async throws -> NSWindow {
+    shownDrafts = SummaryDrafts()
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 1000), styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
-    window.contentView = NSHostingView(rootView: Form { SummariesSection(runtime: runtime); TemplatesSection(runtime: runtime) }
+    window.contentView = NSHostingView(rootView: Form { SummariesSection(runtime: runtime, drafts: shownDrafts); TemplatesSection(runtime: runtime) }
         .formStyle(.grouped).frame(width: 480))
     window.orderFrontRegardless() // a window of the test process, shown briefly, with no input
     NSApp.finishLaunching(); askOwnAccessibility() // the test process's app answers its own accessibility client once launched
@@ -28,9 +31,9 @@ import Testing
         try await Task.sleep(for: .milliseconds(10))
     }
 }
-/// What "Written by" does with a choice, given as the pop-up gives it: in the test host a menu that has tracked makes the host's
-/// main run loop return, which ends the process, so the real pop-ups are chosen in the UI check, where the app runs its own loop.
-@MainActor private func pick(_ runtime: AppRuntime, _ id: String) { runtime.settingsWork.run { await runtime.engines.choose(id) } }
+/// Chooses engine `id` through "Written by"'s own selection binding, the one its pop-up takes, on the page shown; no check
+/// opens a menu, as menu tracking is modal and takes the keyboard and the pointer.
+@MainActor private func pick(_ runtime: AppRuntime, _ id: String) { SummariesSection(runtime: runtime, drafts: shownDrafts).engineChoice.wrappedValue = id }
 @MainActor private func shows(_ window: NSWindow, _ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
 /// The value of the text field labelled `label`, nil when there is none.
 @MainActor private func field(_ window: NSWindow, _ label: String) -> String? {
@@ -150,7 +153,7 @@ import Testing
         #expect(pressAccessibilityElement(window, label: S.summaryTemplatesSave(), after: heading))
         try await waitUntil { templates.mine.map(\.name) == ["Sales call"] && field(window, S.summaryTemplatesName()) == nil }
         #expect(templates.instructions("custom-1") == "List the next steps.")
-        runtime.settingsWork.run { await templates.chooseDefault("custom-1") } // as the Default template pop-up's selection does
+        TemplatesSection(runtime: runtime).defaultTemplateChoice.wrappedValue = "custom-1" // the pop-up's own selection binding
         try await waitUntil { runtime.appSettings.value.summaryTemplate == "custom-1" }
         try await idle(runtime)
         #expect(pressAccessibilityElement(window, label: S.summaryTemplatesEdit(), after: heading))

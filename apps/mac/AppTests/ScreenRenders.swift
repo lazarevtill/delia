@@ -274,7 +274,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     // Summaries and Templates (summary R12, R13, R19, R20) alone: Apple Intelligence, then turned off, then Claude with a key
     // saved and Check answered, then refused with the engine's message, and the user's own template with the default.
     func summaries() -> some View {
-        Form { SummariesSection(runtime: rest); TemplatesSection(runtime: rest) }.formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
+        Form { SummariesSection(runtime: rest, drafts: SummaryDrafts()); TemplatesSection(runtime: rest) }.formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
     }
     try await shoot(summaries(), "12c-settings-summaries", to: folder, settings: true)
     let model = try #require(rest.engines.model as? FakeTextModel)
