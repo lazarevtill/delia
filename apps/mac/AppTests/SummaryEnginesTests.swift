@@ -163,3 +163,26 @@ private final class Keychains: Sendable {
     let written = try String(contentsOf: try runtime.recording.store.folder(id).appending(path: "summary.json"), encoding: .utf8)
     #expect(!written.contains("sk-echo"))
 }
+
+// spec: summary R13 recording R28: Check saves the address and AI shown as a settings change Quit waits for, and Quit does not
+// wait for the request after it
+@MainActor @Test(.timeLimit(.minutes(1))) func quitWaitsForChecksSaveButNotItsRequest() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let holding = Shared(false), held = Shared(false), release = DispatchSemaphore(value: 0)
+    // The settings file's write is held on its worker, as a slow disk would hold it.
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, settingsWrite: { data, url in
+        if holding.value { held.value = true; release.wait() }
+        try writeAtomic(data, to: url)
+    })
+    let engine = FakeEngine(); runtime.engines.send = engine.send
+    await runtime.engines.choose("ollama")
+    engine.hold(); holding.value = true
+    let checking = Task { await runtime.engines.check("ollama", base: "http://localhost:11434/v1", model: "llama3") }
+    try await waitUntil { held.value }
+    #expect(quitMustWait(runtime), "the address and AI shown are being saved")
+    holding.value = false; release.signal()
+    try await waitUntil { engine.sent.count == 1 }
+    #expect(!quitMustWait(runtime), "the engine's answer is no settings change")
+    engine.release(); await checking.value
+    #expect(runtime.engines.answer == "Summary." && runtime.appSettings.value.summaryEngines["ollama"]?.model == "llama3")
+}

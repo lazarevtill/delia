@@ -188,7 +188,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             else { send = { await postEngine($0, headers: $1, body: $2, userAgent: userAgent, limits: $3, direct: $4) } }
             let engines = SummaryEngines(settings: appSettings, config: summaryConfig, model: textModel,
                 limits: EngineLimits(connectSeconds: net.connectTimeoutSeconds, requestSeconds: summaryConfig.requestSeconds, maxAnswerBytes: summaryConfig.maxAnswerBytes),
-                appleSettingsURL: summaryMac.apple.settingsUrl, keys: { summaryKeys(engine: $0, identifier: app.identifier, synthetic: checkLaunch) }, send: send)
+                appleSettingsURL: summaryMac.apple.settingsUrl, work: settingsWork, keys: { summaryKeys(engine: $0, identifier: app.identifier, synthetic: checkLaunch) }, send: send)
             let templates = NoteTemplates(store: TemplatesStore(dir: dir, limits: summaryConfig.customTemplates), limits: summaryConfig.customTemplates,
                                           prompt: summaryConfig.prompt, settings: appSettings, work: settingsWork)
             templates.load()

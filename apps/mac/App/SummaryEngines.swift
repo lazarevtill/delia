@@ -60,14 +60,16 @@ enum EngineSnapshot: Sendable {
     /// Apple Intelligence's pane in System Settings (`summary-mac.json`).
     let appleSettingsURL: String
     private let settings: AppSettings
+    /// Where a save Check makes runs, so Quit waits for it.
+    private let work: SettingsWork
     private let makeKeys: (String) -> WebhookKeys
     @ObservationIgnored private var keychains: [String: WebhookKeys] = [:]
 
     /// `keys` opens an engine's Keychain service by its id, once.
     init(settings: AppSettings, config: SummaryConfig, model: any TextModel, limits: EngineLimits, appleSettingsURL: String,
-         keys: @escaping (String) -> WebhookKeys, send: @escaping EngineSend) {
+         work: SettingsWork, keys: @escaping (String) -> WebhookKeys, send: @escaping EngineSend) {
         self.settings = settings; self.config = config; self.model = model; self.limits = limits; self.appleSettingsURL = appleSettingsURL
-        makeKeys = keys; self.send = send
+        self.work = work; makeKeys = keys; self.send = send
     }
 
     /// R12: the one chosen; nothing chosen, or an id no config names, is Apple's model.
@@ -128,11 +130,16 @@ enum EngineSnapshot: Sendable {
         do { try await keychain(id) { try $0.delete() } } catch { failed(.keychain); return }
         keyHosts[id] = nil
     }
-    /// R13: `check.system` and `check.user` to engine `id`, its address and AI shown saved first; its one word, or why not.
+    /// R13: `check.system` and `check.user` to engine `id`, its address and AI shown saved first, a settings change Quit waits
+    /// for; its one word, or why not. Quit does not wait for the request.
     func check(_ id: String, base: String, model: String) async {
         await turn(); defer { done() }
         clear()
-        if id != Self.apple { guard await edit(id, base: base, model: model) else { return } }
+        if id != Self.apple {
+            let saving = Task { await edit(id, base: base, model: model) }
+            work.run { _ = await saving.value }
+            guard await saving.value else { return }
+        }
         let snapshot: EngineSnapshot
         switch self.snapshot(id) { case .success(let taken): snapshot = taken; case .failure(let problem): failed(problem); return }
         let key: String?
