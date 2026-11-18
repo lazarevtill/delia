@@ -30,10 +30,24 @@ private func store() throws -> (NoteStore, URL) {
 // spec: import R3 R4: a temp file a quit left is removed at the next launch, and a note that cannot be made leaves nothing
 @Test func anImportThatFailsOrIsCutShortLeavesNothingBehind() async throws {
     let (store, root) = try store(); defer { try? FileManager.default.removeItem(at: root) }
-    let left = store.importTemp()
+    let left = store.importTemp(), notes = await store.root
     try Data("half".utf8).write(to: left)
+    // Only an exact `import-<UUID>.wav` that is a plain file is Delia's: another name, a folder and a link stay.
+    let other = notes.appending(path: "import-client.wav"), folder = notes.appending(path: "import-x.wav")
+    let linked = notes.appending(path: "import-\(UUID().uuidString).wav"), target = root.appending(path: "kept.wav")
+    let named = notes.appending(path: "import-\(UUID().uuidString).wav")
+    try Data("client".utf8).write(to: other); try Data("target".utf8).write(to: target)
+    try FileManager.default.createDirectory(at: named, withIntermediateDirectories: false)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    try Data("inside".utf8).write(to: folder.appending(path: "inside.txt")); try Data("inside".utf8).write(to: named.appending(path: "inside.txt"))
+    try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: target)
     _ = try NoteStore(dir: DataDir.at(root), headerLimit: 65536)
     #expect(!FileManager.default.fileExists(atPath: left.path))
+    #expect(try Data(contentsOf: other) == Data("client".utf8) && (try Data(contentsOf: target)) == Data("target".utf8))
+    #expect(FileManager.default.fileExists(atPath: folder.appending(path: "inside.txt").path))
+    #expect(FileManager.default.fileExists(atPath: named.appending(path: "inside.txt").path))
+    #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: linked.path)) != nil)
+    for kept in [other, folder, linked, named] { try FileManager.default.removeItem(at: kept) }
     let missing = store.importTemp() // no sound was written: moving it in fails
     await #expect(throws: (any Error).self) {
         try await store.importNote(title: "x", startMs: 1_000, startLocal: "2026-11-17 09:00", audio: missing, samples: 0)

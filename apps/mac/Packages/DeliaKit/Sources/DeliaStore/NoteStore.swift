@@ -51,11 +51,16 @@ public actor NoteStore {
         root = dir.root.appending(path: "notes", directoryHint: .isDirectory); limit = headerLimit
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         for folder in try folders() { removeStaleTemps(in: folder) }
-        // The sound of an import a quit cut short (import R3); Delia runs once at a time, so none is being written.
+        // The sound of an import a quit cut short (import R3); Delia runs once at a time, so none is being written. Only the
+        // exact name `importTemp` gives, as a plain file: another file, a folder or a link is not Delia's, and stays.
         for name in try FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))
-        where name.hasPrefix("import-") && name.hasSuffix(".wav") { try? FileManager.default.removeItem(at: root.appending(path: name)) }
+        where name.hasPrefix("import-") && name.hasSuffix(".wav") && UUID(uuidString: String(name.dropFirst(7).dropLast(4))) != nil {
+            let url = root.appending(path: name), values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            if values?.isRegularFile == true && values?.isSymbolicLink != true { unlink(url.path(percentEncoded: false)) }
+        }
     }
-    /// import R3: a new temp file for an imported file's sound, in the notes folder, where no listing reads it.
+    /// import R3: a new temp file for an imported file's sound, `import-<UUID>.wav` in the notes folder, where no listing
+    /// reads it.
     public nonisolated func importTemp() -> URL { root.appending(path: "import-\(UUID().uuidString).wav") }
     /// import R3, R4: a note made from an imported file's sound: saved processing with the computer's sound as what it
     /// recorded, `samples` long, then `audio` moved in as its `system.wav`. One that cannot be made leaves no note and no
