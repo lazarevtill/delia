@@ -3,6 +3,7 @@
 import DeliaCore
 import DeliaStore
 import Foundation
+import FoundationModels
 import Synchronization
 import Testing
 
@@ -12,17 +13,18 @@ import Testing
 private final class Counted: TextModel {
     let model: any TextModel
     let operations: AppleTextModel.Operations
-    /// The answer or the notes so far of the request being written.
-    let text: Shared<String>, points: Shared<AppleTextModel.Notes>
+    /// The answer or the notes so far of the request being written, and the notes as the model wrote them, raw.
+    let text: Shared<String>, points: Shared<AppleTextModel.Notes>, raw: Shared<String>
     /// The error the request being written ended with, if any.
     let failure: Shared<String>
     let asked = Mutex<[String]>([])
     /// The most tokens a request held: its instructions, its prompt and its answer.
     let worst = Mutex(0)
     let partSystem: String, timeChoices: Int
-    init(_ model: any TextModel, operations: AppleTextModel.Operations, text: Shared<String>, points: Shared<AppleTextModel.Notes>, failure: Shared<String>,
-         partSystem: String, timeChoices: Int) {
-        self.model = model; self.operations = operations; self.text = text; self.points = points; self.failure = failure; self.partSystem = partSystem
+    init(_ model: any TextModel, operations: AppleTextModel.Operations, text: Shared<String>, points: Shared<AppleTextModel.Notes>, raw: Shared<String>,
+         failure: Shared<String>, partSystem: String, timeChoices: Int) {
+        self.model = model; self.operations = operations; self.text = text; self.points = points; self.raw = raw; self.failure = failure
+        self.partSystem = partSystem
         self.timeChoices = timeChoices
     }
     var state: TextModelState { model.state }
@@ -34,13 +36,10 @@ private final class Counted: TextModel {
     }
     func notes(system: String, user: String, maxPoints: Int, notes: [String]?) async -> Result<[NotePoint], TextModelFailure> {
         points.value = AppleTextModel.Notes(points: [], began: false)
+        raw.value = ""
         return await counted(system, user, maxPoints: maxPoints, notes: notes, {
             await self.model.notes(system: system, user: user, maxPoints: maxPoints, notes: notes)
-        }) {
-            let points = self.points.value.points
-            let json = #"{"points":["# + points.map { #"{"time":""# + $0.time + #"","point":""# + $0.point + #""}"# }.joined(separator: ",") + "]}"
-            return (noteText(points), json)
-        }
+        }) { (noteText(self.points.value.points), self.raw.value) } // counted as the model wrote it, groups and a part point included
     }
     /// One request, printed: `written` gives what was written, as the notes read and as the model wrote it.
     private func counted<Output>(_ system: String, _ user: String, maxPoints: Int?, notes: [String]?, _ run: () async -> Result<Output, TextModelFailure>,
@@ -68,6 +67,28 @@ private final class Counted: TextModel {
     }
 }
 
+/// The model's guided notes as it writes them, each step's notes kept in `notes` and its raw output in `raw`, and the error
+/// it ends with in `failure`.
+private struct RawRecorded: AsyncSequence {
+    let stream: LanguageModelSession.ResponseStream<GeneratedContent>, notes: Shared<AppleTextModel.Notes>, raw: Shared<String>, failure: Shared<String>
+    struct AsyncIterator: AsyncIteratorProtocol {
+        var stream: LanguageModelSession.ResponseStream<GeneratedContent>.AsyncIterator
+        let notes: Shared<AppleTextModel.Notes>, raw: Shared<String>, failure: Shared<String>
+        mutating func next() async throws -> AppleTextModel.Notes? {
+            do {
+                guard let snapshot = try await stream.next() else { return nil }
+                raw.value = snapshot.rawContent.jsonString
+                notes.value = AppleTextModel.notes(snapshot.rawContent)
+                return notes.value
+            } catch {
+                failure.value = String(reflecting: error)
+                throw error
+            }
+        }
+    }
+    func makeAsyncIterator() -> AsyncIterator { AsyncIterator(stream: stream.makeAsyncIterator(), notes: notes, raw: raw, failure: failure) }
+}
+
 /// What the model writes, each step so far also kept in `written`, and the error it ends with in `failure`.
 private struct Recorded<Element: Sendable>: AsyncSequence {
     let answer: any AsyncSequence<Element, any Error>, written: Shared<Element>, failure: Shared<String>
@@ -86,6 +107,35 @@ private struct Recorded<Element: Sendable>: AsyncSequence {
         }
     }
     func makeAsyncIterator() -> AsyncIterator { AsyncIterator(answer: answer.makeAsyncIterator(), written: written, failure: failure) }
+}
+
+/// A model whose notes write `raw`, as a round's model might before the cap, for the counted payload's regression.
+private struct Writes: TextModel {
+    let raw: String, recorded: Shared<String>, notes: Shared<AppleTextModel.Notes>
+    var state: TextModelState { .ready }
+    var states: AsyncStream<TextModelState> { AsyncStream { $0.finish() } }
+    var maxRequestChars: Int { 5000 }
+    func answer(system: String, user: String) async -> Result<String, TextModelFailure> { .success("Summary.") }
+    func notes(system: String, user: String, maxPoints: Int, notes: [String]?) async -> Result<[NotePoint], TextModelFailure> {
+        recorded.value = raw
+        self.notes.value = AppleTextModel.notes((try? GeneratedContent(json: raw)) ?? GeneratedContent(kind: .null))
+        return .failure(.cut)
+    }
+}
+
+// spec: summary R3: the hour-long tests count a round's answer as the model wrote it, its groups and a point not yet whole
+// included, never the points rebuilt as one list
+@Test func theLongCallCountsTheNotesAsTheModelWroteThem() async throws {
+    let raw = #"{"note1":[{"time":"0:05","point":"Ship."}],"note2":[{"time":"1:00","point":"Anna te"#
+    let counted = Shared<[String]>([]), recorded = Shared(""), notes = Shared(AppleTextModel.Notes(points: [], began: false))
+    let operations = AppleTextModel.Operations(
+        availability: { .available }, availabilities: { AsyncStream { $0.finish() } }, contextSize: { 4096 }, languages: { ["en"] },
+        count: { _, user, _ in counted.value.append(user); return (1, 1, nil) },
+        write: { _, _ in AsyncThrowingStream { $0.finish() } }, notes: { _, _, _, _ in AsyncThrowingStream { $0.finish() } })
+    let model = Counted(Writes(raw: raw, recorded: recorded, notes: notes), operations: operations, text: Shared(""), points: notes, raw: recorded,
+                        failure: Shared(""), partSystem: "P", timeChoices: 40)
+    _ = await model.notes(system: "R", user: "Title: Sync", maxPoints: 1, notes: ["- Ship. (0:05)", "- Anna tests. (1:00)"])
+    #expect(counted.value == ["Title: Sync", raw])
 }
 
 private let people = ["Anna", "Sam", "Priya", "Leo"]
@@ -207,13 +257,15 @@ func aDenseHourInA4096TokenContext() async throws { try await anHourLongCall(den
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     let mac = try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary-mac.json")))
-    let apple = AppleTextModel.apple(), text = Shared(""), points = Shared(AppleTextModel.Notes(points: [], began: false)), failure = Shared("")
+    let apple = AppleTextModel.apple(), text = Shared(""), points = Shared(AppleTextModel.Notes(points: [], began: false)), failure = Shared(""), raw = Shared("")
     let size = context ?? apple.contextSize()
     var operations = apple
     operations.contextSize = { size }
     operations.write = { system, user in Recorded(answer: apple.write(system, user), written: text, failure: failure) }
-    operations.notes = { system, user, schema, cap in Recorded(answer: apple.notes(system, user, schema, cap), written: points, failure: failure) }
-    let model = Counted(AppleTextModel(limits: mac.apple, operations: operations), operations: apple, text: text, points: points,
+    operations.notes = { system, user, schema, cap in
+        RawRecorded(stream: AppleTextModel.notesStream(.default, system: system, user: user, schema: schema, maxTokens: cap), notes: points, raw: raw, failure: failure)
+    }
+    let model = Counted(AppleTextModel(limits: mac.apple, operations: operations), operations: apple, text: text, points: points, raw: raw,
                         failure: failure, partSystem: mac.apple.partSystem, timeChoices: AppleTextModel.timeChoices(contextSize: size, limits: mac.apple))
     let runtime = try AppRuntime(dir: dir, reconcileModels: false, textModel: model), runner = runtime.summaries, store = runtime.recording.store
     var note = try await store.create(startMs: 1, title: "Product sync", startLocal: "2026-11-18 09:00", status: .ready)

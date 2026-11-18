@@ -54,9 +54,14 @@ struct AppleTextModel: TextModel {
             write: { system, user in LanguageModelSession(model: model, instructions: system).streamResponse(to: user).map { $0.content } },
             // Guided notes show whether they were cut, so they may have maximumResponseTokens: the points cut off are dropped.
             notes: { system, user, schema, maxTokens in
-                LanguageModelSession(model: model, instructions: system)
-                    .streamResponse(to: user, schema: schema, options: GenerationOptions(maximumResponseTokens: maxTokens)).map { notes($0.rawContent) }
+                notesStream(model, system: system, user: user, schema: schema, maxTokens: maxTokens).map { notes($0.rawContent) }
             })
+    }
+
+    /// The model's guided notes as it writes them, at most `maxTokens` tokens, in a session for this request alone.
+    static func notesStream(_ model: SystemLanguageModel, system: String, user: String, schema: GenerationSchema,
+                            maxTokens: Int) -> LanguageModelSession.ResponseStream<GeneratedContent> {
+        LanguageModelSession(model: model, instructions: system).streamResponse(to: user, schema: schema, options: GenerationOptions(maximumResponseTokens: maxTokens))
     }
 
     /// Guided notes: one array `points` of at most `maxPoints` items, each a `time`, one of `times`, the times the request
