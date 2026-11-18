@@ -69,6 +69,6 @@ private struct PlayerView: NSViewRepresentable {
         return S.playbackClipSaved(url.lastPathComponent)
     } catch {
         appLog.error("clip-failed \((error as NSError).code, privacy: .public)")
-        return S.playbackClipFailed(error.localizedDescription)
+        return S.playbackClipNotSaved()
     }
 }

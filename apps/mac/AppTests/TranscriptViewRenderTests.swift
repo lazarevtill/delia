@@ -154,6 +154,8 @@ import Testing
     #expect(await saveClip(kept, span: try #require(clipSpan(runtime.transcription.transcript.lines, selected: runtime.player.clip)), to: out, runtime: runtime)
             == S.playbackClipSaved("clip.wav"))
     #expect(try Data(contentsOf: out).count == 44 + 2 * 1500 * 16)
+    #expect(await saveClip(kept, span: ClipSpan(startMs: 0, endMs: 1500), to: dir.root.appending(path: "missing/clip.wav"), runtime: runtime)
+            == S.playbackClipNotSaved(), "a failed write in plain words")
     var toggle: NSObject?
     _ = accessibilityNodes(window, stop: { node, object in
         guard node.role == "AXDisclosureTriangle" else { return false }

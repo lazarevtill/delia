@@ -3906,8 +3906,15 @@
       "ru": "Не удалось сохранить фрагмент: {0}",
       "es": "No se pudo guardar el clip: {0}",
       "platforms": [
-        "mac",
         "windows"
+      ]
+    },
+    "playback.clip-not-saved": {
+      "en": "Delia couldn't save the clip; try again or choose another place.",
+      "ru": "Delia не удалось сохранить фрагмент; попробуйте ещё раз или выберите другое место.",
+      "es": "Delia no pudo guardar el clip; inténtalo de nuevo o elige otro lugar.",
+      "platforms": [
+        "mac"
       ]
     },
     "playback.gone": {

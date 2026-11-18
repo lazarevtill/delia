@@ -1660,11 +1660,11 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
-    static func playbackClipFailed(_ a0: String) -> String {
-        let en = "The clip could not be saved: {0}"
-        let ru = "Не удалось сохранить фрагмент: {0}"
-        let es = "No se pudo guardar el clip: {0}"
-        return fill(pick(en, ru, es), [a0])
+    static func playbackClipNotSaved() -> String {
+        let en = "Delia couldn't save the clip; try again or choose another place."
+        let ru = "Delia не удалось сохранить фрагмент; попробуйте ещё раз или выберите другое место."
+        let es = "Delia no pudo guardar el clip; inténtalo de nuevo o elige otro lugar."
+        return pick(en, ru, es)
     }
 
     static func playbackGone() -> String {
