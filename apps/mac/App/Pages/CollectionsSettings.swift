@@ -24,7 +24,10 @@ struct CollectionsSection: View {
                 }
             case nil: if collections.unreadable { Text(S.collectionsUnreadable()).font(.caption) }
             }
-            if let message = collections.message { Text(message).font(.caption).fixedSize(horizontal: false, vertical: true) }
+            // A file that cannot be read says so once, above.
+            if let message = collections.message, !collections.unreadable {
+                Text(message).font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
     /// The name typed goes once the collection is added, unless another was typed meanwhile.

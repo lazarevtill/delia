@@ -63,8 +63,8 @@ private func store() throws -> (CollectionsStore, URL, () -> Void) {
     let original = Data("{\"version\": 1, \"next\": 0, \"collections\": [], \"notes\": {}}".utf8)
     try original.write(to: file)
     try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
-    await #expect(throws: (any Error).self) { try await store.read() }
-    await #expect(throws: (any Error).self) { try await store.change(.add(name: "Sales")) }
-    await #expect(throws: (any Error).self) { try await store.sort(note: "1", title: "Sales", people: []) }
+    await #expect(throws: CollectionError.unreadable) { try await store.read() }
+    await #expect(throws: CollectionError.unreadable) { try await store.change(.add(name: "Sales")) }
+    await #expect(throws: CollectionError.unreadable) { try await store.sort(note: "1", title: "Sales", people: []) }
     #expect(try Data(contentsOf: file) == original)
 }

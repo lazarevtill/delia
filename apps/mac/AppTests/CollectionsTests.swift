@@ -60,6 +60,29 @@ import Testing
     let runtime = try AppRuntime(dir: dir), collections = runtime.collections
     await collections.load().value
     #expect(collections.unreadable && collections.read == nil && collections.list.isEmpty)
-    #expect(await !collections.change(.add(name: "Sales")).value && collections.message == S.noteChangeFailed())
+    #expect(await !collections.change(.add(name: "Sales")).value && collections.message == S.collectionsUnreadable() && collections.unreadable)
     #expect(try Data(contentsOf: file) == original)
+}
+
+// spec: collections R1 R3: a file that turns unreadable, and cannot be set aside, before a note becomes ready: the sorting
+// drops the collections shown and Settings says so, as the launch's read does; the note stays ready and unsorted, and nothing
+// is tried again
+@MainActor @Test(.timeLimit(.minutes(1))) func aSortingThatCannotReadTheFileSaysSoAndLeavesTheNoteReady() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), collections = runtime.collections
+    collections.change(.add(name: "Demos")); collections.change(.rules(id: "collection-1", rules: [CollectionRule(kind: "title", text: "demo")]))
+    await runtime.settingsWork.settle()
+    #expect(collections.list.map(\.name) == ["Demos"] && !collections.unreadable)
+    let file = dir.root.appending(path: "collections.json"), broken = Data("{\"version\": 1, \"next\": 0, \"collections\": [], \"notes\": {}}".utf8)
+    try broken.write(to: file)
+    try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
+    var note = try await runtime.recording.store.create(startMs: 1, title: "Acme demo", startLocal: "2026-11-18 09:00", status: .processing)
+    runtime.transcription.noteSaved(note)
+    note.header.status = .ready; note = try await runtime.recording.store.save(note); runtime.transcription.noteSaved(note)
+    await runtime.settingsWork.settle()
+    #expect(collections.unreadable && collections.read == nil && collections.list.isEmpty && collections.of(note.header.id) == nil)
+    #expect(runtime.settingsWork.isEmpty && !quitMustWait(runtime), "nothing is tried again")
+    #expect(try await runtime.recording.store.load(note.header.id).header.status == .ready)
+    #expect(runtime.library.rows.first { $0.id == note.header.id }?.header.status == .ready)
+    #expect(try Data(contentsOf: file) == broken)
 }

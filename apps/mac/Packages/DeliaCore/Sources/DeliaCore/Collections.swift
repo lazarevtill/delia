@@ -82,10 +82,11 @@ public enum CollectionChange: Sendable, Equatable {
     case sorted(note: String, collection: String?)
 }
 
-/// R1, R2: why a change is refused; `noId` when `next` is the largest whole number, so no new id is left, and `newer` for a
-/// file a newer version wrote, which is left as it is.
+/// R1, R2: why a change is refused; `noId` when `next` is the largest whole number, so no new id is left, `newer` for a file
+/// a newer version wrote, which is left as it is, and `unreadable` for one that cannot be read or set aside, kept as it is.
 public enum CollectionError: String, Error, Equatable {
     case name, nameLong = "name-long", nameTaken = "name-taken", full, rule, ruleLong = "rule-long", rules, missing, noId = "no-id", newer
+    case unreadable
 }
 
 /// R1: what the file holds; no file is no collections, with `next` 1. `notes` holds each note sorted or moved: its

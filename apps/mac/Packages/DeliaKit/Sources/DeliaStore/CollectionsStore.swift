@@ -17,13 +17,16 @@ public actor CollectionsStore {
         url = dir.root.appending(path: "collections.json"); self.limits = limits; self.atomicWrite = atomicWrite
     }
     /// R1: no file is no collections; one this version cannot read is renamed to `collections.json.bad` and is none; one a
-    /// newer version wrote is left as it is. One that cannot be set aside throws, so no change ever writes over it.
+    /// newer version wrote is left as it is. One that cannot be read or set aside throws `unreadable`, so no change ever writes
+    /// over it.
     public func read() throws -> CollectionsRead {
         let data: Data
-        do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return .collections(Collections()) }
+        do { data = try Data(contentsOf: url) }
+        catch CocoaError.fileReadNoSuchFile { return .collections(Collections()) }
+        catch { throw CollectionError.unreadable }
         if let version = Collections.version(data), version > Collections.version { return .newer }
         if let collections = Collections.parse(data, limits: limits) { return .collections(collections) }
-        guard Darwin.rename(url.path, url.path + ".bad") == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard Darwin.rename(url.path, url.path + ".bad") == 0 else { throw CollectionError.unreadable }
         return .collections(Collections())
     }
     /// R1, R2, R5: the collections after `change`, saved whole; refused as `CollectionError` says, `newer` for a file a newer

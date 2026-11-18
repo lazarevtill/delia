@@ -38,23 +38,30 @@ import Observation
     /// R1, R2, R5: one change, queued after every change before it, saved, then shown. True when it was saved.
     @discardableResult func change(_ change: CollectionChange) -> Task<Bool, Never> {
         queue { [store] in
-            do { self.read = .collections(try await store.change(change)); self.message = nil; return true }
-            catch {
-                appLog.error("collections-change-failed \((error as NSError).code, privacy: .public)")
-                self.message = self.text(error)
-                if error as? CollectionError == .newer { self.read = .newer }
-                return false
-            }
+            do { self.read = .collections(try await store.change(change)); self.unreadable = false; self.message = nil; return true }
+            catch { self.failed(error); return false }
         }
     }
     /// R3: a note that became ready goes, once, to the first collection with a rule its title matches; the Mac has no
-    /// people yet, so a person's rule matches nothing.
+    /// people yet, so a person's rule matches nothing. A failure shows as a change's does; the note stays ready, and its
+    /// sorting is not tried again.
     func sort(_ note: StoredNote) {
         let id = note.header.id, title = note.header.title
         queue { [store] in
             do { if let saved = try await store.sort(note: id, title: title, people: []) { self.read = .collections(saved) } }
-            catch { appLog.error("collections-sort-failed \((error as NSError).code, privacy: .public)") }
+            catch { self.failed(error) }
             return true
+        }
+    }
+    /// A change or a sorting that failed, said in plain words; a file that cannot be read or set aside drops the collections
+    /// shown, as the launch's read does, and one a newer Delia wrote shows as such.
+    private func failed(_ error: any Error) {
+        appLog.error("collections-change-failed \((error as NSError).code, privacy: .public)")
+        message = text(error)
+        switch error as? CollectionError {
+        case .unreadable?: read = nil; unreadable = true
+        case .newer?: read = .newer
+        default: break
         }
     }
     @discardableResult private func queue(quitWaits: Bool = true, _ work: @escaping @MainActor () async -> Bool) -> Task<Bool, Never> {
@@ -77,6 +84,7 @@ import Observation
         case .missing?: S.collectionsErrorMissing()
         case .noId?: S.collectionsErrorNoId()
         case .newer?: S.collectionsErrorNewer()
+        case .unreadable?: S.collectionsUnreadable()
         case nil: S.noteChangeFailed()
         }
     }
